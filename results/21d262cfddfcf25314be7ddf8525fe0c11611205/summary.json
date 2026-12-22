@@ -1,0 +1,24 @@
+{
+  "source": "89b76d30c62f28047e40dd90bd48ff2cae7c62b8",
+  "mode": "full",
+  "ok": false,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "success",
+    "windows": "failure",
+    "installer": "success",
+    "e2e": "failure"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51086211024",
+  "failures": [
+    {
+      "step": "e2e",
+      "file": "tests/e2e/edge-glow.spec.ts",
+      "count": 1,
+      "tests": [
+        "the edge glow is a click-through overlay that fades in and out: Error: Window \"edge-glow\" did not appear"
+      ]
+    }
+  ]
+}
