@@ -1,0 +1,24 @@
+{
+  "source": "26fefb865144655be9fb4350b930ac5599dc1ade",
+  "mode": "full",
+  "ok": false,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "failure",
+    "windows": "failure",
+    "installer": "success",
+    "e2e": "success"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51060753434",
+  "failures": [
+    {
+      "step": "unit",
+      "file": "tests/unit/renderer/settings/networkList.test.tsx",
+      "count": 1,
+      "tests": [
+        "the list of what can use the internet, in Settings > Privacy has an entry for every row of the table of PRIVACY.md, and a row that has none fails here: AssertionError: PRIVACY.md lists \"Summaries of documents (optional)\" and the page has no name for it: expected undefined to be defined | at D:/a/beekeeper-ci/beekeeper-ci/tests/unit/renderer/settings/networkList.test.tsx:65:82 | at file:///D:/a/beekeeper-ci/beekeeper-ci/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:1632:35 | at file:///D:/a/beekeeper-ci/beekeeper-ci/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:26 | at file:///D:/a/beekeeper-ci/beekeeper-ci/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:3338:20 | at new Promise (<anonymous>)"
+      ]
+    }
+  ]
+}
