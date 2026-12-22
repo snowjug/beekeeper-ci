@@ -1,0 +1,32 @@
+{
+  "source": "2db89208fe4b8057615a8a12c8e876b5ccb694e8",
+  "mode": "full",
+  "ok": false,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "success",
+    "windows": "failure",
+    "installer": "success",
+    "e2e": "failure"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51165748726",
+  "failures": [
+    {
+      "step": "e2e",
+      "file": "tests/e2e/assistant.spec.ts",
+      "count": 1,
+      "tests": [
+        "[TO-18] pastes what was copied into a program that is named, after the yes in the bar: Error: expect(locator).toBeVisible() failed | Locator: getByText('Sent to bkverifyto').or(getByText('I could not bring bkverifyto to the front')) | Expected: visible | Error: strict mode violation: getByText('Sent to bkverifyto').or(getByText('I could not bring bkverifyto to the front')) resolved to 2 elements: | 1) <p class=\"text-[15px] font-semibold\">Sent to bkverifyto</p> aka getByText('Sent to bkverifyto', { exact: true }) | 2) <div role=\"status\" class=\"sr-only\" aria-live=\"polite\" aria-atomic=\"true\">Sent to bkverifyto. I pressed Ctrl+V in bkverifyt…</div> aka getByText('Sent to bkverifyto. I pressed')"
+      ]
+    },
+    {
+      "step": "e2e",
+      "file": "tests/e2e/assistant.spec.ts",
+      "count": 1,
+      "tests": [
+        "[TO-10] [TO-16] puts the window of a named program on the left half and back, and keeps it away while focus is on: Error: expect(locator).toBeVisible() failed | Locator: getByText('Focus ended') | Expected: visible | Error: strict mode violation: getByText('Focus ended') resolved to 2 elements: | 1) <p class=\"text-[15px] font-semibold\">Focus ended</p> aka getByRole('paragraph') | 2) <div role=\"status\" class=\"sr-only\" aria-live=\"polite\" aria-atomic=\"true\">Focus ended</div> aka getByRole('status')"
+      ]
+    }
+  ]
+}
