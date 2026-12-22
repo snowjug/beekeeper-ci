@@ -1,0 +1,15 @@
+{
+  "source": "8149ed95b596bc4aad53b22f397ae7080321901d",
+  "mode": "full",
+  "ok": false,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "success",
+    "windows": "failure",
+    "installer": "success",
+    "e2e": "success"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51113688109",
+  "failures": []
+}
