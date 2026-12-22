@@ -1,0 +1,15 @@
+{
+  "source": "17aede39b1ac94b435a7a859385ae0f4b809f5f6",
+  "mode": "smoke",
+  "ok": true,
+  "outcomes": {
+    "install": "skipped",
+    "typecheck": "skipped",
+    "unit": "skipped",
+    "windows": "skipped",
+    "installer": "skipped",
+    "e2e": "skipped"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51036329164",
+  "failures": []
+}
