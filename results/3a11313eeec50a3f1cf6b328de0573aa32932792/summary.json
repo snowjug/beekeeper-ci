@@ -1,0 +1,50 @@
+{
+  "source": "405dba6c4fe05546ebfbbd6978f529a3b951470d",
+  "mode": "full",
+  "ok": false,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "success",
+    "windows": "success",
+    "installer": "success",
+    "e2e": "failure"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51441345348",
+  "failures": [
+    {
+      "step": "e2e",
+      "file": "tests/e2e/basics.spec.ts",
+      "count": 1,
+      "tests": [
+        "\"set volume to thirty\" sets it: Error: expect(locator).toBeVisible() failed | Locator: locator('[data-card-kind=\"status\"]').filter({ hasText: /audio/i }) | Expected: visible | Timeout: 90000ms | Error: element(s) not found | Call log:"
+      ]
+    },
+    {
+      "step": "e2e",
+      "file": "tests/e2e/basics.spec.ts",
+      "count": 1,
+      "tests": [
+        "\"play jazz music on youtube\" opens the browser: Error: The effect did not come. The bar showed: “play jazz music on you tube” Search “play jazz music on you tube”"
+      ]
+    }
+  ],
+  "e2e": {
+    "startTime": "2026-12-23T21:39:46.907Z",
+    "duration": 1484431.173,
+    "expected": 147,
+    "skipped": 3,
+    "unexpected": 2,
+    "flaky": 0
+  },
+  "skipped": [
+    "basics.spec.ts: sets, raises, mutes and unmutes the volume (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: sets the brightness (This screen has no software brightness)",
+    "basics.spec.ts: \"set brightness to forty\" sets it (This screen has no software brightness)"
+  ],
+  "native": [
+    "- Linux: present=yes pages=success contract=success clippy=success test=success build=success photo=skipped vosk=success",
+    "- macOS: present=yes pages=success contract=skipped clippy=success test=success build=success photo=success vosk=success",
+    "- Windows: present=yes pages=success contract=skipped clippy=success test=failure build=success photo=success vosk=success\n    test hears_the_wake_phrase_and_nothing_in_silence ... FAILED\n    \n    failures:\n    \n    ---- word_times_count_from_the_first_audio_of_the_recogniser stdout ----\n    \n    thread 'word_times_count_from_the_first_audio_of_the_recogniser' (2296) panicked at crates\\beekeeper-speech\\tests\\vosk.rs:90:10:\n    libvosk: Library(\"LoadLibraryExW failed: The specified module could not be found. (os error 126) (D:\\\\a\\\\_temp\\\\vosk\\\\vosk-win64-0.3.45\\\\libvosk.dll, not found)\")\n    \n    ---- hears_the_wake_phrase_and_nothing_in_silence stdout ----\n    \n    thread 'hears_the_wake_phrase_and_nothing_in_silence' (7636) panicked at crates\\beekeeper-speech\\tests\\vosk.rs:38:37:\n    libvosk: Library(\"LoadLibraryExW failed: The specified module could not be found. (os error 126) (D:\\\\a\\\\_temp\\\\vosk\\\\vosk-win64-0.3.45\\\\libvosk.dll, not found)\")\n    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n    \n    \n    failures:\n        hears_the_wake_phrase_and_nothing_in_silence\n        word_times_count_from_the_first_audio_of_the_recogniser\n    \n    test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n    \n    error: test failed, to rerun pass `-p beekeeper-speech --test vosk`"
+  ]
+}
