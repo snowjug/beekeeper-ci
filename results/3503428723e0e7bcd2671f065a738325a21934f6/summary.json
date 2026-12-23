@@ -1,0 +1,32 @@
+{
+  "source": "577ed627408551b5573039f2da54bd3f0cfa9f1d",
+  "mode": "full",
+  "ok": true,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "success",
+    "windows": "success",
+    "installer": "success",
+    "e2e": "success"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51393154427",
+  "failures": [],
+  "e2e": {
+    "startTime": "2026-12-23T17:36:18.653Z",
+    "duration": 902118.373,
+    "expected": 140,
+    "skipped": 2,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "skipped": [
+    "basics.spec.ts: sets, raises, mutes and unmutes the volume (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: sets the brightness (This screen has no software brightness)"
+  ],
+  "native": [
+    "- Linux: present=yes pages=success contract=failure clippy=success test=failure build=success photo=skipped vosk=success\n    test requests_are_read_as_the_app_reads_them ... FAILED\n    \n    failures:\n    \n    ---- requests_are_read_as_the_app_reads_them stdout ----\n    \n    thread 'requests_are_read_as_the_app_reads_them' (5475) panicked at crates/beekeeper-core/tests/commands.rs:91:5:\n    21 of 9132 wrong:\n    \"Calculator\": app [\"open-app\",{\"query\":\"calculator\"},true] / rust null\n    \"Calculator\" (heard): app [\"open-app\",{\"query\":\"calculator\"},true] / rust null\n    \"Open Microsoft Edge and search Mumbai local train timings\": app [\"web-search\",{\"engine\":\"bing\",\"query\":\"mumbai local train timings\"},true] / rust null\n    \"Open Microsoft Edge and search Mumbai local train timings\" (heard): app [\"web-search\",{\"engine\":\"bing\",\"query\":\"mumbai local train timings\"},true] / rust null\n    \"calc\": app [\"open-app\",{\"query\":\"calculator\"},true] / rust null\n    \"calc\" (heard): app [\"open-app\",{\"query\":\"calculator\"},true] / rust null\n    \"calculator\": app [\"open-app\",{\"query\":\"calculator\"},true] / rust null\n    \"calculator\" (heard): app [\"open-app\",{\"query\":\"calculator\"},true] / rust null\n    \"cancel all alarms\" (heard): app [\"alarm\",{\"action\":\"cancel\",\"ask\":true,\"target\":{\"kind\":\"all\"}},true] / rust [\"alarm\",{\"action\":\"cancel\",\"target\":{\"kind\":\"all\"}},true]\n    \"cancel all reminders\" (heard): app [\"reminder\",{\"action\":\"cancel\",\"ask\":true,\"target\":{\"kind\":\"all\"}},true] / rust [\"reminder\",{\"action\":\"cancel\",\"target\":{\"kind\":\"all\"}},true]\n    \"cancel all timers\" (heard): app [\"timer\",{\"action\":\"cancel\",\"ask\":true,\"target\":{\"kind\":\"all\"}},true] / rust [\"timer\",{\"action\":\"cancel\",\"target\":{\"kind\":\"all\"}},true]\n    --\n    \n    \n    failures:\n        requests_are_read_as_the_app_reads_them\n    \n    test result: FAILED. 4 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.36s\n    \n    error: test failed, to rerun pass `-p beekeeper-core --test commands`",
+    "- macOS: present=yes pages=success contract=skipped clippy=success test=success build=success photo=success vosk=success",
+    "- Windows: present=yes pages=success contract=skipped clippy=success test=failure build=success photo=success vosk=success\n    test hears_the_wake_phrase_and_nothing_in_silence ... FAILED\n    \n    failures:\n    \n    ---- word_times_count_from_the_first_audio_of_the_recogniser stdout ----\n    \n    thread 'word_times_count_from_the_first_audio_of_the_recogniser' (9996) panicked at crates\\beekeeper-speech\\tests\\vosk.rs:90:10:\n    libvosk: Library(\"LoadLibraryExW failed\")\n    \n    ---- hears_the_wake_phrase_and_nothing_in_silence stdout ----\n    \n    thread 'hears_the_wake_phrase_and_nothing_in_silence' (7936) panicked at crates\\beekeeper-speech\\tests\\vosk.rs:38:37:\n    libvosk: Library(\"LoadLibraryExW failed\")\n    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n    \n    \n    failures:\n        hears_the_wake_phrase_and_nothing_in_silence\n        word_times_count_from_the_first_audio_of_the_recogniser\n    \n    test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n    \n    error: test failed, to rerun pass `-p beekeeper-speech --test vosk`"
+  ]
+}
