@@ -1,0 +1,24 @@
+{
+  "source": "8110acb15da76a4924f6c0e63b38705f304f6669",
+  "mode": "full",
+  "ok": false,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "success",
+    "windows": "success",
+    "installer": "success",
+    "e2e": "failure"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51211772383",
+  "failures": [
+    {
+      "step": "e2e",
+      "file": "tests/e2e/edge-glow.spec.ts",
+      "count": 1,
+      "tests": [
+        "the edge glow is a click-through overlay that fades in and out: Error: Timeout 20000ms exceeded while waiting on the predicate"
+      ]
+    }
+  ]
+}
