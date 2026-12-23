@@ -1,0 +1,65 @@
+{
+  "source": "90cbd96ce09a655d3d53bc74ae572aa671d6fb0a",
+  "mode": "full",
+  "ok": false,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "failure",
+    "windows": "success",
+    "installer": "success",
+    "e2e": "failure"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51354467602",
+  "failures": [
+    {
+      "step": "unit",
+      "file": "tests/unit/main/capture/coverPicture.test.ts",
+      "count": 1,
+      "tests": [
+        "app.ts takes the screenshots, Capture Studio pictures and Circle pictures through the black-out of the programs that are never touched: AssertionError: expected 'import { randomBytes, randomUUID } fr…' to contain 'const capture = await takePicture(dis…' | at D:/a/beekeeper-ci/beekeeper-ci/tests/unit/main/capture/coverPicture.test.ts:77:17 | at file:///D:/a/beekeeper-ci/beekeeper-ci/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:1632:35 | at file:///D:/a/beekeeper-ci/beekeeper-ci/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:26 | at file:///D:/a/beekeeper-ci/beekeeper-ci/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:3338:20 | at new Promise (<anonymous>)"
+      ]
+    },
+    {
+      "step": "unit",
+      "file": "tests/unit/shared/docs/privacyTables.test.ts",
+      "count": 1,
+      "tests": [
+        "the tables of PRIVACY.md have the same first cell only once each: AssertionError: under \"What stays on your PC\": expected [ 'Capture Studio screenshots' ] to deeply equal [] | at D:/a/beekeeper-ci/beekeeper-ci/tests/unit/shared/docs/privacyTables.test.ts:43:49 | at file:///D:/a/beekeeper-ci/beekeeper-ci/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:1632:35 | at file:///D:/a/beekeeper-ci/beekeeper-ci/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:26 | at file:///D:/a/beekeeper-ci/beekeeper-ci/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:3338:20 | at new Promise (<anonymous>)"
+      ]
+    },
+    {
+      "step": "e2e",
+      "file": "tests/e2e/scroll-capture.spec.ts",
+      "count": 1,
+      "tests": [
+        "takes the whole of a text file in Notepad: Error: Command failed: powershell.exe -NoProfile -Command Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '*' } | ForEach-Object { $_.Id }"
+      ]
+    },
+    {
+      "step": "e2e",
+      "file": "tests/e2e/workflows.spec.ts",
+      "count": 1,
+      "tests": [
+        "a step that keeps not working is pointed out on the row of its workflow and when it is edited, and removed there (LE-16, LE-11): Error: expect(locator).toHaveCount(expected) failed | Locator:  getByRole('button', { name: 'Allow', exact: true }) | Expected: 1 | Received: 0 | Timeout:  15000ms | Call log:"
+      ]
+    }
+  ],
+  "e2e": {
+    "startTime": "2026-12-23T14:37:20.970Z",
+    "duration": 997296.003,
+    "expected": 132,
+    "skipped": 2,
+    "unexpected": 2,
+    "flaky": 1
+  },
+  "skipped": [
+    "basics.spec.ts: sets, raises, mutes and unmutes the volume (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: sets the brightness (This screen has no software brightness)"
+  ],
+  "native": [
+    "- Linux: present=yes pages=success contract=failure clippy=success test=success build=success photo=skipped vosk=success",
+    "- macOS: present=yes pages=success contract=skipped clippy=success test=success build=success photo=success vosk=success",
+    "- Windows: present=yes pages=success contract=skipped clippy=success test=failure build=success photo=success vosk=success"
+  ]
+}
