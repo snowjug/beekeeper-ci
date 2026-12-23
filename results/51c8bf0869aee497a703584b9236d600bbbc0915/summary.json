@@ -1,0 +1,33 @@
+{
+  "source": "0bd9d61b8285926bae79ac84196835e5ee2311eb",
+  "mode": "full",
+  "ok": false,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "failure",
+    "windows": "success",
+    "installer": "success",
+    "e2e": "success"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51231472930",
+  "failures": [
+    {
+      "step": "unit",
+      "file": "tests/unit/main/capture/coverPicture.test.ts",
+      "count": 1,
+      "tests": [
+        "app.ts takes the screenshots, Capture Studio pictures and Circle pictures through the black-out of the programs that are never touched: AssertionError: expected 'import { randomBytes, randomUUID } fr…' to contain 'logger, capture: takePicture,' | at D:/a/beekeeper-ci/beekeeper-ci/tests/unit/main/capture/coverPicture.test.ts:78:17 | at file:///D:/a/beekeeper-ci/beekeeper-ci/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:1632:35 | at file:///D:/a/beekeeper-ci/beekeeper-ci/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:26 | at file:///D:/a/beekeeper-ci/beekeeper-ci/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:3338:20 | at new Promise (<anonymous>)"
+      ]
+    }
+  ],
+  "e2e": {
+    "startTime": "2026-12-23T03:17:41.327Z",
+    "duration": 660769.819,
+    "expected": 99,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "skipped": []
+}
