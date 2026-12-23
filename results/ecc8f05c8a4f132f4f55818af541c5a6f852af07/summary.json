@@ -1,0 +1,33 @@
+{
+  "source": "90f74d11890b6f448db91924ffa04259f28a066f",
+  "mode": "full",
+  "ok": false,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "success",
+    "windows": "success",
+    "installer": "success",
+    "e2e": "failure"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51239207761",
+  "failures": [
+    {
+      "step": "e2e",
+      "file": "tests/e2e/bees.spec.ts",
+      "count": 1,
+      "tests": [
+        "[GU-07] a card number in a note does not reach the model that reads the notes: Error: expect(locator).toBeVisible() failed | Locator: getByText('You have one note.').first() | Expected: visible | Timeout: 60000ms | Error: element(s) not found | Call log:"
+      ]
+    }
+  ],
+  "e2e": {
+    "startTime": "2026-12-23T04:06:41.011Z",
+    "duration": 719269.941,
+    "expected": 98,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  },
+  "skipped": []
+}
