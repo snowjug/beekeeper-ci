@@ -1,0 +1,32 @@
+{
+  "source": "c6efd319ae51670db7c8dc018e4d10f6bd253c3c",
+  "mode": "full",
+  "ok": true,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "success",
+    "windows": "success",
+    "installer": "success",
+    "e2e": "success"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51417851591",
+  "failures": [],
+  "e2e": {
+    "startTime": "2026-12-23T19:40:28.718Z",
+    "duration": 1138031.2240000002,
+    "expected": 137,
+    "skipped": 2,
+    "unexpected": 0,
+    "flaky": 3
+  },
+  "skipped": [
+    "basics.spec.ts: sets, raises, mutes and unmutes the volume (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: sets the brightness (This screen has no software brightness)"
+  ],
+  "native": [
+    "- Linux: present=yes pages=success contract=failure clippy=success test=failure build=success photo=skipped vosk=success\n    test names_mean_the_programs_that_the_app_takes_them_for ... FAILED\n    \n    failures:\n    \n    ---- names_mean_the_programs_that_the_app_takes_them_for stdout ----\n    \n    thread 'names_mean_the_programs_that_the_app_takes_them_for' (5488) panicked at crates/beekeeper-core/tests/processes.rs:41:5:\n    1 wrong:\n    [\"notepad\",[104,105],null] / [\"notepad\",[104],null]\n    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n    \n    \n    failures:\n        names_mean_the_programs_that_the_app_takes_them_for\n    \n    test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s\n    \n    error: test failed, to rerun pass `-p beekeeper-core --test processes`",
+    "- macOS: present=yes pages=success contract=skipped clippy=success test=success build=success photo=success vosk=success",
+    "- Windows: present=yes pages=success contract=skipped clippy=success test=failure build=success photo=success vosk=success\n    test hears_the_wake_phrase_and_nothing_in_silence ... FAILED\n    \n    failures:\n    \n    ---- word_times_count_from_the_first_audio_of_the_recogniser stdout ----\n    \n    thread 'word_times_count_from_the_first_audio_of_the_recogniser' (5672) panicked at crates\\beekeeper-speech\\tests\\vosk.rs:90:10:\n    libvosk: Library(\"LoadLibraryExW failed: The specified module could not be found. (os error 126) (D:/a/_temp/vosk/vosk-win64-0.3.45/libvosk.dll)\")\n    \n    ---- hears_the_wake_phrase_and_nothing_in_silence stdout ----\n    \n    thread 'hears_the_wake_phrase_and_nothing_in_silence' (1624) panicked at crates\\beekeeper-speech\\tests\\vosk.rs:38:37:\n    libvosk: Library(\"LoadLibraryExW failed: The specified module could not be found. (os error 126) (D:/a/_temp/vosk/vosk-win64-0.3.45/libvosk.dll)\")\n    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n    \n    \n    failures:\n        hears_the_wake_phrase_and_nothing_in_silence\n        word_times_count_from_the_first_audio_of_the_recogniser\n    \n    test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n    \n    error: test failed, to rerun pass `-p beekeeper-speech --test vosk`"
+  ]
+}
