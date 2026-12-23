@@ -1,0 +1,24 @@
+{
+  "source": "d38c3b3d12d158591e9f05a4eae85adfe44a48f2",
+  "mode": "full",
+  "ok": true,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "success",
+    "windows": "success",
+    "installer": "success",
+    "e2e": "success"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51261882419",
+  "failures": [],
+  "e2e": {
+    "startTime": "2026-12-23T06:36:07.093Z",
+    "duration": 879033.338,
+    "expected": 99,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "skipped": []
+}
