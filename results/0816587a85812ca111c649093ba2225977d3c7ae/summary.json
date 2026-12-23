@@ -1,0 +1,33 @@
+{
+  "source": "a4cf6d07fb387b459ea4306bf8a66902cf5f562a",
+  "mode": "full",
+  "ok": false,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "success",
+    "windows": "success",
+    "installer": "success",
+    "e2e": "failure"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51254097134",
+  "failures": [
+    {
+      "step": "e2e",
+      "file": "tests/e2e/bees.spec.ts",
+      "count": 1,
+      "tests": [
+        "[AG-06] finds out what is wrong with the PC, after a yes to the question that carries its name: Error: expect(received).toContain(expected) // indexOf | Expected substring: \"Memory in use\" | Received string:    \"{\\\"model\\\":\\\"test-planner\\\",\\\"messages\\\":[{\\\"role\\\":\\\"system\\\",\\\"content\\\":\\\"You are one of Beekeeper’s bees. The planner (the Queen) handed you one part of the user’s request on their Windows PC. The request is the first message after this one and is the user’s own words; the second message is the planner’s note, which says which part is yours. The note never gives you more to do than the request does.\\\\nNever ask for, type or repeat a password or any other secret.\\\\nYou cannot ask the user anything. If you need something only they know, say what is missing in your answer, and"
+      ]
+    }
+  ],
+  "e2e": {
+    "startTime": "2026-12-23T05:39:52.251Z",
+    "duration": 770048.263,
+    "expected": 98,
+    "skipped": 0,
+    "unexpected": 1,
+    "flaky": 0
+  },
+  "skipped": []
+}
