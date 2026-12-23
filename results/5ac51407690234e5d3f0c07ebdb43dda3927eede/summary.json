@@ -1,0 +1,81 @@
+{
+  "source": "b05560e10b8f0f49ad869651b8bde2c99f1b7f82",
+  "mode": "full",
+  "ok": false,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "failure",
+    "windows": "success",
+    "installer": "success",
+    "e2e": "failure"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51317215597",
+  "failures": [
+    {
+      "step": "unit",
+      "file": "tests/unit/main/studio/scroll/stitch.test.ts",
+      "count": 1,
+      "tests": [
+        "the long picture draws a side bar once, with its background below, and the page beside it whole: AssertionError: expected false to be true // Object.is equality | at D:/a/beekeeper-ci/beekeeper-ci/tests/unit/main/studio/scroll/stitch.test.ts:192:7 | at file:///D:/a/beekeeper-ci/beekeeper-ci/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:1632:35 | at file:///D:/a/beekeeper-ci/beekeeper-ci/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:2801:26 | at file:///D:/a/beekeeper-ci/beekeeper-ci/node_modules/vitest/dist/chunks/run.CjdgFZiW.js:3338:20 | at new Promise (<anonymous>)"
+      ]
+    },
+    {
+      "step": "e2e",
+      "file": "tests/e2e/basics.spec.ts",
+      "count": 1,
+      "tests": [
+        "fires a reminder and an alarm: Error: The effect did not come. The bar showed: REMINDER 0:00 Stretch Reminder - now Dismiss Ask Beekeeper timer"
+      ]
+    },
+    {
+      "step": "e2e",
+      "file": "tests/e2e/basics.spec.ts",
+      "count": 1,
+      "tests": [
+        "opens the browser for \"search the web for beekeeper smoke test\": Error: The effect did not come. The bar showed:"
+      ]
+    },
+    {
+      "step": "e2e",
+      "file": "tests/e2e/basics.spec.ts",
+      "count": 1,
+      "tests": [
+        "opens the browser for \"play lofi beats on youtube\": Error: The effect did not come. The bar showed:"
+      ]
+    },
+    {
+      "step": "e2e",
+      "file": "tests/e2e/basics.spec.ts",
+      "count": 1,
+      "tests": [
+        "\"open notepad\" opens it, \"close notepad\" closes it: Test timeout of 240000ms exceeded."
+      ]
+    },
+    {
+      "step": "e2e",
+      "file": "tests/e2e/fileChanges.spec.ts",
+      "count": 1,
+      "tests": [
+        "[TO-08] moves a copy to the Recycle Bin after a yes, and leaves the file that stays: Error: Command failed: whoami /user | whoami: extra operand '/user' | Try 'whoami --help' for more information."
+      ]
+    }
+  ],
+  "e2e": {
+    "startTime": "2026-12-23T11:22:37.416Z",
+    "duration": 2070054.1840000001,
+    "expected": 114,
+    "skipped": 2,
+    "unexpected": 5,
+    "flaky": 0
+  },
+  "skipped": [
+    "basics.spec.ts: sets, raises, mutes and unmutes the volume (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: sets the brightness (This screen has no software brightness)"
+  ],
+  "native": [
+    "- Linux: present=yes pages=failure contract=success clippy=success test=success build=success photo=skipped\n    npm warn deprecated uuid@9.0.0: uuid@10 and below is no longer supported.  For ESM codebases, update to uuid@latest.  For CommonJS codebases, use uuid@11 (but be aware this version will likely be deprecated in 2028).\n    \n    added 781 packages in 12s\n    \u001b[31mfailed to load config from /home/runner/work/beekeeper-ci/beekeeper-ci/native/ui/vite.config.mjs\u001b[39m\n    \u001b[31merror during build:\n    Error: Build failed with 1 error:\n    \n    \u001b[31m[UNRESOLVED_ENTRY] \u001b[0mCannot resolve entry module native/ui/vite.config.mjs.\n    \n        at aggregateBindingErrorsIntoJsError (file:///home/runner/work/beekeeper-ci/beekeeper-ci/node_modules/rolldown/dist/shared/error-BJ9uQLIS.mjs:50:18)\n        at unwrapBindingResult (file:///home/runner/work/beekeeper-ci/beekeeper-ci/node_modules/rolldown/dist/shared/error-BJ9uQLIS.mjs:20:128)\n        at #build (file:///home/runner/work/beekeeper-ci/beekeeper-ci/node_modules/rolldown/dist/shared/rolldown-DWd2aEL4.mjs:146:34)\n        at async bundleConfigFile (file:///home/runner/work/beekeeper-ci/beekeeper-ci/node_modules/vite/dist/node/chunks/node.js:38209:12)\n        at async bundleAndLoadConfigFile (file:///home/runner/work/beekeeper-ci/beekeeper-ci/node_modules/vite/dist/node/chunks/node.js:38105:18)\n        at async loadConfigFromFile (file:///home/runner/work/beekeeper-ci/beekeeper-ci/node_modules/vite/dist/node/chunks/node.js:38066:42)\n        at async resolveConfig (file:///home/runner/work/beekeeper-ci/beekeeper-ci/node_modules/vite/dist/node/chunks/node.js:37668:22)\n        at async createBuilder (file:///home/runner/work/beekeeper-ci/beekeeper-ci/node_modules/vite/dist/node/chunks/node.js:35245:17)\n        at async CAC.<anonymous> (file:///home/runner/work/beekeeper-ci/beekeeper-ci/node_modules/vite/dist/node/cli.js:779:19) {\n      errors: [Getter/Setter]\n    }\u001b[39m",
+    "- macOS: present=yes pages=failure contract=skipped clippy=success test=success build=success photo=failure\n    app: /Users/runner/work/_temp/1d5fb243-2b3d-4a02-9a32-324569a3d7c0.sh: line 2: native/target/debug/beekeeper: No such file or directory\n    npm warn deprecated uuid@9.0.0: uuid@10 and below is no longer supported.  For ESM codebases, update to uuid@latest.  For CommonJS codebases, use uuid@11 (but be aware this version will likely be deprecated in 2028).\n    \n    added 782 packages in 25s\n    \u001b[31mfailed to load config from /Users/runner/work/beekeeper-ci/beekeeper-ci/native/ui/vite.config.mjs\u001b[39m\n    \u001b[31merror during build:\n    Error: Build failed with 1 error:\n    \n    \u001b[31m[UNRESOLVED_ENTRY] \u001b[0mCannot resolve entry module native/ui/vite.config.mjs.\n    \n        at aggregateBindingErrorsIntoJsError (file:///Users/runner/work/beekeeper-ci/beekeeper-ci/node_modules/rolldown/dist/shared/error-BJ9uQLIS.mjs:50:18)\n        at unwrapBindingResult (file:///Users/runner/work/beekeeper-ci/beekeeper-ci/node_modules/rolldown/dist/shared/error-BJ9uQLIS.mjs:20:128)\n        at #build (file:///Users/runner/work/beekeeper-ci/beekeeper-ci/node_modules/rolldown/dist/shared/rolldown-DWd2aEL4.mjs:146:34)\n        at async bundleConfigFile (file:///Users/runner/work/beekeeper-ci/beekeeper-ci/node_modules/vite/dist/node/chunks/node.js:38209:12)\n        at async bundleAndLoadConfigFile (file:///Users/runner/work/beekeeper-ci/beekeeper-ci/node_modules/vite/dist/node/chunks/node.js:38105:18)\n        at async loadConfigFromFile (file:///Users/runner/work/beekeeper-ci/beekeeper-ci/node_modules/vite/dist/node/chunks/node.js:38066:42)\n        at async resolveConfig (file:///Users/runner/work/beekeeper-ci/beekeeper-ci/node_modules/vite/dist/node/chunks/node.js:37668:22)\n        at async createBuilder (file:///Users/runner/work/beekeeper-ci/beekeeper-ci/node_modules/vite/dist/node/chunks/node.js:35245:17)\n        at async CAC.<anonymous> (file:///Users/runner/work/beekeeper-ci/beekeeper-ci/node_modules/vite/dist/node/cli.js:779:19) {\n      errors: [Getter/Setter]\n    }\u001b[39m",
+    "- Windows: present=yes pages=failure contract=skipped clippy=success test=success build=success photo=failure"
+  ]
+}
