@@ -1,0 +1,57 @@
+{
+  "source": "527a56276828ca74de99d0e42cab0815fdc2b87b",
+  "mode": "full",
+  "ok": false,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "success",
+    "windows": "success",
+    "installer": "success",
+    "e2e": "failure"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51342221036",
+  "failures": [
+    {
+      "step": "e2e",
+      "file": "tests/e2e/trigger-shots.spec.ts",
+      "count": 1,
+      "tests": [
+        "the listening glow is one soft light round the screen at 150%: Error: expect(received).toBeGreaterThan(expected) | Expected: > 40 | Received:   0"
+      ]
+    },
+    {
+      "step": "e2e",
+      "file": "tests/e2e/trigger-shots.spec.ts",
+      "count": 1,
+      "tests": [
+        "the listening glow is one soft light round the screen at 200%: Error: expect(received).toBeGreaterThan(expected) | Expected: > 40 | Received:   0"
+      ]
+    },
+    {
+      "step": "e2e",
+      "file": "tests/e2e/workflows.spec.ts",
+      "count": 1,
+      "tests": [
+        "a step that keeps not working is pointed out on the row of its workflow and when it is edited, and removed there (LE-16, LE-11): Error: expect(locator).toHaveCount(expected) failed | Locator:  getByRole('button', { name: 'Allow', exact: true }) | Expected: 1 | Received: 0 | Timeout:  15000ms | Call log:"
+      ]
+    }
+  ],
+  "e2e": {
+    "startTime": "2026-12-23T13:35:11.799Z",
+    "duration": 878598.137,
+    "expected": 128,
+    "skipped": 2,
+    "unexpected": 3,
+    "flaky": 0
+  },
+  "skipped": [
+    "basics.spec.ts: sets, raises, mutes and unmutes the volume (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: sets the brightness (This screen has no software brightness)"
+  ],
+  "native": [
+    "- Linux: present=yes pages=success contract=failure clippy=success test=success build=success photo=skipped vosk=success",
+    "- macOS: present=yes pages=success contract=skipped clippy=success test=success build=success photo=success vosk=success",
+    "- Windows: present=yes pages=success contract=skipped clippy=success test=success build=success photo=success vosk=failure"
+  ]
+}
