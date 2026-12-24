@@ -340,6 +340,7 @@ dependencies = [
  "beekeeper-core",
  "chrono",
  "core-graphics",
+ "getrandom 0.3.4",
  "png",
  "serde_json",
  "sysinfo",

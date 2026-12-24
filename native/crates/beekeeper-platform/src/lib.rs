@@ -6,6 +6,7 @@ mod browsers;
 mod clipboard;
 pub mod documents;
 mod http;
+pub mod llm_server;
 pub mod parse;
 mod process;
 pub mod screen;
