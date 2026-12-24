@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useEffect, type MutableRefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, type MutableRefObject } from 'react';
 import { IconButton } from '@renderer/components/Button';
 import { Icon } from '@renderer/components/Icon';
 import { Orb } from '@renderer/components/Orb';
@@ -77,6 +77,13 @@ export function Pill({ controller }: { controller: PillController }) {
   const listening = state.phase === 'listening';
   const showWave = listening && state.speaking && !state.text && !reduceMotion;
   const cancellable = listening || state.phase === 'transcribing';
+  const titleRef = useRef<HTMLParagraphElement>(null);
+  // The words that the app hears: the newest are at the end of the line, which is kept in sight.
+  const live = listening && state.text !== '';
+  useLayoutEffect(() => {
+    const title = titleRef.current;
+    if (live && title) title.scrollLeft = title.scrollWidth;
+  }, [live, copy.title]);
 
   // The pill never has the keyboard focus (the main process cancels on Esc); this covers a focused one.
   useEffect(() => {
@@ -115,10 +122,17 @@ export function Pill({ controller }: { controller: PillController }) {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <p
+                    ref={titleRef}
                     data-testid="pill-title"
                     className={`text-[14px] leading-5 font-semibold ${
                       showWave ? 'shrink-0' : 'min-w-0 flex-1'
-                    } ${state.phase === 'error' ? 'line-clamp-2' : 'truncate'}`}
+                    } ${
+                      state.phase === 'error'
+                        ? 'line-clamp-2'
+                        : live
+                          ? 'overflow-hidden whitespace-nowrap'
+                          : 'truncate'
+                    }`}
                   >
                     {copy.title}
                   </p>
