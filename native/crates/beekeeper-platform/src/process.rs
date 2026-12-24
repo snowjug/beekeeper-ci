@@ -97,8 +97,8 @@ pub(crate) fn may_change() -> bool {
     check_change().is_ok()
 }
 
-/// Makes a change that had to be looked for first (what does it is found through COM, which takes a while), only if it
-/// may still be made once it was found.
+/// Makes a change that had to be looked for first (finding what to change, or telling which program it is, takes a
+/// while), only if it may still be made once it was found.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn after_looking<T, R>(
     look: impl FnOnce() -> Result<T, SystemError>,

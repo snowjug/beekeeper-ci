@@ -53,7 +53,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 
-use crate::process::{check_change, empty_counted, may_change, run, spawn, stopped};
+use crate::process::{after_looking, check_change, empty_counted, may_change, run, spawn, stopped};
 use crate::sound::Change;
 use crate::typing::TypingSystem;
 use crate::windows_audio;
@@ -748,9 +748,19 @@ pub(crate) fn end_process(program: &RunningProcess) -> Result<(), SystemError> {
         if process.is_null() {
             return if same() { Err(refused()) } else { Ok(()) };
         }
-        let ended = !same() || TerminateProcess(process, 1) != 0;
+        // Telling which program it is takes a moment: the gate is asked again right before it is ended.
+        let ended = after_looking(
+            || Ok(same()),
+            |same| {
+                if !same || TerminateProcess(process, 1) != 0 {
+                    Ok(())
+                } else {
+                    Err(refused())
+                }
+            },
+        );
         CloseHandle(process);
-        if ended { Ok(()) } else { Err(refused()) }
+        ended
     }
 }
 
