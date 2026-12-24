@@ -173,7 +173,15 @@ impl Platform for Fake {
             _ => Err(FetchError::Timeout),
         }
     }
-    fn set_wallpaper(&self, png: &[u8], stamp: &str) -> Result<(), SystemError> {
+    fn set_wallpaper(
+        &self,
+        png: &[u8],
+        stamp: &str,
+        allowed: &dyn Fn() -> bool,
+    ) -> Result<(), SystemError> {
+        if !allowed() {
+            return Err(SystemError::new(ErrorKind::Failed, "Read-only mode is on"));
+        }
         self.note(format!(
             "wallpaper {stamp} {}",
             png.last().copied().unwrap_or(0)
@@ -1281,16 +1289,30 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
         ]
     );
     // "Set as wallpaper" takes the picture as the page shows it, and nothing that is none.
-    assert_eq!(session.wallpaper(Some(&png(3)), "now", &fake)["ok"], true);
+    let never = || false;
     assert_eq!(
-        session.wallpaper(Some(b"GIF89a"), "then", &fake)["ok"],
+        session.wallpaper(Some(&png(3)), "now", &fake, &never)["ok"],
+        true
+    );
+    assert_eq!(
+        session.wallpaper(Some(b"GIF89a"), "then", &fake, &never)["ok"],
+        false
+    );
+    // In read-only mode nothing is set, also when it is switched on while the picture is written.
+    assert_eq!(
+        session.wallpaper(None, "later", &fake, &|| true)["ok"],
+        false
+    );
+    let asked = Cell::new(false);
+    let meanwhile = || asked.replace(true);
+    assert_eq!(
+        session.wallpaper(None, "later", &fake, &meanwhile)["ok"],
         false
     );
     assert_eq!(fake.log.borrow()[4..], ["wallpaper now 3"]);
     // "Save as" offers the file of the version shown, and writes only a .png that was chosen.
     assert_eq!(session.written(false), None);
     let shown = session.shown(Some(&png(4))).unwrap();
-    let never = || false;
     assert_eq!(
         save_chosen(&shown, "/home/me/a.PNG", &fake, &never, &never)["ok"],
         true

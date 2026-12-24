@@ -502,7 +502,9 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
                 "studio:wallpaper" => {
                     let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
                     open.session
-                        .wallpaper(edit.as_deref(), &stamp, platform.inner())
+                        .wallpaper(edit.as_deref(), &stamp, platform.inner(), &|| {
+                            app.state::<Shell>().read_only()
+                        })
                 }
                 _ if input["target"] == "reveal" => {
                     open.session

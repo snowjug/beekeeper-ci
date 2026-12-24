@@ -307,11 +307,17 @@ impl Platform for SystemPlatform {
         os::lock()
     }
 
-    fn set_wallpaper(&self, png: &[u8], stamp: &str) -> Result<(), SystemError> {
+    fn set_wallpaper(
+        &self,
+        png: &[u8],
+        stamp: &str,
+        allowed: &dyn Fn() -> bool,
+    ) -> Result<(), SystemError> {
         wallpaper::set(
             &self.data_dir.join("wallpaper"),
             stamp,
             png,
+            allowed,
             os::set_wallpaper,
         )
     }
