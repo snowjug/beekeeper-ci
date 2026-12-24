@@ -3,7 +3,8 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use beekeeper_core::bar::{
-    BLUR_GRACE_MS, Bar, Rect, accent_hex, assistant_bounds, numbered, pick_screen, sizes, theme,
+    BLUR_GRACE_MS, Bar, RENEW_AT_MOST_MS, REPLY_SETTLE_MS, Rect, accent_hex, assistant_bounds,
+    numbered, pick_screen, sizes, theme,
 };
 use beekeeper_core::security::may_record;
 
@@ -136,14 +137,22 @@ fn the_fallback_of_a_hide_does_nothing_once_the_bar_was_shown_or_hidden_again() 
 }
 
 #[test]
-fn a_page_that_was_given_the_microphone_is_loaded_anew_once_hidden() {
+fn a_hidden_page_that_recorded_is_loaded_anew_once_its_reply_is_done() {
     let mut bar = Bar::default();
     bar.show(0);
-    assert!(!bar.renew_once_hidden(), "it recorded nothing");
+    bar.gave_microphone();
+    assert_eq!(bar.renewal(10, true), None, "it is shown");
+    bar.hide();
+    assert_eq!(bar.renewal(100, true), Some(false), "a reply is on its way");
+    assert_eq!(bar.renewal(5_000, false), Some(false), "it may be said yet");
+    assert_eq!(bar.renewal(5_000 + REPLY_SETTLE_MS, false), Some(true));
+    assert_eq!(bar.renewal(9_000, false), None, "once");
+    // One that is always busy does not keep its page for ever.
+    bar.show(9_000);
     bar.gave_microphone();
     bar.hide();
-    assert!(bar.renew_once_hidden());
-    assert!(!bar.renew_once_hidden(), "once");
+    assert_eq!(bar.renewal(10_000, true), Some(false));
+    assert_eq!(bar.renewal(10_000 + RENEW_AT_MOST_MS, true), Some(true));
     // A window that did not come up is not up: nothing may record there (c-sec 042621 F3).
     bar.show(100);
     bar.not_shown();

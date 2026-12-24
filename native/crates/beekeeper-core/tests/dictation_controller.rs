@@ -7,6 +7,7 @@ use beekeeper_core::actions::Stops;
 use beekeeper_core::dictation::controller::{
     Alarm, Cancel, Dictation, Phase, Ports, Source, Target, Timer, Typed,
 };
+use beekeeper_core::dictation::text::post_process;
 use beekeeper_core::dictation::{messages, privileged};
 use serde_json::{Value, json};
 
@@ -48,6 +49,8 @@ struct App {
     deaf: RefCell<Option<&'static str>>,
     /// The session that the app was asked to hear.
     listening: Cell<u64>,
+    /// While a phrase is typed: cancelled, then asked for again.
+    restart_while_typing: Cell<bool>,
     me: RefCell<Weak<Dictation<App>>>,
 }
 
@@ -182,6 +185,13 @@ impl Ports for App {
         }
         let how = if paste { "paste" } else { "type" };
         self.note(format!("{how} {} {text:?}", target.id));
+        if self.restart_while_typing.replace(false)
+            && let Some(me) = self.me.borrow().upgrade()
+        {
+            me.cancel(Cancel::User);
+            me.toggle(Source::Hotkey);
+            return Typed::Stopped(0);
+        }
         if let Some(after) = self.recycled_after.get() {
             self.front.set(Some(Target {
                 pid: target.pid + 1,
@@ -629,7 +639,7 @@ fn types_each_phrase_as_the_app_hears_it() {
     dictation.heard_phrase(heard, "how are you question mark");
     assert_eq!(
         written(&dictation),
-        ["type 7 \"Hello there\"", "type 7 \" How are you?\""]
+        ["type 7 \"Hello there\"", "type 7 \" how are you?\""]
     );
     assert_eq!(dictation.phase(), Phase::Listening);
 
@@ -646,7 +656,7 @@ fn types_each_phrase_as_the_app_hears_it() {
     for line in [
         "type 7 \" Bye\"",
         "wake paused false",
-        "status done Hello there How are you? Bye",
+        "status done Hello there how are you? Bye",
         "esc false",
     ] {
         assert!(log.iter().any(|l| l == line), "{line} in {log:?}");
@@ -668,6 +678,7 @@ fn a_dictation_that_the_app_hears_ends_after_the_silence_of_the_settings() {
     dictation.ports().now.set(1500);
     dictation.heard_partial(heard, "one two");
     dictation.ports().now.set(2000);
+    dictation.heard_phrase(heard, "one two");
     dictation.expired(quiet);
     let (ms, quiet) = last(&dictation, Timer::Quiet);
     assert_eq!(ms, 1500);
@@ -688,6 +699,42 @@ fn a_dictation_that_the_app_hears_ends_after_the_silence_of_the_settings() {
             .ports()
             .has(&format!("status error {}", messages::NOTHING_HEARD))
     );
+}
+
+#[test]
+fn a_phrase_that_takes_a_while_to_read_does_not_end_the_dictation() {
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_partial(heard, "one");
+    let (_, quiet) = last(&dictation, Timer::Quiet);
+    // The silence of the settings passes while the phrase is still being read.
+    dictation.ports().now.set(2000);
+    dictation.expired(quiet);
+    assert!(!dictation.ports().has("finish listening"));
+    // It lands: what was said meanwhile is heard in a moment, before the silence ends it.
+    dictation.ports().now.set(2600);
+    dictation.heard_phrase(heard, "one");
+    assert_eq!(last(&dictation, Timer::Quiet).0, 800);
+    dictation.ports().now.set(3000);
+    dictation.heard_partial(heard, "two");
+    let (_, quiet) = last(&dictation, Timer::Quiet);
+    dictation.ports().now.set(3400);
+    dictation.expired(quiet);
+    assert!(!dictation.ports().has("finish listening"));
+    // Read soon: the silence is counted from the words, not from when they landed.
+    dictation.heard_phrase(heard, "two");
+    let (ms, quiet) = last(&dictation, Timer::Quiet);
+    assert_eq!(ms, 1600);
+    dictation.ports().now.set(5000);
+    dictation.expired(quiet);
+    assert!(dictation.ports().has("finish listening"));
+
+    // A phrase that never lands does not keep it listening.
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_partial(heard, "one");
+    let (_, quiet) = last(&dictation, Timer::Quiet);
+    dictation.ports().now.set(7000);
+    dictation.expired(quiet);
+    assert!(dictation.ports().has("finish listening"));
 }
 
 #[test]
@@ -714,13 +761,61 @@ fn keeps_for_the_clipboard_what_it_may_no_longer_type() {
     dictation.heard_end(heard, Ok(()));
     assert_eq!(
         written(&dictation),
-        ["type 7 \"One\"", "copy \"Two Three\""]
+        ["type 7 \"One\"", "copy \"two three\""]
     );
     assert!(
         dictation
             .ports()
             .has(&format!("status done {}", messages::COPIED))
     );
+}
+
+#[test]
+fn phrases_read_as_one_text_however_they_are_paused() {
+    for phrases in [
+        &["well hyphen", "known"][..],
+        &["hello", "comma how are you"],
+        &["open quote fine", "close quote then full stop", "the next"],
+        &["first line new line", "second"],
+    ] {
+        let (dictation, heard) = heard_by_the_app();
+        for phrase in phrases {
+            dictation.heard_phrase(heard, phrase);
+        }
+        let typed: String = written(&dictation)
+            .iter()
+            .map(|line| {
+                serde_json::from_str::<String>(&line["type 7 ".len()..]).expect("what was typed")
+            })
+            .collect();
+        assert_eq!(
+            typed,
+            post_process(&phrases.join(" "), true, None),
+            "{phrases:?}"
+        );
+    }
+}
+
+#[test]
+fn a_failure_after_the_first_words_is_still_told() {
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_phrase(heard, "one");
+    dictation.heard_end(heard, Err("The microphone stopped: unplugged".to_string()));
+    assert!(
+        dictation
+            .ports()
+            .has(&format!("status error {}", messages::FAILED))
+    );
+    assert!(!dictation.ports().has("status done"));
+}
+
+#[test]
+fn a_phrase_typed_late_does_not_stop_the_next_dictation() {
+    let (dictation, heard) = heard_by_the_app();
+    dictation.ports().restart_while_typing.set(true);
+    dictation.heard_phrase(heard, "one");
+    assert_eq!(dictation.phase(), Phase::Listening);
+    assert!(!dictation.ports().has("finish listening"));
 }
 
 #[test]
