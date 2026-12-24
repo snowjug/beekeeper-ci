@@ -153,6 +153,23 @@ impl Desk {
         }
     }
 
+    /// `privacy:clearNotes`: how many notes were deleted, once that is on the disk.
+    pub fn clear_notes(&self) -> Result<usize, String> {
+        self.reread();
+        let count = {
+            let mut notes = lock(&self.notes);
+            if !notes.readable() {
+                return Err("Another program holds your notes. Try again.".to_string());
+            }
+            notes.clear()
+        };
+        if !self.save() {
+            return Err("Not saved yet. Beekeeper keeps trying.".to_string());
+        }
+        self.remove_earlier("notes.json")?;
+        Ok(count)
+    }
+
     fn save_books(&self) -> bool {
         let mut saved = true;
         let mut timers = lock(&self.timers);
@@ -233,10 +250,24 @@ impl Desk {
             .clear()
             .ok_or("The history could not be read.")?;
         self.forget_conversation();
-        if self.changed() {
-            Ok(count)
-        } else {
-            Err("The history could not be saved.".to_string())
+        if !self.changed() {
+            return Err("The history could not be saved.".to_string());
+        }
+        self.remove_earlier("history.json")?;
+        Ok(count)
+    }
+
+    /// The copy that the Electron app kept goes with what is cleared: this app takes its place.
+    fn remove_earlier(&self, name: &str) -> Result<(), String> {
+        let Some(folder) = &self.electron else {
+            return Ok(());
+        };
+        match std::fs::remove_file(folder.join(name)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                eprintln!("The old {name} could not be removed: {error}");
+                Err("The old app's copy could not be removed. Try again.".to_string())
+            }
+            _ => Ok(()),
         }
     }
 

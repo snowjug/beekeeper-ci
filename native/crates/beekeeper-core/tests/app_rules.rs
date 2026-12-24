@@ -38,7 +38,12 @@ fn a_window_is_given_only_the_settings_that_its_page_reads() {
         view["keysSaved"],
         json!({ "speechKey": true, "elevenLabsKey": false })
     );
-    assert_eq!(settings::view_for("settings", &all, |_| false), all);
+    // The settings window has all of them, and the key hints its page reads.
+    let mut whole = settings::view_for("settings", &all, |_| false);
+    let secrets = whole.as_object_mut().unwrap().remove("secrets").unwrap();
+    assert_eq!(whole, all);
+    assert_eq!(secrets["elevenLabsKey"], json!(null));
+    assert_eq!(secrets["llmKeys"], json!({}));
 }
 
 #[test]

@@ -7,6 +7,7 @@
 
 pub mod assistant;
 pub mod datetime;
+pub mod hindi;
 pub mod info;
 pub mod normalize;
 pub mod productivity;

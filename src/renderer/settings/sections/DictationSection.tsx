@@ -6,6 +6,7 @@ import {
   ToggleRow,
   type SelectOption,
 } from '@renderer/components/forms';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController, useSetter, useSettingsStore, useView } from '../context';
 import { describeDictationNotice, resolveFor } from '../lib/engines';
 import { SliderField } from '../ui/fields';
@@ -85,19 +86,22 @@ export function DictationSection() {
             }}
           />
         </SettingRow>
-        <SettingRow
-          label="How the text is entered"
-          description="Paste is faster; uses the clipboard."
-        >
-          <SelectField
+        {/* The Rust app only types; it has no paste. */}
+        {inNativeApp() ? null : (
+          <SettingRow
             label="How the text is entered"
-            value={dictation.method}
-            options={METHODS}
-            onChange={(method) => {
-              if (isMethod(method)) setDictation('method', method);
-            }}
-          />
-        </SettingRow>
+            description="Paste is faster; uses the clipboard."
+          >
+            <SelectField
+              label="How the text is entered"
+              value={dictation.method}
+              options={METHODS}
+              onChange={(method) => {
+                if (isMethod(method)) setDictation('method', method);
+              }}
+            />
+          </SettingRow>
+        )}
         <SettingRow label="Stop after silence">
           <SliderField
             label="Stop after silence"

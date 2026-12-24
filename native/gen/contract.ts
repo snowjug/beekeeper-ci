@@ -18,6 +18,7 @@ import { UNITS } from '../../src/main/commands/lib/units';
 import type { AnyCommandModule, RunContext } from '../../src/main/commands/types';
 import { kindOfCommand } from '../../src/main/hive/tools/effects';
 import { lockedSettings } from '../../src/main/services/settingsStore';
+import { buildSettingsView } from '../../src/main/settingsView';
 import { splitForWhisper, trimSilence } from '../../src/main/speech/audio';
 import { APP_ALIASES, normalizeAppName } from '../../src/main/system/appAliases';
 import { isNoiseName, mergeApps } from '../../src/main/system/appIndex';
@@ -373,6 +374,339 @@ async function calcCases(): Promise<unknown> {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Hindi and Hinglish (commands/hindi of the Rust crate): the words of the app, and what it makes of utterances
+// ---------------------------------------------------------------------------
+
+import ts from 'typescript';
+import { APPS } from '../../src/main/commands/hindi/apps';
+import { endsWhatIsGoingOn } from '../../src/main/commands/hindi/ending';
+import glossSource from '../../src/main/commands/hindi/gloss.ts?raw';
+import { normalizeUtterance } from '../../src/main/commands/hindi/normalize';
+import numbersSource from '../../src/main/commands/hindi/numbers.ts?raw';
+import { PLACES } from '../../src/main/commands/hindi/places';
+import { VOCABULARY } from '../../src/main/commands/hindi/vocabulary';
+import { readExactly } from '../../src/main/commands/text';
+import { HINGLISH_MARKERS } from '../../src/shared/assistant/hinglish';
+import hindiPhrases from './hindi-phrases.json';
+
+/** Tables that a module of the Hindi pipeline keeps to itself, read from the literals of its source. */
+function tablesOf(source: string, names: readonly string[]): Record<string, unknown> {
+  const file = ts.createSourceFile('table.ts', source, ts.ScriptTarget.Latest, true);
+  const literal = (node: ts.Node): unknown => {
+    if (ts.isStringLiteralLike(node)) return node.text;
+    if (ts.isNumericLiteral(node)) return Number(node.text);
+    if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.MinusToken) {
+      return -Number(literal(node.operand));
+    }
+    if (ts.isArrayLiteralExpression(node)) return node.elements.map(literal);
+    if (ts.isNewExpression(node) && node.arguments?.length === 1) {
+      return literal(node.arguments[0] as ts.Expression);
+    }
+    if (ts.isObjectLiteralExpression(node)) {
+      return Object.fromEntries(
+        node.properties.map((property) => {
+          if (!ts.isPropertyAssignment(property)) throw new Error(property.getText());
+          return [(property.name as ts.Identifier).text, literal(property.initializer)];
+        }),
+      );
+    }
+    throw new Error(`not a literal table: ${node.getText()}`);
+  };
+  const declared = file.statements
+    .filter(ts.isVariableStatement)
+    .flatMap((statement) => [...statement.declarationList.declarations]);
+  return Object.fromEntries(
+    names.map((name) => {
+      const value = declared.find((one) => one.name.getText() === name)?.initializer;
+      if (value === undefined) throw new Error(`no table ${name}`);
+      return [name, literal(value)];
+    }),
+  );
+}
+
+const NUMBER_TABLES = tablesOf(numbersSource, [
+  'HINDI_WORDS',
+  'SCALES',
+  'ENGLISH_WORDS',
+  'ENGLISH_SCALES',
+  'FRACTIONS',
+  'ROMAN_WORDS',
+  'ROMAN_SCALES',
+  'LATIN_ENGLISH',
+  'LATIN_SCALES',
+  'ROMAN_FRACTIONS',
+]);
+
+/** Each symbol's spellings as they are said. */
+const SPELLINGS = new Map<string, string[]>();
+for (const [symbol, list] of [...VOCABULARY, ...PLACES, ...APPS]) {
+  const [sym = ''] = symbol.split('=');
+  const said = list
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((spelling) => spelling.replace(/^!+/, '').replace(/_/g, ' '));
+  SPELLINGS.set(sym, [...(SPELLINGS.get(sym) ?? []), ...said]);
+}
+
+/** A sentence that each spelling of a symbol is tried in ("%"), where "% करो" would say too little. */
+const FRAMES: Record<string, string> = {
+  APP: '% खोलो',
+  APPW: 'क्रोम % बंद करो',
+  CITY: '% का मौसम',
+  UNIT: '5 % को मील में बदलो',
+  OPEN: 'क्रोम %',
+  OFF: 'क्रोम %',
+  START: 'डार्क मोड %',
+  SET: '5 मिनट का टाइमर %',
+  PLAY: 'यूट्यूब पर गाने %',
+  INC: 'आवाज़ %',
+  DEC: 'ब्राइटनेस %',
+  TELL: 'समय %',
+  SEARCH: 'पायथन %',
+  TIMER: '5 मिनट का % लगाओ',
+  ALARM: 'कल सुबह 7 बजे का % लगाओ',
+  REMINDER: 'मेरे % दिखाओ',
+  NOTE: '% करो दूध लाना',
+  NOTES: 'मेरे % दिखाओ',
+  MIN: '5 % का टाइमर',
+  HOUR: '2 % का टाइमर',
+  SEC: '30 % का टाइमर',
+  DAY: 'आज कौन सा %',
+  DAYU: '2 % बाद याद दिलाना',
+  WEEK: '2 % बाद मुझे बताने की याद दिलाना',
+  DAYW: '% को बारिश होगी',
+  BAJE: 'सात % का अलार्म',
+  MORNING: '% 7 बजे अलार्म',
+  NOON: '% 12 बजे अलार्म',
+  EVENING: '% 6 बजे अलार्म',
+  NIGHT: '% 12 बजे अलार्म',
+  MIDNIGHT: '% का अलार्म',
+  AMPM: '7 % अलार्म',
+  TODAY: '% का मौसम',
+  TOMORROW: '% बारिश होगी',
+  DAYAFTER: '% का मौसम',
+  WEEKEND: '% का मौसम',
+  VOLUME: '% बढ़ाओ',
+  SOUND: '% बंद करो',
+  BRIGHT: '% कम करो',
+  PC: '% बंद करो',
+  SCREEN: '% लॉक करो',
+  NUM: '% मिनट का टाइमर',
+  DOT: 'गूगल % खोलो',
+};
+
+/** The words of the random sentences that no vocabulary lists. */
+const SAID_NUMBERS = [
+  '0 1 2 5 7 10 12 30 50 100 2.5 1,000 24 75',
+  'एक दो तीन पाँच सात दस बारह बीस पचास सौ हज़ार लाख करोड़ डेढ़ ढाई आधा सवा पौने साढ़े',
+  'वन टू फाइव ट्वेंटी ek do paanch das bees sau dedh sadhe one two five twenty hundred',
+]
+  .join(' ')
+  .split(' ');
+const FREE_WORDS = (
+  'चाय दूध माँ मीटिंग गाने बिरयानी रेसिपी रोहतक बिल्ली फोन करने लाने दरवाज़ा पंखा serendipity ' +
+  'lofi pasta mom meeting doodh edge browser ब्राउज़र qzq'
+).split(' ');
+const MARKS = ['+', '-', '*', '×', '/', '÷', '^', '=', '%', ',', '.', '?', '।', '"', '-', ':'];
+const CLOCKS = [
+  '7',
+  '6',
+  '12',
+  '9',
+  'सात',
+  'साढ़े पाँच',
+  'पौने आठ',
+  'सवा दो',
+  '7:30',
+  '19:45',
+  '0',
+];
+
+/** The symbols of each kind of request, and the words that go with any. */
+const TOPICS = [
+  'TIMER DUR SET START CANCEL DEL OFF STOPW LEFT HOWMUCH TIME TELL ALL MY KA W',
+  'ALARM CLK WAKE SET CANCEL TELL WHEN ALL TODAY TOMORROW DUR',
+  'REMINDER REMINDV YAAD DILA CLK DUR KA KO ME MY W DO GIVE TOMORROW TELL CANCEL',
+  'NOTE NOTES DO WRITE SAVE KEEP YAAD DEL CANCEL TELL SEARCH ABOUT IN KA LAST ALL W BE',
+  'VOLUME SOUND MUTE UNMUTE INC DEC NUM PERCENT SET THODA MAX MINW OFF START HOWMUCH WHAT TILL',
+  'BRIGHT SCREEN INC DEC NUM PERCENT SET MAX MINW KA HOWMUCH TELL',
+  'DARK LIGHTM MODE THEME START OFF CHANGE SET PLAY PUT',
+  'SCREENSHOT SCREEN CAPTURE PHOTO TAKE KA',
+  'LOCK PC SCREEN BE RECYCLE EMPTY DEL FROM ALL',
+  'PC SHUTDOWN RESTART SLEEPM OFF AGAIN START PUT MODE IN BE NO',
+  'DASHBOARD SETTINGS OPEN WIFI BLUETOOTH DISPLAY BRIGHT SOUND START TELL PLAY',
+  'TIME BAJE DATE DAY CITY IN KA WHAT HOWMUCH WHICH TELL TODAY NOW W',
+  'WEATHER RAIN SNOW HOT COLD TEMP UMBRELLA STORM SUNNY CLOUDY WINDY FORECAST CITY IN KA TODAY ' +
+    'TOMORROW DAYAFTER DAYW WEEKEND NIGHT MORNING EVENING NOON WHAT HOW FUT W',
+  'AND CITY IN KA WHAT HOW TOMORROW DAYAFTER DAYW WEEKEND NIGHT NOON',
+  'BATTERY CHARGE HOWMUCH LEFT SET WHAT PERCENT PC',
+  'PC CPU RAM DISK SPACE FREE LEFT USAGE INFO HOWMUCH TELL WHAT ABOUT START FROM WHEN DER TIME',
+  'NUM PLUS NUM MINUS NUM TIMES DIV POWER PERCENT KA KO FROM IN AND SQRT CBRT SQUARE CUBE DEC',
+  'NUM UNIT UNIT IN KO HOWMUCH CONVERT CHANGE FROM',
+  'MEANING W KA WHAT TELL WORD',
+  'HELP COMMANDS CAN WHAT YOU SAY I ME ALL',
+  'CIRCLE CIRCLETOSEARCH SEARCH SCREEN THAT WHAT ON',
+  'GREET BRIEFING DAY HOW MY TODAY TELL PLAY',
+  'REPEAT AGAIN TELL SAY PLAY THAT WHAT YOU DICTATE VOICE TYPE WRITE I START MODE',
+  'COPY ANSWER THAT KA LAST',
+  'OPEN START PLAY GO ON KO APP APP APPW W DOT PHOTO IN CITY',
+  'OFF APP APPW W KO BE',
+  'SEARCH APP PLAY SET ON W ABOUT IN',
+  'YES NO DEL ALL THAT NOTE DUR CLK FOR AFTER',
+];
+const STOPS = 'NEVERMIND STOPW OFF QUIET CANCEL THAT ME NOW KO GO NO YES DO FILLER BE HOTA W';
+const COMMON = 'FILLER DO GIVE BE KA KO ME MY NOW THAT NO YES WHAT PAST FUT AND IN ON OFF'.split(
+  ' ',
+);
+
+/** Numbers in [0, 1) that are the same at every run (mulberry32). */
+function seeded(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let mixed = Math.imul(state ^ (state >>> 15), state | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const VOWEL_SLIPS: Record<string, string> = Object.fromEntries(
+  ['ीि', 'ूु', 'ेै', 'ोौ', 'ंँ'].flatMap(([a = '', b = '']) => [
+    [a, b],
+    [b, a],
+  ]),
+);
+
+/** A spelling slip somewhere: a vowel written as another or a nukta left out, a letter dropped, doubled or swapped. */
+function slipped(text: string, random: () => number): string {
+  const letters = Array.from(text);
+  const at = Math.floor(random() * letters.length);
+  const letter = letters[at] ?? '';
+  const other = letter === '\u093C' ? '' : VOWEL_SLIPS[letter];
+  const kind = Math.floor(random() * 4);
+  if (kind === 0 && other !== undefined) letters[at] = other;
+  else if (kind === 1) letters.splice(at, 1);
+  else if (kind === 2) letters.splice(at, 0, letter);
+  else letters.splice(at, 2, ...letters.slice(at, at + 2).reverse());
+  return letters.join('');
+}
+
+/** Sentences of random words of one kind of request each, some with a quoted word or a slip. */
+function madeUp(topics: readonly string[], each: number): string[] {
+  const random = seeded(2026);
+  const pick = (list: readonly string[]): string =>
+    list[Math.floor(random() * list.length)] as string;
+  const word = (sym: string): string => {
+    if (sym === 'NUM') return pick(SAID_NUMBERS);
+    if (sym === 'W') return pick(FREE_WORDS);
+    if (sym === 'DUR') {
+      return `${pick(SAID_NUMBERS)} ${word(pick(['MIN', 'HOUR', 'SEC', 'DAY', 'WEEK']))}`;
+    }
+    if (sym === 'CLK') {
+      const day = random() < 0.3 ? `${word(pick(['TODAY', 'TOMORROW']))} ` : '';
+      const part = random() < 0.5 ? `${word(pick(['MORNING', 'NOON', 'EVENING', 'NIGHT']))} ` : '';
+      const unit = random() < 0.85 ? ` ${word(random() < 0.8 ? 'BAJE' : 'AMPM')}` : '';
+      return `${day}${part}${pick(CLOCKS)}${unit}`;
+    }
+    const spellings = SPELLINGS.get(sym);
+    if (spellings === undefined) throw new Error(`no spelling of ${sym}`);
+    return pick(spellings);
+  };
+  return topics.flatMap((topic) => {
+    const symbols = topic.split(' ');
+    return Array.from({ length: each }, () => {
+      const words = Array.from({ length: 1 + Math.floor(random() * 6) }, () => {
+        const roll = random();
+        if (roll < 0.75) return word(pick(symbols));
+        if (roll < 0.9) return word(pick(COMMON));
+        if (roll < 0.96) return word(pick(['W', 'NUM', 'APP', 'CITY', 'UNIT']));
+        return pick(MARKS);
+      });
+      if (random() < 0.05) {
+        const at = Math.floor(random() * words.length);
+        words[at] = `"${words[at]}"`;
+      }
+      const text = words.join(' ');
+      return random() < 0.1 ? slipped(text, random) : text;
+    });
+  });
+}
+
+/** Every spelling of every symbol in a sentence of its own, apps also with a slip; the number words too. */
+function framed(): string[] {
+  const random = seeded(7);
+  const words = [...SPELLINGS].flatMap(([sym, spellings]) =>
+    spellings.flatMap((spelling) => {
+      const frame = FRAMES[sym] ?? '% करो';
+      const sentences = [frame.replace('%', spelling)];
+      if (sym === 'APP') sentences.push(frame.replace('%', slipped(spelling, random)));
+      return sentences;
+    }),
+  );
+  const numbers = Object.values(NUMBER_TABLES).flatMap((table) =>
+    (table as unknown[][]).flatMap((row) =>
+      String(row.at(-1))
+        .split(' ')
+        .flatMap((spelling) => {
+          const number = spelling.replace('*', '');
+          return [`${number} मिनट का टाइमर लगाओ`, `साढ़े ${number} सौ गुणा ${number}`];
+        }),
+    ),
+  );
+  return [...words, ...numbers];
+}
+
+/** The longest utterance that is rewritten and longer ones, counted in UTF-16 units. */
+const padded = (words: string, length: number, end = ''): string =>
+  words + ' '.repeat(length - words.length - end.length) + end;
+const BOUNDARIES = [
+  padded('volume badha do', 400),
+  padded('volume badha do', 401),
+  padded('volume badha do', 401, '😀'),
+  // Within the limit as said, over it once the quoted name is set aside.
+  padded('5 मिनट का टाइमर', 400, '"a"'),
+];
+
+/** What `normalizeUtterance` makes of an utterance, typed and (where that differs) heard. */
+function hindiCases(): unknown {
+  const texts = [
+    ...new Set([...hindiPhrases, ...BOUNDARIES, ...framed(), ...madeUp(TOPICS, 80), ...phrases]),
+  ];
+  const changed: [string, string][] = [];
+  const unchanged: { en: string[]; hi: string[] } = { en: [], hi: [] };
+  const heard: [string, [string, string, boolean]][] = [];
+  for (const text of texts) {
+    const typed = normalizeUtterance(text);
+    if (typed.changed && typed.locale === 'hi') changed.push([text, typed.text]);
+    else if (!typed.changed && typed.text === text) unchanged[typed.locale].push(text);
+    else throw new Error(`neither rewritten nor left as it was: ${text}`);
+    const exact = readExactly(true, () => normalizeUtterance(text));
+    if (exact.text !== typed.text || exact.locale !== typed.locale) {
+      heard.push([text, [exact.text, exact.locale, exact.changed]]);
+    }
+  }
+  const endings = [...new Set([...hindiPhrases, ...madeUp([STOPS], 300)])];
+  return {
+    // Rewritten into English (locale "hi"), and returned as said, by locale.
+    changed: Object.fromEntries(changed),
+    unchanged,
+    heard: Object.fromEntries(heard),
+    // endsWhatIsGoingOn.
+    endings: Object.fromEntries(endings.map((text) => [text, endsWhatIsGoingOn(text)])),
+  };
+}
+
+/** The words of the Hindi pipeline. */
+const HINDI_LEXICON = {
+  markers: HINGLISH_MARKERS,
+  vocabulary: VOCABULARY,
+  places: PLACES,
+  apps: APPS,
+  numbers: NUMBER_TABLES,
+  gloss: tablesOf(glossSource, ['GLOSS', 'ENGLISH_PASS', 'VALUE_SYMS']),
+};
+
 export default {
   channels: {
     invoke: INVOKE_CHANNELS,
@@ -384,6 +718,8 @@ export default {
     ),
   },
   'settings-views': { fields: SETTINGS_FIELDS, keysSaved: KEYS_SAVED },
+  // The key hints that the settings window is given where there are no keys (buildSettingsView).
+  'settings-secrets': buildSettingsView(SettingsSchema.parse({}), { mask: () => null }).secrets,
   // What each window may change of the settings (settingsWrites.ts), with what it refuses of some changes.
   'settings-writes': {
     writes: SETTINGS_WRITES,
@@ -459,4 +795,6 @@ export default {
       bottomMargin: ASSISTANT_BOTTOM_MARGIN,
     },
   },
+  'hindi-lexicon': HINDI_LEXICON,
+  'hindi-cases': hindiCases(),
 };

@@ -13,6 +13,8 @@ pub mod guardian;
 pub mod hotkeys;
 pub mod ipc;
 pub mod listener;
+pub mod llm;
+pub mod login;
 pub mod packs;
 pub mod processes;
 pub mod schema;

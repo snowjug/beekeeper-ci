@@ -1,10 +1,11 @@
 import { SettingsGroup } from '@renderer/components/forms';
 import { More } from '@renderer/components/More';
 import { modelManifest } from '@shared/models';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { LICENSE_URL } from '../../lib/links';
 import { useController } from '../../context';
 import { LinkButton } from '../../ui/LinkButton';
-import { MIT_EXCERPT, THIRD_PARTY_NOTICES } from './notices';
+import { MIT_EXCERPT, NATIVE_NOTICES, THIRD_PARTY_NOTICES } from './notices';
 
 export function LicenseCard() {
   const controller = useController();
@@ -33,13 +34,14 @@ export function LicenseCard() {
 }
 
 export function ThirdPartyNotices() {
+  const native = inNativeApp();
   return (
     <SettingsGroup
       title="Third-party notices"
-      more={`Plus the ${modelManifest.license}-licensed Vosk speech model, the downloadable Whisper and natural voice models, and other open-source packages listed in the project's package-lock.json. Thank you to every maintainer.`}
+      more={`Plus the ${modelManifest.license}-licensed Vosk speech model, the downloadable Whisper and natural voice models, and other open-source packages listed in the project's ${native ? 'package-lock.json and native/Cargo.lock' : 'package-lock.json'}. Thank you to every maintainer.`}
     >
       <ul className="divide-y divide-line">
-        {THIRD_PARTY_NOTICES.map((notice) => (
+        {(native ? NATIVE_NOTICES : THIRD_PARTY_NOTICES).map((notice) => (
           <li key={notice.name} className="flex items-center justify-between gap-4 px-4 py-2.5">
             <div className="min-w-0">
               <p className="text-[13.5px] leading-5 font-medium text-fg">{notice.name}</p>

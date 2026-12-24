@@ -4,6 +4,7 @@
 ["\"c:\\programdata\\..\\users\\me\\secret.txt\" what is the total",true],
 ["\"chrom\" is close to one app on this PC",false],
 ["\"x\" is close to a few apps on this PC",false],
+["%s: a browser that only the memory says is not named in what is spoken",false],
 ["'\\\\server\\share\\budget.xlsx' what is the total",true],
 ["**Sunny** in [Paris](https://example.com) at 18°C",false],
 ["- By kind of file and month · 3 folders: `Documents\\2026-11` 1, `Images\\2026-10` 1, `Images\\2026-11` 1",true],

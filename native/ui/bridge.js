@@ -25,8 +25,12 @@
     'speech:removePack',
     'voice:modelRemove',
     'settings:update',
+    'hotkeys:set',
+    'privacy:clearNotes',
     'onboarding:finish',
+    // These build a window, which WebView2 can't do while it waits for the answer on its own thread.
     'window:openSettings',
+    'window:openOnboarding',
   ]);
   const { role, events } = window.__BEEKEEPER__;
   const keeps = new Map(events);
