@@ -155,7 +155,20 @@ impl HistoryBook {
             summary: head(js_trim(&summarize(row.cards)), MAX_SUMMARY).to_string(),
             task: None,
         };
-        self.entries.insert(0, entry);
+        // In the order asked: a slow answer that ends after a later one does not become the latest. Rows without a
+        // number, loaded from the file or long ago, are older than any.
+        let older = |kept: &Entry| {
+            self.asked
+                .iter()
+                .find(|(_, id)| *id == kept.id)
+                .is_none_or(|(number, _)| *number < request)
+        };
+        let place = self
+            .entries
+            .iter()
+            .position(older)
+            .unwrap_or(self.entries.len());
+        self.entries.insert(place, entry);
         self.entries.truncate(MAX_ENTRIES);
         self.asked.push((request, row.id));
         let extra = self.asked.len().saturating_sub(4 * MAX_TURNS);

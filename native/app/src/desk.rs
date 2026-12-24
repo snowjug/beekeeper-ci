@@ -231,6 +231,11 @@ impl Desk {
         lock(&self.confirms).cancel(None);
     }
 
+    /// The bar was put away: see `Confirmations::disarm_power`.
+    pub fn disarm_power(&self) {
+        lock(&self.confirms).disarm_power();
+    }
+
     /// Drops the question, or all of them; how many.
     pub fn cancel_pending(&self, id: Option<&str>) -> usize {
         lock(&self.confirms).cancel(id)
@@ -296,6 +301,11 @@ impl Desk {
         lock(&self.turns).clear();
         *lock(&self.last_answer) = None;
         lock(&self.confirms).cancel(None);
+    }
+
+    /// "forget that" and the numbers of a list that was shown mean nothing any more.
+    pub fn forget_shown_memories(&self) {
+        lock(&self.memory).forget_shown();
     }
 
     pub fn running(&self) -> Value {
