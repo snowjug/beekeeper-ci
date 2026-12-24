@@ -12,7 +12,10 @@ use beekeeper_core::bar::{
     theme,
 };
 use beekeeper_core::dictation::controller::{Cancel, Source};
-use beekeeper_core::hotkeys::{self, Accelerator, SHORTCUTS, shortcut_of, takes_screenshot};
+use beekeeper_core::hotkeys::{
+    self, Accelerator, SHORTCUTS, opens_bar, shortcut_of, takes_screenshot,
+};
+use beekeeper_core::login::{self, LoginItem};
 use beekeeper_core::security::own_page;
 use beekeeper_core::studio::capture_folder;
 use beekeeper_core::{commands, ipc, settings};
@@ -511,11 +514,15 @@ impl hotkeys::Registry for Keys<'_> {
             .is_ok()
     }
 
-    fn unregister(&mut self, accelerator: &Accelerator) {
+    fn unregister(&mut self, accelerator: &Accelerator) -> bool {
         let accelerator = accelerator.for_system();
-        if let Err(error) = self.0.global_shortcut().unregister(accelerator.as_str()) {
-            eprintln!("The shortcut {accelerator} could not be let go: {error}");
-        }
+        self.0
+            .global_shortcut()
+            .unregister(accelerator.as_str())
+            .inspect_err(|error| {
+                eprintln!("The shortcut {accelerator} could not be let go: {error}");
+            })
+            .is_ok()
     }
 }
 
@@ -614,9 +621,10 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             let esc = escape::is_escape(pressed);
             let dictating = dictation::shortcut(&settings).as_ref() == Some(pressed);
             let screenshot = takes_screenshot(&settings, is_pressed);
+            let opens = opens_bar(&settings, is_pressed);
             if event.state() == ShortcutState::Released {
                 // Push-to-talk: the key that opened the bar was let go.
-                if !(esc || dictating || screenshot) && settings["voice"]["pushToTalk"] == true {
+                if opens && !dictating && settings["voice"]["pushToTalk"] == true {
                     on_main(app, |app| {
                         if visible(app) {
                             let submit = json!({ "submit": true });
@@ -630,7 +638,7 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                 dictation::toggle(app, Source::Hotkey);
             } else if screenshot {
                 capture(app);
-            } else {
+            } else if opens {
                 on_main(app, |app| toggle(app, "hotkey"));
             }
         })
@@ -683,55 +691,82 @@ fn unregister_shortcuts(app: &AppHandle, settings: &Value) {
     }
 }
 
-/// The tray's switch of the wake word, kept in step with the settings.
-struct WakeSwitch(CheckMenuItem<Wry>);
+/// The tray's switches, kept in step with the settings.
+struct TraySwitches {
+    wake: CheckMenuItem<Wry>,
+    login: CheckMenuItem<Wry>,
+}
 
 fn wake_word_on(settings: &Value) -> bool {
     settings["voice"]["wakeWord"] == true
 }
 
-fn show_wake_switch(app: &AppHandle, settings: &Value) {
-    if let Some(switch) = app.try_state::<WakeSwitch>()
-        && let Err(error) = switch.0.set_checked(wake_word_on(settings))
-    {
-        eprintln!("The tray could not show the wake word: {error}");
+fn starts_at_login(settings: &Value) -> bool {
+    settings["general"]["startWithWindows"] == true
+}
+
+fn show_switches(app: &AppHandle, settings: &Value) {
+    let Some(switches) = app.try_state::<TraySwitches>() else {
+        return;
+    };
+    for (switch, on) in [
+        (&switches.wake, wake_word_on(settings)),
+        (&switches.login, starts_at_login(settings)),
+    ] {
+        if let Err(error) = switch.set_checked(on) {
+            eprintln!("The tray could not show a setting: {error}");
+        }
     }
 }
 
-/// The menu has ticked or cleared the box already: the choice is written as the first-run screen writes it.
-fn switch_wake_word(app: &AppHandle) {
-    let on = app.state::<WakeSwitch>().0.is_checked().unwrap_or(false);
+/// The menu has ticked or cleared the box already: the choice is written as the settings window writes it.
+fn switch_setting(
+    app: &AppHandle,
+    switch: &CheckMenuItem<Wry>,
+    section: &'static str,
+    field: &'static str,
+) {
+    let on = switch.is_checked().unwrap_or(false);
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let patch = json!({ "voice": { "wakeWord": on } });
+        let patch = json!({ section: { field: on } });
         if let Err(why) = change_settings(&app, ASSISTANT, &patch) {
             desk::notify(&app, "Beekeeper", &why);
         }
         // Queued after the change is applied: the box shows what holds.
         on_main(&app, |app| {
-            show_wake_switch(app, &app.state::<Shell>().settings())
+            show_switches(app, &app.state::<Shell>().settings())
         });
     });
 }
 
-/// The menu has ticked or cleared the box already: the program is made to start at sign-in, or not, to match.
-fn switch_autostart(app: &AppHandle, switch: &CheckMenuItem<Wry>) {
-    let on = switch.is_checked().unwrap_or(false);
-    let autostart = app.autolaunch();
-    let done = if on {
-        autostart.enable()
-    } else {
-        autostart.disable()
-    };
-    if let Err(error) = done {
-        desk::notify(
-            app,
-            "Beekeeper",
-            &format!("It couldn't be changed: {error}"),
-        );
-        if let Err(error) = switch.set_checked(!on) {
-            eprintln!("The tray could not show the start at sign-in: {error}");
-        }
+/// The system's registration of this app's start at sign-in.
+struct SignIn<'a>(&'a AppHandle);
+
+impl LoginItem for SignIn<'_> {
+    fn is_on(&self) -> bool {
+        self.0.autolaunch().is_enabled().unwrap_or(false)
+    }
+
+    fn set(&self, on: bool) -> Result<(), String> {
+        let autostart = self.0.autolaunch();
+        let done = if on {
+            autostart.enable()
+        } else {
+            autostart.disable()
+        };
+        done.map_err(|error| error.to_string())
+    }
+}
+
+/// The start at sign-in follows the setting. A debug build registers nothing: it would replace the installed app's.
+fn follow_login(app: &AppHandle, settings: &Value) {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    if let Err(why) = login::follow(settings, &SignIn(app)) {
+        let why = format!("Start at sign-in couldn't be changed: {why}");
+        desk::notify(app, "Beekeeper", &why);
     }
 }
 
@@ -763,20 +798,19 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
     let screenshot = MenuItem::with_id(app, "capture", "Capture screen", true, None::<&str>)?;
     let dictate = MenuItem::with_id(app, "dictate", "Start dictation", true, None::<&str>)?;
-    let on = wake_word_on(&app.state::<Shell>().settings());
+    let settings = app.state::<Shell>().settings();
     let wake = CheckMenuItem::with_id(
         app,
         "wake",
         "Listen for the wake word",
         true,
-        on,
+        wake_word_on(&settings),
         None::<&str>,
     )?;
     let notes = MenuItem::with_id(app, "notes", "Notes", true, None::<&str>)?;
     let timers = MenuItem::with_id(app, "timers", "Timers", true, None::<&str>)?;
     let settings_item = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
     let tour = MenuItem::with_id(app, "tour", "Welcome tour", true, None::<&str>)?;
-    // The system's own registration is what it shows: the Electron app's setting starts that app, not this one.
     let at_login = CheckMenuItem::with_id(
         app,
         "autostart",
@@ -786,10 +820,9 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             "Start at login"
         },
         true,
-        app.autolaunch().is_enabled().unwrap_or(false),
+        starts_at_login(&settings),
         None::<&str>,
     )?;
-    let login_switch = at_login.clone();
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -808,7 +841,10 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             &quit,
         ],
     )?;
-    app.manage(WakeSwitch(wake));
+    app.manage(TraySwitches {
+        wake,
+        login: at_login,
+    });
     let mut tray = TrayIconBuilder::new()
         .tooltip("Beekeeper")
         .menu(&menu)
@@ -818,10 +854,16 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             "capture" => capture(app),
             "dictate" => dictation::toggle(app, Source::Tray),
             list @ ("notes" | "timers") => show_view(app, "tray", Some(list)),
-            "wake" => switch_wake_word(app),
+            "wake" => {
+                let wake = &app.state::<TraySwitches>().wake;
+                switch_setting(app, wake, "voice", "wakeWord");
+            }
             "settings" => open_settings(app, None),
             "tour" => open_tour(app),
-            "autostart" => switch_autostart(app, &login_switch),
+            "autostart" => {
+                let login = &app.state::<TraySwitches>().login;
+                switch_setting(app, login, "general", "startWithWindows");
+            }
             "quit" => desk::quit(app),
             _ => {}
         })
@@ -857,7 +899,10 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     app.state::<SystemPlatform>()
         .set_capture_folder(capture_folder(&settings));
     app.state::<Wake>().apply(app, &settings);
-    show_wake_switch(app, &settings);
+    if starts_at_login(&old) != starts_at_login(&settings) {
+        follow_login(app, &settings);
+    }
+    show_switches(app, &settings);
     if old["voice"]["microphoneAllowed"] != false && settings["voice"]["microphoneAllowed"] == false
     {
         revoke_microphone(app);
@@ -919,6 +964,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .notify_with(move |title, body| desk::notify(&notices, title, body));
     register_shortcut(app);
     create_tray(app)?;
+    follow_login(app, &app.state::<Shell>().settings());
     desk::run_clock(app.clone(), wake_clock);
     let platform = app.clone();
     let warm_up = std::thread::Builder::new()

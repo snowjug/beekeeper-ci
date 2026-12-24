@@ -55,7 +55,8 @@ It opens at the start until the settings say that it was finished or skipped, an
 without what the Rust app lacks: no Circle to Search, no "Light" voice and no claim of Hindi commands (dictation hears
 Hindi). The tray's **Welcome tour** and the settings' **Replay** open it again, and the tray's **Listen for the wake
 word** switches the wake word; turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login"
-elsewhere) registers this app with the system; the Electron app's setting of that name starts only the Electron app.
+elsewhere) and the settings' switch are one setting, `general.startWithWindows`, shared with the Electron app: a release
+build registers itself with the system to match it.
 
 ## Speech models
 
