@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
 /** The owner's budgets, in milliseconds. */
-const TARGETS = { shown: 100, listening: 300, speechToAction: 150, onScreen: 150 };
+const TARGETS = { shown: 100, listening: 300, speechToAction: 150, onScreen: 150, ready: 1000 };
 /** What CI fails over: tighten as the app gets faster, never loosen. Unset until the first measured runs. */
 const LIMITS = {};
 /** The screenshot and Circle to Search: their names, and the stage at which they are on screen. */
@@ -112,6 +112,12 @@ const cell = (value) => (value === null || value === undefined ? '-' : `${value}
 
 const barRequests = (all) => all.filter((request) => !Object.hasOwn(CAPTURES, request.source));
 
+/** The cold start: from the launch to the end of the setup and to a bar that can be used, said once before any request. */
+export function coldStart(log) {
+  const at = (stage) => new RegExp(`^latency: ${stage} (\\d+)\\s*$`, 'm').exec(log)?.[1] ?? '-';
+  return `cold start ms: setup ${at('setup')}, ready ${at('ready')} (budget ${TARGETS.ready})`;
+}
+
 /** The bar's requests of the CI step in order, spoken ones then typed ones; then each screenshot and Circle to Search. */
 export function tables(all, speechEndMs) {
   const names = ['first', 'after idle', 'warm', 'typed', 'typed app'];
@@ -141,7 +147,7 @@ export function tables(all, speechEndMs) {
 
 function report(log, speechEndMs) {
   const all = requests(log);
-  console.log(tables(all, speechEndMs).join('\n'));
+  console.log([coldStart(log), '', ...tables(all, speechEndMs)].join('\n'));
   const third = barRequests(all)[2];
   const warm = third === undefined ? {} : measures(third, speechEndMs);
   const over = Object.entries(LIMITS).filter(([key, limit]) => !(warm[key] <= limit));
