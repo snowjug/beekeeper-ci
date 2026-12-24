@@ -165,9 +165,11 @@ pub async fn speech_synthesize(
 ) -> Result<Response, String> {
     allow(window.label(), "speech:synthesize")?;
     let request = speak_request(&input).ok_or("Invalid input for speech:synthesize")?;
+    // Only the bar's own reply keeps its hidden page: not a voice sample of the settings, nor the studio reading aloud.
+    let bar = window.label() == shell::ASSISTANT;
     let audio = tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
-        let _replying = shell.replying();
+        let _replying = bar.then(|| shell.replying());
         speech::synthesize(&app, &request)
     })
     .await

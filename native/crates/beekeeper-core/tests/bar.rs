@@ -160,6 +160,26 @@ fn a_hidden_page_that_recorded_is_loaded_anew_once_its_reply_is_done() {
 }
 
 #[test]
+fn a_stop_or_a_reply_claimed_unseen_does_not_keep_a_page_that_recorded() {
+    let mut bar = Bar::default();
+    bar.show(0);
+    bar.gave_microphone();
+    bar.hide();
+    assert_eq!(bar.renewal(100, false), Some(false), "it may be said yet");
+    // Nothing was on its way when it went: speaking that the page tells of since does not keep it.
+    assert_eq!(bar.renewal(100 + REPLY_SETTLE_MS, true), Some(true));
+    bar.show(10_000);
+    bar.gave_microphone();
+    bar.hide();
+    bar.stop();
+    assert_eq!(
+        bar.renewal(10_001, true),
+        Some(true),
+        "Esc waits for no reply"
+    );
+}
+
+#[test]
 fn a_pointer_between_screens_takes_the_nearest() {
     let at = |x: f64| Rect {
         x,

@@ -160,6 +160,10 @@ pub struct Bar {
     /// While such a page is hidden: since when, and since when no reply keeps it.
     hidden_since: Option<u64>,
     idle_since: Option<u64>,
+    /// Whether a reply was on its way when the window went: only such a one may be said unseen.
+    expects_reply: bool,
+    /// Hidden by a stop.
+    stopped: bool,
 }
 
 impl Bar {
@@ -174,6 +178,7 @@ impl Bar {
         self.turn += 1;
         self.hidden_since = None;
         self.idle_since = None;
+        self.stopped = false;
     }
 
     /// Some when it was up: the page is then told, and the window hidden once it says so, or when the fallback passes and
@@ -213,18 +218,29 @@ impl Bar {
         self.recorded = true;
     }
 
+    /// It was hidden by a stop of the user (Esc, the hotkey): no reply is said after it.
+    pub fn stop(&mut self) {
+        self.stopped = true;
+    }
+
     /// Asked while the window is hidden: whether its page is loaded anew now (`Some(true)`), asked again a moment later
-    /// (`Some(false)`), or not at all. A page that recorded is loaded anew, so that no stream it keeps goes on unseen,
-    /// once no reply of it is on its way or being said (`busy`), and at the latest after `RENEW_AT_MOST_MS`.
+    /// (`Some(false)`), or not at all. A page that recorded is loaded anew, so that no stream it keeps goes on unseen:
+    /// at once after a stop, else once no reply that was on its way when it went is being made or said (`busy`), and at
+    /// the latest after `RENEW_AT_MOST_MS`.
     pub fn renewal(&mut self, now: u64, busy: bool) -> Option<bool> {
         if self.visible || !self.recorded {
             return None;
         }
-        let hidden = *self.hidden_since.get_or_insert(now);
+        let hidden = *self.hidden_since.get_or_insert_with(|| {
+            self.expects_reply = busy;
+            now
+        });
+        let busy = busy && self.expects_reply;
         self.idle_since = (!busy).then(|| self.idle_since.unwrap_or(now));
-        let settled = self
-            .idle_since
-            .is_some_and(|since| now.saturating_sub(since) >= REPLY_SETTLE_MS);
+        let settled = self.stopped
+            || self
+                .idle_since
+                .is_some_and(|since| now.saturating_sub(since) >= REPLY_SETTLE_MS);
         if !settled && now.saturating_sub(hidden) < RENEW_AT_MOST_MS {
             return Some(false);
         }

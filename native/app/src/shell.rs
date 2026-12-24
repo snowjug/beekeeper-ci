@@ -82,6 +82,8 @@ pub struct Shell {
     /// How many replies of the bar are being made, and whether one is being said.
     replying: AtomicUsize,
     speaking: AtomicBool,
+    /// A reload of the hidden bar's page is being waited for.
+    renewing: AtomicBool,
 }
 
 /// A reply of the bar that is being made: its request is answered, or its voice made.
@@ -142,6 +144,7 @@ impl Shell {
             private: AtomicBool::new(false),
             replying: AtomicUsize::new(0),
             speaking: AtomicBool::new(false),
+            renewing: AtomicBool::new(false),
         }
     }
 
@@ -431,6 +434,10 @@ pub fn hide(app: &AppHandle, reason: HideReason) {
     // A glow never outlives the bar that listens, nor does its listening.
     glow::set(app, false);
     voice::stop(app);
+    // Esc and the hotkey are stops: nothing more of a reply is said.
+    if matches!(reason, HideReason::Escape | HideReason::Hotkey) {
+        lock(&shell.bar).stop();
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(HIDE_FALLBACK_MS));
@@ -469,10 +476,19 @@ fn renew_bar_page(app: &AppHandle) {
         None => {}
         Some(true) => reload_bar_page(app),
         Some(false) => {
+            // One wait at a time, however often the page says that it is hidden.
+            if shell.renewing.swap(true, Ordering::AcqRel) {
+                return;
+            }
             let app = app.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(RENEW_LOOK);
-                on_main(&app, renew_bar_page);
+                on_main(&app, |app| {
+                    app.state::<Shell>()
+                        .renewing
+                        .store(false, Ordering::Release);
+                    renew_bar_page(app);
+                });
             });
         }
     }
