@@ -38,6 +38,34 @@ impl KeyStore {
     }
 }
 
+/// The file that keeps the keys where the system has no store.
+#[cfg(all(test, unix, not(target_os = "macos")))]
+mod tests {
+    use std::fs;
+
+    use super::KeyStore;
+
+    #[test]
+    fn a_key_file_that_cannot_be_read_is_left_as_it_is() {
+        let dir = std::env::temp_dir().join(format!("beekeeper-keys-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("keys.json"), "{not json").unwrap();
+        let store = KeyStore::new(dir.clone());
+        assert!(
+            store
+                .set("openai", "https://api.openai.com/v1", "sk")
+                .is_err()
+        );
+        assert!(store.remove("openai").is_err());
+        assert_eq!(store.get("openai", "https://api.openai.com/v1"), None);
+        assert_eq!(
+            fs::read_to_string(dir.join("keys.json")).unwrap(),
+            "{not json"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
 #[cfg(windows)]
 mod store {
     use std::io;
@@ -145,11 +173,15 @@ mod store {
 
     use serde_json::{Map, Value};
 
-    fn all(dir: &Path) -> Map<String, Value> {
-        fs::read_to_string(dir.join("keys.json"))
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+    /// The saved keys; none where there is no file yet. One that cannot be read is not taken for empty: a save would then
+    /// throw the other keys away (c-cor 062859 F3).
+    fn all(dir: &Path) -> io::Result<Map<String, Value>> {
+        let text = match fs::read_to_string(dir.join("keys.json")) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
+            Err(error) => return Err(error),
+        };
+        serde_json::from_str(&text).map_err(io::Error::other)
     }
 
     /// Written whole beside and renamed over, readable by this user alone.
@@ -168,17 +200,17 @@ mod store {
     }
 
     pub fn write(dir: &Path, name: &str, value: &str) -> io::Result<()> {
-        let mut keys = all(dir);
+        let mut keys = all(dir)?;
         keys.insert(name.to_string(), value.into());
         save(dir, &keys)
     }
 
     pub fn read(dir: &Path, name: &str) -> Option<String> {
-        all(dir).get(name)?.as_str().map(str::to_string)
+        all(dir).ok()?.get(name)?.as_str().map(str::to_string)
     }
 
     pub fn delete(dir: &Path, name: &str) -> io::Result<()> {
-        let mut keys = all(dir);
+        let mut keys = all(dir)?;
         if keys.remove(name).is_none() {
             return Ok(());
         }
