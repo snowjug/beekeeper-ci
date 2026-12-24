@@ -129,7 +129,11 @@ impl Pending {
             Pending::ForceClose { name, targets } => force_close(name, targets, run),
             Pending::DeleteNote { id } => notes::delete_asked(id, run),
             Pending::CancelTimers { kind, ids } => scheduled::cancel_asked(*kind, ids, run),
-            Pending::EmptyBin => changed(run.platform.empty_bin()),
+            // Windows counts the bin first, which takes a while: the yes is looked at again right before it is emptied.
+            Pending::EmptyBin => match run.platform.empty_bin(&|| run.refused_yes().is_none()) {
+                Ok(()) => Done::Executed(None),
+                Err(error) => run.refused_yes().unwrap_or(Done::Failed(error.message)),
+            },
             Pending::Power(action) => changed(run.platform.power(*action)),
         }
     }

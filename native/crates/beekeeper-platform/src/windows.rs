@@ -816,7 +816,7 @@ fn failed(message: &str) -> SystemError {
     SystemError::new(ErrorKind::Failed, message)
 }
 
-pub(crate) fn empty_bin() -> Result<(), SystemError> {
+pub(crate) fn empty_bin(go_on: &dyn Fn() -> bool) -> Result<(), SystemError> {
     empty_counted(
         || {
             // SAFETY: the structure says its size, and is written by the call.
@@ -827,6 +827,7 @@ pub(crate) fn empty_bin() -> Result<(), SystemError> {
                 (asked >= 0).then_some(info.i64NumItems)
             }
         },
+        go_on,
         || {
             let flags = SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND;
             // SAFETY: no window and no drive: every bin of the user.

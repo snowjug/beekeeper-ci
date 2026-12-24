@@ -482,7 +482,8 @@ pub(crate) fn set_dark_mode(_: &SystemPlatform, dark: Option<bool>) -> Result<bo
     if set.success { Ok(dark) } else { Err(failed()) }
 }
 
-pub(crate) fn empty_bin() -> Result<(), SystemError> {
+// Nothing comes between the yes's checks and the command that could take a while.
+pub(crate) fn empty_bin(_: &dyn Fn() -> bool) -> Result<(), SystemError> {
     if run("gio", &["trash", "--empty"], TIMEOUT)?.success {
         Ok(())
     } else {

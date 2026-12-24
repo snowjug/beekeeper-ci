@@ -137,8 +137,9 @@ pub trait Platform {
     fn apps_unlisted(&self) -> Option<SystemError> {
         None
     }
-    /// Deletes everything in the Recycle Bin (the Trash) for good.
-    fn empty_bin(&self) -> Result<(), SystemError> {
+    /// Deletes everything in the Recycle Bin (the Trash) for good, unless `go_on` says no right before: what may take a
+    /// while comes first, and read-only mode may be switched on meanwhile.
+    fn empty_bin(&self, _go_on: &dyn Fn() -> bool) -> Result<(), SystemError> {
         Err(SystemError::new(
             ErrorKind::Unsupported,
             "The bin can't be emptied here.",

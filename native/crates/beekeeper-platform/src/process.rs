@@ -35,10 +35,11 @@ pub(crate) fn stopped() -> bool {
 }
 
 /// Empties a bin with `empty` (whether it could), unless `count` says that it holds nothing. Counting a full one takes a
-/// while: a request stopped meanwhile empties nothing.
+/// while: nothing is emptied once the request was stopped or `go_on` says no (read-only mode switched on meanwhile).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn empty_counted(
     count: impl FnOnce() -> Option<i64>,
+    go_on: &dyn Fn() -> bool,
     empty: impl FnOnce() -> bool,
 ) -> Result<(), SystemError> {
     let failed = |message: &str| SystemError::new(ErrorKind::Failed, message);
@@ -49,7 +50,7 @@ pub(crate) fn empty_counted(
     if count() == Some(0) {
         return Ok(());
     }
-    if stopped() {
+    if stopped() || !go_on() {
         return Err(failed("Stopped."));
     }
     if empty() {
@@ -178,6 +179,10 @@ mod bin_tests {
         let stop = Rc::new(Cell::new(false));
         let pressed = Rc::clone(&stop);
         let emptied = Cell::new(false);
+        let empty = || {
+            emptied.set(true);
+            true
+        };
         let result = stopping(
             move || pressed.get(),
             || {
@@ -186,14 +191,23 @@ mod bin_tests {
                         stop.set(true);
                         Some(3)
                     },
-                    || {
-                        emptied.set(true);
-                        true
-                    },
+                    &|| true,
+                    empty,
                 )
             },
         );
         assert!(result.is_err_and(|error| error.message == "Stopped."));
+        // Nor once the yes is not to be done any more: read-only mode was switched on.
+        let read_only = Cell::new(false);
+        let result = empty_counted(
+            || {
+                read_only.set(true);
+                Some(3)
+            },
+            &|| !read_only.get(),
+            empty,
+        );
+        assert!(result.is_err());
         assert!(!emptied.get());
     }
 }

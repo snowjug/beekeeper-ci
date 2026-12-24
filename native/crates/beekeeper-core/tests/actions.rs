@@ -1,6 +1,7 @@
 //! What requests come to: the app's cards and words, with a platform that only notes what it is asked.
 
 use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use beekeeper_core::actions::{
@@ -37,6 +38,8 @@ struct Fake {
     stuck: Option<Stops>,
     /// The clipboard refuses pictures.
     no_copy: bool,
+    /// Read-only mode is switched on while the bin is counted.
+    read_only_while_counting: Option<Arc<AtomicBool>>,
 }
 
 impl Fake {
@@ -174,7 +177,13 @@ impl Platform for Fake {
         self.note("dictate".into());
         true
     }
-    fn empty_bin(&self) -> Result<(), SystemError> {
+    fn empty_bin(&self, go_on: &dyn Fn() -> bool) -> Result<(), SystemError> {
+        if let Some(read_only) = &self.read_only_while_counting {
+            read_only.store(true, Ordering::SeqCst);
+        }
+        if !go_on() {
+            return Err(SystemError::new(ErrorKind::Failed, "Stopped."));
+        }
         self.note("empty bin".into());
         Ok(())
     }
@@ -639,6 +648,29 @@ fn the_bin_is_emptied_only_after_a_yes_and_settings_pages_open() {
     let read_only = json!({ "guardian": { "readOnly": true } });
     send(&fake, &kept, "sound settings", &read_only);
     assert_eq!(*fake.log.borrow(), ["empty bin", "settings Bluetooth"]);
+}
+
+#[test]
+fn read_only_switched_on_while_the_bin_is_counted_keeps_it() {
+    let read_only = Arc::new(AtomicBool::new(false));
+    let fake = Fake {
+        read_only_while_counting: Some(Arc::clone(&read_only)),
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let asked = send(&fake, &kept, "empty the recycle bin", &json!({}));
+    let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+    let answer = with_machine(
+        &fake,
+        &kept,
+        &kept.stops.confirmed(),
+        &|| read_only.load(Ordering::SeqCst),
+        |machine| confirm(id, machine),
+    );
+    assert_eq!(answer["status"], "failed", "{answer}");
+    let message = answer["message"].as_str().unwrap();
+    assert!(message.contains("Read-only mode is on"), "{message}");
+    assert!(fake.log.borrow().is_empty());
 }
 
 #[test]

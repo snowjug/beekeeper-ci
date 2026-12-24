@@ -335,7 +335,8 @@ pub(crate) fn activate(_: &SystemPlatform, program: &RunningProcess) -> Result<(
     .map(|_| ())
 }
 
-pub(crate) fn empty_bin() -> Result<(), SystemError> {
+// Nothing comes between the yes's checks and the command that could take a while.
+pub(crate) fn empty_bin(_: &dyn Fn() -> bool) -> Result<(), SystemError> {
     tell(
         "Finder",
         "empty the trash",
