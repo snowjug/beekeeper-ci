@@ -201,7 +201,8 @@ yet), "Extract text" reads the picture with Windows' own text recognition and "H
 addresses, phone, card and ID numbers, keys and passwords that it reads there (both Windows only), "Share" copies it as a
 file, shows it in its folder, opens it with another app (Windows only) or starts an e-mail with it on the clipboard, and
 "Set as wallpaper" sets it (on Linux, GNOME's). "Pin to screen" keeps it on top in its own window that is dragged,
-zoomed with the wheel, made see-through, copied, saved and closed; it cannot let clicks through to what is behind it.
+zoomed with the wheel, made see-through, copied, saved and closed, and can let clicks through to what is behind it (but
+for the lock in its corner).
 
 Circle to Search (its shortcut, "circle to search") freezes the screen under the pointer for a circle, scribble, box or
 tap. Windows' own text recognition reads it, on Windows only. It copies, searches or translates (in the browser) the
