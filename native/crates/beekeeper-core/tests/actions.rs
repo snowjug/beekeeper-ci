@@ -79,6 +79,8 @@ struct Fake {
     on_screen: Option<(Area, Vec<ScreenWindow>)>,
     /// The folders that a file search looks in.
     files: Option<Files>,
+    /// One more installed app, by this name.
+    extra_app: Option<&'static str>,
 }
 
 impl Fake {
@@ -432,6 +434,9 @@ impl Platform for Fake {
         .to_vec();
         if self.browser_app {
             apps.push(shortcut("Browser"));
+        }
+        if let Some(name) = self.extra_app {
+            apps.push(shortcut(name));
         }
         if self.long_named_apps {
             apps.push(shortcut("Review Suite Dashboard Enterprise Alpha"));
@@ -3961,6 +3966,23 @@ impl Drop for Home {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn a_buttons_app_name_is_never_split_into_commands() {
+    // "Open Chrome & lock", pressed once its question is gone, says the key of the app.
+    let fake = Fake {
+        extra_app: Some("Chrome & lock"),
+        ..Fake::default()
+    };
+    send_from(
+        &fake,
+        &Kept::default(),
+        "chip",
+        "open chrome and lock",
+        &json!({}),
+    );
+    assert_eq!(fake.log.take(), ["launch Chrome & lock.lnk"]);
 }
 
 #[test]
