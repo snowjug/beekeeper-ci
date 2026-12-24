@@ -311,9 +311,18 @@ describe('a greeting before a request, and "now" after it', () => {
   ])('reads "%s" after a greeting as without it (c-adv 010421 F3)', (words) => {
     const plain = engine.parse(words, heard);
     expect(plain).not.toBeNull();
-    const greeted = engine.parse(`Hey, ${words}`, heard);
-    expect(greeted?.command.id).toBe(plain?.command.id);
-    expect(greeted?.slots).toEqual(plain?.slots);
+    for (const greeting of ['Hey, ', 'Hey Beekeeper, alright, ']) {
+      const greeted = engine.parse(`${greeting}${words}`, heard);
+      expect(greeted?.command.id, greeting).toBe(plain?.command.id);
+      expect(greeted?.slots, greeting).toEqual(plain?.slots);
+    }
+  });
+
+  it('reads past a filler said before the wake phrase (c-cor 025954 F3)', () => {
+    expect(engine.parse('Please Beekeeper, mute', heard)).toMatchObject({
+      command: { id: 'volume' },
+      slots: { action: 'mute' },
+    });
   });
 
   it.each([
