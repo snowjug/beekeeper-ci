@@ -95,9 +95,10 @@ Electron app: a release build registers itself with the system to match it.
 What no command reads goes to the model chosen in the first-run screen or Settings > AI: the app's own model on this PC
 (downloaded once, about 1.9 GB), your key for OpenAI, Gemini, Claude or Azure, an Ollama on this PC, or none. While the
 model on this PC is chosen, or "Keep questions on this PC" is on, no model off this PC is asked and no search is opened
-for words that nothing read. With the toggle on, a model's call sends nothing off the PC; with the model on this PC, a
-search or a video is done only when the request asks for it (search, Google, YouTube, "play …"). The setup's **Do what
-you ask** (`ai.agentEnabled`) lets the model act through Guardian, asking about each step or only the risky ones.
+for words that nothing read. With the toggle on, a model's call sends nothing off the PC; with the model on this PC,
+what a model would send (a search, a video, a place, a page) is asked about first, with the words in the question. The
+setup's **Do what you ask** (`ai.agentEnabled`) lets the model act through Guardian, asking about each step or only the
+risky ones.
 
 ## Speech models
 

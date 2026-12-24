@@ -657,7 +657,7 @@ fn a_model_off_this_pc_is_given_less() {
 }
 
 /// The settings once the setup chose the model on this PC, after a cloud model was added with a key, with a model let
-/// act and search at once.
+/// act and run a search at once ("ask-risky").
 fn on_this_pc() -> Value {
     let mut settings = cloud();
     let patch = setup::patch(&settings, &Choice::Local).unwrap();
@@ -714,42 +714,58 @@ fn a_question_stays_on_this_pc_while_its_model_is_chosen_ready_failed_or_not_the
         ["Your model did not answer", "Kept on this PC"]
     );
     assert!(!left_this_pc(&failed), "{:?}", failed.log.borrow());
-    // It would rather search, or open a page about it.
-    for (tool, arguments) in [
-        ("web_search", "{\"query\":\"capital of france\"}"),
-        (
-            "open_website",
-            "{\"address\":\"en.wikipedia.org/wiki/France\"}",
-        ),
+    // It would rather search, or open a page about it: that is asked about first, however the words read.
+    for question in [
+        question,
+        "Which city is the capital of France? Please answer without searching.",
+        "who was the first mayor of Binghamton",
     ] {
-        let searches = fake(own());
-        searches
-            .answers
-            .borrow_mut()
-            .push_back(Ok(vec![call(0, Some(tool), arguments)]));
-        say(&searches, question, &on_this_pc());
-        assert!(!left_this_pc(&searches), "{:?}", searches.log.borrow());
+        for (tool, arguments) in [
+            ("web_search", "{\"query\":\"capital of france\"}"),
+            (
+                "open_website",
+                "{\"address\":\"en.wikipedia.org/wiki/France\"}",
+            ),
+        ] {
+            let searches = fake(own());
+            searches
+                .answers
+                .borrow_mut()
+                .push_back(Ok(vec![call(0, Some(tool), arguments)]));
+            let asked = say(&searches, question, &on_this_pc());
+            assert_eq!(asked["cards"][0]["kind"], "confirm", "{question}: {asked}");
+            assert!(!left_this_pc(&searches), "{:?}", searches.log.borrow());
+        }
     }
 }
 
 #[test]
-fn a_request_that_asks_for_the_web_gets_it_while_questions_stay_on_this_pc() {
+fn what_a_model_would_send_from_this_pc_is_sent_after_a_yes() {
     let fake = Fake {
         own: own(),
         ..Fake::default()
     };
+    let session = Session::default();
     fake.answers
         .borrow_mut()
         .push_back(Ok(vec![call(0, Some("youtube"), "{\"query\":\"lofi\"}")]));
-    say(&fake, "some lofi would be nice, play it", &on_this_pc());
-    let log = fake.log.borrow();
-    assert!(
-        log[0].starts_with("post http://127.0.0.1:50505/"),
-        "{log:?}"
+    let asked = say_in(
+        &fake,
+        &session,
+        "some lofi would be nice, play it",
+        &on_this_pc(),
     );
+    assert!(!left_this_pc(&fake), "{:?}", fake.log.borrow());
+    let card = &asked["cards"][0];
+    assert_eq!(card["kind"], "confirm");
+    let id = card["confirmId"].as_str().unwrap();
+    let done = with_machine(&fake, &session, true, |machine| confirm(id, machine));
+    assert_eq!(done["status"], "executed", "{done}");
     assert!(
-        log.iter()
+        fake.done()
+            .iter()
             .any(|line| line.starts_with("open https://www.youtube.com/")),
-        "{log:?}"
+        "{:?}",
+        fake.done()
     );
 }
