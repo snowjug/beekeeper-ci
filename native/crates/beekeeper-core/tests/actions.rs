@@ -26,7 +26,8 @@ use beekeeper_core::scroll::service::{Screen, Shown};
 use beekeeper_core::scroll::target::ScreenWindow;
 use beekeeper_core::studio::{
     Button, Captures, Delivered, Delivery, Dismiss, Press, Preview, SendTo, Session, cancellation,
-    capture_folder, copy_read_text, save_chosen, search_read_text, take_picture, text_found,
+    capture_folder, copy_read_text, lost_notice, save_chosen, search_read_text, take_picture,
+    text_found,
 };
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -1761,6 +1762,20 @@ fn a_copy_that_read_only_mode_held_back_leaves_nothing_of_the_picture() {
         Delivered::Lost
     );
     assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+}
+
+#[test]
+fn a_late_preview_that_came_up_meanwhile_is_told_of_as_there() {
+    // Its own preview, on screen by now or still on its way.
+    let (_, body) = lost_notice(Some(("late", true)), Some("late"));
+    assert!(body.contains("in the preview"), "{body}");
+    let (_, body) = lost_notice(Some(("late", false)), Some("late"));
+    assert!(body.contains("slow to open"), "{body}");
+    // Another capture's preview is no help, nor is none.
+    for open in [Some(("other", true)), None] {
+        let (_, body) = lost_notice(open, Some("late"));
+        assert!(body.contains("no preview is up"), "{open:?}: {body}");
+    }
 }
 
 #[test]

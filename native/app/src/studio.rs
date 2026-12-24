@@ -20,8 +20,8 @@ use beekeeper_core::scroll::service::{Outcome, Shown, Target, capture};
 use beekeeper_core::security::own_page;
 use beekeeper_core::studio::{
     Asked, Button, Delivered, Delivery, Dismiss, Press, Preview, SendTo, Session, cancellation,
-    copy_read_text, result, save_chosen, search_read_text, sensitive_found, take_picture,
-    text_found,
+    copy_read_text, lost_notice, result, save_chosen, search_read_text, sensitive_found,
+    take_picture, text_found,
 };
 use beekeeper_platform::screen::png_size;
 use beekeeper_platform::{SystemPlatform, guarded, ocr, picture_of, stopping};
@@ -289,13 +289,14 @@ pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
             read_only: &read_only,
             ended: &*ended,
         };
-        let delivered = if settings["capture"]["openStudio"] == false {
+        let (delivered, opened) = if settings["capture"]["openStudio"] == false {
             let cancelled = ended.clone();
-            writing_under_guard(
+            let delivered = writing_under_guard(
                 &app,
                 move || cancelled(),
                 || delivery.unseen(&picture, None),
-            )
+            );
+            (delivered, None)
         } else {
             let arriving = Arriving {
                 picture,
@@ -303,9 +304,10 @@ pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
                 stop: ticket,
                 ended: ended.clone(),
             };
-            preview(&app, delivery, arriving, None, ()).0
+            let (delivered, opened) = preview(&app, delivery, arriving, None, ());
+            (delivered, Some(opened))
         };
-        report(&app, delivered);
+        report(&app, delivered, opened.as_deref());
     });
 }
 
@@ -326,30 +328,21 @@ fn ending(app: &AppHandle, ticket: Ticket, asked: Asked) -> Ended {
     Arc::new(move || ticket.ended() || app.state::<SystemPlatform>().captures().ended(asked))
 }
 
-/// What could not be kept of a capture is told.
-fn report(app: &AppHandle, delivered: Delivered) {
+/// What could not be kept of a capture is told; `preview` is the id of its preview, if it has one.
+fn report(app: &AppHandle, delivered: Delivered, preview: Option<&str>) {
     match delivered {
         Delivered::Kept { unsaved: true, .. } => {
             desk::notify(app, "Screenshot not saved", "Use Save in the preview.");
         }
         Delivered::LeftBehind(path) => desk::notify(app, "A screenshot was left behind", &path),
         Delivered::Lost => {
-            // A slow preview may still come up: then only what was not done is said.
-            let pending = app
+            let open = app
                 .state::<Studio>()
                 .lock()
                 .as_ref()
-                .is_some_and(|open| !open.shown.load(Ordering::SeqCst));
-            let (title, body) = match pending {
-                true => (
-                    "Screenshot not saved",
-                    "Its preview is slow to open, and it was not copied either.",
-                ),
-                false => (
-                    "Screenshot not kept",
-                    "It was not saved or copied, and no preview is up. Take it again.",
-                ),
-            };
+                .map(|open| (open.id.clone(), open.shown.load(Ordering::SeqCst)));
+            let open = open.as_ref().map(|(id, shown)| (id.as_str(), *shown));
+            let (title, body) = lost_notice(open, preview);
             desk::notify(app, title, body);
         }
         Delivered::Kept { .. } | Delivered::Ended => {}
@@ -1074,7 +1067,7 @@ fn long_preview(app: &AppHandle, picture: Picture, asked: Asked, held: Held) -> 
         ended: ended.clone(),
     };
     let (delivered, opened) = preview(app, delivery, arriving, Some(&stem()), (held, escape));
-    report(app, delivered);
+    report(app, delivered, Some(&opened));
     opened
 }
 
@@ -1133,13 +1126,14 @@ pub fn take(app: &AppHandle, admitted: Admitted) -> Result<(), String> {
         ended: &*ended,
     };
     let stem = stem();
-    let delivered = if settings["capture"]["openStudio"] == false {
+    let (delivered, opened) = if settings["capture"]["openStudio"] == false {
         let cancelled = ended.clone();
-        writing_under_guard(
+        let delivered = writing_under_guard(
             app,
             move || cancelled(),
             || delivery.unseen(&picture, Some(&stem)),
-        )
+        );
+        (delivered, None)
     } else {
         let arriving = Arriving {
             picture,
@@ -1147,8 +1141,9 @@ pub fn take(app: &AppHandle, admitted: Admitted) -> Result<(), String> {
             stop: ticket,
             ended: ended.clone(),
         };
-        preview(app, delivery, arriving, Some(&stem), (held, escape)).0
+        let (delivered, opened) = preview(app, delivery, arriving, Some(&stem), (held, escape));
+        (delivered, Some(opened))
     };
-    report(app, delivered);
+    report(app, delivered, opened.as_deref());
     Ok(())
 }
