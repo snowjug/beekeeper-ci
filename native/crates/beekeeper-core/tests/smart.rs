@@ -823,6 +823,44 @@ fn words_about_the_users_own_things_go_to_no_model_off_this_pc() {
 }
 
 #[test]
+fn with_a_monthly_spending_limit_only_a_model_on_this_pc_is_asked() {
+    // An Ollama cloud model answers at this PC's address, and passes on what it is asked.
+    let mut settings = json!({ "ai": { "agentEnabled": true, "llmProviders": [
+        { "id": "relay", "baseUrl": "http://127.0.0.1:11434/v1", "model": "gpt-oss:120b-cloud" },
+        { "id": "cloud", "baseUrl": "https://api.example.com/v1", "model": "big",
+          "price": { "inputPerMillion": 0, "outputPerMillion": 0 } }
+    ] } });
+    let question = "which city is the capital of france then";
+    for limit in [0, 25] {
+        settings["ai"]["monthlyLimitUsd"] = json!(limit);
+        let fake = Fake {
+            keyed: true,
+            ..Fake::default()
+        };
+        let answer = say(&fake, question, &settings);
+        assert!(fake.posts.borrow().is_empty(), "{:?}", fake.log.borrow());
+        assert_eq!(titles(&answer)[0], "No model in the cloud was asked");
+    }
+    // A model on this PC is free.
+    settings["ai"]["llmProviders"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "id": "own", "baseUrl": "http://127.0.0.1:8080/v1", "model": "small" }));
+    let fake = Fake {
+        keyed: true,
+        ..Fake::default()
+    };
+    let paris = Ok(vec![event(json!({ "content": "Paris" }))]);
+    fake.answers.borrow_mut().push_back(paris);
+    let answer = say(&fake, question, &settings);
+    assert_eq!(answer["cards"][0]["markdown"], "Paris", "{answer}");
+    assert_eq!(
+        fake.log.borrow()[0],
+        "post http://127.0.0.1:8080/v1/chat/completions"
+    );
+}
+
+#[test]
 fn an_answer_in_words_is_shown_and_said_without_its_thinking() {
     let fake = Fake::default();
     fake.answers.borrow_mut().push_back(Ok(vec![

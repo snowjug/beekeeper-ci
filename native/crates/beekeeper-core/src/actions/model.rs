@@ -10,7 +10,7 @@ use crate::commands::Intent;
 use crate::commands::this_pc::keeps_said;
 use crate::commands::web::apps::is_browser_request;
 use crate::context::Snapshot;
-use crate::llm::Provider;
+use crate::llm::{self, Provider};
 use crate::memory::BrowserPreference;
 use crate::processes::match_processes;
 use crate::secret::{holds_secret, holds_value};
@@ -42,10 +42,19 @@ pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, 
     let providers = platform.providers(settings);
     // Words about the user's own things, or with a password or key in them, go to no model off this PC.
     let private = keeps_said(text) || holds_value(text);
-    let mut failed = false;
-    for provider in providers
+    let may_ask: Vec<&Provider> = providers
         .iter()
         .filter(|provider| provider.local || !private)
+        .collect();
+    // Only the spending limit keeps them all out: that is said.
+    let over_limit = !may_ask.is_empty()
+        && !may_ask
+            .iter()
+            .any(|provider| llm::within_limit(provider, settings));
+    let mut failed = false;
+    for provider in may_ask
+        .into_iter()
+        .filter(|provider| llm::within_limit(provider, settings))
         .take(2)
     {
         match ask(provider, text, settings, run) {
@@ -55,13 +64,18 @@ pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, 
         }
     }
     let mut outcome = web::fallback(text, run);
-    if failed && !run.ticket.ended() {
-        let card = run.status(
-            "warning",
-            "warning",
-            "Your model did not answer",
-            Some("Check it in Settings > AI."),
-        );
+    let note = if failed {
+        Some(("Your model did not answer", "Check it in Settings > AI."))
+    } else if over_limit {
+        Some((
+            "No model in the cloud was asked",
+            "With a monthly spending limit, which is not counted here yet, only a model on this PC can answer. You can change it in Settings > AI.",
+        ))
+    } else {
+        None
+    };
+    if let Some((title, detail)) = note.filter(|_| !run.ticket.ended()) {
+        let card = run.status("warning", "warning", title, Some(detail));
         outcome.cards.insert(0, card);
     }
     (outcome, None)

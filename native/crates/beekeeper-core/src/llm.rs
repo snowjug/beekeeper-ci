@@ -83,6 +83,12 @@ pub fn stays_here(settings: &Value) -> bool {
         || (preferred.is_empty() && ai["localModel"] == true)
 }
 
+/// Whether a monthly spending limit lets this model be asked. No spending is counted in this version, so while a limit is
+/// set, only a model on this PC (which is free) may be.
+pub fn within_limit(provider: &Provider, settings: &Value) -> bool {
+    provider.local || !settings["ai"]["monthlyLimitUsd"].is_number()
+}
+
 /// What a model is asked for.
 #[derive(Clone, Copy, PartialEq)]
 enum Needs {
