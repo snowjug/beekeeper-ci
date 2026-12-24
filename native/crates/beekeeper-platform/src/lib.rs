@@ -11,6 +11,8 @@ pub mod parse;
 mod process;
 pub mod screen;
 pub mod shortcut;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod sound;
 mod system_info;
 pub mod takeover;
 pub mod typing;
@@ -38,6 +40,8 @@ mod windows_shell;
 mod windows_theme;
 #[cfg(windows)]
 mod windows_typing;
+#[cfg(windows)]
+mod windows_unelevated;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod x11_scroll;
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -60,9 +64,9 @@ use beekeeper_core::studio::Captures;
 
 pub use clipboard::copy_text;
 pub use http::Https;
-pub use process::stopping;
+pub use process::{holding, stopping};
 #[cfg(windows)]
-pub use windows::{borderless, composed, packaged_apps};
+pub use windows::{borderless, composed, elevated, packaged_apps};
 
 #[cfg(all(unix, not(target_os = "macos")))]
 use linux as os;

@@ -76,7 +76,10 @@ const browserWindows = (): number[] =>
     .filter((pid) => pid > 0);
 
 const closeBrowsers = (): void => {
-  powershell(`${BROWSERS} | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0`);
+  // "OpenWith" is the Windows question of which app opens a link: left open, it would stay over what the next tests look at.
+  powershell(
+    "Get-Process | Where-Object { 'msedge','chrome','firefox','brave','OpenWith' -contains $_.ProcessName } | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0",
+  );
 };
 
 function end(pids: readonly number[]): void {
@@ -119,7 +122,7 @@ async function ask(launched: Launched, text: string): Promise<Page> {
   return page;
 }
 
-/** Waits for the effect, and says what the bar showed when it does not come. */
+/** Waits for the effect, and says what the bar showed and what was heard when it does not come. */
 async function effect(
   launched: Launched,
   came: () => boolean | Promise<boolean>,
@@ -130,8 +133,30 @@ async function effect(
   } catch {
     const page = await pageFor(launched.app, 'assistant');
     const shown = await page.locator('body').innerText();
-    throw new Error(`The effect did not come. The bar showed: ${shown.replace(/\s+/g, ' ')}`);
+    throw new Error(
+      `The effect did not come. The bar showed: ${shown.replace(/\s+/g, ' ')} ${clues(launched)}`,
+    );
   }
+}
+
+/** What the app heard and did, and which browsers run: the bar has often closed by the time a wait ends. */
+function clues(launched: Launched): string {
+  let heard = 'nothing';
+  try {
+    const { entries } = JSON.parse(
+      readFileSync(join(launched.userData, 'history.json'), 'utf8'),
+    ) as { entries: Array<{ text: string; commandId: string | null; summary: string }> };
+    heard = entries
+      .slice(0, 3)
+      .map((entry) => `"${entry.text}" -> ${entry.commandId ?? 'no command'}: ${entry.summary}`)
+      .join('; ');
+  } catch {
+    // Nothing was saved.
+  }
+  const running = powershell(
+    `Get-Process | Where-Object { 'msedge','chrome','firefox','brave','OpenWith' -contains $_.ProcessName } | ForEach-Object { "$($_.ProcessName) $($_.MainWindowTitle)".Trim() } | Sort-Object -Unique`,
+  );
+  return `Heard: ${heard}. Running: ${running.replace(/\s+/g, ' ')}`;
 }
 
 /** Whether the bar shows a status card that says this. */
@@ -178,7 +203,8 @@ const startedWith = (image: string): string =>
     `Get-CimInstance Win32_Process -Filter "Name='${image}'" | ForEach-Object { $_.CommandLine }`,
   );
 
-/** Brave is not on the test machine's image: it is installed there once, from its publisher's package. */
+/** Brave is not on the test machine's image: it is installed there for its tests, from its publisher's package. */
+let braveAdded = false;
 function braveInstalled(): boolean {
   const found = () =>
     ['ProgramFiles', 'LOCALAPPDATA'].some((folder) =>
@@ -194,6 +220,7 @@ function braveInstalled(): boolean {
     );
   if (found() || !process.env['GITHUB_ACTIONS']) return found();
   try {
+    braveAdded = true;
     execFileSync('choco.exe', ['install', 'brave', '-y', '--no-progress'], {
       timeout: 240_000,
       windowsHide: true,
@@ -205,7 +232,7 @@ function braveInstalled(): boolean {
   return found();
 }
 
-/** Each browser, what is asked of it, and the address that it must be given. */
+/** Each browser, what is asked of it, and the address that it must be given. Brave has tests of its own, at the end. */
 const IN_A_BROWSER = [
   ['open youtube in edge', 'msedge.exe', 'https://www.youtube.com/'],
   [
@@ -218,7 +245,6 @@ const IN_A_BROWSER = [
     'firefox.exe',
     'https://www.bing.com/search?q=beekeeper',
   ],
-  ['open youtube in brave browser', 'brave.exe', 'https://www.youtube.com/'],
 ] as const;
 
 async function watchFires(launched: Launched): Promise<() => Promise<Fired[]>> {
@@ -476,9 +502,6 @@ test.describe('everyday commands, typed', () => {
   for (const [request, image, address] of IN_A_BROWSER) {
     test(`"${request}" opens it in that browser`, async () => {
       test.skip(!process.env['CI'], 'Closes the browsers: the test machine only');
-      // Installing Brave takes minutes the first time.
-      if (image === 'brave.exe') test.setTimeout(480_000);
-      test.skip(image === 'brave.exe' && !braveInstalled(), 'Brave could not be installed');
       closeBrowsers();
       const launched = await launchApp({ env: { BEEKEEPER_E2E_BROWSER: '1' } });
       try {
@@ -703,30 +726,6 @@ test.describe('everyday commands, spoken', () => {
     }
   });
 
-  // What the owner said, and the browser that it must go to.
-  test('"open youtube in brave browser" opens YouTube in Brave', async () => {
-    test.skip(!process.env['CI'], 'Closes the browsers: the test machine only');
-    test.setTimeout(480_000);
-    test.skip(!braveInstalled(), 'Brave could not be installed');
-    closeBrowsers();
-    const launched = await launchApp({
-      model: true,
-      fakeMic: speechWav('open youtube in brave browser', LEAD_MS),
-      env: { BEEKEEPER_E2E_BROWSER: '1' },
-    });
-    try {
-      await openAssistant(launched.app, { listen: true });
-      await effect(
-        launched,
-        () => startedWith('brave.exe').includes('https://www.youtube.com/'),
-        90_000,
-      );
-    } finally {
-      closeBrowsers();
-      await launched.close();
-    }
-  });
-
   for (const [words, address] of [
     ['search the web for cats', 'https://www.bing.com/search?q=cats'],
     ['play jazz music on youtube', 'https://www.youtube.com/results?search_query=jazz'],
@@ -742,6 +741,56 @@ test.describe('everyday commands, spoken', () => {
       try {
         await opensBrowserAt(launched, address, () =>
           openAssistant(launched.app, { listen: true }),
+        );
+      } finally {
+        closeBrowsers();
+        await launched.close();
+      }
+    });
+  }
+});
+
+// Installing a second browser may change how Windows opens a link (on the test machine, the tests that follow it and open the default browser failed), so these run
+// last, and a Brave that was installed for them is taken away again.
+test.describe('in Brave', () => {
+  test.describe.configure({ retries: 1 });
+
+  test.afterAll(() => {
+    if (!braveAdded) return;
+    test.setTimeout(480_000);
+    closeBrowsers();
+    try {
+      execFileSync('choco.exe', ['uninstall', 'brave', '-y', '--no-progress'], {
+        timeout: 240_000,
+        windowsHide: true,
+        stdio: 'ignore',
+      });
+    } catch {
+      // It stays: the next run starts from a fresh machine.
+    }
+    closeBrowsers();
+  });
+
+  for (const typed of [true, false]) {
+    // What the owner said, and the browser that it must go to.
+    test(`"open youtube in brave browser" ${typed ? 'typed' : 'spoken'} opens YouTube in Brave`, async () => {
+      test.skip(!process.env['CI'], 'Closes the browsers: the test machine only');
+      // Installing Brave takes minutes the first time.
+      test.setTimeout(480_000);
+      test.skip(!braveInstalled(), 'Brave could not be installed');
+      closeBrowsers();
+      const words = 'open youtube in brave browser';
+      const launched = await launchApp({
+        ...(typed ? {} : { model: true, fakeMic: speechWav(words, LEAD_MS) }),
+        env: { BEEKEEPER_E2E_BROWSER: '1' },
+      });
+      try {
+        if (typed) await ask(launched, words);
+        else await openAssistant(launched.app, { listen: true });
+        await effect(
+          launched,
+          () => startedWith('brave.exe').includes('https://www.youtube.com/'),
+          90_000,
         );
       } finally {
         closeBrowsers();

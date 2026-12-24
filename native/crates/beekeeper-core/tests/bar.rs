@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use beekeeper_core::bar::{
     BLUR_GRACE_MS, Bar, Rect, accent_hex, assistant_bounds, numbered, pick_screen, sizes, theme,
 };
+use beekeeper_core::security::may_record;
 
 #[test]
 fn a_look_that_changed_while_it_was_read_is_read_again() {
@@ -132,6 +133,21 @@ fn the_fallback_of_a_hide_does_nothing_once_the_bar_was_shown_or_hidden_again() 
         "the newer leaving has its own time"
     );
     assert!(bar.still_hides(second));
+}
+
+#[test]
+fn a_page_that_was_given_the_microphone_is_loaded_anew_once_hidden() {
+    let mut bar = Bar::default();
+    bar.show(0);
+    assert!(!bar.renew_once_hidden(), "it recorded nothing");
+    bar.gave_microphone();
+    bar.hide();
+    assert!(bar.renew_once_hidden());
+    assert!(!bar.renew_once_hidden(), "once");
+    // A window that did not come up is not up: nothing may record there (c-sec 042621 F3).
+    bar.show(100);
+    bar.not_shown();
+    assert!(!may_record("assistant", bar.visible(), false));
 }
 
 #[test]

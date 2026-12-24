@@ -58,9 +58,7 @@ export function CaptureSection() {
           onChange={(on) => setCapture('openStudio', on)}
           below={
             goesNowhere ? (
-              <InlineNotice tone="warning">
-                All three are off, so a screenshot would be thrown away.
-              </InlineNotice>
+              <InlineNotice>All three are off, so screenshots are saved anyway.</InlineNotice>
             ) : undefined
           }
         />

@@ -46,15 +46,16 @@ while "Save conversation history" is on; after that the two are apart. A private
 
 On Windows a release build closes a running Electron app, after telling it that the session ends so that it saves what
 it holds back, removes its start at sign-in (once this app's is registered, if the setting wants one) and takes its
-shortcuts. The settings file is shared; notes, timers and history are copied once. "Clear notes" and "Clear history"
-also remove the Electron app's copies.
+shortcuts. The settings file is shared; notes, timers and history are copied once. The Clear buttons of the history (bar
+and Settings) and of the notes (Settings) also delete the Electron app's copy.
 
 ## Settings
 
 The tray's **Settings**, "open settings" and the bar's **Settings** open the Electron app's settings window with the pages
 of what the Rust app does: General, Voice, Hotkeys, Capture Studio, Dictation, Privacy, Guardian and About. A change is
-written to the settings file at once, and applies to the Rust app from then on; turning something off also applies
-when the file cannot be written, for as long as the app runs. Rows for what the Rust app lacks are not shown.
+written to the settings file at once, and applies to the Rust app from then on. What restricts Beekeeper (the
+microphone, wake word or dictation turned off, Guardian, privacy, "Keep questions on this PC") also applies when the
+file cannot be written, for as long as the app runs. Rows for what the Rust app lacks are not shown.
 
 ## The first-run screen
 

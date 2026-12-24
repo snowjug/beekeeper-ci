@@ -1,8 +1,7 @@
 //! Play and pause by the media session of Windows (`media-session.ps1`, with no PowerShell to start): the media key only
 //! toggles, so "pause" could start what was paused.
 
-use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{ErrorKind, MediaOutcome, SystemError};
 use windows::Media::Control::{
@@ -11,30 +10,29 @@ use windows::Media::Control::{
 };
 use windows::Win32::System::Com::COINIT_MULTITHREADED;
 
+use crate::process::{check_change_by, wait_for};
 use crate::windows_com::Com;
 
 /// The longest that Windows may take to answer.
 const TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Each answer is waited for on this thread: nothing is played or paused once the request was stopped, read-only mode
+/// was switched on or the time ran out.
 pub(crate) fn play_or_pause(play: bool) -> Result<MediaOutcome, SystemError> {
-    let failed = |message: String| SystemError::new(ErrorKind::Failed, message);
-    let (reply, answer) = mpsc::channel();
-    // On a thread of its own, so that a session that does not answer can be given up on.
-    std::thread::spawn(move || {
-        let _com = Com::new(COINIT_MULTITHREADED);
-        let _ = reply.send(ask(play).map_err(|error| error.message()));
-    });
-    match answer.recv_timeout(TIMEOUT) {
-        Ok(outcome) => outcome.map_err(|message| failed(format!("Windows refused: {message}"))),
-        Err(_) => Err(SystemError::new(
-            ErrorKind::Timeout,
-            "Windows did not answer in time.",
-        )),
-    }
-}
-
-fn ask(play: bool) -> windows::core::Result<MediaOutcome> {
-    let sessions = Sessions::RequestAsync()?.join()?;
+    let _com = Com::new(COINIT_MULTITHREADED);
+    let deadline = Instant::now() + TIMEOUT;
+    let refused = |error: windows::core::Error| {
+        SystemError::new(
+            ErrorKind::Failed,
+            format!("Windows refused: {}", error.message()),
+        )
+    };
+    let request = Sessions::RequestAsync().map_err(refused)?;
+    // `AsyncStatus::Started` is 0; the windows crate does not re-export the type.
+    wait_for(deadline, || {
+        !request.Status().is_ok_and(|status| status.0 == 0)
+    })?;
+    let sessions = request.GetResults().map_err(refused)?;
     // No session: the call gives none, which the binding reads as an error.
     let Ok(session) = sessions.GetCurrentSession() else {
         return Ok(MediaOutcome::Nothing);
@@ -45,15 +43,27 @@ fn ask(play: bool) -> windows::core::Result<MediaOutcome> {
         Status::Paused
     };
     // A player that is playing already, or paused already, is what was asked for.
-    if session.GetPlaybackInfo()?.PlaybackStatus()? == wanted {
+    let now = session
+        .GetPlaybackInfo()
+        .and_then(|info| info.PlaybackStatus())
+        .map_err(refused)?;
+    if now == wanted {
         return Ok(MediaOutcome::Done);
     }
+    // Still in time: nothing is asked of the player once the request was given up.
+    check_change_by(deadline)?;
     let done = if play {
-        session.TryPlayAsync()?
+        session.TryPlayAsync()
     } else {
-        session.TryPauseAsync()?
-    };
-    Ok(if done.join()? {
+        session.TryPauseAsync()
+    }
+    .map_err(refused)?;
+    // The player was asked: its answer has a time of its own.
+    let answered = Instant::now() + TIMEOUT;
+    wait_for(answered, || {
+        !done.Status().is_ok_and(|status| status.0 == 0)
+    })?;
+    Ok(if done.GetResults().map_err(refused)? {
         MediaOutcome::Done
     } else {
         MediaOutcome::Refused

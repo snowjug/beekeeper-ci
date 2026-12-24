@@ -1839,34 +1839,41 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   and refuses channels that are not ported. It does not run the zod schemas: each handler reads only the fields that it
   uses, and `app:log` keeps the schema's bounds and writes only a failure's listed words.
 - Of Tauri itself the page may only listen to events.
-- The bar, the glow and the first-run screen go only to the app's own pages and open no window; their CSP allows only the
-  app's own scripts and connections, and no form.
+- The bar, the glow, the first-run screen and the settings window go only to the app's own pages and open no window;
+  their CSP allows only the app's own scripts and connections, and no form.
 - The listening glow is a second window, over the whole screen and above the others, shown only while the bar listens
   (a debug build can show it with the bar, `BEEKEEPER_GLOW_DEMO`). Clicks pass through it, it never takes the keyboard,
   and only its light is drawn: everywhere else it is transparent. It may only hear its state.
+- The settings window is the most privileged page: like the Electron app's, it may change any setting but what only the
+  app sets (`settingsWrites.ts`, checked in Rust with `settings:update`, which only it and the first-run screen may
+  call), the global shortcuts (`hotkeys:set`), the start at sign-in, the private session, and clear the history and the
+  notes. No other page can change a setting but the first-run screen, which changes only its voice choices.
 - It reads the Electron app's settings file and the speech models that it downloaded. It writes the settings file only
-  for its first-run screen (`settings:update` and `onboarding:finish`, which of its windows only that screen has) and its
-  tray's wake-word switch, with the app's checks of each value, the whole file replaced at once: never while another
-  program holds it (a file that is not JSON is put aside first), and never the models. It reads the settings again within
-  a second of a change; while another program holds the file, what was read before stands, and at start the locked
-  settings (microphone off) stand for it.
-- It downloads a speech model only when asked (the Download buttons of the bar and of the first-run screen, and the
-  wake-word switches of that screen and the tray), into its own data folder, never the Electron app's: the Whisper packs
-  from huggingface.co (redirected to its CDN), the natural voice from the releases of `k2-fsa/sherpa-onnx` on github.com
-  (redirected to githubusercontent.com), and the wake word's model from ccoreilly.github.io or raw.githubusercontent.com.
-  Over https only, redirects too, with the system's certificates. A file takes its name only when its size and SHA-256
-  are the ones pinned in the source (a part is kept to resume; a whole file that does not match is deleted). The voice's
-  archive is unpacked keeping only its listed files: an entry that points outside refuses the archive, and no link is
-  made. A wake word's archive is checked again before it is unpacked.
+  for its settings window, its first-run screen (`settings:update` and `onboarding:finish`) and its tray's switches, with
+  the app's checks of each value, the whole file replaced at once, keeping what it does not know: never while another
+  program holds it (a file that is not JSON is put aside first), and never the models. A change that restricts it (the
+  microphone, wake word or dictation turned off, Guardian, privacy, "Keep questions on this PC") and cannot be written
+  holds for this session over whatever the file says, until a write succeeds. It reads the settings again within a second
+  of a change; while another program holds the file, what was read before stands, and at start the locked settings
+  (microphone off) stand for it.
+- It downloads a speech model only when asked (the Download buttons of the bar, of the settings and of the first-run
+  screen, and the wake-word switches of those and the tray), into its own data folder, never the Electron app's: the
+  Whisper packs from huggingface.co (redirected to its CDN), the natural voice from the releases of `k2-fsa/sherpa-onnx`
+  on github.com (redirected to githubusercontent.com), and the wake word's model from ccoreilly.github.io or
+  raw.githubusercontent.com. Over https only, redirects too, with the system's certificates. A file takes its name only
+  when its size and SHA-256 are the ones pinned in the source (a part is kept to resume; a whole file that does not match
+  is deleted). The voice's archive is unpacked keeping only its listed files: an entry that points outside refuses the
+  archive, and no link is made. A wake word's archive is checked again before it is unpacked.
 - It opens the microphone only while the wake word is on and the microphone is allowed, and lets it go within a second
   or two of either being turned off; the sound stays in memory, is heard on this PC, and is not kept.
 - Speech runs on this PC: sherpa-onnx (2.0.1, loaded from beside the program or `BEEKEEPER_SHERPA_LIB`) with the packs
   that it or the Electron app downloaded and checked. A page's recording is taken only while the microphone is allowed,
   at most a minute of it, and is not kept or written anywhere.
 - A page is given the microphone only while it is allowed and you see it listen: the bar while it is shown, the
-  dictation pill while a dictation records, and the first-run screen's microphone test; never a camera or the screen.
-  The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded, so nothing it records
-  outlives the dictation. Switching the microphone off hides the bar and loads these pages anew, which ends a recording.
+  dictation pill while a dictation records, and the microphone tests of the first-run screen and the settings; never a
+  camera or the screen. The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded,
+  so nothing it records outlives the dictation. Switching the microphone off hides the bar and loads these pages anew,
+  which ends a recording.
 - Dictation types only into the window that had the keyboard when it started, never into Beekeeper, stops when that
   changes or the microphone is switched off, and waits for the shortcut's keys to be let go; what it may not type is left
   on the clipboard (nothing once the microphone is off). It types into no elevated window, unless Beekeeper itself runs
@@ -1877,7 +1884,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - It opens only an app of its own list (the Start menu and Store apps, Mac applications or desktop entries), a website
   of its list of known sites by name, or the http(s) address that a request names ("open example.com"), in the default
   browser or the one that the request names, whose own program is started with the address. While it runs as
-  administrator, Explorer opens apps, so that they do not run so.
+  administrator, the desktop's Explorer, which runs as the user, is asked to open apps (built-in programs too),
+  addresses, files and the named browser, so that they do not run as administrator.
 - On Windows it calls the system itself: Core Audio for the volume, WMI for the brightness, the registry for the theme,
   the media session, the windows and the Start menu. No script or program is started to carry out a command, except
   `shutdown.exe` to shut down or restart.
@@ -1892,11 +1900,17 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   done in read-only mode.
 - It saves the last 200 requests, with a line of each answer, in its own `history.json`, only while "Save conversation
   history" is on and no private session is, at both the start and the end of the request; the bar may list, delete and
-  clear them and bring one back with the Up arrow. What a cleared history or a deleted row said, and what was said in a
-  private session once it ends, is forgotten by the follow-ups too ("copy that", "repeat that", a question that waits).
-- It starts at sign-in only when you tick that in its tray, under its own name ("Beekeeper Rust"): in your Run key on
-  Windows, in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; unticked, the entry is removed. No page can ask
-  for it.
+  clear them and bring one back with the Up arrow, and the settings window may clear them. What a cleared history or a
+  deleted row said, and what was said in a private session once it ends, is forgotten by the follow-ups too ("copy that",
+  "repeat that", a question that waits). The Clear buttons of the history (in the bar and in Settings > Privacy) and of
+  the notes (Settings > Privacy) also delete the Electron app's copy.
+- It starts at sign-in only while `general.startWithWindows` is on (the switch of the settings window or of the tray,
+  shared with the Electron app), in a release build, under its own name ("Beekeeper Rust"): in your Run key on Windows,
+  in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; off, the entry is removed. No other page can change it.
+- On Windows a release build takes over from the Electron app: at start, and 15 and 60 s later, a running
+  `Beekeeper.exe` with `resources\app.asar` beside it is told that the session ends (so that it saves) and is ended, and
+  that app's start at sign-in (`com.atharv.beekeeper` in your Run key) is removed once this app's is registered, if it is
+  to start at all.
 - A screenshot is taken only when a request or the Studio's "New capture" asks for one, of the screen under the pointer,
   with Beekeeper's own windows left out, and saved as a new file (never over another): a requested one in
   Pictures/Beekeeper, and what Capture Studio takes or saves in the folder set for screenshots in the settings, else

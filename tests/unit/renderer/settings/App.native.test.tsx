@@ -118,8 +118,11 @@ describe('the settings window of the Rust app', () => {
     expect(screen.getByRole('button', { name: 'Clear notes' })).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Save conversation history' })).toBeInTheDocument();
     expect(
-      await screen.findByText('Deletes 3 saved conversations from this PC.'),
+      await screen.findByText(
+        'Deletes 3 saved conversations from this PC, and the old app’s copy.',
+      ),
     ).toBeInTheDocument();
+    expect(screen.getByText('Also deletes the old app’s copy.')).toBeInTheDocument();
     expect(screen.queryByText('Keep the last conversation after a restart')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Open logs folder' })).toBeNull();
 

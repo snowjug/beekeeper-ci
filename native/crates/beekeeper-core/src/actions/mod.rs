@@ -175,6 +175,10 @@ impl Run<'_> {
         if self.ticket.ended() {
             return Outcome::default();
         }
+        // Read-only mode was switched on while the change was looked for: it was not made.
+        if error.kind == ErrorKind::ReadOnly {
+            return self.read_only_answer();
+        }
         let expected = matches!(
             error.kind,
             ErrorKind::Unsupported | ErrorKind::NotFound | ErrorKind::InvalidArgument
@@ -195,6 +199,10 @@ impl Run<'_> {
     fn browser_failure(&self) -> Outcome {
         if self.ticket.ended() {
             return Outcome::default();
+        }
+        // Switched on while it was opened: it was not.
+        if (self.read_only)() {
+            return self.read_only_answer();
         }
         Outcome {
             cards: vec![self.status(
