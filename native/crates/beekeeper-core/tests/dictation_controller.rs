@@ -51,6 +51,8 @@ struct App {
     listening: Cell<u64>,
     /// While a phrase is typed: cancelled, then asked for again.
     restart_while_typing: Cell<bool>,
+    /// While a phrase is typed: stopped, the wait for the end of it runs out, and Esc is pressed.
+    stop_then_esc_while_typing: Cell<bool>,
     me: RefCell<Weak<Dictation<App>>>,
 }
 
@@ -191,6 +193,17 @@ impl Ports for App {
             me.cancel(Cancel::User);
             me.toggle(Source::Hotkey);
             return Typed::Stopped(0);
+        }
+        if self.stop_then_esc_while_typing.replace(false)
+            && let Some(me) = self.me.borrow().upgrade()
+        {
+            me.finish();
+            let (_, stop) = last(&me, Timer::Stop);
+            me.expired(stop);
+            me.cancel(Cancel::Escape);
+            if !go_on() {
+                return Typed::Stopped(0);
+            }
         }
         if let Some(after) = self.recycled_after.get() {
             self.front.set(Some(Target {
@@ -775,13 +788,19 @@ fn phrases_read_as_one_text_however_they_are_paused() {
     for phrases in [
         &["well hyphen", "known"][..],
         &["hello", "comma how are you"],
+        &["hello comma", "how are you"],
         &["open quote fine", "close quote then full stop", "the next"],
+        &["open bracket", "hello", "close bracket"],
         &["first line new line", "second"],
+        // A command that the pause splits.
+        &["full", "stop"],
+        &["new", "line hello"],
     ] {
         let (dictation, heard) = heard_by_the_app();
         for phrase in phrases {
             dictation.heard_phrase(heard, phrase);
         }
+        dictation.heard_end(heard, Ok(()));
         let typed: String = written(&dictation)
             .iter()
             .map(|line| {
@@ -794,6 +813,78 @@ fn phrases_read_as_one_text_however_they_are_paused() {
             "{phrases:?}"
         );
     }
+}
+
+#[test]
+fn a_command_split_by_a_pause_waits_for_its_other_half() {
+    // The recogniser ends each phrase with its own punctuation.
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_phrase(heard, "I am done full.");
+    dictation.heard_phrase(heard, "Stop.");
+    dictation.heard_end(heard, Ok(()));
+    assert_eq!(
+        written(&dictation),
+        ["type 7 \"I am done\"", "type 7 \".\""]
+    );
+
+    // Words that only looked like the start of one are typed with what comes next.
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_phrase(heard, "Please open");
+    assert_eq!(written(&dictation), ["type 7 \"Please\""]);
+    dictation.heard_phrase(heard, "the window, and a new");
+    dictation.heard_end(heard, Ok(()));
+    assert_eq!(
+        written(&dictation),
+        [
+            "type 7 \"Please\"",
+            "type 7 \" open the window, and a new\""
+        ]
+    );
+
+    // And at the end, where nothing comes.
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_phrase(heard, "What is next");
+    dictation.heard_end(heard, Ok(()));
+    assert_eq!(
+        written(&dictation),
+        ["type 7 \"What is\"", "type 7 \" next\""]
+    );
+}
+
+#[test]
+fn what_goes_to_the_clipboard_is_punctuated_as_typed() {
+    let (dictation, heard) = heard_by_the_app();
+    dictation.ports().front.set(Some(CHAT));
+    for phrase in ["hello", "comma", "world"] {
+        dictation.heard_phrase(heard, phrase);
+    }
+    dictation.heard_end(heard, Ok(()));
+    assert_eq!(written(&dictation), ["copy \"Hello, world\""]);
+}
+
+#[test]
+fn a_failure_does_not_lose_what_could_not_be_typed_unsaid() {
+    for (no_clipboard, message) in [(false, messages::CUT_COPIED), (true, messages::LOST)] {
+        let (dictation, heard) = heard_by_the_app();
+        dictation.ports().no_clipboard.set(no_clipboard);
+        dictation.heard_phrase(heard, "one");
+        dictation.ports().front.set(Some(CHAT));
+        dictation.heard_phrase(heard, "two");
+        dictation.heard_end(heard, Err("The microphone stopped: unplugged".to_string()));
+        assert!(
+            dictation.ports().has(&format!("status error {message}")),
+            "{message}"
+        );
+    }
+}
+
+#[test]
+fn esc_still_stops_a_phrase_that_is_typed_past_the_wait_after_a_stop() {
+    let (dictation, heard) = heard_by_the_app();
+    dictation.ports().stop_then_esc_while_typing.set(true);
+    dictation.heard_phrase(heard, "one");
+    assert!(dictation.ports().has("status cancelled"));
+    assert!(!dictation.ports().has("status done"));
 }
 
 #[test]

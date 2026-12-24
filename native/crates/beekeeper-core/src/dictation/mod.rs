@@ -140,6 +140,11 @@ pub mod messages {
     } else {
         "Copied — press Ctrl+V"
     };
+    pub const CUT_COPIED: &str = if cfg!(target_os = "macos") {
+        "Stopped early. Copied — press ⌘V"
+    } else {
+        "Stopped early. Copied — press Ctrl+V"
+    };
     pub const LOST: &str = "Couldn't type or copy that. Try again";
     pub const FAILED: &str = "Dictation hit a problem. Try again";
     pub const UNRESPONSIVE: &str = "The dictation window did not respond. Try again";
