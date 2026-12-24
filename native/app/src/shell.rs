@@ -96,19 +96,19 @@ pub struct Shell {
 pub struct Replying<'a> {
     bar: &'a Mutex<Bar>,
     work: Work,
-    reply: bool,
+    made: bool,
 }
 
 impl Replying<'_> {
-    /// It made something to say.
-    pub fn made_reply(&mut self) {
-        self.reply = true;
+    /// It made something to say: an answer with words, or a voice's audio.
+    pub fn made(&mut self) {
+        self.made = true;
     }
 }
 
 impl Drop for Replying<'_> {
     fn drop(&mut self) {
-        lock(self.bar).request_ended(self.work, self.reply);
+        lock(self.bar).request_ended(self.work, self.made);
     }
 }
 
@@ -224,7 +224,7 @@ impl Shell {
         Replying {
             bar: &self.bar,
             work,
-            reply: false,
+            made: false,
         }
     }
 

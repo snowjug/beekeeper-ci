@@ -302,9 +302,9 @@ pub fn language(value: Option<&Value>) -> Option<&'static str> {
 
 /// The request of a page, held to the contract of src/shared/ipc/areas/speech.contract.ts.
 pub fn speak_request(input: &Value) -> Option<SpeakRequest> {
-    let text = input["text"]
-        .as_str()
-        .filter(|text| (1..=MAX_TEXT).contains(&text.encode_utf16().count()))?;
+    let text = input["text"].as_str().filter(|text| {
+        !text.trim().is_empty() && (1..=MAX_TEXT).contains(&text.encode_utf16().count())
+    })?;
     let voice = match input.get("voice") {
         None => None,
         Some(id) => Some(

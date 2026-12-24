@@ -283,8 +283,9 @@ impl Bar {
         work
     }
 
-    /// It ended; `reply` when it made something for the page to say (a rejected or a silent one makes nothing).
-    pub fn request_ended(&mut self, work: Work, reply: bool) {
+    /// It ended; `made` when it made something for the page to say, an answer with words or the audio of a voice: one
+    /// that was rejected, silent or failed makes nothing.
+    pub fn request_ended(&mut self, work: Work, made: bool) {
         if work.page != self.page {
             return;
         }
@@ -293,11 +294,12 @@ impl Bar {
         if owed {
             self.owed = self.owed.saturating_sub(1);
         }
+        let reply = made && !work.voice;
         if reply {
             self.reply_unsaid = true;
             self.voiced = false;
         }
-        let voice = work.voice && self.reply_unsaid;
+        let voice = made && work.voice && self.reply_unsaid;
         self.voiced |= voice;
         // Only what was under way when the bar went gives a hidden page something to say.
         if !self.visible && owed && !self.speaking {
