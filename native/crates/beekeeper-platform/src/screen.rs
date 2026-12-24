@@ -11,6 +11,7 @@ use beekeeper_core::scroll::engine::Area;
 #[cfg(any(windows, target_os = "linux"))]
 use beekeeper_core::scroll::service::Shown;
 
+use crate::fast_png;
 use crate::process::Gate;
 
 /// Names that are tried for one picture ("… (2).png").
@@ -24,27 +25,11 @@ pub(crate) fn not_captured() -> SystemError {
     failed("Could not capture the screen.")
 }
 
-/// A picture of rows of four bytes a pixel, blue first, as Windows and X11 give them. It is encoded for speed: the
-/// preview waits for it, and files are only a few times larger than the slowest encoding would make them.
+/// A picture of rows of four bytes a pixel, blue first, as Windows and X11 give them. It is encoded for speed (on
+/// several threads): the preview waits for it, and files are only a few times larger than the slowest encoding would make
+/// them.
 pub fn from_bgrx(width: u32, height: u32, pixels: &[u8]) -> Result<Picture, SystemError> {
-    let count = u64::from(width) * u64::from(height);
-    if count == 0 || pixels.len() as u64 != count * 4 {
-        return Err(not_captured());
-    }
-    let mut rgb = vec![0u8; pixels.len() / 4 * 3];
-    let from = pixels.as_chunks::<4>().0;
-    for (to, from) in rgb.as_chunks_mut::<3>().0.iter_mut().zip(from) {
-        *to = [from[2], from[1], from[0]];
-    }
-    let mut png = Vec::new();
-    let mut encoder = png::Encoder::new(&mut png, width, height);
-    encoder.set_color(png::ColorType::Rgb);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.set_compression(png::Compression::Fast);
-    encoder
-        .write_header()
-        .and_then(|mut writer| writer.write_image_data(&rgb))
-        .map_err(|_| not_captured())?;
+    let png = fast_png::from_bgrx(width, height, pixels).ok_or_else(not_captured)?;
     Ok(Picture {
         png,
         width,
