@@ -13,7 +13,7 @@ use beekeeper_core::bar::{
 };
 use beekeeper_core::dictation::controller::{Cancel, Source};
 use beekeeper_core::hotkeys::{
-    self, Accelerator, SHORTCUTS, opens_bar, shortcut_of, takes_screenshot,
+    self, Accelerator, SHORTCUTS, opens_bar, opens_circle, shortcut_of, takes_screenshot,
 };
 use beekeeper_core::login::{self, LoginItem};
 use beekeeper_core::security::own_page;
@@ -21,7 +21,6 @@ use beekeeper_core::studio::capture_folder;
 use beekeeper_core::{commands, ipc, settings};
 use beekeeper_platform::SystemPlatform;
 use beekeeper_platform::documents::SettingsFile;
-#[cfg(windows)]
 use beekeeper_platform::takeover;
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -35,6 +34,7 @@ use tauri::{
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
+use crate::circle::{self, CIRCLE};
 use crate::desk::{self, Desk};
 use crate::dictation;
 use crate::escape;
@@ -559,6 +559,9 @@ pub fn set_shortcut(app: &AppHandle, id: &str, requested: &str) -> Result<Value,
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    if window.label() == CIRCLE && matches!(event, WindowEvent::Focused(false)) {
+        circle::blurred(window.app_handle());
+    }
     if window.label() != ASSISTANT {
         return;
     }
@@ -648,6 +651,7 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             let esc = escape::is_escape(pressed);
             let dictating = dictation::shortcut(&settings).as_ref() == Some(pressed);
             let screenshot = takes_screenshot(&settings, is_pressed);
+            let circling = opens_circle(&settings, is_pressed);
             let opens = opens_bar(&settings, is_pressed);
             if event.state() == ShortcutState::Released {
                 // Push-to-talk: the key that opened the bar was let go.
@@ -665,6 +669,8 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                 dictation::toggle(app, Source::Hotkey);
             } else if screenshot {
                 capture(app);
+            } else if circling {
+                circle::toggle(app);
             } else if opens {
                 on_main(app, |app| toggle(app, "hotkey"));
             }
@@ -674,11 +680,11 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 /// The capture shortcut and the tray's "Capture screen": Capture Studio's "New capture", without the bar.
 fn capture(app: &AppHandle) {
-    let asked_at = Instant::now();
+    latency::start("capture");
     let app = app.clone();
     // Off the main thread: taking the picture waits for it to move the windows out of the way.
     tauri::async_runtime::spawn_blocking(move || {
-        if let Err(why) = studio::take(&app, asked_at) {
+        if let Err(why) = studio::take(&app) {
             desk::notify(&app, "Screenshot not taken", &why);
         }
     });
@@ -798,11 +804,23 @@ fn follow_login(app: &AppHandle, settings: &Value) {
     }
 }
 
-/// Release builds on Windows take the Electron app's place: it is not left to start at sign-in (once this app does, if it
-/// is to), it is closed if it runs, and the shortcuts it held are taken. Looked at again, as it may start after this one.
+/// Release builds on Windows take the Electron app's place; its books are copied only once it has saved them.
+fn takes_over() -> bool {
+    cfg!(windows) && !cfg!(debug_assertions)
+}
+
+/// The Electron app saves what it holds back and ends; how many of its processes there were.
+#[cfg(windows)]
+fn close_electron_app() -> usize {
+    let own = std::env::current_exe().unwrap_or_default();
+    takeover::close(|path| takeover::is_electron_app(path, &own))
+}
+
+/// The Electron app is not left to start at sign-in (once this app does, if it is to), it is closed if it runs, and the
+/// shortcuts it held are taken. Looked at again, as it may start after this one.
 #[cfg(windows)]
 fn take_over(app: &AppHandle) {
-    if cfg!(debug_assertions) {
+    if !takes_over() {
         return;
     }
     let app = app.clone();
@@ -811,14 +829,18 @@ fn take_over(app: &AppHandle) {
         if !starts_at_login(&settings) || SignIn(&app).is_on() {
             takeover::remove_electron_login();
         }
-        let own = std::env::current_exe().unwrap_or_default();
         for wait in [0, 15, 60] {
             std::thread::sleep(Duration::from_secs(wait));
-            if takeover::close(|path| takeover::is_electron_app(path, &own)) > 0 {
+            if close_electron_app() > 0 {
                 on_main(&app, register_shortcut);
             }
         }
     });
+}
+
+#[cfg(not(windows))]
+fn close_electron_app() -> usize {
+    0
 }
 
 #[cfg(not(windows))]
@@ -987,6 +1009,14 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     // Where the app downloads and unpacks the speech models.
     let models = data.join("models");
     let keeps_history = app.state::<Shell>().keeps_history();
+    // The Electron app saves what it holds back before its books are copied.
+    if takes_over()
+        && let Err(error) = takeover::before_the_first_copy(&data, || {
+            close_electron_app();
+        })
+    {
+        eprintln!("The old app is looked for again at the next start: {error}");
+    }
     let (desk, wake_clock) = Desk::open(&data, electron_data().as_deref(), keeps_history);
     let pictures = app
         .path()
@@ -997,6 +1027,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(SystemPlatform::new(data, pictures));
     app.manage(desk);
     app.manage(Studio::default());
+    app.manage(circle::Circle::default());
     app.manage(escape::Escape::default());
     app.manage(Wake::new(app, &models, electron_data()));
     app.manage(Speech::open(app, &models, electron_data().as_deref()));
@@ -1008,6 +1039,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let preferences = app.clone();
     app.state::<SystemPlatform>()
         .settings_with(move |ticket| open_settings(&preferences, Some(ticket)));
+    let circling = app.clone();
+    app.state::<SystemPlatform>()
+        .circle_with(move || circle::toggle(&circling));
     create_assistant(app)?;
     if let Err(error) = glow::create(app) {
         eprintln!("There is no listening glow: {error}");
@@ -1037,13 +1071,15 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     if let Err(error) = warm_up {
         eprintln!("The first request may be slow: {error}");
     }
-    // After the start, which it would slow: Capture Studio's window, so that the first capture's preview does not wait.
-    let studio = app.clone();
+    // After the start, which they would slow: the overlays' windows, so that the first screenshot or Circle to Search
+    // does not wait for them.
+    let overlays = app.clone();
     let prepare = std::thread::Builder::new()
-        .name("studio-prepare".into())
+        .name("prepare-overlays".into())
         .spawn(move || {
             std::thread::sleep(PREPARE_AFTER);
-            studio::prepare(&studio);
+            studio::prepare(&overlays);
+            circle::prepare(&overlays);
         });
     if let Err(error) = prepare {
         eprintln!("The first screenshot may be slow: {error}");

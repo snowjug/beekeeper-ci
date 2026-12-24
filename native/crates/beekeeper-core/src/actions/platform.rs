@@ -269,6 +269,10 @@ pub trait Platform {
     fn open_app_settings(&self, _ticket: Ticket) -> bool {
         false
     }
+    /// Opens Circle to Search over the screen ("circle to search"); false where the app has none.
+    fn open_circle(&self) -> bool {
+        false
+    }
     /// Starts a dictation ("start dictation"); false where the app has none.
     fn start_dictation(&self) -> bool {
         false

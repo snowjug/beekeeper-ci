@@ -7,8 +7,10 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{ErrorKind, MediaAction, MediaOutcome, Platform};
+use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_platform::SystemPlatform;
+use sysinfo::{Pid, ProcessesToUpdate, System};
 
 fn platform() -> SystemPlatform {
     SystemPlatform::new(std::env::temp_dir(), None)
@@ -56,6 +58,52 @@ fn pause_asks_the_media_session() {
     }
     let outcome = timed("pause", || platform().control_media(MediaAction::Pause));
     assert_eq!(outcome.unwrap(), MediaOutcome::Nothing);
+}
+
+/// The CI runner is elevated: what Beekeeper opens then is started by the desktop's Explorer, not by Beekeeper.
+#[test]
+fn an_elevated_beekeeper_does_not_start_programs_itself() {
+    if !beekeeper_platform::elevated() || std::env::var_os("CI").is_none() {
+        return;
+    }
+    let listed = || {
+        let mut system = System::new();
+        system.refresh_processes(ProcessesToUpdate::All, true);
+        system
+    };
+    let prompts = |system: &System| -> Vec<Pid> {
+        system
+            .processes()
+            .iter()
+            .filter(|(_, process)| process.name().eq_ignore_ascii_case("cmd.exe"))
+            .map(|(&pid, _)| pid)
+            .collect()
+    };
+    let before = prompts(&listed());
+    let prompt = InstalledApp::new("Command Prompt", AppKind::Builtin, "cmd.exe");
+    timed("launch", || platform().launch_app(&prompt)).unwrap();
+    let asked = Instant::now();
+    loop {
+        let now = listed();
+        let new: Vec<Pid> = prompts(&now)
+            .into_iter()
+            .filter(|pid| !before.contains(pid))
+            .collect();
+        if !new.is_empty() {
+            for pid in new {
+                let process = now.process(pid).unwrap();
+                let parent = process.parent().map(Pid::as_u32);
+                process.kill();
+                assert_ne!(parent, Some(std::process::id()), "Beekeeper started it");
+            }
+            return;
+        }
+        assert!(
+            asked.elapsed() < Duration::from_secs(10),
+            "no Command Prompt"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 #[test]

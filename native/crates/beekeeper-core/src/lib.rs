@@ -3,6 +3,7 @@
 pub mod actions;
 pub mod apps;
 pub mod bar;
+pub mod circle;
 pub mod commands;
 pub mod dictation;
 pub mod download;
@@ -15,6 +16,7 @@ pub mod ipc;
 pub mod listener;
 pub mod listening;
 pub mod llm;
+pub mod local_model;
 pub mod login;
 pub mod pace;
 pub mod packs;
