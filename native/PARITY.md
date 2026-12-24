@@ -16,7 +16,7 @@ can't be read.
 | 5    | First-run tour                                  | done (see below)   |
 | 5    | Settings window                                 | done (see below)   |
 | 5    | Edge glow while the bar listens                 | done               |
-| 5    | Circle to Search                                | not yet            |
+| 5    | Circle to Search                                | partly (see below) |
 | 5    | History and private session                     | done               |
 | 5    | Memory, workflows, bees, guardian               | not yet            |
 | 5    | Focus mode                                      | not yet            |
@@ -70,11 +70,11 @@ file cannot be written, for as long as the app runs. Rows for what the Rust app 
 ## The first-run screen
 
 It opens at the start until the settings say that it was finished or skipped, and shows the Electron app's screens
-without what the Rust app lacks: no Circle to Search, no "Light" voice and no claim of Hindi commands (dictation hears
-Hindi). The tray's **Welcome tour** and the settings' **Replay** open it again, and the tray's **Listen for the wake
-word** switches the wake word; turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login"
-elsewhere) and the settings' switch are one setting, `general.startWithWindows`, shared with the Electron app: a release
-build registers itself with the system to match it.
+without what the Rust app lacks: no "Light" voice and no claim of Hindi commands (dictation hears Hindi). The tray's
+**Welcome tour** and the settings' **Replay** open it again, and the tray's **Listen for the wake word** switches the
+wake word; turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login" elsewhere) and the
+settings' switch are one setting, `general.startWithWindows`, shared with the Electron app: a release build registers
+itself with the system to match it.
 
 ## Speech models
 
@@ -118,8 +118,9 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Routines, focus mode                                         | read, answered "Not in this version"  |
 | Find, organise, rename and undo files; duplicates            | read, answered "Not in this version"  |
 | Clipboard history, writing and pasting; arranging windows    | read, answered "Not in this version"  |
-| Workspaces, document summaries, Circle to Search, dashboard  | read, answered "Not in this version"  |
+| Workspaces, document summaries, dashboard                    | read, answered "Not in this version"  |
 | Screenshot                                                   | done, previewed in Capture Studio     |
+| Circle to Search                                             | partly (see below)                    |
 | Hindi and Hinglish, and everything else the Electron app has | not yet (a typed one is web searched) |
 
 Volume needs `wpctl` or `pactl` on Linux; brightness needs `brightnessctl` there, and macOS has none. Closing apps
@@ -130,6 +131,12 @@ and macOS asks for Screen Recording. Capture Studio edits, copies, saves (also w
 capture makes one long picture of the window under the screenshot on Windows and Linux (not on macOS yet), and "Set as
 wallpaper" sets it (on Linux, GNOME's); pinning, sharing beyond "Show in folder" and Photo assist are not there yet, and
 its Studio does not offer them.
+
+Circle to Search (its shortcut, "circle to search") freezes the screen under the pointer for a circle, scribble, box or
+tap. Windows' own text recognition reads it, on Windows only. It copies, searches or translates (in the browser) the
+text, copies, saves (into Pictures/Beekeeper) or searches the picture, reads aloud, and opens links, e-mail drafts, phone
+numbers, dates (as reminders) and sums found in the text. Asking AI about the picture and translating in place are not
+there yet. Stop, closing it or read-only mode hold back what it would copy, save, open or set.
 
 ## Speed
 
