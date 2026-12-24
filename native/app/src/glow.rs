@@ -1,7 +1,7 @@
 //! The listening glow: a see-through window over the bar's screen (the pointer's while the bar is away) that clicks
 //! pass through, showing the app's edge-glow page. Showing it never takes the keyboard: the bar hides when it loses it.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, Once, PoisonError};
 use std::time::Duration;
 
 use beekeeper_core::bar::{Rect, pick_screen};
@@ -27,8 +27,24 @@ impl Glow {
     }
 }
 
+/// Makes the window, hidden, once, after the start. Off the event that asked, where WebView2 would deadlock, and on the
+/// main thread, where GTK and AppKit want it.
+pub fn create_once(app: &AppHandle) {
+    static ONCE: Once = Once::new();
+    let app = app.clone();
+    ONCE.call_once(|| {
+        std::thread::spawn(move || {
+            shell::on_main(&app, |app| {
+                if let Err(error) = create(app) {
+                    eprintln!("There is no listening glow: {error}");
+                }
+            });
+        });
+    });
+}
+
 /// Makes the window, hidden. Where a see-through window would be black, or cannot be put over a screen, there is none.
-pub fn create(app: &AppHandle) -> tauri::Result<()> {
+fn create(app: &AppHandle) -> tauri::Result<()> {
     app.manage(Glow::default());
     if !system::can_glow() {
         return Ok(());

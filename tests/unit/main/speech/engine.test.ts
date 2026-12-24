@@ -481,6 +481,29 @@ describe('SpeechEngine lifecycle', () => {
     expect(workers).toHaveLength(1);
   });
 
+  it('creates no worker when disposed while one is swapped', async () => {
+    let exit = () => {};
+    const { engine, workers, settings } = setup({
+      ready: ['whisper-small', 'whisper-base'],
+      voice: { ttsEngine: 'system' },
+      keepWarm: () => true,
+    });
+    await engine.transcribe({ samples: new Float32Array(speech) });
+    const first = workers[0]!;
+    first.terminate = () => {
+      first.alive = false;
+      return new Promise<void>((resolve) => {
+        exit = resolve;
+      });
+    };
+    settings.voice.whisperModel = 'base';
+    const warming = engine.warm();
+    await engine.dispose();
+    exit();
+    await warming;
+    expect(workers).toHaveLength(1);
+  });
+
   it('preloads only what is installed', async () => {
     const { engine, workers } = setup({ ready: ['whisper-small'] });
     await engine.preload({ tts: true, stt: true });

@@ -333,6 +333,8 @@ export class SpeechEngine implements SpeechService {
     const pack = whisperPackFor(size);
     if (!this.deps.packs.isReady(pack)) throw new Error(NOT_INSTALLED_STT);
     if (this.stt && this.stt.detail !== size) await this.releaseStt(this.stt);
+    // Disposing may have overtaken the release: no worker is made then.
+    if (this.disposed) throw new Error('Speech is closing.');
     const existing = this.stt;
     if (existing?.worker.alive) {
       // Counted before the wait, so that it is not swapped while a request waits for it to load.

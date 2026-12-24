@@ -135,8 +135,8 @@ async function scrollCapture(
 }
 
 /**
- * Runs `check`; where it fails, keeps in ci-out/shots what was taken and what the screen shows, so that the next run's
- * pictures say why. A picture that passes leaves only the long one there.
+ * Runs `check`; where it fails, keeps in ci-out/shots the error, what was taken and what the screen shows, so that the
+ * next run's pictures say why. A picture that passes leaves only the long one there.
  */
 async function withPicturesOfFailure(
   app: ElectronApplication,
@@ -147,9 +147,10 @@ async function withPicturesOfFailure(
   try {
     await check();
   } catch (error) {
-    const to = (what: string) =>
-      join(SHOTS, `scroll-${name}-failed-${test.info().retry}-${what}.png`);
+    const to = (what: string, type = 'png') =>
+      join(SHOTS, `scroll-${name}-failed-${test.info().retry}-${what}.${type}`);
     mkdirSync(SHOTS, { recursive: true });
+    writeFileSync(to('error', 'txt'), String((error as Error).stack ?? error));
     if (existsSync(folder)) {
       readdirSync(folder).forEach((file, at) =>
         copyFileSync(join(folder, file), to(`taken-${at}`)),
@@ -170,15 +171,12 @@ async function rowsRead(
   app: ElectronApplication,
   png: Buffer,
 ): Promise<{ numbers: number[]; text: string }> {
-  const text = await app.evaluate(
-    async (_electron, image) =>
-      (
-        await (globalThis as unknown as Hooks).__beekeeper.ocr.recognize(
-          Buffer.from(image, 'base64'),
-        )
-      ).text,
-    png.toString('base64'),
-  );
+  const text = await app.evaluate(async (_electron, image) => {
+    const { ocr } = (globalThis as unknown as Hooks).__beekeeper;
+    const read = () => ocr.recognize(Buffer.from(image, 'base64'));
+    // The first read of a long picture can take a busy CI machine longer than the OCR allows.
+    return (await read().catch(read)).text;
+  }, png.toString('base64'));
   return {
     numbers: [...text.matchAll(/R[o0]w\s*(\d{3})\b/g)].map((match) => Number(match[1])),
     text,

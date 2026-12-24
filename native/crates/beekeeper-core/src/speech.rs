@@ -2,7 +2,7 @@
 //! heard, how the silence around a reply is trimmed, and which voice speaks. Ported from src/main/speech of the Electron
 //! app; the packs and voices come from src/shared/speech.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::LazyLock;
 
@@ -125,6 +125,26 @@ pub fn listening_catalog() -> BTreeMap<String, Pack> {
         }),
     };
     BTreeMap::from([(LISTENING_PACK.to_string(), pack)])
+}
+
+/// The Whisper packs whose download brought the live listening model with it: it is fetched while one of them still
+/// wants it.
+#[derive(Debug, Default)]
+pub struct Companions(BTreeSet<String>);
+
+impl Companions {
+    pub fn asked(&mut self, pack: &str) {
+        self.0.insert(pack.to_string());
+    }
+
+    /// The pack's download was paused, or the pack removed.
+    pub fn withdrawn(&mut self, pack: &str) {
+        self.0.remove(pack);
+    }
+
+    pub fn wanted(&self) -> bool {
+        !self.0.is_empty()
+    }
 }
 
 /// The pack that a page names, as the contract takes it.

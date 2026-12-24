@@ -181,6 +181,20 @@ fn a_stop_or_a_reply_claimed_unseen_does_not_keep_a_page_that_recorded() {
 }
 
 #[test]
+fn a_page_is_believed_to_speak_only_a_reply_that_was_made_for_it() {
+    let mut bar = Bar::default();
+    bar.show(0);
+    bar.set_speaking(true);
+    assert!(!bar.speaking(), "nothing was made for it to say");
+    bar.reply_started();
+    bar.set_speaking(true);
+    assert!(bar.speaking());
+    bar.set_speaking(false);
+    bar.set_speaking(true);
+    assert!(!bar.speaking(), "that reply was said to its end");
+}
+
+#[test]
 fn a_pointer_between_screens_takes_the_nearest() {
     let at = |x: f64| Rect {
         x,

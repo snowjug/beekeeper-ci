@@ -74,7 +74,7 @@ impl Desk {
             read_only: &|| false,
             local_only: false,
             model_here: false,
-            cover_captures: false,
+            cover_captures: None,
             platform: &Untouched,
             new_id: &|| {
                 self.ids.set(self.ids.get() + 1);

@@ -54,7 +54,7 @@ describe('the preview', () => {
     const { user } = await renderStudio();
     await user.click(screen.getByRole('button', { name: 'Photo assist' }));
     expect(screen.getByRole('menuitem', { name: 'Extract text' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Hide sensitive info' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Hide sensitive info' })).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'Set as wallpaper' })).toBeInTheDocument();
     const toolbar = screen.getByRole('toolbar', { name: 'Screenshot actions' });

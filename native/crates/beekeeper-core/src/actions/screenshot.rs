@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 
 use super::{Outcome, Run};
+use crate::cover;
 
 /// "Circle to search": the overlay over the frozen screen, on which anything can be circled.
 pub(super) fn circle(run: &Run) -> Outcome {
@@ -39,18 +40,11 @@ pub(super) fn screenshot(slots: &Value, run: &Run) -> Outcome {
     if let Some(refused) = run.refused_now() {
         return refused;
     }
-    // Covering sensitive programs is not ported yet, so no picture that would have to be covered is taken.
-    if run.cover_captures {
-        let title = "No screenshot was taken";
-        let detail = "\"Black out sensitive programs\" is on in Settings > Guardian, and this version cannot cover them yet.";
-        let card = run.status("warning", "screenshot", title, Some(detail));
-        return Outcome {
-            cards: vec![card],
-            speech: Some(format!("{title}: I cannot cover sensitive programs yet.")),
-            ..Outcome::default()
-        };
-    }
-    let picture = match run.platform.capture_screen() {
+    let taken = match run.cover_captures {
+        Some(settings) => cover::take(settings, run.platform),
+        None => run.platform.capture_screen(),
+    };
+    let picture = match taken {
         Ok(picture) => picture,
         Err(error) => return run.failure("take a screenshot", &error),
     };

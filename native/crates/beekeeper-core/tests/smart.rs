@@ -905,12 +905,91 @@ fn own() -> Option<Provider> {
     })
 }
 
-/// Whether anything was opened in the browser or asked of a server off this PC.
+/// Whether anything was opened in the browser, fetched, or asked of a server off this PC.
 fn left_this_pc(fake: &Fake) -> bool {
     fake.log.borrow().iter().any(|line| {
         line.starts_with("open ")
+            || line.starts_with("get ")
             || (line.starts_with("post ") && !line.starts_with("post http://127.0.0.1:"))
     })
+}
+
+/// What a model that would call `tool` comes to, with `settings`, and whether anything left this PC.
+fn calls(tool: &str, arguments: &str, settings: &Value) -> (Value, bool) {
+    let fake = Fake {
+        own: own(),
+        ..Fake::default()
+    };
+    fake.answers
+        .borrow_mut()
+        .push_back(Ok(vec![call(0, Some(tool), arguments)]));
+    let answer = say(&fake, "which city is the capital of france then", settings);
+    (answer, left_this_pc(&fake))
+}
+
+#[test]
+fn a_look_up_of_a_model_on_this_pc_is_asked_about_with_what_it_would_send() {
+    let mut saved = on_this_pc();
+    saved["general"] = json!({ "weatherLocation": { "mode": "manual", "city": "Pune" } });
+    let mut every_step = on_this_pc();
+    every_step["guardian"] = json!({ "autonomy": "ask" });
+    let mut read_only = on_this_pc();
+    read_only["guardian"]["readOnly"] = json!(true);
+    for (tool, arguments, settings, names) in [
+        ("weather", "{}", &saved, "Pune"),
+        ("weather", "{}", &on_this_pc(), "internet address"),
+        ("weather", "{}", &every_step, "internet address"),
+        ("weather", "{}", &read_only, "internet address"),
+        (
+            "weather",
+            "{\"place\":\"Binghamton\"}",
+            &on_this_pc(),
+            "Binghamton",
+        ),
+        (
+            "define",
+            "{\"word\":\"serendipity\"}",
+            &on_this_pc(),
+            "serendipity",
+        ),
+    ] {
+        let (answer, left) = calls(tool, arguments, settings);
+        assert!(!left, "{tool} {arguments}: {answer}");
+        assert_eq!(answer["cards"][0]["kind"], "confirm", "{answer}");
+        assert!(answer["cards"][0].to_string().contains(names), "{answer}");
+    }
+    // "Keep questions on this PC" sends nothing at all.
+    let mut kept = saved.clone();
+    kept["ai"]["localOnly"] = json!(true);
+    for (tool, arguments) in [("weather", "{}"), ("define", "{\"word\":\"serendipity\"}")] {
+        let (answer, left) = calls(tool, arguments, &kept);
+        assert!(!left, "{tool} {arguments}");
+        assert_ne!(answer["cards"][0]["kind"], "confirm", "{answer}");
+    }
+    // In read-only mode the yes is taken: a look-up changes nothing.
+    let fake = Fake {
+        own: own(),
+        ..Fake::default()
+    };
+    let word = call(0, Some("define"), "{\"word\":\"serendipity\"}");
+    fake.answers.borrow_mut().push_back(Ok(vec![word]));
+    let session = Session::default();
+    let asked = say_in(
+        &fake,
+        &session,
+        "which city is the capital of france then",
+        &read_only,
+    );
+    let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+    let done = with_machine(&fake, &session, true, |machine| {
+        let held = Machine {
+            read_only_now: &|| true,
+            ..*machine
+        };
+        confirm(id, &held)
+    });
+    assert_eq!(done["status"], "executed", "{done}");
+    assert!(left_this_pc(&fake));
 }
 
 #[test]
