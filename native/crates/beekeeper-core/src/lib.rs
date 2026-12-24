@@ -24,6 +24,7 @@ pub mod schema;
 pub mod scroll;
 pub mod security;
 pub mod settings;
+pub mod smart;
 pub mod speech;
 pub mod studio;
 pub mod text;

@@ -10,6 +10,7 @@ mod control;
 mod define;
 mod history;
 mod info;
+mod model;
 mod notes;
 mod open;
 mod platform;
@@ -402,11 +403,21 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     let before = machine.revisions();
     // A button of a question that is gone ("open" and an app's key) is never searched for.
     let expired = source == "chip" && intent.is_none() && text.starts_with("open ");
+    let mut asked = None;
     let mut outcome = match &two {
         Some(compound) => steps::search_then_step(text, compound, &run),
         None if expired => open::expired_choice(&run),
+        // No command: a ringing alarm's "stop", else the user's model, else a search.
+        None if intent.is_none() => scheduled::rung_alarm(text, &run).unwrap_or_else(|| {
+            let (outcome, done) = model::or_fallback(text, settings, &run);
+            asked = done;
+            outcome
+        }),
         None => answer(text, intent.as_ref(), &run),
     };
+    if asked.is_some() {
+        intent = asked;
+    }
     // The turn is the step's: it may have asked a question, and what it did (a note) may be for this PC alone.
     if let Some(compound) = two {
         intent = Some(compound.step);
