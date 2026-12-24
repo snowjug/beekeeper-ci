@@ -409,10 +409,6 @@ pub fn ipc(
             if reason == HideReason::Escape {
                 app.state::<Desk>().stop();
             }
-            // A click beside the bar puts its Cancel away, so a countdown to a shutdown is off.
-            if input["reason"] == "backdrop" {
-                app.state::<Desk>().disarm_power();
-            }
             shell::hide(app.app_handle(), reason);
             Value::Null
         }

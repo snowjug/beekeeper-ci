@@ -436,6 +436,11 @@ pub fn hide(app: &AppHandle, reason: HideReason) {
     let Some(turn) = lock(&shell.bar).hide(busy) else {
         return;
     };
+    // The Cancel of a countdown goes with the bar, however it went, so nothing that counts down to a shutdown stays
+    // armed.
+    if let Some(desk) = app.try_state::<Desk>() {
+        desk.disarm_power();
+    }
     send(
         app,
         ASSISTANT,
@@ -525,10 +530,6 @@ pub fn finish_hide(app: &AppHandle) {
 
 pub fn toggle(app: &AppHandle, source: &str) {
     if visible(app) {
-        // The Cancel of a countdown goes with the bar, so nothing that counts down to a shutdown stays armed.
-        if let Some(desk) = app.try_state::<Desk>() {
-            desk.disarm_power();
-        }
         hide(app, HideReason::Hotkey);
     } else {
         show(app, source);
