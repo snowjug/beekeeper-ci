@@ -294,6 +294,21 @@ fn follows_in_order(said: &[String], wanted: &[String]) -> bool {
     !wanted.is_empty() && said.windows(wanted.len()).any(|run| run == wanted)
 }
 
+/// Whether words follow the phrase (or an alias) in what was heard: the speaker is done with it.
+pub fn says_more(heard: &str, phrase: &str, aliases: &[&str]) -> bool {
+    let said = words_of(heard);
+    std::iter::once(phrase)
+        .chain(aliases.iter().copied())
+        .any(|candidate| {
+            let wanted = words_of(candidate);
+            !wanted.is_empty()
+                && said
+                    .windows(wanted.len())
+                    .position(|run| run == wanted)
+                    .is_some_and(|at| at + wanted.len() < said.len())
+        })
+}
+
 /// Whether what was heard is the phrase (or an alias): only a final result, and only its whole words one after another.
 pub fn phrase_matches(heard: &str, is_final: bool, phrase: &str, aliases: &[&str]) -> bool {
     if !is_final {

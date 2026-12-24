@@ -16,7 +16,7 @@ use serde::Deserialize;
 use crate::gate::SpeechGate;
 use crate::wake::{
     DEFAULT_WAKE_PHRASE, check_grammar_for, confirms_phrase, find_phrase, grammar_for,
-    normalize_phrase, phrase_matches, wake_aliases_of,
+    normalize_phrase, phrase_matches, says_more, wake_aliases_of,
 };
 
 /// A word of a result, with how sure the recogniser is of it (0 to 1) and when it was said, in seconds from the start of
@@ -43,6 +43,10 @@ pub trait Recognizer {
     fn accept(&mut self, samples: &[f32]) -> Option<Heard>;
     /// Ends the utterance under way and says what it was.
     fn flush(&mut self) -> Heard;
+    /// The words so far of the utterance under way; empty where they can't be told.
+    fn partial(&mut self) -> String {
+        String::new()
+    }
 }
 
 /// Makes recognisers that know only the phrases of a grammar.
@@ -65,6 +69,11 @@ impl<E: Engine + ?Sized> Engine for &E {
 const ROTATE_MS: u64 = 5 * 60_000;
 /// After a wake, the phrase does not wake again for this long.
 const COOLDOWN_MS: u64 = 3000;
+/// The phrase is read as soon as the words so far hold it and the speaker is done with it: quiet this long, or saying
+/// more, or the words have stood this long (a room too noisy to go quiet). The end of the utterance comes much later.
+const EARLY_QUIET_MS: f64 = 200.0;
+const EARLY_MORE_MS: u64 = 300;
+const EARLY_STANDING_MS: u64 = 1000;
 /// The audio kept for the second look: a phrase is over a moment after its final result.
 const KEPT_SECONDS: u32 = 12;
 /// What is heard again around the words of a phrase, and the silence put around that, both as measured.
@@ -241,6 +250,8 @@ pub struct WakeListener<E: Engine> {
     gate: SpeechGate,
     session: Option<Session<E::Session>>,
     quiet_until: u64,
+    /// Since when the words so far of the utterance have held the phrase.
+    heard_since: Option<u64>,
 }
 
 impl<E: Engine> WakeListener<E> {
@@ -263,6 +274,7 @@ impl<E: Engine> WakeListener<E> {
             gate: SpeechGate::default(),
             session: None,
             quiet_until: 0,
+            heard_since: None,
         })
     }
 
@@ -296,6 +308,15 @@ impl<E: Engine> WakeListener<E> {
         }
         if was_open && !self.gate.is_open() {
             finals.push(session.recognizer.flush());
+        } else if finals.is_empty()
+            && self.gate.is_open()
+            && self.phrase_said(now)
+            && let Some(session) = self.session.as_mut()
+        {
+            finals.push(session.recognizer.flush());
+        }
+        if !finals.is_empty() {
+            self.heard_since = None;
         }
         for heard in finals {
             if self.wakes(&heard, now)? {
@@ -309,6 +330,7 @@ impl<E: Engine> WakeListener<E> {
 
     fn open(&mut self, rate: u32, now: u64) -> Result<(), E::Error> {
         self.gate.reset();
+        self.heard_since = None;
         self.session = Some(Session {
             recognizer: self.engine.recognizer(rate, &self.grammar)?,
             rate,
@@ -317,6 +339,22 @@ impl<E: Engine> WakeListener<E> {
             fed: 0,
         });
         Ok(())
+    }
+
+    /// Whether the utterance under way has said the phrase and the speaker is done with it, so that it is read now.
+    fn phrase_said(&mut self, now: u64) -> bool {
+        let Some(session) = self.session.as_mut() else {
+            return false;
+        };
+        let partial = session.recognizer.partial();
+        if !phrase_matches(&partial, true, &self.phrase, self.aliases) {
+            self.heard_since = None;
+            return false;
+        }
+        let standing = now.saturating_sub(*self.heard_since.get_or_insert(now));
+        self.gate.quiet_ms() >= EARLY_QUIET_MS
+            || standing >= EARLY_STANDING_MS
+            || (standing >= EARLY_MORE_MS && says_more(&partial, &self.phrase, self.aliases))
     }
 
     fn wakes(&mut self, heard: &Heard, now: u64) -> Result<bool, E::Error> {

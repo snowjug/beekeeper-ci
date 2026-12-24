@@ -101,6 +101,9 @@ struct Script {
     second: String,
     opened: Vec<String>,
     heard_again: Vec<usize>,
+    /// The words so far of an utterance, and what a flush of it makes of it.
+    partial: String,
+    flushed: String,
 }
 
 #[derive(Clone, Default)]
@@ -127,15 +130,22 @@ impl Recognizer for Session {
     }
 
     fn flush(&mut self) -> Heard {
+        let script = self.script.borrow();
         let text = if self.check {
-            self.script.borrow().second.clone()
+            script.second.clone()
         } else {
-            String::new()
+            script.flushed.clone()
         };
-        Heard {
-            text,
-            words: Vec::new(),
-        }
+        let words = if self.check || text.is_empty() {
+            Vec::new()
+        } else {
+            words(&text, &[])
+        };
+        Heard { text, words }
+    }
+
+    fn partial(&mut self) -> String {
+        self.script.borrow().partial.clone()
     }
 }
 
@@ -191,6 +201,49 @@ fn wakes_only_when_both_looks_agree_and_not_again_at_once() {
     assert!(listen(&mut listener, 2, 3000).is_empty());
     say(&[("hey beekeeper", 1.0)], "a beekeeper");
     assert_eq!(listen(&mut listener, 2, 5000), [5000]);
+}
+
+#[test]
+fn reads_the_phrase_as_soon_as_the_speaker_pauses() {
+    let fake = Fake::default();
+    {
+        let mut script = fake.0.borrow_mut();
+        script.partial = "hey beekeeper".into();
+        script.flushed = "hey beekeeper".into();
+        script.second = "a beekeeper".into();
+    }
+    let mut listener = WakeListener::new(fake.clone(), "").unwrap();
+    // Still speaking, and nothing after the phrase: the end of the utterance is waited for.
+    assert!(listen(&mut listener, 3, 0).is_empty());
+    let quiet = vec![0.0; RATE as usize / 10];
+    assert!(!listener.push(&quiet, RATE, 300).unwrap());
+    assert!(listener.push(&quiet, RATE, 400).unwrap());
+}
+
+#[test]
+fn reads_the_phrase_while_the_speaker_goes_on() {
+    let fake = Fake::default();
+    {
+        let mut script = fake.0.borrow_mut();
+        script.partial = "hey beekeeper [unk]".into();
+        script.flushed = "hey beekeeper [unk]".into();
+        script.second = "a beekeeper".into();
+    }
+    let mut listener = WakeListener::new(fake.clone(), "").unwrap();
+    assert_eq!(listen(&mut listener, 4, 0), [300]);
+}
+
+#[test]
+fn an_early_reading_is_held_to_the_same_looks() {
+    let fake = Fake::default();
+    {
+        let mut script = fake.0.borrow_mut();
+        script.partial = "hey beekeeper [unk]".into();
+        script.flushed = "hey keeper [unk]".into();
+        script.second = "a beekeeper".into();
+    }
+    let mut listener = WakeListener::new(fake.clone(), "").unwrap();
+    assert!(listen(&mut listener, 12, 0).is_empty());
 }
 
 #[test]
