@@ -287,9 +287,18 @@ impl Confirmations {
 
     /// Drops the question `id`, or all of them, and ends the run of one that is being run; how many that was.
     pub fn cancel(&mut self, id: Option<&str>) -> usize {
+        self.cancel_if(|entry| id.is_none_or(|id| entry.id == id))
+    }
+
+    /// The bar was put away, and its Cancel with it: a shutdown, restart or sleep that waits, counts down or runs is off.
+    pub fn disarm_power(&mut self) -> usize {
+        self.cancel_if(|entry| matches!(entry.pending, Pending::Power(_)))
+    }
+
+    fn cancel_if(&mut self, chosen: impl Fn(&Entry) -> bool) -> usize {
         let mut cancelled = 0;
         self.entries.retain(|entry| {
-            if entry.done.is_some() || id.is_some_and(|id| entry.id != id) {
+            if entry.done.is_some() || !chosen(entry) {
                 return true;
             }
             cancelled += 1;

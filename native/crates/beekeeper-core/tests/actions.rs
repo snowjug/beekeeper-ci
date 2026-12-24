@@ -1124,6 +1124,20 @@ fn cancel_stop_or_read_only_mode_during_a_countdown_keeps_the_pc_on() {
 }
 
 #[test]
+fn putting_the_bar_away_disarms_a_shutdown_and_nothing_else() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let (id, _) = shut_down(&fake, &kept);
+    let bin = send(&fake, &kept, "empty the recycle bin", &json!({}));
+    assert_eq!(kept.confirms.lock().unwrap().disarm_power(), 1);
+    assert_eq!(count_out(&fake, &kept, &id, false)["title"], "Cancelled");
+    assert!(fake.log.borrow().is_empty());
+    // A question that shuts nothing down still waits.
+    let bin = bin["cards"][0]["confirmId"].as_str().unwrap();
+    assert_eq!(yes(&fake, &kept, bin, false)["status"], "executed");
+}
+
+#[test]
 fn the_bin_is_emptied_only_after_a_yes_and_settings_pages_open() {
     let fake = Fake::default();
     let kept = Kept::default();
