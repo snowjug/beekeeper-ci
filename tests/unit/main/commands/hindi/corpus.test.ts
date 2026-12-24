@@ -111,6 +111,20 @@ describe('web search and YouTube', () => {
   ]);
 });
 
+describe('a browser named in Hindi and Hinglish', () => {
+  const youtube = 'https://www.youtube.com/';
+  check([
+    ['brave mein youtube kholo', 'open-website', { url: youtube, browser: 'brave' }],
+    ['youtube brave par kholo', 'open-website', { url: youtube, browser: 'brave' }],
+    ['ब्रेव ब्राउज़र में यूट्यूब खोलो', 'open-website', { url: youtube, browser: 'brave' }],
+    ['क्रोम पर गिटहब खोलो', 'open-website', { host: 'github.com', browser: 'chrome' }],
+    ['edge mein youtube par lofi chalao', 'youtube', { query: 'lofi', browser: 'edge' }],
+    ['firefox mein cats search karo', 'web-search', { query: 'cats', browser: 'firefox' }],
+    // A browser on its own is opened, whatever the words around it say.
+    ['chrome mein kholo', 'open-app', { query: 'chrome' }],
+  ]);
+});
+
 describe('time and date', () => {
   check([
     ['समय क्या हुआ है', 'datetime', { focus: 'time' }],

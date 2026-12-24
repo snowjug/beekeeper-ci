@@ -3,6 +3,7 @@
  * and src/main/services (except explicit electron adapters) must stay free of `electron`
  * imports so it can be unit-tested in plain Node: dependencies are injected.
  */
+import type { BrowserId } from '@shared/browsers';
 import type {
   Card,
   CardIcon,
@@ -302,8 +303,8 @@ export interface UiBridge {
   copyToClipboard(text: string): void;
   /** Plain text of the most recent answer card, or null. */
   getLastAnswerText(): string | null;
-  /** Opens an http(s) URL in the default browser. Returns false if the URL was rejected. */
-  openExternal(url: string): Promise<boolean>;
+  /** Opens an http(s) URL in the named browser, or the default one. False if the URL was rejected or the browser did not start. */
+  openExternal(url: string, browser?: BrowserId): Promise<boolean>;
 }
 
 /**

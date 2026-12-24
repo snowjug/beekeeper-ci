@@ -45,7 +45,9 @@ architecture is built around "renderers cannot do anything the main process has 
   forbids `eval`, `new Function` and `child_process.exec`.
 - **Navigation is blocked.** Windows cannot navigate away from `beekeeper://app/...` and cannot
   open new windows; external links open in the default browser through `shell.openExternal`, only
-  for validated `http(s)` URLs (and `mailto:` built from a validated address).
+  for validated `http(s)` URLs (and `mailto:` built from a validated address). A browser that you name
+  ("open youtube in brave") is started itself, from its install folder or from the registry's App Paths
+  (only the program of that name), with the validated address as its one argument.
 - **Secrets.** Azure, ElevenLabs and the keys of the language models you add in Settings > AI (stored under
   `llm:<id>`) are stored with Electron `safeStorage` (Windows DPAPI), never reach a
   renderer (the Settings window sees a masked hint of each, and every other window is told only whether a key is saved) and

@@ -272,6 +272,7 @@ function world(options: WorldOptions = {}) {
     startCapture: vi.fn(),
     openCaptureStudio: vi.fn(),
     startDictation: vi.fn(),
+    openInBrowser: vi.fn(() => Promise.resolve(true)),
     logger,
   });
   const services: CommandServices = {

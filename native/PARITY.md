@@ -83,7 +83,8 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Help ("what can you do")                                     | done (lists what works)               |
 | "Open settings"                                              | opens the welcome tour                |
 | Daily briefing ("good morning", "brief me")                  | done                                  |
-| Task status, routines, focus mode                            | read, answered "Not in this version"  |
+| "What are you doing?"                                        | done (no task runs here yet)          |
+| Routines, focus mode                                         | read, answered "Not in this version"  |
 | Find, organise, rename and undo files; duplicates            | read, answered "Not in this version"  |
 | Clipboard history, writing and pasting; arranging windows    | read, answered "Not in this version"  |
 | Workspaces, document summaries, Circle to Search, dashboard  | read, answered "Not in this version"  |
@@ -98,6 +99,13 @@ and macOS asks for Screen Recording. Capture Studio edits, copies, saves (also w
 capture makes one long picture of the window under the screenshot on Windows and Linux (not on macOS yet), and "Set as
 wallpaper" sets it (on Linux, GNOME's); pinning, sharing beyond "Show in folder" and Photo assist are not there yet, and
 its Studio does not offer them.
+
+## Speed
+
+The owner's budgets: the wake word or the shortcut to listening under 300 ms, the end of speech to the action under
+700 ms for everyday commands, and the first request after an idle hour no slower than any other. CI times them on real
+Windows: a synthesized request is played into a fake microphone, and the app, started with `BEEKEEPER_LATENCY=1`, prints
+when each step was reached (`native/gen/latency.mjs`). Nothing measured yet.
 
 ## What differs per system
 

@@ -8,6 +8,9 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **A browser you name is the one that opens.** "Open youtube in brave", "play lofi on youtube in chrome",
+  "search for cats in firefox" or "brave mein youtube kholo" go to Brave, Chrome, Edge or Firefox; something that is
+  not a known site ("open amazon prime in brave") is searched there.
 - **A Rust version of the app, being built (`native/`).** For Windows, macOS and Linux, with the same screens: the
   shortcut, the tray (also starting it at sign-in), the bar, the first-run tour, the wake word, speech in and out,
   push-to-talk, dictation, and the first commands (time, weather, the daily briefing, definitions, calculations, unit

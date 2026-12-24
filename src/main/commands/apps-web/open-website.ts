@@ -1,13 +1,18 @@
+import { BROWSER_TITLES } from '@shared/browsers';
 import { failureForLog } from '@shared/failure';
+import type { NormalizedInput } from '@shared/assistant/normalize';
 import { matchLeadingVerb } from '../text';
-import { defineCommand } from '../types';
-import { browserFailure, statusCard } from './cards';
-import { parseWebsite, restoreCase } from './domain';
+import { defineCommand, type CommandMatch } from '../types';
+import { openedInBrowser, openIn, resolveBrowser, type BrowserAsked } from './browsers';
+import { browserFailure, OPEN_BROWSER, statusCard } from './cards';
+import { DESCRIPTOR, parseWebsite, restoreCase } from './domain';
 import { findKnownSite } from './sites';
 
 export interface OpenWebsiteSlots {
   url: string;
   host: string;
+  /** The browser that was named; none: the default one. */
+  browser?: BrowserAsked;
 }
 
 const WEB_VERBS = [
@@ -32,8 +37,23 @@ const GOING: ReadonlySet<string> = new Set([
   'take me to',
   'head to',
 ]);
-/** "open the website bbc.co.uk", "go to the page example.org". */
-const DESCRIPTOR = /^(?:(?:the|a)\s+)?(?:web\s?site|site|web\s?page|page|url|link|address)\s+/;
+const BROWSER_FIRST = new RegExp(`^${OPEN_BROWSER}`);
+
+/** "open youtube in brave": a site by its name, or an address, in the browser that was named. */
+function matchInBrowser(input: NormalizedInput): CommandMatch<OpenWebsiteSlots> | null {
+  const asked = openedInBrowser(input.text, BROWSER_FIRST);
+  if (asked === null) return null;
+  const target = asked.target.replace(DESCRIPTOR, '');
+  const site = findKnownSite(target);
+  const website =
+    site !== null
+      ? { url: site.url, host: new URL(site.url).hostname }
+      : parseWebsite(restoreCase(input.raw, target));
+  if (website === null) return null;
+  const browser = asked.browser === null ? {} : { browser: asked.browser };
+  // Above opening an app of that name (0.93): a browser was named.
+  return { slots: { ...website, ...browser }, score: asked.exact ? 0.96 : 0.85 };
+}
 
 export const openWebsiteCommand = defineCommand<OpenWebsiteSlots>({
   id: 'open-website',
@@ -51,6 +71,8 @@ export const openWebsiteCommand = defineCommand<OpenWebsiteSlots>({
   ],
 
   match(input) {
+    const inBrowser = matchInBrowser(input);
+    if (inBrowser !== null) return inBrowser;
     const verb = matchLeadingVerb(input.text, WEB_VERBS);
     if (verb !== null && GOING.has(verb.verb)) {
       const site = findKnownSite(verb.rest);
@@ -72,22 +94,24 @@ export const openWebsiteCommand = defineCommand<OpenWebsiteSlots>({
     return { slots: { url: website.url, host: website.host }, score };
   },
 
-  async run({ url, host }, ctx) {
+  async run({ url, host, browser: asked }, ctx) {
+    const browser = resolveBrowser(asked, ctx);
     let opened = false;
     try {
-      opened = await ctx.services.ui.openExternal(url);
+      opened = await openIn(ctx.services.ui, url, browser);
     } catch (error) {
       ctx.logger.warn('Could not open a web address:', failureForLog(error));
     }
-    if (!opened) return browserFailure(ctx);
+    if (!opened) return browserFailure(ctx, browser);
+    const where = browser === undefined ? '' : ` in ${BROWSER_TITLES[browser]}`;
     const card = statusCard(ctx, {
       tone: 'success',
       icon: 'web',
-      title: `Opening ${host}`,
+      title: `Opening ${host}${where}`,
       detail: url,
       copyText: url,
       openUrl: url,
     });
-    return { cards: [card], speech: `Opening ${host}.`, autoCloseMs: 1500 };
+    return { cards: [card], speech: `Opening ${host}${where}.`, autoCloseMs: 1500 };
   },
 });

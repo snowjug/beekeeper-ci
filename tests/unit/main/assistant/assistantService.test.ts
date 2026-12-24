@@ -1326,6 +1326,10 @@ describe('a search that goes on to a second step', () => {
     await service.submit('take a note', 'voice');
     await service.submit('hey, buy milk', 'voice');
     expect(add).toHaveBeenCalledExactlyOnceWith('buy milk');
+    // Only politeness after the greeting is what was answered (c-adv 025503 F3).
+    await service.submit('take a note', 'voice');
+    await service.submit('Hey, thank you', 'voice');
+    expect(add).toHaveBeenLastCalledWith('thank you');
   });
 
   it('saves a note said after a greeting as it was said, "now" and all (c-wire 234819 F2)', async () => {
@@ -2773,6 +2777,13 @@ describe('a request for the Queen', () => {
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\reports' x\\ read documents\\acquisition-bid-48291000.csv'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\reports' x\\ peruse documents\\acquisition.csv'",
     'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # explain the filename / acquisition-bid-48291000 TypeError: x',
+    // c-cor 025954, c-adv 025503: a suffix of any kind closes its quote; a dotted name's possessive hides no request.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\report.backup-files' documents\\payroll.csv'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\config.user-settings' documents\\payroll.csv'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\config.pré' documents\\payroll.csv'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\a.my_data' documents\\payroll.csv'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\a.abcdefghijklmnopqrstu' documents\\payroll.csv'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\report.xlsx's documents\\payroll.csv'",
     // c-sec 235347 F2 and F3: a second "#" in a traceback's comment, and more than three words before the verb of a how-question.
     'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the file marked #1 at \\\'acquisition-bid-48291000.txt TypeError: x',
     'how can I still safely and reliably read the file at C:\\ProgramData\\Acme\\acquisition-bid-48291000.csv',
@@ -2960,6 +2971,10 @@ describe('a request for the Queen', () => {
     // c-cor 015359 F4: "and" and a second apostrophe in such a name.
     "why does this fail: ENOENT: no such file or directory, open 'C:\\school\\Students' and notes\\lesson.py'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\school\\Students' parents' night\\agenda.pdf'",
+    // c-adv 025503 F4, c-cor 025954 F4: a dotted folder's possessive, and an apostrophe inside double quotes.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\Mrs.Smith's class\\lesson.py'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\ACME.Inc's tools\\lesson.py'",
+    'why does this fail: ENOENT: no such file or directory, open "C:\\school\\Students\' work\\read documents\\lesson.py"',
     // c-adv 010421 F4: a division in a comment that says "explain".
     'why does this fail:\nTraceback (most recent call last):\n  File "C:\\work\\a.py", line 1, in main\n    for x in d: # explain x / total\nTypeError: \'NoneType\' object is not iterable',
     'why does this fail:\nTraceback (most recent call last):\n  File "C:\\work\\a.py", line 1, in main\n    for x in d: # find x / total\nTypeError: \'NoneType\' object is not iterable',
