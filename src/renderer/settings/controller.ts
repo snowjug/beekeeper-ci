@@ -125,14 +125,14 @@ export class SettingsController {
       .invoke('voice:modelStatus')
       .then((model) => store.setState({ model }))
       .catch((error: unknown) => this.report('voice:modelStatus', error));
-    // The Rust app has no screen engine and, so far, no updates.
+    // The Rust app has no screen engine.
     if (!inNativeApp()) {
       void this.refreshDrive();
-      void bridge
-        .invoke('updates:state')
-        .then((updates) => store.setState({ updates }))
-        .catch((error: unknown) => this.report('updates:state', error));
     }
+    void bridge
+      .invoke('updates:state')
+      .then((updates) => store.setState({ updates }))
+      .catch((error: unknown) => this.report('updates:state', error));
     try {
       const view = await bridge.invoke('settings:get');
       store.setState((state) => ({

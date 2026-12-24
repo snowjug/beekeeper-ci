@@ -16,6 +16,13 @@
   },
   "bundle": {
     "active": false,
-    "icon": ["../../assets/icon.png", "../../assets/icon.ico"]
+    "icon": ["../../assets/icon.png", "../../assets/icon.ico"],
+    "windows": {
+      "nsis": {
+        "installerIcon": "../../assets/icon.ico",
+        "headerImage": "../../assets/installer/installer-header.bmp",
+        "sidebarImage": "../../assets/installer/installer-sidebar.bmp"
+      }
+    }
   }
 }

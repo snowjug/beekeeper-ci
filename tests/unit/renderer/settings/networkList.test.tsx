@@ -28,6 +28,7 @@ const TITLE_OF: Readonly<Record<string, string>> = {
   'Live listening (Rust app)': 'Listening model download',
   'Model on this PC (Rust app)': 'Model download',
   'Smart answers with your key (Rust app)': 'Smart answers with your key',
+  'Updates (Rust app)': 'Update check',
   'Light voice model': 'Voice model download',
   'Screen engine': 'Screen engine download',
   'Web search / translate': 'Web search, Translate and websites',

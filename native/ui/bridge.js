@@ -46,6 +46,8 @@
     'llm:use',
     'llm:act',
     'llm:cancel',
+    'updates:check',
+    'updates:install',
     // These build a window, which WebView2 can't do while it waits for the answer on its own thread.
     'window:openSettings',
     'window:openOnboarding',
