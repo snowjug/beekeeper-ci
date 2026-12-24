@@ -1,4 +1,5 @@
 import { Button } from '@renderer/components/Button';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import {
   KeyCombo,
   SelectField,
@@ -36,6 +37,9 @@ const STEPS: readonly FeatureItem[] = [
   { icon: 'download', title: 'Save' },
   { icon: 'sparkle', title: 'Photo assist', text: 'Reads text, hides card numbers.' },
 ];
+
+/** What the Rust app's Studio does so far. */
+const NATIVE_STEPS: ReadonlySet<string> = new Set(['Edit', 'Copy', 'Save']);
 
 export function CaptureSection() {
   const controller = useController();
@@ -143,7 +147,9 @@ export function CaptureSection() {
       </SettingsGroup>
 
       <SettingsGroup title="How it works">
-        <FeatureList items={STEPS} />
+        <FeatureList
+          items={inNativeApp() ? STEPS.filter((step) => NATIVE_STEPS.has(step.title)) : STEPS}
+        />
       </SettingsGroup>
     </SectionPage>
   );

@@ -6,18 +6,20 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::actions::Platform;
+use beekeeper_core::actions::{Platform, Ticket};
 use beekeeper_core::bar::{
     Bar, HIDE_FALLBACK_MS, HideReason, Rect, accent_hex, assistant_bounds, numbered, pick_screen,
     theme,
 };
 use beekeeper_core::dictation::controller::{Cancel, Source};
-use beekeeper_core::hotkeys::{self, SHORTCUTS, opens_circle, shortcut_of, takes_screenshot};
+use beekeeper_core::hotkeys::{
+    self, Accelerator, SHORTCUTS, opens_circle, shortcut_of, takes_screenshot,
+};
 use beekeeper_core::security::own_page;
 use beekeeper_core::studio::capture_folder;
 use beekeeper_core::{commands, ipc, settings};
 use beekeeper_platform::SystemPlatform;
-use beekeeper_platform::documents;
+use beekeeper_platform::documents::SettingsFile;
 use chrono::Utc;
 use serde_json::{Value, json};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -38,6 +40,7 @@ use crate::glow;
 use crate::latency;
 use crate::microphone;
 use crate::onboarding::{self, ONBOARDING};
+use crate::preferences::{self, SETTINGS};
 use crate::speech::Speech;
 use crate::studio::{self, STUDIO, Studio};
 use crate::wake::Wake;
@@ -66,6 +69,8 @@ pub struct Shell {
     aside: AtomicBool,
     /// A private session is on: nothing that is asked is saved in the history.
     private: AtomicBool,
+    /// The Electron app's settings file, where there is a folder for it.
+    file: Option<SettingsFile>,
 }
 
 /// A lock that a panic elsewhere cannot make unusable.
@@ -81,30 +86,45 @@ fn electron_data() -> Option<PathBuf> {
     settings::electron_data(std::env::var_os("BEEKEEPER_USER_DATA"), dirs::config_dir())
 }
 
-/// The Electron app's settings file.
-fn settings_file() -> Option<PathBuf> {
-    electron_data().map(|folder| folder.join("settings.json"))
+/// The folder of the settings, and of what else the Electron app keeps, as About shows it.
+pub fn data_folder() -> String {
+    electron_data()
+        .map(|folder| folder.display().to_string())
+        .unwrap_or_default()
 }
 
-fn read_settings() -> Value {
-    let read = match settings_file() {
-        Some(file) => documents::settings(&file).unwrap_or_else(settings::locked),
-        None => settings::read_stored(None),
+/// The Electron app's settings file.
+fn settings_file() -> Option<SettingsFile> {
+    electron_data().map(|folder| SettingsFile::new(folder.join("settings.json")))
+}
+
+fn read_settings(file: Option<&SettingsFile>) -> Value {
+    let Some(file) = file else {
+        return settings::for_native(settings::read_stored(None));
     };
+    // While another program holds it, nothing that reaches out, changes or listens.
+    let mut read = settings::locked();
+    file.read(|stored| read = stored);
     settings::for_native(read)
 }
 
 impl Shell {
     pub fn new() -> Self {
+        let file = settings_file();
         Shell {
             started: Instant::now(),
             bar: Mutex::new(Bar::default()),
-            settings: Mutex::new(read_settings()),
+            settings: Mutex::new(read_settings(file.as_ref())),
+            file,
             pages: Mutex::new(HashMap::new()),
             looks: AtomicU64::new(1),
             aside: AtomicBool::new(false),
             private: AtomicBool::new(false),
         }
+    }
+
+    pub fn settings_file(&self) -> Option<&SettingsFile> {
+        self.file.as_ref()
     }
 
     fn now(&self) -> u64 {
@@ -183,7 +203,7 @@ pub fn page_ready(app: &AppHandle, label: &str) {
         send(app, label, &channel, payload);
     }
     // A screen that is opened again learns how the wake word is, which it was not there to hear.
-    if label == ONBOARDING {
+    if label == ONBOARDING || label == SETTINGS {
         app.state::<Wake>().tell(app, label);
     }
 }
@@ -239,11 +259,22 @@ fn revoke_microphone(app: &AppHandle) {
     {
         eprintln!("The page that may record could not be loaded anew: {error}");
     }
-    if let Some(window) = app.get_webview_window(ONBOARDING) {
-        forget_page(app, ONBOARDING);
-        if let Err(error) = window.reload() {
-            eprintln!("The first-run screen could not be loaded anew: {error}");
+    for page in [ONBOARDING, SETTINGS] {
+        if let Some(window) = app.get_webview_window(page) {
+            forget_page(app, page);
+            if let Err(error) = window.reload() {
+                eprintln!("The {page} page could not be loaded anew: {error}");
+            }
         }
+    }
+    // Loaded anew, the settings come back where the switch is (kept for the page until it is ready).
+    if app.get_webview_window(SETTINGS).is_some() {
+        send(
+            app,
+            SETTINGS,
+            "settings:navigate",
+            json!({ "section": "guardian" }),
+        );
     }
 }
 
@@ -429,7 +460,7 @@ fn repaint(app: &AppHandle) {
 /// The windows besides the bar's that hear of the settings and the look while they are there (`send` drops what a page
 /// may not hear).
 fn other_pages(app: &AppHandle) -> impl Iterator<Item = &'static str> {
-    [STUDIO, ONBOARDING, dictation::PILL]
+    [STUDIO, ONBOARDING, SETTINGS, dictation::PILL]
         .into_iter()
         .filter(|page| app.get_webview_window(page).is_some())
 }
@@ -437,11 +468,12 @@ fn other_pages(app: &AppHandle) -> impl Iterator<Item = &'static str> {
 /// `settings:update`, also for the tray's wake-word switch: written into the settings file and applied at once; the
 /// settings as the window of `role` sees them.
 pub fn change_settings(app: &AppHandle, role: &str, patch: &Value) -> Result<Value, String> {
-    let file = settings_file().ok_or("There is no folder for the settings.")?;
-    let next = documents::change_settings(&file, patch, Utc::now().timestamp_millis(), |next| {
-        let applied = next.clone();
-        on_main(app, move |app| apply_settings(app, applied));
-    })?;
+    let shell = app.state::<Shell>();
+    let file = shell
+        .settings_file()
+        .ok_or("There is no folder for the settings.")?;
+    let now = Utc::now().timestamp_millis();
+    let next = file.change(patch, now, |next| apply_later(app, next))?;
     // Turned on, the wake word gets its model, which it can't listen without.
     if patch["voice"]["wakeWord"] == true {
         app.state::<Wake>().ensure_model(app);
@@ -453,11 +485,55 @@ pub fn change_settings(app: &AppHandle, role: &str, patch: &Value) -> Result<Val
     ))
 }
 
+/// Applies settings on the main thread, in the order that they are given.
+pub fn apply_later(app: &AppHandle, settings: &Value) {
+    let settings = settings.clone();
+    on_main(app, move |app| apply_settings(app, settings));
+}
+
 /// `hotkeys:status`: each shortcut of the settings and whether it is registered.
 pub fn hotkey_status(app: &AppHandle) -> Value {
     let settings = app.state::<Shell>().settings();
     let held = |accelerator: &str| app.global_shortcut().is_registered(accelerator);
     hotkeys::status(&settings, held)
+}
+
+struct Keys<'a>(&'a AppHandle);
+
+impl hotkeys::Registry for Keys<'_> {
+    fn holds(&self, accelerator: &Accelerator) -> bool {
+        self.0
+            .global_shortcut()
+            .is_registered(accelerator.for_system().as_str())
+    }
+
+    fn register(&mut self, accelerator: &Accelerator) -> bool {
+        self.0
+            .global_shortcut()
+            .register(accelerator.for_system().as_str())
+            .is_ok()
+    }
+
+    fn unregister(&mut self, accelerator: &Accelerator) {
+        let accelerator = accelerator.for_system();
+        if let Err(error) = self.0.global_shortcut().unregister(accelerator.as_str()) {
+            eprintln!("The shortcut {accelerator} could not be let go: {error}");
+        }
+    }
+}
+
+/// `hotkeys:set`: the shortcut is registered, written into the settings file and applied.
+pub fn set_shortcut(app: &AppHandle, id: &str, requested: &str) -> Result<Value, String> {
+    let shell = app.state::<Shell>();
+    let file = shell
+        .settings_file()
+        .ok_or("There is no folder for the settings.")?;
+    let settings = shell.settings();
+    hotkeys::change(&settings, id, requested, &mut Keys(app), |shown| {
+        let now = Utc::now().timestamp_millis();
+        file.set_shortcut(id, shown, now, |next| apply_later(app, next))
+            .map(|_| ())
+    })
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
@@ -601,10 +677,12 @@ fn register_shortcut(app: &AppHandle) {
             eprintln!("The {name} shortcut is not one that can be registered: {chosen}");
             continue;
         };
-        if let Err(error) = app
-            .global_shortcut()
-            .register(accelerator.for_system().as_str())
-        {
+        let accelerator = accelerator.for_system();
+        // One that `hotkeys:set` has registered already is not asked for again.
+        if app.global_shortcut().is_registered(accelerator.as_str()) {
+            continue;
+        }
+        if let Err(error) = app.global_shortcut().register(accelerator.as_str()) {
             eprintln!("The {name} shortcut could not be registered: {error}");
         }
     }
@@ -678,8 +756,21 @@ fn switch_autostart(app: &AppHandle, switch: &CheckMenuItem<Wry>) {
     }
 }
 
-/// The first-run screen again, the only settings that this app has a window for. It is not built inside an event
-/// handler, where WebView2 deadlocks.
+/// The settings window, unless the request that asked for it has ended. It is not built inside an event handler, where
+/// WebView2 deadlocks.
+fn open_settings(app: &AppHandle, ticket: Option<Ticket>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if ticket.is_some_and(|ticket| ticket.ended()) {
+            return;
+        }
+        if let Err(error) = preferences::open(&app, None) {
+            eprintln!("The settings could not be opened: {error}");
+        }
+    });
+}
+
+/// The first-run screen again, from the tray or the settings.
 fn open_tour(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -704,6 +795,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     )?;
     let notes = MenuItem::with_id(app, "notes", "Notes", true, None::<&str>)?;
     let timers = MenuItem::with_id(app, "timers", "Timers", true, None::<&str>)?;
+    let settings_item = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
     let tour = MenuItem::with_id(app, "tour", "Welcome tour", true, None::<&str>)?;
     // The system's own registration is what it shows: the Electron app's setting starts that app, not this one.
     let at_login = CheckMenuItem::with_id(
@@ -730,6 +822,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             &notes,
             &timers,
             &wake,
+            &settings_item,
             &tour,
             &at_login,
             &PredefinedMenuItem::separator(app)?,
@@ -747,6 +840,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             "dictate" => dictation::toggle(app, Source::Tray),
             list @ ("notes" | "timers") => show_view(app, "tray", Some(list)),
             "wake" => switch_wake_word(app),
+            "settings" => open_settings(app, None),
             "tour" => open_tour(app),
             "autostart" => switch_autostart(app, &login_switch),
             "quit" => desk::quit(app),
@@ -829,9 +923,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let dictating = app.clone();
     app.state::<SystemPlatform>()
         .dictate_with(move || dictation::toggle(&dictating, Source::Voice));
-    let tour = app.clone();
+    let preferences = app.clone();
     app.state::<SystemPlatform>()
-        .setup_with(move || open_tour(&tour));
+        .settings_with(move |ticket| open_settings(&preferences, Some(ticket)));
     let circling = app.clone();
     app.state::<SystemPlatform>()
         .circle_with(move || circle::toggle(&circling));
@@ -885,7 +979,11 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     {
         eprintln!("The first-run screen could not be opened: {error}");
     }
-    if let Some(file) = settings_file() {
+    let file = app
+        .state::<Shell>()
+        .settings_file()
+        .map(|file| file.path().to_path_buf());
+    if let Some(file) = file {
         watch::run(app.clone(), file);
     }
     Ok(())

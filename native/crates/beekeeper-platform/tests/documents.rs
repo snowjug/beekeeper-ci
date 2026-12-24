@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use beekeeper_core::actions::NoteBook;
-use beekeeper_platform::documents::{self, Document};
-use serde_json::json;
+use beekeeper_platform::documents::{self, Document, SettingsFile};
+use serde_json::{Value, json};
 
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("bk-documents-{}-{name}", std::process::id()));
@@ -88,7 +88,8 @@ fn a_page_s_change_is_written_into_the_settings_file() {
     let mut kept = None;
     let mut change = |path: &std::path::Path, patch| {
         kept = None;
-        documents::change_settings(path, &patch, 7, |next| kept = Some(next.clone()))
+        SettingsFile::new(path.to_path_buf())
+            .change(&patch, 7, |next| kept = Some(next.clone()))
             .map(|next| assert_eq!(kept.as_ref(), Some(&next)))
             .inspect_err(|_| assert_eq!(kept, None))
     };
@@ -112,20 +113,97 @@ fn a_page_s_change_is_written_into_the_settings_file() {
 }
 
 #[test]
-fn a_change_that_cannot_be_written_is_not_taken() {
-    let dir = folder("unwritten");
+fn a_restriction_that_cannot_be_written_holds_until_a_change_is() {
+    let dir = folder("held");
     let file = dir.join("settings.json");
+    fs::write(
+        &file,
+        r#"{"voice":{"microphoneAllowed":true,"wakeWord":true}}"#,
+    )
+    .unwrap();
+    let settings = SettingsFile::new(file.clone());
     // A folder by the temporary name keeps the new text from being written beside.
-    fs::create_dir(dir.join("settings.tmp")).unwrap();
-    let mut kept = false;
+    let blocked = dir.join("settings.tmp");
+    fs::create_dir(&blocked).unwrap();
+    let held = |next: &Value| {
+        (
+            next["voice"]["microphoneAllowed"].clone(),
+            next["guardian"]["readOnly"].clone(),
+        )
+    };
+    let mut kept = None;
+    let mut change = |patch: Value| {
+        kept = None;
+        let failed = settings.change(&patch, 7, |next| kept = Some(held(next)));
+        (failed.unwrap_err(), kept.clone())
+    };
+
+    let (why, kept_first) = change(json!({ "voice": { "microphoneAllowed": false } }));
+    assert!(why.contains("could not save"), "{why}");
+    assert_eq!(kept_first, Some((json!(false), json!(false))));
+    // A later change does not bring the microphone back (c-cor 043514 F1).
+    let (_, after) = change(json!({ "guardian": { "readOnly": true } }));
+    assert_eq!(after, Some((json!(false), json!(true))));
+    // One that turns something on and cannot be written is not taken.
+    let (why, loosened) = change(json!({ "voice": { "microphoneAllowed": true } }));
+    assert!(why.starts_with("Your change couldn't be saved"), "{why}");
+    assert_eq!(loosened, None);
+    // Nor does a read of the file, which still allows it, bring it back.
+    let mut read = None;
+    assert!(settings.read(|next| read = Some(held(&next))));
+    assert_eq!(read, Some((json!(false), json!(true))));
+
+    fs::remove_dir(&blocked).unwrap();
+    settings
+        .change(&json!({ "general": { "theme": "dark" } }), 7, |_| {})
+        .unwrap();
+    let written = documents::settings(&file).unwrap();
+    assert_eq!(held(&written), (json!(false), json!(true)));
+    // Once written, the file has the last word again.
+    fs::write(&file, r#"{"voice":{"microphoneAllowed":true}}"#).unwrap();
+    assert!(settings.read(|next| read = Some(held(&next))));
+    assert_eq!(read, Some((json!(true), json!(false))));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_restriction_holds_while_another_program_holds_the_file() {
+    let dir = folder("held-file");
+    let file = dir.join("settings.json");
+    fs::write(&file, r#"{"general":{"theme":"dark"}}"#).unwrap();
+    let settings = SettingsFile::new(file.clone());
+    assert!(settings.read(|_| {}));
+    // A folder by the file's name stands for one that another program holds.
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    let mut kept = None;
+    let patch = json!({ "voice": { "microphoneAllowed": false } });
+    let why = settings
+        .change(&patch, 7, |next| kept = Some(next.clone()))
+        .unwrap_err();
+    assert!(why.contains("could not save"), "{why}");
+    let kept = kept.unwrap();
+    assert_eq!(kept["voice"]["microphoneAllowed"], false);
+    // Over what was read before it was held.
+    assert_eq!(kept["general"]["theme"], "dark");
+    assert!(!settings.read(|_| panic!("the file is held")));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn what_a_newer_version_wrote_is_kept() {
+    let dir = folder("newer");
+    let file = dir.join("settings.json");
+    let newer = r#"{"voice":{"wakeWord":false,"fromTomorrow":1},"tomorrow":{"a":true}}"#;
+    fs::write(&file, newer).unwrap();
     let patch = json!({ "voice": { "wakeWord": true } });
-    let failed = documents::change_settings(&file, &patch, 7, |_| kept = true).unwrap_err();
-    assert!(
-        failed.starts_with("Your change couldn't be saved"),
-        "{failed}"
-    );
-    assert!(!kept);
-    assert!(!file.exists());
+    SettingsFile::new(file.clone())
+        .change(&patch, 7, |_| {})
+        .unwrap();
+    let written: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(written["voice"]["wakeWord"], true);
+    assert_eq!(written["voice"]["fromTomorrow"], 1);
+    assert_eq!(written["tomorrow"]["a"], true);
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -133,6 +211,7 @@ fn a_change_that_cannot_be_written_is_not_taken() {
 fn changes_made_at_once_are_all_kept() {
     let dir = folder("at-once");
     let file = dir.join("settings.json");
+    let settings = SettingsFile::new(file.clone());
     let changes = [
         json!({ "voice": { "wakeWord": true } }),
         json!({ "voice": { "pushToTalk": true } }),
@@ -144,12 +223,11 @@ fn changes_made_at_once_are_all_kept() {
     let taken = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
         for patch in &changes {
-            let (file, taken) = (&file, &taken);
+            let (settings, taken) = (&settings, &taken);
             scope.spawn(move || {
-                documents::change_settings(file, patch, 7, |next| {
-                    taken.lock().unwrap().push(next.clone());
-                })
-                .unwrap();
+                settings
+                    .change(patch, 7, |next| taken.lock().unwrap().push(next.clone()))
+                    .unwrap();
             });
         }
     });

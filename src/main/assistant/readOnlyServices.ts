@@ -116,11 +116,25 @@ const alongside =
     look(changedAlready);
     if (typeof callers === 'function') (callers as LastLook)(changedAlready);
   };
+/** The call's options, for a browser that is named (which is looked for before it is started); the default one's is handed on at once. */
+const namedBrowser = (
+  args: readonly unknown[],
+  change: (options: Record<string, unknown>) => Record<string, unknown>,
+): unknown[] =>
+  args[1] === undefined ? [...args] : [args[0], args[1], change(isRecord(args[2]) ? args[2] : {})];
+
 const LAST_LOOKS = {
   system: {
     takeScreenshot: (args, look) => [args[0], look],
     launchApp: (args, look) => [args[0], args[1], alongside(args[2], look)],
     closeApp: (args, look) => [args[0], { ...(isRecord(args[1]) ? args[1] : {}), lastLook: look }],
+  },
+  ui: {
+    openExternal: (args, look) =>
+      namedBrowser(args, (options) => ({
+        ...options,
+        lastLook: alongside(options['lastLook'], look),
+      })),
   },
 } as const satisfies Record<string, Record<string, PutsLookIn>>;
 
@@ -210,6 +224,13 @@ const HELPERS = {
     setMuted: signalAt(1),
     restoreVolume: signalAt(1),
     setBrightness: signalAt(1),
+  },
+  ui: {
+    openExternal: (args, hold) =>
+      namedBrowser(args, (options) => {
+        const callers = options['signal'];
+        return { ...options, signal: hold(callers instanceof AbortSignal ? callers : undefined) };
+      }),
   },
 } as const satisfies Record<string, Record<string, HoldsSignal>>;
 
@@ -320,7 +341,7 @@ function guardedBy(services: CommandServices, mode: Mode): CommandServices {
     ),
     notes: guarded(services.notes, READ_ONLY_EFFECTS.notes, mode),
     timers: guarded(services.timers, READ_ONLY_EFFECTS.timers, mode),
-    ui: guarded(services.ui, READ_ONLY_EFFECTS.ui, mode),
+    ui: guarded(services.ui, READ_ONLY_EFFECTS.ui, mode, LAST_LOOKS.ui, HELPERS.ui),
   };
 }
 

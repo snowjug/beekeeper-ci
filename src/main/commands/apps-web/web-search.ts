@@ -180,7 +180,7 @@ export const webSearchCommand = defineCommand<WebSearchSlots>({
     const browser = resolveBrowser(asked, ctx);
     let opened = false;
     try {
-      opened = await openIn(ctx.services.ui, url, browser);
+      opened = await openIn(ctx.services.ui, url, browser, ctx.signal);
     } catch (error) {
       ctx.logger.warn('Could not open a web search:', failureForLog(error));
     }

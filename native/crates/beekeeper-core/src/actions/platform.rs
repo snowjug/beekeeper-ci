@@ -1,6 +1,7 @@
 //! The operating system as the commands need it (`SystemApi` of the app). `beekeeper-platform` is the real one; the
 //! tests give their own.
 
+use crate::actions::Ticket;
 use crate::apps::InstalledApp;
 use crate::processes::RunningProcess;
 use crate::scroll::service::Shown;
@@ -73,9 +74,44 @@ pub enum FetchError {
     Json,
 }
 
+/// The browsers that a request may name ("open youtube in brave").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Browser {
+    Brave,
+    Chrome,
+    Edge,
+    Firefox,
+}
+
+impl Browser {
+    /// The browser of a request's "browser" slot; None for "mine" (the Rust app keeps no memory of it yet).
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "brave" => Some(Self::Brave),
+            "chrome" => Some(Self::Chrome),
+            "edge" => Some(Self::Edge),
+            "firefox" => Some(Self::Firefox),
+            _ => None,
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Brave => "Brave",
+            Self::Chrome => "Chrome",
+            Self::Edge => "Edge",
+            Self::Firefox => "Firefox",
+        }
+    }
+}
+
 pub trait Platform {
     /// Opens an http(s) address in the default browser; false when it could not.
     fn open_url(&self, url: &str) -> bool;
+    /// Opens an http(s) address in the named browser; false when it is not on this PC or did not start.
+    fn open_in(&self, _browser: Browser, _url: &str) -> bool {
+        false
+    }
     /// GETs a JSON document over https; the timeout covers the whole exchange.
     fn get_json(&self, _url: &str, _timeout_ms: u64) -> Result<serde_json::Value, FetchError> {
         Err(FetchError::Network)
@@ -226,8 +262,9 @@ pub trait Platform {
     }
     /// Tells the user outside the bar, which may have dropped the request: a notification of the system.
     fn notify(&self, _title: &str, _body: &str) {}
-    /// Opens the first-run screen, the app's settings so far ("open settings"); false where the app has none.
-    fn open_setup(&self) -> bool {
+    /// Opens the app's settings window ("open settings") unless `ticket` has ended by the time it does; false where the
+    /// app has none.
+    fn open_app_settings(&self, _ticket: Ticket) -> bool {
         false
     }
     /// Opens Circle to Search over the screen ("circle to search"); false where the app has none.

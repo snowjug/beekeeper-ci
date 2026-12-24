@@ -1,5 +1,6 @@
 import { BrandMark } from '@renderer/components/BrandMark';
 import { Button } from '@renderer/components/Button';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 
 /**
  * Space on the right taken by the native caption buttons (Windows draws them over the page): the
@@ -20,6 +21,8 @@ export function TitleStrip({
   fullScreen: boolean;
   onFullScreen: (on: boolean) => void;
 }) {
+  // The Rust app's window keeps the system's title bar.
+  if (inNativeApp()) return null;
   return (
     <header
       className="flex h-10 shrink-0 items-center gap-2.5 pl-4 [-webkit-app-region:drag]"

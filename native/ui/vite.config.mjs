@@ -35,6 +35,7 @@ export default defineConfig({
         circle: resolve(root, 'circle', 'index.html'),
         dictation: resolve(root, 'dictation', 'index.html'),
         onboarding: resolve(root, 'onboarding', 'index.html'),
+        settings: resolve(root, 'settings', 'index.html'),
       },
     },
   },

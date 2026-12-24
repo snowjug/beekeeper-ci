@@ -12,8 +12,9 @@ import type { SettingsPatch, SettingsView } from '@shared/settings';
 import type { SpeechPackId } from '@shared/speech/packs';
 import { showToast } from '@renderer/components/Toast';
 import { createLookKeeper, lookOf } from '@renderer/lib/appearance';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { friendlyError } from './lib/errors';
-import { sectionMeta, type SettingsPage } from './lib/nav';
+import { sectionMeta, shownSections, type SettingsPage } from './lib/nav';
 import { deepEqual, isNoopPatch, settingsOf } from './lib/patch';
 import { createSettingsStore, reconcile, type SettingsState, type SettingsStore } from './store';
 
@@ -120,15 +121,18 @@ export class SettingsController {
     void this.syncInfo();
     void this.refreshHotkeys();
     void this.refreshSpeech();
-    void this.refreshDrive();
     void bridge
       .invoke('voice:modelStatus')
       .then((model) => store.setState({ model }))
       .catch((error: unknown) => this.report('voice:modelStatus', error));
-    void bridge
-      .invoke('updates:state')
-      .then((updates) => store.setState({ updates }))
-      .catch((error: unknown) => this.report('updates:state', error));
+    // The Rust app has no screen engine and, so far, no updates.
+    if (!inNativeApp()) {
+      void this.refreshDrive();
+      void bridge
+        .invoke('updates:state')
+        .then((updates) => store.setState({ updates }))
+        .catch((error: unknown) => this.report('updates:state', error));
+    }
     try {
       const view = await bridge.invoke('settings:get');
       store.setState((state) => ({
@@ -147,6 +151,7 @@ export class SettingsController {
   }
 
   navigate(section: SettingsPage): void {
+    if (!shownSections().some((entry) => entry.id === section)) return;
     this.store.setState({ section });
   }
 

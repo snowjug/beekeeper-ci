@@ -4,6 +4,7 @@ import { formatBytes } from '@renderer/lib/format';
 import { modelManifest } from '@shared/models';
 import { bargeInAvailable } from '@shared/voiceEngines';
 import { shownWakePhrase } from '@shared/wake/phrase';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController, useSettingsStore, useSetter, useView } from '../../context';
 import { describeModel, describeWake } from '../../lib/describe';
 import { formatPercent } from '../../lib/format';
@@ -106,29 +107,34 @@ export function ListeningGroup() {
           onCommit={(phrase) => setVoice('wakePhrase', phrase)}
         />
       </SettingRow>
-      <ToggleRow
-        label="Pause wake word on battery saver"
-        checked={voice.wakeWordPauseOnBatterySaver}
-        disabled={!voice.wakeWord}
-        onChange={(on) => setVoice('wakeWordPauseOnBatterySaver', on)}
-      />
-      <ToggleRow
-        label="Interrupt by talking"
-        description={
-          bargeInAvailable(voice)
-            ? 'Talk over a reply to stop it. Headphones help.'
-            : 'Needs the natural voice.'
-        }
-        more={
-          bargeInAvailable(voice)
-            ? 'In a voice conversation, start talking while Beekeeper speaks to cut its answer. The microphone stays open while it speaks, so use headphones if you can: speakers can make it hear itself.'
-            : 'In a voice conversation, start talking while Beekeeper speaks to cut its answer. It works only with the natural voice: choose it under Assistant voice.'
-        }
-        // With another voice the switch does nothing, so it is shown off, whatever it was set to under the natural voice.
-        checked={voice.bargeIn && bargeInAvailable(voice)}
-        disabled={!bargeInAvailable(voice)}
-        onChange={(on) => setVoice('bargeIn', on)}
-      />
+      {/* The Rust app does not watch the battery, and can't be talked over yet. */}
+      {inNativeApp() ? null : (
+        <>
+          <ToggleRow
+            label="Pause wake word on battery saver"
+            checked={voice.wakeWordPauseOnBatterySaver}
+            disabled={!voice.wakeWord}
+            onChange={(on) => setVoice('wakeWordPauseOnBatterySaver', on)}
+          />
+          <ToggleRow
+            label="Interrupt by talking"
+            description={
+              bargeInAvailable(voice)
+                ? 'Talk over a reply to stop it. Headphones help.'
+                : 'Needs the natural voice.'
+            }
+            more={
+              bargeInAvailable(voice)
+                ? 'In a voice conversation, start talking while Beekeeper speaks to cut its answer. The microphone stays open while it speaks, so use headphones if you can: speakers can make it hear itself.'
+                : 'In a voice conversation, start talking while Beekeeper speaks to cut its answer. It works only with the natural voice: choose it under Assistant voice.'
+            }
+            // With another voice the switch does nothing, so it is shown off, whatever it was set to under the natural voice.
+            checked={voice.bargeIn && bargeInAvailable(voice)}
+            disabled={!bargeInAvailable(voice)}
+            onChange={(on) => setVoice('bargeIn', on)}
+          />
+        </>
+      )}
     </SettingsGroup>
   );
 }

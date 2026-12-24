@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Outcome, Run, scheduled, steps};
+use super::{Browser, Outcome, Run, scheduled, steps};
 use crate::commands::this_pc;
 
 /// Keeps the encoded URL well below the 2048 character limit, even for non-Latin text.
@@ -66,16 +66,53 @@ fn searched(card: Value, say: String) -> Outcome {
     }
 }
 
+/// The browser that the request names, when it names one.
+fn browser_of(slots: &Value) -> Option<Browser> {
+    slots["browser"].as_str().and_then(Browser::named)
+}
+
+/// " in Brave" after what is said of a request that names a browser.
+fn in_named(browser: Option<Browser>) -> String {
+    browser.map_or_else(String::new, |browser| format!(" in {}", browser.title()))
+}
+
+/// Opens the address in the browser that was named, or in the default one.
+fn open(run: &Run, browser: Option<Browser>, url: &str) -> bool {
+    match browser {
+        Some(browser) => run.platform.open_in(browser, url),
+        None => run.platform.open_url(url),
+    }
+}
+
+fn not_opened(run: &Run, browser: Option<Browser>) -> Outcome {
+    let Some(browser) = browser else {
+        return run.browser_failure();
+    };
+    let title = format!("I couldn't open {}", browser.title());
+    Outcome {
+        cards: vec![run.status("error", "web", &title, Some("Is it installed?"))],
+        speech: Some(format!("Sorry, {title}.")),
+        ..Outcome::default()
+    }
+}
+
 /// Opens the results, or shows what would have been searched and that the browser did not start.
-fn search_for(run: &Run, engine: &str, query: &str, url: &str, say: String) -> Outcome {
+fn search_for(
+    run: &Run,
+    engine: &str,
+    query: &str,
+    url: &str,
+    browser: Option<Browser>,
+    say: String,
+) -> Outcome {
     if let Some(refused) = run.refused_now() {
         return refused;
     }
     let card = search_card(run, engine, query, url, Some(query));
-    if run.platform.open_url(url) {
+    if open(run, browser, url) {
         return searched(card, say);
     }
-    let failure = run.browser_failure();
+    let failure = not_opened(run, browser);
     let mut cards = vec![card];
     cards.extend(failure.cards);
     Outcome { cards, ..failure }
@@ -88,8 +125,13 @@ pub(super) fn search(slots: &Value, run: &Run) -> Outcome {
         _ => ("bing", "Bing", "https://www.bing.com/search?q="),
     };
     let url = format!("{base}{}", encode_component(query));
-    let say = format!("Searching {label} for {}.", spoken(query));
-    search_for(run, engine, query, &url, say)
+    let browser = browser_of(slots);
+    let say = format!(
+        "Searching {label} for {}{}.",
+        spoken(query),
+        in_named(browser)
+    );
+    search_for(run, engine, query, &url, browser, say)
 }
 
 pub(super) fn youtube(slots: &Value, run: &Run) -> Outcome {
@@ -98,8 +140,13 @@ pub(super) fn youtube(slots: &Value, run: &Run) -> Outcome {
         "https://www.youtube.com/results?search_query={}",
         encode_component(query)
     );
-    let say = format!("Searching YouTube for {}.", spoken(query));
-    search_for(run, "youtube", query, &url, say)
+    let browser = browser_of(slots);
+    let say = format!(
+        "Searching YouTube for {}{}.",
+        spoken(query),
+        in_named(browser)
+    );
+    search_for(run, "youtube", query, &url, browser, say)
 }
 
 pub(super) fn open_website(slots: &Value, run: &Run) -> Outcome {
@@ -109,15 +156,17 @@ pub(super) fn open_website(slots: &Value, run: &Run) -> Outcome {
     if let Some(refused) = run.refused_now() {
         return refused;
     }
-    if !web || !run.platform.open_url(url) {
-        return run.browser_failure();
+    let browser = browser_of(slots);
+    if !web || !open(run, browser, url) {
+        return not_opened(run, browser);
     }
+    let title = format!("Opening {host}{}", in_named(browser));
     let card = run.card(
         "status",
         json!({
             "tone": "success",
             "icon": "web",
-            "title": format!("Opening {host}"),
+            "title": title,
             "detail": url,
             "copyText": url,
             "openUrl": url,
@@ -125,7 +174,7 @@ pub(super) fn open_website(slots: &Value, run: &Run) -> Outcome {
     );
     Outcome {
         cards: vec![card],
-        speech: Some(format!("Opening {host}.")),
+        speech: Some(format!("{title}.")),
         auto_close_ms: Some(1500),
         ..Outcome::default()
     }

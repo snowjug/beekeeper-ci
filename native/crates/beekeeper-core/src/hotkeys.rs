@@ -82,10 +82,132 @@ pub fn status(settings: &Value, registered: impl Fn(&str) -> bool) -> Value {
         let held = shortcut_of(settings, name)
             .is_some_and(|accelerator| registered(&accelerator.for_system()));
         let accelerator = settings["hotkeys"][name].as_str().unwrap_or_default();
-        let entry = json!({ "accelerator": accelerator, "registered": held });
+        let mut entry = json!({ "accelerator": accelerator, "registered": held });
+        if !held {
+            entry["error"] = "Already in use by another application.".into();
+        }
         (name.to_string(), entry)
     });
     Value::Object(entries.into_iter().collect())
+}
+
+/// The combinations offered when the chosen one is taken (`suggestAlternative`, src/shared/hotkeys.ts).
+const ALTERNATIVES: [&str; 6] = [
+    "Ctrl+Alt+Space",
+    "Ctrl+Shift+B",
+    "Alt+Shift+Space",
+    "Ctrl+Alt+B",
+    "Ctrl+Shift+F9",
+    "Ctrl+Alt+F10",
+];
+
+/// The system's global shortcuts, as the app holds them.
+pub trait Registry {
+    fn holds(&self, accelerator: &Accelerator) -> bool;
+    /// Registers one for the app; whether the system gave it.
+    fn register(&mut self, accelerator: &Accelerator) -> bool;
+    fn unregister(&mut self, accelerator: &Accelerator);
+}
+
+/// `hotkeys:set` (`HotkeyManager.set`): the shortcut `id` of these settings becomes `requested`, registered first and
+/// then saved by `save`, which is given the accelerator as it is shown; what was held is taken back when either fails.
+/// The answer is the page's `HotkeySetResult`; an error is a change that could not be saved.
+pub fn change(
+    settings: &Value,
+    id: &str,
+    requested: &str,
+    system: &mut impl Registry,
+    save: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<Value, String> {
+    let refused = |reason: &str, message: &str| {
+        Ok(json!({ "ok": false, "reason": reason, "message": message }))
+    };
+    if !SHORTCUTS.contains(&id) {
+        return refused("invalid", "Beekeeper has no such shortcut.");
+    }
+    let Some(chosen) = Accelerator::parse(requested) else {
+        return refused(
+            "invalid",
+            "Use at least one modifier (Ctrl, Alt, Shift or Win) plus one key.",
+        );
+    };
+    if chosen.is_typing_combo() {
+        return refused(
+            "reserved",
+            "Shift plus a letter or digit would interfere with typing. Add Ctrl or Alt.",
+        );
+    }
+    let shown = chosen.shown();
+    let used = ["assistant", "circle", "capture", "dictation"]
+        .map(|other| (other, shortcut_of(settings, other)));
+    let taken: Vec<String> = used
+        .iter()
+        .filter_map(|(_, held)| held.as_ref().map(Accelerator::shown))
+        .collect();
+    if let Some((other, _)) = used
+        .iter()
+        .find(|(other, held)| *other != id && held.as_ref() == Some(&chosen))
+    {
+        let label = match *other {
+            "assistant" => "the assistant",
+            "circle" => "Circle to Search",
+            "capture" => "Capture Studio",
+            _ => "dictation",
+        };
+        return Ok(conflict(
+            format!("{shown} is already used for {label}."),
+            &taken,
+            system,
+        ));
+    }
+    let previous = shortcut_of(settings, id).filter(|previous| system.holds(previous));
+    if let Some(previous) = &previous {
+        system.unregister(previous);
+    }
+    if !system.register(&chosen) {
+        // What worked before comes back, so that the user is never left without the shortcut.
+        if let Some(previous) = &previous {
+            system.register(previous);
+        }
+        let mut taken = taken;
+        taken.push(shown.clone());
+        return Ok(conflict(
+            format!("{shown} is already in use by another application."),
+            &taken,
+            system,
+        ));
+    }
+    if let Err(error) = save(&shown) {
+        system.unregister(&chosen);
+        if let Some(previous) = &previous {
+            system.register(previous);
+        }
+        return Err(error);
+    }
+    Ok(json!({ "ok": true, "accelerator": shown }))
+}
+
+/// A refusal that offers the first of `ALTERNATIVES` that nothing holds.
+fn conflict(message: String, taken: &[String], system: &mut impl Registry) -> Value {
+    let free = ALTERNATIVES.iter().find(|candidate| {
+        if taken.iter().any(|held| held == *candidate) {
+            return false;
+        }
+        let Some(accelerator) = Accelerator::parse(candidate) else {
+            return false;
+        };
+        let free = system.register(&accelerator);
+        if free {
+            system.unregister(&accelerator);
+        }
+        free
+    });
+    let mut refused = json!({ "ok": false, "reason": "conflict", "message": message });
+    if let Some(free) = free {
+        refused["message"] = format!("{message} Try {free}.").into();
+        refused["suggestion"] = (*free).into();
+    }
+    refused
 }
 
 fn key_named(raw: &str) -> Option<String> {

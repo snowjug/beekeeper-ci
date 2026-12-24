@@ -141,6 +141,25 @@ pub(crate) fn spawn(program: &str, args: &[&str]) -> bool {
             .is_ok()
 }
 
+/// Starts a program and does not wait for it, and takes its exit status when it ends: false when it could not start or
+/// the request was stopped.
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+pub(crate) fn spawn_reaped(program: &str, args: &[&str]) -> bool {
+    if stopped() {
+        return false;
+    }
+    let Ok(mut child) = command(program)
+        .args(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    thread::spawn(move || child.wait());
+    true
+}
+
 /// Starts a program that may stay (a browser): false when it could not start or ended with a failure at once, and
 /// none for a stopped request.
 #[cfg_attr(windows, allow(dead_code))]

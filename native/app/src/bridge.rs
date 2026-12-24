@@ -20,6 +20,7 @@ use crate::dictation;
 use crate::glow;
 use crate::latency;
 use crate::onboarding;
+use crate::preferences::{self, SETTINGS};
 use crate::shell::{self, Shell};
 use crate::speech::{self, Speech};
 use crate::studio;
@@ -53,7 +54,8 @@ fn app_info(window: &WebviewWindow) -> Value {
         "appearanceSeq": look["seq"],
         "role": role,
         "osBuild": 0,
-        "userDataPath": "",
+        // Only the settings show where the data is (About).
+        "userDataPath": if role == SETTINGS { shell::data_folder() } else { String::new() },
     })
 }
 
@@ -102,8 +104,19 @@ pub async fn ipc_slow(
                 }
                 shell::change_settings(&app, window.label(), &input)
             }
-            // This app has no settings window: the first-run screen has what it can change.
-            "window:openSettings" => onboarding::open(&app)
+            "hotkeys:set" => {
+                let (id, accelerator) = input["id"]
+                    .as_str()
+                    .zip(input["accelerator"].as_str())
+                    .filter(|(_, accelerator)| accelerator.encode_utf16().count() <= 60)
+                    .ok_or("Invalid input for hotkeys:set")?;
+                shell::set_shortcut(&app, id, accelerator)
+            }
+            "privacy:clearNotes" => app.state::<Desk>().clear_notes().map(|count| json!(count)),
+            "window:openSettings" => preferences::open(&app, input["section"].as_str())
+                .map(|()| Value::Null)
+                .map_err(|error| error.to_string()),
+            "window:openOnboarding" => onboarding::open(&app)
                 .map(|()| Value::Null)
                 .map_err(|error| error.to_string()),
             "onboarding:finish" => {
@@ -233,7 +246,12 @@ pub fn ipc(
             if shell.set_private(on) && !on {
                 app.state::<Desk>().forget_conversation();
             }
-            json!({ "privateSession": on })
+            // The bar's lock and the settings' switch agree.
+            let state = json!({ "privateSession": on });
+            for page in [shell::ASSISTANT, SETTINGS] {
+                shell::send(&app, page, "guardian:state", state.clone());
+            }
+            state
         }
         // Focus mode is not in Rust yet.
         "focus:status" => json!({ "active": false }),
@@ -352,6 +370,10 @@ pub fn ipc(
         }
         "assistant:hidden" => {
             shell::finish_hide(app.app_handle());
+            Value::Null
+        }
+        "window:closeSelf" => {
+            window.close().map_err(|error| error.to_string())?;
             Value::Null
         }
         _ => {
