@@ -1,4 +1,5 @@
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useSetter, useView } from '../context';
 import { SectionPage } from '../ui/SectionPage';
 import { AssistantVoiceGroup } from './voice/AssistantVoiceGroup';
@@ -18,7 +19,7 @@ export function VoiceSection() {
       <RecognitionGroup />
       <ListeningGroup />
       <AssistantVoiceGroup />
-      <LiveGroup />
+      {inNativeApp() ? null : <LiveGroup />}
       <SettingsGroup title="Sounds">
         <ToggleRow
           label="Sound effects"

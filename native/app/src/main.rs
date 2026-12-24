@@ -12,6 +12,7 @@ mod glow;
 mod latency;
 mod microphone;
 mod onboarding;
+mod preferences;
 mod shell;
 mod speech;
 mod studio;

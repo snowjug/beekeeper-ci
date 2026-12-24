@@ -5,6 +5,7 @@ import { SettingRow, SettingsGroup, ToggleRow } from '@renderer/components/forms
 import { More } from '@renderer/components/More';
 import { showToast } from '@renderer/components/Toast';
 import { isTaskFinished } from '@shared/hive/task';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController, useSetter, useView } from '../context';
 import { pluralize } from '../lib/format';
 import { ConfirmButton } from '../ui/ConfirmButton';
@@ -22,7 +23,128 @@ function hiveWords(records: number, held: number): string {
   return '';
 }
 
+/** Deletes every saved conversation, after a second click; `more` names what else it takes away. */
+function ClearHistoryRow({
+  count,
+  more = '',
+  onConfirm,
+}: {
+  count: number | null;
+  more?: string;
+  onConfirm: () => Promise<void>;
+}) {
+  return (
+    <SettingRow
+      label="Clear history"
+      description={
+        count === null
+          ? 'Deletes every saved conversation on this PC.'
+          : `Deletes ${pluralize(count, 'saved conversation')} from this PC${more}.`
+      }
+    >
+      {/* On when nothing is counted too: a clear also takes away a copy of the file that an earlier one had to leave. */}
+      <ConfirmButton
+        label="Clear history"
+        confirmLabel="Yes, clear it"
+        icon="trash-can"
+        onConfirm={onConfirm}
+      />
+    </SettingRow>
+  );
+}
+
+/** Deletes every saved note, after a second click. */
+function ClearNotesRow() {
+  const controller = useController();
+  const clearNotes = async (): Promise<void> => {
+    const cleared = await controller.run('Could not clear the notes', (bridge) =>
+      bridge.invoke('privacy:clearNotes'),
+    );
+    if (cleared === undefined) return;
+    showToast({ title: `Cleared ${pluralize(cleared, 'note')}`, tone: 'success' });
+  };
+  return (
+    <SettingRow label="Clear notes">
+      <ConfirmButton
+        label="Clear notes"
+        confirmLabel="Yes, clear them"
+        icon="trash-can"
+        onConfirm={clearNotes}
+      />
+    </SettingRow>
+  );
+}
+
+function NothingCollected() {
+  return (
+    <div className="bk-glass-card flex items-start gap-3 rounded-card px-4 py-3.5">
+      <span className="mt-0.5 text-success">
+        <Icon name="shield" size={20} />
+      </span>
+      <div>
+        <p className="text-[14px] leading-5 font-semibold text-fg">
+          No telemetry. Nothing about you is collected.
+        </p>
+        <p className="mt-0.5 text-[12.5px] leading-[18px] text-fg-muted">
+          It works offline; everything that can use the internet is listed below.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function PrivacySection() {
+  return inNativeApp() ? <NativePrivacy /> : <AllPrivacy />;
+}
+
+/** The Rust app keeps the history of requests and the notes, and no log files or conversation for a model. */
+function NativePrivacy() {
+  const controller = useController();
+  const { privacy } = useView();
+  const setPrivacy = useSetter('privacy');
+  const [historyCount, setHistoryCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    controller.bridge
+      .invoke('assistant:history', { limit: 1 })
+      .then((list) => {
+        if (alive) setHistoryCount(list.total);
+      })
+      .catch((error: unknown) => controller.report('assistant:history', error));
+    return () => {
+      alive = false;
+    };
+  }, [controller]);
+
+  const clearHistory = async (): Promise<void> => {
+    const cleared = await controller.run('Could not finish clearing the history', (bridge) =>
+      bridge.invoke('assistant:clearHistory'),
+    );
+    if (cleared === undefined) return;
+    setHistoryCount(0);
+    showToast({ title: `Cleared ${pluralize(cleared, 'item')}`, tone: 'success' });
+  };
+
+  return (
+    <SectionPage section="privacy">
+      <NothingCollected />
+      <SettingsGroup title="Your data">
+        <ToggleRow
+          label="Save conversation history"
+          description="Your last 200 requests, on this PC."
+          checked={privacy.saveHistory}
+          onChange={(on) => setPrivacy('saveHistory', on)}
+        />
+        <ClearHistoryRow count={historyCount} onConfirm={clearHistory} />
+        <ClearNotesRow />
+      </SettingsGroup>
+      <NetworkList />
+    </SectionPage>
+  );
+}
+
+function AllPrivacy() {
   const controller = useController();
   const { privacy } = useView();
   const setPrivacy = useSetter('privacy');
@@ -103,29 +225,9 @@ export function PrivacySection() {
     showToast({ title: `Cleared ${pluralize(cleared, 'item')}`, tone: 'success' });
   };
 
-  const clearNotes = async (): Promise<void> => {
-    const cleared = await controller.run('Could not clear the notes', (bridge) =>
-      bridge.invoke('privacy:clearNotes'),
-    );
-    if (cleared === undefined) return;
-    showToast({ title: `Cleared ${pluralize(cleared, 'note')}`, tone: 'success' });
-  };
-
   return (
     <SectionPage section="privacy">
-      <div className="bk-glass-card flex items-start gap-3 rounded-card px-4 py-3.5">
-        <span className="mt-0.5 text-success">
-          <Icon name="shield" size={20} />
-        </span>
-        <div>
-          <p className="text-[14px] leading-5 font-semibold text-fg">
-            No telemetry. Nothing about you is collected.
-          </p>
-          <p className="mt-0.5 text-[12.5px] leading-[18px] text-fg-muted">
-            It works offline; everything that can use the internet is listed below.
-          </p>
-        </div>
-      </div>
+      <NothingCollected />
 
       <SettingsGroup title="Your data">
         <ToggleRow
@@ -154,33 +256,12 @@ export function PrivacySection() {
             ) : undefined
           }
         />
-        <SettingRow
-          label="Clear history"
-          description={
-            historyCount === null
-              ? 'Deletes every saved conversation on this PC.'
-              : `Deletes ${pluralize(historyCount, 'saved conversation')} from this PC${hiveWords(
-                  recordsKept ?? 0,
-                  tasksHeld ?? 0,
-                )}.`
-          }
-        >
-          {/* On when nothing is counted too: a clear also takes away a copy of the file that an earlier one had to leave. */}
-          <ConfirmButton
-            label="Clear history"
-            confirmLabel="Yes, clear it"
-            icon="trash-can"
-            onConfirm={clearHistory}
-          />
-        </SettingRow>
-        <SettingRow label="Clear notes">
-          <ConfirmButton
-            label="Clear notes"
-            confirmLabel="Yes, clear them"
-            icon="trash-can"
-            onConfirm={clearNotes}
-          />
-        </SettingRow>
+        <ClearHistoryRow
+          count={historyCount}
+          more={hiveWords(recordsKept ?? 0, tasksHeld ?? 0)}
+          onConfirm={clearHistory}
+        />
+        <ClearNotesRow />
         <SettingRow label="Logs" description="Keys and tokens are never written to them.">
           <Button
             size="sm"

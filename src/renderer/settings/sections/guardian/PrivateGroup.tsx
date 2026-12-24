@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController } from '../../context';
 
 /**
@@ -42,7 +43,11 @@ export function PrivateGroup() {
       <ToggleRow
         label="Don’t save what I ask"
         description="Nothing is added to the history."
-        more="Until you turn this off or quit Beekeeper, nothing you ask is added to the history, and when it ends the conversation so far is forgotten. Steps an agent takes are recorded without the details of what they were about."
+        more={`Until you turn this off or quit Beekeeper, nothing you ask is added to the history, and when it ends the conversation so far is forgotten.${
+          inNativeApp()
+            ? ''
+            : ' Steps an agent takes are recorded without the details of what they were about.'
+        }`}
         checked={on ?? false}
         disabled={on === null}
         onChange={(next) => void change(next)}

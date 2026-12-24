@@ -192,8 +192,9 @@ impl Platform for Fake {
         self.note(format!("write {path}"));
         Ok(())
     }
-    fn open_setup(&self) -> bool {
-        self.note("setup".into());
+    fn open_app_settings(&self, ticket: Ticket) -> bool {
+        self.note("settings".into());
+        assert!(!ticket.ended());
         true
     }
     fn start_dictation(&self) -> bool {
@@ -671,14 +672,23 @@ fn a_deleted_row_takes_its_turn_and_its_answer_with_it() {
 }
 
 #[test]
-fn open_settings_opens_the_first_run_screen() {
+fn open_settings_opens_the_settings_window() {
     let fake = Fake::default();
-    let opened = send(&fake, &Kept::default(), "open settings", &json!({}));
-    assert_eq!(
-        opened["cards"][0]["title"], "Opening the welcome tour",
-        "{opened}"
-    );
-    assert_eq!(*fake.log.borrow(), ["setup"]);
+    let kept = Kept::default();
+    let opened = send(&fake, &kept, "open settings", &json!({}));
+    assert_eq!(opened["cards"][0]["title"], "Opening settings", "{opened}");
+    assert_eq!(*fake.log.borrow(), ["settings"]);
+
+    // Stopped before it was answered: nothing opens.
+    let ticket = kept.stops.request();
+    kept.stops.stop();
+    let request = json!({ "text": "open settings", "source": "text" });
+    let stopped = with_machine(&fake, &kept, &ticket, &|| false, |machine| {
+        submit(&request, &json!({}), machine)
+    })
+    .unwrap();
+    assert_eq!(stopped["cards"], json!([]), "{stopped}");
+    assert_eq!(*fake.log.borrow(), ["settings"]);
 }
 
 #[test]
