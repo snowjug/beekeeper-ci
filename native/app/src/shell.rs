@@ -21,6 +21,8 @@ use beekeeper_core::studio::capture_folder;
 use beekeeper_core::{commands, ipc, settings};
 use beekeeper_platform::SystemPlatform;
 use beekeeper_platform::documents::SettingsFile;
+#[cfg(windows)]
+use beekeeper_platform::takeover;
 use chrono::Utc;
 use serde_json::{Value, json};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -770,6 +772,32 @@ fn follow_login(app: &AppHandle, settings: &Value) {
     }
 }
 
+/// Release builds on Windows take the Electron app's place: it is not left to start at sign-in (once this app does, if it
+/// is to), it is closed if it runs, and the shortcuts it held are taken. Looked at again, as it may start after this one.
+#[cfg(windows)]
+fn take_over(app: &AppHandle) {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let settings = app.state::<Shell>().settings();
+        if !starts_at_login(&settings) || SignIn(&app).is_on() {
+            takeover::remove_electron_login();
+        }
+        let own = std::env::current_exe().unwrap_or_default();
+        for wait in [0, 15, 60] {
+            std::thread::sleep(Duration::from_secs(wait));
+            if takeover::close(|path| takeover::is_electron_app(path, &own)) > 0 {
+                on_main(&app, register_shortcut);
+            }
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn take_over(_: &AppHandle) {}
+
 /// The settings window, unless the request that asked for it has ended. It is not built inside an event handler, where
 /// WebView2 deadlocks.
 fn open_settings(app: &AppHandle, ticket: Option<Ticket>) {
@@ -965,6 +993,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     register_shortcut(app);
     create_tray(app)?;
     follow_login(app, &app.state::<Shell>().settings());
+    take_over(app);
     desk::run_clock(app.clone(), wake_clock);
     let platform = app.clone();
     let warm_up = std::thread::Builder::new()
