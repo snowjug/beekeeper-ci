@@ -8,9 +8,23 @@ use super::{Outcome, Run, changes, model};
 use crate::commands::Intent;
 use crate::commands::normalize::normalize;
 use crate::smart::guard::{self, Say};
+use crate::text::is_hidden;
 use crate::workflows;
 
 const PRIVATE: &str = "A private session runs no workflow.";
+/// The most a line, and all the lines, of the window that asks may hold.
+const LINE_CHARS: usize = 300;
+const WINDOW_CHARS: usize = 2000;
+
+/// Whether a line of the window shows all that it says: nothing that cuts, breaks or turns it around, no character that
+/// a reader does not see (but the joiners and the forms of emoji), and short enough to be read.
+fn shown_as_it_is(line: &str) -> bool {
+    line.chars().count() <= LINE_CHARS
+        && !line.chars().any(|c| {
+            matches!(c, '\n' | '\r' | '\t' | '\u{2028}' | '\u{2029}')
+                || (is_hidden(c) && !matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe0e}' | '\u{fe0f}'))
+        })
+}
 
 pub(super) fn asked(
     words: &str,
@@ -24,6 +38,10 @@ pub(super) fn asked(
     let (saved, phrases) = run.platform.saved_workflows()?;
     let workflow = workflows::asked(&saved, &phrases, words, run.context)?;
     let name = workflow.name;
+    if !shown_as_it_is(&name) {
+        let why = "Its name can't be shown as it is.";
+        return Some(told("I did not run a workflow", why, run));
+    }
     let refused = format!("I did not run \"{name}\"");
     if private() {
         return Some(told(&refused, PRIVATE, run));
@@ -62,12 +80,26 @@ pub(super) fn asked(
         list.push(model::words_of(&intent, run));
         vetted.push((id, intent.slots));
     }
-    let list = list.join(", then ");
     if suggest {
+        let list = list.join(", then ");
         let why = format!("I would {list}. Guardian is set to Suggest only, so it is yours to do.");
         return Some(told("Suggest only", &why, run));
     }
-    if !run.platform.ask_to_run(&format!("Run \"{name}\"?"), &list) {
+    // What the window shows is what runs: each step on a line of its own, all of it on the screen.
+    let whole = list.iter().all(|line| shown_as_it_is(line))
+        && list.iter().map(|line| line.chars().count()).sum::<usize>() <= WINDOW_CHARS;
+    if !whole {
+        let why = "A step can't be shown whole in the window that asks.";
+        return Some(told(&refused, why, run));
+    }
+    let lines: Vec<String> = (1..)
+        .zip(&list)
+        .map(|(at, line)| format!("{at}. {line}"))
+        .collect();
+    if !run
+        .platform
+        .ask_to_run(&format!("Run \"{name}\"?"), &lines.join("\n"))
+    {
         let card = run.status("neutral", "stop", "Cancelled", None);
         return Some(Outcome {
             cards: vec![card],

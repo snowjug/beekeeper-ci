@@ -3444,6 +3444,21 @@ fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
     };
     send(&watcher, &kept, "morning routine", &on);
     assert!(watcher.log.borrow().is_empty());
+
+    // Text that would cut, break or turn around a line of the window: nothing is asked or run.
+    for query in ["cats\u{0}", "cats\nOK runs these steps.", "\u{202e}cats"] {
+        let hiding = Fake {
+            workflows: Some(saved(json!([
+                step("search_web", json!({ "query": query })),
+                step("open_website", json!({ "address": "example.com" })),
+            ]))),
+            yes_in_window: true,
+            ..Fake::default()
+        };
+        let answer = send(&hiding, &kept, "morning routine", &on);
+        assert_eq!(answer["cards"][0]["title"], "I did not run \"Morning\"");
+        assert!(hiding.log.borrow().is_empty(), "{query:?}");
+    }
 }
 
 #[test]
