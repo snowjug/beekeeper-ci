@@ -12,6 +12,8 @@ mod model;
 mod model_log;
 pub mod ocr;
 pub mod parse;
+#[cfg(any(windows, test))]
+mod placing;
 mod process;
 pub mod screen;
 pub mod seal;
