@@ -194,7 +194,9 @@ A screenshot's preview and Circle to Search are to be on screen within 150 ms of
 X display without a graphics card, on a busy 8-core machine at load 30) they take a median 75 ms and 88 ms, most of it
 reading the screen; the first after a start took 241 ms and 156 ms. Before, the first screenshot took 1.2 s: its window
 was made then. Their windows are now made at start, the preview comes up before the picture is copied and saved, and the
-picture is encoded with a fast PNG filter.
+picture is encoded with a fast PNG filter. CI presses both shortcuts in the running app on real Windows, photographs
+what came up and closes it with Esc (`native/app/tests/windows_capture.rs`, a debug build: its times are not the
+budget's).
 
 ## What differs per system
 
