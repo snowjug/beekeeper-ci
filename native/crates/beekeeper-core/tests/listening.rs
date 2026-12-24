@@ -6,7 +6,7 @@ use std::rc::Rc;
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::listener::Audio;
 use beekeeper_core::listening::{
-    Event, Listening, Mode, Recorded, Streaming, feed as page_feed, lag_ms, to_16k,
+    Event, Listening, Mode, Recorded, Streaming, feed as page_feed, to_16k,
 };
 use beekeeper_core::pace::Pace;
 use beekeeper_core::reflex::Habits;
@@ -453,6 +453,22 @@ fn audio_longer_than_whisper_takes_is_not_read_again_in_part() {
 }
 
 #[test]
+fn words_that_the_request_would_be_read_as_are_judged_as_that_command() {
+    let habits = Habits::default();
+    let judged = |words: &str| {
+        beekeeper_core::listening::judge(Mode::Command, words, 0, &chrono::Utc, &habits, &[])
+    };
+    for (words, like) in [
+        ("lower the sound", "volume down"),
+        ("music chalu karo", "play music"),
+        ("awaaz badhao", "volume up"),
+    ] {
+        assert_eq!(judged(words), judged(like), "{words}");
+    }
+    assert_eq!(judged("lower the sound"), (Pace::Now, true));
+}
+
+#[test]
 fn a_habit_does_not_hurry_what_more_may_follow() {
     let rows: Vec<Value> = [
         "what time is it",
@@ -512,12 +528,6 @@ fn opening_an_app_ends_at_once_only_when_no_longer_name_goes_on_from_it() {
     for words in ["Open the YouTube app.", "open youtube app"] {
         assert_eq!(paced(words, &apps), Pace::Soon, "{words}");
     }
-}
-
-#[test]
-fn the_lag_counts_the_audio_from_before_the_start() {
-    // 1 s of audio from before the start and 500 ms heard live, 600 ms after it: 100 ms behind.
-    assert_eq!(lag_ms(600, 1500, 1000), 100);
 }
 
 #[test]

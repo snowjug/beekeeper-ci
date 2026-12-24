@@ -216,7 +216,7 @@ const NATIVE_USES: readonly NetworkUse[] = [
       icon: 'sparkle',
       title: 'Smart answers with your key',
       short: 'Sends your question to your service.',
-      text: 'Only with your key or a cloud model that you added: your question, the time, the name of the program in front and your last requests with their answers (not those about your own files or notes) go to that service; never the text you selected. "On this PC" and "Keep questions on this PC" keep them here.',
+      text: 'Only with your key or a cloud model that you added: your question, the time, the name of the program in front and your last requests with their answers (not those about your own files or notes) go to that service; never the text you selected. "Ask about this" in Circle to Search also sends the circled picture. "On this PC" and "Keep questions on this PC" keep them here.',
     },
   );
 
