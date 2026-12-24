@@ -181,6 +181,11 @@ impl Files {
         }
         let wants_folders = query.include != crate::file_query::Include::Files;
         let wants_files = query.include != crate::file_query::Include::Folders;
+        // Only a protected place inside one of the folders can turn up in them: those are checked for each entry.
+        let inner: Vec<&PathBuf> = protected
+            .iter()
+            .filter(|place| queue.iter().any(|(_, real, ..)| inside(real, place)))
+            .collect();
         let mut visited = 0;
         let mut found = Vec::new();
         while visited < limits.visited && found.len() < limits.matches && !stopped() {
@@ -208,10 +213,6 @@ impl Files {
                 if name.starts_with('.') || name.starts_with("~$") {
                     continue;
                 }
-                let real = real.join(entry.file_name());
-                if is_protected(&real) {
-                    continue;
-                }
                 // A link, a junction included, is never followed nor listed.
                 let Ok(kind) = entry.file_type() else {
                     continue;
@@ -219,7 +220,6 @@ impl Files {
                 if kind.is_symlink() {
                     continue;
                 }
-                let path = shown.join(entry.file_name());
                 let (enter, candidate) = if kind.is_dir() {
                     let skipped = SKIPPED.contains(&name.to_lowercase().as_str());
                     (
@@ -235,11 +235,16 @@ impl Files {
                 if !enter && !candidate {
                     continue;
                 }
+                let real = real.join(entry.file_name());
+                if inner.iter().any(|place| inside(place, &real)) {
+                    continue;
+                }
                 // Only what would be entered or listed is asked about, which keeps a big folder quick.
                 let Ok(meta) = entry.metadata() else { continue };
                 if hidden(&meta) {
                     continue;
                 }
+                let path = shown.join(entry.file_name());
                 if enter {
                     queue.push_back((path.clone(), real, above.clone(), depth + 1));
                 }
