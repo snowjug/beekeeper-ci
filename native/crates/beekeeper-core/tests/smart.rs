@@ -14,6 +14,7 @@ use beekeeper_core::commands::Context;
 use beekeeper_core::context::{ActiveApp, Exchange, Recent, Snapshot};
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::memory::{Keep, Memory, Stored};
+use beekeeper_core::setup::{self, Choice};
 use beekeeper_core::smart::{self, Post, Reply, tools};
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -44,6 +45,11 @@ struct Fake {
     /// The lines that the model answers with, one list for each request.
     answers: RefCell<VecDeque<Result<Vec<String>, FetchError>>>,
     keyed: bool,
+    /// The app's own model server, where it is ready.
+    own: Option<Provider>,
+    /// The steps written down, as "verdict command".
+    records: RefCell<Vec<String>>,
+    unwritable: bool,
 }
 
 impl Fake {
@@ -65,7 +71,19 @@ impl Platform for Fake {
         true
     }
     fn providers(&self, settings: &Value) -> Vec<Provider> {
-        llm::providers(settings, |_, _| self.keyed.then(|| "key".into()), None)
+        let key = |_: &str, _: &str| self.keyed.then(|| "key".into());
+        llm::providers(settings, key, self.own.clone())
+    }
+    fn record_model_step(&self, step: &Value) -> bool {
+        let text = |name: &str| step[name].as_str().unwrap_or_default().to_string();
+        self.records
+            .borrow_mut()
+            .push(format!("{} {}", text("verdict"), text("command")));
+        !self.unwritable
+    }
+    fn get_json(&self, url: &str, _: u64) -> Result<Value, FetchError> {
+        self.note(format!("get {url}"));
+        Err(FetchError::Network)
     }
     fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
         Ok(vec![InstalledApp::new(
@@ -316,6 +334,68 @@ fn by_default_every_change_is_asked_about_and_a_yes_does_them_in_order() {
     let done = with_machine(&fake, &session, true, |machine| confirm(id, machine));
     assert_eq!(done["status"], "executed", "{done}");
     assert_eq!(fake.done(), ["adjust -10", "lock"]);
+    // Written down before each was done, and never the words.
+    assert_eq!(
+        *fake.records.borrow(),
+        [
+            "asked volume",
+            "asked lock",
+            "approved volume",
+            "approved lock"
+        ]
+    );
+}
+
+#[test]
+fn nothing_is_done_that_could_not_be_written_down() {
+    let fake = Fake {
+        unwritable: true,
+        ..Fake::default()
+    };
+    fake.answers
+        .borrow_mut()
+        .push_back(Ok(vec![call(0, Some("volume"), "{\"action\":\"down\"}")]));
+    let answer = say(&fake, "it is way too loud", &local());
+    assert_eq!(titles(&answer), ["Not done"]);
+    assert!(fake.done().is_empty(), "{:?}", fake.done());
+}
+
+#[test]
+fn with_keep_questions_here_or_private_words_a_model_sends_nothing_off_this_pc() {
+    let calls = || {
+        Ok(vec![
+            call(0, Some("web_search"), "{\"query\":\"canary\"}"),
+            call(1, Some("youtube"), "{\"query\":\"canary\"}"),
+            call(
+                2,
+                Some("open_website"),
+                "{\"address\":\"example.com/canary\"}",
+            ),
+            call(3, Some("weather"), "{\"place\":\"canary\"}"),
+            call(4, Some("define"), "{\"word\":\"canary\"}"),
+        ])
+    };
+    let mut here = local();
+    here["ai"]["localOnly"] = json!(true);
+    for (words, settings) in [
+        ("find me something nice", &here),
+        ("find the canary in my documents", &local()),
+    ] {
+        let fake = Fake::default();
+        fake.answers.borrow_mut().push_back(calls());
+        say(&fake, words, settings);
+        assert!(fake.done().is_empty(), "{words}: {:?}", fake.done());
+    }
+    // A known site's front page carries nothing that was said.
+    let fake = Fake::default();
+    fake.answers.borrow_mut().push_back(Ok(vec![call(
+        0,
+        Some("open_website"),
+        "{\"address\":\"youtube.com\"}",
+    )]));
+    say(&fake, "put the tube on", &here);
+    assert_eq!(fake.done().len(), 1, "{:?}", fake.done());
+    assert!(fake.done()[0].contains("youtube.com"), "{:?}", fake.done());
 }
 
 #[test]
@@ -549,7 +629,7 @@ fn a_model_off_this_pc_is_given_less() {
         }],
         selection: Some("account 98765".into()),
     };
-    let body = |local: bool| {
+    let body = |local: bool, may_act: bool| {
         let provider = Provider {
             id: "m".into(),
             base_url: "https://api.example.com/v1".into(),
@@ -557,15 +637,119 @@ fn a_model_off_this_pc_is_given_less() {
             key: None,
             local,
         };
-        let post = smart::request(&provider, "open that", "Monday", &snapshot, true);
+        let post = smart::request(&provider, "open that", "Monday", &snapshot, may_act);
         serde_json::from_str::<Value>(&post.body).unwrap()
     };
-    let cloud = body(false).to_string();
+    let cloud = body(false, true).to_string();
     assert!(
         !cloud.contains("1234") && !cloud.contains("98765"),
         "{cloud}"
     );
     assert!(cloud.contains("chrome") && !cloud.contains("temperature"));
-    let here = body(true).to_string();
-    assert!(here.contains("1234") && here.contains("98765"));
+    // A model that can act could carry it off, on this PC too.
+    let acting = body(true, true).to_string();
+    assert!(
+        !acting.contains("1234") && !acting.contains("98765"),
+        "{acting}"
+    );
+    let answering = body(true, false).to_string();
+    assert!(answering.contains("1234") && answering.contains("98765"));
+}
+
+/// The settings once the setup chose the model on this PC, after a cloud model was added with a key, with a model let
+/// act and search at once.
+fn on_this_pc() -> Value {
+    let mut settings = cloud();
+    let patch = setup::patch(&settings, &Choice::Local).unwrap();
+    for (name, value) in patch["ai"].as_object().unwrap() {
+        settings["ai"][name] = value.clone();
+    }
+    settings["ai"]["agentEnabled"] = json!(true);
+    settings["guardian"] = json!({ "autonomy": "ask-risky" });
+    settings
+}
+
+/// The app's own model server, ready.
+fn own() -> Option<Provider> {
+    Some(Provider {
+        id: "local".into(),
+        base_url: "http://127.0.0.1:50505/v1".into(),
+        model: "own".into(),
+        key: Some("k".into()),
+        local: true,
+    })
+}
+
+/// Whether anything was opened in the browser or asked of a server off this PC.
+fn left_this_pc(fake: &Fake) -> bool {
+    fake.log.borrow().iter().any(|line| {
+        line.starts_with("open ")
+            || (line.starts_with("post ") && !line.starts_with("post http://127.0.0.1:"))
+    })
+}
+
+#[test]
+fn a_question_stays_on_this_pc_while_its_model_is_chosen_ready_failed_or_not_there() {
+    let question = "which city is the capital of france then";
+    let fake = |own| Fake {
+        keyed: true,
+        own,
+        ..Fake::default()
+    };
+    // Still downloading or starting, or it did not start.
+    let absent = fake(None);
+    assert_eq!(
+        titles(&say(&absent, question, &on_this_pc())),
+        ["Kept on this PC"]
+    );
+    assert!(!left_this_pc(&absent), "{:?}", absent.log.borrow());
+    // It is there, but fails.
+    let failed = fake(own());
+    failed
+        .answers
+        .borrow_mut()
+        .push_back(Err(FetchError::Timeout));
+    assert_eq!(
+        titles(&say(&failed, question, &on_this_pc())),
+        ["Your model did not answer", "Kept on this PC"]
+    );
+    assert!(!left_this_pc(&failed), "{:?}", failed.log.borrow());
+    // It would rather search, or open a page about it.
+    for (tool, arguments) in [
+        ("web_search", "{\"query\":\"capital of france\"}"),
+        (
+            "open_website",
+            "{\"address\":\"en.wikipedia.org/wiki/France\"}",
+        ),
+    ] {
+        let searches = fake(own());
+        searches
+            .answers
+            .borrow_mut()
+            .push_back(Ok(vec![call(0, Some(tool), arguments)]));
+        say(&searches, question, &on_this_pc());
+        assert!(!left_this_pc(&searches), "{:?}", searches.log.borrow());
+    }
+}
+
+#[test]
+fn a_request_that_asks_for_the_web_gets_it_while_questions_stay_on_this_pc() {
+    let fake = Fake {
+        own: own(),
+        ..Fake::default()
+    };
+    fake.answers
+        .borrow_mut()
+        .push_back(Ok(vec![call(0, Some("youtube"), "{\"query\":\"lofi\"}")]));
+    say(&fake, "some lofi would be nice, play it", &on_this_pc());
+    let log = fake.log.borrow();
+    assert!(
+        log[0].starts_with("post http://127.0.0.1:50505/"),
+        "{log:?}"
+    );
+    assert!(
+        log.iter()
+            .any(|line| line.starts_with("open https://www.youtube.com/")),
+        "{log:?}"
+    );
 }

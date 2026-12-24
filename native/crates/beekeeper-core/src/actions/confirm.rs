@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{Machine, PowerAction, Run, SystemError, Ticket, TimerKind, answer, notes, scheduled};
+use super::{
+    Machine, PowerAction, Run, SystemError, Ticket, TimerKind, answer, model, notes, scheduled,
+};
 use crate::commands::normalize::normalize;
 use crate::commands::{Context, Intent};
 use crate::processes::{RunningProcess, may_end};
@@ -161,6 +163,10 @@ fn run_steps(words: &str, steps: &[(&'static str, Value)], run: &Run) -> Done {
             slots: slots.clone(),
             input: normalize(id),
         };
+        if !model::record(&intent, "approved", run) {
+            let why = "It couldn't be written down first, so nothing more was done.";
+            return Done::Failed(why.to_string());
+        }
         cards.extend(answer(words, Some(&intent), run).cards);
     }
     // A further question (to shut down, to force an app to close) keeps its buttons.
@@ -332,9 +338,18 @@ impl Confirmations {
 
     /// Drops the question `id`, or all of them, and ends the run of one that is being run; how many that was.
     pub fn cancel(&mut self, id: Option<&str>) -> usize {
+        self.cancel_if(|entry| id.is_none_or(|id| entry.id == id))
+    }
+
+    /// The bar was put away, and its Cancel with it: a shutdown, restart or sleep that waits, counts down or runs is off.
+    pub fn disarm_power(&mut self) -> usize {
+        self.cancel_if(|entry| matches!(entry.pending, Pending::Power(_)))
+    }
+
+    fn cancel_if(&mut self, chosen: impl Fn(&Entry) -> bool) -> usize {
         let mut cancelled = 0;
         self.entries.retain(|entry| {
-            if entry.done.is_some() || id.is_some_and(|id| entry.id != id) {
+            if entry.done.is_some() || !chosen(entry) {
                 return true;
             }
             cancelled += 1;

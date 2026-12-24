@@ -1,21 +1,22 @@
 import { motion } from 'framer-motion';
 import { spring } from '@renderer/motion/tokens';
-import { STEP_COUNT, STEPS, stepAt, stepProgressLabel } from '../navigation';
+import { shownSteps, stepAt, stepProgressLabel } from '../navigation';
 
-/** Five pills that fill up as the user moves through the tour (scaleX springs: transform only). */
+/** A pill for each screen, filling up as the user moves through the tour (scaleX springs: transform only). */
 export function StepIndicator({ index }: { index: number }) {
   const label = stepProgressLabel(index);
+  const steps = shownSteps();
   return (
     <div
       role="progressbar"
       aria-label={label}
       aria-valuemin={1}
-      aria-valuemax={STEP_COUNT}
+      aria-valuemax={steps.length}
       aria-valuenow={index + 1}
       aria-valuetext={`${label}: ${stepAt(index).title}`}
       className="flex items-center gap-2"
     >
-      {STEPS.map((step, position) => (
+      {steps.map((step, position) => (
         <span
           key={step.id}
           aria-hidden

@@ -2,13 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   INITIAL_NAV,
   navReducer,
-  STEP_COUNT,
+  shownSteps,
   STEPS,
   stepAnnouncement,
   stepAt,
   stepProgressLabel,
   type NavState,
 } from '@renderer/onboarding/navigation';
+
+const STEP_COUNT = shownSteps().length;
 
 function walk(start: NavState, action: 'next' | 'back', times: number): NavState {
   let state = start;

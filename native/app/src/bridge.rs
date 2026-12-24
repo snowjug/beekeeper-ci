@@ -274,9 +274,13 @@ pub fn ipc(
             let on = input["on"]
                 .as_bool()
                 .ok_or("Invalid input for guardian:setPrivate")?;
-            // What was said in a private session is forgotten as it ends.
-            if shell.set_private(on) && !on {
+            // What was said in a private session is forgotten as it ends; what the memory showed, at each change.
+            let was = shell.set_private(on);
+            if was && !on {
                 app.state::<Desk>().forget_conversation();
+            }
+            if was != on {
+                app.state::<Desk>().forget_shown_memories();
             }
             // The bar's lock and the settings' switch agree.
             let state = json!({ "privateSession": on });
@@ -289,10 +293,15 @@ pub fn ipc(
         "focus:status" => json!({ "active": false }),
         "speech:status" => app.state::<Speech>().status_for(role),
         "speech:ensurePack" => {
+            let state = app.state::<Speech>().ensure_pack(role, &input)?;
             listen::asked(&app, &input);
-            app.state::<Speech>().ensure_pack(role, &input)?
+            state
         }
-        "speech:cancelPack" => app.state::<Speech>().cancel_pack(role, &input)?,
+        "speech:cancelPack" => {
+            let state = app.state::<Speech>().cancel_pack(role, &input)?;
+            listen::paused(&app, &input);
+            state
+        }
         "os:openMicSettings" => {
             let app = app.clone();
             // Off the main thread: opening them can take a few seconds.
@@ -375,6 +384,10 @@ pub fn ipc(
             // Esc is the user's "stop": it ends whatever still runs for them.
             if reason == HideReason::Escape {
                 app.state::<Desk>().stop();
+            }
+            // A click beside the bar puts its Cancel away, so a countdown to a shutdown is off.
+            if input["reason"] == "backdrop" {
+                app.state::<Desk>().disarm_power();
             }
             shell::hide(app.app_handle(), reason);
             Value::Null

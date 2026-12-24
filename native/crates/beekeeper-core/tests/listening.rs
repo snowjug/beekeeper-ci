@@ -27,7 +27,7 @@ impl Streaming for Script {
             self.fed_ms += chunk.len() as u32 * 1000 / rate;
             if chunk.iter().all(|&s| s == 0.0) {
                 self.silenced = true;
-            } else if chunk[0].abs() > 0.05 {
+            } else if chunk[0].abs() > 0.005 {
                 self.garbled |= self.silenced;
                 self.speech_ms += chunk.len() as u32 * 1000 / rate;
             }
@@ -205,6 +205,26 @@ fn nobody_speaking_is_told_after_eight_seconds() {
         [(8000, Event::Nothing)]
     );
     assert!(listening.is_over());
+}
+
+#[test]
+fn a_word_too_short_or_soft_to_count_as_going_on_is_still_read() {
+    let words = [(120, "turn the light"), (300, "turn the light off")];
+    for amplitude in [0.1, 0.01] {
+        let mut listening = listening(Mode::Command, &words);
+        let mut clock = 0;
+        feed(&mut listening, true, 200, &mut clock);
+        feed(&mut listening, false, 100, &mut clock);
+        for _ in 0..5 {
+            listening.push(&[amplitude; CHUNK], RATE, &judge);
+            listening.push(&[0.001; CHUNK], RATE, &judge);
+        }
+        assert_eq!(
+            listening.finish(RATE).last(),
+            Some(&Event::Final("turn the light off".into())),
+            "{amplitude}"
+        );
+    }
 }
 
 #[test]
