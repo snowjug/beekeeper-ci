@@ -129,6 +129,9 @@ impl Ports for App {
     fn destroy_pill(&self) {
         self.note("destroy pill");
     }
+    fn renew_pill(&self) {
+        self.note("renew pill");
+    }
     fn escape(&self, armed: bool) {
         self.note(format!("esc {armed}"));
     }
@@ -279,6 +282,26 @@ fn types_what_was_said_into_the_window_that_had_the_keyboard() {
     assert_eq!(ms, 1200);
     dictation.expired(hide);
     assert_eq!(dictation.phase(), Phase::Idle);
+    // Loaded anew: whatever the page still records ends with it.
+    assert_eq!(dictation.ports().took(), ["hide pill", "renew pill"]);
+}
+
+#[test]
+fn a_page_that_had_the_microphone_is_loaded_anew_once_hidden() {
+    // Cancelled while it listened: the page is not trusted to have stopped.
+    let dictation = app();
+    dictation.toggle(Source::Hotkey);
+    dictation.cancel(Cancel::User);
+    dictation.ports().took();
+    dictation.expired(last(&dictation, Timer::Hide).1);
+    assert_eq!(dictation.ports().took(), ["hide pill", "renew pill"]);
+
+    // One that never listened keeps its page.
+    let dictation = app();
+    dictation.ports().settings.borrow_mut()["dictation"]["enabled"] = json!(false);
+    dictation.toggle(Source::Hotkey);
+    dictation.ports().took();
+    dictation.expired(last(&dictation, Timer::Hide).1);
     assert_eq!(dictation.ports().took(), ["hide pill"]);
 }
 

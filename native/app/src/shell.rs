@@ -191,7 +191,9 @@ fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     // The bar has no frame and stays on top: it shows the app's own pages only, and opens no window.
     .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
     .on_new_window(|_, _| NewWindowResponse::Deny)
-    .on_permission_request(|webview, kind| microphone::permission(webview.app_handle(), kind))
+    .on_permission_request(|webview, kind| {
+        microphone::permission(webview.app_handle(), webview.label(), kind)
+    })
     .build()?;
     // Else Windows 11 draws a box around the see-through window.
     #[cfg(windows)]

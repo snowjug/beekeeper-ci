@@ -48,6 +48,8 @@ pub struct AppPorts {
     escape: AtomicBool,
     /// The wake word waits while a dictation has the microphone.
     paused: AtomicBool,
+    /// The pill's page records: only then is it given the microphone.
+    recording: AtomicBool,
     started: Instant,
 }
 
@@ -64,6 +66,7 @@ pub fn state(app: &AppHandle) -> State {
         ready: (Mutex::new(false), Condvar::new()),
         escape: AtomicBool::new(false),
         paused: AtomicBool::new(false),
+        recording: AtomicBool::new(false),
         started: Instant::now(),
     })))
 }
@@ -72,6 +75,11 @@ impl State {
     /// Whether a dictation has the microphone.
     pub fn paused(&self) -> bool {
         self.0.ports().paused.load(Ordering::Acquire)
+    }
+
+    /// Whether the pill's page records now.
+    pub fn recording(&self) -> bool {
+        self.0.ports().recording.load(Ordering::Acquire)
     }
 }
 
@@ -169,7 +177,7 @@ fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
             .on_new_window(|_, _| NewWindowResponse::Deny)
             .on_permission_request(|webview, kind| {
-                microphone::permission(webview.app_handle(), kind)
+                microphone::permission(webview.app_handle(), webview.label(), kind)
             })
             .build()?;
     #[cfg(windows)]
@@ -268,7 +276,9 @@ impl Ports for AppPorts {
         self.paused.store(paused, Ordering::Release);
     }
 
-    fn mic_active(&self, _active: bool) {}
+    fn mic_active(&self, active: bool) {
+        self.recording.store(active, Ordering::Release);
+    }
 
     fn show_pill(&self, _target: Option<&Target>) -> bool {
         let Some(window) = self.pill() else {
@@ -336,6 +346,18 @@ impl Ports for AppPorts {
             && let Err(error) = window.destroy()
         {
             eprintln!("The dictation pill could not be closed: {error}");
+        }
+    }
+
+    fn renew_pill(&self) {
+        let Some(window) = self.app.get_webview_window(PILL) else {
+            return;
+        };
+        *lock(&self.ready.0) = false;
+        shell::forget_page(&self.app, PILL);
+        if let Err(error) = window.reload() {
+            eprintln!("The dictation pill could not be loaded anew: {error}");
+            self.destroy_pill();
         }
     }
 
