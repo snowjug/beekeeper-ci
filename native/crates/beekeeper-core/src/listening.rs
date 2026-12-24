@@ -362,6 +362,16 @@ impl<R: Streaming> Listening<R> {
         self.over
     }
 
+    /// How the end of the words so far is waited for.
+    pub fn pace(&self) -> Pace {
+        self.judged.1
+    }
+
+    /// How much audio it has taken, in milliseconds.
+    pub fn heard_ms(&self) -> u32 {
+        self.elapsed_ms
+    }
+
     /// Takes a chunk of audio, a few tens of milliseconds long.
     pub fn push(&mut self, samples: &[f32], rate: u32, judge: &Judge) -> Vec<Event> {
         let mut events = Vec::new();
