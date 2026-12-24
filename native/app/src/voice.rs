@@ -7,6 +7,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
+use crate::ask;
 use crate::latency;
 use crate::listen::{self, Heard, Mode, Session};
 use crate::shell::{self, ASSISTANT};
@@ -44,6 +45,12 @@ pub fn listen(app: &AppHandle, mode: &str) -> Result<Value, String> {
     let pages = app.clone();
     let shown_words = AtomicBool::new(false);
     let listening = listen::start(app, mode, move |heard| {
+        // What the words so far will need is got ready while the rest is said.
+        if matches!(mode, Mode::Command)
+            && let Heard::Likely(words) = &heard
+        {
+            ask::prepare(&pages, words.clone());
+        }
         if let Heard::Partial(words) = &heard
             && !words.is_empty()
             && !shown_words.swap(true, Ordering::Relaxed)
@@ -67,7 +74,7 @@ fn payload(heard: Heard) -> Option<Value> {
         Heard::Final { text, lang } => json!({ "kind": "final", "text": text, "lang": lang }),
         Heard::Nothing => json!({ "kind": "nothing" }),
         Heard::Failed(message) => json!({ "kind": "failed", "message": message }),
-        // Nothing of the bar is got ready for words that already make a command.
+        // The bar is shown nothing of words that already make a command (`ask::prepare` has them).
         Heard::Likely(_) => return None,
     })
 }

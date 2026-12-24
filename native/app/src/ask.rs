@@ -3,7 +3,7 @@
 use std::sync::PoisonError;
 use std::time::Duration;
 
-use beekeeper_core::actions::{self, Machine, Platform, Ticket};
+use beekeeper_core::actions::{self, Machine, Platform, Stops, Ticket};
 use beekeeper_core::memory::book::TEXT_CHARS;
 use beekeeper_core::memory::typed::typed_of;
 use beekeeper_core::security::safe_url;
@@ -65,6 +65,19 @@ fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machin
     // The answer saved what it says it saved; the clock looks at the new times.
     desk.wake_clock();
     result
+}
+
+/// Gets what words still being said will need (`actions::prepare`), on a thread of its own: the listening goes on.
+pub fn prepare(app: &AppHandle, words: String) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        // A ticket of its own: nothing that runs is ended for it.
+        let ticket = Stops::default().request();
+        let settings = app.state::<Shell>().settings();
+        with_machine(&app, &ticket, |machine| {
+            actions::prepare(&words, &settings, machine);
+        });
+    });
 }
 
 fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {

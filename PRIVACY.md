@@ -240,7 +240,8 @@ about your own things, an earlier exchange about them, or anything worked out fr
 is also given the selected text when the words point at the screen. While "Plan tasks" is on, the model may act as
 Guardian lets it, and each of its steps is written to `model-steps.jsonl` in the data folder (the time, the command and
 Guardian's say, no words). A command that you often say as it stands runs as soon as you stop, which is read from the
-saved history alone.
+saved history alone. While you are still saying a request for the weather, the forecast may be fetched for the city you
+saved, or for where this PC was found in the last six hours; nothing that a finished request would not send.
 
 ## What can use the network
 

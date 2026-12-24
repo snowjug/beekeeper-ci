@@ -48,7 +48,9 @@ pause the app hands it 2 s of silence ahead of time, so that the last words come
 if the speaker goes on. The request ends by what was said: after 0.1 s of quiet for a step such as "volume up" or
 "mute", 0.3 s for "open youtube" or "what time is it", 0.7 s for a search or anything destructive. It is biased to the names of this PC's
 apps, known sites and browsers, and of past requests (from the saved history only, so a private session and "Clear
-history" forget them). Whisper reads again only what is no command (where the language is not set to English: questions,
+history" forget them). Once the words so far make a weather request (or a briefing), the forecast is fetched while the
+rest is said, for the saved city or a place looked up in the last six hours only. Whisper reads again only what is no
+command (where the language is not set to English: questions,
 Hindi). Dictation hears the same way: the pill shows the words, and each phrase is typed at a pause; a command split by a
 pause ("full" ... "stop") is still read as one. A dictation set to Hindi, or (where a Whisper model is installed) to
 automatic while the voice is set to English, is recorded by the pill and read by Whisper; otherwise the app hears it. The

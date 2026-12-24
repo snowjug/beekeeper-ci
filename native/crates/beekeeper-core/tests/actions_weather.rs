@@ -4,10 +4,11 @@ use std::cell::RefCell;
 use std::sync::Mutex;
 
 use beekeeper_core::actions::{
-    Battery, FetchError, NoteBook, Outcome, Platform, Run, Stops, SystemError, TimerBook,
-    TimerKind, Volume, WeatherCache, answer,
+    Battery, FetchError, Machine, NoteBook, Outcome, Platform, Run, Stops, SystemError, TimerBook,
+    TimerKind, Volume, WeatherCache, answer, prepare, submit,
 };
 use beekeeper_core::commands::{Context, Intent, normalize::normalize};
+use beekeeper_core::memory::{Keep, Memory, Stored};
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -151,6 +152,72 @@ fn ask_about(
         memory_on: false,
     };
     answer(id, Some(&intent), &run)
+}
+
+/// A memory that keeps nothing.
+struct NoMemory;
+
+impl Keep for NoMemory {
+    fn load(&mut self) -> Stored {
+        Stored::Absent
+    }
+    fn save(&mut self, _: &[u8]) -> bool {
+        true
+    }
+    fn set_aside(&mut self) -> bool {
+        true
+    }
+}
+
+/// Runs `act` with the app as it is, its forecasts kept in `cache`.
+fn with_machine(web: &Web, cache: &Mutex<WeatherCache>, act: impl FnOnce(&Machine)) {
+    act(&Machine {
+        now: NOW,
+        zone: &Utc,
+        zone_name: "UTC",
+        platform: web,
+        new_id: &|| "1".to_string(),
+        weather: cache,
+        timers: &Mutex::default(),
+        notes: &Mutex::default(),
+        history: &Mutex::default(),
+        keeps_history: &|| false,
+        turns: &Mutex::default(),
+        last_answer: &Mutex::default(),
+        recent: &Mutex::default(),
+        memory: &Mutex::new(Memory::new(Box::new(NoMemory))),
+        private_now: &|| false,
+        save: &|| true,
+        read_only_now: &|| false,
+        confirms: &Mutex::default(),
+        ticket: &Stops::default().request(),
+    });
+}
+
+#[test]
+fn the_forecast_of_words_still_being_said_is_read_early_only_where_nothing_new_is_told() {
+    let web = Web::default();
+    let cache = Mutex::default();
+    let settings = |mode: &str, city: &str| json!({ "general": { "weatherLocation": { "mode": mode, "city": city } } });
+    let early = |words: &str, settings: &Value| {
+        with_machine(&web, &cache, |machine| prepare(words, settings, machine));
+        web.asked.borrow().len()
+    };
+    // Where the PC is is not asked of its address before the words end, nor a place that may still grow.
+    assert_eq!(early("what's the weather", &settings("auto", "")), 0);
+    assert_eq!(
+        early("what's the weather in new", &settings("manual", "Pune")),
+        0
+    );
+    assert_eq!(early("open notepad", &settings("manual", "Pune")), 0);
+    let read = early("what's the weather", &settings("manual", "Pune"));
+    assert!(read > 0);
+    // What was read serves the words once they end.
+    with_machine(&web, &cache, |machine| {
+        let said = json!({ "text": "what's the weather today", "source": "voice" });
+        submit(&said, &settings("manual", "Pune"), machine).unwrap();
+    });
+    assert_eq!(web.asked.borrow().len(), read);
 }
 
 #[test]

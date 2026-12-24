@@ -2017,6 +2017,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - A follow-up ("open that in brave", "wahi youtube pe chalao") repeats the earlier command with its own values, which
   are never read as words again, and never points at a step that a model only proposed. What a button names is never
   split into several commands.
+- While a request for the weather is still being said, its forecast may be fetched early, only for the saved city or for
+  where this PC was found in the last six hours: a named place may still grow, and finding the PC would tell its address
+  to a service before the request was made. Nothing is done, shown or kept early.
 
 ## Dependencies
 

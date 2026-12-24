@@ -456,6 +456,29 @@ fn forecast(run: &Run, asked: Option<&str>) -> Result<Forecast, WeatherError> {
     Ok(value)
 }
 
+/// The forecast that a request with these slots will want, fetched while it is still being said. A named place may
+/// still grow ("new …"), and where this PC is would be asked of its network address: only the saved city, or a place
+/// known already, is read early, so that nothing is told to anyone that would not be anyway.
+pub(super) fn prefetch(run: &Run, slots: &Value) {
+    if slots["place"].as_str().is_some() {
+        return;
+    }
+    let location = &run.general["weatherLocation"];
+    let saved = location["mode"] == "manual"
+        && location["city"]
+            .as_str()
+            .is_some_and(|city| !city.trim().is_empty());
+    let known = run
+        .weather
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .location
+        .is_some();
+    if saved || known {
+        let _ = forecast(run, None);
+    }
+}
+
 /// The day of the forecast that is asked about: the calendar day that a follow-up keeps, wherever midnight has put it,
 /// and otherwise the offset from today. None when the forecast has that date without its values.
 fn day_of(forecast: &Forecast, slots: &Value) -> Option<usize> {

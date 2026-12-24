@@ -14,6 +14,7 @@ mod model;
 mod notes;
 mod open;
 mod platform;
+mod prepare;
 mod scheduled;
 mod screenshot;
 mod steps;
@@ -33,6 +34,7 @@ pub use platform::{
     Battery, Browser, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform,
     PowerAction, SettingsPage, SystemError, SystemInfo, Volume,
 };
+pub use prepare::prepare;
 pub use steps::commands_in_turn;
 pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
