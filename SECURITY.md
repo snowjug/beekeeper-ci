@@ -1894,9 +1894,9 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   with something to say, holds this off, and the page's word that it speaks counts only for those. Switching the
   microphone off hides the bar and loads these pages anew at once, which ends a recording.
 - Where it can, the app hears the bar's requests and a dictation itself instead of their pages, with its own recogniser
-  on this PC: only while the bar is shown or the dictation runs. Hiding the bar, ending the dictation or switching the
-  microphone off ends it, and the microphone is let go of within a few seconds; the sound stays in memory and is not
-  kept.
+  on this PC: only while the bar is shown or the dictation runs. After a voice cuts a reply, the bar's page stays the
+  microphone and passes what it hears to the app. Hiding the bar, ending the dictation or switching the microphone off
+  ends it, and the microphone is let go of within a few seconds; the sound stays in memory and is not kept.
 - Dictation types only into the window that had the keyboard when it started, never into Beekeeper, stops when that
   changes or the microphone is switched off, and waits for the shortcut's keys to be let go; what it may not type is left
   on the clipboard (nothing once the microphone is off). It types into no elevated window, unless Beekeeper itself runs
