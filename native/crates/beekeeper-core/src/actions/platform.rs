@@ -118,8 +118,13 @@ pub trait Platform {
     fn providers(&self, settings: &Value) -> Vec<Provider> {
         llm::providers(settings, |_, _| None, None)
     }
-    /// Posts the request and gives each line of the answer to `line` as it comes, until it says false or the request is
-    /// stopped; the HTTP status.
+    /// Writes down what a model had done, or asked to do (when, which command and Guardian's say; never its words), before
+    /// it is done; false when that could not be written, and the step is then not done.
+    fn record_model_step(&self, _step: &Value) -> bool {
+        true
+    }
+    /// Posts the request and gives each line of a successful (2xx) answer to `line` as it comes, until it says false or
+    /// the request is stopped; the HTTP status. Nothing is sent for a stopped request.
     fn post_lines(
         &self,
         _post: &Post,

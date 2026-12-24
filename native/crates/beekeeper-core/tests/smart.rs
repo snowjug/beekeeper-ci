@@ -44,6 +44,9 @@ struct Fake {
     /// The lines that the model answers with, one list for each request.
     answers: RefCell<VecDeque<Result<Vec<String>, FetchError>>>,
     keyed: bool,
+    /// The steps written down, as "verdict command".
+    records: RefCell<Vec<String>>,
+    unwritable: bool,
 }
 
 impl Fake {
@@ -66,6 +69,17 @@ impl Platform for Fake {
     }
     fn providers(&self, settings: &Value) -> Vec<Provider> {
         llm::providers(settings, |_, _| self.keyed.then(|| "key".into()), None)
+    }
+    fn record_model_step(&self, step: &Value) -> bool {
+        let text = |name: &str| step[name].as_str().unwrap_or_default().to_string();
+        self.records
+            .borrow_mut()
+            .push(format!("{} {}", text("verdict"), text("command")));
+        !self.unwritable
+    }
+    fn get_json(&self, url: &str, _: u64) -> Result<Value, FetchError> {
+        self.note(format!("get {url}"));
+        Err(FetchError::Network)
     }
     fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
         Ok(vec![InstalledApp::new(
@@ -316,6 +330,68 @@ fn by_default_every_change_is_asked_about_and_a_yes_does_them_in_order() {
     let done = with_machine(&fake, &session, true, |machine| confirm(id, machine));
     assert_eq!(done["status"], "executed", "{done}");
     assert_eq!(fake.done(), ["adjust -10", "lock"]);
+    // Written down before each was done, and never the words.
+    assert_eq!(
+        *fake.records.borrow(),
+        [
+            "asked volume",
+            "asked lock",
+            "approved volume",
+            "approved lock"
+        ]
+    );
+}
+
+#[test]
+fn nothing_is_done_that_could_not_be_written_down() {
+    let fake = Fake {
+        unwritable: true,
+        ..Fake::default()
+    };
+    fake.answers
+        .borrow_mut()
+        .push_back(Ok(vec![call(0, Some("volume"), "{\"action\":\"down\"}")]));
+    let answer = say(&fake, "it is way too loud", &local());
+    assert_eq!(titles(&answer), ["Not done"]);
+    assert!(fake.done().is_empty(), "{:?}", fake.done());
+}
+
+#[test]
+fn with_keep_questions_here_or_private_words_a_model_sends_nothing_off_this_pc() {
+    let calls = || {
+        Ok(vec![
+            call(0, Some("web_search"), "{\"query\":\"canary\"}"),
+            call(1, Some("youtube"), "{\"query\":\"canary\"}"),
+            call(
+                2,
+                Some("open_website"),
+                "{\"address\":\"example.com/canary\"}",
+            ),
+            call(3, Some("weather"), "{\"place\":\"canary\"}"),
+            call(4, Some("define"), "{\"word\":\"canary\"}"),
+        ])
+    };
+    let mut here = local();
+    here["ai"]["localOnly"] = json!(true);
+    for (words, settings) in [
+        ("find me something nice", &here),
+        ("find the canary in my documents", &local()),
+    ] {
+        let fake = Fake::default();
+        fake.answers.borrow_mut().push_back(calls());
+        say(&fake, words, settings);
+        assert!(fake.done().is_empty(), "{words}: {:?}", fake.done());
+    }
+    // A known site's front page carries nothing that was said.
+    let fake = Fake::default();
+    fake.answers.borrow_mut().push_back(Ok(vec![call(
+        0,
+        Some("open_website"),
+        "{\"address\":\"youtube.com\"}",
+    )]));
+    say(&fake, "put the tube on", &here);
+    assert_eq!(fake.done().len(), 1, "{:?}", fake.done());
+    assert!(fake.done()[0].contains("youtube.com"), "{:?}", fake.done());
 }
 
 #[test]
@@ -549,7 +625,7 @@ fn a_model_off_this_pc_is_given_less() {
         }],
         selection: Some("account 98765".into()),
     };
-    let body = |local: bool| {
+    let body = |local: bool, may_act: bool| {
         let provider = Provider {
             id: "m".into(),
             base_url: "https://api.example.com/v1".into(),
@@ -557,15 +633,21 @@ fn a_model_off_this_pc_is_given_less() {
             key: None,
             local,
         };
-        let post = smart::request(&provider, "open that", "Monday", &snapshot, true);
+        let post = smart::request(&provider, "open that", "Monday", &snapshot, may_act);
         serde_json::from_str::<Value>(&post.body).unwrap()
     };
-    let cloud = body(false).to_string();
+    let cloud = body(false, true).to_string();
     assert!(
         !cloud.contains("1234") && !cloud.contains("98765"),
         "{cloud}"
     );
     assert!(cloud.contains("chrome") && !cloud.contains("temperature"));
-    let here = body(true).to_string();
-    assert!(here.contains("1234") && here.contains("98765"));
+    // A model that can act could carry it off, on this PC too.
+    let acting = body(true, true).to_string();
+    assert!(
+        !acting.contains("1234") && !acting.contains("98765"),
+        "{acting}"
+    );
+    let answering = body(true, false).to_string();
+    assert!(answering.contains("1234") && answering.contains("98765"));
 }

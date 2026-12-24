@@ -1963,13 +1963,17 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - A request that no command reads goes to a language model when one is set up (`ai.llmProviders`, Azure, or the app's
   own server on this PC), to one off this PC only with "Keep questions on this PC" off and, for words about your own
   things, never. It carries the words, the day and time, the program in front (never a password manager) and up to three
-  earlier exchanges, those about your own things only to a model on this PC. A model is given tools, and may act, only
-  while Settings > AI > "Plan tasks" is on; otherwise it answers in words only. What it calls is checked as strictly as a
-  command (no web address with a query or fragment) and by Guardian: nothing in read-only mode or "Suggest only"; no
-  program of the built-in list or with a "never" rule is opened, switched to or closed; closing an app and locking the PC
-  are always asked about (as shutting down and emptying the Recycle Bin already are); "Ask every time" (the default) asks
-  about every change, in one question and in the order said; the other levels run only small steps that are undone at
-  once, apps and websites under "Autonomous inside my allow-list" only where a rule allows the app.
+  earlier exchanges; those about your own things only to a model on this PC that may not act. A model is given tools,
+  and may act, only while Settings > AI > "Plan tasks" is on; otherwise it answers in words only. What it calls is
+  checked as strictly as a command (no web address with a query or fragment) and by Guardian: nothing in read-only mode
+  or "Suggest only"; no program of the built-in list or with a "never" rule is opened, switched to or closed; closing an
+  app and locking the PC are always asked about (as shutting down and emptying the Recycle Bin already are); "Ask every
+  time" (the default) asks about every change, in one question and in the order said; the other levels run only small
+  steps that are undone at once, apps and websites under "Autonomous inside my allow-list" only where a rule allows the
+  app. With "Keep questions on this PC", or for words about your own things, what it calls sends nothing off this PC (no
+  search, video, page, place or word to define; only a known site's own front page opens). Each step is written to
+  `model-steps.jsonl` (when, which command and Guardian's say, never the words) before it is done, and is not done when
+  that fails. Only a successful answer of the server is read, and nothing is sent for a request that was stopped.
 
 ## Dependencies
 

@@ -5,6 +5,7 @@
 use serde_json::Value;
 
 use crate::actions::changes;
+use crate::apps::is_known_address;
 use crate::commands::Intent;
 use crate::guardian::{self, Access};
 
@@ -64,6 +65,18 @@ pub fn say(settings: &Value, intent: &Intent, app: &[String]) -> Say {
         _ => false,
     };
     if runs { Say::Run } else { Say::Ask }
+}
+
+/// The words that a call sends off this PC: a search, a video, a page that is not a known site's own, a place or a word.
+pub fn sent(intent: &Intent) -> Option<&str> {
+    let slot = |name: &str| intent.slots[name].as_str();
+    match intent.id {
+        "web-search" | "youtube" => slot("query"),
+        "open-website" => slot("url").filter(|url| !is_known_address(url)),
+        "weather" => slot("place"),
+        "define" => slot("word"),
+        _ => None,
+    }
 }
 
 fn capitalized(word: &str) -> String {

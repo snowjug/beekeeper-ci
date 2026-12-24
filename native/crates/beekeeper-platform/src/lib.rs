@@ -9,6 +9,7 @@ mod http;
 pub mod keys;
 pub mod llm_server;
 mod model;
+mod model_log;
 pub mod ocr;
 pub mod parse;
 mod process;
@@ -324,6 +325,10 @@ impl Platform for SystemPlatform {
             Some(models) => models(settings),
             None => llm::providers(settings, |_, _| None, None),
         }
+    }
+
+    fn record_model_step(&self, step: &Value) -> bool {
+        model_log::append(&self.data_dir, step).is_ok()
     }
 
     fn open_url(&self, url: &str) -> bool {

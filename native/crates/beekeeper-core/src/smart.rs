@@ -10,6 +10,7 @@ use crate::context::Snapshot;
 use crate::llm::Provider;
 
 /// An HTTP request with a JSON body.
+#[derive(Clone)]
 pub struct Post {
     pub url: String,
     pub headers: Vec<(&'static str, String)>,
@@ -38,7 +39,8 @@ fn cut(text: &str, limit: usize) -> &str {
 }
 
 /// The request for these words; `now` says the day and time ("Monday 2026-06-15 10:30"). The tools are given only to a
-/// model that may act (`guard::may_act`).
+/// model that may act (`guard::may_act`), and one that has them is told nothing that keeps to this PC: what it calls
+/// could carry it off.
 pub fn request(
     provider: &Provider,
     words: &str,
@@ -48,10 +50,11 @@ pub fn request(
 ) -> Post {
     let system = if may_act { SYSTEM } else { ANSWER_ONLY };
     let mut messages = vec![json!({ "role": "system", "content": system })];
+    let private = provider.local && !may_act;
     let shared = snapshot
         .recent
         .iter()
-        .filter(|turn| provider.local || !turn.keeps_here);
+        .filter(|turn| private || !turn.keeps_here);
     let count = shared.clone().count();
     for turn in shared.skip(count.saturating_sub(MAX_RECENT)) {
         messages.push(json!({ "role": "user", "content": cut(&turn.said, MAX_CONTEXT) }));
@@ -62,7 +65,7 @@ pub fn request(
         said.push_str(&format!("; program in front: {}", cut(&app.name, 100)));
     }
     said.push_str("]\n");
-    if let Some(selection) = snapshot.selection.as_deref().filter(|_| provider.local) {
+    if let Some(selection) = snapshot.selection.as_deref().filter(|_| private) {
         said.push_str(&format!("[Selected: {}]\n", cut(selection, MAX_CONTEXT)));
     }
     said.push_str(words);
