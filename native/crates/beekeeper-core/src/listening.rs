@@ -45,9 +45,15 @@ pub enum Event {
 /// What the words so far are: how long their end is waited for, and whether they make a command.
 pub type Judge<'a> = dyn Fn(&str) -> (Pace, bool) + 'a;
 
-/// The quiet after which the recogniser is given silence, so that it says the last words at once.
-const PAD_AFTER_MS: u32 = 100;
-const PAD_MS: u32 = 400;
+/// The quiet after which the recogniser is flushed: given silence ahead of time, so that it says at once the last words
+/// that wait for its next chunk of audio.
+const FLUSH_AFTER_MS: u32 = 60;
+/// A dictation's phrases end at a longer pause.
+const PHRASE_FLUSH_AFTER_MS: u32 = 300;
+/// Longer than the recogniser's chunk and its delay: 1.8 s still lost a last word at some places in the first second.
+const FLUSH_MS: u32 = 2000;
+/// Speech this long after a flush is going on: the utterance is read again without the silence, which garbles it.
+const RESUMED_MS: u32 = 40;
 /// Words that stand this long are stable enough to get ready for.
 const STABLE_MS: u32 = 200;
 /// After this much speech a pause may be a breath in a long sentence.
@@ -155,13 +161,36 @@ fn rms(samples: &[f32]) -> f32 {
     (sum / samples.len().max(1) as f32).sqrt()
 }
 
+/// Whether two readings have the same words, whatever their case and punctuation.
+fn same_words(a: &str, b: &str) -> bool {
+    let letters = |text: &str| -> Vec<String> {
+        text.split_whitespace()
+            .map(|word| {
+                word.chars()
+                    .filter(|c| c.is_alphanumeric())
+                    .flat_map(char::to_lowercase)
+                    .collect::<String>()
+            })
+            .filter(|word| !word.is_empty())
+            .collect()
+    };
+    letters(a) == letters(b)
+}
+
 pub struct Listening<R> {
     mode: Mode,
     recognizer: R,
     voice: Voice,
     words: String,
-    padded: bool,
+    /// The last words told: a re-read that has fewer of them for a moment is not told.
+    told: String,
+    /// The audio of the utterance, or of a phrase of a dictation.
+    audio: Vec<f32>,
+    /// The recogniser was given silence: it takes no more audio unless the speech goes on.
+    flushed: bool,
     stable_ms: u32,
+    /// The standing words that a flush has already looked behind.
+    checked: String,
     likely: String,
     /// The words last judged, and how.
     judged: (String, Pace, bool),
@@ -176,8 +205,11 @@ impl<R: Streaming> Listening<R> {
             recognizer,
             voice: Voice::new(),
             words: String::new(),
-            padded: false,
+            told: String::new(),
+            audio: Vec::new(),
+            flushed: false,
             stable_ms: 0,
+            checked: String::new(),
             likely: String::new(),
             judged: (String::new(), Pace::Unfinished, false),
             elapsed_ms: 0,
@@ -201,17 +233,25 @@ impl<R: Streaming> Listening<R> {
         let level = rms(samples);
         events.push(Event::Level(level.min(1.0)));
         self.voice.push(level, ms);
-        if self.voice.quiet_ms == 0 {
-            self.padded = false;
+        self.audio.extend_from_slice(samples);
+        if !self.flushed {
+            let words = self.recognizer.accept(samples, rate);
+            self.heard(words, ms, &mut events);
+        } else if self.voice.candidate_ms >= RESUMED_MS {
+            self.reread(rate, &mut events);
+        } else {
+            self.stable_ms = self.stable_ms.saturating_add(ms);
         }
-        let words = self.recognizer.accept(samples, rate);
-        self.heard(words, ms, &mut events);
 
-        if self.voice.spoke && !self.padded && self.voice.quiet_ms >= PAD_AFTER_MS {
-            self.padded = true;
+        let flush_after = match self.mode {
+            Mode::Dictation => PHRASE_FLUSH_AFTER_MS,
+            _ => FLUSH_AFTER_MS,
+        };
+        // Push-to-talk is ended by its key, not by a pause.
+        let paused = self.mode != Mode::Held && self.voice.quiet_ms >= flush_after;
+        if paused && self.voice.spoke && !self.flushed {
             events.push(Event::Quiet);
-            let pad = vec![0.0; (u64::from(rate) * u64::from(PAD_MS) / 1000) as usize];
-            let words = self.recognizer.accept(&pad, rate);
+            let words = self.flush(rate);
             self.heard(words, 0, &mut events);
         }
 
@@ -224,28 +264,20 @@ impl<R: Streaming> Listening<R> {
             self.judged = (self.words.clone(), pace, command);
         }
         let (_, pace, command) = self.judged;
-        if command && self.words != self.likely && (self.padded || self.stable_ms >= STABLE_MS) {
+        if command && self.words != self.likely && (self.flushed || self.stable_ms >= STABLE_MS) {
             self.likely.clone_from(&self.words);
             events.push(Event::Likely(self.words.clone()));
         }
-        self.ends(pace, &mut events);
+        self.ends(pace, rate, &mut events);
         events
     }
 
     /// Ends it now (push-to-talk let go, the microphone button): what was said is read.
     pub fn finish(&mut self, rate: u32) -> Vec<Event> {
         let mut events = Vec::new();
-        if self.over {
-            return events;
+        if !self.over {
+            self.end(rate, &mut events);
         }
-        let pad = vec![0.0; (u64::from(rate) * u64::from(PAD_MS) / 1000) as usize];
-        let words = self.recognizer.accept(&pad, rate);
-        self.heard(words, 0, &mut events);
-        self.over = true;
-        events.push(match self.words.is_empty() {
-            true => Event::Nothing,
-            false => Event::Final(std::mem::take(&mut self.words)),
-        });
         events
     }
 
@@ -255,30 +287,87 @@ impl<R: Streaming> Listening<R> {
         } else {
             self.words = words;
             self.stable_ms = 0;
-            events.push(Event::Partial(self.words.clone()));
+            if !self.told.starts_with(&self.words) {
+                self.told.clone_from(&self.words);
+                events.push(Event::Partial(self.words.clone()));
+            }
         }
     }
 
-    fn ends(&mut self, pace: Pace, events: &mut Vec<Event>) {
+    fn flush(&mut self, rate: u32) -> String {
+        self.flushed = true;
+        let silence = vec![0.0; (u64::from(rate) * u64::from(FLUSH_MS) / 1000) as usize];
+        self.recognizer.accept(&silence, rate)
+    }
+
+    /// The speech went on after a flush: all of it is read again, without the flush's silence.
+    fn reread(&mut self, rate: u32, events: &mut Vec<Event>) {
+        self.flushed = false;
+        self.recognizer.reset();
+        let words = self.recognizer.accept(&self.audio, rate);
+        self.heard(words, 0, events);
+    }
+
+    /// Whether words that stopped changing, in a room that is never quiet, are all of them. They may stand only because
+    /// the recogniser's next chunk is not in yet, so a flush looks behind them first.
+    fn stands(&mut self, pace: Pace, rate: u32, events: &mut Vec<Event>) -> bool {
+        if self.flushed || self.checked == self.words {
+            return self.stable_ms >= Pace::Unfinished.standing_ms();
+        }
+        if self.stable_ms < pace.standing_ms() {
+            return false;
+        }
+        self.checked.clone_from(&self.words);
+        let flushed = self.flush(rate);
+        if same_words(&flushed, &self.words) {
+            // A flush often adds no more than a full stop.
+            self.heard(flushed, 0, events);
+            return true;
+        }
+        self.reread(rate, events);
+        false
+    }
+
+    /// Ends it with the words, flushed out first if they were not yet.
+    fn end(&mut self, rate: u32, events: &mut Vec<Event>) {
+        if !self.flushed {
+            let words = self.flush(rate);
+            self.heard(words, 0, events);
+        }
+        self.over = true;
+        events.push(match self.words.is_empty() {
+            true => Event::Nothing,
+            false => Event::Final(std::mem::take(&mut self.words)),
+        });
+    }
+
+    fn ends(&mut self, pace: Pace, rate: u32, events: &mut Vec<Event>) {
         let quiet = self.voice.quiet_ms;
         match self.mode {
             Mode::Held => {
                 if self.elapsed_ms >= LONGEST_HELD_MS {
-                    self.over = true;
-                    events.push(match self.words.is_empty() {
-                        true => Event::Nothing,
-                        false => Event::Final(std::mem::take(&mut self.words)),
-                    });
+                    self.end(rate, events);
                 }
             }
             Mode::Dictation => {
-                let paused = self.padded && quiet >= PHRASE_QUIET_MS;
-                if !self.words.is_empty() && (paused || self.stable_ms >= Pace::Later.standing_ms())
-                {
-                    events.push(Event::Final(std::mem::take(&mut self.words)));
+                let paused = self.flushed && quiet >= PHRASE_QUIET_MS;
+                let stood = self.stable_ms >= Pace::Later.standing_ms();
+                // A phrase is never longer than push-to-talk may be.
+                let long =
+                    self.audio.len() as u64 * 1000 >= u64::from(rate) * u64::from(LONGEST_HELD_MS);
+                if long || (!self.words.is_empty() && (paused || stood)) {
+                    if !self.flushed {
+                        let words = self.flush(rate);
+                        self.heard(words, 0, events);
+                    }
+                    if !self.words.is_empty() {
+                        events.push(Event::Final(std::mem::take(&mut self.words)));
+                    }
                     self.recognizer.reset();
                     self.voice = Voice::new();
-                    self.padded = false;
+                    self.audio.clear();
+                    self.told.clear();
+                    self.flushed = false;
                 }
             }
             Mode::Command | Mode::Answer => {
@@ -287,11 +376,13 @@ impl<R: Streaming> Listening<R> {
                     needed = needed.max(LONG_QUIET_MS);
                 }
                 let said = !self.words.is_empty() && self.voice.spoke;
-                let quiet_enough = self.padded && quiet >= needed;
-                let standing = self.stable_ms >= pace.standing_ms();
-                if said && (quiet_enough || standing || self.elapsed_ms >= LONGEST_MS) {
-                    self.over = true;
-                    events.push(Event::Final(std::mem::take(&mut self.words)));
+                let quiet_enough = self.flushed && quiet >= needed;
+                if said
+                    && (quiet_enough
+                        || self.elapsed_ms >= LONGEST_MS
+                        || self.stands(pace, rate, events))
+                {
+                    self.end(rate, events);
                 } else if self.words.is_empty() && self.elapsed_ms >= NO_SPEECH_MS && quiet > 0 {
                     self.over = true;
                     events.push(Event::Nothing);
