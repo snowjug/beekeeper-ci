@@ -12,7 +12,13 @@
       />
     </dependentAssembly>
   </dependency>
-  <!-- File paths given to the ANSI APIs (libvosk) are UTF-8, so that a user folder with other letters works. -->
+  <!-- Windows 10 and later, without which newer settings such as the one below may be ignored. -->
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" />
+    </application>
+  </compatibility>
+  <!-- File paths given to the ANSI APIs are UTF-8, so that a user folder with other letters works. -->
   <application xmlns="urn:schemas-microsoft-com:asm.v3">
     <windowsSettings>
       <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>

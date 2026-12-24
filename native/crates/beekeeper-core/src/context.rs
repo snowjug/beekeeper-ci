@@ -92,6 +92,15 @@ impl Recent {
         }
     }
 
+    /// What came of this request is worked out from text of the screen: it goes to no model off this PC.
+    pub fn keep_here(&mut self, request: u64) {
+        for (number, exchange) in &mut self.rows {
+            if *number == request {
+                exchange.keeps_here = true;
+            }
+        }
+    }
+
     /// Those of these requests are dropped.
     pub fn forget(&mut self, requests: &HashSet<u64>) {
         self.rows.retain(|(request, _)| !requests.contains(request));

@@ -2929,6 +2929,7 @@
 ["open windows sound settings",["settings-pages",{"page":"sound"},true]],
 ["open www.bing.com",["open-website",{"url":"https://www.bing.com/","host":"www.bing.com"},true]],
 ["open you tube and brave browser",["open-website",{"url":"https://www.youtube.com/","host":"www.youtube.com","browser":"brave"},true]],
+["open you tube and bray browser",["open-website",{"url":"https://www.youtube.com/","host":"www.youtube.com","browser":"brave"},true]],
 ["open you tube in brave",["open-website",{"url":"https://www.youtube.com/","host":"www.youtube.com","browser":"brave"},true]],
 ["open youtube",["open-app",{"query":"youtube"},true]],
 ["open youtube and brave browser",["open-website",{"url":"https://www.youtube.com/","host":"www.youtube.com","browser":"brave"},true]],
