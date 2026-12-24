@@ -87,6 +87,12 @@ impl Captures {
         }
     }
 
+    /// A "New capture", admitted as it is asked for, so that one asked for later is not overtaken by it: none when it only
+    /// finishes the scroll capture that runs.
+    pub fn admit(&self) -> Option<Asked> {
+        (!self.finish_scroll()).then(|| self.ask())
+    }
+
     /// The number of the latest that was asked for, which a picture notes as it is taken.
     pub fn latest(&self) -> u64 {
         self.asked.load(Ordering::SeqCst)

@@ -869,11 +869,6 @@ pub fn answer(
         }
         "studio:scroll" => scroll(app, input, pressed),
         "studio:pin" => not_yet(),
-        "capture:start" => {
-            latency::start("capture");
-            take(app, pressed)?;
-            Value::Null
-        }
         _ => return Err(format!("Not in the Rust app yet: {channel}")),
     })
 }
@@ -1003,14 +998,36 @@ fn long_preview(app: &AppHandle, picture: Picture, asked: Asked, held: Held) {
     report(app, delivered);
 }
 
+/// A "New capture" as it was asked for.
+pub struct Admitted {
+    /// Esc and "stop" since it was asked for.
+    ticket: Ticket,
+    /// Its place among the captures; none when it only finished the scroll capture that ran.
+    asked: Option<Asked>,
+}
+
+/// Admits a "New capture" as it is asked for, before it waits for a worker.
+pub fn admit(app: &AppHandle, ticket: Ticket) -> Admitted {
+    latency::start("capture");
+    let asked = app.state::<SystemPlatform>().captures().admit();
+    Admitted { ticket, asked }
+}
+
 /// "New capture": a screenshot of the screen under the pointer, previewed, then copied and saved as the settings say.
-/// Esc or "stop" since it was asked for (`ticket`) ends it.
-pub fn take(app: &AppHandle, ticket: Ticket) -> Result<(), String> {
-    let platform = app.state::<SystemPlatform>();
-    if platform.captures().finish_scroll() {
+/// Esc or "stop" since it was asked for ends it.
+pub fn take(app: &AppHandle, admitted: Admitted) -> Result<(), String> {
+    let Admitted {
+        ticket,
+        asked: Some(asked),
+    } = admitted
+    else {
+        return Ok(());
+    };
+    // Stopped while it waited for a worker: the captures that came after it are left as they are.
+    if ticket.ended() {
         return Ok(());
     }
-    let asked = platform.captures().ask();
+    let platform = app.state::<SystemPlatform>();
     let held = Held::new(app);
     // Esc stops it while there is no preview of it to close.
     let escape = escape::Capture::arm(app);

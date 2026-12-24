@@ -2600,6 +2600,21 @@ fn a_later_capture_or_closing_the_studio_ends_a_capture() {
 }
 
 #[test]
+fn a_new_capture_takes_its_place_as_it_is_asked_for() {
+    let captures = Captures::default();
+    let scroll = captures.scroll();
+    // While a window is scrolled, it only finishes the scrolling.
+    assert!(captures.admit().is_none());
+    assert!(captures.finishing(scroll));
+    captures.scrolled(scroll);
+    // In the order they are asked for, whatever order they are taken in.
+    let first = captures.admit().unwrap();
+    let second = captures.admit().unwrap();
+    assert!(captures.ended(first));
+    assert!(!captures.ended(second));
+}
+
+#[test]
 fn new_capture_during_a_scroll_capture_ends_it_and_takes_none() {
     let captures = Captures::default();
     assert!(!captures.finish_scroll());
