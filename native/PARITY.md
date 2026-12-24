@@ -180,8 +180,11 @@ more are typed, and the app, started with `BEEKEEPER_LATENCY=1`, prints when eac
 | "open youtube in brave browser" opened the wrong thing     | The named browser is part of the command                 |
 
 Measured: the bar is shown 26–54 ms after the shortcut (Windows CI runner, 2026-12-24); reading a typed request takes
-1–2 ms and its checks under 1 ms (release build). Listening and the last word to the action are not measured yet: the
-bar of the Rust app does not listen itself until its voice part lands.
+1–2 ms and its checks under 1 ms (release build). Listening and the last word to the action are not measured in the app
+yet: the bar of the Rust app does not listen itself until its voice part lands. The voice path is timed by itself, stage
+by stage (`beekeeper-speech`'s `listen_bench`: wake, first words, last word to the decision), in CI with a budget of
+700 ms for the median. On the Linux build machine (31 spoken requests, processors shared with other builds) the last word
+to the decision took 432 ms in the median and 1.2 s for the slowest tenth, about 0.3 s of it waiting for silence.
 
 A screenshot's preview and Circle to Search are to be on screen within 150 ms of their shortcut. On Linux (a 1920×1080
 X display without a graphics card, on a busy 8-core machine at load 30) they take a median 75 ms and 88 ms, most of it
