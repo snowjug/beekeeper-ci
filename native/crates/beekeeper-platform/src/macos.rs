@@ -18,6 +18,11 @@ use crate::{Front, SystemPlatform, apps, parse, screen, step, unsupported};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The "Open with" chooser is not ported here.
+pub(crate) fn open_with(_path: &Path) -> bool {
+    false
+}
+
 pub(crate) fn open_url(url: &str) -> bool {
     start("/usr/bin/open", &[url])
 }

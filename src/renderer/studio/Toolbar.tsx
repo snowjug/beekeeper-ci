@@ -29,38 +29,35 @@ export function Toolbar({ disabled }: { disabled: boolean }) {
   const controller = useController();
   const actions = useStudio((state) => state.actions);
   const scrollable = useStudio((state) => (state.session?.scrollable ?? false) && !state.edited);
-  // The Rust app does not pin yet, and shares a picture only by showing it in its folder.
+  // The Rust app does not pin yet.
   const native = inNativeApp();
 
-  const reveal: MenuEntry = {
-    id: 'share-reveal',
-    label: 'Show in folder',
-    icon: 'folder',
-    onSelect: () => void controller.share('reveal'),
-  };
-  const shareEntries: MenuEntry[] = native
-    ? [reveal]
-    : [
-        {
-          id: 'share-file',
-          label: 'Copy as file',
-          icon: 'copy',
-          onSelect: () => void controller.share('file'),
-        },
-        {
-          id: 'share-open-with',
-          label: 'Open with…',
-          icon: 'external',
-          onSelect: () => void controller.share('openWith'),
-        },
-        reveal,
-        {
-          id: 'share-mail',
-          label: 'Email…',
-          icon: 'mail',
-          onSelect: () => void controller.share('mail'),
-        },
-      ];
+  const shareEntries: MenuEntry[] = [
+    {
+      id: 'share-file',
+      label: 'Copy as file',
+      icon: 'copy',
+      onSelect: () => void controller.share('file'),
+    },
+    {
+      id: 'share-open-with',
+      label: 'Open with…',
+      icon: 'external',
+      onSelect: () => void controller.share('openWith'),
+    },
+    {
+      id: 'share-reveal',
+      label: 'Show in folder',
+      icon: 'folder',
+      onSelect: () => void controller.share('reveal'),
+    },
+    {
+      id: 'share-mail',
+      label: 'Email…',
+      icon: 'mail',
+      onSelect: () => void controller.share('mail'),
+    },
+  ];
 
   return (
     <div
