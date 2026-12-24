@@ -58,8 +58,13 @@ export function createBrowserOpener(deps: BrowserOpenerDeps): BrowserOpener {
         timeout: 5000,
       });
       // The name of the value is in the language of Windows: the type is what is looked for.
-      const value = /\sREG(?:_EXPAND)?_SZ\s+(.+?)\s*$/m.exec(stdout)?.[1];
-      return value === undefined ? null : value.replace(/^"(.*)"$/, '$1');
+      const found = /\sREG(_EXPAND)?_SZ\s+(.+?)\s*$/m.exec(stdout);
+      const value = found?.[2]?.replace(/^"(.*)"$/, '$1');
+      if (value === undefined) return null;
+      // REG_EXPAND_SZ keeps variables, "%LOCALAPPDATA%\…"; one that is not set stays, and is no path.
+      return found?.[1] === undefined
+        ? value
+        : value.replace(/%([^%]+)%/g, (whole, name: string) => getEnv(env, name) ?? whole);
     } catch {
       return null; // reg.exe ends with 1 where there is no such key.
     }
@@ -86,9 +91,10 @@ export function createBrowserOpener(deps: BrowserOpenerDeps): BrowserOpener {
     async open(browser, url, { signal, lastLook } = {}) {
       if (platform !== 'win32') return false;
       const program = await find(browser);
-      if (program === null || signal?.aborted === true) return false;
-      // What it throws (read-only mode switched on meanwhile) is the caller's to hear.
+      if (program === null) return false;
+      // Asked first: what it throws (read-only mode switched on meanwhile, which may also have ended the signal) is the caller's to hear.
       lastLook?.(false);
+      if (signal?.aborted === true) return false;
       try {
         await spawnDetached(program, [url]);
         return true;

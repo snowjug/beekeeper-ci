@@ -18,9 +18,12 @@ const YOUTUBE_THEN = new RegExp(
 /** "on edge" as a state of mind, not a browser: "why am i on edge". */
 const ON_EDGE =
   /\b(?:feel(?:s|ing)?|felt|am|i'm|is|are|was|be|being|get(?:ting)?|so|very|bit|me|us)\s+on\s+edge$/;
-/** Words that make a browser the topic of a search, not where it is made. */
-const ABOUT_A_BROWSER =
-  /\bhow\s+(?:to|do|can|should|would)\b|\b(?:clear(?:ing)?\s+(?:the\s+)?(?:cache|cookies|history)|extensions?|add-?ons?|bookmarks?|incognito|private\s+(?:window|mode|browsing)|pop-?ups?|saved\s+passwords?|default\s+search|not\s+working|crash\w*)\b/;
+/**
+ * What a browser does or has, which makes it the topic of a search and not where it is made ("how to clear cache in chrome"); hair and file extensions are
+ * no browser's.
+ */
+const BROWSER_HELP =
+  /\b(?:cache|cookies|(?:browsing|search)\s+history|(?:clear(?:ing)?|delet(?:e|ing))\s+(?:(?:the|my)\s+)?history|(?<!\b(?:hair|lash|eyelash|nail|file|tape[\s-]in|clip[\s-]in)\s)extensions?|add-?ons?|bookmarks?|incognito|private\s+(?:window|mode|browsing)|pop-?ups?|passwords?|default\s+(?:search|browser)|home\s?page|notifications?|settings|tabs?|autofill|javascript|dev(?:eloper)?\s?tools|view\s+source|keeps?\s+crashing|not\s+(?:working|loading|opening))\b/;
 /** A place that is searched, after which a browser is where it is searched ("… on youtube in chrome"). */
 const AT_A_SITE = /\s(?:on|in)\s+(?:the\s+)?(?:you\s?tube|google|bing|web|internet)$/;
 
@@ -58,6 +61,8 @@ export interface InBrowser {
   /** The words without the browser. */
   rest: string;
   browser: BrowserAsked;
+  /** The words say "browser": it is where, whatever the words are about. */
+  explicit?: boolean;
 }
 
 /** The browser that the words end with: "open youtube in brave browser". */
@@ -65,19 +70,22 @@ export function splitBrowser(text: string): InBrowser | null {
   const found = SUFFIX.exec(text);
   if (found === null) return null;
   const [, rest = '', article, name, browserWord, bare] = found;
-  if (bare !== undefined) return { rest, browser: article === 'my' ? 'mine' : null };
-  // "on the edge", "with the brave": words of their own, unless they say "browser".
+  if (bare !== undefined)
+    return { rest, browser: article === 'my' ? 'mine' : null, explicit: true };
+  // "on the edge", "with the brave": words of their own, unless they say "browser" or "my".
   const idiom =
     browserWord === undefined &&
-    ((article !== undefined && (name === 'edge' || name === 'brave')) || ON_EDGE.test(text));
-  return idiom ? null : { rest, browser: browserNamed(name ?? '') };
+    (((article === 'the' || article === 'a') && (name === 'edge' || name === 'brave')) ||
+      ON_EDGE.test(text));
+  if (idiom) return null;
+  return { rest, browser: browserNamed(name ?? ''), explicit: browserWord !== undefined };
 }
 
 /** The browser that a search is asked for in; none where the words ask about a browser. */
 export function searchBrowser(text: string): InBrowser | null {
   const split = splitBrowser(text);
-  if (split === null || AT_A_SITE.test(split.rest)) return split;
-  return ABOUT_A_BROWSER.test(split.rest) ? null : split;
+  if (split === null || split.explicit === true || AT_A_SITE.test(split.rest)) return split;
+  return BROWSER_HELP.test(split.rest) ? null : split;
 }
 
 /** "open youtube in brave and search for cats": the words as "open youtube and search for cats", and the browser. */
@@ -98,10 +106,12 @@ export function openedInBrowser(
 ): { target: string; browser: BrowserAsked; exact: boolean } | null {
   const first = browserFirst.exec(text);
   if (first !== null) {
+    const name = first[1] ?? '';
+    const browser = browserNamed(name);
+    // "open google and go to …": a search site, not a browser to open it in.
+    if (browser === null && !name.endsWith('browser')) return null;
     const target = THEN_GO.exec(text.slice(first[0].length))?.[1];
-    return target === undefined
-      ? null
-      : { target, browser: browserNamed(first[1] ?? ''), exact: true };
+    return target === undefined ? null : { target, browser, exact: true };
   }
   const split = splitBrowser(text);
   if (split === null) return null;

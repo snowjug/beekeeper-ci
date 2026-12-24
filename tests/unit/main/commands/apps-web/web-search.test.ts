@@ -83,6 +83,11 @@ describe('web-search matching', () => {
     ['google best pizza in firefox', 'google', 'best pizza', 'firefox'],
     ['search for cats on google in edge', 'google', 'cats', 'edge'],
     ['search for dark mode wallpapers in brave', 'bing', 'dark mode wallpapers', 'brave'],
+    ['search for how to bake bread in brave', 'bing', 'how to bake bread', 'brave'],
+    ['search for how to tie a tie using brave browser', 'bing', 'how to tie a tie', 'brave'],
+    ['search for hair extensions in brave', 'bing', 'hair extensions', 'brave'],
+    ['search for plane crash in chrome', 'bing', 'plane crash', 'chrome'],
+    ['search for the recipe in my edge', 'bing', 'the recipe', 'edge'],
   ])('"%s" searches %s for "%s" in %s', (text, engine, query, browser) => {
     expect(slotsOf(webSearchCommand, text)).toEqual({ engine, query, browser });
   });
@@ -106,6 +111,10 @@ describe('web-search matching', () => {
     ['open report.pdf in edge', null, null],
     ['open that in chrome', null, null],
     ['open the door in the browser', null, null],
+    ['open "my statement.pdf" in brave', null, null],
+    ["open 'report.docx' in chrome", null, null],
+    ['open the "budget" file in edge', null, null],
+    ['open google and go to youtube', null, null],
   ])('searches for what "%s" names', (text, query, browser) => {
     expect(slotsOf(webSearchCommand, text)).toEqual(
       query === null ? null : { engine: 'bing', query, browser },

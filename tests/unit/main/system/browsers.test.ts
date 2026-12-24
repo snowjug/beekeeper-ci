@@ -65,6 +65,19 @@ describe('a browser that is named', () => {
     expect(wrong.spawnDetached).not.toHaveBeenCalled();
   });
 
+  it('expands the variables of a REG_EXPAND_SZ value', async () => {
+    const program = 'C:\\Users\\me\\AppData\\Local\\CustomBrowser\\brave.exe';
+    const exec = () =>
+      Promise.resolve({
+        stdout:
+          '\r\n    (Default)    REG_EXPAND_SZ    %localappdata%\\CustomBrowser\\brave.exe\r\n',
+        stderr: '',
+      });
+    const { opener, spawnDetached } = pc([program], {}, { exec });
+    await expect(opener.open('brave', 'https://a.example/')).resolves.toBe(true);
+    expect(spawnDetached).toHaveBeenCalledWith(program, ['https://a.example/']);
+  });
+
   it('starts nothing once the request was stopped, or the last look said no, while it was looked for', async () => {
     let found: (there: boolean) => void = () => undefined;
     const exists = () => new Promise<boolean>((resolve) => (found = resolve));
