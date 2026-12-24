@@ -312,8 +312,10 @@ export class StudioController {
     // A close that is waiting (after copying as a file) must not take the page away while it scrolls.
     this.cancelClose();
     this.store.getState().setNote(null);
-    const result = await this.perform('scroll', () =>
-      this.bridge.invoke('studio:scroll', { sessionId: session.id }),
+    const result = await this.perform(
+      'scroll',
+      () => this.bridge.invoke('studio:scroll', { sessionId: session.id }),
+      true,
     );
     if (result?.message) {
       // Not a toast: that would lie over the buttons under the picture.
@@ -408,10 +410,11 @@ export class StudioController {
 
   async openFolder(): Promise<void> {
     this.closeMenu();
+    const sessionId = this.sessionId;
     try {
       const opened = await this.bridge.invoke('studio:openFolder');
-      if (opened) this.beginExit();
-      else showToast({ title: 'Could not open the folder', tone: 'error' });
+      if (!opened) showToast({ title: 'Could not open the folder', tone: 'error' });
+      else if (this.sessionId === sessionId) this.beginExit();
     } catch {
       showToast({ title: 'Could not open the folder', tone: 'error' });
     }
@@ -429,6 +432,7 @@ export class StudioController {
 
   async openSettings(): Promise<void> {
     this.closeMenu();
+    const sessionId = this.sessionId;
     try {
       await this.bridge.invoke('window:openSettings', { section: 'capture' });
     } catch {
@@ -436,7 +440,7 @@ export class StudioController {
       return;
     }
     // Settings opens behind this always-on-top preview.
-    this.beginExit();
+    if (this.sessionId === sessionId) this.beginExit();
   }
 
   // ---- Photo assist --------------------------------------------------------------------------------------
@@ -500,10 +504,11 @@ export class StudioController {
   async searchText(): Promise<void> {
     const text = this.store.getState().sheet.text.trim();
     if (text === '') return;
+    const sessionId = this.sessionId;
     try {
       const result = await this.bridge.invoke('studio:searchText', { text: text.slice(0, 1000) });
-      if (result.ok) this.beginExit();
-      else this.failed('Could not open the browser', result);
+      if (!result.ok) this.failed('Could not open the browser', result);
+      else if (this.sessionId === sessionId) this.beginExit();
     } catch {
       showToast({ title: 'Could not open the browser', tone: 'error' });
     }
@@ -726,21 +731,30 @@ export class StudioController {
     return this.editedPng ? { png: this.editedPng } : {};
   }
 
-  /** Runs a toolbar action with its busy / done / error state. Null when the call itself failed. */
+  /**
+   * Runs a toolbar action with its busy / done / error state; null when the call itself failed. Where another capture
+   * replaced the preview meanwhile, nothing of the answer is shown and nothing is done with it (null), unless the action
+   * is the one that brings the next picture (`replaces`: scroll capture).
+   */
   private async perform(
     id: ActionId,
     call: () => Promise<StudioActionResult>,
+    replaces = false,
   ): Promise<StudioActionResult | null> {
     const state = this.store.getState();
     if (state.actions[id] === 'busy') return null;
+    const sessionId = this.sessionId;
+    const stale = () => !replaces && this.sessionId !== sessionId;
     state.setAction(id, 'busy');
     try {
       const result = await call();
+      if (stale()) return null;
       // A cancelled dialog (ok: false without a message) goes back to idle.
       this.store.getState().setAction(id, result.ok ? 'done' : result.message ? 'error' : 'idle');
       this.after(FLASH_MS, () => this.store.getState().setAction(id, 'idle'));
       return result;
     } catch {
+      if (stale()) return null;
       this.store.getState().setAction(id, 'error');
       this.after(FLASH_MS, () => this.store.getState().setAction(id, 'idle'));
       showToast({ title: 'That did not work', message: 'Please try again.', tone: 'error' });

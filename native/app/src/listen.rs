@@ -11,7 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::Platform;
-use beekeeper_core::apps::site_names;
+use beekeeper_core::apps::{InstalledApp, site_names};
 use beekeeper_core::dictation::reads_again;
 use beekeeper_core::hotwords::{PastNames, hotwords};
 use beekeeper_core::listener::Audio;
@@ -373,13 +373,17 @@ fn run(
         }
         return Err("The speech model is not ready.".to_string());
     };
+    let apps = app
+        .state::<SystemPlatform>()
+        .installed_apps()
+        .unwrap_or_default();
     let stream = recogniser
-        .stream(&hotwords_of(app))
+        .stream(&hotwords_of(app, &apps))
         .map_err(|error| error.to_string())?;
     let mut listening = Listening::new(mode, stream);
     let mut said = Recorded::default();
     let habits = habits_of(app);
-    let judge = |words: &str| judge_now(mode, words, &habits);
+    let judge = |words: &str| judge_now(mode, words, &habits, &apps);
     let mut heard_first = false;
     let mut looked = Instant::now();
     let mut levels = 0u32;
@@ -467,8 +471,15 @@ fn run(
 }
 
 /// What the words so far are, for how long their end is waited for.
-fn judge_now(mode: Mode, words: &str, habits: &Habits) -> (Pace, bool) {
-    judge(mode, words, Utc::now().timestamp_millis(), &Local, habits)
+fn judge_now(mode: Mode, words: &str, habits: &Habits, apps: &[InstalledApp]) -> (Pace, bool) {
+    judge(
+        mode,
+        words,
+        Utc::now().timestamp_millis(),
+        &Local,
+        habits,
+        apps,
+    )
 }
 
 /// The words of a request: what was streamed, unless it may not be English and is no command, which Whisper reads
@@ -481,7 +492,7 @@ fn settle(
 ) -> (String, String) {
     let settings = app.state::<Shell>().settings();
     if reads_again(&settings, dictating)
-        && !judge_now(Mode::Command, words, &Habits::default()).1
+        && !judge_now(Mode::Command, words, &Habits::default(), &[]).1
         && let Some(audio) = audio
         && let Some(again) = app.state::<Speech>().reread(&audio, &settings)
     {
@@ -505,12 +516,8 @@ fn habits_of(app: &AppHandle) -> Habits {
 
 /// The names that the recogniser is biased to: those of past requests (none in a private session, or with no saved
 /// history), then browsers, the apps of this PC and known sites.
-fn hotwords_of(app: &AppHandle) -> String {
+fn hotwords_of(app: &AppHandle, apps: &[InstalledApp]) -> String {
     let past = app.state::<Ears>().past_names(app);
-    let apps = app
-        .state::<SystemPlatform>()
-        .installed_apps()
-        .unwrap_or_default();
     let mut names: Vec<&str> = past.iter().map(String::as_str).collect();
     names.extend(["Brave", "Chrome", "Edge", "Firefox", "YouTube", "WhatsApp"]);
     names.extend(apps.iter().map(|app| app.name.as_str()));

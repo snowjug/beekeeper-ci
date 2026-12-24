@@ -1940,6 +1940,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   the system that no page can press lists every step: on Windows a message box whose Cancel Enter and Esc press. Never
   in a private session; Guardian's rules hold for each step ("never" runs none, "Suggest only" only says them), read-only
   mode, Esc and "stop" end it, and a step that asks on its own (to shut down) still asks.
+- "Snap this window left", "tile my windows" and the like move windows only while Settings > Tools has arranging windows
+  on, never in read-only mode, never Beekeeper's own windows, the desktop or the taskbar, and only the window that was in
+  front, the ones named, or those on its monitor. Where they were is kept in memory for half an hour, to put them back.
 - It starts at sign-in only while `general.startWithWindows` is on (the switch of the settings window or of the tray,
   shared with the Electron app), in a release build, under its own name ("Beekeeper Rust"): in your Run key on Windows,
   in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; off, the entry is removed. No other page can change it.

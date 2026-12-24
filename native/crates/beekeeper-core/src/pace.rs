@@ -2,6 +2,8 @@
 //! acts as soon as the speaker stops, one that may go on ("open youtube … in brave") waits a moment, and open text (a
 //! search, a note, a question) or a dangling word waits longer. Destructive commands are never early.
 
+use crate::apps::{InstalledApp, known_site, query_variants};
+
 /// How long after the last word a request is taken as over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pace {
@@ -99,6 +101,19 @@ pub fn pace(text: &str, id: Option<&str>, slots: &serde_json::Value) -> Pace {
 
 /// Browsers that may be named at the end.
 const BROWSERS: &[&str] = &["brave", "chrome", "edge", "firefox"];
+
+/// Whether `query` names an installed app that nothing still to be said would turn into another: no app's name goes on
+/// from it ("visual studio" … "code"), and it is no website, which "… in Brave" would send elsewhere.
+pub fn names_one_app(query: &str, apps: &[InstalledApp]) -> bool {
+    known_site(query).is_none()
+        && query_variants(query).iter().any(|name| {
+            apps.iter().any(|app| app.key == *name)
+                && !apps.iter().any(|app| {
+                    let rest = app.key.strip_prefix(name.as_str());
+                    rest.is_some_and(|rest| rest.starts_with(' '))
+                })
+        })
+}
 
 /// Whether the last words close the request: nothing more would make it another. Not the time ("… in London"), a
 /// screenshot ("… of this window") or the lock: a breath there must not cut them off.

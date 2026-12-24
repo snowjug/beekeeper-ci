@@ -863,6 +863,57 @@ describe('Photo assist: extract text', () => {
   });
 });
 
+describe('an answer that comes after another capture replaced the preview', () => {
+  it.each(['file', 'openWith', 'reveal', 'mail'] as const)(
+    'leaves the new preview open after sharing (%s)',
+    async (target) => {
+      const finish = gate();
+      const harness = createHarness({
+        handlers: {
+          'studio:share': async () => {
+            await finish.promise;
+            return { ok: true };
+          },
+        },
+      });
+      await open(harness, makeSession({ id: 'old' }));
+      await act(async () => {
+        const sharing = harness.controller.share(target);
+        await harness.controller.onSession(makeSession({ id: 'new' }));
+        finish.open();
+        await sharing;
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(harness.store.getState().visible).toBe(true);
+      expect(harness.inputsOf('studio:close')).toEqual([]);
+      expect(toastTitles()).toEqual([]);
+    },
+  );
+
+  it('leaves the new preview open after a search of the old one', async () => {
+    const finish = gate();
+    const harness = createHarness({
+      handlers: {
+        'studio:searchText': async () => {
+          await finish.promise;
+          return { ok: true };
+        },
+      },
+    });
+    await open(harness, makeSession({ id: 'old' }));
+    await act(async () => {
+      harness.store.getState().setSheet({ open: true, status: 'done', text: 'abc' });
+      const searching = harness.controller.searchText();
+      await harness.controller.onSession(makeSession({ id: 'new' }));
+      finish.open();
+      await searching;
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(harness.store.getState().visible).toBe(true);
+    expect(harness.inputsOf('studio:close')).toEqual([]);
+  });
+});
+
 describe('Photo assist: read aloud', () => {
   const audio = {
     format: 'f32',

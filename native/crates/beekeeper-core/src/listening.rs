@@ -3,8 +3,9 @@
 
 use serde_json::Value;
 
+use crate::apps::InstalledApp;
 use crate::commands::{self, Context, Zone};
-use crate::pace::{Pace, pace};
+use crate::pace::{Pace, names_one_app, pace};
 use crate::reflex::Habits;
 
 /// A recogniser that takes audio as it comes.
@@ -59,6 +60,8 @@ const RESUMED_MS: u32 = 40;
 const SOFT_RMS: f32 = LEAST_THRESHOLD / 2.0;
 /// This much of it: a click is shorter.
 const SOFT_LEAST_MS: u32 = 40;
+/// A soft sound that is still going on when the end is due is heard out to this length before the words are judged.
+const SOFT_SETTLE_MS: u32 = 150;
 /// Words that stand this long are stable enough to get ready for.
 const STABLE_MS: u32 = 200;
 /// After this much speech a pause may be a breath in a long sentence.
@@ -125,8 +128,16 @@ impl Voice {
 }
 
 /// What the words so far are, as the command engine reads them now: how long their end is waited for, and whether they
-/// make a command. `zone` is the user's time zone; a command that is a habit (`habits`) ends at once.
-pub fn judge(mode: Mode, words: &str, now: i64, zone: &dyn Zone, habits: &Habits) -> (Pace, bool) {
+/// make a command. `zone` is the user's time zone; a command that is a habit (`habits`) ends at once, and so does opening
+/// one of the `apps` that no other app's name goes on from.
+pub fn judge(
+    mode: Mode,
+    words: &str,
+    now: i64,
+    zone: &dyn Zone,
+    habits: &Habits,
+    apps: &[InstalledApp],
+) -> (Pace, bool) {
     if mode == Mode::Answer {
         // Whatever answers is short: it waits as a command that may go on.
         return match pace(words, None, &Value::Null) {
@@ -146,6 +157,14 @@ pub fn judge(mode: Mode, words: &str, now: i64, zone: &dyn Zone, habits: &Habits
             // "… in London", "… of this window", "lock …": no habit says that no more comes.
             match intent.id {
                 "datetime" | "screenshot" | "lock" => (pace, true),
+                "open-app"
+                    if pace == Pace::Soon
+                        && intent.slots["query"]
+                            .as_str()
+                            .is_some_and(|query| names_one_app(query, apps)) =>
+                {
+                    (Pace::Now, true)
+                }
                 _ => (habits.pace(words, pace), true),
             }
         }
@@ -273,6 +292,8 @@ pub struct Listening<R> {
     flushed: bool,
     /// Sound that came after the flush, too soft or short to count as speech, which the recogniser has not read.
     soft_ms: u32,
+    /// How long the soft sound going on now has lasted.
+    soft_run_ms: u32,
     stable_ms: u32,
     /// The standing words that a flush has already looked behind.
     checked: String,
@@ -294,6 +315,7 @@ impl<R: Streaming> Listening<R> {
             audio: Vec::new(),
             flushed: false,
             soft_ms: 0,
+            soft_run_ms: 0,
             stable_ms: 0,
             checked: String::new(),
             likely: String::new(),
@@ -329,6 +351,9 @@ impl<R: Streaming> Listening<R> {
             // Too soft or too short to be taken as going on, but maybe a word: it is read before the end.
             if level > SOFT_RMS.max(self.voice.floor * 2.0) {
                 self.soft_ms = self.soft_ms.saturating_add(ms);
+                self.soft_run_ms = self.soft_run_ms.saturating_add(ms);
+            } else {
+                self.soft_run_ms = 0;
             }
             self.stable_ms = self.stable_ms.saturating_add(ms);
         }
@@ -387,6 +412,7 @@ impl<R: Streaming> Listening<R> {
     fn flush(&mut self, rate: u32) -> String {
         self.flushed = true;
         self.soft_ms = 0;
+        self.soft_run_ms = 0;
         let silence = vec![0.0; (u64::from(rate) * u64::from(FLUSH_MS) / 1000) as usize];
         self.recognizer.accept(&silence, rate)
     }
@@ -501,7 +527,9 @@ impl<R: Streaming> Listening<R> {
                 let unheard = (!self.voice.spoke || self.words.is_empty())
                     && quiet > 0
                     && self.elapsed_ms >= NO_SPEECH_MS;
-                if said && (quiet_enough || self.stands(pace, rate, events)) {
+                // A sound that has just begun may be a quiet word: the end waits until it is long enough to be read.
+                let settling = self.flushed && (1..SOFT_SETTLE_MS).contains(&self.soft_run_ms);
+                if said && !settling && (quiet_enough || self.stands(pace, rate, events)) {
                     if !self.goes_on_softly(rate, events) {
                         self.end(rate, events);
                     }

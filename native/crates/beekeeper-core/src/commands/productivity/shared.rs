@@ -104,14 +104,12 @@ pub(super) fn restore_case(raw: &str, phrase: &str) -> String {
 
 /// Where a phrase that says "youtube" was written, perhaps as "you tube".
 fn written_apart(lower: &str, phrase: &str) -> Option<(usize, usize)> {
-    if !phrase.contains("youtube") {
+    if !phrase.contains("youtube") && !phrase.contains("brave browser") {
         return None;
     }
-    let pattern = phrase
-        .split("youtube")
-        .map(fancy_regex::escape)
-        .collect::<Vec<_>>()
-        .join("you ?tube");
+    let pattern = fancy_regex::escape(phrase)
+        .replace("youtube", "you ?tube")
+        .replace("brave browser", "(?:brave|braves|bray) browser");
     let found = fancy_regex::Regex::new(&pattern).ok()?.find(lower).ok()??;
     Some((found.start(), found.end()))
 }

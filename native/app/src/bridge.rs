@@ -100,6 +100,7 @@ pub async fn ipc_slow(
     // overlay asks is about the one that is open now, never a later one.
     let pressed = app.state::<Desk>().stops.confirmed();
     let overlay = circle::open_id(&app);
+    let admitted = (channel == "capture:start").then(|| studio::admit(&app, pressed.clone()));
     tauri::async_runtime::spawn_blocking(move || {
         let input = input.unwrap_or(Value::Null);
         match channel.as_str() {
@@ -170,16 +171,18 @@ pub async fn ipc_slow(
                 let _replying = shell.replying();
                 ask::answer(&app, &channel, &input)
             }
-            // What the overlay copies is held back as its other actions are.
-            "app:copyText" if window.label() == circle::CIRCLE => {
+            // What the overlay copies and opens is held back as its other actions are.
+            "app:copyText" | "app:openExternal" if window.label() == circle::CIRCLE => {
                 circle::answer(&app, &channel, &input, overlay.as_deref())
             }
             name if name.starts_with("circle:") => {
                 circle::answer(&app, &channel, &input, overlay.as_deref())
             }
-            name if name.starts_with("studio:") || name == "capture:start" => {
-                studio::answer(&app, &channel, &input, pressed)
-            }
+            "capture:start" => match admitted {
+                Some(admitted) => studio::take(&app, admitted).map(|()| Value::Null),
+                None => Ok(Value::Null),
+            },
+            name if name.starts_with("studio:") => studio::answer(&app, &channel, &input, pressed),
             _ => ask::answer(&app, &channel, &input),
         }
     })

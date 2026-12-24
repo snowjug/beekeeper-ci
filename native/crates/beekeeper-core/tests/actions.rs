@@ -11,9 +11,11 @@ use beekeeper_core::actions::{
     counted_down, forget, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
+use beekeeper_core::arrange::{Desktop, Monitor, Move, Window};
 use beekeeper_core::bar::Rect;
 use beekeeper_core::circle::{
-    Gate, Line, Smart, Word, copy_image, copy_text, open_text, perform, save_image, search_image,
+    Gate, Line, Smart, Word, copy_image, copy_text, open_link, open_text, perform, save_image,
+    search_image,
 };
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::context::Recent;
@@ -63,6 +65,8 @@ struct Fake {
     workflows: Option<(String, String)>,
     /// The yes in the window of the system that asks before steps run.
     yes_in_window: bool,
+    /// The windows and monitors that can be arranged.
+    desktop: Option<Desktop>,
     /// The screen and its windows, as they are told while a picture is taken of it.
     on_screen: Option<(Area, Vec<ScreenWindow>)>,
 }
@@ -104,6 +108,19 @@ impl Platform for Fake {
     fn ask_to_run(&self, question: &str, steps: &str) -> bool {
         self.note(format!("ask {question} {steps}"));
         self.yes_in_window
+    }
+    fn desktop(&self) -> Result<Desktop, SystemError> {
+        Ok(self.desktop.clone().unwrap_or_default())
+    }
+    fn arrange_windows(&self, moves: &[Move]) -> Result<usize, SystemError> {
+        for Move { id, target } in moves {
+            self.note(format!("move {id} {target:?}"));
+        }
+        Ok(moves.len())
+    }
+    fn undo_arrange(&self) -> Result<usize, SystemError> {
+        self.note("undo".into());
+        Ok(1)
     }
     fn copy_file(&self, path: &str) -> bool {
         self.note(format!("copy file {path}"));
@@ -450,6 +467,7 @@ fn ask(
         conversation: 0,
         memory: &Mutex::default(),
         memory_on: false,
+        arrange_on: false,
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -1646,6 +1664,47 @@ fn new_capture_saves_only_what_the_settings_say() {
 }
 
 #[test]
+fn a_screenshot_that_would_be_nowhere_is_saved_or_told_of() {
+    let never = || false;
+    // A preview that never comes up: saved when it would not be copied either.
+    let fake = Fake::default();
+    let settings = json!({ "capture": { "autoSave": false, "autoCopy": false } });
+    let kept = deliver_to_preview(&fake, &settings, Some("Shot"), &never, || Preview::Late);
+    assert_eq!(
+        kept,
+        Delivered::Kept {
+            saved: Some("/pictures/Shot.png".into()),
+            unsaved: false
+        }
+    );
+    // The clipboard refuses the only copy of it, with a preview that never came and without one.
+    let refusing = || Fake {
+        no_copy: true,
+        ..Fake::default()
+    };
+    let settings = json!({ "capture": { "autoSave": false, "autoCopy": true } });
+    let fake = refusing();
+    let lost = deliver_to_preview(&fake, &settings, Some("Shot"), &never, || Preview::Late);
+    assert_eq!(lost, Delivered::Lost);
+    let mut unopened = settings.clone();
+    unopened["capture"]["openStudio"] = json!(false);
+    let lost = deliver_new(&refusing(), &unopened, &Captures::default(), &never);
+    assert_eq!(lost, Delivered::Lost);
+    // With the preview on screen, its Copy is still there.
+    let fake = refusing();
+    let kept = deliver_to_preview(&fake, &settings, Some("Shot"), &never, || Preview::Shown);
+    assert!(matches!(kept, Delivered::Kept { .. }), "{kept:?}");
+    assert!(
+        fake.log
+            .borrow()
+            .iter()
+            .any(|line| line.starts_with("notify Screenshot not copied")),
+        "{:?}",
+        fake.log.borrow()
+    );
+}
+
+#[test]
 fn new_capture_writes_nothing_once_ended_or_read_only() {
     let never = || false;
     // Ended before the screen is read: it is not read.
@@ -1899,6 +1958,7 @@ fn every_circle_action(fake: &Fake, gate: &Gate<'_>) -> (Vec<bool>, Vec<Value>) 
         save_image(fake, gate, &png, now).is_ok(),
         search_image(fake, gate, &png).is_ok(),
         open_text(fake, gate, "search", "read").is_ok(),
+        open_link(fake, gate, "https://example.com/answer").is_ok(),
     ];
     let smart = [
         Smart::Open("https://example.com/".into()),
@@ -1941,7 +2001,7 @@ fn circle_acts_on_nothing_once_stopped_or_closed_or_in_read_only_mode() {
             read_only: &|| read_only,
         };
         let (done, told) = every_circle_action(&fake, &gate);
-        assert_eq!(done, [false; 5], "{refusal}");
+        assert_eq!(done, [false; 6], "{refusal}");
         assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
         for (action, answer) in told.iter().enumerate() {
             // Read-only mode still shows a calculation, without copying it.
@@ -1962,9 +2022,11 @@ fn circle_acts_on_nothing_once_stopped_or_closed_or_in_read_only_mode() {
         read_only: &|| false,
     };
     let (done, told) = every_circle_action(&fake, &gate);
-    assert_eq!(done, [true; 5]);
+    assert_eq!(done, [true; 6]);
     assert!(told.iter().all(|answer| answer["ok"] == true), "{told:?}");
     assert_eq!(told[3]["message"], "2+2 = 4 (copied)");
+    // What is no web address is not opened.
+    assert_eq!(open_link(&fake, &gate, "file:///etc/passwd"), Ok(false));
 
     // A sum that the clipboard did not take is not said to be copied.
     let fake = Fake {
@@ -2604,6 +2666,21 @@ fn a_later_capture_or_closing_the_studio_ends_a_capture() {
     assert!(captures.ended(voice));
     captures.close();
     assert!(captures.ended(asked));
+}
+
+#[test]
+fn a_new_capture_takes_its_place_as_it_is_asked_for() {
+    let captures = Captures::default();
+    let scroll = captures.scroll();
+    // While a window is scrolled, it only finishes the scrolling.
+    assert!(captures.admit().is_none());
+    assert!(captures.finishing(scroll));
+    captures.scrolled(scroll);
+    // In the order they are asked for, whatever order they are taken in.
+    let first = captures.admit().unwrap();
+    let second = captures.admit().unwrap();
+    assert!(captures.ended(first));
+    assert!(!captures.ended(second));
 }
 
 #[test]
@@ -3367,6 +3444,66 @@ fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
     };
     send(&watcher, &kept, "morning routine", &on);
     assert!(watcher.log.borrow().is_empty());
+}
+
+#[test]
+fn windows_are_arranged_while_that_is_on() {
+    let window = |id: u64, app: &str| Window {
+        id,
+        pid: 100 + id as u32,
+        app: app.into(),
+        frame: Area {
+            x: 100,
+            y: 100,
+            width: 800,
+            height: 600,
+        },
+        resizable: true,
+        ..Window::default()
+    };
+    let screen = Area {
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1080,
+    };
+    let fake = Fake {
+        desktop: Some(Desktop {
+            windows: vec![window(1, "notepad"), window(2, "chrome")],
+            monitors: vec![Monitor {
+                bounds: screen,
+                work: Area {
+                    height: 1040,
+                    ..screen
+                },
+                dpi: 96,
+            }],
+            noted: Some(2),
+        }),
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let on = json!({ "tools": { "windows": true } });
+
+    let off = send(&fake, &kept, "snap this window left", &json!({}));
+    assert_eq!(off["cards"][0]["title"], "Arranging windows is off");
+    assert!(fake.log.borrow().is_empty());
+
+    let left = send(&fake, &kept, "snap this window left", &on);
+    assert_eq!(left["cards"][0]["title"], "Snapped chrome", "{left}");
+    send(&fake, &kept, "put chrome and notepad side by side", &on);
+    send(&fake, &kept, "put my windows back", &on);
+    let half =
+        |id, x| format!("move {id} Place(Area {{ x: {x}, y: 0, width: 960, height: 1040 }})");
+    assert_eq!(
+        fake.log.take(),
+        [half(2, 0), half(2, 0), half(1, 960), "undo".to_string()]
+    );
+
+    let locked = json!({ "tools": { "windows": true }, "guardian": { "readOnly": true } });
+    let refused = send(&fake, &kept, "maximize this window", &locked);
+    assert_eq!(refused["cards"][0]["title"], "Read-only mode is on");
+    assert!(fake.log.borrow().is_empty());
 }
 
 #[test]
