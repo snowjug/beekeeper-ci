@@ -316,6 +316,7 @@ pub fn ipc(
             let was = shell.set_private(on);
             if was && !on {
                 app.state::<Desk>().forget_conversation();
+                app.state::<SystemPlatform>().forget_arrangements();
             }
             if was != on {
                 app.state::<Desk>().forget_shown_memories();

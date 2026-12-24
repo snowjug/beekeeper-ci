@@ -1228,6 +1228,9 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     }
     app.state::<SystemPlatform>()
         .set_capture_folder(capture_folder(&settings));
+    if settings["tools"]["windows"] != true {
+        app.state::<SystemPlatform>().forget_arrangements();
+    }
     app.state::<Wake>().apply(app, &settings);
     let ai = old["ai"] != settings["ai"];
     if (ai || old["guardian"]["autonomy"] != settings["guardian"]["autonomy"])

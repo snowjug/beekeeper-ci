@@ -2,7 +2,6 @@
 //! `SetWindowPos`, and put back as `GetWindowPlacement` had them.
 
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::SystemError;
 use beekeeper_core::arrange::{Desktop, Monitor, Move, State, Window};
@@ -19,13 +18,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowPlacement, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WS_THICKFRAME,
 };
 
-use crate::placing::{self, Placing, Spot};
+use crate::placing::{self, Arrangements, Placing, Spot};
 use crate::process::check_change;
 use crate::windows::{app_pid, app_windows, class_name, owner_pid, process_name};
 
-/// How long, and how many, arrangements can be put back.
-const KEPT: Duration = Duration::from_secs(30 * 60);
-const MOST_KEPT: usize = 10;
 /// The desktop and the taskbar, which are never arranged.
 const SHELL: [&str; 4] = [
     "Progman",
@@ -37,7 +33,16 @@ const SHELL: [&str; 4] = [
 /// Where a moved window was: its handle, process and placement, and where it was left.
 type Was = (u64, u32, WINDOWPLACEMENT, Spot);
 
-static ARRANGED: Mutex<Vec<(Instant, Vec<Was>)>> = Mutex::new(Vec::new());
+static ARRANGED: Mutex<Arrangements<Was>> = Mutex::new(Arrangements::new());
+
+fn arranged() -> std::sync::MutexGuard<'static, Arrangements<Was>> {
+    ARRANGED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A private session ended or arranging was switched off: nothing before is put back.
+pub(crate) fn forget() {
+    arranged().forget();
+}
 
 /// What can be arranged, the window on top first; `noted` is the one in front when the bar was opened.
 pub(crate) fn desktop(noted: Option<u64>) -> Desktop {
@@ -170,6 +175,7 @@ fn placement(window: HWND) -> Option<WINDOWPLACEMENT> {
 /// Does each move, noting where the window was; how many ended where they were sent. An elevated program's window
 /// refuses.
 pub(crate) fn arrange(moves: &[Move]) -> Result<usize, SystemError> {
+    let began = arranged().begin();
     let mut was: Vec<Was> = Vec::new();
     let mut done = 0;
     let mut refused = Ok(());
@@ -194,13 +200,7 @@ pub(crate) fn arrange(moves: &[Move]) -> Result<usize, SystemError> {
             }
         }
     }
-    if !was.is_empty() {
-        let mut kept = ARRANGED.lock().unwrap_or_else(PoisonError::into_inner);
-        kept.retain(|(at, _)| at.elapsed() < KEPT);
-        kept.push((Instant::now(), was));
-        let extra = kept.len().saturating_sub(MOST_KEPT);
-        kept.drain(..extra);
-    }
+    arranged().keep(began, was);
     refused.map(|()| done)
 }
 
@@ -294,16 +294,10 @@ impl Placing for Shown {
 
 /// Puts back what the last arrangement moved, while each is still that window, where it was left.
 pub(crate) fn undo() -> Result<usize, SystemError> {
-    let last = ARRANGED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .pop();
-    let Some((at, was)) = last else {
+    let last = arranged().take();
+    let Some(was) = last else {
         return Ok(0);
     };
-    if at.elapsed() >= KEPT {
-        return Ok(0);
-    }
     let mut back = 0;
     for (id, pid, before, left) in was {
         let window = id as usize as HWND;

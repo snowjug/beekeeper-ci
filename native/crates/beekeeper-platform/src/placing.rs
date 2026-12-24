@@ -1,6 +1,8 @@
 //! The steps that arrange one window, the gate asked right before each change: a restore waits for the window's program,
 //! and a stop or read-only mode may come meanwhile.
 
+use std::time::{Duration, Instant};
+
 use beekeeper_core::actions::SystemError;
 use beekeeper_core::arrange::Target;
 use beekeeper_core::scroll::engine::Area;
@@ -9,6 +11,51 @@ use crate::process::check_change;
 
 /// How far a window may be from where it was put and still be there, in pixels.
 const TOLERANCE: i32 = 4;
+/// How long an arrangement can be put back, and how many are kept.
+const KEPT: Duration = Duration::from_secs(30 * 60);
+const MOST_KEPT: usize = 10;
+
+/// Where windows were before they were arranged: in memory only, for half an hour, until forgotten.
+pub(crate) struct Arrangements<T> {
+    kept: Vec<(Instant, Vec<T>)>,
+    /// How often they were forgotten: a run that began before then keeps nothing.
+    forgotten: u64,
+}
+
+impl<T> Arrangements<T> {
+    pub(crate) const fn new() -> Self {
+        Self {
+            kept: Vec::new(),
+            forgotten: 0,
+        }
+    }
+
+    /// Taken as a run begins, and given to `keep` when it ends.
+    pub(crate) fn begin(&self) -> u64 {
+        self.forgotten
+    }
+
+    pub(crate) fn keep(&mut self, began: u64, was: Vec<T>) {
+        if began != self.forgotten || was.is_empty() {
+            return;
+        }
+        self.kept.retain(|(at, _)| at.elapsed() < KEPT);
+        self.kept.push((Instant::now(), was));
+        let extra = self.kept.len().saturating_sub(MOST_KEPT);
+        self.kept.drain(..extra);
+    }
+
+    /// The last arrangement, while it can still be put back.
+    pub(crate) fn take(&mut self) -> Option<Vec<T>> {
+        let (at, was) = self.kept.pop()?;
+        (at.elapsed() < KEPT).then_some(was)
+    }
+
+    pub(crate) fn forget(&mut self) {
+        self.kept.clear();
+        self.forgotten += 1;
+    }
+}
 
 /// Where a window is: how it is shown, and its rectangle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,5 +213,19 @@ mod tests {
         assert!(!untouched(left, Some(shifted(40, false))));
         assert!(!untouched(left, Some(shifted(0, true))));
         assert!(!untouched(left, None));
+    }
+
+    #[test]
+    fn forgotten_arrangements_are_not_put_back_and_a_run_that_began_before_keeps_none() {
+        let mut arranged = Arrangements::new();
+        let began = arranged.begin();
+        arranged.keep(began, vec![1]);
+        arranged.forget();
+        assert_eq!(arranged.take(), None);
+        // A run that was under way when they were forgotten ends afterwards.
+        arranged.keep(began, vec![2]);
+        assert_eq!(arranged.take(), None);
+        arranged.keep(arranged.begin(), vec![3]);
+        assert_eq!(arranged.take(), Some(vec![3]));
     }
 }

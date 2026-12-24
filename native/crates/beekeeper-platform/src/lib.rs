@@ -321,6 +321,12 @@ impl SystemPlatform {
         let _ = self.ask.set(Box::new(ask));
     }
 
+    /// Forgets where arranged windows were: a private session ended, or arranging was switched off.
+    pub fn forget_arrangements(&self) {
+        #[cfg(windows)]
+        windows_arrange::forget();
+    }
+
     /// Set once, by the app whose bar closes as it loses the keys, which arranging windows takes: what `hold` returns
     /// gives them back.
     pub fn hold_while_arranging(
