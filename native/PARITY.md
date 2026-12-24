@@ -102,10 +102,12 @@ history (bar and Settings) and of the notes (Settings) also delete the Electron 
 
 The tray's **Settings**, "open settings" and the bar's **Settings** open the Electron app's settings window with the pages
 of what the Rust app does: General, Voice, Hotkeys, Circle to Search, Capture Studio, Dictation, Tools (arranging
-windows by voice, on Windows, and running saved workflows), AI, Memory, Privacy, Guardian, Updates and About. A change
-is written to the settings file at once, and applies to the Rust app from then on. What restricts Beekeeper (the
-microphone, wake word or dictation turned off, Guardian, privacy, "Keep questions on this PC") also applies when the
-file cannot be written, for as long as the app runs. Rows for what the Rust app lacks are not shown.
+windows by voice, on Windows, and running saved workflows), AI, Memory, Privacy, Guardian (how much a model may do on
+its own, rules for apps, read-only mode, the microphone, covering sensitive programs in pictures, private sessions),
+Updates and About. A change is written to the settings file at once, and applies to the Rust app from then on. What
+restricts Beekeeper (the microphone, wake word or dictation turned off, Guardian, privacy, "Keep questions on this PC")
+also applies when the file cannot be written, for as long as the app runs. Rows for what the Rust app lacks are not
+shown.
 
 ## The first-run screen
 

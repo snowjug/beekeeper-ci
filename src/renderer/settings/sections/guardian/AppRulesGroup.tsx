@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { BUILTIN_BLOCKED_APPS, type AppAccess, type AppRule } from '@shared/guardian/policy';
 import { Button, IconButton } from '@renderer/components/Button';
 import { SelectField, SettingRow, SettingsGroup } from '@renderer/components/forms';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useSectionUpdater, useView } from '../../context';
 import {
   ACCESS_OPTIONS,
@@ -129,11 +130,16 @@ export function AppRulesGroup() {
   const { guardian } = useView();
   const update = useSectionUpdater('guardian');
   const rules = guardian.appRules;
+  const native = inNativeApp();
 
   return (
     <SettingsGroup
       title="Apps"
-      more="These rules are for what a task does: a command you give yourself, such as “open Notepad”, is your own order and is not held to them. “Allowed” only matters at the levels that run small steps on their own. A step that sends, deletes, pays or powers off always asks, whatever the rule says."
+      more={
+        native
+          ? 'These rules are for what a model does: a command you give yourself, such as “open Notepad”, is your own order and is not held to them. “Allowed” only matters at the levels that run small steps on their own. “Never” also keeps a program out of scroll captures and, with “Black out sensitive programs”, out of your pictures.'
+          : 'These rules are for what a task does: a command you give yourself, such as “open Notepad”, is your own order and is not held to them. “Allowed” only matters at the levels that run small steps on their own. A step that sends, deletes, pays or powers off always asks, whatever the rule says.'
+      }
     >
       {rules.length === 0 ? (
         <SettingRow label="No rules yet" description="The level above applies." />
@@ -151,7 +157,11 @@ export function AppRulesGroup() {
       <SettingRow
         label="Always off limits"
         description="Password managers, terminals, Task Manager and more."
-        more="Password managers, Windows security prompts, Task Manager, the registry editor and the command line are never touched or captured by a task, whatever the rules say."
+        more={
+          native
+            ? 'Password managers, Windows security prompts, Task Manager, the registry editor and the command line are never touched by a model or taken by a scroll capture, whatever the rules say.'
+            : 'Password managers, Windows security prompts, Task Manager, the registry editor and the command line are never touched or captured by a task, whatever the rules say.'
+        }
         below={
           <details>
             <summary className="cursor-pointer text-[12.5px] text-accent-text">

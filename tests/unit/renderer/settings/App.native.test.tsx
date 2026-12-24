@@ -249,5 +249,16 @@ describe('the settings window of the Rust app', () => {
       expect(screen.getByRole('switch', { name: 'Don’t save what I ask' })).toBeEnabled(),
     );
     expect(screen.queryByText('What agents may look at')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Not in this version/)).not.toBeInTheDocument();
+    // What the model is held to: the level and the rules for apps.
+    await user.click(screen.getByRole('radio', { name: 'Ask for risky steps' }));
+    await user.type(screen.getByLabelText('Program'), 'notepad');
+    await user.click(screen.getByRole('button', { name: 'Add rule' }));
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update').slice(-2)).toEqual([
+        { guardian: { autonomy: 'ask-risky' } },
+        { guardian: { appRules: [expect.objectContaining({ app: 'notepad' })] } },
+      ]),
+    );
   });
 });
