@@ -394,7 +394,7 @@ fn run(
     let mut said = Recorded::default();
     let habits = habits_of(app);
     let judge = |words: &str| judge_now(mode, words, &habits, &apps);
-    let mut first_chunk = None;
+    let mut heard_first = false;
     let mut looked = Instant::now();
     let mut levels = 0u32;
     loop {
@@ -416,8 +416,7 @@ fn run(
             }
             _ => match audio.recv_timeout(Duration::from_millis(100)) {
                 Ok(Audio::Chunk(chunk)) => {
-                    if first_chunk.is_none() {
-                        first_chunk = Some(Instant::now());
+                    if !std::mem::replace(&mut heard_first, true) {
                         latency::reached("listening");
                     }
                     said.push(&chunk, rate);
@@ -436,6 +435,13 @@ fn run(
                 return Err(MICROPHONE_OFF.to_string());
             }
         }
+        // For the latency log: how far behind the audio this thread is when the end comes, before any second reading:
+        // what waits to be read, which is nothing when it keeps up.
+        let behind = if listening.is_over() {
+            audio.try_iter().count() as u64 * u64::from(CHUNK_MS)
+        } else {
+            0
+        };
         for event in events {
             if control.load(Ordering::Acquire) == CANCEL {
                 return Ok(());
@@ -464,10 +470,7 @@ fn run(
                     if microphone_off(app) {
                         return Err(MICROPHONE_OFF.to_string());
                     }
-                    // For the latency log: what was waited for, and how far behind the audio this thread is.
-                    let behind = first_chunk.map_or(0, |first| {
-                        first.elapsed().as_millis() as i64 - i64::from(listening.heard_ms())
-                    });
+                    // For the latency log: what was waited for, and the lag.
                     latency::reached(&format!("ended-{:?}-behind{behind}", listening.pace()));
                     latency::reached("recognized");
                     heard(Heard::Final { text, lang });

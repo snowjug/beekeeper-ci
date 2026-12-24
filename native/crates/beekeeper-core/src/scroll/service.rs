@@ -256,14 +256,15 @@ impl ScrollPorts for Watched<'_> {
             if !self.takable() {
                 return Ok(None);
             }
-            // Guardian's settings changed while it was taken: it is taken again, under those that hold now.
-            if (self.settings)()["guardian"] != settings["guardian"] {
-                continue;
-            }
             if let Some(before) = before {
                 let mut covered = cover::boxes(&settings, &before, area);
                 covered.extend(cover::boxes(&settings, &self.system.screen()?, area));
                 cover::paint(&mut frame.data, frame.width, &covered);
+            }
+            // Guardian's settings changed while it was taken or the windows were looked at: it is taken again, under
+            // those that hold now.
+            if (self.settings)()["guardian"] != settings["guardian"] {
+                continue;
             }
             return Ok(Some(frame));
         }

@@ -26,7 +26,8 @@ use beekeeper_core::scroll::service::{Screen, Shown};
 use beekeeper_core::scroll::target::ScreenWindow;
 use beekeeper_core::studio::{
     Button, Captures, Delivered, Delivery, Dismiss, Press, Preview, SendTo, Session, cancellation,
-    capture_folder, copy_read_text, save_chosen, search_read_text, take_picture, text_found,
+    capture_folder, copy_read_text, lost_notice, save_chosen, search_read_text, take_picture,
+    text_found,
 };
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -1700,6 +1701,81 @@ fn a_screenshot_that_would_be_nowhere_is_told_of_and_not_saved_against_the_setti
         "{:?}",
         fake.log.borrow()
     );
+}
+
+#[test]
+fn a_refused_copy_is_told_of_also_when_the_preview_is_late_or_there_is_none() {
+    let never = || false;
+    let refusing = || Fake {
+        no_copy: true,
+        ..Fake::default()
+    };
+    let settings = json!({ "capture": { "autoSave": true, "autoCopy": true } });
+    let late = refusing();
+    deliver_to_preview(&late, &settings, Some("Shot"), &never, || Preview::Late);
+    let unopened =
+        json!({ "capture": { "autoSave": true, "autoCopy": true, "openStudio": false } });
+    let unseen = refusing();
+    deliver_new(&unseen, &unopened, &Captures::default(), &never);
+    for fake in [late, unseen] {
+        let log = fake.log.into_inner();
+        let told: Vec<&String> = log
+            .iter()
+            .filter(|line| line.starts_with("notify"))
+            .collect();
+        assert_eq!(told.len(), 1, "{log:?}");
+        assert!(
+            told[0].starts_with("notify Screenshot not copied"),
+            "{log:?}"
+        );
+    }
+}
+
+#[test]
+fn a_copy_that_read_only_mode_held_back_leaves_nothing_of_the_picture() {
+    let fake = Fake::default();
+    let settings = json!({ "capture": { "autoSave": false, "autoCopy": true } });
+    let read_only = Cell::new(false);
+    let locked = || read_only.get();
+    let lost = deliver_to_preview(&fake, &settings, Some("Shot"), &locked, || {
+        read_only.set(true);
+        Preview::Late
+    });
+    assert_eq!(lost, Delivered::Lost);
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+
+    // Without a preview too.
+    let fake = Fake::default();
+    let captures = Captures::default();
+    let settings =
+        json!({ "capture": { "autoSave": false, "autoCopy": true, "openStudio": false } });
+    let delivery = Delivery {
+        settings: &settings,
+        platform: &fake,
+        captures: &captures,
+        asked: captures.ask(),
+        read_only: &|| true,
+        ended: &|| false,
+    };
+    assert_eq!(
+        delivery.unseen(&small_picture(), Some("Shot")),
+        Delivered::Lost
+    );
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+}
+
+#[test]
+fn a_late_preview_that_came_up_meanwhile_is_told_of_as_there() {
+    // Its own preview, on screen by now or still on its way.
+    let (_, body) = lost_notice(Some(("late", true)), Some("late"));
+    assert!(body.contains("in the preview"), "{body}");
+    let (_, body) = lost_notice(Some(("late", false)), Some("late"));
+    assert!(body.contains("slow to open"), "{body}");
+    // Another capture's preview is no help, nor is none.
+    for open in [Some(("other", true)), None] {
+        let (_, body) = lost_notice(open, Some("late"));
+        assert!(body.contains("no preview is up"), "{open:?}: {body}");
+    }
 }
 
 #[test]
