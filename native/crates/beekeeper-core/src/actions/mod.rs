@@ -404,6 +404,8 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     {
         return Err("Invalid input for assistant:submit".to_string());
     }
+    // Taken first: forgetting while this runs, even while its words are read, leaves nothing of it.
+    let conversation = lock(machine.recent).cleared();
     let turns = lock(machine.turns).clone();
     // "open that in brave" is answered with what "that" was written out; the history keeps the words that were asked.
     let written = context::refer_back(asked, &turns);
@@ -423,7 +425,10 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         return Ok(answer);
     }
     let mut intent = commands::parse(text, &context);
-    let run = machine.run(&context, &read_only, settings);
+    let run = Run {
+        conversation,
+        ..machine.run(&context, &read_only, settings)
+    };
     // "search for cats and close Discord" does both.
     let two = steps::search_and_step(text, intent.as_ref(), &context)
         .filter(|compound| compound.is_meant(&run));

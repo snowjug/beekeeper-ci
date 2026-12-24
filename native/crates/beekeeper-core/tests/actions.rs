@@ -509,6 +509,8 @@ enum Meanwhile {
     On,
     /// The history is cleared.
     Clear,
+    /// The conversation is forgotten while the words are still being read: as the request begins.
+    Forget,
 }
 
 /// A memory kept in the test.
@@ -599,15 +601,20 @@ fn with_machine<T>(
         notes: &kept.notes,
         history: &kept.history,
         keeps_history: &|| {
-            // What the test set up happens as the request ends, at its second ask.
-            if kept.history_asks.replace(kept.history_asks.get() + 1) == 1 {
+            // What the test set up happens as the request ends, at its second ask; forgetting, at its first.
+            let ask = kept.history_asks.replace(kept.history_asks.get() + 1);
+            if ask == 0 && matches!(kept.meanwhile.get(), Some(Meanwhile::Forget)) {
+                kept.meanwhile.set(None);
+                kept.recent.lock().unwrap().clear();
+            }
+            if ask == 1 {
                 match kept.meanwhile.take() {
                     Some(Meanwhile::Off) => kept.history_off.set(true),
                     Some(Meanwhile::On) => kept.history_off.set(false),
                     Some(Meanwhile::Clear) => {
                         kept.history.lock().unwrap().clear();
                     }
-                    None => {}
+                    Some(Meanwhile::Forget) | None => {}
                 }
             }
             !kept.history_off.get()
@@ -891,6 +898,17 @@ fn what_is_said_to_the_memory_goes_nowhere_else() {
     assert_eq!(late["cards"], json!([]), "{late}");
     let still = send(&fake, &kept, "what do you remember", &on);
     assert!(still.to_string().contains("kettle"), "{still}");
+}
+
+#[test]
+fn a_conversation_forgotten_while_a_request_is_read_keeps_none_of_it() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    kept.meanwhile.set(Some(Meanwhile::Forget));
+    send(&fake, &kept, "search for lofi", &json!({}));
+    assert!(kept.recent.lock().unwrap().exchanges().is_empty());
+    assert!(kept.turns.lock().unwrap().is_empty());
+    assert!(kept.last_answer.lock().unwrap().is_none());
 }
 
 #[test]
