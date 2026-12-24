@@ -24,11 +24,13 @@ export interface NativeListening {
   recognition(handlers: RecognitionHandlers): NativeRecognition;
   /**
    * `onSpeech` at the first words; `onEnd` once the app has what was said, or nothing (`null`), or why it failed: at once
-   * when that happened already.
+   * when that happened already. What was heard before is told to the recogniser's handlers first.
    */
   watch(onSpeech: () => void, onEnd: (failed: string | null) => void): void;
   /** Whether the app ended without hearing anything. */
   heardNothing(): boolean;
+  /** Why the app could not hear; null unless it failed. */
+  failure(): string | null;
 }
 
 /** Asks the app to listen; null when it does not, and the page listens itself. */
@@ -44,12 +46,20 @@ export async function listenNatively(
     early.push(event);
   };
   const off = bridge.on('voice:heard', (event) => take(event));
+  // Given up while it is asked for: nothing is kept for nobody.
+  const drop = (): void => {
+    off();
+    early.length = 0;
+    take = () => undefined;
+  };
+  signal?.addEventListener('abort', drop, { once: true });
   let answer: { session: number } | null = null;
   try {
     answer = await bridge.invoke('voice:listen', { mode });
   } catch {
     // An app that does not listen itself yet.
   }
+  signal?.removeEventListener('abort', drop);
   if (answer === null) {
     off();
     signal?.throwIfAborted();
@@ -144,8 +154,6 @@ export async function listenNatively(
     recognition(next) {
       owned = true;
       handlers = next;
-      if (text !== '') next.onText(text);
-      if (failure !== null) next.onError(failure);
       return {
         get text() {
           return text;
@@ -173,9 +181,12 @@ export async function listenNatively(
     watch(speech, done) {
       onSpeech = speech;
       onEnd = done;
+      if (text !== '') handlers?.onText(text);
+      if (failure !== null) handlers?.onError(failure);
       if (spoke) speech();
       if (ended) done(failure);
     },
     heardNothing: () => ended && nothing,
+    failure: () => failure,
   };
 }
