@@ -11,6 +11,8 @@ use beekeeper_core::actions::{ErrorKind, SystemError};
 thread_local! {
     /// Whether the request that this thread answers was stopped: a program that it waits for is ended then.
     static STOPPED: RefCell<Option<Box<dyn Fn() -> bool>>> = const { RefCell::new(None) };
+    /// Whether read-only mode is on now: it may be switched on while a request waits, and no change is made then.
+    static READ_ONLY: RefCell<Option<Box<dyn Fn() -> bool>>> = const { RefCell::new(None) };
 }
 
 /// Runs `act`, ending a program that it waits for as soon as `stopped` says so.
@@ -19,6 +21,53 @@ pub fn stopping<T>(stopped: impl Fn() -> bool + 'static, act: impl FnOnce() -> T
     let result = act();
     STOPPED.set(before);
     result
+}
+
+/// Runs `act`, making no change of the PC once `read_only` says that read-only mode is on.
+pub fn holding<T>(read_only: impl Fn() -> bool + 'static, act: impl FnOnce() -> T) -> T {
+    let before = READ_ONLY.replace(Some(Box::new(read_only)));
+    let result = act();
+    READ_ONLY.set(before);
+    result
+}
+
+/// Asked right before each change of the PC, after whatever had to be looked for first, which may take a while: an
+/// error for a stopped request, and once read-only mode was switched on.
+pub(crate) fn check_change() -> Result<(), SystemError> {
+    if stopped() {
+        return Err(SystemError::new(ErrorKind::Failed, "Stopped."));
+    }
+    if READ_ONLY.with_borrow(|read_only| read_only.as_ref().is_some_and(|read_only| read_only())) {
+        return Err(SystemError::new(
+            ErrorKind::ReadOnly,
+            "Read-only mode is on.",
+        ));
+    }
+    Ok(())
+}
+
+/// `check_change`, for what says only whether it was done.
+pub(crate) fn may_change() -> bool {
+    check_change().is_ok()
+}
+
+/// Waits on this thread until `done` says that Windows answered: an error once the request was stopped, or at
+/// `deadline`. Nothing is left running that could change the PC later.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn wait_for(deadline: Instant, done: impl Fn() -> bool) -> Result<(), SystemError> {
+    while !done() {
+        if stopped() {
+            return Err(SystemError::new(ErrorKind::Failed, "Stopped."));
+        }
+        if Instant::now() >= deadline {
+            return Err(SystemError::new(
+                ErrorKind::Timeout,
+                "Windows did not answer in time.",
+            ));
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+    Ok(())
 }
 
 /// Runs `act` to its end: what it reads is kept for later requests too.
@@ -131,10 +180,11 @@ pub(crate) fn run(program: &str, args: &[&str], timeout: Duration) -> Result<Ran
     }
 }
 
-/// Starts a program and does not wait for it: false when it could not start or the request was stopped.
+/// Starts a program and does not wait for it: false when it could not start, the request was stopped or read-only mode
+/// was switched on.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn spawn(program: &str, args: &[&str]) -> bool {
-    !stopped()
+    may_change()
         && command(program)
             .args(args)
             .stdout(Stdio::null())
@@ -143,11 +193,11 @@ pub(crate) fn spawn(program: &str, args: &[&str]) -> bool {
             .is_ok()
 }
 
-/// Starts a program and does not wait for it, and takes its exit status when it ends: false when it could not start or
-/// the request was stopped.
+/// Starts a program and does not wait for it, and takes its exit status when it ends: false when it could not start,
+/// the request was stopped or read-only mode was switched on.
 #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
 pub(crate) fn spawn_reaped(program: &str, args: &[&str]) -> bool {
-    if stopped() {
+    if !may_change() {
         return false;
     }
     let Ok(mut child) = command(program)
@@ -163,10 +213,10 @@ pub(crate) fn spawn_reaped(program: &str, args: &[&str]) -> bool {
 }
 
 /// Starts a program that may stay (a browser): false when it could not start or ended with a failure at once, and
-/// none for a stopped request.
+/// none for a stopped request or in read-only mode.
 #[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn start(program: &str, args: &[&str]) -> bool {
-    if stopped() {
+    if !may_change() {
         return false;
     }
     let Ok(mut child) = command(program)
@@ -186,6 +236,56 @@ pub(crate) fn start(program: &str, args: &[&str]) -> bool {
         }
     }
     true
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use super::*;
+
+    #[test]
+    fn nothing_is_changed_after_a_stop_or_read_only_or_a_timeout_while_it_was_looked_for() {
+        let soon = || Instant::now() + Duration::from_secs(5);
+        // Esc while Windows looks, and while its answer comes.
+        for answered in [false, true] {
+            let esc = Rc::new(Cell::new(false));
+            let seen = Rc::clone(&esc);
+            let changed = stopping(
+                move || seen.get(),
+                || {
+                    wait_for(soon(), || {
+                        esc.set(true);
+                        answered
+                    })
+                    .and_then(|()| check_change())
+                },
+            );
+            assert!(changed.is_err_and(|error| error.message == "Stopped."));
+        }
+        // No answer in time: nothing waits for it any more.
+        let unanswered = wait_for(Instant::now(), || false);
+        assert!(unanswered.is_err_and(|error| error.kind == ErrorKind::Timeout));
+        // Read-only mode switched on while the program was looked for: it is not started.
+        let read_only = Rc::new(Cell::new(false));
+        let seen = Rc::clone(&read_only);
+        let started = holding(
+            move || seen.get(),
+            || {
+                let find = || {
+                    read_only.set(true);
+                    "true"
+                };
+                let program = find();
+                let refused = check_change().map_err(|error| error.kind);
+                let any = spawn(program, &[]) || spawn_reaped(program, &[]) || start(program, &[]);
+                (refused, any)
+            },
+        );
+        assert_eq!(started, (Err(ErrorKind::ReadOnly), false));
+        assert!(check_change().is_ok());
+    }
 }
 
 #[cfg(test)]
