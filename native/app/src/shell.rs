@@ -49,7 +49,7 @@ use crate::models::Models;
 use crate::onboarding::{self, ONBOARDING};
 use crate::preferences::{self, SETTINGS};
 use crate::speech::Speech;
-use crate::studio::{self, Studio};
+use crate::studio::{self, STUDIO, Studio};
 use crate::updates;
 use crate::voice;
 use crate::wake::Wake;
@@ -654,6 +654,21 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if window.label() == CIRCLE && matches!(event, WindowEvent::Focused(false)) {
         circle::blurred(window.app_handle());
     }
+    // Alt+F4 on an overlay closes what it shows, and keeps the window for the next time.
+    if let close @ (CIRCLE | STUDIO) = window.label()
+        && matches!(
+            event,
+            WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
+        )
+    {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+        }
+        match close {
+            CIRCLE => circle::window_closed(window.app_handle()),
+            _ => studio::window_closed(window.app_handle()),
+        }
+    }
     if window.label() != ASSISTANT {
         return;
     }
@@ -801,13 +816,12 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 /// The capture shortcut and the tray's "Capture screen": Capture Studio's "New capture", without the bar.
 fn capture(app: &AppHandle) {
-    latency::start("capture");
-    // Taken now: a "stop" while it waits for a worker ends it too.
-    let pressed = app.state::<Desk>().stops.confirmed();
+    // Admitted now: a "stop" while it waits for a worker ends it too, and a later one is not overtaken by it.
+    let admitted = studio::admit(app, app.state::<Desk>().stops.confirmed());
     let app = app.clone();
     // Off the main thread: taking the picture waits for it to move the windows out of the way.
     tauri::async_runtime::spawn_blocking(move || {
-        if let Err(why) = studio::take(&app, pressed) {
+        if let Err(why) = studio::take(&app, admitted) {
             desk::notify(&app, "Screenshot not taken", &why);
         }
     });

@@ -130,7 +130,7 @@ patterns! {
     THE_BROWSER = r"^(?:(?:the|my)\s+)?browser$";
     // Things of a browser, words that name nothing, the user's own things and files: "open … in chrome" searches for
     // none of them.
-    NOTHING_TO_SEARCH = r"\b(?:tabs?|windows?|incognito|private|settings|downloads|history|bookmarks|extensions)\b|^(?:my|our)\b|^(?:it|that|this|them|something|anything|the\s+(?:app|page|link)|app|page|link)$|^(?:the\s+)?(?:file|folder)\b|\bfiles?$|\\|\.[a-z0-9]{1,8}(?=\s|$)";
+    NOTHING_TO_SEARCH = r"\b(?:tabs?|windows?|incognito|private|settings|downloads|history|bookmarks|extensions)\b|^(?:my|our)\b|^(?:it|that|this|them|something|anything|the\s+(?:app|page|link)|app|page|link)$|^(?:the\s+)?(?:file|folder)\b|\bfiles?$|\\|\.[^\s.]+(?=\s|$)";
     // The quotes around words ("my statement.pdf" names a file too), apostrophes inside them aside.
     QUOTES = r#"["“”]|(?<![a-z0-9])['‘’]|['‘’](?![a-z0-9])"#;
     // A request that goes on to another step ("search for cats and email them to sam", "… cats then close chrome",

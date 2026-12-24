@@ -88,6 +88,15 @@ describe('web-search matching', () => {
     ['search for hair extensions in brave', 'bing', 'hair extensions', 'brave'],
     ['search for plane crash in chrome', 'bing', 'plane crash', 'chrome'],
     ['search for the recipe in my edge', 'bing', 'the recipe', 'edge'],
+    // Topics that are a browser's too are no browser's help with nothing done to them.
+    ['search for chocolate chip cookies in brave', 'bing', 'chocolate chip cookies', 'brave'],
+    ['search for javascript tutorials using brave', 'bing', 'javascript tutorials', 'brave'],
+    [
+      'search for cache oblivious algorithms in firefox',
+      'bing',
+      'cache oblivious algorithms',
+      'firefox',
+    ],
   ])('"%s" searches %s for "%s" in %s', (text, engine, query, browser) => {
     expect(slotsOf(webSearchCommand, text)).toEqual({ engine, query, browser });
   });
@@ -98,6 +107,7 @@ describe('web-search matching', () => {
     ['search for why i feel on edge', 'why i feel on edge'],
     ['search for films set on the edge', 'films set on the edge'],
     ['search for the best phones with a curved edge', 'the best phones with a curved edge'],
+    ['search for where cookies are stored in chrome', 'where cookies are stored in chrome'],
   ])('takes no browser from "%s", which only speaks of one', (text, query) => {
     expect(slotsOf(webSearchCommand, text)).toEqual({ engine: 'bing', query });
   });
@@ -115,6 +125,10 @@ describe('web-search matching', () => {
     ["open 'report.docx' in chrome", null, null],
     ['open the "budget" file in edge', null, null],
     ['open google and go to youtube', null, null],
+    ['open ".gitignore" in brave', null, null],
+    ['open "project.code-workspace" in brave', null, null],
+    ['open "report.सारांश" in brave', null, null],
+    ['open "report.2026-budget" in brave', null, null],
   ])('searches for what "%s" names', (text, query, browser) => {
     expect(slotsOf(webSearchCommand, text)).toEqual(
       query === null ? null : { engine: 'bing', query, browser },

@@ -547,6 +547,16 @@ pub fn open_text(
     Ok(platform.open_url(&link))
 }
 
+/// A link that the overlay's page opens (`app:openExternal`): a web address that may be opened, held back as what else
+/// the overlay does.
+pub fn open_link(platform: &dyn Platform, gate: &Gate<'_>, url: &str) -> Result<bool, String> {
+    let Some(url) = safe_url(url) else {
+        return Ok(false);
+    };
+    gate.check()?;
+    Ok(platform.open_url(&url))
+}
+
 /// What one of the smart actions found in the text does.
 #[derive(Debug, PartialEq)]
 pub enum Smart {

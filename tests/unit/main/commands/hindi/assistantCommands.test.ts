@@ -59,6 +59,11 @@ describe('media and pointing words', () => {
     ['ruk jao', 'stop', 'stop'],
     ['wahi youtube pe chalao', 'open youtube', 'open-app'],
     ['वही यूट्यूब पर चलाओ', 'open youtube', 'open-app'],
+    // Media words are names where something is opened.
+    ['music kholo', 'open music', 'open-app'],
+    ['music खोलो', 'open music', 'open-app'],
+    ['म्यूजिक रोको', 'pause', 'media'],
+    ['next gaana', 'next song', 'media'],
   ])('%s -> %s', (hindi, english, command) => {
     const { spoken, intent } = understand(hindi);
     expect(spoken.text).toBe(english);

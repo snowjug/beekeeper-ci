@@ -240,6 +240,12 @@ describe('detectSensitiveRegions', () => {
     ]);
   });
 
+  it('covers all of what overlaps, not only the match of the winning kind', () => {
+    expect(found('password: alice@example.com!PrivateSuffix9 now')).toEqual([
+      ['email', 'alice@example.com!PrivateSuffix9'],
+    ]);
+  });
+
   it('finds several kinds on several lines and sorts them top to bottom', () => {
     const regions = detectSensitiveRegions(
       [

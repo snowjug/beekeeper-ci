@@ -4,7 +4,7 @@ import { failureForLog } from '@shared/failure';
 import { SystemError } from '../../system/types';
 import { maskQuotes } from '../lib/thisPc';
 import type { RunContext } from '../types';
-import { resolveBrowser, type BrowserAsked } from './browsers';
+import { browserNamed, resolveBrowser, type BrowserAsked } from './browsers';
 
 export interface StatusOptions {
   tone: CardTone;
@@ -55,13 +55,20 @@ export function mineRefused(
 ): CommandResult | null {
   if (asked !== 'mine') return null;
   const preference = ctx.services.memory?.browser();
+  const example = `Say, for example, "${redo('chrome')}".`;
   if (preference?.state === 'conflict') {
+    // Only a browser that a page can be opened in is offered: the words for another would open the default one.
+    const opened = preference.browsers.filter((name) => browserNamed(name.toLowerCase()) !== null);
     const card = statusCard(ctx, {
       tone: 'warning',
       icon: 'web',
       title: 'Which browser?',
-      detail: `I remember ${preference.browsers.join(' and ')} as your browser. Say "what do you remember" and forget the one that is wrong.`,
-      actions: preference.browsers.map((name) => ({
+      detail:
+        `I remember ${preference.browsers.join(' and ')} as your browser. Say "what do you remember" and forget the one that is wrong.` +
+        (opened.length === preference.browsers.length
+          ? ''
+          : ` I can open pages only in Brave, Chrome, Edge or Firefox. ${example}`),
+      actions: opened.map((name) => ({
         type: 'command',
         label: `Open in ${name}`,
         text: redo(name.toLowerCase()),
@@ -75,7 +82,7 @@ export function mineRefused(
     tone: 'warning',
     icon: 'web',
     title: `I can't open pages in ${preference.browser} yet`,
-    detail: 'I can open them in Brave, Chrome, Edge or Firefox. Say which, and I will.',
+    detail: `I can open them in Brave, Chrome, Edge or Firefox. ${example}`,
   });
   return { cards: [card], speech: "I can't open pages in your browser yet.", failed: true };
 }
