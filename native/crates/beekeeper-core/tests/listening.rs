@@ -248,7 +248,7 @@ fn a_soft_continuation_is_waited_for_not_cut_at_the_end() {
 fn a_quiet_word_begun_just_before_the_end_is_heard_out() {
     let mut listening = listening(
         Mode::Command,
-        &[(120, "open youtube"), (700, "open youtube in brave")],
+        &[(120, "open youtube"), (900, "open youtube in brave")],
     );
     let mut clock = 0;
     feed(&mut listening, true, 600, &mut clock);
@@ -257,8 +257,12 @@ fn a_quiet_word_begun_just_before_the_end_is_heard_out() {
         .into_iter()
         .map(|(_, event)| event)
         .collect();
-    for _ in 0..10 {
-        events.extend(listening.push(&[0.01; CHUNK], RATE, &judge));
+    // 300 ms of a soft word, with a dip in it.
+    for level in [0.01, 0.001]
+        .into_iter()
+        .chain(std::iter::repeat_n(0.01, 15))
+    {
+        events.extend(listening.push(&[level; CHUNK], RATE, &judge));
     }
     assert!(
         events.iter().all(|event| !matches!(event, Event::Final(_))),
