@@ -236,18 +236,8 @@ kept in its own sealed file (on Windows), apart from the app's memory, and is se
 is kept in the Windows Credential Manager (the Keychain on macOS, elsewhere a file in its data folder that only you can
 read), never in the settings file, and is sent only to the service it was saved for. On its first start a release build
 copies the model keys that the app had saved (Azure's and your added models') into the Credential Manager, each for the
-address it was saved for; the app's `secrets.json` is only read. A request that no command
-reads goes to the model that you chose in its setup, or to one that you added: the words, the day and time, the program
-in front and up to three earlier exchanges. With its own model on this PC, or "Keep questions on this PC" on, they stay
-here; a model off this PC gets them only with that off, and never words about your own things or an earlier exchange
-about them. A model on this PC is also given the selected text when the words point at the screen. While "Plan tasks" is
-on, the model may act as Guardian lets it, and each of its steps is written to `model-steps.jsonl` in the data folder
-(the time, the command and Guardian's say, no words). A command that you often say as it stands runs as soon as you
-stop, which is read from the saved history alone. A release build named "Beekeeper Rust" also updates itself: it asks
-GitHub for the newest release, downloads a newer installer into its data folder (`updates/`), checked against the
-SHA-256 that GitHub lists, and runs it only when you press "Restart to update".
-kept in its own sealed file (on Windows), apart from the app's memory, and is sent nowhere. What no command reads goes
-to the model that you chose in its setup: with its own model on this PC, or "Keep questions on this PC" on, it stays
+address it was saved for; the app's `secrets.json` is only read. What no command reads goes to the model that you chose
+in its setup, or to one that you added: with its own model on this PC, or "Keep questions on this PC" on, it stays
 here; with your key, or a cloud model that you added, it goes to that service (the table below). The model is given the
 words, the day and time, the program in front and up to three earlier exchanges; a model off this PC is never given words
 about your own things or with a password or key in them (a token, or one given with its name, also "my password is …"),
@@ -256,7 +246,10 @@ selected text when the words point at the screen. While "Plan tasks" is on, the 
 Guardian lets it, and each of its steps is written to `model-steps.jsonl` in the data folder (the time, the command and
 Guardian's say, no words). A command that you often say as it stands runs as soon as you stop, which is read from the
 saved history alone. While you are still saying a request for the weather, the forecast may be fetched for the city you
-saved, or for where this PC was found in the last six hours; nothing that a finished request would not send.
+saved, or for where this PC was found in the last six hours; nothing that a finished request would not send. A release
+build named "Beekeeper Rust" also updates itself: it asks GitHub for the newest release, downloads a newer installer into
+its data folder (`updates/`), checked against the SHA-256 that GitHub lists, and runs it only when you press "Restart to
+update".
 
 ## What can use the network
 
