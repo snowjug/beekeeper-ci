@@ -22,6 +22,7 @@ use beekeeper_speech::engine::threads;
 use beekeeper_speech::hub::{Device, Hub, Recording, Tap};
 use beekeeper_speech::online::Online;
 use chrono::{Local, Utc};
+use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
 pub use beekeeper_core::listening::Mode;
@@ -208,8 +209,18 @@ impl Ears {
     }
 }
 
-/// At the start: the recogniser is loaded, or downloaded where there is something to hear (the wake word, or a model to
-/// read with), and kept.
+/// A recogniser that the person asked to download brings the live listening with it.
+pub fn asked(app: &AppHandle, input: &Value) {
+    if input["pack"]
+        .as_str()
+        .is_some_and(|pack| pack.starts_with("whisper-"))
+    {
+        app.state::<Ears>().packs.ensure(LISTENING_PACK);
+    }
+}
+
+/// At the start, and when the voice settings change: the recogniser is loaded, or downloaded once the wake word is on,
+/// and kept.
 pub fn warm(app: &AppHandle) {
     let settings = app.state::<Shell>().settings();
     let voice = &settings["voice"];
@@ -221,7 +232,7 @@ pub fn warm(app: &AppHandle) {
     let checked = std::env::var_os("BEEKEEPER_MIC_WAV").is_some();
     if ears.packs.folder(LISTENING_PACK).is_some() {
         ears.load();
-    } else if checked || voice["wakeWord"] == true || app.state::<Speech>().hears() {
+    } else if checked || voice["wakeWord"] == true {
         ears.packs.ensure(LISTENING_PACK);
     }
 }
