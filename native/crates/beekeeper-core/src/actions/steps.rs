@@ -35,10 +35,71 @@ const KEPT_FROM_MODELS: [&str; 13] = [
 const MEANT_STEP: f64 = 0.7;
 /// From this score an installed app is the one that was named.
 const APP_MATCH: f64 = 0.75;
+/// The most commands of one request that are done in turn here; longer ones are a model's.
+const MOST_STEPS: usize = 3;
 
 patterns! {
     // A step whose object is what the search found ("email them to sam"): the search and that step are one request.
     OF_WHAT_WAS_FOUND = r"(?i)^[\w-]+(?:\s+(?:me|us))?(?:\s+(?:all|both|some|a\s+copy)(?:\s+of)?)?(?:\s+(?:about|to|with|on))?\s+(?:it|them|those|these|(?:that|this)(?!\s+(?:window|app|tab|pc|computer|screen|timer|alarm|reminder|note|stopwatch|volume|brightness|sound|music|song|video|track)\b)|the\s+(?:(?:first|second|third|top|best|last)\s+)?(?:results?|ones?|links?|pages?))\b";
+    // Where one command may end and the next begin.
+    JOINS = r"(?i)\s*(?:,\s*)?\b(?:and then|and also|after that|then|and|aur phir|aur|phir)\b\s*|\s*;\s*";
+}
+
+/// "mute and lock my pc", "close Discord and open Spotify": the commands of a request that no one command reads, each
+/// with its words. None unless every part is a command of its own (a model takes what is left).
+pub(super) fn in_turn(
+    text: &str,
+    intent: Option<&Intent>,
+    context: &Context,
+    run: &Run,
+) -> Option<Vec<(String, Intent)>> {
+    if intent.is_some_and(|intent| intent.score >= MEANT_STEP) {
+        return None;
+    }
+    let parts: Vec<&str> = js::split(&JOINS, text)
+        .into_iter()
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    if !(2..=MOST_STEPS).contains(&parts.len()) {
+        return None;
+    }
+    let keeps = keeps_said(text);
+    parts
+        .into_iter()
+        .map(|part| {
+            let step = commands::parse(part, context)?;
+            // A guess at an app's name only when an app has it; no search engine is told words that stay here.
+            let meant = step.score >= MEANT_STEP
+                && !(matches!(step.id, "open-app" | "close-app")
+                    && step.score < 0.9
+                    && !names_an_app(&step, run))
+                && !(keeps && SEARCHES_THE_WEB.contains(&step.id));
+            meant.then(|| (part.to_string(), step))
+        })
+        .collect()
+}
+
+/// Each command in turn, until one is ended ("stop", Esc).
+pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> Outcome {
+    let mut all = Outcome::default();
+    let mut speech = Vec::new();
+    for (words, intent) in steps {
+        if run.ticket.ended() {
+            break;
+        }
+        let done = answer(words, Some(intent), run);
+        all.cards.extend(done.cards);
+        speech.extend(done.speech);
+        all.pin |= done.pin;
+        all.auto_close_ms = done.auto_close_ms;
+        all.close_now = done.close_now;
+        all.context = done.context;
+    }
+    // A question of an earlier step keeps the bar.
+    all.close_now &= !all.pin;
+    all.speech = (!speech.is_empty()).then(|| speech.join(" "));
+    all
 }
 
 /// A search and the step that it goes on to.

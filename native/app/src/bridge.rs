@@ -19,6 +19,7 @@ use crate::desk::{self, Desk};
 use crate::dictation;
 use crate::glow;
 use crate::latency;
+use crate::models::Models;
 use crate::onboarding;
 use crate::preferences::{self, SETTINGS};
 use crate::shell::{self, Shell};
@@ -125,6 +126,11 @@ pub async fn ipc_slow(
                 shell::on_main(&app, onboarding::close);
                 Ok(Value::Null)
             }
+            "llm:status" => Ok(app.state::<Models>().look(&app.state::<Shell>().settings())),
+            "llm:use" => app.state::<Models>().use_choice(&app, &input),
+            "llm:cancel" => Ok(app
+                .state::<Models>()
+                .cancel(&app.state::<Shell>().settings())),
             "assistant:submit" => {
                 latency::reached("asked");
                 let shell = app.state::<Shell>();

@@ -1,0 +1,344 @@
+[
+  [
+    "remember that I park on level B2",
+    {
+      "type": "remember",
+      "text": "I park on level B2"
+    }
+  ],
+  [
+    "Remember that my sister is Maya.",
+    {
+      "type": "remember",
+      "text": "my sister is Maya"
+    }
+  ],
+  [
+    "remember: the spare key is under the mat",
+    {
+      "type": "remember",
+      "text": "the spare key is under the mat"
+    }
+  ],
+  [
+    "please remember that I like tea and coffee",
+    {
+      "type": "remember",
+      "text": "I like tea and coffee"
+    }
+  ],
+  [
+    "Please, remember that I am allergic to peanuts!",
+    {
+      "type": "remember",
+      "text": "I am allergic to peanuts"
+    }
+  ],
+  [
+    "can you remember that the meeting is at 3?",
+    {
+      "type": "remember",
+      "text": "the meeting is at 3"
+    }
+  ],
+  [
+    "could you please remember that I open at nine and close at five",
+    {
+      "type": "remember",
+      "text": "I open at nine and close at five"
+    }
+  ],
+  [
+    "would you remember that who is Maya?",
+    {
+      "type": "not-understood",
+      "why": "compound"
+    }
+  ],
+  [
+    "remember that what I prefer is tea",
+    {
+      "type": "remember",
+      "text": "what I prefer is tea"
+    }
+  ],
+  [
+    "remember that when did I buy it",
+    {
+      "type": "not-understood",
+      "why": "compound"
+    }
+  ],
+  [
+    "remember that I like tea and open chrome",
+    {
+      "type": "not-understood",
+      "why": "compound"
+    }
+  ],
+  [
+    "remember that I like tea then close discord",
+    {
+      "type": "not-understood",
+      "why": "compound"
+    }
+  ],
+  [
+    "remember that the milk is out. buy more",
+    {
+      "type": "not-understood",
+      "why": "compound"
+    }
+  ],
+  [
+    "remember that I like reading, and play it",
+    {
+      "type": "not-understood",
+      "why": "compound"
+    }
+  ],
+  [
+    "remember that",
+    {
+      "type": "not-understood",
+      "why": "empty"
+    }
+  ],
+  [
+    "remember that   ",
+    {
+      "type": "not-understood",
+      "why": "empty"
+    }
+  ],
+  [
+    "remember that please",
+    {
+      "type": "not-understood",
+      "why": "empty"
+    }
+  ],
+  [
+    "remember to buy milk",
+    {
+      "type": "not-understood",
+      "why": "unsupported"
+    }
+  ],
+  [
+    "remember me",
+    {
+      "type": "not-understood",
+      "why": "unsupported"
+    }
+  ],
+  [
+    "remembering things is hard",
+    null
+  ],
+  [
+    "do you remember the alamo",
+    null
+  ],
+  [
+    "remember that my password is tiger123",
+    {
+      "type": "not-understood",
+      "why": "secret"
+    }
+  ],
+  [
+    "remember that my PIN is 4937",
+    {
+      "type": "not-understood",
+      "why": "secret"
+    }
+  ],
+  [
+    "remember: the wifi key is in the drawer",
+    {
+      "type": "not-understood",
+      "why": "secret"
+    }
+  ],
+  [
+    "remember that  İstanbul is where I was born ",
+    {
+      "type": "remember",
+      "text": "İstanbul is where I was born"
+    }
+  ],
+  [
+    "remember that my naïve café is on the corner please",
+    {
+      "type": "remember",
+      "text": "my naïve café is on the corner"
+    }
+  ],
+  [
+    "remember that my browser is Brave",
+    {
+      "type": "remember",
+      "text": "my browser is Brave"
+    }
+  ],
+  [
+    "remember, that​ I use Brave as my browser",
+    {
+      "type": "remember",
+      "text": "I use Brave as my browser"
+    }
+  ],
+  [
+    "remember that “quoted words” are fine…",
+    {
+      "type": "remember",
+      "text": "“quoted words” are fine"
+    }
+  ],
+  [
+    "forget that",
+    {
+      "type": "forget-that"
+    }
+  ],
+  [
+    "forget this one",
+    {
+      "type": "forget-that"
+    }
+  ],
+  [
+    "Please forget that memory.",
+    {
+      "type": "forget-that"
+    }
+  ],
+  [
+    "forget it",
+    null
+  ],
+  [
+    "forget about it",
+    null
+  ],
+  [
+    "forget number 2",
+    {
+      "type": "forget-number",
+      "number": 2
+    }
+  ],
+  [
+    "forget 3",
+    {
+      "type": "forget-number",
+      "number": 3
+    }
+  ],
+  [
+    "forget item #4",
+    {
+      "type": "forget-number",
+      "number": 4
+    }
+  ],
+  [
+    "forget the second one",
+    {
+      "type": "forget-number",
+      "number": 2
+    }
+  ],
+  [
+    "forget the tenth memory",
+    {
+      "type": "forget-number",
+      "number": 10
+    }
+  ],
+  [
+    "forget number 1234",
+    null
+  ],
+  [
+    "forget everything",
+    {
+      "type": "forget-all"
+    }
+  ],
+  [
+    "forget all of it",
+    {
+      "type": "forget-all"
+    }
+  ],
+  [
+    "forget everything you know about me",
+    {
+      "type": "forget-all"
+    }
+  ],
+  [
+    "forget memory abcdefgh-123 version 4",
+    {
+      "type": "forget-exact",
+      "id": "abcdefgh-123",
+      "version": 4
+    }
+  ],
+  [
+    "forget memory short version 1",
+    null
+  ],
+  [
+    "what do you remember",
+    {
+      "type": "show"
+    }
+  ],
+  [
+    "What do you remember?",
+    {
+      "type": "show"
+    }
+  ],
+  [
+    "what do you know about me",
+    {
+      "type": "show"
+    }
+  ],
+  [
+    "show me what you remember",
+    {
+      "type": "show"
+    }
+  ],
+  [
+    "list my memories",
+    {
+      "type": "show"
+    }
+  ],
+  [
+    "tell me everything you remember",
+    {
+      "type": "show"
+    }
+  ],
+  [
+    "show the memory",
+    {
+      "type": "show"
+    }
+  ],
+  [
+    "show my memory usage",
+    null
+  ],
+  [
+    "what is in memory",
+    null
+  ]
+]
