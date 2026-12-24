@@ -20,13 +20,23 @@ function browserOf(token: Tok): string | null {
 const inBrowser =
   (rule: Rule): Rule =>
   (u) => {
-    const at = u.toks.findIndex((token) => browserOf(token) !== null);
-    const after = BROWSER_WORD.test(u.toks[at + 1]?.text ?? '') ? at + 2 : at + 1;
-    const place = u.toks[after]?.sym;
-    if (at < 0 || (place !== 'IN' && place !== 'ON')) return rule(u);
-    const read = rule(new Utterance([...u.toks.slice(0, at), ...u.toks.slice(after + 1)]));
+    const placed = (index: number): number =>
+      BROWSER_WORD.test(u.toks[index + 1]?.text ?? '') ? index + 2 : index + 1;
+    // The first browser that a place follows: "firefox ke features chrome mein …" is Chrome.
+    const at = u.toks.findIndex((token, index) => {
+      const place = u.toks[placed(index)]?.sym;
+      return browserOf(token) !== null && (place === 'IN' || place === 'ON');
+    });
     const named = u.toks[at];
-    return read === null || named === undefined ? rule(u) : `${read} in ${browserOf(named) ?? ''}`;
+    if (named === undefined) return rule(u);
+    const rest = [...u.toks.slice(0, at), ...u.toks.slice(placed(at) + 1)];
+    const read = rule(new Utterance(rest));
+    if (read !== null) return `${read} in ${browserOf(named) ?? ''}`;
+    // The browser alone ("chrome mein kholo") is what is opened. With something else said, the browser is not read as it: "brave mein youtube search
+    // karo" searches for no "brave".
+    return rest.some((token) => ['APP', 'W', 'DOMAIN', 'SEARCH'].includes(token.sym))
+      ? null
+      : rule(u);
   };
 
 // ---------------------------------------------------------------------------

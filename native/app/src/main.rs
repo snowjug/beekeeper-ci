@@ -11,6 +11,7 @@ mod dictation;
 mod escape;
 mod glow;
 mod latency;
+mod listen;
 mod microphone;
 mod onboarding;
 mod preferences;

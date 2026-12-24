@@ -1907,10 +1907,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - It starts at sign-in only while `general.startWithWindows` is on (the switch of the settings window or of the tray,
   shared with the Electron app), in a release build, under its own name ("Beekeeper Rust"): in your Run key on Windows,
   in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; off, the entry is removed. No other page can change it.
-- On Windows a release build takes over from the Electron app: at start, and 15 and 60 s later, a running
-  `Beekeeper.exe` with `resources\app.asar` beside it is told that the session ends (so that it saves) and is ended, and
-  that app's start at sign-in (`com.atharv.beekeeper` in your Run key) is removed once this app's is registered, if it is
-  to start at all.
+- On Windows a release build takes over from the Electron app: before it first copies that app's notes, timers and
+  history, and at each start and 15 and 60 s later, a running `Beekeeper.exe` with `resources\app.asar` beside it is told
+  that the session ends (so that it saves) and is ended, and that app's start at sign-in (`com.atharv.beekeeper` in your
+  Run key) is removed once this app's is registered, if it is to start at all.
 - A screenshot is taken only when a request or the Studio's "New capture" asks for one, of the screen under the pointer,
   with Beekeeper's own windows left out, and saved as a new file (never over another): a requested one in
   Pictures/Beekeeper, and what Capture Studio takes or saves in the folder set for screenshots in the settings, else

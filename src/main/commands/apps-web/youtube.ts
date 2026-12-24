@@ -10,7 +10,7 @@ import {
   youtubeInBrowser,
   type BrowserAsked,
 } from './browsers';
-import { browserFailure, goesOn, OPEN_BROWSER, spoken, tidyQuery } from './cards';
+import { browserFailure, goesOn, mineRefused, OPEN_BROWSER, spoken, tidyQuery } from './cards';
 
 export interface YouTubeSlots {
   query: string;
@@ -84,6 +84,8 @@ export const youtubeCommand = defineCommand<YouTubeSlots>({
 
   async run({ query, browser: asked }, ctx) {
     const url = `${SEARCH_URL}${encodeURIComponent(query)}`;
+    const refused = mineRefused(asked, ctx, (name) => `play ${query} on youtube in ${name}`);
+    if (refused !== null) return refused;
     const browser = resolveBrowser(asked, ctx);
     let opened = false;
     try {

@@ -38,6 +38,12 @@ pub fn base_url(value: &str) -> Option<String> {
     (bare && safe).then(|| url.as_str().trim_end_matches(['/', '?', '#']).to_string())
 }
 
+/// Where an address leads (scheme, host and port), which a saved key is bound to (`originOfAddress`).
+pub fn origin(address: &str) -> Option<String> {
+    let origin = Url::parse(address.trim()).ok()?.origin();
+    origin.is_tuple().then(|| origin.ascii_serialization())
+}
+
 /// Ollama answers its cloud models at its address on this PC and sends what it is asked on to its own servers.
 fn passed_on(model: &str) -> bool {
     let model = model.to_ascii_lowercase();

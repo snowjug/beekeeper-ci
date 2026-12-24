@@ -11,13 +11,15 @@ publish.workspace = true
 beekeeper-core = { path = "../beekeeper-core" }
 cpal = "0.18"
 flate2 = "1"
+hound = "3.5"
 libloading = "0.8"
 serde_json.workspace = true
 sha2 = "0.10"
 tar = "0.4"
 
 [dev-dependencies]
-hound = "3.5"
+# The zone of the command engine in the latency benchmark.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [lints]
 workspace = true

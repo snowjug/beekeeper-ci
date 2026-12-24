@@ -4,7 +4,7 @@ import { failureForLog } from '@shared/failure';
 import { SystemError } from '../../system/types';
 import { maskQuotes } from '../lib/thisPc';
 import type { RunContext } from '../types';
-import type { BrowserAsked } from './browsers';
+import { resolveBrowser, type BrowserAsked } from './browsers';
 
 export interface StatusOptions {
   tone: CardTone;
@@ -42,6 +42,42 @@ export function failureResult(ctx: RunContext, action: string, error: unknown): 
     detail,
   });
   return { cards: [card], speech: `Sorry, I couldn't ${action}.`, failed: true };
+}
+
+/**
+ * "my browser" that the memory says is one that a page cannot be opened in (Opera, Vivaldi), or says is two: nothing is opened, and the user is told or asked.
+ * `redo` words the same request for a browser that is named. What is spoken names no browser, as it may go to a voice in the cloud. Null otherwise.
+ */
+export function mineRefused(
+  asked: BrowserAsked | undefined,
+  ctx: RunContext,
+  redo: (browser: string) => string,
+): CommandResult | null {
+  if (asked !== 'mine') return null;
+  const preference = ctx.services.memory?.browser();
+  if (preference?.state === 'conflict') {
+    const card = statusCard(ctx, {
+      tone: 'warning',
+      icon: 'web',
+      title: 'Which browser?',
+      detail: `I remember ${preference.browsers.join(' and ')} as your browser. Say "what do you remember" and forget the one that is wrong.`,
+      actions: preference.browsers.map((name) => ({
+        type: 'command',
+        label: `Open in ${name}`,
+        text: redo(name.toLowerCase()),
+      })),
+    });
+    const speech = 'Which browser? I remember more than one.';
+    return { cards: [card], speech, pin: true, failed: true };
+  }
+  if (preference?.state !== 'known' || resolveBrowser(asked, ctx) !== undefined) return null;
+  const card = statusCard(ctx, {
+    tone: 'warning',
+    icon: 'web',
+    title: `I can't open pages in ${preference.browser} yet`,
+    detail: 'I can open them in Brave, Chrome, Edge or Firefox. Say which, and I will.',
+  });
+  return { cards: [card], speech: "I can't open pages in your browser yet.", failed: true };
 }
 
 /**
@@ -160,7 +196,7 @@ export function goesOn(words: string): boolean {
 /**
  * "Open chrome and …", "take me to bing then …": a browser (or a search site) opened for what follows. The first group is its name.
  */
-export const OPEN_BROWSER = String.raw`(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(google\s+chrome(?:\s+browser)?|google|bing|(?:chrome|microsoft\s+edge|edge|firefox|brave)(?:\s+browser)?|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)`;
+export const OPEN_BROWSER = String.raw`(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(google\s+chrome(?:\s+browser)?|google|bing|(?:chrome|microsoft\s+edge|edge|mozilla\s+firefox|firefox|fire\s+fox|brave)(?:\s+browser)?|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)`;
 
 /** Collapses whitespace and caps the length of text taken from the user. */
 export function tidyQuery(text: string, maxLength = 200): string {
