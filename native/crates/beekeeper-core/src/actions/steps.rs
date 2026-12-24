@@ -9,7 +9,7 @@ use crate::commands::normalize::normalize;
 use crate::commands::this_pc::{keeps_said, mask_quotes};
 use crate::commands::web::js::{self, patterns};
 use crate::commands::web::{asks_how, split_step};
-use crate::commands::{self, Context, Intent};
+use crate::commands::{self, Context, Intent, Turn};
 use crate::processes::match_processes;
 
 /// The commands that only search the web, which a step said after them does not belong to.
@@ -45,6 +45,8 @@ patterns! {
     JOINS = r"(?i)\s*(?:,\s*)?\b(?:and then|and also|after that|then|and|aur phir|aur|phir uske baad|uske baad|phir)\b\s*|\s+(?:और फिर|उसके बाद|और|फिर)\s+|\s*;\s*";
     // "pehle mute karo phir lock karo": "first" only says the order.
     FIRST = r"(?i)^(?:first|pehle|pahle|पहले)\s+";
+    // A search and then what to do with what it found ("… and open it").
+    THEN_OPEN = r"(?i)^(.+?)\s*(?:,\s*)?\b(?:and then|and also|after that|then|and)\s+((?:open|show|reveal|launch|start)\s+.+)$";
 }
 
 /// "mute and lock my pc", "close Discord and open Spotify": the commands of a request that no one command reads whole,
@@ -336,6 +338,76 @@ pub(super) fn search_then_step(text: &str, compound: &Compound, run: &Run) -> Ou
         context: done.context,
         keeps_here: false,
     }
+}
+
+/// A file search that goes on to open or show what it finds ("find files named budget and open it"): the search's
+/// words and command, and what follows.
+pub(super) struct SearchOpen<'t> {
+    head: &'t str,
+    search: Intent,
+    follow: &'t str,
+}
+
+pub(super) fn search_and_open<'t>(text: &'t str, context: &Context) -> Option<SearchOpen<'t>> {
+    // A quoted title may hold "and open".
+    if mask_quotes(text) != text {
+        return None;
+    }
+    let groups = js::captures(&THEN_OPEN, text)?;
+    let (head, follow) = (groups[1]?, groups[2]?);
+    let search = commands::parse(head, context).filter(|intent| intent.id == "search-files")?;
+    let listed = json!({ "found": [{ "path": "a", "kind": "file" }] });
+    read_of_list(follow, listed, context)?;
+    Some(SearchOpen {
+        head,
+        search,
+        follow,
+    })
+}
+
+/// `words` read as the next request after a search that showed `listed`; only what opens or shows an entry of it.
+fn read_of_list(words: &str, listed: Value, context: &Context) -> Option<Intent> {
+    let turns = [Turn {
+        command_id: Some("search-files".to_string()),
+        context: listed,
+        at: context.now,
+        ..Turn::default()
+    }];
+    let after = Context {
+        now: context.now,
+        zone: context.zone,
+        heard: context.heard,
+        turns: &turns,
+    };
+    commands::parse(words, &after).filter(|intent| intent.id == "found-file")
+}
+
+/// The search, then what the rest names of what it found; "it" only when it found one. The command whose turn it is.
+pub(super) fn search_then_open(asked: SearchOpen, run: &Run) -> (Outcome, Intent) {
+    let mut found = answer(asked.head, Some(&asked.search), run);
+    if run.ticket.ended() {
+        return (found, asked.search);
+    }
+    let listed = found.context.clone().unwrap_or_default();
+    let count = listed["found"].as_array().map_or(0, Vec::len);
+    let Some(open) = read_of_list(asked.follow, listed, run.context) else {
+        if count > 1 {
+            found.speech = Some(format!(
+                "I found {count} matches. Say \"open 1\", or the number of the one you want."
+            ));
+        }
+        return (found, asked.search);
+    };
+    let then = answer(asked.follow, Some(&open), run);
+    if then.cards.iter().any(|card| card["tone"] == "success") {
+        found.speech = Some("I found it and opened it.".to_string());
+        if open.slots["action"] == "reveal" || open.slots["entry"]["kind"] == "folder" {
+            found.speech = Some("I found it and showed it in its folder.".to_string());
+        }
+    }
+    found.cards.extend(then.cards);
+    found.context = then.context.or(found.context);
+    (found, open)
 }
 
 /// The search, with a card that says the rest of the sentence was not done.

@@ -3964,6 +3964,55 @@ impl Drop for Home {
 }
 
 #[test]
+fn a_search_can_go_on_to_open_what_it_found() {
+    let home = Home::new("then", &["Documents/Resume.pdf", "Documents/budget.csv"]);
+    std::fs::write(home.0.join("Downloads/budget 2.txt"), "x").unwrap();
+    let fake = Fake {
+        files: Some(home.files()),
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let on = json!({ "tools": { "files": true } });
+    let opened = send(&fake, &kept, "find files named resume and open it", &on);
+    assert_eq!(opened["cards"][0]["title"], "Found 1 match", "{opened}");
+    assert_eq!(opened["cards"][2]["title"], "Opened Resume.pdf", "{opened}");
+    assert_eq!(opened["speech"], "I found it and opened it.");
+    assert_eq!(fake.log.take(), ["open-found Resume.pdf"]);
+    // "it" of several is none of them.
+    let asked = send(&fake, &kept, "find files named budget, then open it", &on);
+    assert_eq!(asked["cards"].as_array().unwrap().len(), 2, "{asked}");
+    assert!(fake.log.take().is_empty());
+    assert!(
+        asked["speech"]
+            .as_str()
+            .unwrap()
+            .starts_with("I found 2 matches. Say")
+    );
+    let shown = send(
+        &fake,
+        &kept,
+        "find files named budget and show the first one in explorer",
+        &on,
+    );
+    assert_eq!(
+        shown["speech"], "I found it and showed it in its folder.",
+        "{shown}"
+    );
+    assert_eq!(fake.log.take().len(), 1);
+    // And the list it showed is the one that the next words mean.
+    let next = send(&fake, &kept, "open 2", &on);
+    assert_eq!(
+        next["cards"][0]["title"]
+            .as_str()
+            .unwrap()
+            .split(' ')
+            .next(),
+        Some("Opened"),
+        "{next}"
+    );
+}
+
+#[test]
 fn files_are_found_and_shown_or_opened_by_their_number() {
     let home = Home::new(
         "find",

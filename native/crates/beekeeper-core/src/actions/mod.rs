@@ -488,15 +488,19 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     if saved.is_some() {
         intent = None;
     }
+    // "find files named budget and open it" searches, and then opens what it found.
+    let opens = (!single && saved.is_none() && !rewritten_private)
+        .then(|| steps::search_and_open(read, &context))
+        .flatten();
     // "search for cats and close Discord" does both. A rewriting may drop words that keep it all to this PC.
-    let two = (!single && saved.is_none() && !rewritten_private)
+    let two = (!single && saved.is_none() && opens.is_none() && !rewritten_private)
         .then(|| steps::search_and_step(read, intent.as_ref(), &context))
         .flatten()
         .filter(|compound| compound.is_meant(&run));
     // "mute and lock my pc" does both too: the parts are split from the words as said, each read as it is.
     let several = match two {
         Some(_) => None,
-        None if single || saved.is_some() => None,
+        None if single || saved.is_some() || opens.is_some() => None,
         None => steps::in_turn(text, intent.as_ref(), &context, &run),
     };
     // A button of a question that is gone ("open" and an app's key) is never searched for.
@@ -504,28 +508,34 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     // Several commands in turn: whose turn it is, and what "copy that" means after them.
     let (mut turn_step, mut steps_said) = (None, None);
     let mut chosen = None;
-    let mut outcome = match (&two, &several) {
-        (Some(compound), _) => steps::search_then_step(read, compound, &run),
-        (None, Some(steps)) => {
-            let done = steps::one_by_one(steps, &run);
-            (turn_step, steps_said) = (done.turn, done.answer);
-            done.outcome
+    let mut outcome = if let Some(asked) = opens {
+        let (outcome, turn) = steps::search_then_open(asked, &run);
+        chosen = Some(turn);
+        outcome
+    } else {
+        match (&two, &several) {
+            (Some(compound), _) => steps::search_then_step(read, compound, &run),
+            (None, Some(steps)) => {
+                let done = steps::one_by_one(steps, &run);
+                (turn_step, steps_said) = (done.turn, done.answer);
+                done.outcome
+            }
+            (None, None) if expired => open::expired_choice(&run),
+            (None, None) if saved.is_some() => {
+                let ran = saved.take().unwrap_or_default();
+                (chosen, steps_said) = (ran.step, ran.answer);
+                ran.outcome
+            }
+            // No command: a ringing alarm's "stop", else the user's model, else a search.
+            (None, None) if intent.is_none() => {
+                scheduled::rung_alarm(read, &run).unwrap_or_else(|| {
+                    let (outcome, done) = model::or_fallback(text, settings, &run);
+                    chosen = done;
+                    outcome
+                })
+            }
+            (None, None) => answer(read, intent.as_ref(), &run),
         }
-        (None, None) if expired => open::expired_choice(&run),
-        (None, None) if saved.is_some() => {
-            let ran = saved.take().unwrap_or_default();
-            (chosen, steps_said) = (ran.step, ran.answer);
-            ran.outcome
-        }
-        // No command: a ringing alarm's "stop", else the user's model, else a search.
-        (None, None) if intent.is_none() => {
-            scheduled::rung_alarm(read, &run).unwrap_or_else(|| {
-                let (outcome, done) = model::or_fallback(text, settings, &run);
-                chosen = done;
-                outcome
-            })
-        }
-        (None, None) => answer(read, intent.as_ref(), &run),
     };
     if chosen.is_some() {
         intent = chosen;
