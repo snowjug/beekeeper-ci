@@ -131,6 +131,8 @@ pub enum Audio {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Listening {
     Woke,
+    /// The microphone is let go of while something else has it, until it is asked for again.
+    Paused,
     /// The microphone could not be opened, or stopped.
     Trouble(String),
 }
@@ -164,6 +166,8 @@ impl WakeProblem {
 #[derive(Debug, PartialEq, Eq)]
 pub enum WakeReport {
     Woke,
+    /// The microphone is let go of while something else has it.
+    Paused,
     /// For the user, who turned the wake word on: it cannot listen. Once at most, and never once `stop` is set.
     Off(WakeProblem),
     /// For the log.
@@ -210,6 +214,7 @@ pub fn keep_listening<E: Engine, M>(
                     retry,
                     |listening| match listening {
                         Listening::Woke => report(WakeReport::Woke),
+                        Listening::Paused => report(WakeReport::Paused),
                         Listening::Trouble(why) => {
                             report(WakeReport::Trouble(why));
                             if unopened.get() {
@@ -358,11 +363,16 @@ impl<E: Engine> WakeListener<E> {
     ) -> Result<(), E::Error> {
         let started = Instant::now();
         let stopped = || stop.load(Ordering::Acquire);
+        let mut pause_told = false;
         while !stopped() {
             if paused() {
+                if !std::mem::replace(&mut pause_told, true) {
+                    told(Listening::Paused);
+                }
                 thread::sleep(GLANCE);
                 continue;
             }
+            pause_told = false;
             match open() {
                 Ok((audio, rate, _microphone)) => {
                     while !stopped() && !paused() {

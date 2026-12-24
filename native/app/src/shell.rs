@@ -159,6 +159,10 @@ pub fn page_ready(app: &AppHandle, label: &str) {
     for (channel, payload) in waiting {
         send(app, label, &channel, payload);
     }
+    // A screen that is opened again learns how the wake word is, which it was not there to hear.
+    if label == ONBOARDING {
+        app.state::<Wake>().tell(app, label);
+    }
 }
 
 fn assistant(app: &AppHandle) -> Option<WebviewWindow> {
@@ -400,14 +404,14 @@ fn other_pages(app: &AppHandle) -> impl Iterator<Item = &'static str> {
 /// settings as the window of `role` sees them.
 pub fn change_settings(app: &AppHandle, role: &str, patch: &Value) -> Result<Value, String> {
     let file = settings_file().ok_or("There is no folder for the settings.")?;
-    let (next, written) = documents::change_settings(&file, patch, Utc::now().timestamp_millis())?;
+    let next = documents::change_settings(&file, patch, Utc::now().timestamp_millis(), |next| {
+        let applied = next.clone();
+        on_main(app, move |app| apply_settings(app, applied));
+    })?;
     // Turned on, the wake word gets its model, which it can't listen without.
     if patch["voice"]["wakeWord"] == true {
         app.state::<Wake>().ensure_model(app);
     }
-    let applied = next.clone();
-    on_main(app, move |app| apply_settings(app, applied));
-    written.map_err(|error| format!("Your change couldn't be saved: {}", error.kind()))?;
     Ok(settings::view_for(
         role,
         &settings::for_native(next),
