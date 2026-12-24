@@ -278,6 +278,8 @@ struct Entry {
     running: Option<Ticket>,
     /// The countdown card, while the countdown runs.
     counting: Option<Value>,
+    /// Something waits out the countdown.
+    waited: bool,
     /// The answer that the button got, and when.
     done: Option<(i64, Value)>,
 }
@@ -304,6 +306,7 @@ impl Confirmations {
             pending,
             running: None,
             counting: None,
+            waited: false,
             done: None,
         });
     }
@@ -331,6 +334,14 @@ impl Confirmations {
         }
         entry.running = Some(ticket.clone());
         Found::Run(entry.pending.clone())
+    }
+
+    /// Whether the caller is the one to wait out the countdown of `id`: true once, however often the yes is given.
+    pub fn claim_countdown(&mut self, id: &str) -> bool {
+        self.entries
+            .iter_mut()
+            .find(|entry| entry.id == id && entry.counting.is_some())
+            .is_some_and(|entry| !std::mem::replace(&mut entry.waited, true))
     }
 
     /// The countdown of `id` begins; its card is what a second yes gets.

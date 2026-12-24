@@ -245,6 +245,11 @@ impl Desk {
         lock(&self.confirms).disarm_power();
     }
 
+    /// See `Confirmations::claim_countdown`.
+    pub fn claim_countdown(&self, id: &str) -> bool {
+        lock(&self.confirms).claim_countdown(id)
+    }
+
     /// Drops the question, or all of them; how many.
     pub fn cancel_pending(&self, id: Option<&str>) -> usize {
         lock(&self.confirms).cancel(id)
