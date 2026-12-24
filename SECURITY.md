@@ -1885,15 +1885,16 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   that it or the Electron app downloaded and checked. A page's recording is taken only while the microphone is allowed,
   at most a minute of it, and is not kept or written anywhere.
 - A page is given the microphone only while it is allowed and you see it listen: the bar while it is shown, the
-  dictation pill while a dictation records, and the first-run screen's microphone test; never a camera or the screen.
-  The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded, so nothing it records
-  outlives the dictation. The bar's page, once given the microphone, is loaded anew after the bar is hidden and its
-  reply has been said, at the latest after a minute, which ends any stream it kept. Switching the microphone off hides
-  the bar and loads these pages anew at once, which ends a recording.
   dictation pill while a dictation records, and the microphone tests of the first-run screen and the settings; never a
   camera or the screen. The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded,
-  so nothing it records outlives the dictation. Switching the microphone off hides the bar and loads these pages anew,
-  which ends a recording.
+  so nothing it records outlives the dictation. The bar's page, once given the microphone, is loaded anew after the bar
+  is hidden: at once after Esc or the hotkey, otherwise once a reply that was on its way has been said, at the latest
+  after a minute, which ends any stream it kept. Switching the microphone off hides the bar and loads these pages anew at
+  once, which ends a recording.
+- Where it can, the app hears the bar's requests and a dictation itself instead of their pages, with its own recogniser
+  on this PC: only while the bar is shown or the dictation runs. Hiding the bar, ending the dictation or switching the
+  microphone off ends it, and the microphone is let go of within a few seconds; the sound stays in memory and is not
+  kept.
 - Dictation types only into the window that had the keyboard when it started, never into Beekeeper, stops when that
   changes or the microphone is switched off, and waits for the shortcut's keys to be let go; what it may not type is left
   on the clipboard (nothing once the microphone is off). It types into no elevated window, unless Beekeeper itself runs
@@ -1955,8 +1956,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   folder (an edit never over the picture as taken), move those files to the bin, and set it as the wallpaper (a copy that
   did not become the wallpaper is not kept). In read-only mode none of these is done (a saved picture may still be shown
   in its folder). A button pressed while the capture still writes its files does nothing if "stop" comes while it
-  waits, and no second file is deleted after it. "Extract text" reads the picture on this PC; its "Search web" opens
-  Bing with that text.
+  waits, and no second file is deleted after it. "Share" sends only a file of the screenshot folders: onto the clipboard,
+  to Windows' own "Open with" (never while Beekeeper runs as administrator), or onto the clipboard with a new e-mail
+  that holds nothing but the subject. "Extract text" reads the picture on this PC; its "Search web" opens Bing with that
+  text.
 - Circle to Search reads the picture of the screen on this PC. Its actions, the automatic one of the settings too, copy,
   save (into Pictures/Beekeeper), open Bing or a link, and set a reminder only as long as the overlay is open and no Esc
   or "stop" came since it was asked for; in read-only mode none of them does (a sum is still shown, not copied). A link

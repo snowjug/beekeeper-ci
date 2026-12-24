@@ -41,8 +41,10 @@ const MOST_STEPS: usize = 3;
 patterns! {
     // A step whose object is what the search found ("email them to sam"): the search and that step are one request.
     OF_WHAT_WAS_FOUND = r"(?i)^[\w-]+(?:\s+(?:me|us))?(?:\s+(?:all|both|some|a\s+copy)(?:\s+of)?)?(?:\s+(?:about|to|with|on))?\s+(?:it|them|those|these|(?:that|this)(?!\s+(?:window|app|tab|pc|computer|screen|timer|alarm|reminder|note|stopwatch|volume|brightness|sound|music|song|video|track)\b)|the\s+(?:(?:first|second|third|top|best|last)\s+)?(?:results?|ones?|links?|pages?))\b";
-    // Where one command may end and the next begin.
-    JOINS = r"(?i)\s*(?:,\s*)?\b(?:and then|and also|after that|then|and|aur phir|aur|phir)\b\s*|\s*;\s*";
+    // Where one command may end and the next begin. The regex's `\b` is ASCII only, so Devanagari joins go by spaces.
+    JOINS = r"(?i)\s*(?:,\s*)?\b(?:and then|and also|after that|then|and|aur phir|aur|phir uske baad|uske baad|phir)\b\s*|\s+(?:और फिर|उसके बाद|और|फिर)\s+|\s*;\s*";
+    // "pehle mute karo phir lock karo": "first" only says the order.
+    FIRST = r"(?i)^(?:first|pehle|pahle|पहले)\s+";
 }
 
 /// "mute and lock my pc", "close Discord and open Spotify": the commands of a request that no one command reads whole,
@@ -64,8 +66,15 @@ pub(super) fn in_turn(
     let keeps = keeps_said(text);
     let steps: Vec<(String, Intent)> = parts
         .into_iter()
-        .map(|part| {
-            let step = commands::parse(part, context)?;
+        .enumerate()
+        .map(|(at, part)| {
+            let part = match at {
+                0 => js::replace_first(&FIRST, part, ""),
+                _ => part.to_string(),
+            };
+            // Hindi and Hinglish are read in their English rewriting, as a whole request is.
+            let (step, english) = commands::understand(&part, context);
+            let step = step?;
             // A guess at an app's name only when an app has it; no search engine is told words that stay here.
             let guess = matches!(step.id, "open-app" | "close-app") && step.score < 0.9;
             let meant = if guess {
@@ -74,7 +83,7 @@ pub(super) fn in_turn(
                 step.score >= MEANT_STEP
             };
             (meant && !(keeps && SEARCHES_THE_WEB.contains(&step.id)))
-                .then(|| (part.to_string(), step))
+                .then(|| (english.unwrap_or(part), step))
         })
         .collect::<Option<_>>()?;
     // A command that read the whole request is left whole (a note's words). One that read only one of its parts, as a
