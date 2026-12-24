@@ -28,6 +28,7 @@ fn a_slow_answer_does_not_become_the_latest_request() {
         at,
         text,
         source: "text",
+        as_one: false,
         command_id: None,
         cards: &[],
     };

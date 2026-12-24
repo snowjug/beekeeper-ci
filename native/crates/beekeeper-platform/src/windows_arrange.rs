@@ -4,7 +4,7 @@
 use std::sync::{Mutex, PoisonError};
 
 use beekeeper_core::actions::SystemError;
-use beekeeper_core::arrange::{Desktop, Monitor, Move, State, Window};
+use beekeeper_core::arrange::{Arranged, Desktop, Monitor, Move, State, Window};
 use beekeeper_core::scroll::engine::Area;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
@@ -172,12 +172,11 @@ fn placement(window: HWND) -> Option<WINDOWPLACEMENT> {
     told.then_some(placement)
 }
 
-/// Does each move, noting where the window was; how many ended where they were sent. An elevated program's window
-/// refuses.
-pub(crate) fn arrange(moves: &[Move]) -> Result<usize, SystemError> {
+/// Does each move, noting where the window was. An elevated program's window refuses.
+pub(crate) fn arrange(moves: &[Move]) -> Result<Arranged, SystemError> {
     let began = arranged().begin();
     let mut was: Vec<Was> = Vec::new();
-    let mut done = 0;
+    let mut fit = 0;
     let mut refused = Ok(());
     for &Move { id, target } in moves {
         let window = id as usize as HWND;
@@ -192,7 +191,7 @@ pub(crate) fn arrange(moves: &[Move]) -> Result<usize, SystemError> {
             was.push((id, pid, before, left));
         }
         match result {
-            Ok(true) => done += 1,
+            Ok(true) => fit += 1,
             Ok(false) => {}
             Err(error) => {
                 refused = Err(error);
@@ -200,8 +199,9 @@ pub(crate) fn arrange(moves: &[Move]) -> Result<usize, SystemError> {
             }
         }
     }
+    let changed = was.len();
     arranged().keep(began, was);
-    refused.map(|()| done)
+    refused.map(|()| Arranged { fit, changed })
 }
 
 fn spot(window: HWND) -> Option<Spot> {
@@ -274,6 +274,10 @@ impl Placing for Shown {
         })
     }
 
+    fn seen(&self) -> Option<Area> {
+        frame(self.window).or_else(|| spot(self.window).map(|spot| spot.rect))
+    }
+
     fn place(&self, at: Area) -> bool {
         // SAFETY: a handle that may be gone, which it answers.
         let set = unsafe {
@@ -295,22 +299,26 @@ impl Placing for Shown {
 /// Puts back what the last arrangement moved, while each is still that window, where it was left.
 pub(crate) fn undo() -> Result<usize, SystemError> {
     let last = arranged().take();
-    let Some(was) = last else {
+    let Some(mut taken) = last else {
         return Ok(0);
     };
     let mut back = 0;
-    for (id, pid, before, left) in was {
+    while let Some(&(id, pid, before, left)) = taken.was.first() {
         let window = id as usize as HWND;
         // SAFETY: a handle that may be gone, which these answer.
         let theirs = unsafe { IsWindow(window) != 0 && IsHungAppWindow(window) == 0 }
             && owner_pid(window) == pid
             && placing::untouched(left, spot(window));
-        if !theirs {
-            continue;
+        if theirs {
+            if let Err(shut) = check_change() {
+                // What was not tried can still be put back later.
+                arranged().put_back(taken);
+                return Err(shut);
+            }
+            // SAFETY: a placement that Windows gave for this window.
+            back += usize::from(unsafe { SetWindowPlacement(window, &before) } != 0);
         }
-        check_change()?;
-        // SAFETY: a placement that Windows gave for this window.
-        back += usize::from(unsafe { SetWindowPlacement(window, &before) } != 0);
+        taken.was.remove(0);
     }
     Ok(back)
 }
