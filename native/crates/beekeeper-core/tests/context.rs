@@ -1,9 +1,10 @@
 //! What a request may point at: words like "that" put back, and what is kept of the latest requests.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 
 use beekeeper_core::commands::{Context, Turn, parse};
-use beekeeper_core::context::{ActiveApp, RECENT, Recent, Snapshot, refer_back};
+use beekeeper_core::context::{ActiveApp, RECENT, Recent, Snapshot, points_at_screen, refer_back};
 use chrono::Utc;
 use serde_json::json;
 
@@ -125,4 +126,41 @@ fn a_password_manager_in_front_is_not_named() {
     let shot = Snapshot::take(Some("Code"), &recent);
     assert_eq!(shot.app.map(|app| app.name), Some("Code".to_string()));
     assert_eq!(Snapshot::take(None, &recent).app, None);
+}
+
+#[test]
+fn the_selection_is_read_only_when_the_words_point_at_the_screen() {
+    for words in [
+        "what does this mean?",
+        "summarise the selected text",
+        "isko translate karo",
+        "इसे हिंदी में बताओ।",
+        "translate that",
+    ] {
+        assert!(points_at_screen(words, false), "{words}");
+    }
+    for words in [
+        "what's the weather this week",
+        "shut down this pc",
+        "open youtube",
+    ] {
+        assert!(!points_at_screen(words, false), "{words}");
+    }
+    // Something was said before: "that" means it, not the screen.
+    assert!(!points_at_screen("open that in brave", true));
+
+    let read = |front: &str, words: &str| {
+        let calls = Cell::new(0);
+        let shot = Snapshot::take(Some(front), &Recent::default()).with_selection(words, || {
+            calls.set(calls.get() + 1);
+            Some("bonjour".to_string())
+        });
+        (calls.get(), shot.selection)
+    };
+    assert_eq!(
+        read("Code", "what does this mean"),
+        (1, Some("bonjour".into()))
+    );
+    assert_eq!(read("Code", "open youtube"), (0, None));
+    assert_eq!(read("KeePassXC", "what does this mean"), (0, None));
 }

@@ -472,7 +472,20 @@ pub(crate) fn front_window() -> Option<Front> {
         id,
         pid: window.pid,
         name,
+        focus: id,
     })
+}
+
+/// X11's primary selection: what was selected last, with the mouse or the keyboard.
+pub(crate) fn selected_text(_window: u64, _focus: u64) -> Option<String> {
+    use arboard::{GetExtLinux as _, LinuxClipboardKind};
+    let text = arboard::Clipboard::new()
+        .ok()?
+        .get()
+        .clipboard(LinuxClipboardKind::Primary)
+        .text()
+        .ok()?;
+    (!text.trim().is_empty()).then(|| text.chars().take(4000).collect())
 }
 
 pub(crate) fn close_front(front: &Front) -> Result<(), SystemError> {
