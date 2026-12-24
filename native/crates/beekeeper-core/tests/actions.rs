@@ -3901,30 +3901,39 @@ fn read_only_switched_on_while_a_meeting_waits_for_a_book_writes_nothing() {
 }
 
 #[test]
-fn a_stop_while_a_meeting_waits_for_a_book_writes_nothing() {
+fn a_stop_while_a_meeting_command_waits_writes_nothing() {
     let fake = Fake::default();
     let kept = Kept::default();
     let on = json!({ "tools": { "routines": true } });
-    for words in ["meeting note: the demo", "start a meeting for 30 minutes"] {
+    send(&fake, &kept, "start a meeting", &on);
+    send(&fake, &kept, "action item: send the report", &on);
+    let summary = send(&fake, &kept, "end the meeting", &on);
+    let button = summary["cards"][0]["actions"][0]["text"].as_str().unwrap();
+    for (words, source) in [
+        ("meeting note: the demo", "text"),
+        ("start a meeting for 30 minutes", "text"),
+        (button, "chip"),
+    ] {
         let ticket = kept.stops.request();
         let (taken, held) = std::sync::mpsc::channel();
-        let (notes, timers, stops) = (&kept.notes, &kept.timers, &kept.stops);
+        let (routines, stops) = (&kept.routines, &kept.stops);
         std::thread::scope(|scope| {
-            // The books are held, as while they are written to the disk, and "stop" comes meanwhile.
+            // The meetings are held, so that "stop" comes while the command waits to make its change.
             scope.spawn(move || {
-                let _books = (notes.lock().unwrap(), timers.lock().unwrap());
+                let _meetings = routines.lock().unwrap();
                 taken.send(()).unwrap();
                 std::thread::sleep(std::time::Duration::from_millis(300));
                 stops.stop();
             });
             held.recv().unwrap();
             with_machine(&fake, &kept, &ticket, &|| false, |machine| {
-                submit(&json!({ "text": words, "source": "text" }), &on, machine)
+                submit(&json!({ "text": words, "source": source }), &on, machine)
             })
             .unwrap();
         });
     }
-    assert_eq!(kept.notes.lock().unwrap().list(None, 10).1, 0);
+    // Only the action item of before the stops is in the notes.
+    assert_eq!(kept.notes.lock().unwrap().list(None, 10).1, 1);
     assert!(kept.timers.lock().unwrap().list(NOW).is_empty());
 }
 
