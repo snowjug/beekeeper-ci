@@ -49,6 +49,8 @@ if the speaker goes on. The request ends by what was said: after 0.1 s of quiet 
 "mute", and for opening an app that no other app's name goes on from; 0.3 s for "open youtube", "open visual studio" or
 "what time is it", 0.7 s for a search or anything destructive. It is biased to the names of this PC's apps, known sites
 and browsers, and of past requests (from the saved history only, so a private session and "Clear history" forget them).
+Once the words so far make a weather request (or a briefing), the forecast is fetched while the rest is said, for the
+saved city or a place looked up in the last six hours only.
 Whisper reads again only what is no command (where the language is not set to English: questions, Hindi). Dictation
 hears the same way: the pill shows the words, and each phrase is typed at a pause; a command split by a pause ("full"
 ... "stop") is still read as one. A dictation set to Hindi, or (where a Whisper model is installed) to automatic while
@@ -142,37 +144,38 @@ Electron app, this one does not read the system's proxy settings.
 The Rust engine reads requests as the Electron app's does (checked on thousands of sentences). Typed requests that no
 command takes are searched on the web; spoken ones show the words with a Search button.
 
-| Commands                                               | State                                 |
-| ------------------------------------------------------ | ------------------------------------- |
-| Time and date, battery, volume, brightness, lock, stop | done                                  |
-| Weather                                                | done                                  |
-| Dictionary definitions                                 | done                                  |
-| Calculator, unit conversion                            | done                                  |
-| Timers, alarms, reminders, notes                       | done (copied from the Electron app)   |
-| Web search, YouTube, websites                          | done, in the browser you name         |
-| Open apps                                              | done                                  |
-| Close apps                                             | done (asks before force closing)      |
-| Play, pause, next, previous, stop                      | done                                  |
-| Switch to an app, close this window                    | done (macOS: switching only)          |
-| Repeat that, copy that, system info, dark mode         | done (Linux dark mode: GNOME)         |
-| "open that in brave" after a search, video or site     | done (not in the Electron app)        |
-| Two or three commands at once ("mute and lock my pc")  | done (not in the Electron app)        |
-| Shut down, restart, sleep                              | done (asks, then 10 s to cancel)      |
-| Empty the Recycle Bin                                  | done (asks first)                     |
-| Wi-Fi, Bluetooth, display and sound settings pages     | done (Linux: GNOME)                   |
-| Help ("what can you do")                               | done (lists what works)               |
-| "Open settings"                                        | done (opens the settings window)      |
-| Daily briefing ("good morning", "brief me")            | done                                  |
-| "What are you doing?"                                  | done (no task runs here yet)          |
-| Routines, focus mode                                   | read, answered "Not in this version"  |
-| Find, organise, rename and undo files; duplicates      | read, answered "Not in this version"  |
-| Arranging windows (snap, maximize, tile, put back)     | done on Windows (off until on)        |
-| Clipboard history, writing and pasting                 | read, answered "Not in this version"  |
-| Workspaces, document summaries, dashboard              | read, answered "Not in this version"  |
-| Screenshot                                             | done, previewed in Capture Studio     |
-| Circle to Search                                       | partly (see below)                    |
-| Hindi and Hinglish requests                            | done (replies in English)             |
-| Everything else the Electron app has                   | not yet (a typed one is web searched) |
+| Commands                                                 | State                                 |
+| -------------------------------------------------------- | ------------------------------------- |
+| Time and date, battery, volume, brightness, lock, stop   | done                                  |
+| Weather                                                  | done                                  |
+| Dictionary definitions                                   | done                                  |
+| Calculator, unit conversion                              | done                                  |
+| Timers, alarms, reminders, notes                         | done (copied from the Electron app)   |
+| Web search, YouTube, websites                            | done, in the browser you name         |
+| Open apps                                                | done                                  |
+| Close apps                                               | done (asks before force closing)      |
+| Play, pause, next, previous, stop                        | done                                  |
+| Switch to an app, close this window                      | done (macOS: switching only)          |
+| Repeat that, copy that, system info, dark mode           | done (Linux dark mode: GNOME)         |
+| "open that in brave" after a search, video or site       | done (not in the Electron app)        |
+| Two or three commands at once ("mute and lock my pc")    | done (not in the Electron app)        |
+| Shut down, restart, sleep                                | done (asks, then 10 s to cancel)      |
+| Empty the Recycle Bin                                    | done (asks first)                     |
+| Wi-Fi, Bluetooth, display and sound settings pages       | done (Linux: GNOME)                   |
+| Help ("what can you do")                                 | done (lists what works)               |
+| "Open settings"                                          | done (opens the settings window)      |
+| Daily briefing ("good morning", "brief me")              | done                                  |
+| "What are you doing?"                                    | done (no task runs here yet)          |
+| Routines, focus mode                                     | read, answered "Not in this version"  |
+| Find, organise, rename and undo files; duplicates        | read, answered "Not in this version"  |
+| Arranging windows (snap, maximize, tile, put back)       | done on Windows (off until on)        |
+| Clipboard history, writing and pasting                   | read, answered "Not in this version"  |
+| Workspaces, document summaries, dashboard                | read, answered "Not in this version"  |
+| Screenshot                                               | done, previewed in Capture Studio     |
+| Circle to Search                                         | partly (see below)                    |
+| Hindi and Hinglish requests                              | done (replies in English)             |
+| Plain ways to ask ("shut chrome down", "…, i'm leaving") | done (not in the Electron app)        |
+| Everything else the Electron app has                     | not yet (a typed one is web searched) |
 
 Volume needs `wpctl` or `pactl` on Linux; brightness needs `brightnessctl` there, and macOS has none. Closing apps
 and switching need `wmctrl` on Linux (X11), "close this window" also `xprop`, and the media keys `playerctl`. macOS

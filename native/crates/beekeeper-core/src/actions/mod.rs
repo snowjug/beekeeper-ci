@@ -15,6 +15,7 @@ mod model;
 mod notes;
 mod open;
 mod platform;
+mod prepare;
 mod scheduled;
 mod screenshot;
 mod steps;
@@ -34,6 +35,8 @@ pub use platform::{
     Battery, Browser, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform,
     PowerAction, SettingsPage, SystemError, SystemInfo, Volume,
 };
+pub use prepare::prepare;
+pub use steps::commands_in_turn;
 pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
 pub use weather::WeatherCache;
@@ -451,10 +454,11 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     // A button does one thing and a follow-up points at one command: what they name is never split into more, as a search
     // may hold "then delete last note".
     let single = pointed.is_some() || matches!(source, "chip" | "circle");
-    // Hindi and Hinglish are read in their English rewriting (`english`); the model and the search get the words as said.
+    // Hindi and Hinglish are read in their English rewriting (`english`), and words that nothing reads are put another
+    // way; the model and the search get the words as said.
     let (mut intent, english) = match pointed {
         Some(intent) => (Some(intent), None),
-        None => commands::understand(text, &context),
+        None => commands::natural::understand_naturally(text, &context),
     };
     let read = english.as_deref().unwrap_or(text);
     let run = Run {

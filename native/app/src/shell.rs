@@ -1279,6 +1279,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .name("warm-up".into())
         .spawn(move || {
             commands::warm_up();
+            // The first look at the time zone loads the system's calendar, which the first request would wait for.
+            let _ = iana_time_zone::get_timezone();
             // The list of apps takes Windows a second or two.
             let _ = platform.state::<SystemPlatform>().installed_apps();
         });
