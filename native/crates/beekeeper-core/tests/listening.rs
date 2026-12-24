@@ -4,7 +4,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use beekeeper_core::apps::{AppKind, InstalledApp};
-use beekeeper_core::listening::{Event, Listening, Mode, Recorded, Streaming, to_16k};
+use beekeeper_core::listener::Audio;
+use beekeeper_core::listening::{
+    Event, Listening, Mode, Recorded, Streaming, feed as page_feed, to_16k,
+};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::reflex::Habits;
 use serde_json::{Value, json};
@@ -494,6 +497,21 @@ fn audio_is_brought_to_16_khz_for_whisper() {
     assert_eq!(out.len(), 16);
     assert!(out.iter().all(|&s| (s - 1.0).abs() < 1e-6), "{out:?}");
     assert_eq!(to_16k(&[0.5; 441], 44_100).len(), 160);
+}
+
+#[test]
+fn a_feed_keeps_at_most_half_a_minute_waiting() {
+    let (page, audio) = page_feed();
+    page.push(&vec![0.5; 16_000 * 40]);
+    let chunks: Vec<usize> = audio
+        .try_iter()
+        .map(|heard| match heard {
+            Audio::Chunk(chunk) => chunk.len(),
+            Audio::Lost(why) => panic!("{why}"),
+        })
+        .collect();
+    assert_eq!(chunks.len(), 1500);
+    assert!(chunks.iter().all(|&length| length == 320));
 }
 
 #[test]

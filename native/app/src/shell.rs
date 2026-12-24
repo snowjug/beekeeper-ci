@@ -211,6 +211,16 @@ impl Shell {
     /// A reply may be on its way until what is returned is dropped.
     pub fn replying(&self) -> Replying<'_> {
         let work = lock(&self.bar).request_started();
+        self.under_way(work)
+    }
+
+    /// A voice, a reply's it may be, is being made until what is returned is dropped.
+    pub fn voicing(&self) -> Replying<'_> {
+        let work = lock(&self.bar).synthesis_started();
+        self.under_way(work)
+    }
+
+    fn under_way(&self, work: Work) -> Replying<'_> {
         Replying {
             bar: &self.bar,
             work,
