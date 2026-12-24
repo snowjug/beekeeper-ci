@@ -1,0 +1,34 @@
+{
+  "source": "c50c5d71a5e9f3c311e344d2ec1bc2166ea01e14",
+  "mode": "full",
+  "ok": true,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "success",
+    "windows": "success",
+    "installer": "success",
+    "e2e": "success"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51500325916",
+  "failures": [],
+  "e2e": {
+    "startTime": "2026-12-24T03:41:27.693Z",
+    "duration": 1072975.024,
+    "expected": 148,
+    "skipped": 4,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "skipped": [
+    "basics.spec.ts: sets, raises, mutes and unmutes the volume (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: sets the brightness (This screen has no software brightness)",
+    "basics.spec.ts: \"set volume to thirty\" sets it (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: \"set brightness to forty\" sets it (This screen has no software brightness)"
+  ],
+  "native": [
+    "- Linux: present=yes pages=success contract=success clippy=success test=success build=success photo=skipped vosk=success sherpa=success bundle=skipped latency=skipped",
+    "- macOS: present=yes pages=success contract=skipped clippy=success test=success build=success photo=success vosk=success sherpa=success bundle=skipped latency=skipped",
+    "- Windows: present=yes pages=success contract=skipped clippy=success test=success build=success photo=success vosk=success sherpa=success bundle=success latency=skipped"
+  ]
+}
