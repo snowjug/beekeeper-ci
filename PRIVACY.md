@@ -224,14 +224,12 @@ where you were. “Set as wallpaper” keeps the picture in its own data folder 
 system keeps reading it. It writes no log file; of a failure that its window reports, it prints to its console only the
 listed kind, never a message. Started with `BEEKEEPER_LATENCY=1`, to measure its speed, it also prints how long each
 step of a request took, never its words. It keeps its own notes, timers and history (the last 200 requests) in its data
-folder, copied from the app's on its first start (history only while "Save conversation history" is on); deleting in one
-of the two apps deletes nothing in the other. A private session (the bar's lock) saves nothing of what you ask. What you
-ask it to remember is kept in its own sealed file (on Windows), apart from the app's memory, and is sent nowhere.
 folder (`%APPDATA%\com.atharv.beekeeper.native` on Windows), copied from the app's on its first start (history only while
 "Save conversation history" is on). On Windows a release build takes the app's place: it asks a running Beekeeper to
 save and closes it, and removes that app's start at sign-in. The Clear buttons of the history (in the bar and in Settings
 \> Privacy) and of the notes (Settings > Privacy) also delete the app's copy; otherwise deleting in one of the two deletes
-nothing in the other. A private session (the bar's lock) saves nothing of what you ask.
+nothing in the other. A private session (the bar's lock) saves nothing of what you ask. What you ask it to remember is
+kept in its own sealed file (on Windows), apart from the app's memory, and is sent nowhere.
 
 ## What can use the network
 
