@@ -267,6 +267,7 @@ impl Run<'_> {
             speech: Some("I couldn't save that yet.".into()),
             pin: true,
             context: outcome.context,
+            keeps_here: outcome.keeps_here,
             ..Outcome::default()
         }
     }

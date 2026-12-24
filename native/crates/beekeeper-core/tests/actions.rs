@@ -1002,6 +1002,14 @@ fn in_my_browser_is_the_remembered_one_and_it_is_never_said() {
         let said = answer["speech"].as_str().unwrap();
         assert!(!said.contains("Edge"), "{answer}");
     }
+    // Their cards name it, so neither goes to a model off this PC.
+    let exchanges = kept.recent.lock().unwrap().exchanges();
+    assert!(
+        exchanges[exchanges.len() - 2..]
+            .iter()
+            .all(|exchange| exchange.keeps_here),
+        "{exchanges:?}"
+    );
 
     let broken = Fake {
         launch_fails: true,
@@ -1014,6 +1022,7 @@ fn in_my_browser_is_the_remembered_one_and_it_is_never_said() {
         failed["speech"], "Sorry, I couldn't open your browser.",
         "{failed}"
     );
+    assert!(kept.recent.lock().unwrap().exchanges()[0].keeps_here);
 }
 
 #[test]
@@ -4100,6 +4109,10 @@ fn files_are_found_and_shown_or_opened_by_their_number() {
         exchanges.iter().all(|exchange| exchange.keeps_here),
         "{exchanges:?}"
     );
+    // As part of a request of several commands too.
+    let kept = Kept::default();
+    send(&fake, &kept, "find files named resume and mute", &on);
+    assert!(kept.recent.lock().unwrap().exchanges()[0].keeps_here);
 }
 
 #[test]

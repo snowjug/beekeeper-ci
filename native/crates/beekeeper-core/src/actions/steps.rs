@@ -180,6 +180,7 @@ pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> InTurn {
         all.cards.extend(done.cards);
         speech.extend(done.speech);
         all.pin |= done.pin;
+        all.keeps_here |= done.keeps_here;
         all.auto_close_ms = done.auto_close_ms;
         all.close_now = done.close_now;
         if question.is_none() && asks(done.context.as_ref()) {
@@ -354,7 +355,7 @@ pub(super) fn search_then_step(text: &str, compound: &Compound, run: &Run) -> Ou
         auto_close_ms: done.auto_close_ms,
         close_now: done.close_now,
         context: done.context,
-        keeps_here: false,
+        keeps_here: found.keeps_here || done.keeps_here,
     }
 }
 

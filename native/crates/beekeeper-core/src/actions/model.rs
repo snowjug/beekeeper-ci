@@ -443,6 +443,7 @@ fn merged(done: Vec<(Intent, Outcome)>) -> Answered {
         all.cards.extend(outcome.cards);
         speech.extend(outcome.speech);
         all.pin |= outcome.pin;
+        all.keeps_here |= outcome.keeps_here;
         all.auto_close_ms = outcome.auto_close_ms;
         all.close_now = outcome.close_now;
         if question.is_none() && asks(outcome.context.as_ref()) {
