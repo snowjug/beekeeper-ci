@@ -14,6 +14,7 @@ use beekeeper_core::commands::Turn;
 use beekeeper_core::context::Recent;
 use beekeeper_core::focus::Focus;
 use beekeeper_core::memory::Memory;
+use beekeeper_core::routines::Routines;
 use beekeeper_platform::documents;
 use beekeeper_platform::seal::SealedFile;
 use chrono::Utc;
@@ -41,6 +42,8 @@ pub struct Desk {
     /// Focus mode, and what the pages were last told of it.
     pub focus: Mutex<Focus>,
     pub focus_told: Mutex<Value>,
+    /// The meeting under way.
+    pub routines: Mutex<Routines>,
     /// The user's stops and requests.
     pub stops: Stops,
     timers_file: PathBuf,
@@ -132,6 +135,8 @@ impl Desk {
             confirms: Mutex::default(),
             focus: Mutex::default(),
             focus_told: Mutex::new(json!({ "active": false })),
+            // The start time tells this run's meetings from those of an earlier one.
+            routines: Mutex::new(Routines::new(now() as u32)),
             stops: Stops::default(),
             timers_file,
             notes_file,

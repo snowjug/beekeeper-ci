@@ -94,6 +94,7 @@ impl Desk {
             arrange_on: false,
             tools: &Value::Null,
             focus: &Mutex::default(),
+            routines: &Mutex::default(),
         };
         let outcome = answer(text, intent.as_ref(), &run);
         self.turns.borrow_mut().push(Turn {

@@ -55,6 +55,7 @@ fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machin
         read_only_now: &read_only_now,
         confirms: &desk.confirms,
         focus: &desk.focus,
+        routines: &desk.routines,
         ticket,
     };
     desk.reread();

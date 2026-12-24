@@ -178,7 +178,7 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Daily briefing ("good morning", "brief me")              | done                                  |
 | "What are you doing?"                                    | done (no task runs here yet)          |
 | Focus mode                                               | done, while on in Settings > Tools    |
-| Routines                                                 | read, answered "Not in this version"  |
+| Meetings and your day ("start a meeting", "wrap up")     | done, while on in Settings > Tools    |
 | Find, organise, rename and undo files; duplicates        | read, answered "Not in this version"  |
 | Arranging windows (snap, maximize, tile, put back)       | done on Windows (off until on)        |
 | Clipboard history, writing and pasting                   | read, answered "Not in this version"  |

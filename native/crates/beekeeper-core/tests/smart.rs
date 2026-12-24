@@ -311,6 +311,7 @@ fn with_machine<T>(
         read_only_now: &|| fake.locked,
         confirms: &session.confirms,
         focus: &Mutex::default(),
+        routines: &Mutex::default(),
         ticket: &ticket,
     })
 }

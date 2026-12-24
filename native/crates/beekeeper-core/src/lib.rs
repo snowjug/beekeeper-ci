@@ -29,6 +29,7 @@ pub mod packs;
 pub mod pin;
 pub mod processes;
 pub mod reflex;
+pub mod routines;
 pub mod schema;
 pub mod scroll;
 pub mod secret;

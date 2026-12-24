@@ -51,7 +51,7 @@ fn none_of(kind: TimerKind) -> (&'static str, &'static str, &'static str) {
 }
 
 /// `formatDuration`: "5 minutes", "1 hour 30 minutes", "0 seconds".
-fn format_duration(ms: f64) -> String {
+pub(super) fn format_duration(ms: f64) -> String {
     let total = (ms / 1000.0).round().max(0.0) as u64;
     if total == 0 {
         return "0 seconds".into();

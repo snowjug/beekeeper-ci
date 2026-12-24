@@ -17,6 +17,7 @@ mod notes;
 mod open;
 mod platform;
 mod prepare;
+mod routines;
 mod scheduled;
 mod screenshot;
 mod steps;
@@ -54,6 +55,7 @@ use crate::cover;
 use crate::focus::Focus;
 use crate::llm;
 use crate::memory::{self, Memory};
+use crate::routines::Routines;
 use crate::text::js_trim;
 
 /// The app's `CommandResult`, as far as the bar reads it.
@@ -144,6 +146,8 @@ pub struct Run<'a> {
     pub tools: &'a Value,
     /// Focus mode, while it is on.
     pub focus: &'a Mutex<Focus>,
+    /// The meeting under way.
+    pub routines: &'a Mutex<Routines>,
 }
 
 impl Run<'_> {
@@ -374,6 +378,8 @@ pub struct Machine<'a> {
     pub confirms: &'a Mutex<Confirmations>,
     /// Focus mode, while it is on.
     pub focus: &'a Mutex<Focus>,
+    /// The meeting under way.
+    pub routines: &'a Mutex<Routines>,
     /// The request's ticket (`Stops::request`).
     pub ticket: &'a Ticket,
 }
@@ -417,6 +423,7 @@ impl Machine<'_> {
             arrange_on: settings["tools"]["windows"] == true,
             tools: &settings["tools"],
             focus: self.focus,
+            routines: self.routines,
         }
     }
 
@@ -770,6 +777,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "reminder" => scheduled::reminder(slots, run),
         "notes" => notes::notes(slots, run),
         "focus" => focus::focus(slots, run),
+        "routines" => routines::routines(slots, run),
         // Read by the engine but not run here yet: never taken for something else.
         _ => run.not_in_this_version(),
     }

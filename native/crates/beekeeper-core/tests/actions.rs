@@ -22,6 +22,7 @@ use beekeeper_core::context::Recent;
 use beekeeper_core::focus::Focus;
 use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::routines::Routines;
 use beekeeper_core::scroll::engine::Area;
 use beekeeper_core::scroll::service::{Screen, Shown};
 use beekeeper_core::scroll::target::ScreenWindow;
@@ -475,6 +476,7 @@ fn ask(
         arrange_on: false,
         tools: &Value::Null,
         focus: &Mutex::default(),
+        routines: &Mutex::default(),
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -647,6 +649,7 @@ struct Kept {
     forgotten_during: Cell<bool>,
     confirms: Arc<Mutex<Confirmations>>,
     focus: Mutex<Focus>,
+    routines: Mutex<Routines>,
     stops: Stops,
     ids: Cell<u32>,
     /// When the next request is asked, after `NOW`.
@@ -715,6 +718,7 @@ fn with_machine<T>(
         read_only_now,
         confirms: &kept.confirms,
         focus: &kept.focus,
+        routines: &kept.routines,
         ticket,
     })
 }
@@ -3612,6 +3616,55 @@ fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
             .is_some_and(|last| last.starts_with("launch Review Suite")),
         "{:?}",
         both.log.borrow()
+    );
+}
+
+#[test]
+fn a_meeting_is_noted_summed_up_and_its_action_items_reminded() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let title = |answer: &Value| answer["cards"][0]["title"].as_str().unwrap().to_string();
+    let off = send(&fake, &kept, "start a meeting", &json!({}));
+    assert_eq!(title(&off), "Meetings and daily routines is off");
+    let on = json!({ "tools": { "routines": true } });
+    let started = send(&fake, &kept, "start a meeting for 30 minutes", &on);
+    assert_eq!(title(&started), "Meeting started", "{started}");
+    assert_eq!(
+        started["cards"][0]["actions"][0]["text"],
+        "focus for 30 minutes"
+    );
+    send(&fake, &kept, "meeting note: We ship on Friday", &on);
+    let item = send(&fake, &kept, "action item: send the Report", &on);
+    assert_eq!(item["cards"][0]["detail"], "send the Report", "{item}");
+    let summary = send(&fake, &kept, "end the meeting", &on);
+    let markdown = summary["cards"][0]["markdown"].as_str().unwrap();
+    assert!(
+        markdown.contains("- We ship on Friday") && markdown.contains("1. send the Report"),
+        "{markdown}"
+    );
+    assert_eq!(
+        summary["speech"],
+        "The meeting is over: 1 note and 1 action item."
+    );
+    let button = summary["cards"][0]["actions"][0]["text"].as_str().unwrap();
+    let reminded = send_from(&fake, &kept, "chip", button, &on);
+    assert_eq!(
+        title(&reminded),
+        "I'll remind you tomorrow at 9:00 AM",
+        "{reminded}"
+    );
+    let again = send_from(&fake, &kept, "chip", button, &on);
+    assert_eq!(title(&again), "That reminder is set already");
+    let day = send(&fake, &kept, "wrap up my day", &on);
+    let markdown = day["cards"][0]["markdown"].as_str().unwrap();
+    assert!(
+        markdown.contains("**Tomorrow**\n- send the Report at 9:00 AM")
+            && markdown.contains("Action (meeting"),
+        "{markdown}"
+    );
+    assert_eq!(
+        title(&send(&fake, &kept, "end the meeting", &on)),
+        "No meeting is on"
     );
 }
 
