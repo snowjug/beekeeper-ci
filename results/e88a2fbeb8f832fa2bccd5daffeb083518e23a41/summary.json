@@ -1,0 +1,50 @@
+{
+  "source": "f314779aa3516094808f469f3ab6b8b3ba052487",
+  "mode": "full",
+  "ok": false,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "success",
+    "windows": "success",
+    "installer": "success",
+    "e2e": "failure"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51526766264",
+  "failures": [
+    {
+      "step": "e2e",
+      "file": "tests/e2e/assistant.spec.ts",
+      "count": 1,
+      "tests": [
+        "[TO-10] [TO-16] puts the window of a named program on the left half and back, and keeps it away while focus is on: Error: expect(received).toBe(expected) // Object.is equality | Expected: true | Received: false | Call Log: | - Timeout 15000ms exceeded while waiting on the predicate"
+      ]
+    },
+    {
+      "step": "e2e",
+      "file": "tests/e2e/basics.spec.ts",
+      "count": 1,
+      "tests": [
+        "\"open youtube in brave browser\" spoken opens YouTube in Brave: Error: The effect did not come. The bar showed:  Heard: \"open you tube and brave browser\" -> open-app: Opening Brave. Running: brave brave Welcome to Brave - Brave"
+      ]
+    }
+  ],
+  "e2e": {
+    "startTime": "2026-12-24T06:41:10.371Z",
+    "duration": 1255771.902,
+    "expected": 151,
+    "skipped": 4,
+    "unexpected": 2,
+    "flaky": 0
+  },
+  "skipped": [
+    "basics.spec.ts: sets, raises, mutes and unmutes the volume (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: sets the brightness (This screen has no software brightness)",
+    "basics.spec.ts: \"set volume to thirty\" sets it (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: \"set brightness to forty\" sets it (This screen has no software brightness)"
+  ],
+  "native": [
+    "- Linux: present=yes pages=success contract=success clippy=failure test=success build=success photo=skipped vosk=success sherpa=success bundle=skipped latency=skipped\n    error: constant `CHUNK_MS` is never used\n      --> app/src/listen.rs:36:7\n       |\n    36 | const CHUNK_MS: u32 = 20;\n       |       ^^^^^^^^\n       |\n       = note: `-D dead-code` implied by `-D warnings`\n       = help: to override `-D warnings` add `#[expect(dead_code)]` or `#[allow(dead_code)]`\n    \n    error: constant `BEFORE_MS` is never used\n      --> app/src/listen.rs:38:7\n       |\n    38 | const BEFORE_MS: u32 = 200;\n       |       ^^^^^^^^^\n    \n    error: constant `WAKE_WAITS` is never used\n      --> app/src/listen.rs:40:7\n       |\n    40 | const WAKE_WAITS: Duration = Duration::from_secs(3);\n       |       ^^^^^^^^^^\n    \n    error: constant `LONGEST_REREAD` is never used\n      --> app/src/listen.rs:42:7\n       |\n    42 | const LONGEST_REREAD: usize = 30 * 16_000;\n       |       ^^^^^^^^^^^^^^\n    \n    error: enum `Heard` is never used\n      --> app/src/listen.rs:47:10\n       |\n    47 | pub enum Heard {\n       |          ^^^^^\n    \n    error: constant `RUN` is never used\n      --> app/src/listen.rs:62:7\n       |\n    62 | const RUN: u8 = 0;\n       |       ^^^\n    \n    error: constant `FINISH` is never used\n      --> app/src/listen.rs:63:7\n       |\n    63 | const FINISH: u8 = 1;\n       |       ^^^^^^\n    \n    error: constant `CANCEL` is never used\n      --> app/src/listen.rs:64:7\n       |\n    64 | const CANCEL: u8 = 2;\n       |       ^^^^^^\n    \n    error: struct `Session` is never constructed\n      --> app/src/listen.rs:67:12\n       |\n    67 | pub struct Session(Arc<AtomicU8>);\n       |            ^^^^^^^\n    \n    error: methods `finish` and `cancel` are never used\n      --> app/src/listen.rs:71:12\n       |",
+    "- macOS: present=yes pages=success contract=skipped clippy=failure test=success build=success photo=success vosk=success sherpa=success bundle=skipped latency=skipped\n    error: constant `CHUNK_MS` is never used\n      --> app/src/listen.rs:36:7\n       |\n    36 | const CHUNK_MS: u32 = 20;\n       |       ^^^^^^^^\n       |\n       = note: `-D dead-code` implied by `-D warnings`\n       = help: to override `-D warnings` add `#[expect(dead_code)]` or `#[allow(dead_code)]`\n    \n    error: constant `BEFORE_MS` is never used\n      --> app/src/listen.rs:38:7\n       |\n    38 | const BEFORE_MS: u32 = 200;\n       |       ^^^^^^^^^\n    \n    error: constant `WAKE_WAITS` is never used\n      --> app/src/listen.rs:40:7\n       |\n    40 | const WAKE_WAITS: Duration = Duration::from_secs(3);\n       |       ^^^^^^^^^^\n    \n    error: constant `LONGEST_REREAD` is never used\n      --> app/src/listen.rs:42:7\n       |\n    42 | const LONGEST_REREAD: usize = 30 * 16_000;\n       |       ^^^^^^^^^^^^^^\n    \n    error: enum `Heard` is never used\n      --> app/src/listen.rs:47:10\n       |\n    47 | pub enum Heard {\n       |          ^^^^^\n    \n    error: constant `RUN` is never used\n      --> app/src/listen.rs:62:7\n       |\n    62 | const RUN: u8 = 0;\n       |       ^^^\n    \n    error: constant `FINISH` is never used\n      --> app/src/listen.rs:63:7\n       |\n    63 | const FINISH: u8 = 1;\n       |       ^^^^^^\n    \n    error: constant `CANCEL` is never used\n      --> app/src/listen.rs:64:7\n       |\n    64 | const CANCEL: u8 = 2;\n       |       ^^^^^^\n    \n    error: struct `Session` is never constructed\n      --> app/src/listen.rs:67:12\n       |\n    67 | pub struct Session(Arc<AtomicU8>);\n       |            ^^^^^^^\n    \n    error: methods `finish` and `cancel` are never used\n      --> app/src/listen.rs:71:12\n       |"
+  ]
+}
