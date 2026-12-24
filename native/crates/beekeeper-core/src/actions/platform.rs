@@ -110,6 +110,10 @@ impl Browser {
 pub trait Platform {
     /// Opens an http(s) address in the default browser; false when it could not.
     fn open_url(&self, url: &str) -> bool;
+    /// Opens a draft in the mail app: `link` is a `mailto:` of an address alone; false when it could not.
+    fn open_mail(&self, _link: &str) -> bool {
+        false
+    }
     /// Opens an http(s) address in the named browser; false when it is not on this PC or did not start.
     fn open_in(&self, _browser: Browser, _url: &str) -> bool {
         false
@@ -230,6 +234,10 @@ pub trait Platform {
     }
     /// Notes the window that has the keys, before the bar takes them: "this window" is it.
     fn note_front(&self) {}
+    /// The program of the noted window, while the note is fresh: a model is told what the user was looking at.
+    fn front_app(&self) -> Option<String> {
+        None
+    }
     /// Asks the noted window to close, as its close button does: its program's name. The error says why not.
     fn close_noted(&self) -> Result<String, SystemError> {
         Err(SystemError::new(

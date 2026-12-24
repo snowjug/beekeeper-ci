@@ -2,12 +2,12 @@
 //! edits; what touches the disk or the clipboard is done here, for the open picture only.
 
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
 
-use crate::actions::{Picture, Platform, SystemError};
+use crate::actions::{Picture, Platform, SystemError, Ticket};
 
 const PNG_START: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -44,6 +44,17 @@ pub fn take_picture(
         return Err(read_only_refusal());
     }
     Ok(Some(picture))
+}
+
+/// Whether what is still to be written of a capture with a preview is cancelled. Esc or "stop" (`stop`) cancels it at
+/// any time; whatever else ends it (`ended`: the Studio's closing or a later capture) only while its preview has not
+/// been on screen (`shown`), since closing a preview keeps what it showed.
+pub fn cancellation<'a>(
+    stop: &'a Ticket,
+    shown: &'a AtomicBool,
+    ended: &'a dyn Fn() -> bool,
+) -> impl Fn() -> bool + 'a {
+    move || stop.ended() || (!shown.load(Ordering::SeqCst) && ended())
 }
 
 /// The captures for Capture Studio, numbered as they are asked for: a later one ends what the earlier would show.
@@ -484,9 +495,17 @@ impl Session {
         }
     }
 
-    /// "Show in folder": the picture as the page shows it, saved first if it is not.
-    pub fn reveal(&mut self, edit: Option<&[u8]>, stem: &str, platform: &dyn Platform) -> Value {
+    /// "Show in folder": the picture as the page shows it, saved first if it is not; the folder is not opened once
+    /// `stopped` meanwhile.
+    pub fn reveal(
+        &mut self,
+        edit: Option<&[u8]>,
+        stem: &str,
+        platform: &dyn Platform,
+        stopped: &dyn Fn() -> bool,
+    ) -> Value {
         match self.persist(edit, stem, platform) {
+            Ok(_) if stopped() => json!({ "ok": false }),
             Ok(path) if platform.show_picture(&path, true) => json!({ "ok": true, "path": path }),
             Ok(_) => result(false, "The folder could not be opened."),
             Err(answer) => answer,
@@ -507,6 +526,74 @@ impl Session {
             }
         }
         result(true, "Moved to the Recycle Bin")
+    }
+}
+
+/// A button of the open preview that reads or writes files or the clipboard.
+#[derive(Debug, Clone, Copy)]
+pub enum Button<'a> {
+    Copy,
+    /// `stem` names a new file.
+    Save {
+        stem: &'a str,
+    },
+    Delete,
+    Wallpaper {
+        stamp: &'a str,
+    },
+    /// "Show in folder", which saves it first if it is not.
+    Reveal {
+        stem: &'a str,
+    },
+}
+
+/// What a button of the preview acts with.
+pub struct Press<'a> {
+    pub platform: &'a dyn Platform,
+    pub captures: &'a Captures,
+    /// Taken as it was pressed: Esc or "stop" from then on cancels it.
+    pub stop: Ticket,
+    /// Whether the preview is still the open one.
+    pub open: &'a dyn Fn() -> bool,
+    pub read_only: &'a dyn Fn() -> bool,
+}
+
+impl Press<'_> {
+    /// Runs `button` on the preview's `files`, waiting while the capture or another button works on them: nothing is
+    /// done once it was stopped meanwhile.
+    pub fn run(&self, button: Button<'_>, files: &Mutex<Session>, edit: Option<&[u8]>) -> Value {
+        let mut session = files.lock().unwrap_or_else(PoisonError::into_inner);
+        let stopped = || self.stop.ended();
+        let nothing = || json!({ "ok": false });
+        if stopped() {
+            return nothing();
+        }
+        match button {
+            // In turn with the captures' own copies, and only while this preview is still the open one: one that
+            // replaced it keeps the clipboard.
+            Button::Copy => self
+                .captures
+                .copy_if(
+                    || (self.open)() && !stopped(),
+                    || session.copy(edit, self.platform),
+                )
+                .unwrap_or_else(|| match stopped() {
+                    true => nothing(),
+                    false => result(false, "That screenshot is closed."),
+                }),
+            Button::Save { stem } => session.save(edit, stem, self.platform),
+            Button::Delete => session.delete(self.platform),
+            Button::Wallpaper { stamp } => {
+                let held = || stopped() || (self.read_only)();
+                let answer = session.wallpaper(edit, stamp, self.platform, &held);
+                if answer["ok"] != true && stopped() {
+                    nothing()
+                } else {
+                    answer
+                }
+            }
+            Button::Reveal { stem } => session.reveal(edit, stem, self.platform, &stopped),
+        }
     }
 }
 

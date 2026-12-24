@@ -10,7 +10,7 @@ import {
   spokenWhere,
   type BrowserAsked,
 } from './browsers';
-import { browserFailure, OPEN_BROWSER, statusCard } from './cards';
+import { browserFailure, mineRefused, OPEN_BROWSER, statusCard } from './cards';
 import { DESCRIPTOR, parseWebsite, restoreCase } from './domain';
 import { findKnownSite } from './sites';
 
@@ -101,6 +101,8 @@ export const openWebsiteCommand = defineCommand<OpenWebsiteSlots>({
   },
 
   async run({ url, host, browser: asked }, ctx) {
+    const refused = mineRefused(asked, ctx, (name) => `open ${url} in ${name}`);
+    if (refused !== null) return refused;
     const browser = resolveBrowser(asked, ctx);
     let opened = false;
     try {

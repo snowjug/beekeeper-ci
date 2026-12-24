@@ -5,6 +5,7 @@ import { patchOf } from '../lib/patch';
 import { InlineNotice } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
 import { LearnedSection } from '@renderer/extras/learned/LearnedSection';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { MemoryBody } from './memory/MemoryBody';
 import { MemoryOff } from './memory/MemoryOff';
 
@@ -46,6 +47,8 @@ export function MemorySection() {
   const { memory, guardian } = useView();
   const remember = useMemorySwitch('enabled');
   const cloud = useMemorySwitch('useWithCloud');
+  // The Rust app sends no memory to a model and learns no habits yet.
+  const native = inNativeApp();
 
   return (
     <SectionPage section="memory">
@@ -58,14 +61,16 @@ export function MemorySection() {
           onChange={remember.change}
           below={remember.notice}
         />
-        <ToggleRow
-          label="Use my memories when a task is planned in the cloud"
-          description="Matching memories go to your cloud model."
-          more="When this is on, the memories that fit what you ask are sent with the request to the cloud provider you chose under AI. When it is off, none of them leaves this PC; a model that runs on this PC still gets them."
-          checked={memory.useWithCloud}
-          onChange={cloud.change}
-          below={cloud.notice}
-        />
+        {native ? null : (
+          <ToggleRow
+            label="Use my memories when a task is planned in the cloud"
+            description="Matching memories go to your cloud model."
+            more="When this is on, the memories that fit what you ask are sent with the request to the cloud provider you chose under AI. When it is off, none of them leaves this PC; a model that runs on this PC still gets them."
+            checked={memory.useWithCloud}
+            onChange={cloud.change}
+            below={cloud.notice}
+          />
+        )}
       </SettingsGroup>
 
       {memory.enabled && guardian.readOnly ? (
@@ -76,7 +81,7 @@ export function MemorySection() {
 
       <MemoryList key={memory.enabled ? 'on' : 'off'} />
 
-      <LearnedSection />
+      {native ? null : <LearnedSection />}
     </SectionPage>
   );
 }

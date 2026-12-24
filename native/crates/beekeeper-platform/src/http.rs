@@ -40,6 +40,59 @@ pub(crate) fn get_json(url: &str, timeout: Duration) -> Result<Value, FetchError
         .map_err(failed)
 }
 
+/// Whether a model service takes a key, as far as asking it for its models tells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyCheck {
+    Taken,
+    Refused,
+    Unreachable,
+}
+
+/// Asks the service at `base` (https) for its models with `key`; Claude's API takes it as `x-api-key`.
+pub fn check_key(base: &str, key: &str, claude: bool) -> KeyCheck {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .tls_config(tls())
+        .https_only(true)
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(20)))
+        .build()
+        .into();
+    let request = agent.get(format!("{base}/models"));
+    let request = if claude {
+        request
+            .header("x-api-key", key)
+            .header("anthropic-version", "2023-06-01")
+    } else {
+        request.header("authorization", format!("Bearer {key}"))
+    };
+    match request.call() {
+        // Gemini refuses a wrong key with 400.
+        Ok(response) if matches!(response.status().as_u16(), 400 | 401 | 403) => KeyCheck::Refused,
+        Ok(_) => KeyCheck::Taken,
+        Err(_) => KeyCheck::Unreachable,
+    }
+}
+
+/// The models of the Ollama at `address` (this PC), none where it doesn't run.
+pub fn ollama_models(address: &str) -> Vec<String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .proxy(None)
+        .timeout_global(Some(Duration::from_millis(500)))
+        .build()
+        .into();
+    let Ok(mut response) = agent.get(format!("{address}/api/tags")).call() else {
+        return Vec::new();
+    };
+    let listed: Value = response.body_mut().read_json().unwrap_or_default();
+    listed["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|model| model["name"].as_str())
+        .map(str::to_string)
+        .collect()
+}
+
 /// The downloads' https: redirects followed (to https only), and a stall timeout on each wait rather than on the whole,
 /// as the files are large. A proxy is taken from `HTTPS_PROXY` and the like.
 pub struct Https(ureq::Agent);

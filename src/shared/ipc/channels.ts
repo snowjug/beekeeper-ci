@@ -17,6 +17,7 @@ import { HISTORY_EVENTS, HISTORY_INVOKE } from './areas/history.channels';
 import { LEARNED_EVENTS, LEARNED_INVOKE } from './areas/learned.channels';
 import { LIVE_EVENTS, LIVE_INVOKE } from './areas/live.channels';
 import { LISTEN_EVENTS, LISTEN_INVOKE } from './areas/listen.channels';
+import { LLM_EVENTS, LLM_INVOKE } from './areas/llm.channels';
 import { MEMORY_EVENTS, MEMORY_INVOKE } from './areas/memory.channels';
 import { PALETTE_EVENTS, PALETTE_INVOKE } from './areas/palette.channels';
 import { PLUGINS_INVOKE } from './areas/plugins.channels';
@@ -66,6 +67,7 @@ export const INVOKE_CHANNELS = {
   ...PLUGINS_INVOKE,
   ...LIVE_INVOKE,
   ...LISTEN_INVOKE,
+  ...LLM_INVOKE,
   ...CONTEXT_INVOKE,
 
   // app
@@ -170,6 +172,7 @@ export const EVENT_CHANNELS = {
   ...WORKSPACES_EVENTS,
   ...LIVE_EVENTS,
   ...LISTEN_EVENTS,
+  ...LLM_EVENTS,
   ...DOCTOR_EVENTS,
 
   'theme:changed': ALL,

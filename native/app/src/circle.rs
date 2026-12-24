@@ -9,11 +9,11 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use beekeeper_core::actions::{Picture, Platform, TimerKind};
+use beekeeper_core::actions::{Picture, Ticket, TimerKind};
 use beekeeper_core::bar::{HideReason, Rect};
-use beekeeper_core::circle::{self, Crop, Geometry, Line, Smart};
+use beekeeper_core::circle::{self, Crop, Gate, Geometry, Line};
 use beekeeper_core::studio::take_picture;
-use beekeeper_platform::{SystemPlatform, copy_text, ocr, stopping};
+use beekeeper_platform::{SystemPlatform, ocr, stopping};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
@@ -45,6 +45,10 @@ struct Open {
     size: PhysicalSize<u32>,
     /// Until it is on screen: ended meanwhile, it never is.
     pending: Option<Ended>,
+    /// Esc and "stop" since it was asked for, which end what its actions have still to do.
+    stop: Ticket,
+    /// Told to close: nothing more is done for it.
+    leaving: bool,
 }
 
 #[derive(Default)]
@@ -99,7 +103,7 @@ fn start(app: &AppHandle) -> Result<(), String> {
     // Esc stops it while there is no overlay of it to close.
     let _escape = escape::Capture::arm(app);
     let ended: Ended = {
-        let app = app.clone();
+        let (app, ticket) = (app.clone(), ticket.clone());
         Arc::new(move || {
             ticket.ended() || app.state::<Circle>().asked.load(Ordering::SeqCst) != asked
         })
@@ -137,6 +141,8 @@ fn start(app: &AppHandle) -> Result<(), String> {
         position: *monitor.position(),
         size,
         pending: Some(ended.clone()),
+        stop: ticket,
+        leaving: false,
     };
     publish(app, open).map_err(|error| error.to_string())?;
     wait_shown(app, &id, &*ended)
@@ -315,12 +321,10 @@ fn discard(app: &AppHandle, open: &mut Option<Open>) {
 
 /// The overlay leaves with its animation; one whose page does not answer is closed anyway.
 pub fn cancel(app: &AppHandle, reason: &str) {
-    let Some(id) = app
-        .state::<Circle>()
-        .lock()
-        .as_ref()
-        .map(|open| open.id.clone())
-    else {
+    let Some(id) = app.state::<Circle>().lock().as_mut().map(|open| {
+        open.leaving = true;
+        open.id.clone()
+    }) else {
         return;
     };
     shell::send(app, CIRCLE, "circle:cancel", json!({ "reason": reason }));
@@ -412,6 +416,33 @@ fn cut(app: &AppHandle, input: &Value) -> Result<Vec<u8>, String> {
     ocr::cut(&picture.png, crop).map_err(|error| error.message)
 }
 
+/// Runs `act` with the gate of the open overlay, the one that `input` names when it names one (`circle::Gate`).
+fn gated<T>(app: &AppHandle, input: &Value, act: impl FnOnce(&Gate<'_>) -> T) -> Result<T, String> {
+    let (id, stop) = app
+        .state::<Circle>()
+        .lock()
+        .as_ref()
+        .filter(|open| {
+            input["sessionId"]
+                .as_str()
+                .is_none_or(|session| session == open.id)
+        })
+        .map(|open| (open.id.clone(), open.stop.clone()))
+        .ok_or("Circle to Search is not active.")?;
+    let open = || {
+        app.state::<Circle>()
+            .lock()
+            .as_ref()
+            .is_some_and(|open| open.id == id && !open.leaving)
+    };
+    let read_only = || app.state::<Shell>().read_only();
+    Ok(act(&Gate {
+        stop: &stop,
+        open: &open,
+        read_only: &read_only,
+    }))
+}
+
 /// The channels that read, write or open something.
 pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, String> {
     let platform = app.state::<SystemPlatform>();
@@ -444,30 +475,42 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
         }
         "circle:copyImage" => {
             let png = cut(app, input)?;
-            platform.copy_image(&png).map_err(|error| error.message)?;
+            gated(app, input, |gate| {
+                circle::copy_image(platform.inner(), gate, &png)
+            })??;
             json!(true)
         }
+        // The overlay's `app:copyText`: of what was read.
+        "app:copyText" => {
+            let text = input["text"]
+                .as_str()
+                .filter(|text| text.encode_utf16().count() <= 100_000)
+                .ok_or("Invalid input for app:copyText")?;
+            gated(app, input, |gate| {
+                circle::copy_text(platform.inner(), gate, text)
+            })??;
+            Value::Null
+        }
         "circle:saveImage" => {
-            if app.state::<Shell>().read_only() {
-                return Err("Read-only mode is on".to_string());
-            }
             let png = cut(app, input)?;
-            let name = format!("Circle-{}", Local::now().format("%Y-%m-%d-%H-%M-%S"));
-            let path = platform
-                .save_capture(&name, &png)
-                .map_err(|error| error.message)?;
+            let now = Local::now().naive_local();
+            let path = gated(app, input, |gate| {
+                circle::save_image(platform.inner(), gate, &png, now)
+            })??;
             json!({ "path": path })
         }
-        // Bing's visual search takes no file from an app: the part is copied, to be pasted there.
         "circle:searchImage" => {
             let png = cut(app, input)?;
-            platform.copy_image(&png).map_err(|error| error.message)?;
-            json!(platform.open_url(circle::VISUAL_SEARCH))
+            json!(gated(app, input, |gate| {
+                circle::search_image(platform.inner(), gate, &png)
+            })??)
         }
         "circle:openText" => {
             let kind = input["kind"].as_str().unwrap_or_default();
             let text = input["text"].as_str().ok_or("Invalid input")?;
-            json!(circle::text_link(kind, text).is_some_and(|link| platform.open_url(&link)))
+            json!(gated(app, input, |gate| {
+                circle::open_text(platform.inner(), gate, kind, text)
+            })??)
         }
         "circle:smartAction" => smart(app, input)?,
         "circle:translate" => {
@@ -488,44 +531,32 @@ fn smart(app: &AppHandle, input: &Value) -> Result<Value, String> {
         .filter(|value| value.len() <= 8000)
         .ok_or("Invalid input")?;
     let now = Utc::now().timestamp_millis();
+    let smart = circle::smart_action(kind, value, now, &Local);
     let platform = app.state::<SystemPlatform>();
-    let done = |ok: bool, message: &str| json!({ "ok": ok, "message": message });
-    Ok(match circle::smart_action(kind, value, now, &Local) {
-        Smart::Open(link) => match platform.open_url(&link) {
-            true => json!({ "ok": true }),
-            false => done(false, "It could not be opened."),
-        },
-        Smart::CopyPhone(number) => match copy_text(&number) {
-            true => done(true, "Phone number copied."),
-            false => done(false, "It could not be copied."),
-        },
-        Smart::Remind(_) if app.state::<Shell>().read_only() => done(false, "Read-only mode is on"),
-        Smart::Remind(at) => {
-            let desk = app.state::<Desk>();
-            desk.reread();
-            let added = desk
-                .timers
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .schedule(
-                    desk.new_id(),
-                    TimerKind::Reminder,
-                    at as f64,
-                    "Reminder from Circle to Search",
-                    now,
-                )
-                .is_some();
-            if added && desk.save() {
-                desk.wake_clock();
-                done(true, "Reminder added.")
-            } else {
-                done(false, "The reminder could not be saved.")
-            }
-        }
-        Smart::Calculated { result, message } => {
-            copy_text(&result);
-            json!({ "ok": true, "message": message, "resultText": result })
-        }
-        Smart::Refused(message) => done(false, message),
+    gated(app, input, |gate| {
+        circle::perform(platform.inner(), gate, smart, |at| remind(app, at, now))
     })
+}
+
+/// The reminder of a date in the text.
+fn remind(app: &AppHandle, at: i64, now: i64) -> bool {
+    let desk = app.state::<Desk>();
+    desk.reread();
+    let added = desk
+        .timers
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .schedule(
+            desk.new_id(),
+            TimerKind::Reminder,
+            at as f64,
+            "Reminder from Circle to Search",
+            now,
+        )
+        .is_some();
+    let saved = added && desk.save();
+    if saved {
+        desk.wake_clock();
+    }
+    saved
 }

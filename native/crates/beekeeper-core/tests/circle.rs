@@ -151,12 +151,16 @@ fn smart_actions_open_copy_remind_and_calculate() {
         "file:///etc/passwd",
         "javascript:alert(1)",
         "https://a:b@example.com",
+        // A draft with headers that no one validated: only the "email" action makes a mailto:.
+        "mailto:a@b.com?bcc=evil@example.com",
+        "MAILTO:a@b.com%0d%0aBcc:evil@example.com",
+        "mailto:a@b.com",
     ] {
         assert!(matches!(act("url", no), Smart::Refused(_)), "{no}");
     }
     assert_eq!(
         act("email", " a.b%c@example.co.uk "),
-        Smart::Open("mailto:a.b%25c@example.co.uk".into())
+        Smart::Mail("mailto:a.b%25c@example.co.uk".into())
     );
     for no in ["a@b", "a..b@example.com", "a@-example.com", "x@example.c1"] {
         assert!(matches!(act("email", no), Smart::Refused(_)), "{no}");
@@ -177,7 +181,7 @@ fn smart_actions_open_copy_remind_and_calculate() {
         act("math", "1000 * 1.5"),
         Smart::Calculated {
             result: "1,500".into(),
-            message: "1000 * 1.5 = 1,500 (copied)".into()
+            message: "1000 * 1.5 = 1,500".into()
         }
     );
     assert!(matches!(act("math", "hello"), Smart::Refused(_)));

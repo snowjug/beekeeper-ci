@@ -11,11 +11,16 @@ use beekeeper_core::actions::{
     counted_down, forget, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
+use beekeeper_core::circle::{
+    Gate, Smart, copy_image, copy_text, open_text, perform, save_image, search_image,
+};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
+use beekeeper_core::context::Recent;
+use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::studio::{
-    Captures, Delivered, Delivery, Dismiss, Preview, Session, capture_folder, save_chosen,
-    take_picture,
+    Button, Captures, Delivered, Delivery, Dismiss, Press, Preview, Session, cancellation,
+    capture_folder, save_chosen, take_picture,
 };
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -67,6 +72,10 @@ impl Platform for Fake {
         self.note(format!("open {url}"));
         true
     }
+    fn open_mail(&self, link: &str) -> bool {
+        self.note(format!("mail {link}"));
+        true
+    }
     fn volume(&self) -> Result<Volume, SystemError> {
         Ok(Volume {
             percent: 40,
@@ -88,6 +97,7 @@ impl Platform for Fake {
         })
     }
     fn set_muted(&self, muted: bool) -> Result<Volume, SystemError> {
+        self.note(format!("set_muted {muted}"));
         Ok(Volume { percent: 30, muted })
     }
     fn brightness(&self) -> Result<Option<u8>, SystemError> {
@@ -292,7 +302,7 @@ impl Platform for Fake {
     }
     fn copy_text(&self, text: &str) -> bool {
         self.note(format!("copy text {text}"));
-        true
+        !self.no_copy
     }
     fn copy_image(&self, _png: &[u8]) -> Result<(), SystemError> {
         self.note("copy".into());
@@ -375,6 +385,8 @@ fn ask(
         confirms: &Mutex::default(),
         ticket: &Stops::default().request(),
         last_answer: None,
+        recent: &Mutex::default(),
+        conversation: 0,
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -497,6 +509,32 @@ enum Meanwhile {
     Clear,
 }
 
+/// A memory kept in the test.
+struct Remembered(Mutex<Memory>);
+
+impl Default for Remembered {
+    fn default() -> Self {
+        Self(Mutex::new(Memory::new(Box::new(Held::default()))))
+    }
+}
+
+#[derive(Default)]
+struct Held(Option<Vec<u8>>);
+
+impl Keep for Held {
+    fn load(&mut self) -> Stored {
+        self.0.clone().map_or(Stored::Absent, Stored::File)
+    }
+    fn save(&mut self, file: &[u8]) -> bool {
+        self.0 = Some(file.to_vec());
+        true
+    }
+    fn set_aside(&mut self) -> bool {
+        self.0 = None;
+        true
+    }
+}
+
 /// What the app keeps between requests.
 #[derive(Default)]
 struct Kept {
@@ -511,6 +549,12 @@ struct Kept {
     meanwhile: Cell<Option<Meanwhile>>,
     turns: Mutex<Vec<Turn>>,
     last_answer: Mutex<Option<(u64, String)>>,
+    recent: Mutex<Recent>,
+    memory: Remembered,
+    /// A private session is on.
+    private: bool,
+    /// A private session ends while the next request is answered.
+    forgotten_during: Cell<bool>,
     confirms: Arc<Mutex<Confirmations>>,
     stops: Stops,
     ids: Cell<u32>,
@@ -538,6 +582,13 @@ fn with_machine<T>(
         zone_name: "UTC",
         platform: fake,
         new_id: &|| {
+            // The cards of an answer take their ids while it is made: the conversation is forgotten right then.
+            if kept.forgotten_during.replace(false) {
+                kept.recent.lock().unwrap().clear();
+                kept.turns.lock().unwrap().clear();
+                *kept.last_answer.lock().unwrap() = None;
+                kept.confirms.lock().unwrap().cancel(None);
+            }
             kept.ids.set(kept.ids.get() + 1);
             kept.ids.get().to_string()
         },
@@ -561,6 +612,9 @@ fn with_machine<T>(
         },
         turns: &kept.turns,
         last_answer: &kept.last_answer,
+        recent: &kept.recent,
+        memory: &kept.memory.0,
+        private_now: &|| kept.private,
         save: &|| !kept.full_disk && !kept.held_once.replace(false),
         read_only_now,
         confirms: &kept.confirms,
@@ -700,10 +754,99 @@ fn a_deleted_row_takes_its_turn_and_its_answer_with_it() {
         .remove(&[row.as_str().unwrap()])
         .unwrap();
     assert_eq!(count, 1);
-    forget(&kept.turns, &kept.last_answer, &requests);
+    forget(&kept.turns, &kept.last_answer, &kept.recent, &requests);
     assert!(kept.turns.lock().unwrap().is_empty());
+    assert!(kept.recent.lock().unwrap().exchanges().is_empty());
     let copied = send(&fake, &kept, "copy that", &json!({}));
     assert_eq!(copied["cards"][0]["title"], "Nothing to copy yet");
+}
+
+#[test]
+fn what_is_said_to_the_memory_goes_nowhere_else() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let on = json!({ "memory": { "enabled": true } });
+    let saved = send(&fake, &kept, "remember that I park on level B2", &on);
+    assert_eq!(saved["cards"][0]["title"], "Remembered", "{saved}");
+    let shown = send(&fake, &kept, "what do you remember", &on);
+    assert!(
+        shown["cards"][0]["markdown"]
+            .as_str()
+            .unwrap()
+            .contains("I park on level B2"),
+        "{shown}"
+    );
+    assert!(kept.turns.lock().unwrap().is_empty());
+    assert!(kept.recent.lock().unwrap().exchanges().is_empty());
+    assert!(kept.history.lock().unwrap().list(None, None).0.is_empty());
+    // "forget that" is about the list of one; it is also "stop", which a question that waits gets first.
+    let forgot = send(&fake, &kept, "forget that", &on);
+    assert_eq!(forgot["cards"][0]["title"], "Forgotten", "{forgot}");
+    send(&fake, &kept, "remember that the kettle is blue", &on);
+    let asked = send(&fake, &kept, "shut down", &on);
+    let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+    send(&fake, &kept, "forget that", &on);
+    assert_eq!(yes(&fake, &kept, id, false)["status"], "unknown");
+    let still = send(&fake, &kept, "what do you remember", &on);
+    assert!(still.to_string().contains("kettle"), "{still}");
+    // Off: nothing is kept or shown.
+    let off = send(&fake, &kept, "remember that tea is at five", &json!({}));
+    assert_eq!(off["cards"][0]["title"], "Memory is off");
+
+    // Ended while it waited for the memory (Esc, or a newer request): nothing is forgotten.
+    let ticket = kept.stops.request();
+    kept.stops.stop();
+    let words = json!({ "text": "forget number 1", "source": "text" });
+    let late = with_machine(&fake, &kept, &ticket, &|| false, |machine| {
+        submit(&words, &on, machine)
+    })
+    .unwrap();
+    assert_eq!(late["cards"], json!([]), "{late}");
+    let still = send(&fake, &kept, "what do you remember", &on);
+    assert!(still.to_string().contains("kettle"), "{still}");
+}
+
+#[test]
+fn several_commands_in_one_request_are_done_in_turn() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let both = send(&fake, &kept, "mute and lock my pc", &json!({}));
+    assert_eq!(*fake.log.borrow(), ["set_muted true", "lock"], "{both}");
+    assert_eq!(both["cards"].as_array().unwrap().len(), 2, "{both}");
+    // A note keeps its "and", and a part that is no command leaves the request as it was.
+    fake.log.borrow_mut().clear();
+    send(&fake, &kept, "note buy milk and eggs", &json!({}));
+    let notes = send(&fake, &kept, "show my notes", &json!({}));
+    assert!(notes.to_string().contains("buy milk and eggs"), "{notes}");
+    send(&fake, &kept, "mute and fold the laundry", &json!({}));
+    assert!(!fake.log.borrow().contains(&"set_muted true".to_string()));
+}
+
+#[test]
+fn what_is_forgotten_while_a_request_runs_does_not_come_back() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    send(&fake, &kept, "what is 6 times 7", &json!({}));
+    for words in ["what is 8 times 8", "shut down"] {
+        kept.forgotten_during.set(true);
+        let answer = send(&fake, &kept, words, &json!({}));
+        assert!(kept.turns.lock().unwrap().is_empty(), "{words}");
+        assert!(
+            kept.recent.lock().unwrap().exchanges().is_empty(),
+            "{words}"
+        );
+        let copied = send(&fake, &kept, "copy that", &json!({}));
+        assert_eq!(
+            copied["cards"][0]["title"], "Nothing to copy yet",
+            "{words}"
+        );
+        // The question of a shutdown that was asked for before is not left waiting for a yes.
+        for card in answer["cards"].as_array().unwrap() {
+            if let Some(id) = card["confirmId"].as_str() {
+                assert_eq!(yes(&fake, &kept, id, false)["status"], "unknown");
+            }
+        }
+    }
 }
 
 #[test]
@@ -1122,6 +1265,65 @@ fn a_preview_that_never_came_keeps_nothing_once_cancelled() {
 }
 
 #[test]
+fn stop_cancels_what_a_preview_on_screen_has_still_to_write_but_closing_it_does_not() {
+    let settings = json!({ "capture": { "autoCopy": true } });
+    // The preview comes up while another copy has the clipboard's turn; "stop" or its closing comes before that ends.
+    let deliver = |stop_it: bool| {
+        let fake = Fake::default();
+        let captures = Captures::default();
+        let stops = Stops::default();
+        let stop = stops.confirmed();
+        let asked = captures.ask();
+        let shown = AtomicBool::new(false);
+        let ended = || stop.ended() || captures.ended(asked);
+        let cancelled = cancellation(&stop, &shown, &ended);
+        let delivery = Delivery {
+            settings: &settings,
+            platform: &fake,
+            captures: &captures,
+            asked,
+            read_only: &|| false,
+            ended: &cancelled,
+        };
+        let delivered = std::thread::scope(|threads| {
+            let (held, holding) = std::sync::mpsc::channel();
+            let (up, coming_up) = std::sync::mpsc::channel::<()>();
+            let (captures, stops) = (&captures, &stops);
+            threads.spawn(move || {
+                captures.copy_if(
+                    || true,
+                    || {
+                        held.send(()).unwrap();
+                        coming_up.recv().unwrap();
+                        if stop_it {
+                            stops.stop();
+                        } else {
+                            captures.close();
+                        }
+                    },
+                );
+            });
+            delivery.previewed(&small_picture(), Some("Shot"), || {
+                holding.recv().unwrap();
+                shown.store(true, Ordering::SeqCst);
+                up.send(()).unwrap();
+                Preview::Shown
+            })
+        });
+        (delivered, fake.log.into_inner())
+    };
+    assert_eq!(deliver(true), (Delivered::Ended, Vec::<String>::new()));
+    let kept = Delivered::Kept {
+        saved: Some("/pictures/Shot.png".into()),
+        unsaved: false,
+    };
+    assert_eq!(
+        deliver(false),
+        (kept, vec!["copy".into(), "save Shot".into()])
+    );
+}
+
+#[test]
 fn a_capture_cancelled_while_it_waits_for_the_clipboard_is_not_copied() {
     let captures = Captures::default();
     let cancelled = AtomicBool::new(false);
@@ -1167,6 +1369,213 @@ fn a_capture_cancelled_while_it_waits_for_the_clipboard_is_not_copied() {
             Delivered::Ended
         );
     });
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+}
+
+#[test]
+fn circle_saves_its_picture_in_pictures_not_in_the_screenshot_folder() {
+    let fake = Fake::default();
+    let now = chrono::NaiveDate::from_ymd_opt(2026, 6, 15)
+        .and_then(|day| day.and_hms_opt(10, 30, 5))
+        .unwrap();
+    let stop = Stops::default().confirmed();
+    let gate = Gate {
+        stop: &stop,
+        open: &|| true,
+        read_only: &|| false,
+    };
+    let path = save_image(&fake, &gate, &small_picture().png, now).unwrap();
+    assert_eq!(path, "/pictures/Circle-2026-06-15-10-30-05.png");
+    assert_eq!(*fake.log.borrow(), ["save Circle-2026-06-15-10-30-05"]);
+    // Capture Studio's folder, which may be set elsewhere, is not where it goes.
+    assert_eq!(fake.studio_saves.get(), 0);
+}
+
+/// Every action of the overlay, the automatic ones too, with a `gate`; what the page was told of each smart action.
+fn every_circle_action(fake: &Fake, gate: &Gate<'_>) -> (Vec<bool>, Vec<Value>) {
+    let now = chrono::NaiveDate::from_ymd_opt(2026, 6, 15)
+        .and_then(|day| day.and_hms_opt(10, 30, 5))
+        .unwrap();
+    let png = small_picture().png;
+    let done = vec![
+        copy_image(fake, gate, &png).is_ok(),
+        copy_text(fake, gate, "read").is_ok(),
+        save_image(fake, gate, &png, now).is_ok(),
+        search_image(fake, gate, &png).is_ok(),
+        open_text(fake, gate, "search", "read").is_ok(),
+    ];
+    let smart = [
+        Smart::Open("https://example.com/".into()),
+        Smart::CopyPhone("+91 98".into()),
+        Smart::Remind(NOW + 60_000),
+        Smart::Calculated {
+            result: "4".into(),
+            message: "2+2 = 4".into(),
+        },
+        Smart::Mail("mailto:a@b.com".into()),
+    ];
+    let told = smart
+        .into_iter()
+        .map(|smart| {
+            perform(fake, gate, smart, |_| {
+                fake.note("remind".into());
+                true
+            })
+        })
+        .collect();
+    (done, told)
+}
+
+#[test]
+fn circle_acts_on_nothing_once_stopped_or_closed_or_in_read_only_mode() {
+    let stops = Stops::default();
+    let stop = stops.confirmed();
+    for (refusal, is_open, read_only) in [
+        ("Read-only mode is on", true, true),
+        ("Circle to Search was closed", false, false),
+        ("Stopped", true, false),
+    ] {
+        if refusal == "Stopped" {
+            stops.stop();
+        }
+        let fake = Fake::default();
+        let gate = Gate {
+            stop: &stop,
+            open: &|| is_open,
+            read_only: &|| read_only,
+        };
+        let (done, told) = every_circle_action(&fake, &gate);
+        assert_eq!(done, [false; 5], "{refusal}");
+        assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+        for (action, answer) in told.iter().enumerate() {
+            // Read-only mode still shows a calculation, without copying it.
+            if refusal == "Read-only mode is on" && action == 3 {
+                assert_eq!(answer["message"], "2+2 = 4");
+                assert_eq!(answer["resultText"], "4");
+            } else {
+                assert_eq!(answer["ok"], false, "{refusal} {answer}");
+                assert_eq!(answer["message"], refusal);
+            }
+        }
+    }
+    let fake = Fake::default();
+    let stop = Stops::default().confirmed();
+    let gate = Gate {
+        stop: &stop,
+        open: &|| true,
+        read_only: &|| false,
+    };
+    let (done, told) = every_circle_action(&fake, &gate);
+    assert_eq!(done, [true; 5]);
+    assert!(told.iter().all(|answer| answer["ok"] == true), "{told:?}");
+    assert_eq!(told[3]["message"], "2+2 = 4 (copied)");
+
+    // A sum that the clipboard did not take is not said to be copied.
+    let fake = Fake {
+        no_copy: true,
+        ..Fake::default()
+    };
+    let (_, told) = every_circle_action(&fake, &gate);
+    assert_eq!(told[3]["message"], "2+2 = 4");
+}
+
+#[test]
+fn circle_stopped_while_the_part_is_copied_opens_no_browser() {
+    let fake = Fake::default();
+    let stop = Stops::default().confirmed();
+    let asks = Cell::new(0);
+    // Open as the copy is made, gone before the browser would be opened.
+    let open = || {
+        asks.set(asks.get() + 1);
+        asks.get() == 1
+    };
+    let gate = Gate {
+        stop: &stop,
+        open: &open,
+        read_only: &|| false,
+    };
+    assert!(search_image(&fake, &gate, &small_picture().png).is_err());
+    assert_eq!(*fake.log.borrow(), ["copy"]);
+}
+
+#[test]
+fn a_preview_button_that_waited_does_nothing_once_stopped() {
+    let press = |button: Button<'_>, stop_it: bool| {
+        let fake = Fake::default();
+        let captures = Captures::default();
+        let stops = Stops::default();
+        let session = Session::new(
+            "1".into(),
+            small_picture(),
+            Some("/pictures/a.png".into()),
+            0,
+        );
+        let files = Mutex::new(session);
+        let pressed = Press {
+            platform: &fake,
+            captures: &captures,
+            stop: stops.confirmed(),
+            open: &|| true,
+            read_only: &|| false,
+        };
+        let answer = std::thread::scope(|threads| {
+            let (held, holding) = std::sync::mpsc::channel();
+            let (files, stops) = (&files, &stops);
+            // The capture still writes its files; "stop" comes before it lets go of them.
+            threads.spawn(move || {
+                let _writing = files.lock().unwrap();
+                held.send(()).unwrap();
+                if stop_it {
+                    stops.stop();
+                }
+            });
+            holding.recv().unwrap();
+            pressed.run(button, files, None)
+        });
+        (answer["ok"] == true, fake.log.into_inner())
+    };
+    for button in [
+        Button::Copy,
+        Button::Save { stem: "Shot" },
+        Button::Delete,
+        Button::Wallpaper { stamp: "now" },
+        Button::Reveal { stem: "Shot" },
+    ] {
+        assert_eq!(press(button, true), (false, Vec::new()), "{button:?}");
+    }
+    assert_eq!(press(Button::Copy, false), (true, vec!["copy".to_string()]));
+}
+
+#[test]
+fn a_preview_copy_stopped_while_it_waits_for_the_clipboard_is_not_made() {
+    let fake = Fake::default();
+    let captures = Captures::default();
+    let stops = Stops::default();
+    let files = Mutex::new(Session::new("1".into(), small_picture(), None, 0));
+    let pressed = Press {
+        platform: &fake,
+        captures: &captures,
+        stop: stops.confirmed(),
+        open: &|| true,
+        read_only: &|| false,
+    };
+    let answer = std::thread::scope(|threads| {
+        let (held, holding) = std::sync::mpsc::channel();
+        let (captures, stops) = (&captures, &stops);
+        threads.spawn(move || {
+            captures.copy_if(
+                || true,
+                || {
+                    held.send(()).unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    stops.stop();
+                },
+            );
+        });
+        holding.recv().unwrap();
+        pressed.run(Button::Copy, &files, None)
+    });
+    assert_eq!(answer, json!({ "ok": false }));
     assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
 }
 

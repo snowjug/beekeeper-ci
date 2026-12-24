@@ -17,7 +17,8 @@ use beekeeper_core::scroll::engine::ScrollEnd;
 use beekeeper_core::scroll::service::{Outcome, Shown, Target, capture};
 use beekeeper_core::security::own_page;
 use beekeeper_core::studio::{
-    Asked, Delivered, Delivery, Dismiss, Preview, Session, result, save_chosen, take_picture,
+    Asked, Button, Delivered, Delivery, Dismiss, Press, Preview, Session, cancellation, result,
+    save_chosen, take_picture,
 };
 use beekeeper_platform::{SystemPlatform, picture_of, stopping};
 use chrono::{Local, Utc};
@@ -261,7 +262,7 @@ pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
     let path = path.to_string();
     // Off the command's thread, whose answer does not wait for the preview.
     tauri::async_runtime::spawn_blocking(move || {
-        let ended = ending(&app, ticket, asked);
+        let ended = ending(&app, ticket.clone(), asked);
         let shell = app.state::<Shell>();
         let platform = app.state::<SystemPlatform>();
         let settings = shell.settings();
@@ -280,6 +281,7 @@ pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
             let arriving = Arriving {
                 picture,
                 saved: Some(path),
+                stop: ticket,
                 ended: ended.clone(),
             };
             preview(&app, delivery, arriving, None, ())
@@ -310,6 +312,8 @@ struct Arriving {
     picture: Picture,
     /// Its file, when a command saved it already.
     saved: Option<String>,
+    /// Esc and "stop", which cancel what is still to be written even once it is on screen.
+    stop: Ticket,
     ended: Ended,
 }
 
@@ -326,6 +330,7 @@ fn preview(
     let Arriving {
         picture,
         saved,
+        stop,
         ended,
     } = arriving;
     let picture = Arc::new(picture);
@@ -339,11 +344,7 @@ fn preview(
     let files = Arc::new(Mutex::new(session));
     let mut writing = lock_files(&files);
     let shown = Arc::new(AtomicBool::new(false));
-    // Once it has been on screen, closing it keeps what it shows; before, Esc and "stop" still cancel it.
-    let cancelled = {
-        let (shown, ended) = (shown.clone(), ended.clone());
-        move || !shown.load(Ordering::SeqCst) && ended()
-    };
+    let cancelled = cancellation(&stop, &shown, &*ended);
     let delivery = Delivery {
         ended: &cancelled,
         ..delivery
@@ -361,7 +362,7 @@ fn preview(
                     area,
                     files: files.clone(),
                     shown: shown.clone(),
-                    ended,
+                    ended: ended.clone(),
                     expiring: false,
                 },
             ),
@@ -673,6 +674,8 @@ fn stem() -> String {
 /// "Save as": the system's dialog, on top of the preview, which does not close meanwhile. The Studio is not locked while
 /// it is open.
 fn save_as(app: &AppHandle, input: &Value) -> Value {
+    // Esc or "stop" while it waits for the preview's files, or while the dialog is open, ends the saving.
+    let ticket: Ticket = app.state::<Desk>().stops.confirmed();
     let Some(files) = files_of(app, input) else {
         return result(false, "That screenshot is closed.");
     };
@@ -685,9 +688,10 @@ fn save_as(app: &AppHandle, input: &Value) -> Value {
         let written = session.written(edit.is_some()).map(PathBuf::from);
         (png, written)
     };
+    if ticket.ended() {
+        return json!({ "ok": false });
+    }
     let _held = Held::new(app);
-    // Esc or "stop" while the dialog is open ends the saving.
-    let ticket: Ticket = app.state::<Desk>().stops.confirmed();
     let suggested = written.or_else(|| {
         let folders = app.state::<SystemPlatform>().capture_folders();
         Some(folders.first()?.join(format!("{}.png", stem())))
@@ -737,35 +741,30 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
         }),
         "studio:save" if input["saveAs"] == true => save_as(app, input),
         "studio:copy" | "studio:save" | "studio:delete" | "studio:share" | "studio:wallpaper" => {
+            // Taken before it waits for the preview's files: "stop" from here on cancels it.
+            let stop = app.state::<Desk>().stops.confirmed();
             let Some(files) = files_of(app, input) else {
                 return Ok(result(false, "That screenshot is closed."));
             };
-            let mut session = lock_files(&files);
             let edit = edit(input);
             let stem = stem();
-            match channel {
-                // In turn with the captures' own copies, and only while this preview is still the one that is open: one
-                // that replaced it keeps the clipboard.
-                "studio:copy" => platform
-                    .captures()
-                    .copy_if(
-                        || files_of(app, input).is_some(),
-                        || session.copy(edit.as_deref(), platform.inner()),
-                    )
-                    .unwrap_or_else(|| result(false, "That screenshot is closed.")),
-                "studio:save" => session.save(edit.as_deref(), &stem, platform.inner()),
-                "studio:delete" => session.delete(platform.inner()),
-                "studio:wallpaper" => {
-                    let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
-                    session.wallpaper(edit.as_deref(), &stamp, platform.inner(), &|| {
-                        app.state::<Shell>().read_only()
-                    })
-                }
-                _ if input["target"] == "reveal" => {
-                    session.reveal(edit.as_deref(), &stem, platform.inner())
-                }
-                _ => not_yet(),
+            let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
+            let button = match channel {
+                "studio:copy" => Button::Copy,
+                "studio:save" => Button::Save { stem: &stem },
+                "studio:delete" => Button::Delete,
+                "studio:wallpaper" => Button::Wallpaper { stamp: &stamp },
+                _ if input["target"] == "reveal" => Button::Reveal { stem: &stem },
+                _ => return Ok(not_yet()),
+            };
+            Press {
+                platform: platform.inner(),
+                captures: platform.captures(),
+                stop,
+                open: &|| files_of(app, input).is_some(),
+                read_only: &|| app.state::<Shell>().read_only(),
             }
+            .run(button, &files, edit.as_deref())
         }
         "studio:scroll" => scroll(app, input),
         "studio:pin" | "studio:copyText" | "studio:searchText" => not_yet(),
@@ -885,7 +884,7 @@ fn long_preview(app: &AppHandle, picture: Picture, asked: Asked, held: Held) {
     let platform = app.state::<SystemPlatform>();
     let settings = shell.settings();
     let read_only = || shell.read_only();
-    let ended = ending(app, ticket, asked);
+    let ended = ending(app, ticket.clone(), asked);
     let delivery = Delivery {
         settings: &settings,
         platform: platform.inner(),
@@ -897,6 +896,7 @@ fn long_preview(app: &AppHandle, picture: Picture, asked: Asked, held: Held) {
     let arriving = Arriving {
         picture,
         saved: None,
+        stop: ticket,
         ended: ended.clone(),
     };
     let delivered = preview(app, delivery, arriving, Some(&stem()), (held, escape));
@@ -915,7 +915,7 @@ pub fn take(app: &AppHandle) -> Result<(), String> {
     let held = Held::new(app);
     // Esc stops it while there is no preview of it to close.
     let escape = escape::Capture::arm(app);
-    let ended = ending(app, ticket, asked);
+    let ended = ending(app, ticket.clone(), asked);
     let shell = app.state::<Shell>();
     let settings = shell.settings();
     let read_only = || shell.read_only();
@@ -943,6 +943,7 @@ pub fn take(app: &AppHandle) -> Result<(), String> {
         let arriving = Arriving {
             picture,
             saved: None,
+            stop: ticket,
             ended: ended.clone(),
         };
         preview(app, delivery, arriving, Some(&stem), (held, escape))

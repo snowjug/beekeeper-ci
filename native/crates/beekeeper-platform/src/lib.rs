@@ -12,6 +12,7 @@ pub mod ocr;
 pub mod parse;
 mod process;
 pub mod screen;
+pub mod seal;
 pub mod shortcut;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod sound;
@@ -65,7 +66,7 @@ use beekeeper_core::scroll::stitch::Frame;
 use beekeeper_core::studio::Captures;
 
 pub use clipboard::copy_text;
-pub use http::Https;
+pub use http::{Https, KeyCheck, check_key, ollama_models};
 pub use process::{holding, stopping};
 #[cfg(windows)]
 pub use windows::{borderless, composed, elevated, packaged_apps};
@@ -294,9 +295,23 @@ fn is_web(url: &str) -> bool {
         && !url.chars().any(char::is_control)
 }
 
+/// Only a `mailto:` of an address alone is handed to the mail app: no subject, copies or body come with it.
+fn is_mail(link: &str) -> bool {
+    link.strip_prefix("mailto:").is_some_and(|address| {
+        address.contains('@')
+            && !address
+                .chars()
+                .any(|c| c.is_control() || c.is_whitespace() || c == '?' || c == '&')
+    })
+}
+
 impl Platform for SystemPlatform {
     fn open_url(&self, url: &str) -> bool {
         is_web(url) && os::open_url(url)
+    }
+
+    fn open_mail(&self, link: &str) -> bool {
+        is_mail(link) && os::open_url(link)
     }
 
     fn open_in(&self, browser: Browser, url: &str) -> bool {
@@ -393,6 +408,14 @@ impl Platform for SystemPlatform {
     fn note_front(&self) {
         let noted = os::front_window().map(|front| (front, Instant::now()));
         *self.front.lock().unwrap_or_else(PoisonError::into_inner) = noted;
+    }
+
+    fn front_app(&self) -> Option<String> {
+        let front = self.front.lock().unwrap_or_else(PoisonError::into_inner);
+        front
+            .as_ref()
+            .filter(|(_, noted)| noted.elapsed() < NOTE_LIFETIME)
+            .map(|(front, _)| front.name.trim_end_matches(".exe").to_string())
     }
 
     fn close_noted(&self) -> Result<String, SystemError> {
@@ -574,6 +597,22 @@ mod tests {
     use beekeeper_core::apps::AppKind;
 
     use super::*;
+
+    #[test]
+    fn only_a_bare_address_goes_to_the_mail_app() {
+        assert!(is_mail("mailto:a.b%25c@example.co.uk"));
+        for no in [
+            "mailto:a@b.com?bcc=c@d.com",
+            "mailto:a@b.com&body=x",
+            "mailto:a@b.com\r\nBcc:c@d.com",
+            "mailto:",
+            "https://example.com",
+            "file:///etc/passwd",
+        ] {
+            assert!(!is_mail(no), "{no}");
+        }
+        assert!(!is_web("mailto:a@b.com"));
+    }
 
     #[test]
     fn the_store_apps_listed_before_stay_and_apps_never_listed_are_told_missing() {
