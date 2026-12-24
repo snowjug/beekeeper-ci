@@ -39,8 +39,8 @@ fn cut(text: &str, limit: usize) -> &str {
 }
 
 /// The request for these words; `now` says the day and time ("Monday 2026-06-15 10:30"). The tools are given only to a
-/// model that may act (`guard::may_act`), and one that has them is told nothing that keeps to this PC: what it calls
-/// could carry it off.
+/// model that may act (`guard::may_act`). A model on this PC is given the selected text; one that may act is told no
+/// earlier exchange that keeps to this PC, as what it calls could carry it off.
 pub fn request(
     provider: &Provider,
     words: &str,
@@ -65,7 +65,7 @@ pub fn request(
         said.push_str(&format!("; program in front: {}", cut(&app.name, 100)));
     }
     said.push_str("]\n");
-    if let Some(selection) = snapshot.selection.as_deref().filter(|_| private) {
+    if let Some(selection) = snapshot.selection.as_deref().filter(|_| provider.local) {
         said.push_str(&format!("[Selected: {}]\n", cut(selection, MAX_CONTEXT)));
     }
     said.push_str(words);

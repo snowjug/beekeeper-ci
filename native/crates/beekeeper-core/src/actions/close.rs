@@ -3,7 +3,8 @@
 
 use serde_json::Value;
 
-use super::{Outcome, Pending, Run};
+use super::open::unvetted;
+use super::{Outcome, Pending, Run, vetted};
 use crate::apps::display_name;
 use crate::commands::words;
 use crate::processes::{RunningProcess, match_processes};
@@ -41,12 +42,20 @@ pub(super) fn close_app(slots: &Value, run: &Run) -> Outcome {
     if let Some(refused) = run.refused_now() {
         return refused;
     }
-    let remaining = match run.platform.close_windows(&found.matches) {
+    // A model closes only what it was judged by.
+    let matches: Vec<RunningProcess> = found
+        .matches
+        .into_iter()
+        .filter(|program| vetted(slots, &program.name))
+        .collect();
+    if matches.is_empty() {
+        return unvetted(run);
+    }
+    let remaining = match run.platform.close_windows(&matches) {
         Ok(remaining) => remaining,
         Err(error) => return run.failure(&action, &error),
     };
-    let still: Vec<RunningProcess> = found
-        .matches
+    let still: Vec<RunningProcess> = matches
         .into_iter()
         .filter(|program| remaining.contains(&program.pid))
         .collect();

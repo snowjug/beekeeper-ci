@@ -41,6 +41,8 @@ export function normalizeInput(raw: string): NormalizedInput {
     .toLowerCase()
     // The offline recognizer has no "youtube", and writes the two words.
     .replace(/\byou tube\b/g, 'youtube')
+    // Nor always "Brave": Windows heard "brave browser" as "bray browser".
+    .replace(/\b(?:bray|braves) browser\b/g, 'brave browser')
     .replace(/\s+/g, ' ')
     .trim();
 

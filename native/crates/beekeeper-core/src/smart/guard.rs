@@ -149,6 +149,11 @@ pub fn describe(intent: &Intent, when: impl Fn(i64) -> String) -> String {
         }
         "alarm" => format!("set an alarm for {}", time()),
         "reminder" => format!("remind you \"{}\" on {}", slot("text"), time()),
+        "weather" => match intent.slots["place"].as_str() {
+            Some(place) => format!("look up the weather in {place}"),
+            None => "look up the weather".to_string(),
+        },
+        "define" => format!("look up the word \"{}\"", slot("word")),
         "notes" => format!("save the note \"{}\"", slot("text")),
         other => format!("run {other}"),
     }

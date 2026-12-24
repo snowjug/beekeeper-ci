@@ -46,6 +46,7 @@ static TRAILING_MARKS: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static YOU_TUBE: LazyLock<Regex> = LazyLock::new(|| regex(r"\byou tube\b"));
+static BRAVE_BROWSER: LazyLock<Regex> = LazyLock::new(|| regex(r"\b(?:bray|braves) browser\b"));
 
 fn strip(pattern: &Regex, text: &str) -> String {
     pattern.replace(text, "").into_owned()
@@ -94,8 +95,9 @@ pub fn normalize(raw: &str) -> Input {
         })
         .collect::<String>()
         .to_lowercase();
-    // The offline recognizer has no "youtube", and writes the two words.
+    // The offline recognizer has no "youtube", and writes the two words; nor always "Brave".
     let folded = YOU_TUBE.replace_all(&folded, "youtube");
+    let folded = BRAVE_BROWSER.replace_all(&folded, "brave browser");
     let mut text = strip(&WAKE_PREFIX, &collapse(&folded));
     for _ in 0..4 {
         let before = text.clone();
