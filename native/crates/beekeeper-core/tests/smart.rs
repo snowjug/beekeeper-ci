@@ -10,7 +10,7 @@ use beekeeper_core::actions::{
     SystemError, TimerBook, Volume, WeatherCache, confirm, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
-use beekeeper_core::commands::Context;
+use beekeeper_core::commands::{Context, Turn};
 use beekeeper_core::context::{ActiveApp, Exchange, Recent, Snapshot};
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::memory::{Keep, Memory, Stored};
@@ -90,11 +90,12 @@ impl Platform for Fake {
         Err(FetchError::Network)
     }
     fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
-        Ok(vec![InstalledApp::new(
-            "Command Prompt",
-            AppKind::Builtin,
-            "cmd.exe",
-        )])
+        let shortcut = |name: &str| InstalledApp::new(name, AppKind::Shortcut, "app.lnk");
+        Ok(vec![
+            InstalledApp::new("Command Prompt", AppKind::Builtin, "cmd.exe"),
+            shortcut("Photo Editor Pro"),
+            shortcut("Photo Editor Max"),
+        ])
     }
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
         self.note(format!("launch {}", app.name));
@@ -191,11 +192,12 @@ fn cloud() -> Value {
     ] } })
 }
 
-/// The questions and tickets of the app, kept from one request to a yes.
+/// The questions, tickets and turns of the app, kept from one request to the next.
 #[derive(Default)]
 struct Session {
     stops: Stops,
     confirms: Mutex<Confirmations>,
+    turns: Mutex<Vec<Turn>>,
 }
 
 /// Runs `act` with the app as it is for a request, or for a yes.
@@ -212,7 +214,7 @@ fn with_machine<T>(
         Mutex::new(NoteBook::default()),
         Mutex::new(HistoryBook::default()),
     );
-    let (turns, last_answer) = (Mutex::default(), Mutex::default());
+    let last_answer = Mutex::default();
     let recent = Mutex::new(Recent::default());
     let memory = Mutex::new(Memory::new(Box::new(Forgetful)));
     let ticket = if yes {
@@ -234,7 +236,7 @@ fn with_machine<T>(
         notes: &notes,
         history: &history,
         keeps_history: &|| false,
-        turns: &turns,
+        turns: &session.turns,
         last_answer: &last_answer,
         recent: &recent,
         memory: &memory,
@@ -315,6 +317,24 @@ fn a_model_acts_only_while_plan_tasks_is_on() {
         fake.done()[..],
         ["open https://www.bing.com/search?q=it%20is%20way%20too%20loud%20and%20I%20am%20leaving"]
     );
+}
+
+#[test]
+fn a_question_of_an_earlier_call_is_what_the_next_words_answer() {
+    let fake = Fake::default();
+    let session = Session::default();
+    fake.answers.borrow_mut().push_back(Ok(vec![
+        call(0, Some("open_app"), "{\"name\":\"photo editor\"}"),
+        call(1, Some("volume"), "{\"action\":\"mute\"}"),
+    ]));
+    let answer = say_in(&fake, &session, "the picture thing, and hush", &local());
+    assert!(answer["cards"][0]["actions"].is_array(), "{answer}");
+    assert_eq!(fake.done(), ["muted true"]);
+    // The offer is the turn, not the mute that came after it.
+    let turns = session.turns.lock().unwrap();
+    let turn = turns.last().unwrap();
+    assert_eq!(turn.command_id.as_deref(), Some("open-app"));
+    assert!(turn.context.get("chooseFrom").is_some(), "{turn:?}");
 }
 
 #[test]

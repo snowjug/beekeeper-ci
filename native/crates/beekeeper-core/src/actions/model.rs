@@ -3,6 +3,7 @@
 
 use serde_json::{Value, json};
 
+use super::steps::asks;
 use super::{Outcome, Pending, Run, answer, changes, lock, web};
 use crate::apps::{Decision, decide_launch, rank_apps};
 use crate::commands::Intent;
@@ -318,13 +319,22 @@ fn merged(done: Vec<(Intent, Outcome)>) -> Answered {
     let mut all = Outcome::default();
     let mut speech = Vec::new();
     let mut last = None;
+    let mut question = None;
     for (intent, outcome) in done {
         all.cards.extend(outcome.cards);
         speech.extend(outcome.speech);
         all.pin |= outcome.pin;
         all.auto_close_ms = outcome.auto_close_ms;
         all.close_now = outcome.close_now;
+        if question.is_none() && asks(outcome.context.as_ref()) {
+            question = Some((intent.clone(), outcome.context.clone()));
+        }
         all.context = outcome.context;
+        last = Some(intent);
+    }
+    // A question of an earlier call is what the next words answer.
+    if let Some((intent, context)) = question {
+        all.context = context;
         last = Some(intent);
     }
     // A question keeps the bar.

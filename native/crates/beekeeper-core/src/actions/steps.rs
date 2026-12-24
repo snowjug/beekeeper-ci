@@ -145,7 +145,7 @@ pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> InTurn {
 }
 
 /// Whether a step waits for more words or a button.
-fn asks(context: Option<&Value>) -> bool {
+pub(super) fn asks(context: Option<&Value>) -> bool {
     context.is_some_and(|context| {
         context.get("awaiting").is_some() || context.get("chooseFrom").is_some()
     })
