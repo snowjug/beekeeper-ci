@@ -17,8 +17,8 @@ const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Per
 /// Sets dark (`Some(true)`) or light colours, or toggles; true when they are dark now.
 pub(crate) fn set(dark: Option<bool>) -> Result<bool, SystemError> {
     let dark = dark.unwrap_or_else(|| read("AppsUseLightTheme") != Some(0));
-    check_change()?;
     for name in ["AppsUseLightTheme", "SystemUsesLightTheme"] {
+        check_change()?;
         write(name, u32::from(!dark))?;
     }
     // Told on a thread of its own: a window that does not answer would hold the request up.

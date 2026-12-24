@@ -1,6 +1,9 @@
 //! The brightness of a laptop's panel through WMI (`brightness.ps1`, with no PowerShell to start). A desktop monitor has
 //! no instance of the WMI classes: it is unsupported there.
 
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
+
 use beekeeper_core::actions::{ErrorKind, SystemError};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoSetProxyBlanket, EOAC_NONE,
@@ -16,19 +19,32 @@ use windows::Win32::System::Wmi::{
 };
 use windows::core::{BSTR, PCWSTR, w};
 
-use crate::process::check_change;
+use crate::process::{Gate, bounded};
 use crate::windows_com::Com;
+
+/// The longest that WMI may take for one request.
+const TIMEOUT: Duration = Duration::from_secs(10);
+/// Set while a thread of `bounded` talks to WMI.
+static RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// The panel's brightness, and None where no display has software brightness.
 pub(crate) fn get() -> Result<Option<u8>, SystemError> {
-    let _com = Com::new(COINIT_MULTITHREADED);
-    let services = connect()?;
-    Ok(current(&services))
+    bounded(&RUNNING, Instant::now() + TIMEOUT, |_| {
+        let _com = Com::new(COINIT_MULTITHREADED);
+        Ok(current(&connect()?))
+    })
 }
 
-/// Sets it, and says what it is then (a panel may snap to the nearest level that it has).
+/// Sets it, and says what it is then (a panel may snap to the nearest level that it has). WMI runs on a thread of its
+/// own: a provider that never answers leaves it there, and it sets nothing once the request was given up.
 pub(crate) fn set(percent: u8) -> Result<u8, SystemError> {
-    let _com = Com::new(COINIT_MULTITHREADED);
+    bounded(&RUNNING, Instant::now() + TIMEOUT, move |gate| {
+        let _com = Com::new(COINIT_MULTITHREADED);
+        set_now(percent, gate)
+    })
+}
+
+fn set_now(percent: u8, gate: &Gate) -> Result<u8, SystemError> {
     let services = connect()?;
     let unsupported = || crate::unsupported("This display does not support brightness control.");
     let panels = instances(&services, "WmiMonitorBrightnessMethods").unwrap_or_default();
@@ -38,14 +54,14 @@ pub(crate) fn set(percent: u8) -> Result<u8, SystemError> {
     for panel in panels {
         let (path, parameters) = prepare(&services, &panel, percent).map_err(failed)?;
         // Looking for the panel took a while: nothing is set for a request that was stopped meanwhile.
-        check_change()?;
+        gate.check()?;
         set_one(&services, &path, &parameters).map_err(failed)?;
     }
     let level = current(&services).ok_or_else(unsupported)?;
     if level == percent {
         return Ok(level);
     }
-    std::thread::sleep(std::time::Duration::from_millis(80));
+    std::thread::sleep(Duration::from_millis(80));
     current(&services).ok_or_else(unsupported)
 }
 
