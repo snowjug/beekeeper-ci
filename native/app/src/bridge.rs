@@ -263,9 +263,13 @@ pub fn ipc(
             let on = input["on"]
                 .as_bool()
                 .ok_or("Invalid input for guardian:setPrivate")?;
-            // What was said in a private session is forgotten as it ends.
-            if shell.set_private(on) && !on {
+            // What was said in a private session is forgotten as it ends; what the memory showed, at each change.
+            let was = shell.set_private(on);
+            if was && !on {
                 app.state::<Desk>().forget_conversation();
+            }
+            if was != on {
+                app.state::<Desk>().forget_shown_memories();
             }
             // The bar's lock and the settings' switch agree.
             let state = json!({ "privateSession": on });

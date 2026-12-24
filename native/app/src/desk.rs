@@ -298,6 +298,11 @@ impl Desk {
         lock(&self.confirms).cancel(None);
     }
 
+    /// "forget that" and the numbers of a list that was shown mean nothing any more.
+    pub fn forget_shown_memories(&self) {
+        lock(&self.memory).forget_shown();
+    }
+
     pub fn running(&self) -> Value {
         let running = lock(&self.timers).list(now());
         Value::Array(running.iter().map(|record| record.to_json()).collect())

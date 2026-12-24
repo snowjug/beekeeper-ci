@@ -1046,6 +1046,11 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     {
         models.follow(app, &settings);
     }
+    if old["memory"]["enabled"] != settings["memory"]["enabled"]
+        && let Some(desk) = app.try_state::<Desk>()
+    {
+        desk.forget_shown_memories();
+    }
     if starts_at_login(&old) != starts_at_login(&settings) {
         follow_login(app, &settings);
     }

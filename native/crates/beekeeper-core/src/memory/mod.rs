@@ -267,6 +267,13 @@ impl Memory {
         }
     }
 
+    /// What was shown is no longer what "that" and the numbers are of: a private session began or ended, or the memory
+    /// was switched on or off. The app says so, since no request may look at the memory in between.
+    pub fn forget_shown(&mut self) {
+        self.listed = None;
+        self.subject = None;
+    }
+
     /// The answer, or None when it is not the memory's to give: "forget that" with nothing of it shown is left to what
     /// dismisses the bar. A request that was ended while it waited changes nothing and says nothing, and one that ends
     /// after its change is not what "that" or a number may mean.
