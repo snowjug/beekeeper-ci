@@ -8,7 +8,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use beekeeper_core::actions::{
-    Confirmations, Fired, HistoryBook, NoteBook, Stops, TimerBook, TimerKind, WeatherCache, forget,
+    Confirmations, Fired, HistoryBook, NoteBook, Stops, Ticket, TimerBook, TimerKind, WeatherCache,
+    forget,
 };
 use beekeeper_core::commands::Turn;
 use beekeeper_core::context::Recent;
@@ -255,6 +256,11 @@ impl Desk {
     /// The bar was put away: see `Confirmations::disarm_power`.
     pub fn disarm_power(&self) {
         lock(&self.confirms).disarm_power();
+    }
+
+    /// See `Confirmations::claim_countdown`.
+    pub fn claim_countdown(&self, id: &str) -> Option<Ticket> {
+        lock(&self.confirms).claim_countdown(id)
     }
 
     /// Drops the question, or all of them; how many.

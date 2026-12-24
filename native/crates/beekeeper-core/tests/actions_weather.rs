@@ -176,6 +176,8 @@ fn ask_about(
         tools: &Value::Null,
         focus: &Mutex::default(),
         routines: &Mutex::default(),
+        files_on: false,
+        files_denied: false,
     };
     answer(id, Some(&intent), &run)
 }
@@ -397,6 +399,42 @@ fn the_briefing_says_the_day_the_weather_what_is_due_today_and_the_notes() {
         clear.speech.as_deref(),
         Some("Good morning! It's Monday, June 15. Your day looks clear. Have a great day!")
     );
+}
+
+#[test]
+fn the_briefing_takes_no_other_days_forecast_and_calls_no_unread_day_clear() {
+    // Today came without its values: tomorrow's are not said for it.
+    let gap = Web {
+        gap: Some(0),
+        ..Web::default()
+    };
+    let briefing = ask_about(
+        "briefing",
+        &gap,
+        &Mutex::default(),
+        &Mutex::default(),
+        &Mutex::default(),
+        json!({}),
+    );
+    let speech = briefing.speech.unwrap();
+    assert!(speech.contains("it's 19 degrees"), "{speech}");
+    assert!(!speech.contains("high of"), "{speech}");
+
+    let offline = Web {
+        offline: true,
+        ..Web::default()
+    };
+    let unread = ask_about(
+        "briefing",
+        &offline,
+        &Mutex::default(),
+        &Mutex::new(TimerBook::unreadable()),
+        &Mutex::default(),
+        json!({}),
+    );
+    let speech = unread.speech.unwrap();
+    assert!(!speech.contains("looks clear"), "{speech}");
+    assert!(speech.contains("couldn't read your timers"), "{speech}");
 }
 
 #[test]

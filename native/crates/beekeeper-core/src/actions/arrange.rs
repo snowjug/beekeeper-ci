@@ -78,6 +78,7 @@ pub(super) fn arrange(slots: &Value, run: &Run) -> Outcome {
     };
     match run.platform.arrange_windows(&moves) {
         Ok(0) => said(run, "warning", "Windows did not let me move it"),
+        Ok(moved) if moved < moves.len() => partly(run, moved, moves.len()),
         Ok(_) => done(run, title, true),
         Err(error) => run.failure("arrange windows", &error),
     }
@@ -166,9 +167,32 @@ fn said(run: &Run, tone: &str, title: &str) -> Outcome {
 fn done(run: &Run, title: String, undo: bool) -> Outcome {
     let mut fields = json!({ "tone": "success", "icon": "app", "title": title });
     if undo {
-        fields["actions"] =
-            json!([{ "type": "command", "label": "Put them back", "text": "put my windows back" }]);
+        fields["actions"] = put_back();
     }
     let card = run.card("status", fields);
     run.reply(card, "Done.", AUTO_CLOSE_MS)
+}
+
+/// Some windows did not go where they were sent: an administrator's program refuses, and a window can hold to a size.
+fn partly(run: &Run, moved: usize, asked: usize) -> Outcome {
+    let card = run.card(
+        "status",
+        json!({
+            "tone": "warning",
+            "icon": "app",
+            "title": format!("Moved {moved} of {asked} windows"),
+            "detail": "A program run as administrator can't be moved, and some keep a size of their own.",
+            "actions": put_back(),
+        }),
+    );
+    Outcome {
+        cards: vec![card],
+        speech: Some("I could not move all of them.".to_string()),
+        pin: true,
+        ..Outcome::default()
+    }
+}
+
+fn put_back() -> Value {
+    json!([{ "type": "command", "label": "Put them back", "text": "put my windows back" }])
 }

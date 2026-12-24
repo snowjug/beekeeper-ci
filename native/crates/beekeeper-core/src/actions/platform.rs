@@ -1,9 +1,12 @@
 //! The operating system as the commands need it (`SystemApi` of the app). `beekeeper-platform` is the real one; the
 //! tests give their own.
 
+use std::path::Path;
+
 use crate::actions::Ticket;
 use crate::apps::InstalledApp;
 use crate::arrange::{Desktop, Move};
+use crate::file_search::Files;
 use crate::llm::{self, Provider};
 use crate::processes::RunningProcess;
 use crate::scroll::engine::Area;
@@ -313,6 +316,18 @@ pub trait Platform {
     }
     /// Asks in a window of the system, which no page can press, whether to run these steps; false without one.
     fn ask_to_run(&self, _question: &str, _steps: &str) -> bool {
+        false
+    }
+    /// The user's folders that a file search looks in, and the places that it never looks into.
+    fn user_files(&self) -> Files {
+        Files::default()
+    }
+    /// Opens a file that a search found, as a double-click does; false when it could not.
+    fn open_found(&self, _path: &Path) -> bool {
+        false
+    }
+    /// Shows a file or a folder that a search found in its folder; false when it could not.
+    fn reveal_found(&self, _path: &Path) -> bool {
         false
     }
     /// The text selected in the noted window, while the note is fresh; the clipboard is not touched.

@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@renderer/settings/App';
+import { WINDOWS_SWITCH_LABEL } from '@shared/hive/tools/windows/words';
 import type { LlmStatus } from '@shared/ipc/areas/llm.contract';
 import {
   clearToasts,
@@ -193,6 +194,24 @@ describe('the settings window of the Rust app', () => {
     expect(await screen.findByRole('radio', { name: 'Risky steps only' })).toBeChecked();
   });
 
+  it('turns on the looking for files and the arranging of windows, of the tools the ones it has', async () => {
+    const user = userEvent.setup();
+    const h = await startController({ section: 'tools', handlers: RUST });
+    renderWithController(<App />, h.controller);
+    await heading('Everyday tools');
+    expect(screen.queryByText('Organize files and folders')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('switch', { name: 'Look for files and folders' }));
+    expect(h.calls).toContainEqual({
+      channel: 'settings:update',
+      input: { tools: { files: true } },
+    });
+    await user.click(screen.getByRole('switch', { name: WINDOWS_SWITCH_LABEL }));
+    expect(h.calls).toContainEqual({
+      channel: 'settings:update',
+      input: { tools: { windows: true } },
+    });
+  });
+
   it('offers none of the rows that it cannot do', async () => {
     const user = userEvent.setup();
     const h = await startController({ section: 'voice', handlers: RUST });
@@ -238,7 +257,7 @@ describe('the settings window of the Rust app', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Tools' }));
     await heading('Everyday tools');
-    expect(screen.queryByText('Look for files and folders')).not.toBeInTheDocument();
+    expect(screen.queryByText('Organize files and folders')).not.toBeInTheDocument();
     await user.click(screen.getByRole('switch', { name: 'Run saved workflows by voice' }));
     expect(h.inputsOf('settings:update')).toContainEqual({ workflows: { enabled: true } });
 

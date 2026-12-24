@@ -160,7 +160,10 @@ impl Pending {
                 Ok(()) => Done::Executed(None),
                 Err(error) => run.refused_yes().unwrap_or(Done::Failed(error.message)),
             },
-            Pending::Power(action) => changed(run.platform.power(*action)),
+            // A cancel may have come since it was last asked: the last look before the PC is turned off.
+            Pending::Power(action) => run
+                .refused_yes()
+                .unwrap_or_else(|| changed(run.platform.power(*action))),
             Pending::Steps {
                 words,
                 steps,
@@ -351,6 +354,8 @@ struct Entry {
     running: Option<Ticket>,
     /// The countdown card, while the countdown runs.
     counting: Option<Value>,
+    /// Something waits out the countdown.
+    waited: bool,
     /// The answer that the button got, and when.
     done: Option<(i64, Value)>,
 }
@@ -377,6 +382,7 @@ impl Confirmations {
             pending,
             running: None,
             counting: None,
+            waited: false,
             done: None,
         });
     }
@@ -404,6 +410,19 @@ impl Confirmations {
         }
         entry.running = Some(ticket.clone());
         Found::Run(entry.pending.clone())
+    }
+
+    /// The ticket to wait out the countdown of `id` on, given once however often the yes is given: the one that Cancel
+    /// ends, whichever press claims it.
+    pub fn claim_countdown(&mut self, id: &str) -> Option<Ticket> {
+        let entry = self
+            .entries
+            .iter_mut()
+            .find(|entry| entry.id == id && entry.counting.is_some())?;
+        if std::mem::replace(&mut entry.waited, true) {
+            return None;
+        }
+        entry.running.clone()
     }
 
     /// The countdown of `id` begins; its card is what a second yes gets.

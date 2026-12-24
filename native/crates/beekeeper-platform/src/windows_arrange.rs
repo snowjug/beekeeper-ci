@@ -2,7 +2,6 @@
 //! `SetWindowPos`, and put back as `GetWindowPlacement` had them.
 
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::SystemError;
 use beekeeper_core::arrange::{Desktop, Monitor, Move, State, Window};
@@ -20,13 +19,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowPos, ShowWindow, WINDOWPLACEMENT, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_THICKFRAME,
 };
 
-use crate::placing::{self, Placing};
+use crate::placing::{self, Arrangements, Placing, Spot};
 use crate::process::check_change;
 use crate::windows::{app_pid, app_windows, class_name, owner_pid, process_name};
 
-/// How long, and how many, arrangements can be put back.
-const KEPT: Duration = Duration::from_secs(30 * 60);
-const MOST_KEPT: usize = 10;
 /// The desktop and the taskbar, which are never arranged.
 const SHELL: [&str; 4] = [
     "Progman",
@@ -35,10 +31,19 @@ const SHELL: [&str; 4] = [
     "Shell_SecondaryTrayWnd",
 ];
 
-/// Where a moved window was: its handle, process and placement.
-type Was = (u64, u32, WINDOWPLACEMENT);
+/// Where a moved window was: its handle, process and placement, and where it was left.
+type Was = (u64, u32, WINDOWPLACEMENT, Spot);
 
-static ARRANGED: Mutex<Vec<(Instant, Vec<Was>)>> = Mutex::new(Vec::new());
+static ARRANGED: Mutex<Arrangements<Was>> = Mutex::new(Arrangements::new());
+
+fn arranged() -> std::sync::MutexGuard<'static, Arrangements<Was>> {
+    ARRANGED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A private session ended or arranging was switched off: nothing before is put back.
+pub(crate) fn forget() {
+    arranged().forget();
+}
 
 /// What can be arranged, the window on top first; `noted` is the one in front when the bar was opened.
 pub(crate) fn desktop(noted: Option<u64>) -> Desktop {
@@ -168,38 +173,35 @@ fn placement(window: HWND) -> Option<WINDOWPLACEMENT> {
     told.then_some(placement)
 }
 
-/// Does each move, noting where the window was; how many took. An elevated program's window refuses.
+/// Does each move, noting where the window was; how many ended where they were sent. An elevated program's window
+/// refuses.
 pub(crate) fn arrange(moves: &[Move]) -> Result<usize, SystemError> {
+    let began = arranged().begin();
     let mut was: Vec<Was> = Vec::new();
     let mut done = 0;
     let mut refused = Ok(());
     for &Move { id, target } in moves {
         let window = id as usize as HWND;
-        let Some(before) = placement(window) else {
+        let (Some(before), Some(started)) = (placement(window), spot(window)) else {
             continue;
         };
         let pid = owner_pid(window);
-        match placing::apply(&Shown(window), target) {
-            Ok(true) => {
-                was.push((id, pid, before));
-                done += 1;
-            }
+        let shown = Shown { window, before };
+        let result = placing::apply(&shown, target);
+        // Whatever moved it, fully or in part, can be put back.
+        if let Some(left) = spot(window).filter(|left| *left != started) {
+            was.push((id, pid, before, left));
+        }
+        match result {
+            Ok(true) => done += 1,
             Ok(false) => {}
-            // Restored, perhaps, before the gate shut: it can still be put back.
             Err(error) => {
-                was.push((id, pid, before));
                 refused = Err(error);
                 break;
             }
         }
     }
-    if !was.is_empty() {
-        let mut kept = ARRANGED.lock().unwrap_or_else(PoisonError::into_inner);
-        kept.retain(|(at, _)| at.elapsed() < KEPT);
-        kept.push((Instant::now(), was));
-        let extra = kept.len().saturating_sub(MOST_KEPT);
-        kept.drain(..extra);
-    }
+    arranged().keep(began, was);
     refused.map(|()| done)
 }
 
@@ -232,93 +234,113 @@ pub(crate) fn keep_minimized((id, pid): (u64, u32)) -> bool {
     }
 }
 
-struct Shown(HWND);
+fn spot(window: HWND) -> Option<Spot> {
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: a handle that may be gone, which these answer, and a rectangle to write.
+    unsafe {
+        (GetWindowRect(window, &mut rect) != 0).then(|| Spot {
+            minimized: IsIconic(window) != 0,
+            maximized: IsZoomed(window) != 0,
+            rect: area(rect),
+        })
+    }
+}
+
+struct Shown {
+    window: HWND,
+    before: WINDOWPLACEMENT,
+}
 
 impl Placing for Shown {
     fn covered(&self) -> bool {
         // SAFETY: a handle that may be gone, which these answer.
-        unsafe { IsIconic(self.0) != 0 || IsZoomed(self.0) != 0 }
+        unsafe { IsIconic(self.window) != 0 || IsZoomed(self.window) != 0 }
     }
 
     fn restore(&self) -> bool {
         // SAFETY: as above.
         unsafe {
-            ShowWindow(self.0, SW_RESTORE);
-            IsIconic(self.0) == 0
+            ShowWindow(self.window, SW_RESTORE);
+            IsIconic(self.window) == 0
         }
     }
 
     fn maximize(&self) -> bool {
         // SAFETY: as above.
         unsafe {
-            ShowWindow(self.0, SW_MAXIMIZE);
-            IsZoomed(self.0) != 0
+            ShowWindow(self.window, SW_MAXIMIZE);
+            IsZoomed(self.window) != 0
         }
     }
 
     fn minimize(&self) -> bool {
         // SAFETY: as above.
         unsafe {
-            ShowWindow(self.0, SW_MINIMIZE);
-            IsIconic(self.0) != 0
+            ShowWindow(self.window, SW_MINIMIZE);
+            IsIconic(self.window) != 0
         }
     }
 
-    fn place(&self, to: Area) -> bool {
-        let mut outer = RECT {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
-        };
-        // SAFETY: a handle that may be gone, and a rectangle to write.
-        if unsafe { GetWindowRect(self.0, &mut outer) } == 0 {
-            return false;
-        }
+    fn revert(&self) {
+        // SAFETY: a placement that Windows gave for this window.
+        unsafe { SetWindowPlacement(self.window, &self.before) };
+    }
+
+    fn aim(&self, to: Area) -> Option<Area> {
+        let outer = spot(self.window)?.rect;
         // The window's own rectangle reaches past what is seen by its unseen borders.
-        let seen = frame(self.0).unwrap_or_else(|| area(outer));
-        let (left, top) = (seen.x - outer.left, seen.y - outer.top);
-        let right = outer.right - (seen.x + seen.width);
-        let bottom = outer.bottom - (seen.y + seen.height);
+        let seen = frame(self.window).unwrap_or(outer);
+        let (left, top) = (seen.x - outer.x, seen.y - outer.y);
+        Some(Area {
+            x: to.x - left,
+            y: to.y - top,
+            width: to.width + outer.width - seen.width,
+            height: to.height + outer.height - seen.height,
+        })
+    }
+
+    fn place(&self, at: Area) -> bool {
         // SAFETY: a handle that may be gone, which it answers.
-        unsafe {
+        let set = unsafe {
             SetWindowPos(
-                self.0,
+                self.window,
                 std::ptr::null_mut(),
-                to.x - left,
-                to.y - top,
-                to.width + left + right,
-                to.height + top + bottom,
+                at.x,
+                at.y,
+                at.width,
+                at.height,
                 SWP_NOZORDER | SWP_NOACTIVATE,
             ) != 0
-        }
+        };
+        // A window can hold to a size of its own: where it ended is read back.
+        set && spot(self.window).is_some_and(|now| placing::near(now.rect, at))
     }
 }
 
-/// Puts back what the last arrangement moved, while each is still that window.
+/// Puts back what the last arrangement moved, while each is still that window, where it was left.
 pub(crate) fn undo() -> Result<usize, SystemError> {
-    let last = ARRANGED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .pop();
-    let Some((at, was)) = last else {
+    let last = arranged().take();
+    let Some(was) = last else {
         return Ok(0);
     };
-    if at.elapsed() >= KEPT {
-        return Ok(0);
-    }
     let mut back = 0;
-    for (id, pid, before) in was {
-        check_change()?;
+    for (id, pid, before, left) in was {
         let window = id as usize as HWND;
-        // SAFETY: a handle that may be gone, which these answer, and a placement that Windows gave.
-        let done = unsafe {
-            IsWindow(window) != 0
-                && owner_pid(window) == pid
-                && IsHungAppWindow(window) == 0
-                && SetWindowPlacement(window, &before) != 0
-        };
-        back += usize::from(done);
+        // SAFETY: a handle that may be gone, which these answer.
+        let theirs = unsafe { IsWindow(window) != 0 && IsHungAppWindow(window) == 0 }
+            && owner_pid(window) == pid
+            && placing::untouched(left, spot(window));
+        if !theirs {
+            continue;
+        }
+        check_change()?;
+        // SAFETY: a placement that Windows gave for this window.
+        back += usize::from(unsafe { SetWindowPlacement(window, &before) } != 0);
     }
     Ok(back)
 }

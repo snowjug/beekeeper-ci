@@ -26,6 +26,7 @@ pub const MATCHERS: &[(&str, Matcher)] = &[
     ("settings-and-help", guards::settings_and_help),
     ("dictate", guards::dictate),
     ("search-files", guards::search_files),
+    ("found-file", guards::found_file),
     ("clipboard-history", guards::clipboard_history),
     ("workspace", guards::workspace),
     ("focus", guards::focus),
