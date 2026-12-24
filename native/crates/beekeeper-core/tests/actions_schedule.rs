@@ -88,6 +88,8 @@ impl Desk {
             last_answer: None,
             recent: &Mutex::default(),
             conversation: 0,
+            memory: &Mutex::default(),
+            memory_on: false,
         };
         let outcome = answer(text, intent.as_ref(), &run);
         self.turns.borrow_mut().push(Turn {
