@@ -3,14 +3,15 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use beekeeper_core::packs::Packs;
 use beekeeper_core::speech::{
-    VOICE_PACK, WHISPER_SAMPLE_RATE, detect_language, duration_ms, pack_ready, packs, transcribe,
-    trim_silence, whisper_size,
+    VOICE_PACK, WHISPER_SAMPLE_RATE, detect_language, duration_ms, transcribe, trim_silence,
+    whisper_size,
 };
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::sherpa::{Sherpa, Voice, Whisper};
 
@@ -82,6 +83,12 @@ impl<T> Kept<T> {
         result
     }
 
+    /// Lets it go, once it is not used.
+    fn release(&self) {
+        *lock(&self.slot) = None;
+        *lock(&self.label) = None;
+    }
+
     /// Lets it go when it has not been used for `after`; one in use is kept.
     fn release_idle(&self, now: Instant, after: Duration) {
         if let Ok(mut slot) = self.slot.try_lock()
@@ -117,7 +124,7 @@ pub struct Spoken {
 
 pub struct Engine {
     library: PathBuf,
-    models: PathBuf,
+    packs: Arc<Packs>,
     threads: i32,
     idle: Duration,
     sherpa: OnceLock<Result<Sherpa, String>>,
@@ -128,11 +135,11 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// `library` is sherpa-onnx's C library, `models` the folder of the speech packs (the app's models/speech).
-    pub fn new(library: PathBuf, models: PathBuf, threads: i32, idle: Duration) -> Self {
+    /// `library` is sherpa-onnx's C library, `packs` the speech packs.
+    pub fn new(library: PathBuf, packs: Arc<Packs>, threads: i32, idle: Duration) -> Self {
         Self {
             library,
-            models,
+            packs,
             threads,
             idle,
             sherpa: OnceLock::new(),
@@ -144,7 +151,7 @@ impl Engine {
     }
 
     fn ready(&self, pack: &str) -> bool {
-        pack_ready(&self.models, pack)
+        self.packs.folder(pack).is_some()
     }
 
     fn size(&self, preferred: &str) -> Option<&'static str> {
@@ -158,19 +165,7 @@ impl Engine {
 
     /// The `SpeechState` of the app's pages. A pack is ready only where its library is there to run it.
     pub fn status(&self) -> Value {
-        let usable = self.library.is_file();
-        let packs: Map<String, Value> = packs()
-            .map(|id| {
-                let state = if usable && self.ready(id) {
-                    "ready"
-                } else {
-                    "missing"
-                };
-                let pack = json!({ "id": id, "state": state, "receivedBytes": 0, "totalBytes": 0,
-                    "bytesPerSecond": 0, "etaSeconds": null });
-                (id.to_string(), pack)
-            })
-            .collect();
+        let packs = self.packs.status(self.library.is_file());
         let stt = self.whisper.label();
         let tts = self.voice.label().is_some();
         let failed = lock(&self.failed).clone();
@@ -214,7 +209,8 @@ impl Engine {
     ) -> Result<R, String> {
         let load = || {
             self.load(|sherpa| {
-                let folder = self.models.join(format!("whisper-{size}"));
+                let pack = format!("whisper-{size}");
+                let folder = self.packs.folder(&pack).ok_or(NOT_INSTALLED_STT)?;
                 let mut whisper = sherpa
                     .whisper(&folder, size, self.threads)
                     .map_err(|error| error.to_string())?;
@@ -234,8 +230,9 @@ impl Engine {
     ) -> Result<R, String> {
         let load = || {
             self.load(|sherpa| {
+                let folder = self.packs.folder(VOICE_PACK).ok_or(NOT_INSTALLED_VOICE)?;
                 let mut voice = sherpa
-                    .voice(&self.models.join(VOICE_PACK), self.threads)
+                    .voice(&folder, self.threads)
                     .map_err(|error| error.to_string())?;
                 voice
                     .say("Hello.", "en", 0, 1.0)
@@ -316,6 +313,19 @@ impl Engine {
             lang,
             elapsed_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         })
+    }
+
+    /// Lets go of the model of a pack, so that the pack can be removed.
+    pub fn release(&self, pack: &str) {
+        if pack == VOICE_PACK {
+            self.voice.release();
+        } else if self
+            .whisper
+            .label()
+            .is_some_and(|size| pack == format!("whisper-{size}"))
+        {
+            self.whisper.release();
+        }
     }
 
     /// Lets go of the models that have not been used for a while.

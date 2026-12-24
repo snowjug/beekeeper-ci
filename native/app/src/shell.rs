@@ -594,6 +594,8 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let data = app.path().app_data_dir()?;
+    // Where the app downloads and unpacks the speech models.
+    let models = data.join("models");
     let (desk, wake_clock) = Desk::open(&data, electron_data().as_deref());
     let pictures = app
         .path()
@@ -604,8 +606,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(SystemPlatform::new(data, pictures));
     app.manage(desk);
     app.manage(Studio::default());
-    app.manage(Wake::new(electron_data()));
-    app.manage(Speech::open(electron_data().as_deref()));
+    app.manage(Wake::new(app, &models, electron_data()));
+    app.manage(Speech::open(app, &models, electron_data().as_deref()));
     app.manage(dictation::state(app));
     let dictating = app.clone();
     app.state::<SystemPlatform>()

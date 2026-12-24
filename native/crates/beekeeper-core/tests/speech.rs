@@ -2,16 +2,23 @@
 
 use std::cell::RefCell;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use beekeeper_core::actions::{Battery, ErrorKind, Platform, SystemError, Volume};
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::speech::{
-    Told, detect_language, hearable, language, open_mic_settings, pack_ready, packs, recording,
+    Told, catalog, detect_language, hearable, language, open_mic_settings, recording,
     speak_request, split_for_whisper, transcribe, trim_silence, voice_sid, whisper_size,
 };
 use serde::Deserialize;
 use serde_json::json;
+
+/// Whether the pack is installed in the folder of packs `root`.
+fn pack_ready(root: &Path, pack: &str) -> bool {
+    catalog()
+        .get(pack)
+        .is_some_and(|files| files.installed_in(&root.join(pack)))
+}
 
 #[derive(Deserialize)]
 struct Cases {
@@ -136,7 +143,7 @@ fn says_which_packs_are_there() {
     let root = std::env::temp_dir().join(format!("beekeeper-packs-{}", std::process::id()));
     let folder: PathBuf = root.join("whisper-base");
     fs::create_dir_all(&folder).expect("a folder");
-    assert!(packs().any(|pack| pack == "whisper-base"));
+    assert!(catalog().contains_key("whisper-base"));
     assert!(!pack_ready(&root, "whisper-base"));
     // Sparse files of the real sizes.
     for (name, bytes) in [

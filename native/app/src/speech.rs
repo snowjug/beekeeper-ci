@@ -1,28 +1,43 @@
-//! The speech channels of the pages, answered by `beekeeper_speech::engine` with the models that the Electron app
-//! downloaded and sherpa-onnx beside the program (or BEEKEEPER_SHERPA_LIB and BEEKEEPER_SPEECH_MODELS).
+//! The speech channels of the pages, answered by `beekeeper_speech::engine` with the packs that the app downloads into its
+//! own folder (or the Electron app's) and sherpa-onnx beside the program (or BEEKEEPER_SHERPA_LIB).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use beekeeper_core::speech::{SpeakRequest, Told, voice_sid};
+use beekeeper_core::packs::Packs;
+use beekeeper_core::speech::{SpeakRequest, Told, catalog, pack_asked, voice_sid};
+use beekeeper_platform::Https;
 use beekeeper_speech::engine::{Engine, idle_after, threads};
 use beekeeper_speech::sherpa::LIBRARY_NAME;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
-use crate::shell::Shell;
+use crate::shell::{self, Shell};
 
 /// How often idle models are looked for, at most.
 const LOOK: Duration = Duration::from_secs(30);
 
 pub struct Speech {
     engine: Arc<Engine>,
+    packs: Arc<Packs>,
     told: Mutex<Told>,
 }
 
+/// The pages hear how the downloads of the packs go.
+fn tell_pages(app: &AppHandle) {
+    let speech = app.state::<Speech>();
+    for page in app.webview_windows().keys() {
+        if let Some(state) = speech.news_for(page) {
+            shell::send(app, page, "speech:state", state);
+        }
+    }
+}
+
 impl Speech {
-    pub fn open(electron_data: Option<&Path>) -> Self {
+    /// `models` is the app's models folder: packs are downloaded there, and looked for there before the Electron app's
+    /// (BEEKEEPER_SPEECH_MODELS in their place).
+    pub fn open(app: &AppHandle, models: &Path, electron_data: Option<&Path>) -> Self {
         let library = std::env::var_os("BEEKEEPER_SHERPA_LIB")
             .map(PathBuf::from)
             .or_else(|| {
@@ -31,14 +46,23 @@ impl Speech {
                     .map(|exe| exe.with_file_name(LIBRARY_NAME))
             })
             .unwrap_or_default();
-        let models = std::env::var_os("BEEKEEPER_SPEECH_MODELS")
+        let earlier = std::env::var_os("BEEKEEPER_SPEECH_MODELS")
             .map(PathBuf::from)
-            .or_else(|| electron_data.map(|data| data.join("models").join("speech")))
-            .unwrap_or_default();
+            .or_else(|| electron_data.map(|data| data.join("models").join("speech")));
+        let roots = std::iter::once(models.join("speech"))
+            .chain(earlier)
+            .collect();
+        let pages = app.clone();
+        let packs = Arc::new(Packs::new(
+            catalog().clone(),
+            roots,
+            Arc::new(Https::new()),
+            move || shell::on_main(&pages, tell_pages),
+        ));
         let idle = std::env::var("BEEKEEPER_SPEECH_IDLE_MS").ok();
         let engine = Arc::new(Engine::new(
             library,
-            models,
+            Arc::clone(&packs),
             threads(),
             idle_after(idle.as_deref()),
         ));
@@ -58,6 +82,7 @@ impl Speech {
         }
         Speech {
             engine,
+            packs,
             told: Mutex::default(),
         }
     }
@@ -73,8 +98,32 @@ impl Speech {
         state
     }
 
-    /// The state to send `page`, when it changed since the page heard of it: packs that the Electron app installs or
-    /// removes while Beekeeper runs.
+    /// `speech:ensurePack`: the download starts, or is joined; its progress comes as `speech:state`.
+    pub fn ensure_pack(&self, page: &str, input: &Value) -> Result<Value, String> {
+        let pack = pack_asked(input).ok_or("Invalid input for speech:ensurePack")?;
+        self.packs.ensure(pack);
+        Ok(self.status_for(page))
+    }
+
+    /// `speech:cancelPack`.
+    pub fn cancel_pack(&self, page: &str, input: &Value) -> Result<Value, String> {
+        let pack = pack_asked(input).ok_or("Invalid input for speech:cancelPack")?;
+        self.packs.cancel(pack);
+        Ok(self.status_for(page))
+    }
+
+    /// `speech:removePack`: waits for a download of it to end, so it is called off the main thread.
+    pub fn remove_pack(&self, page: &str, input: &Value) -> Result<Value, String> {
+        let pack = pack_asked(input).ok_or("Invalid input for speech:removePack")?;
+        self.engine.release(pack);
+        self.packs
+            .remove(pack)
+            .map_err(|error| format!("The pack could not be removed: {}", error.kind()))?;
+        Ok(self.status_for(page))
+    }
+
+    /// The state to send `page`, when it changed since the page heard of it: packs that are downloaded or removed, by
+    /// this app or the Electron app, while Beekeeper runs.
     pub fn news_for(&self, page: &str) -> Option<Value> {
         self.told().news(page, self.engine.status())
     }
