@@ -3911,8 +3911,9 @@ wake word).
 4. Dictate a long sentence into a browser text box while the PC is busy: no character is missing or wrong.
 5. With the voice language English, dictation Auto and a Whisper model, dictate in Hindi: it is typed in Hindi (the pill
    records it and Whisper reads it).
-6. With only the listening model (no Whisper), turn on talking over answers, ask something and talk over the reply: the
-   bar goes on listening and offers no download.
+6. With only the listening model (no Whisper) and the natural voice, turn on **Interrupt by talking** in Settings >
+   Voice, press the speaker button in the bar, ask for something with a long answer and say "what time is it" over it:
+   the answer stops, your whole sentence is heard and answered, and no download is offered.
 
 ## The Rust app: Capture Studio
 
