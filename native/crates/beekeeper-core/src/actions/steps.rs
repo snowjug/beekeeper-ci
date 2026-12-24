@@ -349,12 +349,13 @@ pub(super) struct SearchOpen<'t> {
 }
 
 pub(super) fn search_and_open<'t>(text: &'t str, context: &Context) -> Option<SearchOpen<'t>> {
-    // A quoted title may hold "and open".
-    if mask_quotes(text) != text {
-        return None;
-    }
-    let groups = js::captures(&THEN_OPEN, text)?;
-    let (head, follow) = (groups[1]?, groups[2]?);
+    // An "and open" inside a quoted title is part of the title; the mask keeps every byte's place.
+    let masked = mask_quotes(text);
+    let groups = js::captures(&THEN_OPEN, &masked)?;
+    let (head, follow) = (
+        &text[..groups[1]?.len()],
+        &text[text.len() - groups[2]?.len()..],
+    );
     let search = commands::parse(head, context).filter(|intent| intent.id == "search-files")?;
     let listed = json!({ "found": [{ "path": "a", "kind": "file" }] });
     read_of_list(follow, listed, context)?;

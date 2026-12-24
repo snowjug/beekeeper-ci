@@ -4010,6 +4010,11 @@ fn a_search_can_go_on_to_open_what_it_found() {
         Some("Opened"),
         "{next}"
     );
+    fake.log.take();
+    // A quoted name keeps its words, and the rest is still done.
+    let quoted = send(&fake, &kept, "find files named \"resume\" and open it", &on);
+    assert_eq!(quoted["speech"], "I found it and opened it.", "{quoted}");
+    assert_eq!(fake.log.take(), ["open-found Resume.pdf"]);
 }
 
 #[test]
