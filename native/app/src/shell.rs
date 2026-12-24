@@ -734,6 +734,8 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
         revoke_microphone(app);
         dictation::cancel(app, Cancel::MicOff);
     }
+    // Dictation or the microphone switched on: the pill is made ready.
+    dictation::warm(app);
     let look = |settings: &Value| {
         ["theme", "accent", "accentCustom"].map(|name| settings["general"][name].clone())
     };
@@ -802,6 +804,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .set_capture_folder(capture_folder(&app.state::<Shell>().settings()));
     app.state::<Wake>()
         .apply(app, &app.state::<Shell>().settings());
+    dictation::warm(app);
     if app.state::<Shell>().settings()["onboarding"]["completed"] != true
         && let Err(error) = onboarding::open(app)
     {
