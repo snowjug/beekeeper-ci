@@ -453,6 +453,22 @@ fn audio_longer_than_whisper_takes_is_not_read_again_in_part() {
 }
 
 #[test]
+fn words_that_the_request_would_be_read_as_are_judged_as_that_command() {
+    let habits = Habits::default();
+    let judged = |words: &str| {
+        beekeeper_core::listening::judge(Mode::Command, words, 0, &chrono::Utc, &habits, &[])
+    };
+    for (words, like) in [
+        ("lower the sound", "volume down"),
+        ("music chalu karo", "play music"),
+        ("awaaz badhao", "volume up"),
+    ] {
+        assert_eq!(judged(words), judged(like), "{words}");
+    }
+    assert_eq!(judged("lower the sound"), (Pace::Now, true));
+}
+
+#[test]
 fn a_habit_does_not_hurry_what_more_may_follow() {
     let rows: Vec<Value> = [
         "what time is it",

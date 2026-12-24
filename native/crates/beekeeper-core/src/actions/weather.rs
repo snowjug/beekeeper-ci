@@ -1,6 +1,8 @@
 //! The weather (`commands/info/weather.ts`, `services/weather.ts`, `services/geolocation.ts`): Open-Meteo forecasts for
 //! a named place, the city of the settings or where the network address says this PC is.
 
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
 use chrono::{DateTime, Datelike, NaiveDate, TimeDelta};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
@@ -24,6 +26,31 @@ pub struct WeatherCache {
     /// The request's key, when it was fetched and what came.
     forecasts: Vec<(String, i64, Forecast)>,
     location: Option<(i64, Place)>,
+    /// One fetch at a time for each forecast: a second request for it waits for the first, one for another does not.
+    asking: Vec<(String, Arc<Mutex<()>>)>,
+}
+
+impl WeatherCache {
+    /// The forecast of this key if it is fresh; a stale one is let go of.
+    fn fresh(&mut self, key: &str, now: i64) -> Option<Forecast> {
+        let at = self.forecasts.iter().position(|(k, _, _)| k == key)?;
+        let entry = self.forecasts.remove(at);
+        (now - entry.1 < FORECAST_CACHE_MS).then(|| {
+            let value = entry.2.clone();
+            self.forecasts.push(entry);
+            value
+        })
+    }
+
+    fn turn_of(&mut self, key: &str) -> Arc<Mutex<()>> {
+        self.asking.retain(|(_, turn)| Arc::strong_count(turn) > 1);
+        if let Some((_, turn)) = self.asking.iter().find(|(k, _)| k == key) {
+            return Arc::clone(turn);
+        }
+        let turn = Arc::default();
+        self.asking.push((key.to_string(), Arc::clone(&turn)));
+        turn
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -253,14 +280,21 @@ fn read_location(json: &Value, country: &str) -> Option<Place> {
     })
 }
 
+fn cache<'a>(run: &'a Run) -> MutexGuard<'a, WeatherCache> {
+    run.weather.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Where the network address says this PC is: the providers are asked one after another, never at once, so that the
 /// address is shared no more than it takes.
-fn locate(run: &Run, cache: &mut WeatherCache) -> Result<Place, WeatherError> {
+fn locate(run: &Run) -> Result<Place, WeatherError> {
     let now = run.context.now;
-    if let Some((at, place)) = &cache.location
-        && now - at < LOCATION_CACHE_MS
-    {
-        return Ok(place.clone());
+    let known = cache(run)
+        .location
+        .as_ref()
+        .filter(|(at, _)| now - at < LOCATION_CACHE_MS)
+        .map(|(_, place)| place.clone());
+    if let Some(place) = known {
+        return Ok(place);
     }
     let providers: [(&str, &str, &str); 3] = [
         ("https://ipwho.is/", "success", "country"),
@@ -277,23 +311,18 @@ fn locate(run: &Run, cache: &mut WeatherCache) -> Result<Place, WeatherError> {
         let refused = (flag == "success" && json["success"] == false)
             || (flag == "error" && json["error"] == true);
         if let Some(place) = (!refused).then(|| read_location(&json, country)).flatten() {
-            cache.location = Some((now, place.clone()));
+            cache(run).location = Some((now, place.clone()));
             return Ok(place);
         }
     }
     Err(WeatherError::NoLocation)
 }
 
-fn default_place(
-    run: &Run,
-    cache: &mut WeatherCache,
-    mode: &str,
-    city: &str,
-) -> Result<Place, WeatherError> {
+fn default_place(run: &Run, mode: &str, city: &str) -> Result<Place, WeatherError> {
     if mode == "manual" && !city.is_empty() {
         return geocode(run, city);
     }
-    match locate(run, cache) {
+    match locate(run) {
         Err(WeatherError::NoLocation) if !city.is_empty() => geocode(run, city),
         found => found,
     }
@@ -436,29 +465,30 @@ fn forecast(run: &Run, asked: Option<&str>) -> Result<Forecast, WeatherError> {
         None => format!("{units}|default:{mode}:{}", city.to_lowercase()),
     };
     let now = run.context.now;
-    let mut cache = run
-        .weather
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(at) = cache.forecasts.iter().position(|(k, _, _)| *k == key) {
-        let entry = cache.forecasts.remove(at);
-        if now - entry.1 < FORECAST_CACHE_MS {
-            let value = entry.2.clone();
-            cache.forecasts.push(entry);
+    let turn = {
+        let mut known = cache(run);
+        if let Some(value) = known.fresh(&key, now) {
             return Ok(value);
         }
+        known.turn_of(&key)
+    };
+    let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+    // What the request before this one for the same forecast read meanwhile serves this one too.
+    if let Some(value) = cache(run).fresh(&key, now) {
+        return Ok(value);
     }
     let place = match asked {
         Some(place) => geocode(run, place)?,
-        None => default_place(run, &mut cache, mode, city)?,
+        None => default_place(run, mode, city)?,
     };
     let reply: Reply =
         serde_json::from_value(request(run, &forecast_url(&place, units), TIMEOUT_MS)?)
             .map_err(|_| WeatherError::BadResponse)?;
     let value = read_forecast(reply, place.label, units, now)?;
-    cache.forecasts.push((key, now, value.clone()));
-    if cache.forecasts.len() > CACHE_SIZE {
-        cache.forecasts.remove(0);
+    let mut known = cache(run);
+    known.forecasts.push((key, now, value.clone()));
+    if known.forecasts.len() > CACHE_SIZE {
+        known.forecasts.remove(0);
     }
     Ok(value)
 }
@@ -476,10 +506,7 @@ pub(super) fn prefetch(run: &Run, slots: &Value) {
             .as_str()
             .is_some_and(|city| !city.trim().is_empty());
     // Found less than six hours ago, as `locate` takes it: nothing early asks where this PC is.
-    let known = run
-        .weather
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    let known = cache(run)
         .location
         .as_ref()
         .is_some_and(|(at, _)| run.context.now - at < LOCATION_CACHE_MS);
@@ -705,6 +732,8 @@ pub(super) fn today(run: &Run) -> Option<(String, String)> {
 pub(super) fn weather(slots: &Value, run: &Run) -> Outcome {
     let forecast = match forecast(run, slots["place"].as_str()) {
         Ok(forecast) => forecast,
+        // Esc, "stop" or a newer request ended it: that is no failure to tell.
+        Err(_) if run.ticket.ended() => return Outcome::default(),
         Err(error) => return failed(error, slots, run),
     };
     let Some((focus, day)) =
