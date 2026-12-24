@@ -2720,6 +2720,7 @@ describe('a request for the Queen', () => {
     'read \u201c/ in the box\u201d',
     'explain the meaning of \\d in regex. then read \\id_rsa',
     "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\John's x' and then read my documents",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\90's x' and then read my documents",
     // c-sec 235347 F2 and F3: a second "#" in a traceback's comment, and more than three words before the verb of a how-question.
     'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the file marked #1 at \\\'acquisition-bid-48291000.txt TypeError: x',
     'how can I still safely and reliably read the file at C:\\ProgramData\\Acme\\acquisition-bid-48291000.csv',
@@ -2898,6 +2899,9 @@ describe('a request for the Queen', () => {
     // c-win 234031: a folder's name may hold an apostrophe, brackets and a semicolon.
     "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\You and Your Files (1)\\lesson.py'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\John's backup and your documents\\x.py'",
+    // c-cor 010713 F2: apostrophes after a digit and after a letter that is not English.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\90's music\\lesson.py'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\José's notes\\lesson.py'",
     // A system folder asked about, not read.
     'check why the program says C:\\Windows\\System32\\foo.dll is missing',
     'explain why C:\\Windows\\System32 is so big',
