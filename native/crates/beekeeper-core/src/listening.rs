@@ -156,7 +156,8 @@ pub fn judge(
         heard: true,
         turns: &[],
     };
-    match commands::parse(words, &context) {
+    // Read as a request is once it is sent: Hindi and the plain phrasings are commands here too.
+    match commands::natural::understand_naturally(words, &context).0 {
         Some(intent) => {
             let pace = pace(words, Some(intent.id), &intent.slots);
             // "… in London", "… of this window", "lock …": no habit says that no more comes.
@@ -197,6 +198,12 @@ pub fn to_16k(samples: &[f32], rate: u32) -> Vec<f32> {
             (sum / (to - from)) as f32
         })
         .collect()
+}
+
+/// How far behind the live audio a listening is, for the latency log: `since_ms` after it started it has taken
+/// `heard_ms` of audio, of which `before_ms` was already there when it started.
+pub fn lag_ms(since_ms: u64, heard_ms: u32, before_ms: u32) -> i64 {
+    i64::try_from(since_ms).unwrap_or(i64::MAX) + i64::from(before_ms) - i64::from(heard_ms)
 }
 
 /// The rate of the audio that a listening is fed (`Feed`).
@@ -274,17 +281,23 @@ fn same_words(a: &str, b: &str) -> bool {
     words_of(a) == words_of(b)
 }
 
-/// Whether `new` says all that `old` does, and maybe more, articles aside (a recogniser takes them back and adds them as
-/// it hears on): its words as they were, or, where it has more of them, in their order but for one in five of those
-/// heard.
+/// Whether `new` says all that `old` does, and maybe more: its words as they were, or, where it has more of them, in their
+/// order but for one of three or more (one in five of long ones). "the" aside, which a recogniser takes back and adds as it
+/// hears on ("a" and "an" count: they are a quantity and a time of day too).
 fn goes_on_from(old: &str, new: &str) -> bool {
-    let taken_back = words_of(old).len() / 5;
-    let bare = |text| {
-        let mut words = words_of(text);
-        words.retain(|word| !matches!(word.as_str(), "a" | "an" | "the"));
-        words
+    let (heard, again) = (words_of(old), words_of(new));
+    let bare = |words: &[String]| {
+        let words = words.iter().filter(|word| *word != "the");
+        words.cloned().collect::<Vec<_>>()
     };
-    let (old, new) = (bare(old), bare(new));
+    let (old, new) = (bare(&heard), bare(&again));
+    if old.is_empty() {
+        return again.starts_with(&heard);
+    }
+    let taken_back = match old.len() {
+        ..3 => 0,
+        length => (length / 5).max(1),
+    };
     new.starts_with(&old)
         || (new.len() > old.len() && in_order(&old, &new) + taken_back >= old.len())
 }

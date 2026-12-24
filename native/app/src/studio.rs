@@ -333,12 +333,25 @@ fn report(app: &AppHandle, delivered: Delivered) {
             desk::notify(app, "Screenshot not saved", "Use Save in the preview.");
         }
         Delivered::LeftBehind(path) => desk::notify(app, "A screenshot was left behind", &path),
-        // A late preview may still come up: what is said holds either way.
-        Delivered::Lost => desk::notify(
-            app,
-            "Screenshot not kept",
-            "It was not saved or copied, and no preview is up. Take it again.",
-        ),
+        Delivered::Lost => {
+            // A slow preview may still come up: then only what was not done is said.
+            let pending = app
+                .state::<Studio>()
+                .lock()
+                .as_ref()
+                .is_some_and(|open| !open.shown.load(Ordering::SeqCst));
+            let (title, body) = match pending {
+                true => (
+                    "Screenshot not saved",
+                    "Its preview is slow to open, and it was not copied either.",
+                ),
+                false => (
+                    "Screenshot not kept",
+                    "It was not saved or copied, and no preview is up. Take it again.",
+                ),
+            };
+            desk::notify(app, title, body);
+        }
         Delivered::Kept { .. } | Delivered::Ended => {}
     }
 }
@@ -529,6 +542,8 @@ pub(crate) fn overlay(
         .resizable(cfg!(target_os = "linux") && contract::role_of(label) == "pin")
         .maximizable(false)
         .minimizable(false)
+        // A pin comes up without taking the keyboard from the program in use.
+        .focused(contract::role_of(label) != "pin")
         .visible(false)
         .initialization_script(shell::init_script(contract::role_of(label)))
         .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
@@ -779,21 +794,30 @@ fn save_as(app: &AppHandle, input: &Value, ticket: Ticket) -> Value {
     )
 }
 
-/// "Pin to screen": the picture as the page shows it, in a window of its own on the screen that it was taken of.
-fn pin(app: &AppHandle, input: &Value) -> Value {
+/// "Pin to screen": the picture as the page shows it, in a window of its own on the screen that it was taken of. Not
+/// once stopped (`pressed`), nor once its preview is closed or another one is up.
+fn pin(app: &AppHandle, input: &Value, pressed: &Ticket) -> Value {
     let found = app
         .state::<Studio>()
         .lock()
         .as_ref()
         .filter(|open| input["sessionId"] == open.id.as_str())
-        .map(|open| open.picture.clone());
-    let Some(picture) = found else {
+        .map(|open| (open.id.clone(), open.picture.clone()));
+    let Some((id, picture)) = found else {
         return result(false, "That screenshot is closed.");
+    };
+    let wanted = || {
+        !pressed.ended()
+            && app
+                .state::<Studio>()
+                .lock()
+                .as_ref()
+                .is_some_and(|open| open.id == id)
     };
     let png = edit(input).unwrap_or_else(|| picture.png.clone());
     let screen = picture.shows.as_ref().map(|shows| shows.screen);
     let pinned = match monitor_of(app, screen) {
-        Ok(Some(monitor)) => pins::create(app, png, &monitor),
+        Ok(Some(monitor)) => pins::create(app, png, &monitor, &wanted),
         Ok(None) => Err("There is no screen to pin it on.".to_string()),
         Err(error) => Err(error.to_string()),
     };
@@ -919,7 +943,7 @@ pub fn answer(
             }
         }
         "studio:scroll" => scroll(app, input, pressed),
-        "studio:pin" => pin(app, input),
+        "studio:pin" => pin(app, input, &pressed),
         _ => return Err(format!("Not in the Rust app yet: {channel}")),
     })
 }

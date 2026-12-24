@@ -947,6 +947,13 @@ fn a_key_or_password_said_aloud_goes_to_no_model_off_this_pc_and_no_search() {
         format!("mera password {value}{code} hai"),
         format!("my pin is {code}"),
         "my password is correct horse battery staple".to_string(),
+        format!("my password is !{value} and I cannot log in"),
+        format!("my password is ?{value}"),
+        format!("my password is ab!{value}"),
+        format!("set my password to !{value}"),
+        format!("the password for my home wifi is !{value}"),
+        format!("!{value} is my password"),
+        format!("password !{value}{code} hai"),
     ] {
         assert!(holds_value(&said), "{said}");
     }
@@ -964,28 +971,37 @@ fn a_key_or_password_said_aloud_goes_to_no_model_off_this_pc_and_no_search() {
         "what is my api key used for",
         "the token is a JWT",
         "how do i change my password to something secure",
+        "help! is my password strong?",
+        "what? is my password safe",
+        "my password is wrong!",
+        "is my password ok?",
     ] {
         assert!(!holds_value(said), "{said}");
     }
-    let spoken = format!("my API key is {value}, why am I getting unauthorized");
-    for (source, settings) in [("voice", cloud()), ("text", cloud()), ("text", json!({}))] {
-        let fake = Fake {
-            keyed: true,
-            ..Fake::default()
-        };
-        with_machine(&fake, &Session::default(), false, |machine| {
-            submit(
-                &json!({ "text": spoken, "source": source }),
-                &settings,
-                machine,
-            )
-        })
-        .unwrap();
-        assert!(
-            fake.posts.borrow().is_empty() && fake.done().is_empty(),
-            "{:?}",
-            fake.done()
-        );
+    for spoken in [
+        format!("my API key is {value}, why am I getting unauthorized"),
+        format!("my password is !{value} and I cannot log in"),
+        format!("my password is ab!{value}"),
+    ] {
+        for (source, settings) in [("voice", cloud()), ("text", cloud()), ("text", json!({}))] {
+            let fake = Fake {
+                keyed: true,
+                ..Fake::default()
+            };
+            with_machine(&fake, &Session::default(), false, |machine| {
+                submit(
+                    &json!({ "text": spoken, "source": source }),
+                    &settings,
+                    machine,
+                )
+            })
+            .unwrap();
+            assert!(
+                fake.posts.borrow().is_empty() && fake.done().is_empty(),
+                "{spoken}: {:?}",
+                fake.done()
+            );
+        }
     }
 }
 

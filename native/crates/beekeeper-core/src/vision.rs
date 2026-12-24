@@ -12,10 +12,13 @@ const PROMPT: &str = "You are the visual search of Beekeeper. The user circled p
     sentences.";
 const QUESTION: &str = "What is this? Explain what is shown and read out any important text.";
 const CUT_OFF: &str = "The answer was cut off: the model ran out of room.";
+const TOO_LONG: &str = "The answer was cut off: it is too long.";
 /// The most characters of the user's standing instructions that are sent.
 const MAX_INSTRUCTIONS: usize = 1500;
 /// The longest answer that is read; more is a model that runs away.
 const MAX_ANSWER: usize = 64 * 1024;
+/// The most bytes of one event, or of a whole answer that was not streamed: an answer's words with their wrapping.
+const MAX_EVENT: usize = 4 * MAX_ANSWER;
 /// The most models that one question is put to.
 const MAX_ATTEMPTS: usize = 3;
 const THINK: &str = "<think>";
@@ -187,6 +190,14 @@ pub fn ask(
         if answered && let Some(rest) = answer.finish() {
             tell(Told::Delta(rest));
         }
+        // A refusal is the model's answer: another one is not asked.
+        if answer.refused {
+            return tell(Told::Error(format!(
+                "{} would not answer that.",
+                provider.model
+            )));
+        }
+        let whole = answered && answer.finished && !answer.failed;
         if answer.told == 0 {
             let why = if answered && answer.failed {
                 "it had a problem"
@@ -196,11 +207,13 @@ pub fn ask(
             failed = Some((provider, why));
             continue;
         }
-        if !answered || answer.failed {
+        if !whole {
             return tell(Told::Error("The answer broke off.".to_string()));
         }
         if answer.cut {
             tell(Told::Notice(CUT_OFF.to_string()));
+        } else if answer.full {
+            tell(Told::Notice(TOO_LONG.to_string()));
         }
         return tell(Told::Done);
     }
@@ -234,45 +247,106 @@ struct Answer {
     content: String,
     /// The lines of an answer that was not streamed.
     whole: String,
+    /// The data of the server-sent event that its blank line has not ended yet.
+    event: String,
     /// How much of the words that are seen was told.
     told: usize,
+    /// The model's end of the answer came: a reason it finished, or the stream's end mark.
+    finished: bool,
+    /// Nothing after the stream's end mark is read.
+    closed: bool,
+    /// Cut off for want of room.
     cut: bool,
-    /// The server said in the answer that it failed.
+    /// Longer than is read: what came after is left out, all of it.
+    full: bool,
+    /// The model would not answer.
+    refused: bool,
+    /// The server said that it failed, or sent what cannot be read.
     failed: bool,
 }
 
 impl Answer {
     /// Reads a line; what it adds to the words that are seen.
     fn line(&mut self, line: &str) -> Option<String> {
-        let line = line.trim();
-        let Some(data) = line.strip_prefix("data:") else {
-            let event = line.starts_with(':') || line.starts_with("event:");
-            if !event && self.whole.len() + line.len() <= MAX_ANSWER {
-                self.whole.push_str(line);
-            }
+        if self.closed {
             return None;
-        };
-        let chunk: Value = serde_json::from_str(data.trim()).ok()?;
-        self.failed |= !chunk["error"].is_null();
-        let choice = &chunk["choices"][0];
-        self.cut |= choice["finish_reason"] == "length";
-        self.add(choice["delta"]["content"].as_str().unwrap_or_default());
+        }
+        if line.is_empty() {
+            return self.event();
+        }
+        if let Some(data) = line.strip_prefix("data:") {
+            if !self.event.is_empty() {
+                self.event.push('\n');
+            }
+            if self.event.len() + data.len() <= MAX_EVENT {
+                self.event.push_str(data.strip_prefix(' ').unwrap_or(data));
+            } else {
+                self.failed = true;
+            }
+        } else if ![":", "event:", "id:", "retry:"]
+            .iter()
+            .any(|field| line.starts_with(field))
+            && self.whole.len() + line.len() <= MAX_EVENT
+        {
+            self.whole.push_str(line);
+        }
+        None
+    }
+
+    /// Reads the event that is whole now.
+    fn event(&mut self) -> Option<String> {
+        let data = std::mem::take(&mut self.event);
+        match data.trim() {
+            "" => return None,
+            "[DONE]" => {
+                self.finished = true;
+                self.closed = true;
+                return None;
+            }
+            _ => {}
+        }
+        match serde_json::from_str::<Value>(&data) {
+            Ok(chunk) => self.read(&chunk, "delta"),
+            Err(_) => self.failed = true,
+        }
         self.more(true)
     }
 
-    /// The rest at the end, also the whole answer of a server that does not stream.
-    fn finish(&mut self) -> Option<String> {
-        if let Ok(whole) = serde_json::from_str::<Value>(&std::mem::take(&mut self.whole)) {
-            self.failed |= !whole["error"].is_null();
-            let choice = &whole["choices"][0];
-            self.cut |= choice["finish_reason"] == "length";
-            self.add(choice["message"]["content"].as_str().unwrap_or_default());
+    /// Reads a chunk, whose words are in `choices[0].<part>`.
+    fn read(&mut self, chunk: &Value, part: &str) {
+        self.failed |= !chunk["error"].is_null();
+        let choice = &chunk["choices"][0];
+        if let Some(reason) = choice["finish_reason"].as_str() {
+            self.finished = true;
+            self.cut |= reason == "length";
+            self.refused |= reason == "content_filter";
         }
-        self.more(false)
+        self.refused |= choice[part]["refusal"]
+            .as_str()
+            .is_some_and(|words| !words.is_empty());
+        self.add(choice[part]["content"].as_str().unwrap_or_default());
+    }
+
+    /// The rest at the end: an event without its blank line, or the whole answer of a server that does not stream.
+    fn finish(&mut self) -> Option<String> {
+        let mut rest = self.event().unwrap_or_default();
+        let whole = std::mem::take(&mut self.whole);
+        if !whole.is_empty() {
+            match serde_json::from_str::<Value>(&whole) {
+                Ok(answer) => {
+                    self.read(&answer, "message");
+                    self.finished = true;
+                }
+                Err(_) => self.failed = true,
+            }
+        }
+        rest.push_str(&self.more(false).unwrap_or_default());
+        (!rest.is_empty()).then_some(rest)
     }
 
     fn add(&mut self, content: &str) {
-        if self.content.len() + content.len() <= MAX_ANSWER {
+        self.full |= self.content.len() + content.len() > MAX_ANSWER;
+        if !self.full {
             self.content.push_str(content);
         }
     }
