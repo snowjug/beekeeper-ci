@@ -73,6 +73,7 @@ impl Desk {
             zone_name: "UTC",
             read_only: &|| false,
             local_only: false,
+            model_here: false,
             cover_captures: false,
             platform: &Untouched,
             new_id: &|| {

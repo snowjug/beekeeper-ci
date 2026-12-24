@@ -1,4 +1,5 @@
 import { inNativeApp } from '@renderer/lib/nativeApp';
+import type { LlmStatus } from '@shared/ipc/areas/llm.contract';
 import type { VoiceModelState } from '@shared/ipc/types';
 import type { VoiceLanguage } from '@shared/settings';
 import { shownWakePhrase } from '@shared/wake/phrase';
@@ -19,7 +20,7 @@ export function micOutcomeOf(heard: boolean, state: MicTestState): MicOutcome {
 }
 
 export interface SummaryItem {
-  id: 'microphone' | 'language' | 'voice' | 'wakeWord';
+  id: 'microphone' | 'language' | 'voice' | 'smart' | 'wakeWord';
   label: string;
   value: string;
   tone: SummaryTone;
@@ -36,6 +37,42 @@ export interface SetupSnapshot {
   wakeWord: boolean;
   /** The phrase that the user chose, as the settings keep it; empty or missing is the built-in one. */
   wakePhrase?: string;
+  /** What answers beyond the built-in commands (the Rust app only). */
+  smart?: LlmStatus | null;
+}
+
+const SMART_NAMES: Record<string, string> = {
+  openai: 'Your OpenAI key',
+  gemini: 'Your Gemini key',
+  anthropic: 'Your Claude key',
+  azure: 'Your Azure model',
+  ollama: 'Ollama',
+  off: 'Off — built-in commands only',
+};
+
+function smartItem({ chosen, local }: LlmStatus): SummaryItem {
+  const item = (value: string, tone: SummaryTone): SummaryItem => ({
+    id: 'smart',
+    label: 'Smart answers',
+    value,
+    tone,
+  });
+  if (!chosen) return item('Not set up', 'neutral');
+  if (chosen !== 'local')
+    return item(SMART_NAMES[chosen] ?? chosen, chosen === 'off' ? 'neutral' : 'good');
+  switch (local.state) {
+    case 'ready':
+      return item('On this PC', 'good');
+    case 'starting':
+      return item('On this PC — starting', 'good');
+    case 'downloading':
+      return item(
+        `On this PC — downloading ${percentOf(local.receivedBytes, local.totalBytes)}%, it keeps going`,
+        'neutral',
+      );
+    default:
+      return item('On this PC — the download didn’t finish', 'warn');
+  }
 }
 
 function microphoneItem(mic: MicOutcome): SummaryItem {
@@ -195,7 +232,7 @@ function wakeWordItem(
   };
 }
 
-/** The recap shown on the last screen (microphone, language, voice, wake word). */
+/** The recap shown on the last screen (microphone, language, voice, smart answers, wake word). */
 export function summarizeSetup({
   mic,
   language,
@@ -204,11 +241,13 @@ export function summarizeSetup({
   model,
   wakeWord,
   wakePhrase = '',
+  smart,
 }: SetupSnapshot): SummaryItem[] {
   return [
     microphoneItem(mic),
     languageItem(language),
     quality === 'best' ? bestItem(best) : lightItem(model),
+    ...(smart ? [smartItem(smart)] : []),
     wakeWordItem(wakeWord, model, wakePhrase),
   ];
 }

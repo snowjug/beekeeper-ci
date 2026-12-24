@@ -134,6 +134,7 @@ fn ask_about(
         zone_name: "UTC",
         read_only: &|| true,
         local_only: false,
+        model_here: false,
         cover_captures: false,
         platform: web,
         new_id: &|| "1".to_string(),

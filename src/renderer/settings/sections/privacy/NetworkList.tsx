@@ -172,7 +172,7 @@ export const NETWORK_USES: readonly NetworkUse[] = [
   },
 ];
 
-/** What the Rust app can send, so far: the entries above that it has, its web search told as it works. */
+/** What the Rust app can send, so far: the entries above that it has, its web search told as it works, and what it alone does. */
 const NATIVE_USES: readonly NetworkUse[] = [
   'Weather',
   'Automatic weather location',
@@ -181,17 +181,38 @@ const NATIVE_USES: readonly NetworkUse[] = [
   'Voice model download',
   'Natural voice download',
   'Whisper speech models',
-].flatMap((title) =>
-  NETWORK_USES.filter((use) => use.title === title).map((use) =>
-    title === 'Web search, Translate and websites'
-      ? {
-          ...use,
-          title: 'Web search and websites',
-          text: '"search ..." and typed words that no command understands open bing.com in your default browser; spoken ones show a Search button first. "google ..." and "... on youtube" open those sites with your words, and "open github.com" opens that address. Beekeeper sends nothing itself: your browser asks the site.',
-        }
-      : use,
-  ),
-);
+]
+  .flatMap((title) =>
+    NETWORK_USES.filter((use) => use.title === title).map((use) =>
+      title === 'Web search, Translate and websites'
+        ? {
+            ...use,
+            title: 'Web search and websites',
+            text: '"search ..." and typed words that no command understands open bing.com in your default browser; spoken ones show a Search button first. "google ..." and "... on youtube" open those sites with your words, and "open github.com" opens that address. Beekeeper sends nothing itself: your browser asks the site.',
+          }
+        : use,
+    ),
+  )
+  .concat(
+    {
+      icon: 'download',
+      title: 'Listening model download',
+      short: 'A one-time download.',
+      text: 'Once, with a Whisper download or when you turn the wake word on: about 57 MB from GitHub Releases, checked against a SHA-256 checksum. It shows your words while you speak; listening runs on this PC.',
+    },
+    {
+      icon: 'download',
+      title: 'Model download',
+      short: 'A one-time download.',
+      text: 'Only when you choose "On this PC": about 1.9 GB, once, from Hugging Face (Qwen3) and GitHub Releases (llama.cpp), checked against SHA-256 checksums. It runs on this PC.',
+    },
+    {
+      icon: 'sparkle',
+      title: 'Smart answers with your key',
+      short: 'Sends your question to your service.',
+      text: 'Only with your key or a cloud model that you added: your question, the time, the name of the program in front and your last requests with their answers (not those about your own files or notes) go to that service; never the text you selected. "On this PC" and "Keep questions on this PC" keep them here.',
+    },
+  );
 
 /** Everything that can touch the network, in plain words. Anything not listed stays on this PC. */
 export function NetworkList() {

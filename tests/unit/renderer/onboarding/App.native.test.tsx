@@ -1,9 +1,25 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { describeWakeHint } from '@renderer/onboarding/wakeHint';
-import { goTo, heading, renderApp, stubCanvas } from './appHarness';
+import type { LlmStatus } from '@shared/ipc/areas/llm.contract';
+import { button, goTo, heading, renderApp, stubCanvas } from './appHarness';
+import { createFakeBridge, settingsView } from './testUtils';
 
 stubCanvas();
+
+const SMART: LlmStatus = {
+  chosen: null,
+  localOnly: false,
+  local: { state: 'missing', receivedBytes: 0, totalBytes: 1_834_000_000 },
+  ollama: [],
+};
+
+function nativeBridge() {
+  const fake = createFakeBridge();
+  fake.handle('llm:status', () => SMART);
+  fake.handle('llm:use', () => ({ ...SMART, chosen: 'off' }));
+  return fake;
+}
 
 describe('the first-run screens of the Rust app', () => {
   beforeEach(() => {
@@ -14,7 +30,7 @@ describe('the first-run screens of the Rust app', () => {
   });
 
   it('offer nothing that it cannot do: no small-model recognition, no settings window', async () => {
-    const { user } = renderApp();
+    const { user } = renderApp({ fake: nativeBridge() });
     await heading('Meet Beekeeper');
     expect(screen.getByText('Voice & text commands')).toBeInTheDocument();
     expect(screen.getByText('English commands, Hindi dictation')).toBeInTheDocument();
@@ -28,6 +44,9 @@ describe('the first-run screens of the Rust app', () => {
     expect(screen.queryByRole('radio', { name: /Light/ })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Skip for now' }));
+    await heading(/make it smart/i);
+    await user.click(await screen.findByRole('radio', { name: 'Off' }));
+    await user.click(await screen.findByRole('button', { name: 'Continue' }));
     await heading(/try your microphone/i);
     await user.click(screen.getByRole('button', { name: 'Skip for now' }));
     await heading(/anywhere/i);
@@ -40,7 +59,18 @@ describe('the first-run screens of the Rust app', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await heading(/all set/i);
     expect(screen.getByText('Circle to Search')).toBeInTheDocument();
+    expect(screen.getByText('Off — built-in commands only')).toBeInTheDocument();
     expect(screen.getByText('Say “help” to see what you can ask.')).toBeInTheDocument();
+  });
+
+  it('download the speech packs although the Electron app had chosen the small model', async () => {
+    const fake = nativeBridge();
+    fake.handle('settings:get', () => settingsView({ voice: { sttEngine: 'offline' } }));
+    const { user } = renderApp({ fake });
+    await goTo(user, 'language');
+    await user.click(button('Download'));
+    await waitFor(() => expect(fake.inputsOf('speech:ensurePack')).not.toEqual([]));
+    expect(fake.inputsOf('voice:modelEnsure')).toEqual([]);
   });
 
   it('say how to get a model that is missing after the wake word was turned on', () => {

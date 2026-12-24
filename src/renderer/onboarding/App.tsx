@@ -9,6 +9,8 @@ import {
   type ReactElement,
 } from 'react';
 import { openMic as openSystemMic } from '@renderer/lib/voice/mic';
+import { inNativeApp } from '@renderer/lib/nativeApp';
+import { useSmartSetup, type LlmBridge } from '@renderer/lib/useSmartSetup';
 import { useReduceMotion } from '@renderer/motion/useMotionPrefs';
 import type { VoiceModelState } from '@shared/ipc/types';
 import { logFailure, type OnboardingBridge } from './bridge';
@@ -36,6 +38,7 @@ import { DoneScreen } from './screens/DoneScreen';
 import { HotkeysScreen } from './screens/HotkeysScreen';
 import { LanguageVoiceScreen, qualityOf } from './screens/LanguageVoiceScreen';
 import { MicrophoneScreen } from './screens/MicrophoneScreen';
+import { SmartScreen } from './screens/SmartScreen';
 import { WelcomeScreen } from './screens/WelcomeScreen';
 import { summarizeSetup } from './summary';
 
@@ -52,9 +55,9 @@ export interface AppProps {
 
 /**
  * First-run tour (spec 4.6): Welcome -> Language & voice -> Microphone -> Hotkeys & wake word ->
- * Done. All state (language and voice choice, downloads, mic test, settings) lives here so it
- * survives screen changes and the last screen can summarise it; the screens themselves are
- * presentational.
+ * Done, with the smart answers after Language & voice in the Rust app. All state (language and voice choice,
+ * downloads, mic test, settings) lives here so it survives screen changes and the last screen can summarise it; the
+ * screens themselves are presentational.
  */
 export function App({ bridge, openMic = openSystemMic, actionCooldownMs = 450 }: AppProps) {
   const reduceMotion = useReduceMotion();
@@ -66,6 +69,19 @@ export function App({ bridge, openMic = openSystemMic, actionCooldownMs = 450 }:
   const model = useVoiceModel(bridge);
   const packs = useSpeechPacks(bridge, BEST_PACKS);
   const mic = useMicTest({ openMic, deviceId: settings.voice.micDeviceId, announce });
+  const llm = useMemo<LlmBridge | null>(
+    () =>
+      inNativeApp()
+        ? {
+            status: () => bridge.invoke('llm:status'),
+            use: (choice) => bridge.invoke('llm:use', choice),
+            cancel: () => bridge.invoke('llm:cancel'),
+            onState: (listener) => bridge.on('llm:state', listener),
+          }
+        : null,
+    [bridge],
+  );
+  const smart = useSmartSetup(llm);
   const [nav, dispatch] = useReducer(navReducer, INITIAL_NAV);
   const [intro, setIntro] = useState(true);
   const [finishError, setFinishError] = useState<string | null>(null);
@@ -78,7 +94,8 @@ export function App({ bridge, openMic = openSystemMic, actionCooldownMs = 450 }:
   const { start: startDownload, state: modelState } = model;
   const { start: startPacks, state: packState, paused: packsPaused, started: packsStarted } = packs;
   const modelReady = modelState?.state === 'ready';
-  const quality = qualityOf(settings.voice);
+  // The Rust app has no small model, whatever the Electron app's settings chose (c-adv 041240 F1).
+  const quality = inNativeApp() ? 'best' : qualityOf(settings.voice);
   const best = useMemo(
     () => combinePacks(packState, BEST_PACKS, { paused: packsPaused, started: packsStarted }),
     [packState, packsPaused, packsStarted],
@@ -142,7 +159,12 @@ export function App({ bridge, openMic = openSystemMic, actionCooldownMs = 450 }:
     [guard, startMic, startDownload, startPacks, quality, finish],
   );
 
-  const footer = footerFor({ step: step.id, mic: mic.state, voice: voicePhase });
+  const footer = footerFor({
+    step: step.id,
+    mic: mic.state,
+    voice: voicePhase,
+    smart: Boolean(smart.status?.chosen),
+  });
 
   // Enter activates the primary action while focus is not on a control of its own.
   const runPrimary = useLatest(() => runAction(footer.primary.id));
@@ -187,6 +209,8 @@ export function App({ bridge, openMic = openSystemMic, actionCooldownMs = 450 }:
             }
           />
         );
+      case 'smart':
+        return <SmartScreen key="smart" direction={nav.direction} setup={smart} />;
       case 'microphone':
         return (
           <MicrophoneScreen key="microphone" direction={nav.direction} mic={mic} bridge={bridge} />
@@ -221,6 +245,7 @@ export function App({ bridge, openMic = openSystemMic, actionCooldownMs = 450 }:
               model: modelState,
               wakeWord: settings.voice.wakeWord,
               wakePhrase: settings.wakePhrase,
+              smart: smart.status,
             })}
           />
         );
