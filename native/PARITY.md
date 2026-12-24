@@ -49,8 +49,9 @@ if the speaker goes on. The request ends by what was said: after 0.1 s of quiet 
 apps, known sites and browsers, and of past requests (from the saved history only, so a private session and "Clear
 history" forget them). Whisper reads again only what is no command (where the language is not set to English: questions,
 Hindi). Dictation hears the same way: the pill shows the words, and each phrase is typed at a pause; a command split by a
-pause ("full" ... "stop") is still read as one. A dictation set to Hindi, or to automatic while the voice is set to
-English, is recorded by the pill and read by Whisper. The model (57 MB, CC-BY-SA, Banafo) comes with a Whisper download
+pause ("full" ... "stop") is still read as one. A dictation set to Hindi, or (where a Whisper model is installed) to
+automatic while the voice is set to English, is recorded by the pill and read by Whisper; otherwise the app hears it. The
+model (57 MB, CC-BY-SA, Banafo) comes with a Whisper download
 or when the wake word is turned on; without it, or with Hindi or Azure set, the page records as before. It runs on the
 CPU (the sherpa-onnx builds have no DirectML, only CUDA, and it needs a small part of real time), stays loaded (about
 200 MB), and Whisper and the voice stay loaded while the wake word is on or the PC is on mains power (about 1.2 GB with

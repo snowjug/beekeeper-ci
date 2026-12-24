@@ -79,9 +79,8 @@ pub struct Shell {
     private: AtomicBool,
     /// The Electron app's settings file, where there is a folder for it.
     file: Option<SettingsFile>,
-    /// How many replies of the bar are being made, and whether one is being said.
+    /// How many replies of the bar are being made.
     replying: AtomicUsize,
-    speaking: AtomicBool,
     /// A reload of the hidden bar's page is being waited for.
     renewing: AtomicBool,
 }
@@ -143,7 +142,6 @@ impl Shell {
             aside: AtomicBool::new(false),
             private: AtomicBool::new(false),
             replying: AtomicUsize::new(0),
-            speaking: AtomicBool::new(false),
             renewing: AtomicBool::new(false),
         }
     }
@@ -193,17 +191,18 @@ impl Shell {
 
     /// A reply is being made until what is returned is dropped.
     pub fn replying(&self) -> Replying<'_> {
+        lock(&self.bar).reply_started();
         self.replying.fetch_add(1, Ordering::AcqRel);
         Replying(&self.replying)
     }
 
     pub fn set_speaking(&self, speaking: bool) {
-        self.speaking.store(speaking, Ordering::Release);
+        lock(&self.bar).set_speaking(speaking);
     }
 
-    /// Whether a reply is on its way or being said.
+    /// Whether a reply is on its way or being said. It takes the bar's lock.
     fn busy(&self) -> bool {
-        self.replying.load(Ordering::Acquire) > 0 || self.speaking.load(Ordering::Acquire)
+        self.replying.load(Ordering::Acquire) > 0 || lock(&self.bar).speaking()
     }
 }
 
@@ -477,7 +476,8 @@ fn hide_window(app: &AppHandle) {
 /// done (`Bar::renewal`), which ends it.
 fn renew_bar_page(app: &AppHandle) {
     let shell = app.state::<Shell>();
-    let renewal = lock(&shell.bar).renewal(shell.now(), shell.busy());
+    let busy = shell.busy();
+    let renewal = lock(&shell.bar).renewal(shell.now(), busy);
     match renewal {
         None => {}
         Some(true) => reload_bar_page(app),

@@ -40,7 +40,7 @@ pub(crate) struct X11Typing {
     /// Whether the server tells the layout in use (XKB).
     xkb: bool,
     shift: Option<Keycode>,
-    /// Shift, Control, Mod1 and Mod4: what would turn typing into shortcuts.
+    /// Shift, Control, Mod1, Mod4 and Mod5: what would change what is typed, or turn it into shortcuts.
     modifiers: Vec<Keycode>,
 }
 
@@ -74,8 +74,8 @@ impl X11Typing {
             .take(each)
             .copied()
             .find(|&code| code != 0);
-        // Of the eight modifiers: Shift (0), Control (2), Mod1 (3, Alt) and Mod4 (6, Super).
-        let modifiers = [0, 2, 3, 6]
+        // Of the eight modifiers: Shift (0), Control (2), Mod1 (3, Alt), Mod4 (6, Super) and Mod5 (7, AltGr).
+        let modifiers = [0, 2, 3, 6, 7]
             .iter()
             .flat_map(|&m| mapping.keycodes.iter().skip(m * each).take(each))
             .copied()
@@ -161,18 +161,14 @@ impl X11Typing {
         )
     }
 
-    fn held(&self) -> bool {
-        let Some(keymap) = self
-            .connection
-            .query_keymap()
-            .ok()
-            .and_then(|c| c.reply().ok())
-        else {
-            return false;
-        };
-        self.modifiers
-            .iter()
-            .any(|&code| keymap.keys[usize::from(code / 8)] & (1 << (code % 8)) != 0)
+    /// Whether Shift, Control, Alt, Super or AltGr is down; none where that cannot be read.
+    fn held(&self) -> Option<bool> {
+        let keymap = self.connection.query_keymap().ok()?.reply().ok()?;
+        Some(
+            self.modifiers
+                .iter()
+                .any(|&code| keymap.keys[usize::from(code / 8)] & (1 << (code % 8)) != 0),
+        )
     }
 
     /// The keys that have no symbol, and how many symbols each may have.
@@ -312,7 +308,7 @@ impl TypingSystem for X11Typing {
 
     fn type_text(&mut self, text: &str, go_on: &dyn Fn() -> bool) -> usize {
         for waited in (0..).step_by(HELD_LOOK_MS as usize) {
-            if !self.held() {
+            if self.held() != Some(true) {
                 break;
             }
             if waited >= HELD_MS {
@@ -323,7 +319,11 @@ impl TypingSystem for X11Typing {
         let Some((spare, each)) = self.spare() else {
             return 0;
         };
-        let layout = self.shift.map(|_| self.layout()).unwrap_or_default();
+        // The layout's own keys only where a modifier that goes down can be seen.
+        let layout = match (self.shift, self.held()) {
+            (Some(_), Some(_)) => self.layout(),
+            _ => HashMap::new(),
+        };
         let keys = keys(text);
         let (mut typed, mut at, mut used) = (0, 0, 0);
         while at < keys.len() && go_on() {
@@ -351,6 +351,11 @@ impl TypingSystem for X11Typing {
                 go_on,
                 |n| {
                     let symbol = symbol(batch[n].0?);
+                    // Nothing more once a modifier is down: it would make shortcuts of what is typed.
+                    let held = self.held();
+                    if held == Some(true) || (held.is_none() && layout.contains_key(&symbol)) {
+                        return None;
+                    }
                     let (code, shifted) = layout.get(&symbol).copied().or_else(|| {
                         let spare_at = needed.iter().position(|&s| s == symbol)?;
                         Some((spare[spare_at], false))
