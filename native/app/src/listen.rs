@@ -103,6 +103,8 @@ pub struct Ears {
     woke: Mutex<Option<(Instant, u32)>>,
     /// The names in past requests, with the number of rows and the newest row they were worked out from.
     past: Mutex<(usize, String, Vec<String>)>,
+    /// A Whisper download asked for the listening model with it.
+    for_download: AtomicBool,
 }
 
 impl Ears {
@@ -130,6 +132,7 @@ impl Ears {
             loading: Arc::default(),
             woke: Mutex::default(),
             past: Mutex::default(),
+            for_download: AtomicBool::new(false),
         }
     }
 
@@ -243,32 +246,44 @@ fn a_recogniser(input: &Value) -> bool {
 /// valid.
 pub fn asked(app: &AppHandle, input: &Value) {
     if a_recogniser(input) {
-        app.state::<Ears>().packs.ensure(LISTENING_PACK);
+        let ears = app.state::<Ears>();
+        ears.for_download.store(true, Ordering::Release);
+        ears.packs.ensure(LISTENING_PACK);
     }
 }
 
 /// A paused recogniser download pauses the live listening's too, unless the wake word wants it.
 pub fn paused(app: &AppHandle, input: &Value) {
-    if a_recogniser(input) && app.state::<Shell>().settings()["voice"]["wakeWord"] != true {
-        app.state::<Ears>().packs.cancel(LISTENING_PACK);
+    if a_recogniser(input) {
+        let ears = app.state::<Ears>();
+        ears.for_download.store(false, Ordering::Release);
+        if app.state::<Shell>().settings()["voice"]["wakeWord"] != true {
+            ears.packs.cancel(LISTENING_PACK);
+        }
     }
 }
 
 /// At the start, and when the voice settings change: the recogniser is loaded, or downloaded once the wake word is on,
-/// and kept.
+/// and kept; a fetch that nothing wants any more is stopped.
 pub fn warm(app: &AppHandle) {
     let settings = app.state::<Shell>().settings();
     let voice = &settings["voice"];
-    if voice["microphoneAllowed"] == false || !sherpa_library().is_file() {
+    let ears = app.state::<Ears>();
+    if voice["microphoneAllowed"] == false {
+        ears.packs.cancel(LISTENING_PACK);
         return;
     }
-    let ears = app.state::<Ears>();
+    if !sherpa_library().is_file() {
+        return;
+    }
     // A recording in place of the microphone is a latency check: it measures listening, so the recogniser is got.
     let checked = std::env::var_os("BEEKEEPER_MIC_WAV").is_some();
     if ears.packs.folder(LISTENING_PACK).is_some() {
         ears.load();
-    } else if checked || voice["wakeWord"] == true {
+    } else if checked || voice["wakeWord"] == true || ears.for_download.load(Ordering::Acquire) {
         ears.packs.ensure(LISTENING_PACK);
+    } else {
+        ears.packs.cancel(LISTENING_PACK);
     }
 }
 
