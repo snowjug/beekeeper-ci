@@ -113,12 +113,12 @@ shown.
 
 ## The first-run screen
 
-It opens at the start until the settings say that it was finished or skipped, and shows the Electron app's screens
-without what the Rust app lacks: no "Light" voice and, for now, no mention of Hindi commands, and one screen
-more, **Smart answers**. The tray's **Welcome tour** and the settings' **Replay** open it again, and the tray's **Listen
-for the wake word** switches the wake word; turned on, its model is downloaded. The tray's **Start with Windows**
-("Start at login" elsewhere) and the settings' switch are one setting, `general.startWithWindows`, shared with the
-Electron app: a release build registers itself with the system to match it.
+It opens at the start until the settings say that it was finished or skipped, and shows the Electron app's screens,
+without the "Light" voice (the Rust app has none) and with one screen more, **Smart answers**. The tray's **Welcome
+tour** and the settings' **Replay** open it again, and the tray's **Listen for the wake word** switches the wake word;
+turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login" elsewhere) and the settings'
+switch are one setting, `general.startWithWindows`, shared with the Electron app: a release build registers itself with
+the system to match it.
 
 ## Smart answers
 
