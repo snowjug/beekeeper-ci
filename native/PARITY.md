@@ -22,7 +22,7 @@ can't be read.
 | 5    | Workflows, bees, guardian                       | not yet            |
 | 5    | Focus mode                                      | not yet            |
 | 5    | Start at sign-in (its tray)                     | done               |
-| 5    | Installer, updates                              | not yet            |
+| 5    | Installer, updates                              | done (see below)   |
 
 The wake word wakes as often as the Electron app's on the same audio (98% of synthesized sayings; 5.5% of near-phrases;
 none in 1.5 hours of read speech or an hour of noise), and a median 0.2 s after the phrase (0.26 s for 9 in 10; it was
@@ -63,6 +63,16 @@ while "Save conversation history" is on; after that the two are apart. A private
 on Windows only for now: the memory is the Rust app's own `memory.bin`, sealed with DPAPI, not the Electron app's. It is
 on when Settings > Memory is; the settings page lists, edits and forgets it. "Open my browser" opens the browser that
 was said ("remember that my browser is Brave").
+
+## Installing and updating
+
+A release adds `Beekeeper-Rust-Setup-<version>.exe` (Windows, x64) to the Electron app's GitHub release
+(`.github/workflows/release.yml`). It installs for you alone, without elevation, as "Beekeeper Rust" beside the Electron
+app; it is unsigned, so SmartScreen warns on its first run. A release build updates itself as the Electron app does: it
+asks GitHub shortly after starting and every six hours (Settings > Updates, "Update automatically") or when you press
+"Check for updates", downloads a newer installer, checks its size and SHA-256 against what GitHub lists, and runs it when
+you press "Restart to update". Unlike the Electron app it installs nothing by itself when you quit. The CI's "Rust
+Preview" and development builds don't update themselves.
 
 ## Taking over from the Electron app
 

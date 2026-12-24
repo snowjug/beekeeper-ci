@@ -19,6 +19,7 @@ mod preferences;
 mod shell;
 mod speech;
 mod studio;
+mod updates;
 mod voice;
 mod wake;
 mod watch;

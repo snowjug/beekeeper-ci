@@ -136,6 +136,7 @@ const NATIVE_PAGES: ReadonlySet<SettingsPage> = new Set<SettingsPage>([
   'memory',
   'privacy',
   'guardian',
+  'updates',
   'about',
 ]);
 
