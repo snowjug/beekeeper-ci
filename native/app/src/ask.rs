@@ -9,6 +9,7 @@ use chrono::{Local, Utc};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
+use crate::circle;
 use crate::desk::{self, Desk};
 use crate::shell::{self, ASSISTANT, Shell};
 use crate::studio;
@@ -125,6 +126,7 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
         channel if channel.starts_with("studio:") || channel == "capture:start" => {
             studio::answer(app, channel, input)?
         }
+        channel if channel.starts_with("circle:") => circle::answer(app, channel, input)?,
         // "command" buttons are submitted by the page; "path" ones open or show a picture that was taken.
         "assistant:cardAction" => {
             let action = &input["action"];

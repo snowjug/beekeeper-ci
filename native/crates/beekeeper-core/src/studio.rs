@@ -138,8 +138,14 @@ impl Captures {
     /// Copies a capture's picture with `copy` unless a capture was asked for after it: a slow one must not take the
     /// newer one's place on the clipboard.
     fn copy_latest<T>(&self, asked: Asked, copy: impl FnOnce() -> T) -> Option<T> {
+        self.copy_if(|| self.latest() == asked.number, copy)
+    }
+
+    /// Copies with `copy` in turn with every other capture's copy, if `still` says so when its turn has come: none
+    /// otherwise.
+    pub fn copy_if<T>(&self, still: impl FnOnce() -> bool, copy: impl FnOnce() -> T) -> Option<T> {
         let _turn = self.copying.lock().unwrap_or_else(PoisonError::into_inner);
-        (self.latest() == asked.number).then(copy)
+        still().then(copy)
     }
 }
 
@@ -147,7 +153,7 @@ impl Captures {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Preview {
     Shown,
-    /// Not after waiting for it: the picture is kept all the same.
+    /// Not after waiting for it: the picture is kept all the same, unless the capture is cancelled.
     Late,
     /// The capture ended (Esc, "stop", the Studio's closing or a later capture) before the preview was on screen.
     Dropped,
@@ -167,14 +173,27 @@ pub enum Delivered {
     LeftBehind(String),
 }
 
+/// What came of the clipboard.
+enum Clipboard {
+    /// Copied, or nothing was to be.
+    Done,
+    Failed,
+    /// Cancelled by the time it was this copy's turn.
+    Cancelled,
+}
+
 /// A capture whose picture is there, on its way to the preview, the clipboard and a file as the settings say
 /// (`capture.autoCopy`, `capture.autoSave`). In read-only mode, which may come on at any time, nothing is written.
+#[derive(Clone, Copy)]
 pub struct Delivery<'a> {
     pub settings: &'a Value,
     pub platform: &'a dyn Platform,
     pub captures: &'a Captures,
     pub asked: Asked,
     pub read_only: &'a dyn Fn() -> bool,
+    /// Whether the capture is cancelled: ended (Esc, "stop", the Studio's closing or a later capture) before it was
+    /// seen. It is asked again right before each thing that is written.
+    pub ended: &'a dyn Fn() -> bool,
 }
 
 impl Delivery<'_> {
@@ -187,61 +206,90 @@ impl Delivery<'_> {
         name: Option<&str>,
         preview: impl FnOnce() -> Preview,
     ) -> Delivered {
-        if preview() == Preview::Dropped {
+        if preview() == Preview::Dropped || (self.ended)() {
             return Delivered::Ended;
         }
-        if !self.copy(picture) {
+        match self.copy(picture) {
+            Clipboard::Cancelled => return Delivered::Ended,
             // The clipboard still holds what was there before.
-            self.platform
-                .notify("Screenshot not copied", "Use Copy in the preview.");
+            Clipboard::Failed => self
+                .platform
+                .notify("Screenshot not copied", "Use Copy in the preview."),
+            Clipboard::Done => {}
+        }
+        if (self.ended)() {
+            return Delivered::Ended;
         }
         let save = self.settings["capture"]["autoSave"] != false;
-        let (saved, unsaved) = self.save(picture, name.filter(|_| save));
-        Delivered::Kept { saved, unsaved }
+        self.kept(picture, name.filter(|_| save))
     }
 
-    /// Without a preview: saved and copied at once. A capture that ended meanwhile keeps nothing: its file is taken
-    /// away again.
-    pub fn unseen(
-        &self,
-        picture: &Picture,
-        name: Option<&str>,
-        ended: &dyn Fn() -> bool,
-    ) -> Delivered {
-        if ended() {
+    /// Without a preview: saved and copied at once. A capture that is cancelled meanwhile keeps nothing: its file is
+    /// taken away again.
+    pub fn unseen(&self, picture: &Picture, name: Option<&str>) -> Delivered {
+        if (self.ended)() {
             return Delivered::Ended;
         }
         let capture = &self.settings["capture"];
         // A picture that is neither saved nor copied would be lost.
         let save = capture["autoSave"] != false || capture["autoCopy"] != true;
-        let (saved, unsaved) = self.save(picture, name.filter(|_| save));
-        if ended() {
-            return match saved {
-                Some(path) if self.platform.remove_picture(&path).is_err() => {
-                    Delivered::LeftBehind(path)
-                }
-                _ => Delivered::Ended,
-            };
+        let delivered = self.kept(picture, name.filter(|_| save));
+        match delivered {
+            Delivered::Kept { saved, unsaved } => match self.copy(picture) {
+                Clipboard::Cancelled => self.taken_back(saved),
+                Clipboard::Done | Clipboard::Failed => Delivered::Kept { saved, unsaved },
+            },
+            ended => ended,
         }
-        self.copy(picture);
+    }
+
+    /// Saved as `name`, unless it is cancelled meanwhile.
+    fn kept(&self, picture: &Picture, name: Option<&str>) -> Delivered {
+        let (saved, unsaved) = self.save(picture, name);
+        if (self.ended)() {
+            return self.taken_back(saved);
+        }
         Delivered::Kept { saved, unsaved }
     }
 
-    /// Whether the clipboard is as it should be: false when the copy failed.
-    fn copy(&self, picture: &Picture) -> bool {
-        if self.settings["capture"]["autoCopy"] != true || (self.read_only)() {
-            return true;
-        }
-        let copied = self
-            .captures
-            .copy_latest(self.asked, || self.platform.copy_image(&picture.png));
-        match copied {
-            Some(Err(error)) => {
-                eprintln!("The screenshot could not be copied: {}", error.message);
-                false
+    /// Nothing of a cancelled capture stays.
+    fn taken_back(&self, saved: Option<String>) -> Delivered {
+        match saved {
+            Some(path) if self.platform.remove_picture(&path).is_err() => {
+                Delivered::LeftBehind(path)
             }
-            _ => true,
+            _ => Delivered::Ended,
         }
+    }
+
+    fn copy(&self, picture: &Picture) -> Clipboard {
+        if self.settings["capture"]["autoCopy"] != true {
+            return Clipboard::Done;
+        }
+        let copied = self.captures.copy_latest(self.asked, || {
+            // Asked now that it is this copy's turn, which may have been long in coming.
+            if (self.ended)() {
+                return Clipboard::Cancelled;
+            }
+            if (self.read_only)() {
+                return Clipboard::Done;
+            }
+            match self.platform.copy_image(&picture.png) {
+                Ok(()) => Clipboard::Done,
+                Err(error) => {
+                    eprintln!("The screenshot could not be copied: {}", error.message);
+                    Clipboard::Failed
+                }
+            }
+        });
+        // None: a later capture has the clipboard.
+        copied.unwrap_or_else(|| {
+            if (self.ended)() {
+                Clipboard::Cancelled
+            } else {
+                Clipboard::Done
+            }
+        })
     }
 
     /// The file of the picture saved as `name`, and whether saving it failed.

@@ -5,6 +5,7 @@ use std::io::{ErrorKind as IoKind, Write};
 use std::path::{Component, Path, PathBuf};
 
 use beekeeper_core::actions::{ErrorKind, Picture, SystemError};
+use beekeeper_core::circle::Crop;
 #[cfg(any(windows, target_os = "linux"))]
 use beekeeper_core::scroll::engine::Area;
 #[cfg(any(windows, target_os = "linux"))]
@@ -127,6 +128,73 @@ pub fn rgba(png: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
         usize::try_from(frame.height).ok()?,
         data,
     ))
+}
+
+/// The part `crop` of a PNG picture enlarged `factor` times (bilinear), as rows of RGBA; none for what is no picture or
+/// a part that is not in it.
+pub fn part_of(png: &[u8], crop: Crop, factor: f64) -> Option<(u32, u32, Vec<u8>)> {
+    let (width, height, pixels) = rgba(png)?;
+    let [x, y, across, down] =
+        [crop.x, crop.y, crop.width, crop.height].map(|side| usize::try_from(side).unwrap_or(0));
+    if across == 0 || down == 0 || x.checked_add(across)? > width || y.checked_add(down)? > height {
+        return None;
+    }
+    let cut: Vec<u8> = pixels
+        .chunks_exact(width * 4)
+        .skip(y)
+        .take(down)
+        .flat_map(|row| &row[x * 4..(x + across) * 4])
+        .copied()
+        .collect();
+    let scaled = |side: usize| ((side as f64 * factor).round() as usize).max(1);
+    let (to_across, to_down) = (scaled(across), scaled(down));
+    if to_across == across && to_down == down {
+        return Some((crop.width, crop.height, cut));
+    }
+    // Where each pixel of the larger copy is taken from: the two nearest and how far between them.
+    let places = |to: usize, from: usize| -> Vec<(usize, usize, f64)> {
+        (0..to)
+            .map(|at| {
+                let place = ((at as f64 + 0.5) * from as f64 / to as f64 - 0.5)
+                    .clamp(0.0, (from - 1) as f64);
+                let first = place.floor() as usize;
+                (first, (first + 1).min(from - 1), place - first as f64)
+            })
+            .collect()
+    };
+    let columns = places(to_across, across);
+    let mut enlarged = Vec::with_capacity(to_across * to_down * 4);
+    for (top, bottom, down_by) in places(to_down, down) {
+        for &(left, right, along) in &columns {
+            for channel in 0..4 {
+                let at = |row: usize, column: usize| {
+                    f64::from(cut[(row * across + column) * 4 + channel])
+                };
+                let upper = at(top, left) * (1.0 - along) + at(top, right) * along;
+                let lower = at(bottom, left) * (1.0 - along) + at(bottom, right) * along;
+                enlarged.push((upper * (1.0 - down_by) + lower * down_by).round() as u8);
+            }
+        }
+    }
+    Some((
+        u32::try_from(to_across).ok()?,
+        u32::try_from(to_down).ok()?,
+        enlarged,
+    ))
+}
+
+/// Rows of RGBA as a PNG.
+pub fn png_of(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
+    encoder
+        .write_header()
+        .and_then(|mut writer| writer.write_image_data(rgba))
+        .ok()?;
+    Some(png)
 }
 
 /// Replaces the content of a file of `folder` by `png`, never leaving half of it.

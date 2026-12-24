@@ -67,6 +67,7 @@ describe('the settings window of the Rust app', () => {
       'General',
       'Voice',
       'Hotkeys',
+      'Circle to Search',
       'Capture Studio',
       'Dictation',
       'Privacy',
@@ -76,6 +77,7 @@ describe('the settings window of the Rust app', () => {
     for (const [page, title] of [
       ['Voice', 'Voice'],
       ['Hotkeys', 'Hotkeys'],
+      ['Circle to Search', 'Circle to Search'],
       ['Capture Studio', 'Capture Studio'],
       ['Dictation', 'Dictation'],
       ['Privacy', 'Privacy'],
@@ -109,7 +111,7 @@ describe('the settings window of the Rust app', () => {
     await user.click(screen.getByRole('tab', { name: 'Hotkeys' }));
     await heading('Hotkeys');
     expect(screen.getByText('Takes a screenshot.')).toBeInTheDocument();
-    expect(screen.queryByText('Circle anything on screen.')).not.toBeInTheDocument();
+    expect(screen.getByText('Circle anything on screen.')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Privacy' }));
     await heading('Privacy');

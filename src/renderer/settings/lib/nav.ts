@@ -129,6 +129,7 @@ const NATIVE_PAGES: ReadonlySet<SettingsPage> = new Set<SettingsPage>([
   'general',
   'voice',
   'hotkeys',
+  'circle',
   'capture',
   'dictation',
   'privacy',

@@ -6,6 +6,7 @@ mod browsers;
 mod clipboard;
 pub mod documents;
 mod http;
+pub mod ocr;
 pub mod parse;
 mod process;
 pub mod screen;
@@ -131,9 +132,10 @@ type StepAside = Box<dyn Fn() -> Box<dyn FnOnce()> + Send + Sync>;
 type Preview = Box<dyn Fn(&Picture, &str) + Send + Sync>;
 /// The app's notification, with a title and a body.
 type Notice = Box<dyn Fn(&str, &str) + Send + Sync>;
-/// The app's dictation, and its settings window.
+/// The app's dictation, its settings window and Circle to Search.
 type Dictate = Box<dyn Fn() + Send + Sync>;
 type OpenSettings = Box<dyn Fn(Ticket) + Send + Sync>;
+type Circle = Box<dyn Fn() + Send + Sync>;
 
 pub struct SystemPlatform {
     /// The app's own data folder.
@@ -150,6 +152,7 @@ pub struct SystemPlatform {
     notice: OnceLock<Notice>,
     dictate: OnceLock<Dictate>,
     open_settings: OnceLock<OpenSettings>,
+    circle: OnceLock<Circle>,
     apps: Arc<Mutex<Option<AppList>>>,
     front: Mutex<Option<(Front, Instant)>>,
 }
@@ -167,6 +170,7 @@ impl SystemPlatform {
             notice: OnceLock::new(),
             dictate: OnceLock::new(),
             open_settings: OnceLock::new(),
+            circle: OnceLock::new(),
             apps: Arc::default(),
             front: Mutex::default(),
         }
@@ -232,6 +236,11 @@ impl SystemPlatform {
     /// Set once, by the app that has a settings window, which opens it unless the ticket has ended meanwhile.
     pub fn settings_with(&self, open: impl Fn(Ticket) + Send + Sync + 'static) {
         let _ = self.open_settings.set(Box::new(open));
+    }
+
+    /// Set once, by the app that has Circle to Search.
+    pub fn circle_with(&self, circle: impl Fn() + Send + Sync + 'static) {
+        let _ = self.circle.set(Box::new(circle));
     }
 
     /// The captures for Capture Studio, whose numbers each picture notes.
@@ -534,6 +543,10 @@ impl Platform for SystemPlatform {
 
     fn open_app_settings(&self, ticket: Ticket) -> bool {
         self.open_settings.get().map(|open| open(ticket)).is_some()
+    }
+
+    fn open_circle(&self) -> bool {
+        self.circle.get().map(|circle| circle()).is_some()
     }
 
     fn remove_picture(&self, path: &str) -> Result<(), SystemError> {
