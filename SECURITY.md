@@ -1937,9 +1937,11 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   card's buttons open or show only .png files of those two folders, and read-only mode keeps a picture from being
   written. None is taken while "Black out sensitive programs" is on, which this version cannot do yet.
 - Capture Studio gets the picture in memory and may only act on it: copy it, save it or its edit into the screenshots
-  folder (an edit never over the picture as taken), move those files to the bin, and set it as the wallpaper (never in
-  read-only mode; a copy that did not become the wallpaper is not kept). A button pressed while the capture still writes
-  its files does nothing if "stop" comes while it waits.
+  folder (an edit never over the picture as taken), move those files to the bin, and set it as the wallpaper (a copy that
+  did not become the wallpaper is not kept). In read-only mode none of these is done (a saved picture may still be shown
+  in its folder). A button pressed while the capture still writes its files does nothing if "stop" comes while it
+  waits, and no second file is deleted after it. "Extract text" reads the picture on this PC; its "Search web" opens
+  Bing with that text.
 - Circle to Search reads the picture of the screen on this PC. Its actions, the automatic one of the settings too, copy,
   save (into Pictures/Beekeeper), open Bing or a link, and set a reminder only as long as the overlay is open and no Esc
   or "stop" came since it was asked for; in read-only mode none of them does (a sum is still shown, not copied). A link

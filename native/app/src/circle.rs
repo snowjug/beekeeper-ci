@@ -13,7 +13,7 @@ use beekeeper_core::actions::{Picture, Ticket, TimerKind};
 use beekeeper_core::bar::{HideReason, Rect};
 use beekeeper_core::circle::{self, Crop, Gate, Geometry, Line};
 use beekeeper_core::studio::take_picture;
-use beekeeper_platform::{SystemPlatform, ocr, stopping};
+use beekeeper_platform::{SystemPlatform, holding, ocr, stopping};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
@@ -76,8 +76,8 @@ impl Circle {
 
 /// The Circle to Search shortcut and "circle to search": opens the overlay, or closes it when it is up.
 pub fn toggle(app: &AppHandle) {
-    let up = app
-        .state::<Circle>()
+    let circle = app.state::<Circle>();
+    let up = circle
         .lock()
         .as_ref()
         .is_some_and(|open| open.pending.is_none());
@@ -86,20 +86,19 @@ pub fn toggle(app: &AppHandle) {
         return;
     }
     latency::start("circle");
+    // Taken now: a "stop" or another opening while it waits for a worker ends this one.
+    let ticket = app.state::<Desk>().stops.confirmed();
+    let asked = circle.asked.fetch_add(1, Ordering::SeqCst) + 1;
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if let Err(why) = start(&app) {
+        if let Err(why) = start(&app, ticket, asked) {
             desk::notify(&app, "Circle to Search could not start", &why);
         }
     });
 }
 
-/// Takes the picture and puts the overlay over it.
-fn start(app: &AppHandle) -> Result<(), String> {
-    let circle = app.state::<Circle>();
-    // The ticket comes first: an Esc heard while it is registered ends this opening too.
-    let ticket = app.state::<Desk>().stops.confirmed();
-    let asked = circle.asked.fetch_add(1, Ordering::SeqCst) + 1;
+/// Takes the picture and puts the overlay over it, unless `ticket` or a later opening than `asked` ended it.
+fn start(app: &AppHandle, ticket: Ticket, asked: u64) -> Result<(), String> {
     // Esc stops it while there is no overlay of it to close.
     let _escape = escape::Capture::arm(app);
     let ended: Ended = {
@@ -153,6 +152,7 @@ fn publish(app: &AppHandle, open: Open) -> tauri::Result<()> {
     let circle = app.state::<Circle>();
     let _publishing = circle.publishing();
     let session = describe(app, &open);
+    let id = open.id.clone();
     {
         let mut current = circle.lock();
         if open.pending.as_ref().is_some_and(|ended| ended()) {
@@ -163,8 +163,13 @@ fn publish(app: &AppHandle, open: Open) -> tauri::Result<()> {
     // A page that is there listens; a new one asks for the session when it starts.
     if app.get_webview_window(CIRCLE).is_some() {
         shell::send(app, CIRCLE, "circle:session", session);
-    } else {
-        create(app)?;
+    } else if let Err(error) = create(app) {
+        // No page will show it: its picture goes.
+        let mut current = circle.lock();
+        if current.as_ref().is_some_and(|open| open.id == id) {
+            *current = None;
+        }
+        return Err(error);
     }
     Ok(())
 }
@@ -253,6 +258,16 @@ pub fn quick(app: &AppHandle, channel: &str, input: &Value) -> Option<Value> {
                 .is_some_and(|open| input["sessionId"] == open.id.as_str())
             {
                 put_on_screen(app, &mut open);
+            }
+            Value::Null
+        }
+        // The page starts to leave: nothing more is done for it, though it is on screen until its animation ends.
+        "circle:closing" => {
+            if let Some(current) = open
+                .as_mut()
+                .filter(|current| input["sessionId"] == current.id.as_str())
+            {
+                current.leaving = true;
             }
             Value::Null
         }
@@ -416,12 +431,19 @@ fn cut(app: &AppHandle, input: &Value) -> Result<Vec<u8>, String> {
     ocr::cut(&picture.png, crop).map_err(|error| error.message)
 }
 
-/// Runs `act` with the gate of the open overlay, the one that `input` names when it names one (`circle::Gate`).
-fn gated<T>(app: &AppHandle, input: &Value, act: impl FnOnce(&Gate<'_>) -> T) -> Result<T, String> {
+/// Runs `act` with the gate of the overlay `about` that the request was about when it arrived, the one that `input`
+/// names too when it names one (`circle::Gate`). The clipboard's thread asks the gate again before it writes.
+fn gated<T>(
+    app: &AppHandle,
+    about: Option<&str>,
+    input: &Value,
+    act: impl FnOnce(&Gate<'_>) -> T,
+) -> Result<T, String> {
     let (id, stop) = app
         .state::<Circle>()
         .lock()
         .as_ref()
+        .filter(|open| about == Some(open.id.as_str()))
         .filter(|open| {
             input["sessionId"]
                 .as_str()
@@ -429,22 +451,48 @@ fn gated<T>(app: &AppHandle, input: &Value, act: impl FnOnce(&Gate<'_>) -> T) ->
         })
         .map(|open| (open.id.clone(), open.stop.clone()))
         .ok_or("Circle to Search is not active.")?;
-    let open = || {
-        app.state::<Circle>()
-            .lock()
-            .as_ref()
-            .is_some_and(|open| open.id == id && !open.leaving)
+    let open = {
+        let app = app.clone();
+        move || {
+            app.state::<Circle>()
+                .lock()
+                .as_ref()
+                .is_some_and(|open| open.id == id && !open.leaving)
+        }
     };
-    let read_only = || app.state::<Shell>().read_only();
-    Ok(act(&Gate {
+    let read_only = {
+        let app = app.clone();
+        move || app.state::<Shell>().read_only()
+    };
+    let gate = Gate {
         stop: &stop,
         open: &open,
         read_only: &read_only,
+    };
+    let cancelled = {
+        let (stop, open) = (stop.clone(), open.clone());
+        move || stop.ended() || !open()
+    };
+    Ok(stopping(cancelled, || {
+        holding(read_only.clone(), || act(&gate))
     }))
 }
 
-/// The channels that read, write or open something.
-pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, String> {
+/// The id of the overlay that is open: what a request that arrives now is about.
+pub fn open_id(app: &AppHandle) -> Option<String> {
+    app.state::<Circle>()
+        .lock()
+        .as_ref()
+        .map(|open| open.id.clone())
+}
+
+/// The channels that read, write or open something; `about` is the overlay that was open when the request arrived.
+pub fn answer(
+    app: &AppHandle,
+    channel: &str,
+    input: &Value,
+    about: Option<&str>,
+) -> Result<Value, String> {
     let platform = app.state::<SystemPlatform>();
     Ok(match channel {
         "circle:ocr" => {
@@ -475,7 +523,7 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
         }
         "circle:copyImage" => {
             let png = cut(app, input)?;
-            gated(app, input, |gate| {
+            gated(app, about, input, |gate| {
                 circle::copy_image(platform.inner(), gate, &png)
             })??;
             json!(true)
@@ -486,7 +534,7 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
                 .as_str()
                 .filter(|text| text.encode_utf16().count() <= 100_000)
                 .ok_or("Invalid input for app:copyText")?;
-            gated(app, input, |gate| {
+            gated(app, about, input, |gate| {
                 circle::copy_text(platform.inner(), gate, text)
             })??;
             Value::Null
@@ -494,25 +542,25 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
         "circle:saveImage" => {
             let png = cut(app, input)?;
             let now = Local::now().naive_local();
-            let path = gated(app, input, |gate| {
+            let path = gated(app, about, input, |gate| {
                 circle::save_image(platform.inner(), gate, &png, now)
             })??;
             json!({ "path": path })
         }
         "circle:searchImage" => {
             let png = cut(app, input)?;
-            json!(gated(app, input, |gate| {
+            json!(gated(app, about, input, |gate| {
                 circle::search_image(platform.inner(), gate, &png)
             })??)
         }
         "circle:openText" => {
             let kind = input["kind"].as_str().unwrap_or_default();
             let text = input["text"].as_str().ok_or("Invalid input")?;
-            json!(gated(app, input, |gate| {
+            json!(gated(app, about, input, |gate| {
                 circle::open_text(platform.inner(), gate, kind, text)
             })??)
         }
-        "circle:smartAction" => smart(app, input)?,
+        "circle:smartAction" => smart(app, about, input)?,
         "circle:translate" => {
             json!({ "ok": false, "message": "Translate here is not in this version yet." })
         }
@@ -524,7 +572,7 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
 }
 
 /// A smart action of the read text (`circle:smartAction`).
-fn smart(app: &AppHandle, input: &Value) -> Result<Value, String> {
+fn smart(app: &AppHandle, about: Option<&str>, input: &Value) -> Result<Value, String> {
     let kind = input["type"].as_str().ok_or("Invalid input")?;
     let value = input["value"]
         .as_str()
@@ -533,27 +581,30 @@ fn smart(app: &AppHandle, input: &Value) -> Result<Value, String> {
     let now = Utc::now().timestamp_millis();
     let smart = circle::smart_action(kind, value, now, &Local);
     let platform = app.state::<SystemPlatform>();
-    gated(app, input, |gate| {
-        circle::perform(platform.inner(), gate, smart, |at| remind(app, at, now))
+    gated(app, about, input, |gate| {
+        circle::perform(platform.inner(), gate, smart, |at, still| {
+            remind(app, at, now, still)
+        })
     })
 }
 
-/// The reminder of a date in the text.
-fn remind(app: &AppHandle, at: i64, now: i64) -> bool {
+/// The reminder of a date in the text, unless `still` says no once the list of timers is at hand.
+fn remind(app: &AppHandle, at: i64, now: i64, still: &dyn Fn() -> bool) -> bool {
     let desk = app.state::<Desk>();
     desk.reread();
-    let added = desk
-        .timers
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .schedule(
-            desk.new_id(),
-            TimerKind::Reminder,
-            at as f64,
-            "Reminder from Circle to Search",
-            now,
-        )
-        .is_some();
+    let added = {
+        let mut timers = desk.timers.lock().unwrap_or_else(PoisonError::into_inner);
+        still()
+            && timers
+                .schedule(
+                    desk.new_id(),
+                    TimerKind::Reminder,
+                    at as f64,
+                    "Reminder from Circle to Search",
+                    now,
+                )
+                .is_some()
+    };
     let saved = added && desk.save();
     if saved {
         desk.wake_clock();
