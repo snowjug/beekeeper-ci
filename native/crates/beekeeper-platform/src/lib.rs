@@ -605,12 +605,15 @@ impl Platform for SystemPlatform {
 
     fn saved_workflows(&self) -> Option<(String, String)> {
         let folder = self.workflows.as_ref()?;
-        let read = |name: &str| {
-            let path = folder.join(name);
+        let read = |path: PathBuf| {
             let small = std::fs::metadata(&path).is_ok_and(|file| file.len() <= WORKFLOW_BYTES);
             small.then(|| std::fs::read_to_string(&path).ok()).flatten()
         };
-        Some((read("workflows.json")?, read("workflow-phrases.json")?))
+        // Electron keeps the workflows in a folder of their own, and their phrases beside it.
+        Some((
+            read(folder.join("workflows").join("workflows.json"))?,
+            read(folder.join("workflow-phrases.json"))?,
+        ))
     }
 
     fn ask_to_run(&self, question: &str, steps: &str) -> bool {
