@@ -26,6 +26,8 @@ export interface FooterInput {
   mic: MicTestState;
   /** Where the download behind the chosen quality is; null while it is still being read. */
   voice: ModelPhase | null;
+  /** Something answers beyond the built-in commands, or was turned off (the Rust app). */
+  smart?: boolean;
 }
 
 type Actions = Pick<FooterSpec, 'primary' | 'skip'>;
@@ -76,13 +78,15 @@ function voiceActions(voice: ModelPhase | null): Actions {
   }
 }
 
-export function footerFor({ step, mic, voice }: FooterInput): FooterSpec {
+export function footerFor({ step, mic, voice, smart }: FooterInput): FooterSpec {
   const canGoBack = step !== 'welcome';
   switch (step) {
     case 'welcome':
       return { primary: { id: 'next', label: 'Get started' }, skip: null, canGoBack };
     case 'language':
       return { ...voiceActions(voice), canGoBack };
+    case 'smart':
+      return { primary: smart ? CONTINUE : SKIP_FOR_NOW, skip: null, canGoBack };
     case 'microphone':
       return { ...microphoneActions(mic), canGoBack };
     case 'hotkeys':

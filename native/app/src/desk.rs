@@ -95,6 +95,15 @@ fn write(file: &Path, revision: u64, text: &str) -> Option<u64> {
     }
 }
 
+/// The Electron app's books that `Desk::open` copies.
+pub fn copied(keeps_history: bool) -> &'static [&'static str] {
+    if keeps_history {
+        &["timers.json", "notes.json", "history.json"]
+    } else {
+        &["timers.json", "notes.json"]
+    }
+}
+
 impl Desk {
     /// The books of the app's data folder; the Electron app's are copied there the first time, its history only when
     /// `keeps_history` says that history is saved.

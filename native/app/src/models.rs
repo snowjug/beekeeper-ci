@@ -12,7 +12,7 @@ use beekeeper_core::packs::Packs;
 use beekeeper_core::setup::{self, Choice};
 use beekeeper_core::smart::{self, guard};
 use beekeeper_platform::keys::KeyStore;
-use beekeeper_platform::llm_server::{LlmServer, unpack};
+use beekeeper_platform::llm_server::{LlmServer, Stopper, unpack};
 use beekeeper_platform::{Https, KeyCheck, SystemPlatform, check_key, ollama_models};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
@@ -27,9 +27,13 @@ const PATIENCE: Duration = Duration::from_secs(600);
 #[derive(Default)]
 struct Server {
     running: Option<LlmServer>,
+    /// The one that loads, which a change of the choice ends.
+    loading: Option<Stopper>,
     starting: bool,
     /// It did not start, until it is chosen again.
     failed: bool,
+    /// The app ends.
+    closing: bool,
 }
 
 struct Local {
@@ -80,22 +84,40 @@ impl Local {
         }
     }
 
-    /// Unpacks the server and starts it, then waits until the model is loaded.
+    /// Unpacks the server anew from its checked archive, and starts it.
     fn start(&self) -> Result<LlmServer, String> {
         let folder = self.folder().ok_or("The model is not downloaded.")?;
-        let version = &self.model.pack.files[0].sha256[..8];
-        let runtime = folder.join(format!("runtime-{version}"));
+        let archive = &self.model.pack.files[0];
+        let runtime = folder.join(format!("runtime-{}", &archive.sha256[..8]));
+        unpack(
+            &folder.join(&self.model.archive),
+            archive.bytes,
+            &archive.sha256,
+            &runtime,
+        )
+        .map_err(|error| error.to_string())?;
         let program = runtime.join(&self.model.server);
-        if !program.is_file() {
-            unpack(&folder.join(&self.model.archive), &runtime)
-                .map_err(|error| error.to_string())?;
+        LlmServer::start(&program, &folder.join(&self.model.file))
+            .map_err(|error| error.to_string())
+    }
+}
+
+/// Starts the server and waits until it is ready; None when the choice changed meanwhile.
+fn load(app: &AppHandle, local: &Local) -> Result<Option<LlmServer>, String> {
+    let mut server = local.start()?;
+    {
+        let mut state = lock(&local.server);
+        if state.closing || !wanted(&app.state::<Shell>().settings()) {
+            return Ok(None);
         }
-        let mut server = LlmServer::start(&program, &folder.join(&self.model.file))
-            .map_err(|error| error.to_string())?;
-        if !server.wait_ready(PATIENCE) {
-            return Err("The model server did not start.".to_string());
-        }
-        Ok(server)
+        state.loading = Some(server.stopper());
+    }
+    let ready = server.wait_ready(PATIENCE);
+    // Taken by `follow` or `stop`, which ended it while it loaded (c-adv 065009 F4).
+    match lock(&local.server).loading.take() {
+        None => Ok(None),
+        Some(_) if ready => Ok(Some(server)),
+        Some(_) => Err("The model server did not start.".to_string()),
     }
 }
 
@@ -186,6 +208,9 @@ impl Models {
             lock(&local.server).failed = false;
             local.packs.ensure(PACK);
         }
+        // The settings apply on the main thread a moment later, and a retry changes none: the server follows the choice
+        // here too (c-adv 065009 F3, F4).
+        self.follow(app, &settings);
         Ok(self.status(&settings))
     }
 
@@ -205,6 +230,9 @@ impl Models {
         let mut server = lock(&local.server);
         if !wanted(settings) {
             server.running = None;
+            if let Some(loading) = server.loading.take() {
+                loading.stop();
+            }
             server.failed = false;
             return;
         }
@@ -216,7 +244,7 @@ impl Models {
             return;
         }
         server.running = None;
-        if server.starting || server.failed || local.folder().is_none() {
+        if server.starting || server.failed || server.closing || local.folder().is_none() {
             return;
         }
         server.starting = true;
@@ -225,13 +253,13 @@ impl Models {
         let started = std::thread::Builder::new()
             .name("model-server".into())
             .spawn(move || {
-                let started = local.start();
+                let started = load(&app, &local);
                 let settings = app.state::<Shell>().settings();
                 let mut server = lock(&local.server);
                 server.starting = false;
                 let mut warm = None;
                 match started {
-                    Ok(running) if wanted(&settings) => {
+                    Ok(Some(running)) if wanted(&settings) && !server.closing => {
                         let may_act = guard::may_act(&settings);
                         warm = Some(smart::warm_up(&local.provider(&running), may_act));
                         server.running = Some(running);
@@ -243,7 +271,12 @@ impl Models {
                     }
                 }
                 drop(server);
-                shell::on_main(&app, tell);
+                shell::on_main(&app, |app| {
+                    // It may have been chosen again while the last one ended.
+                    app.state::<Models>()
+                        .follow(app, &app.state::<Shell>().settings());
+                    tell(app);
+                });
                 // Read ahead, so that the first request is as quick as the next.
                 if let Some(post) = warm {
                     let platform = app.state::<SystemPlatform>();
@@ -265,10 +298,15 @@ impl Models {
         llm::providers(settings, |name, address| self.keys.get(name, address), own)
     }
 
-    /// The server ends with the app.
+    /// The server ends with the app, also one that still loads.
     pub fn stop(&self) {
         if let Some(local) = &self.local {
-            lock(&local.server).running = None;
+            let mut server = lock(&local.server);
+            server.closing = true;
+            server.running = None;
+            if let Some(loading) = server.loading.take() {
+                loading.stop();
+            }
         }
     }
 }

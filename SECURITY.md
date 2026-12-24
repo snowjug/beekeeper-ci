@@ -1868,6 +1868,19 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   archive is checked again before it is unpacked.
 - It opens the microphone only while the microphone is allowed and the wake word is on, the bar listens or a dictation
   runs, and lets it go a couple of seconds after; the sound stays in memory, is heard on this PC, and is not kept.
+  Whisper packs from huggingface.co (redirected to its CDN), the natural voice from the releases of `k2-fsa/sherpa-onnx`
+  on github.com (redirected to githubusercontent.com), and the wake word's model from ccoreilly.github.io or
+  raw.githubusercontent.com. Over https only, redirects too, with the system's certificates. A file takes its name only
+  when its size and SHA-256 are the ones pinned in the source (a part is kept to resume; a whole file that does not match
+  is deleted). The voice's archive is unpacked keeping only its listed files: an entry that points outside refuses the
+  archive, and no link is made. A wake word's archive is checked again before it is unpacked.
+- The app's own model runs in llama.cpp's `llama-server`, a pinned release whose archive is checked against its SHA-256
+  and unpacked anew before each start. It listens on 127.0.0.1 alone, on a port that it picks and holds itself, and
+  answers only with a random key of that run, which it is given in its environment, not on its command line. Its log is
+  read for that port and never kept. It ends with the app (on Windows, also when the app crashes), and stops at once
+  when the setup chooses something else.
+- It opens the microphone only while the wake word is on and the microphone is allowed, and lets it go within a second
+  or two of either being turned off; the sound stays in memory, is heard on this PC, and is not kept.
 - Speech runs on this PC: sherpa-onnx (2.0.1, loaded from beside the program or `BEEKEEPER_SHERPA_LIB`) with the packs
   that it or the Electron app downloaded and checked. A page's recording is taken only while the microphone is allowed,
   at most a minute of it, and is not kept or written anywhere.
@@ -1922,9 +1935,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - It starts at sign-in only while `general.startWithWindows` is on (the switch of the settings window or of the tray,
   shared with the Electron app), in a release build, under its own name ("Beekeeper Rust"): in your Run key on Windows,
   in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; off, the entry is removed. No other page can change it.
-- On Windows a release build takes over from the Electron app: before it first copies that app's notes, timers and
-  history, and at each start and 15 and 60 s later, a running `Beekeeper.exe` with `resources\app.asar` beside it is told
-  that the session ends (so that it saves) and is ended, and that app's start at sign-in (`com.atharv.beekeeper` in your
+- On Windows a release build takes over from the Electron app without ever ending it: until that app's notes, timers
+  and history are copied, while a `Beekeeper.exe` with `resources\app.asar` beside it runs, nothing is copied and the
+  app asks you to quit it, then starts again by itself. That app's start at sign-in (`com.atharv.beekeeper` in your
   Run key) is removed once this app's is registered, if it is to start at all.
 - A screenshot is taken only when a request or the Studio's "New capture" asks for one, of the screen under the pointer,
   with Beekeeper's own windows left out, and saved as a new file (never over another): a requested one in
@@ -1961,6 +1974,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   countdown) goes on until Esc, "stop" or its Cancel; a newer request does not end it.
 - Words that name a file or ask about your own things are never sent to a search engine: the app's rules (`keepsSaid`,
   held to the same cases by a test), and a request to read a file anywhere on a drive or at the root. With "Keep
+  questions on this PC" on, or the app's own model chosen, a request that no command reads is not sent to a search engine
+  or a model off this PC, and a model's search, YouTube or page call is done only when the request asks for the web.
   questions on this PC" on, a request that no command reads is not sent to a search engine either.
 - A request that no command reads goes to a language model when one is set up (`ai.llmProviders`, Azure, or the app's
   own server on this PC), to one off this PC only with "Keep questions on this PC" off and, for words about your own
