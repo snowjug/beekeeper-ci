@@ -1,6 +1,6 @@
 import { normalizeInput } from '@shared/assistant/normalize';
 import { findDuration } from '../timeparse';
-import { detectLocale } from './detect';
+import { detectLocale, romanPhrase } from './detect';
 import { glossUtterance } from './gloss';
 import { translate } from './rules';
 import type { NormalizedUtterance } from './types';
@@ -22,7 +22,8 @@ function rewrite(text: string): NormalizedUtterance {
   const locale = detectLocale(text);
   if (locale === 'en' || text.length > MAX_COMMAND_LENGTH) return unchanged(text, locale);
   try {
-    const utterance = Utterance.from(text);
+    // A markerless phrase is read without its framing, which may be English ("can you next gaana").
+    const utterance = Utterance.from(romanPhrase(text) ?? text);
     const english = translate(utterance)?.english ?? glossUtterance(utterance);
     if (english === null || english === text) return unchanged(text, 'hi');
     return { text: english, locale: 'hi', changed: true, original: text };

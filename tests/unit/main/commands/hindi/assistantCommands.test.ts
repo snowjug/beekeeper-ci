@@ -78,3 +78,25 @@ describe('media and pointing words', () => {
     expect(normalizeUtterance('search for das kapital').locale).toBe('en');
   });
 });
+
+describe('a phrase with no Hindi marker, with politeness or the wake words around it', () => {
+  it.each([
+    ['please ruk jao', 'stop', 'stop'],
+    ['Hey Beekeeper, ruk jao', 'stop', 'stop'],
+    ['ruk jao please', 'stop', 'stop'],
+    ['ruk jao, yaar', 'stop', 'stop'],
+    ['can you ruk jao', 'stop', 'stop'],
+    ['just next gaana', 'next song', 'media'],
+    ['please next gaana', 'next song', 'media'],
+    ['previous gaana please', 'previous song', 'media'],
+    ['please notepad par jao', 'open notepad', 'open-app'],
+  ])('%s -> %s', (hindi, english, command) => {
+    const { spoken, intent } = understand(hindi);
+    expect(spoken.text).toBe(english);
+    expect(intent?.command.id).toBe(command);
+  });
+
+  it('takes a lone "ruk" for no stop, politely said or not', () => {
+    expect(understand('please ruk').intent?.command.id).not.toBe('stop');
+  });
+});

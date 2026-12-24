@@ -66,6 +66,24 @@ patterns! {
     ROMAN_PHRASE = r"(?i)^\s*(?:(?:ek|do|teen|chaar|paanch|panch|paach|chhe|chhah|saat|aath|nau|das|dus|pandrah|bees|tees)\s+(?:minutes?|mins?|seconds?|secs?|hours?|ghanta|ghante)(?:\s+(?:ke\s+liye|ka|baad))?|ruk\s+(?:jao|ja|jaiye)|(?:next|previous)\s+(?:gaana|gaane)|(?:alarm|timer|reminder)s?\s+hata(?:\s+(?:do|dijiye|dena))?|(?:phir|fir)\s+se\s+bolo|[a-z]+\s+(?:par|pe)\s+jao)[\s.!?]*$";
 }
 
+/// A `ROMAN_PHRASE` without the wake words, politeness and fillers around it ("Hey Beekeeper, ruk jao please" and "ruk
+/// jao yaar" are "ruk jao").
+fn roman_phrase(text: &str) -> Option<String> {
+    let input = normalize::normalize(text);
+    let filler = |word: &&str| {
+        lexicon::lookup_word(word, false).is_some_and(|concept| concept.sym == "FILLER")
+    };
+    let words: Vec<&str> = input
+        .text
+        .split([' ', ','])
+        .filter(|word| !word.is_empty())
+        .collect();
+    let start = words.iter().position(|word| !filler(word))?;
+    let end = words.iter().rposition(|word| !filler(word))?;
+    let phrase = words[start..=end].join(" ");
+    js::test(&ROMAN_PHRASE, &phrase).then_some(phrase)
+}
+
 /// 'Hi' for Devanagari, for Latin text with a romanised Hindi word and for a `ROMAN_PHRASE`, otherwise 'En'.
 fn detect_locale(text: &str) -> Locale {
     static MARKERS: LazyLock<HashSet<&str>> = LazyLock::new(|| {
@@ -75,7 +93,7 @@ fn detect_locale(text: &str) -> Locale {
             .map(String::as_str)
             .collect()
     });
-    if script::has_devanagari(text) || js::test(&ROMAN_PHRASE, text) {
+    if script::has_devanagari(text) || roman_phrase(text).is_some() {
         return Locale::Hi;
     }
     let lower = text.to_lowercase();
@@ -102,7 +120,9 @@ fn rewrite(text: &str) -> Normalized {
     if locale == Locale::En || is_long(text) {
         return unchanged(text, locale);
     }
-    let utterance = Utterance::read(text);
+    // A markerless phrase is read without its framing, which may be English ("can you next gaana").
+    let phrase = roman_phrase(text);
+    let utterance = Utterance::read(phrase.as_deref().unwrap_or(text));
     match rules::translate(&utterance).or_else(|| gloss::gloss_utterance(&utterance)) {
         Some(english) if english != text => Normalized {
             text: english,
