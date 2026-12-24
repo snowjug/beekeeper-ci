@@ -276,7 +276,9 @@ pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
             ended: &*ended,
         };
         let delivered = if settings["capture"]["openStudio"] == false {
-            delivery.unseen(&picture, None)
+            // The clipboard's own thread asks again right before it writes.
+            let cancelled = ended.clone();
+            stopping(move || cancelled(), || delivery.unseen(&picture, None))
         } else {
             let arriving = Arriving {
                 picture,
@@ -344,12 +346,12 @@ fn preview(
     let files = Arc::new(Mutex::new(session));
     let mut writing = lock_files(&files);
     let shown = Arc::new(AtomicBool::new(false));
-    let cancelled = cancellation(&stop, &shown, &*ended);
+    let cancelled = cancellation(stop, shown.clone(), ended.clone());
     let delivery = Delivery {
         ended: &cancelled,
         ..delivery
     };
-    let delivered = delivery.previewed(&picture, name, || {
+    let preview = || {
         let screen = picture.shows.as_ref().map(|shows| shows.screen);
         let up = match area_for(app, screen) {
             Ok(Some(area)) => put_up(
@@ -362,7 +364,7 @@ fn preview(
                     area,
                     files: files.clone(),
                     shown: shown.clone(),
-                    ended: ended.clone(),
+                    ended,
                     expiring: false,
                 },
             ),
@@ -374,6 +376,10 @@ fn preview(
         };
         drop(holds);
         up
+    };
+    // The clipboard's own thread asks again right before it writes.
+    let delivered = stopping(cancelled.clone(), || {
+        delivery.previewed(&picture, name, preview)
     });
     if let Delivered::Kept {
         saved: Some(path), ..
@@ -672,10 +678,9 @@ fn stem() -> String {
 }
 
 /// "Save as": the system's dialog, on top of the preview, which does not close meanwhile. The Studio is not locked while
-/// it is open.
-fn save_as(app: &AppHandle, input: &Value) -> Value {
-    // Esc or "stop" while it waits for the preview's files, or while the dialog is open, ends the saving.
-    let ticket: Ticket = app.state::<Desk>().stops.confirmed();
+/// it is open. Esc or "stop" since it was asked for (`ticket`) ends the saving, while it waits for the preview's files
+/// or while the dialog is open.
+fn save_as(app: &AppHandle, input: &Value, ticket: Ticket) -> Value {
     let Some(files) = files_of(app, input) else {
         return result(false, "That screenshot is closed.");
     };
@@ -730,8 +735,14 @@ fn save_as(app: &AppHandle, input: &Value) -> Value {
     )
 }
 
-/// The buttons that read or write files and the clipboard.
-pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, String> {
+/// The buttons that read or write files and the clipboard; `pressed` was taken as the request arrived, before it
+/// waited for a worker.
+pub fn answer(
+    app: &AppHandle,
+    channel: &str,
+    input: &Value,
+    pressed: Ticket,
+) -> Result<Value, String> {
     let platform = app.state::<SystemPlatform>();
     let not_yet = || result(false, "Not in this version yet.");
     Ok(match channel {
@@ -739,10 +750,8 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
         "studio:assist" => json!({
             "ok": false, "task": input["task"], "message": "Not in this version yet."
         }),
-        "studio:save" if input["saveAs"] == true => save_as(app, input),
+        "studio:save" if input["saveAs"] == true => save_as(app, input, pressed),
         "studio:copy" | "studio:save" | "studio:delete" | "studio:share" | "studio:wallpaper" => {
-            // Taken before it waits for the preview's files: "stop" from here on cancels it.
-            let stop = app.state::<Desk>().stops.confirmed();
             let Some(files) = files_of(app, input) else {
                 return Ok(result(false, "That screenshot is closed."));
             };
@@ -757,20 +766,25 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
                 _ if input["target"] == "reveal" => Button::Reveal { stem: &stem },
                 _ => return Ok(not_yet()),
             };
-            Press {
+            let cancelled = {
+                let pressed = pressed.clone();
+                move || pressed.ended()
+            };
+            let press = Press {
                 platform: platform.inner(),
                 captures: platform.captures(),
-                stop,
+                stop: pressed,
                 open: &|| files_of(app, input).is_some(),
                 read_only: &|| app.state::<Shell>().read_only(),
-            }
-            .run(button, &files, edit.as_deref())
+            };
+            // The clipboard's own thread asks again right before it writes.
+            stopping(cancelled, || press.run(button, &files, edit.as_deref()))
         }
-        "studio:scroll" => scroll(app, input),
+        "studio:scroll" => scroll(app, input, pressed),
         "studio:pin" | "studio:copyText" | "studio:searchText" => not_yet(),
         "capture:start" => {
             latency::start("capture");
-            take(app)?;
+            take(app, pressed)?;
             Value::Null
         }
         _ => return Err(format!("Not in the Rust app yet: {channel}")),
@@ -779,7 +793,7 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
 
 /// "Scroll capture": the window under the picture is scrolled and everything that came into view opens as one long
 /// picture. The preview steps aside meanwhile, and comes back as it was when nothing could be taken.
-fn scroll(app: &AppHandle, input: &Value) -> Value {
+fn scroll(app: &AppHandle, input: &Value, ticket: Ticket) -> Value {
     let studio = app.state::<Studio>();
     let found = studio
         .lock()
@@ -804,7 +818,6 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
     let held = Held::new(app);
     let platform = app.state::<SystemPlatform>();
     let asked = platform.captures().scroll();
-    let ticket = app.state::<Desk>().stops.confirmed();
     let ended = {
         let app = app.clone();
         move || {
@@ -904,13 +917,12 @@ fn long_preview(app: &AppHandle, picture: Picture, asked: Asked, held: Held) {
 }
 
 /// "New capture": a screenshot of the screen under the pointer, previewed, then copied and saved as the settings say.
-pub fn take(app: &AppHandle) -> Result<(), String> {
+/// Esc or "stop" since it was asked for (`ticket`) ends it.
+pub fn take(app: &AppHandle, ticket: Ticket) -> Result<(), String> {
     let platform = app.state::<SystemPlatform>();
     if platform.captures().finish_scroll() {
         return Ok(());
     }
-    // The ticket comes first: an Esc heard while it is registered ends this capture too.
-    let ticket: Ticket = app.state::<Desk>().stops.confirmed();
     let asked = platform.captures().ask();
     let held = Held::new(app);
     // Esc stops it while there is no preview of it to close.
@@ -938,7 +950,11 @@ pub fn take(app: &AppHandle) -> Result<(), String> {
     };
     let stem = stem();
     let delivered = if settings["capture"]["openStudio"] == false {
-        delivery.unseen(&picture, Some(&stem))
+        let cancelled = ended.clone();
+        stopping(
+            move || cancelled(),
+            || delivery.unseen(&picture, Some(&stem)),
+        )
     } else {
         let arriving = Arriving {
             picture,

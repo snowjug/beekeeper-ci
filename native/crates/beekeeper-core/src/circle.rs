@@ -380,15 +380,16 @@ fn mailto(address: &str) -> Option<String> {
 }
 
 /// When "2026-11-10", "2026-11-10T15:30" or "2026-11-10T15:30:45+05:30" reminds, in ms since the epoch, after `now`: a
-/// time that names its zone is that instant, one without is local, and a date alone reminds at nine.
+/// time that names its zone is that instant, one without is local, and a date alone reminds at nine. Anything else, a
+/// zone that cannot be one too, is none.
 fn reminder_time<Z: TimeZone>(iso: &str, now: i64, zone: &Z) -> Option<i64> {
     let (date, time) = match iso.split_once('T') {
         Some((date, time)) => (date, Some(time)),
         None => (iso, None),
     };
-    let date = NaiveDate::parse_from_str(date.get(..10)?, "%Y-%m-%d").ok()?;
+    let date = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
     let (clock, named) = match time {
-        Some(time) => time.split_at(time.find(['Z', '+', '-']).unwrap_or(time.len())),
+        Some(time) => time.split_at(time.find(['Z', 'z', '+', '-']).unwrap_or(time.len())),
         None => ("", ""),
     };
     let (hour, minute, second) = match time {
@@ -397,9 +398,12 @@ fn reminder_time<Z: TimeZone>(iso: &str, now: i64, zone: &Z) -> Option<i64> {
             let hour = parts.next()?.parse().ok()?;
             let minute = parts.next()?.parse().ok()?;
             let second = match parts.next() {
-                Some(seconds) => seconds.split('.').next()?.parse().ok()?,
+                Some(seconds) => whole_seconds(seconds)?,
                 None => 0,
             };
+            if parts.next().is_some() {
+                return None;
+            }
             (hour, minute, second)
         }
         None => (REMINDER_HOUR, 0, 0),
@@ -418,9 +422,16 @@ fn reminder_time<Z: TimeZone>(iso: &str, now: i64, zone: &Z) -> Option<i64> {
     (at > now).then_some(at)
 }
 
+/// The seconds of "45" or "45.250".
+fn whole_seconds(seconds: &str) -> Option<u32> {
+    let (whole, fraction) = seconds.split_once('.').unwrap_or((seconds, "0"));
+    let digits = !fraction.is_empty() && fraction.bytes().all(|byte| byte.is_ascii_digit());
+    digits.then(|| whole.parse().ok()).flatten()
+}
+
 /// The offset that "Z", "+05:30" or "-0800" names.
 fn offset(zone: &str) -> Option<FixedOffset> {
-    if zone == "Z" {
+    if zone.eq_ignore_ascii_case("Z") {
         return FixedOffset::east_opt(0);
     }
     let sign = match zone.get(..1)? {
@@ -554,13 +565,13 @@ pub enum Smart {
     Refused(&'static str),
 }
 
-/// Does `smart`, as the page is told (`SmartActionResult`); `remind` schedules the reminder. A calculation that may not
-/// be copied (read-only mode) is still shown.
+/// Does `smart`, as the page is told (`SmartActionResult`); `remind` schedules the reminder, asking the check that it
+/// is given once it may wait no more. A calculation that may not be copied (read-only mode) is still shown.
 pub fn perform(
     platform: &dyn Platform,
     gate: &Gate<'_>,
     smart: Smart,
-    remind: impl FnOnce(i64) -> bool,
+    remind: impl FnOnce(i64, &dyn Fn() -> bool) -> bool,
 ) -> Value {
     let done = |ok: bool, message: &str| json!({ "ok": ok, "message": message });
     let refused = gate.pass().err();
@@ -588,9 +599,14 @@ pub fn perform(
             true => done(true, "Phone number copied."),
             false => done(false, "It could not be copied."),
         },
-        (Smart::Remind(at), None) => match remind(at) {
+        (Smart::Remind(at), None) => match remind(at, &|| gate.pass().is_ok()) {
             true => done(true, "Reminder added."),
-            false => done(false, "The reminder could not be saved."),
+            false => done(
+                false,
+                gate.pass()
+                    .err()
+                    .map_or("The reminder could not be saved.", Refusal::message),
+            ),
         },
     }
 }

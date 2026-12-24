@@ -121,6 +121,11 @@ export class CircleController {
     this.ocrRequest += 1;
     this.stopTranslation();
     void this.bridge.invoke('circle:stopAi', {}).catch(() => undefined);
+    // Told at once, not when the animation ends: nothing more is to be copied, saved or opened for this capture.
+    if (state.session) {
+      const sessionId = state.session.id;
+      void this.bridge.invoke('circle:closing', { sessionId }).catch(() => undefined);
+    }
     state.setPhase('closing');
     state.setSheetOpen(false);
     state.setVisible(false);

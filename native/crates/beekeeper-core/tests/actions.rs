@@ -313,6 +313,7 @@ impl Platform for Fake {
     }
     fn trash_picture(&self, path: &str) -> Result<(), SystemError> {
         self.note(format!("trash {path}"));
+        self.press_esc();
         Ok(())
     }
     fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
@@ -1270,13 +1271,16 @@ fn stop_cancels_what_a_preview_on_screen_has_still_to_write_but_closing_it_does_
     // The preview comes up while another copy has the clipboard's turn; "stop" or its closing comes before that ends.
     let deliver = |stop_it: bool| {
         let fake = Fake::default();
-        let captures = Captures::default();
+        let captures = Arc::new(Captures::default());
         let stops = Stops::default();
         let stop = stops.confirmed();
         let asked = captures.ask();
-        let shown = AtomicBool::new(false);
-        let ended = || stop.ended() || captures.ended(asked);
-        let cancelled = cancellation(&stop, &shown, &ended);
+        let shown = Arc::new(AtomicBool::new(false));
+        let ended = {
+            let (stop, captures) = (stop.clone(), captures.clone());
+            Arc::new(move || stop.ended() || captures.ended(asked))
+        };
+        let cancelled = cancellation(stop, shown.clone(), ended);
         let delivery = Delivery {
             settings: &settings,
             platform: &fake,
@@ -1417,7 +1421,7 @@ fn every_circle_action(fake: &Fake, gate: &Gate<'_>) -> (Vec<bool>, Vec<Value>) 
     let told = smart
         .into_iter()
         .map(|smart| {
-            perform(fake, gate, smart, |_| {
+            perform(fake, gate, smart, |_, _| {
                 fake.note("remind".into());
                 true
             })
@@ -1544,6 +1548,89 @@ fn a_preview_button_that_waited_does_nothing_once_stopped() {
         assert_eq!(press(button, true), (false, Vec::new()), "{button:?}");
     }
     assert_eq!(press(Button::Copy, false), (true, vec!["copy".to_string()]));
+}
+
+#[test]
+fn stop_between_the_two_deleted_versions_keeps_the_second() {
+    let stops = Stops::default();
+    let fake = Fake {
+        esc: Some(stops.clone()),
+        ..Fake::default()
+    };
+    let saved = Some("/pictures/original.png".to_string());
+    let mut session = Session::new("1".into(), small_picture(), saved, 0);
+    let edit = small_picture().png;
+    assert_eq!(session.save(Some(&edit), "edited", &fake)["ok"], true);
+    fake.log.borrow_mut().clear();
+    let press = Press {
+        platform: &fake,
+        captures: &Captures::default(),
+        stop: stops.confirmed(),
+        open: &|| true,
+        read_only: &|| false,
+    };
+    let answer = press.run(Button::Delete, &Mutex::new(session), None);
+    assert_eq!(
+        answer,
+        json!({ "ok": false, "message": "Stopped: one file was not deleted." })
+    );
+    assert_eq!(*fake.log.borrow(), ["trash /pictures/original.png"]);
+}
+
+#[test]
+fn read_only_mode_keeps_a_preview_button_from_changing_anything() {
+    let press = |button: Button<'_>, saved: Option<&str>| {
+        let fake = Fake::default();
+        let session = Session::new("1".into(), small_picture(), saved.map(str::to_string), 0);
+        let pressed = Press {
+            platform: &fake,
+            captures: &Captures::default(),
+            stop: Stops::default().confirmed(),
+            open: &|| true,
+            read_only: &|| true,
+        };
+        let answer = pressed.run(button, &Mutex::new(session), None);
+        (answer, fake.log.into_inner())
+    };
+    for button in [
+        Button::Copy,
+        Button::Save { stem: "Shot" },
+        Button::Delete,
+        Button::Wallpaper { stamp: "now" },
+        Button::Reveal { stem: "Shot" },
+    ] {
+        let (answer, log) = press(button, None);
+        assert_eq!(answer["message"], "Read-only mode is on", "{button:?}");
+        assert!(log.is_empty(), "{button:?} {log:?}");
+    }
+    // A file that is there may still be shown.
+    let (answer, _) = press(Button::Reveal { stem: "Shot" }, Some("/pictures/a.png"));
+    assert_ne!(answer["message"], "Read-only mode is on");
+}
+
+#[test]
+fn a_reminder_that_was_stopped_while_it_waited_is_not_set() {
+    let stops = Stops::default();
+    let stop = stops.confirmed();
+    let gate = Gate {
+        stop: &stop,
+        open: &|| true,
+        read_only: &|| false,
+    };
+    let kept = Cell::new(false);
+    let answer = perform(
+        &Fake::default(),
+        &gate,
+        Smart::Remind(NOW + 60_000),
+        |_, still| {
+            // "stop" comes while it waits for the list of timers.
+            stops.stop();
+            kept.set(still());
+            kept.get()
+        },
+    );
+    assert_eq!(answer, json!({ "ok": false, "message": "Stopped" }));
+    assert!(!kept.get());
 }
 
 #[test]
@@ -1911,8 +1998,8 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
         session.save(Some(b"GIF89a"), "Beekeeper", &fake)["ok"],
         false
     );
-    assert_eq!(session.delete(&fake)["ok"], true);
-    assert_eq!(session.delete(&fake)["ok"], false);
+    assert_eq!(session.delete(&fake, &|| false)["ok"], true);
+    assert_eq!(session.delete(&fake, &|| false)["ok"], false);
     assert_eq!(
         *fake.log.borrow(),
         [

@@ -184,6 +184,7 @@ fn smart_actions_open_copy_remind_and_calculate() {
         ("2030-01-02T15:30-0800", "2030-01-02T23:30:00Z"),
         ("2030-01-02T15:30:45Z", "2030-01-02T15:30:45Z"),
         ("2030-01-02T15:30:45", "2030-01-02T10:00:45Z"),
+        ("2030-01-02T15:30z", "2030-01-02T15:30:00Z"),
     ] {
         let at = at
             .parse::<chrono::DateTime<Utc>>()
@@ -199,6 +200,8 @@ fn smart_actions_open_copy_remind_and_calculate() {
         "2030-01-02T15:30+25:00",
         "2030-01-02T15:30+05:99",
         "2030-01-02T25:00",
+        "2030-01-02x",
+        "2030-01-02T15:30:45:99",
     ] {
         assert!(matches!(act("date", bad), Smart::Refused(_)), "{bad}");
     }
