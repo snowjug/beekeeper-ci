@@ -1341,7 +1341,8 @@ export function createVoiceSystem({
 
   /**
    * A voice cut the answer: the microphone that heard it goes on as the capture of what it says. What it heard since the voice began
-   * is given to the recognizer first, and what it hears while the recognizer is chosen is kept for it.
+   * is given to the recognizer first, and what it hears while the recognizer is chosen is kept for it. Where the Rust app's page has no
+   * model to read it with, the app listens from here on: the start of what was said over the answer is lost, not all of it.
    */
   const takeOverMonitor = async (epoch: number): Promise<void> => {
     const held = monitor;
@@ -1350,6 +1351,27 @@ export function createVoiceSystem({
     held.mic.onSamples((samples) => {
       if (held.heard.length < HANDOVER_FRAMES) held.heard.push(samples.slice());
     });
+    if (inNativeApp()) {
+      await speechStateReady;
+      const settings = store.getState().settings;
+      const pageReads =
+        settings !== null &&
+        resolveEngines(settings.voice, availability(false, false)).stt === 'whisper';
+      const native = pageReads ? null : await listenNatively(bridge, 'command').catch(() => null);
+      // A stop came meanwhile (it let go of the monitor's microphone).
+      if (monitor !== held || loop.epoch !== epoch) {
+        native?.mic.stop();
+        return;
+      }
+      if (native !== null) {
+        monitor = null;
+        held.mic.stop();
+        const chosen: Chosen = { engine: 'native', azure: null, fallbackNotice: null, native };
+        // The user is speaking already: nothing tells the start by a sound.
+        listenOn(native.mic, epoch, startedBy, chosen, []);
+        return;
+      }
+    }
     const chosen = await chooseEngine(epoch);
     // A stop came meanwhile (it let go of the microphone), or nothing can hear the voice (the machine was told, and it did).
     if (chosen === null || monitor !== held) return;
