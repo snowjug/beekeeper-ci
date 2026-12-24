@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { Pill } from '../components/Pill';
 import { ChoiceCard } from '../components/ChoiceCard';
 import { DownloadCard } from '../components/DownloadCard';
@@ -68,6 +69,7 @@ export function LanguageVoiceScreen({
   const qualityId = useId();
   const { view } = download;
   const kind: DownloadKind = quality === 'best' ? 'speech' : 'model';
+  const native = inNativeApp();
   const copy = describeModelCopy(view, download.paused, kind);
   // Switching while a download runs would leave it running unseen: pause it first.
   const busy = view?.phase === 'downloading' || view?.phase === 'verifying';
@@ -112,7 +114,11 @@ export function LanguageVoiceScreen({
         >
           How should it sound and listen?
         </h2>
-        <div role="radiogroup" aria-labelledby={qualityId} className="grid grid-cols-2 gap-3">
+        <div
+          role="radiogroup"
+          aria-labelledby={qualityId}
+          className={`grid gap-3 ${native ? 'grid-cols-1' : 'grid-cols-2'}`}
+        >
           <ChoiceCard
             group="onboarding-quality"
             value="best"
@@ -128,18 +134,20 @@ export function LanguageVoiceScreen({
             disabled={busy && quality !== 'best'}
             onSelect={() => onVoicePref(QUALITY_PREFS.best)}
           />
-          <ChoiceCard
-            group="onboarding-quality"
-            value="light"
-            title="Light"
-            description="Small offline model, Windows voices"
-            meta="≈ 40 MB · English"
-            checked={quality === 'light'}
-            disabled={busy && quality !== 'light'}
-            onSelect={() => onVoicePref(QUALITY_PREFS.light)}
-          />
+          {native ? null : (
+            <ChoiceCard
+              group="onboarding-quality"
+              value="light"
+              title="Light"
+              description="Small offline model, Windows voices"
+              meta="≈ 40 MB · English"
+              checked={quality === 'light'}
+              disabled={busy && quality !== 'light'}
+              onSelect={() => onVoicePref(QUALITY_PREFS.light)}
+            />
+          )}
         </div>
-        {busy ? (
+        {busy && !native ? (
           <p className="mt-2 text-[12.5px] text-fg-faint">
             Pause the download to switch between Best and Light.
           </p>

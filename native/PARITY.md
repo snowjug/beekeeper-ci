@@ -1,8 +1,8 @@
 # The Rust app: what it does so far
 
 The Electron app stays the one to install until every row here says **done**. The Rust app reads the Electron app's
-settings file (`BEEKEEPER_USER_DATA` moves its folder, as there) and changes nothing in it; a change of the file takes
-effect within a second or two.
+settings file (`BEEKEEPER_USER_DATA` moves its folder, as there); a change of the file takes effect within a second or
+two. It writes the file only to keep what its first-run screen is told, never while the file can't be read.
 
 | Step | Part                                            | State              |
 | ---- | ----------------------------------------------- | ------------------ |
@@ -12,7 +12,8 @@ effect within a second or two.
 | 2    | Commands (typed or spoken)                      | partly             |
 | 3    | Screenshot, Capture Studio, scroll capture      | partly (see below) |
 | 4    | Speech in and out, push-to-talk, dictation      | partly (see below) |
-| 5    | Settings window, first-run tour                 | not yet            |
+| 5    | First-run tour                                  | done (see below)   |
+| 5    | Settings window                                 | not yet            |
 | 5    | Edge glow while the bar listens                 | done               |
 | 5    | Circle to Search                                | not yet            |
 | 5    | Memory, workflows, bees, guardian, focus mode   | not yet            |
@@ -31,12 +32,18 @@ tray item or "start dictation") types into the window that has the keyboard on W
 Wayland; its paste method types too. Into a window of an elevated program (on X11, of root's or another user's) it types
 nothing and copies instead. ElevenLabs and Azure are not there yet.
 
+## The first-run screen
+
+It opens at the start until the settings say that it was finished or skipped, and shows the Electron app's screens
+without what the Rust app lacks: no Circle to Search, no "Light" voice and no mention of a settings window.
+
 ## Speech models
 
-The app downloads what its bar asks for: the Whisper pack when nothing can hear, and the small model when "offline"
-recognition is chosen and there is none. Its bar cannot hear with the small model, so Whisper hears there. The natural
-voice has no button yet (Settings and the first-run tour, which offer it, are not ported; replies use the system's voice
-meanwhile), nor has the wake word's model unless "offline" recognition is chosen. The channels for both work.
+The first-run screen offers the Whisper and natural voice packs, and turning the wake word on there downloads its model.
+The bar downloads the Whisper pack when nothing can hear, and the small model when "offline" recognition is chosen and
+there is none. It cannot hear with the small model, so Whisper hears there, and the Rust app's first-run screen does not
+offer that choice. Settings, which is not ported, has no buttons for the downloads; replies use the system's voice until
+the natural voice is there.
 
 Downloads resume, are checked against the pinned SHA-256 and go into the app's own data folder, `models/` in
 `%APPDATA%\com.atharv.beekeeper.native` (Windows), `~/Library/Application Support/com.atharv.beekeeper.native` (macOS)

@@ -9,6 +9,7 @@ mod desk;
 mod dictation;
 mod glow;
 mod microphone;
+mod onboarding;
 mod shell;
 mod speech;
 mod studio;

@@ -1837,29 +1837,32 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   and refuses channels that are not ported. It does not run the zod schemas: each handler reads only the fields that it
   uses, and `app:log` keeps the schema's bounds and writes only a failure's listed words.
 - Of Tauri itself the page may only listen to events.
-- The bar and the glow go only to the app's own pages and open no window; their CSP allows only the app's own scripts
-  and connections, and no form.
+- The bar, the glow and the first-run screen go only to the app's own pages and open no window; their CSP allows only the
+  app's own scripts and connections, and no form.
 - The listening glow is a second window, over the whole screen and above the others, shown only while the bar listens
   (a debug build can show it with the bar, `BEEKEEPER_GLOW_DEMO`). Clicks pass through it, it never takes the keyboard,
   and only its light is drawn: everywhere else it is transparent. It may only hear its state.
-- It reads the Electron app's settings file and the speech models that it downloaded, and writes nothing there. It reads
-  the settings again within a second of a change; while another program holds the file, what was read before stands, and
-  at start the locked settings (microphone off) stand for it.
-- It downloads a speech model only when a page asks for one (in this version, the Download button of the bar), into its
-  own data folder, never the Electron app's: the Whisper packs from huggingface.co (redirected to its CDN), the natural
-  voice from the releases of `k2-fsa/sherpa-onnx` on github.com (redirected to githubusercontent.com), and the wake
-  word's model from ccoreilly.github.io or raw.githubusercontent.com. Over https only, redirects too, with the system's
-  certificates. A file takes its name only when its size and SHA-256 are the ones pinned in the source (a part is kept
-  to resume; a whole file that does not match is deleted). The voice's archive is unpacked keeping only its listed files:
-  an entry that points outside refuses the archive, and no link is made. A wake word's archive is checked again before
-  it is unpacked.
+- It reads the Electron app's settings file and the speech models that it downloaded. It writes the settings file only
+  for its first-run screen (`settings:update` and `onboarding:finish`, which of its windows only that screen has), with
+  the app's checks of each value, the whole file replaced at once: never while another program holds it (a file that is
+  not JSON is put aside first), and never the models. It reads the settings again within a second of a change; while
+  another program holds the file, what was read before stands, and at start the locked settings (microphone off) stand
+  for it.
+- It downloads a speech model only when a page asks for one (the Download buttons of the bar and of the first-run screen,
+  and that screen's wake-word switch), into its own data folder, never the Electron app's: the Whisper packs from
+  huggingface.co (redirected to its CDN), the natural voice from the releases of `k2-fsa/sherpa-onnx` on github.com
+  (redirected to githubusercontent.com), and the wake word's model from ccoreilly.github.io or raw.githubusercontent.com.
+  Over https only, redirects too, with the system's certificates. A file takes its name only when its size and SHA-256
+  are the ones pinned in the source (a part is kept to resume; a whole file that does not match is deleted). The voice's
+  archive is unpacked keeping only its listed files: an entry that points outside refuses the archive, and no link is
+  made. A wake word's archive is checked again before it is unpacked.
 - It opens the microphone only while the wake word is on and the microphone is allowed, and lets it go within a second
   or two of either being turned off; the sound stays in memory, is heard on this PC, and is not kept.
 - Speech runs on this PC: sherpa-onnx (2.0.1, loaded from beside the program or `BEEKEEPER_SHERPA_LIB`) with the packs
   that it or the Electron app downloaded and checked. A page's recording is taken only while the microphone is allowed,
   at most a minute of it, and is not kept or written anywhere.
-- The bar's page records only while the microphone is allowed; it is given no camera and no screen. Switching the
-  microphone off hides the bar and loads its page anew, which ends a recording.
+- The bar's page, and the first-run screen's microphone test, record only while the microphone is allowed; they are given
+  no camera and no screen. Switching the microphone off hides the bar and loads these pages anew, which ends a recording.
 - Dictation types only into the window that had the keyboard when it started, never into Beekeeper or an elevated
   window, stops when that changes or the microphone is switched off, and waits for the shortcut's keys to be let go; what
   it may not type is left on the clipboard (nothing once the microphone is off). On X11, an elevated window is one of a

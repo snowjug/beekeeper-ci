@@ -16,11 +16,12 @@ use beekeeper_platform::Https;
 use beekeeper_speech::capture::Microphone;
 use beekeeper_speech::model::{self, unpacked};
 use beekeeper_speech::vosk::{LIBRARY_NAME, Model, Vosk};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
 use crate::desk;
 use crate::dictation;
+use crate::onboarding::ONBOARDING;
 use crate::shell::{self, Shell};
 
 /// How long after the microphone failed it is asked for again.
@@ -84,6 +85,7 @@ impl Wake {
             listener.stop.store(true, Ordering::Release);
         }
         let Some(phrase) = wanted.map(str::to_string) else {
+            report_status(app, "off", None);
             return;
         };
         let stop = Arc::new(AtomicBool::new(false));
@@ -156,7 +158,26 @@ fn spawn(app: AppHandle, phrase: String, stop: Arc<AtomicBool>) -> Option<JoinHa
 
 /// The user turned the wake word on: that it cannot listen is said in a notification, as the bar is closed.
 fn tell_off(app: &AppHandle, problem: WakeProblem) {
+    // While its model downloads, the listener starts again once it is there.
+    if problem == WakeProblem::Model && app.state::<Wake>().model_status()["state"] == "downloading"
+    {
+        report_status(app, "loading", None);
+        return;
+    }
+    report_status(app, "error", Some(problem.message()));
     desk::notify(app, "Wake word is off", problem.message());
+}
+
+/// What the first-run screen shows of the listener (`voice:wakeStatus`, the app's `WorkerStatus`).
+fn report_status(app: &AppHandle, state: &str, message: Option<&str>) {
+    if app.get_webview_window(ONBOARDING).is_none() {
+        return;
+    }
+    let mut status = json!({ "state": state });
+    if let Some(message) = message {
+        status["message"] = message.into();
+    }
+    shell::send(app, ONBOARDING, "voice:wakeStatus", status);
 }
 
 /// libvosk (beside the program, or BEEKEEPER_VOSK_LIB) and the model (BEEKEEPER_VOSK_MODEL, or the app's or the
@@ -204,6 +225,7 @@ fn listen(app: &AppHandle, phrase: &str, stop: &Arc<AtomicBool>) {
             )
             .map_err(|error| error.to_string())?;
             let rate = microphone.rate();
+            report_status(app, "armed", None);
             Ok((receiver, rate, microphone))
         },
         stop,

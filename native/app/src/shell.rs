@@ -12,11 +12,12 @@ use beekeeper_core::bar::{
     theme,
 };
 use beekeeper_core::dictation::controller::{Cancel, Source};
-use beekeeper_core::hotkeys::{SHORTCUTS, shortcut_of, takes_screenshot};
+use beekeeper_core::hotkeys::{self, SHORTCUTS, shortcut_of, takes_screenshot};
 use beekeeper_core::security::own_page;
 use beekeeper_core::{commands, ipc, settings};
 use beekeeper_platform::SystemPlatform;
 use beekeeper_platform::documents;
+use chrono::Utc;
 use serde_json::{Value, json};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -31,6 +32,7 @@ use crate::desk::{self, Desk};
 use crate::dictation;
 use crate::glow;
 use crate::microphone;
+use crate::onboarding::{self, ONBOARDING};
 use crate::speech::Speech;
 use crate::studio::{self, STUDIO, Studio};
 use crate::wake::Wake;
@@ -206,6 +208,12 @@ fn revoke_microphone(app: &AppHandle) {
     {
         eprintln!("The page that may record could not be loaded anew: {error}");
     }
+    if let Some(window) = app.get_webview_window(ONBOARDING) {
+        forget_page(app, ONBOARDING);
+        if let Err(error) = window.reload() {
+            eprintln!("The first-run screen could not be loaded anew: {error}");
+        }
+    }
 }
 
 /// Puts the window on the screen that the pointer is on, or nearest to it.
@@ -374,9 +382,41 @@ pub fn appearance(app: &AppHandle) -> Value {
 fn repaint(app: &AppHandle) {
     app.state::<Shell>().looks.fetch_add(1, Ordering::SeqCst);
     send(app, ASSISTANT, "theme:changed", appearance(app));
-    if app.get_webview_window(STUDIO).is_some() {
-        send(app, STUDIO, "theme:changed", appearance(app));
+    for page in other_pages(app) {
+        send(app, page, "theme:changed", appearance(app));
     }
+}
+
+/// The windows besides the bar's that hear of the settings and the look while they are there.
+fn other_pages(app: &AppHandle) -> impl Iterator<Item = &'static str> {
+    [STUDIO, ONBOARDING]
+        .into_iter()
+        .filter(|page| app.get_webview_window(page).is_some())
+}
+
+/// `settings:update`: written into the settings file and applied at once; the settings as the window of `role` sees them.
+pub fn change_settings(app: &AppHandle, role: &str, patch: &Value) -> Result<Value, String> {
+    let file = settings_file().ok_or("There is no folder for the settings.")?;
+    let (next, written) = documents::change_settings(&file, patch, Utc::now().timestamp_millis())?;
+    // Turned on in the first-run screen, the wake word gets its model, which it can't listen without.
+    if role == ONBOARDING && patch["voice"]["wakeWord"] == true {
+        app.state::<Wake>().ensure_model(app);
+    }
+    let applied = next.clone();
+    on_main(app, move |app| apply_settings(app, applied));
+    written.map_err(|error| format!("Your change couldn't be saved: {}", error.kind()))?;
+    Ok(settings::view_for(
+        role,
+        &settings::for_native(next),
+        |_| false,
+    ))
+}
+
+/// `hotkeys:status`: each shortcut of the settings and whether it is registered.
+pub fn hotkey_status(app: &AppHandle) -> Value {
+    let settings = app.state::<Shell>().settings();
+    let held = |accelerator: &str| app.global_shortcut().is_registered(accelerator);
+    hotkeys::status(&settings, held)
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
@@ -586,9 +626,9 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     }
     let view = settings::view_for(ASSISTANT, &settings, |_| false);
     send(app, ASSISTANT, "settings:changed", view);
-    if app.get_webview_window(STUDIO).is_some() {
-        let view = settings::view_for(STUDIO, &settings, |_| false);
-        send(app, STUDIO, "settings:changed", view);
+    for page in other_pages(app) {
+        let view = settings::view_for(page, &settings, |_| false);
+        send(app, page, "settings:changed", view);
     }
 }
 
@@ -641,6 +681,11 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     }
     app.state::<Wake>()
         .apply(app, &app.state::<Shell>().settings());
+    if app.state::<Shell>().settings()["onboarding"]["completed"] != true
+        && let Err(error) = onboarding::open(app)
+    {
+        eprintln!("The first-run screen could not be opened: {error}");
+    }
     if let Some(file) = settings_file() {
         watch::run(app.clone(), file);
     }
