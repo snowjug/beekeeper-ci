@@ -54,8 +54,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 
 use crate::process::{check_change, empty_counted, may_change, run, spawn, stopped};
+use crate::sound::Change;
 use crate::typing::TypingSystem;
-use crate::windows_audio::{self, Change};
+use crate::windows_audio;
 use crate::windows_com::Com;
 use crate::{
     Front, SystemPlatform, apps, parse, screen, shortcut, windows_brightness, windows_media,
@@ -648,6 +649,7 @@ pub(crate) fn activate(_: &SystemPlatform, program: &RunningProcess) -> Result<(
         if IsIconic(search.window) != 0 {
             ShowWindow(search.window, SW_RESTORE);
         }
+        check_change()?;
         SetForegroundWindow(search.window)
     };
     if front == 0 {
@@ -709,9 +711,9 @@ pub(crate) fn close_windows(
         .map(|program| program.pid)
         .collect();
     let windows = app_windows();
-    check_change()?;
     for window in windows {
         if checked.contains(&app_pid(window)) {
+            check_change()?;
             // SAFETY: a message without pointers. A window of an elevated program refuses it, and stays.
             unsafe { PostMessageW(window, WM_CLOSE, 0, 0) };
         }

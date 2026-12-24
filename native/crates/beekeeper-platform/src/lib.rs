@@ -10,6 +10,8 @@ pub mod parse;
 mod process;
 pub mod screen;
 pub mod shortcut;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod sound;
 mod system_info;
 pub mod typing;
 mod wallpaper;
