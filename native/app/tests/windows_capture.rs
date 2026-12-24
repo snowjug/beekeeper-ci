@@ -24,6 +24,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GetSystemMetrics, IsWindowVisible, SM_CXSCREEN, SM_CYSCREEN, SetCursorPos,
 };
 
+/// The budget is 150 ms from the shortcut. CI times a debug build, so what it fails over is wider: either time over a
+/// second, or the better of the two over 300 ms (measured 82 to 143 ms). Tighten it as the app gets faster.
+const EACH_WITHIN: Duration = Duration::from_millis(1000);
+const BETTER_WITHIN: Duration = Duration::from_millis(300);
+
 /// Name, window title and the key of its Alt+Shift shortcut.
 const OVERLAYS: [(&str, &str, u8); 2] = [
     ("studio", "Beekeeper Capture Studio", b'S'),
@@ -128,11 +133,14 @@ fn the_shortcuts_put_capture_studio_and_circle_to_search_on_the_screen_and_esc_t
     thread::sleep(Duration::from_secs(3));
 
     let platform = SystemPlatform::new(folder.join("platform"), None);
+    // The better and the worse time of each overlay.
+    let mut up = [(Duration::MAX, Duration::ZERO); OVERLAYS.len()];
     for round in 1..=2 {
-        for (name, title, key) in OVERLAYS {
+        for (at, (name, title, key)) in OVERLAYS.into_iter().enumerate() {
             assert!(!visible(title), "{title} is up before its shortcut");
             press(&[VK_MENU as u8, VK_SHIFT as u8, key]);
             let took = wait(title, Duration::from_secs(15), || visible(title));
+            up[at] = (up[at].0.min(took), up[at].1.max(took));
             // For its page to paint.
             thread::sleep(Duration::from_millis(1500));
             let picture = platform.capture_screen().expect("a screenshot");
@@ -166,4 +174,10 @@ fn the_shortcuts_put_capture_studio_and_circle_to_search_on_the_screen_and_esc_t
     let mut log = File::options().append(true).open(&log_path).unwrap();
     writeln!(log, "{}", times.join("\n")).unwrap();
     let _ = fs::remove_dir_all(&folder);
+    for ((_, title, _), (better, worse)) in OVERLAYS.into_iter().zip(up) {
+        assert!(
+            better <= BETTER_WITHIN && worse <= EACH_WITHIN,
+            "{title} was up after {better:?} and {worse:?}: too slow"
+        );
+    }
 }
