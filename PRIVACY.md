@@ -232,16 +232,15 @@ before it first copies those files, never ends it, and removes that app's start 
 history (in the bar and in Settings
 \> Privacy) and of the notes (Settings > Privacy) also delete the app's copy; otherwise deleting in one of the two deletes
 nothing in the other. A private session (the bar's lock) saves nothing of what you ask. What you ask it to remember is
-kept in its own sealed file (on Windows), apart from the app's memory, and is sent nowhere. A request that no command
-reads goes to a language model when you set one up: the words, the day and time, the program in front and up to three
-earlier exchanges. A model off this PC gets it only with "Keep questions on this PC" off, and never words about your own
-things or an earlier exchange about them. A model on this PC is also given the selected text when the words point at the
-screen. While "Plan tasks" is on, the model may act as Guardian lets it, and each of its steps is written to
-`model-steps.jsonl` in the data folder (the time, the command and Guardian's say, no words). A command that you often say
-as it stands runs as soon as you stop, which is read from the saved history alone.
 kept in its own sealed file (on Windows), apart from the app's memory, and is sent nowhere. What no command reads goes
 to the model that you chose in its setup: with its own model on this PC, or "Keep questions on this PC" on, it stays
-here; with your key, or a cloud model that you added, it goes to that service (the table below).
+here; with your key, or a cloud model that you added, it goes to that service (the table below). The model is given the
+words, the day and time, the program in front and up to three earlier exchanges; a model off this PC is never given words
+about your own things, an earlier exchange about them, or anything worked out from text of the screen. A model on this PC
+is also given the selected text when the words point at the screen. While "Plan tasks" is on, the model may act as
+Guardian lets it, and each of its steps is written to `model-steps.jsonl` in the data folder (the time, the command and
+Guardian's say, no words). A command that you often say as it stands runs as soon as you stop, which is read from the
+saved history alone.
 
 ## What can use the network
 

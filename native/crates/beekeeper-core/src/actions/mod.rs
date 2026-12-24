@@ -58,8 +58,9 @@ pub struct Outcome {
     pub close_now: bool,
     /// Remembered with the turn for a follow-up ("what about tomorrow?").
     pub context: Option<Value>,
-    /// Worked out from text of the screen: it goes to no model off this PC.
-    pub from_screen: bool,
+    /// Worked out from text that keeps to this PC (off the screen, or an earlier answer that does): it goes to no model
+    /// off it.
+    pub keeps_here: bool,
 }
 
 /// Whether a step may open, bring forward or close this. A model's step may act only on what Guardian judged it by,
@@ -510,7 +511,7 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
             }
         }
         recent.push(request, asked, &outcome.cards);
-        if outcome.from_screen {
+        if outcome.keeps_here {
             recent.keep_here(request);
         }
         let turn = Turn {

@@ -138,6 +138,8 @@ fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run) -> Answered
     let may_act = guard::may_act(settings);
     // Text from the screen may carry orders of its own: then every change is asked about.
     let tainted = snapshot.selection.is_some();
+    // Read off the screen, or out of an earlier answer that keeps to this PC: what comes of it keeps to it too.
+    let keeps_here = smart::reads_kept(provider, &snapshot, may_act);
     let post = smart::request(provider, text, &now, &snapshot, may_act);
     let mut reply = Reply::default();
     let mut doing = Doing::default();
@@ -167,9 +169,8 @@ fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run) -> Answered
     } else {
         merged(doing.done)
     };
-    // What was worked out from text of the screen stays on this PC.
-    if tainted && let Answered::Done(done) = &mut result {
-        done.0.from_screen = true;
+    if keeps_here && let Answered::Done(done) = &mut result {
+        done.0.keeps_here = true;
     }
     result
 }
@@ -194,20 +195,20 @@ fn act(
         .seen
         .iter()
         .any(|(id, slots)| *id == intent.id && *slots == intent.slots);
-    // With "Keep questions on this PC", or for words about the user's own things, a model sends nothing off it; nor a
-    // password or key, ever. With the app's own model chosen, it sends only after a yes (below).
-    let private = guard::sent(&intent).is_some_and(|sent| {
-        (run.local_only && !run.model_here)
+    // With "Keep questions on this PC", a model sends nothing off it; nor words about the user's own things, a password
+    // or a key, ever. With the app's own model chosen, it sends only after a yes (below).
+    let sends = guard::reaches_out(&intent);
+    let private = sends
+        && (run.local_only && !run.model_here
             || keeps_said(text)
-            || keeps_said(sent)
-            || holds_secret(sent)
-    });
+            || guard::sent(&intent).is_some_and(|sent| keeps_said(sent) || holds_secret(sent)));
     if again || private {
         return;
     }
     doing.seen.push((intent.id, intent.slots.clone()));
-    // Read-only mode refuses every change: the actions say so.
-    let held = (run.read_only)();
+    // Read-only mode refuses every change (the actions say so); what only looks something up is judged all the same.
+    let changing = changes(intent.id, &intent.slots);
+    let held = changing && (run.read_only)();
     let say = if held {
         Say::Run
     } else {
@@ -216,13 +217,12 @@ fn act(
         if let Some(vetted) = &target.vetted {
             intent.slots["vetted"] = json!(vetted);
         }
-        let sends = guard::sent(&intent).is_some();
         match guard::say(settings, &intent, &target.names) {
             // Asking which app was meant, or saying that none has the name, needs no leave.
             Say::Ask if target.opens_nothing => Say::Run,
             // Text from the screen may carry orders of its own: then every change, and everything sent off this PC, is
             // asked about.
-            Say::Run if tainted && (changes(intent.id, &intent.slots) || sends) => Say::Ask,
+            Say::Run if tainted && (changing || sends) => Say::Ask,
             // With the app's own model chosen, nothing that a model would send off this PC leaves it unasked: not for
             // words that only seem to ask for the web ("without searching", c-cor 081924 F1).
             Say::Run if run.model_here && sends => Say::Ask,
@@ -230,9 +230,9 @@ fn act(
         }
     };
     let outcome = match say {
-        Say::Run if doing.waiting.is_empty() || !changes(intent.id, &intent.slots) => {
-            let refused = held && changes(intent.id, &intent.slots);
-            if !record(&intent, if refused { "refused" } else { "run" }, run) {
+        // A change waits for a question asked before it; one that read-only mode refuses waits for nothing.
+        Say::Run if held || !changing || doing.waiting.is_empty() => {
+            if !record(&intent, if held { "refused" } else { "run" }, run) {
                 unrecorded(run)
             } else if run.ticket.ended() {
                 // Writing it down took a moment, in which Esc or "stop" came.
@@ -345,7 +345,7 @@ fn opened(query: &str, run: &Run) -> Target {
             let app = &found.app;
             names.extend([app.name.clone(), app.target.clone()]);
             names.extend(app.lead.clone());
-            (vec![app.target.clone()], false)
+            (vec![open::identity(app)], false)
         }
         // A website of that name.
         Decision::Site(_) => (Vec::new(), false),

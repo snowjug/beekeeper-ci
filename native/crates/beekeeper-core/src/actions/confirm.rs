@@ -1,5 +1,5 @@
 //! Questions before what cannot be undone (`services/confirmation.ts`): the button runs the action once, within two
-//! minutes, and never while read-only mode is on.
+//! minutes, and never a change while read-only mode is on.
 
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::{
-    Machine, PowerAction, Run, SystemError, Ticket, TimerKind, answer, model, notes, scheduled,
+    Machine, PowerAction, Run, SystemError, Ticket, TimerKind, answer, changes, model, notes,
+    scheduled,
 };
 use crate::commands::normalize::normalize;
 use crate::commands::{Context, Intent};
@@ -135,6 +136,14 @@ impl Pending {
         }
     }
 
+    /// Whether it changes anything on this PC: a model's lookups that are asked about first do not.
+    fn changes(&self) -> bool {
+        match self {
+            Pending::Steps { steps, .. } => steps.iter().any(|(id, slots)| changes(id, slots)),
+            _ => true,
+        }
+    }
+
     /// What it comes to, unless the ticket ends it first: it looks before each change.
     fn run(&self, run: &Run) -> Done {
         match self {
@@ -156,7 +165,7 @@ impl Pending {
 fn run_steps(words: &str, steps: &[(&'static str, Value)], run: &Run) -> Done {
     let mut cards = Vec::new();
     for (id, slots) in steps {
-        if let Some(refused) = run.refused_yes() {
+        if let Some(refused) = refused_step(run, id, slots) {
             return refused;
         }
         let intent = Intent {
@@ -170,7 +179,7 @@ fn run_steps(words: &str, steps: &[(&'static str, Value)], run: &Run) -> Done {
             return Done::Failed(why.to_string());
         }
         // Writing it down took a moment, in which Esc, "stop" or read-only mode may have come.
-        if let Some(refused) = run.refused_yes() {
+        if let Some(refused) = refused_step(run, id, slots) {
             return refused;
         }
         cards.extend(answer(words, Some(&intent), run).cards);
@@ -194,6 +203,14 @@ fn run_steps(words: &str, steps: &[(&'static str, Value)], run: &Run) -> Done {
     let icon = if tone == "success" { "check" } else { tone };
     let card = run.status(tone, icon, "Done", Some(&titles.join(". ")));
     Done::Executed(Some(card))
+}
+
+/// The yes looked at again before a step: read-only mode refuses a change, not what only looks something up.
+fn refused_step(run: &Run, id: &str, slots: &Value) -> Option<Done> {
+    match run.refused_yes() {
+        Some(Done::Failed(_)) if !changes(id, slots) => None,
+        refused => refused,
+    }
 }
 
 fn changed(result: Result<(), SystemError>) -> Done {
@@ -457,7 +474,7 @@ fn carry_out(id: &str, pending: &Pending, machine: &Machine) -> Value {
     let before = machine.revisions();
     let done = if machine.ticket.ended() {
         Done::Stopped
-    } else if (machine.read_only_now)() {
+    } else if (machine.read_only_now)() && pending.changes() {
         Done::Failed(READ_ONLY.to_string())
     } else {
         pending.run(&run)
