@@ -143,6 +143,8 @@ export const INVOKE_CHANNELS = {
   'circle:stopAi': ['circle'],
   'circle:translate': ['circle'],
   'circle:stopTranslate': ['circle'],
+  // The page starts to leave: the Rust app does nothing more for that capture.
+  'circle:closing': ['circle'],
   'circle:close': ['circle'],
 
   // privacy / maintenance / updates / onboarding

@@ -12,6 +12,8 @@ const PREPOSITION = String.raw`(?:in|on|using|with|via|through|inside)`;
 const SUFFIX = new RegExp(
   String.raw`^(.*?\S)\s+${PREPOSITION}\s+(?:(the|my|a)\s+)?(?:(${NAMES})(\s+browser)?|(browser))$`,
 );
+/** "in" heard as "and": "open youtube and brave browser". The site opened in that browser does both. */
+const AND_BROWSER = new RegExp(String.raw`^(.*?\S)\s+and\s+(?:the\s+)?(${NAMES})\s+browser$`);
 const YOUTUBE_THEN = new RegExp(
   String.raw`^((?:open|go\s+to|launch|take\s+me\s+to)\s+you\s?tube)\s+${PREPOSITION}\s+(?:(?:the|my)\s+)?(${NAMES})(?:\s+browser)?(?=\s+(?:and|then)\s)`,
 );
@@ -113,10 +115,17 @@ export function openedInBrowser(
     const target = THEN_GO.exec(text.slice(first[0].length))?.[1];
     return target === undefined ? null : { target, browser, exact: true };
   }
-  const split = splitBrowser(text);
+  const split = splitBrowser(text) ?? andBrowser(text);
   if (split === null) return null;
   const verb = matchLeadingVerb(split.rest, BROWSER_VERBS);
   return verb === null ? null : { target: verb.rest, browser: split.browser, exact: verb.exact };
+}
+
+function andBrowser(text: string): InBrowser | null {
+  const found = AND_BROWSER.exec(text);
+  if (found === null) return null;
+  const [, rest = '', name = ''] = found;
+  return { rest, browser: browserNamed(name) };
 }
 
 /** Opens the address in the browser that was named, or in the default one. A stop that comes while it is looked for starts none. */

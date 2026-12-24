@@ -6,8 +6,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{Machine, PowerAction, Run, SystemError, Ticket, TimerKind, notes, scheduled};
-use crate::commands::Context;
+use super::{
+    Machine, PowerAction, Run, SystemError, Ticket, TimerKind, answer, model, notes, scheduled,
+};
+use crate::commands::normalize::normalize;
+use crate::commands::{Context, Intent};
 use crate::processes::{RunningProcess, may_end};
 
 const TTL_MS: i64 = 120_000;
@@ -32,6 +35,11 @@ pub enum Pending {
     EmptyBin,
     /// Shut down, restart or sleep, after a countdown.
     Power(PowerAction),
+    /// What a model chose to do, asked about first (Guardian): the request's words and each command with its slots.
+    Steps {
+        words: String,
+        steps: Vec<(&'static str, Value)>,
+    },
 }
 
 /// Seconds between the yes and a shutdown, restart or sleep, in which Cancel, Esc or "stop" still end it.
@@ -113,12 +121,14 @@ impl Pending {
             Pending::CancelTimers { .. } => "cancel them",
             Pending::EmptyBin => "empty the Recycle Bin",
             Pending::Power(action) => action.words().phrase,
+            Pending::Steps { .. } => "do that",
         }
     }
 
     fn stopped(&self) -> &'static str {
         match self {
             Pending::ForceClose { .. } => "Nothing more was closed.",
+            Pending::Steps { .. } => "Nothing more was done.",
             _ => "Nothing was changed.",
         }
     }
@@ -135,8 +145,49 @@ impl Pending {
                 Err(error) => run.refused_yes().unwrap_or(Done::Failed(error.message)),
             },
             Pending::Power(action) => changed(run.platform.power(*action)),
+            Pending::Steps { words, steps } => run_steps(words, steps, run),
         }
     }
+}
+
+/// The steps that were agreed to, in turn, the yes looked at again before each.
+fn run_steps(words: &str, steps: &[(&'static str, Value)], run: &Run) -> Done {
+    let mut cards = Vec::new();
+    for (id, slots) in steps {
+        if let Some(refused) = run.refused_yes() {
+            return refused;
+        }
+        let intent = Intent {
+            id,
+            score: 1.0,
+            slots: slots.clone(),
+            input: normalize(id),
+        };
+        if !model::record(&intent, "approved", run) {
+            let why = "It couldn't be written down first, so nothing more was done.";
+            return Done::Failed(why.to_string());
+        }
+        cards.extend(answer(words, Some(&intent), run).cards);
+    }
+    // A further question (to shut down, to force an app to close) keeps its buttons.
+    let question = cards.iter().find(|card| card["kind"] == "confirm");
+    if let Some(question) = question.cloned() {
+        return Done::Executed(Some(question));
+    }
+    if cards.len() <= 1 {
+        return Done::Executed(cards.pop());
+    }
+    let tone = ["error", "warning"]
+        .into_iter()
+        .find(|tone| cards.iter().any(|card| card["tone"] == *tone))
+        .unwrap_or("success");
+    let titles: Vec<&str> = cards
+        .iter()
+        .filter_map(|card| card["title"].as_str())
+        .collect();
+    let icon = if tone == "success" { "check" } else { tone };
+    let card = run.status(tone, icon, "Done", Some(&titles.join(". ")));
+    Done::Executed(Some(card))
 }
 
 fn changed(result: Result<(), SystemError>) -> Done {

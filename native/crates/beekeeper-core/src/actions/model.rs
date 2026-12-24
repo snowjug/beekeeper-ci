@@ -3,19 +3,23 @@
 
 use serde_json::{Value, json};
 
-use super::{Outcome, Run, answer, lock, web};
+use super::{Outcome, Pending, Run, answer, changes, lock, web};
+use crate::apps::{Decision, decide_launch, rank_apps};
 use crate::commands::Intent;
 use crate::commands::this_pc::keeps_said;
 use crate::context::Snapshot;
-use crate::llm::{self, Provider};
+use crate::llm::Provider;
+use crate::smart::guard::{self, Say};
 use crate::smart::{self, Reply, tools};
 
 /// A model that runs away is stopped after this many calls.
 const MAX_CALLS: usize = 5;
 /// The longest answer that is spoken, in characters.
 const MAX_SPOKEN: usize = 600;
-/// Calls that send words off this PC.
-const SENDS_WORDS: [&str; 3] = ["open-website", "web-search", "youtube"];
+/// The longest question that is a card's title; a longer one is its detail.
+const MAX_TITLE: usize = 90;
+/// How many apps a name is matched against, as the open command does.
+const LOOKUP: usize = 5;
 
 enum Answered {
     Done(Box<(Outcome, Option<Intent>)>),
@@ -32,11 +36,7 @@ fn done_with(outcome: Outcome, intent: Option<Intent>) -> Answered {
 /// is no model or it had nothing for it.
 pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, Option<Intent>) {
     let platform = run.platform;
-    let providers = llm::providers(
-        settings,
-        |name, address| platform.model_key(name, address),
-        platform.own_model(),
-    );
+    let providers = platform.providers(settings);
     // Words about the user's own things go to no model off this PC.
     let private = keeps_said(text);
     let mut failed = false;
@@ -45,7 +45,7 @@ pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, 
         .filter(|provider| provider.local || !private)
         .take(2)
     {
-        match ask(provider, text, run) {
+        match ask(provider, text, settings, run) {
             Answered::Done(done) => return *done,
             Answered::Nothing => return (web::fallback(text, run), None),
             Answered::Failed => failed = true,
@@ -64,17 +64,81 @@ pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, 
     (outcome, None)
 }
 
-fn ask(provider: &Provider, text: &str, run: &Run) -> Answered {
+/// What the model's calls came to so far.
+#[derive(Default)]
+struct Doing {
+    /// What was done, or only said.
+    done: Vec<(Intent, Outcome)>,
+    /// What is asked about first, with every change after it: they are done in the order that the model said them.
+    waiting: Vec<Intent>,
+}
+
+impl Doing {
+    fn steps(&self) -> impl Iterator<Item = &Intent> {
+        self.done
+            .iter()
+            .map(|(intent, _)| intent)
+            .chain(&self.waiting)
+    }
+
+    /// One question about everything that waits.
+    fn ask(&mut self, text: &str, run: &Run) {
+        let Some(last) = self.waiting.last().cloned() else {
+            return;
+        };
+        let steps: Vec<String> = self
+            .waiting
+            .iter()
+            .map(|intent| words_of(intent, run))
+            .collect();
+        let joined = steps.join(", then ");
+        let mut letters = joined.chars();
+        let question: String = letters
+            .next()
+            .into_iter()
+            .flat_map(char::to_uppercase)
+            .chain(letters)
+            .chain(['?'])
+            .collect();
+        let (title, detail) = if question.chars().count() <= MAX_TITLE {
+            (question.as_str(), None)
+        } else {
+            ("Do this?", Some(question.as_str()))
+        };
+        let pending = Pending::Steps {
+            words: text.to_string(),
+            steps: self
+                .waiting
+                .iter()
+                .map(|intent| (intent.id, intent.slots.clone()))
+                .collect(),
+        };
+        let speech = question.clone();
+        let mut outcome = run.ask_first(pending, "agent-action", title, detail, "Do it", speech);
+        let harmless = self
+            .waiting
+            .iter()
+            .all(|intent| !matches!(intent.id, "close-app" | "lock" | "power" | "recycle-bin"));
+        if harmless && let Some(card) = outcome.cards.first_mut() {
+            card["danger"] = json!(false);
+        }
+        self.done.push((last, outcome));
+    }
+}
+
+fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run) -> Answered {
     let now = run.context.zone.local(run.context.now);
     let now = now.format("%A %Y-%m-%d %H:%M").to_string();
     let front = run.platform.front_app();
     let snapshot = Snapshot::take(front.as_deref(), &lock(run.recent));
-    let post = smart::request(provider, text, &now, &snapshot);
+    let may_act = guard::may_act(settings);
+    let post = smart::request(provider, text, &now, &snapshot, may_act);
     let mut reply = Reply::default();
-    let mut done = Vec::new();
+    let mut doing = Doing::default();
     let sent = run.platform.post_lines(&post, &mut |line| {
-        for call in reply.line(line) {
-            act(call, text, run, &mut done);
+        // A model that was given no tools does nothing, whatever it says it calls.
+        for call in reply.line(line).into_iter().filter(|_| may_act) {
+            act(call, text, settings, run, &mut doing);
         }
         !run.ticket.ended()
     });
@@ -83,12 +147,13 @@ fn ask(provider: &Provider, text: &str, run: &Run) -> Answered {
     }
     let answered = sent.is_ok_and(|status| (200..300).contains(&status));
     if answered {
-        for call in reply.finish() {
-            act(call, text, run, &mut done);
+        for call in reply.finish().into_iter().filter(|_| may_act) {
+            act(call, text, settings, run, &mut doing);
         }
     }
-    if !done.is_empty() {
-        return merged(done);
+    doing.ask(text, run);
+    if !doing.done.is_empty() {
+        return merged(doing.done);
     }
     match reply.answer() {
         _ if !answered => Answered::Failed,
@@ -97,37 +162,141 @@ fn ask(provider: &Provider, text: &str, run: &Run) -> Answered {
     }
 }
 
-/// Does a call, once: the same one again is not done twice.
-fn act((name, args): (String, Value), text: &str, run: &Run, done: &mut Vec<(Intent, Outcome)>) {
-    if done.len() >= MAX_CALLS || run.ticket.ended() {
+/// Does a call, or keeps it to ask about, or says why not, as Guardian lets a model (`smart::guard`). The same one again
+/// is not done twice.
+fn act((name, args): (String, Value), text: &str, settings: &Value, run: &Run, doing: &mut Doing) {
+    if doing.steps().count() >= MAX_CALLS || run.ticket.ended() {
         return;
     }
     let Some(intent) = tools::intent(&name, &args, run.context) else {
         return;
     };
-    let again = done
-        .iter()
-        .any(|(earlier, _)| earlier.id == intent.id && earlier.slots == intent.slots);
-    let private = SENDS_WORDS.contains(&intent.id)
-        && (keeps_said(text) || intent.slots["query"].as_str().is_some_and(keeps_said));
-    // Questions that stay on this PC leave it only when the request asks for the web, not when the model would rather
-    // look one up (c-sec 072652 F1).
-    let sends = match intent.id {
-        "web-search" | "youtube" => true,
-        "open-website" => intent.slots["url"].as_str().is_some_and(has_path),
-        _ => false,
-    };
-    if again || private || (run.local_only && sends && !asks_the_web(text)) {
+    let again = doing
+        .steps()
+        .any(|earlier| earlier.id == intent.id && earlier.slots == intent.slots);
+    // With "Keep questions on this PC", or for words about the user's own things, a model sends nothing off it. With the
+    // app's own model chosen, it looks things up on the web only when the request asks for that, not because it would
+    // rather search (c-sec 072652 F1).
+    let private = guard::sent(&intent).is_some_and(|sent| {
+        let asked = matches!(intent.id, "weather" | "define") || asks_the_web(text);
+        (run.local_only && !(run.model_here && asked)) || keeps_said(text) || keeps_said(sent)
+    });
+    if again || private {
         return;
     }
-    let outcome = answer(text, Some(&intent), run);
-    done.push((intent, outcome));
+    // Read-only mode refuses every change: the actions say so.
+    let held = (run.read_only)();
+    let say = if held {
+        Say::Run
+    } else {
+        let (app, opens_nothing) = app_of(&intent, run);
+        match guard::say(settings, &intent, &app) {
+            // Asking which app was meant, or saying that none has the name, needs no leave.
+            Say::Ask if opens_nothing => Say::Run,
+            say => say,
+        }
+    };
+    let outcome = match say {
+        Say::Run if doing.waiting.is_empty() || !changes(intent.id, &intent.slots) => {
+            let refused = held && changes(intent.id, &intent.slots);
+            if record(&intent, if refused { "refused" } else { "run" }, run) {
+                answer(text, Some(&intent), run)
+            } else {
+                unrecorded(run)
+            }
+        }
+        Say::Run | Say::Ask => {
+            record(&intent, "asked", run);
+            doing.waiting.push(intent);
+            return;
+        }
+        Say::Suggest => {
+            record(&intent, "suggested", run);
+            suggested(&intent, run)
+        }
+        Say::Refuse => {
+            record(&intent, "refused", run);
+            refused(&intent, run)
+        }
+    };
+    doing.done.push((intent, outcome));
 }
 
-fn has_path(url: &str) -> bool {
-    url.split_once("://")
-        .and_then(|(_, rest)| rest.split_once('/'))
-        .is_some_and(|(_, path)| !path.is_empty())
+/// Writes down a step of a model (never its words); false when that could not be done.
+pub(super) fn record(intent: &Intent, verdict: &str, run: &Run) -> bool {
+    run.platform.record_model_step(
+        &json!({ "at": run.context.now, "command": intent.id, "verdict": verdict }),
+    )
+}
+
+fn unrecorded(run: &Run) -> Outcome {
+    let detail = "I couldn't write it down first, so I did nothing.";
+    let card = run.status("error", "error", "Not done", Some(detail));
+    Outcome {
+        cards: vec![card],
+        speech: Some(detail.to_string()),
+        ..Outcome::default()
+    }
+}
+
+/// The names of what a step opens, switches to or closes, and whether an "open" of it only asks or says.
+fn app_of(intent: &Intent, run: &Run) -> (Vec<String>, bool) {
+    let slot = |name: &str| intent.slots[name].as_str().map(str::to_string);
+    let names = match intent.id {
+        "open-app" => {
+            let query = slot("query").unwrap_or_default();
+            // A rule holds for what the name resolves to as well, which is what opens.
+            let apps = run.platform.installed_apps().unwrap_or_default();
+            let (mut names, opens_nothing) =
+                match decide_launch(&query, &rank_apps(&query, &apps, LOOKUP)) {
+                    Decision::Launch(found) => {
+                        let app = &found.app;
+                        let mut names = vec![app.name.clone(), app.target.clone()];
+                        names.extend(app.lead.clone());
+                        (names, false)
+                    }
+                    // A website of that name.
+                    Decision::Site(_) => (Vec::new(), false),
+                    Decision::Choose(_) | Decision::Nothing => (Vec::new(), true),
+                };
+            names.push(query);
+            return (names, opens_nothing);
+        }
+        "close-app" => slot("query"),
+        "window-control" => slot("name"),
+        "settings-pages" => Some("Settings".to_string()),
+        _ => slot("browser"),
+    };
+    (names.into_iter().collect(), false)
+}
+
+fn words_of(intent: &Intent, run: &Run) -> String {
+    guard::describe(intent, |at| {
+        run.context.zone.local(at).format("%a %H:%M").to_string()
+    })
+}
+
+/// "Suggest only": the step is said, not done.
+fn suggested(intent: &Intent, run: &Run) -> Outcome {
+    let step = words_of(intent, run);
+    let detail = format!("I would {step}. Guardian is set to Suggest only, so it is yours to do.");
+    let card = run.status("neutral", "info", "Suggest only", Some(&detail));
+    Outcome {
+        cards: vec![card],
+        speech: Some(detail),
+        ..Outcome::default()
+    }
+}
+
+fn refused(intent: &Intent, run: &Run) -> Outcome {
+    let step = words_of(intent, run);
+    let detail = format!("I did not {step}: Guardian keeps it off limits to a model.");
+    let card = run.status("warning", "warning", "Not allowed", Some(&detail));
+    Outcome {
+        cards: vec![card],
+        speech: Some(detail),
+        ..Outcome::default()
+    }
 }
 
 /// Whether the request itself asks for something from the web: it names it, or says to play or watch something.
@@ -187,6 +356,8 @@ fn merged(done: Vec<(Intent, Outcome)>) -> Answered {
         all.context = outcome.context;
         last = Some(intent);
     }
+    // A question keeps the bar.
+    all.close_now &= !all.pin;
     all.speech = (!speech.is_empty()).then(|| speech.join(" "));
     done_with(all, last)
 }

@@ -1,10 +1,12 @@
 //! The clipboard, on a thread of its own: on Linux what was copied is gone when the program's clipboard is, and the
-//! macOS one cannot move between threads.
+//! macOS one cannot move between threads. A copy asks its caller's gate on that thread, right before it is made.
 
 use std::borrow::Cow;
 use std::sync::OnceLock;
-use std::sync::mpsc::{Sender, SyncSender, channel, sync_channel};
+use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::thread;
+
+use crate::process::Gate;
 
 enum Content {
     Text(String),
@@ -15,42 +17,57 @@ enum Content {
     },
 }
 
-type Copy = (Content, SyncSender<bool>);
+type Copy = (Content, Gate, SyncSender<bool>);
 
 static COPIES: OnceLock<Sender<Copy>> = OnceLock::new();
 
+trait Board {
+    fn put(&mut self, content: Content) -> bool;
+}
+
+impl Board for arboard::Clipboard {
+    fn put(&mut self, content: Content) -> bool {
+        match content {
+            Content::Text(text) => self.set_text(text),
+            Content::Image {
+                width,
+                height,
+                rgba,
+            } => self.set_image(arboard::ImageData {
+                width,
+                height,
+                bytes: Cow::Owned(rgba),
+            }),
+        }
+        .is_ok()
+    }
+}
+
+fn serve<B: Board>(copies: Receiver<Copy>, open: impl Fn() -> Option<B>) {
+    let mut board = None;
+    for (content, gate, done) in copies {
+        if board.is_none() {
+            board = open();
+        }
+        // "stop", a closing or read-only mode may have come while it waited for its turn.
+        let ok = gate.check().is_ok() && board.as_mut().is_some_and(|board| board.put(content));
+        let _ = done.send(ok);
+    }
+}
+
 fn owner() -> Sender<Copy> {
     let (sender, receiver) = channel::<Copy>();
-    thread::spawn(move || {
-        let mut clipboard = None;
-        for (content, done) in receiver {
-            if clipboard.is_none() {
-                clipboard = arboard::Clipboard::new().ok();
-            }
-            let ok = clipboard.as_mut().is_some_and(|clipboard| {
-                match content {
-                    Content::Text(text) => clipboard.set_text(text),
-                    Content::Image {
-                        width,
-                        height,
-                        rgba,
-                    } => clipboard.set_image(arboard::ImageData {
-                        width,
-                        height,
-                        bytes: Cow::Owned(rgba),
-                    }),
-                }
-                .is_ok()
-            });
-            let _ = done.send(ok);
-        }
-    });
+    thread::spawn(move || serve(receiver, || arboard::Clipboard::new().ok()));
     sender
 }
 
-fn put(content: Content) -> bool {
+fn put_on(owner: &Sender<Copy>, content: Content) -> bool {
     let (done, result) = sync_channel(1);
-    COPIES.get_or_init(owner).send((content, done)).is_ok() && result.recv().unwrap_or(false)
+    owner.send((content, Gate::current(), done)).is_ok() && result.recv().unwrap_or(false)
+}
+
+fn put(content: Content) -> bool {
+    put_on(COPIES.get_or_init(owner), content)
 }
 
 /// Puts the text on the clipboard; false when it could not.
@@ -65,4 +82,72 @@ pub(crate) fn copy_pixels(width: usize, height: usize, rgba: Vec<u8>) -> bool {
         height,
         rgba,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex, PoisonError};
+    use std::time::Duration;
+
+    use super::*;
+    use crate::process::stopping;
+
+    /// A clipboard whose first copy is held until `release` says so.
+    struct Slow {
+        texts: Arc<Mutex<Vec<String>>>,
+        first: Option<(Sender<()>, Receiver<()>)>,
+    }
+
+    impl Board for Slow {
+        fn put(&mut self, content: Content) -> bool {
+            if let Some((entered, release)) = self.first.take() {
+                entered.send(()).unwrap();
+                release.recv().unwrap();
+            }
+            if let Content::Text(text) = content {
+                self.texts.lock().unwrap().push(text);
+            }
+            true
+        }
+    }
+
+    #[test]
+    fn a_copy_stopped_while_it_waits_for_its_turn_is_not_made() {
+        let texts = Arc::new(Mutex::new(Vec::new()));
+        let (entered, holding) = channel();
+        let (release, held) = channel();
+        let board = Mutex::new(Some(Slow {
+            texts: texts.clone(),
+            first: Some((entered, held)),
+        }));
+        let (copies, receiver) = channel();
+        thread::spawn(move || {
+            serve(receiver, move || {
+                board.lock().unwrap_or_else(PoisonError::into_inner).take()
+            });
+        });
+        let text = |text: &str| Content::Text(text.to_string());
+        let blocker = {
+            let (copies, content) = (copies.clone(), text("first"));
+            thread::spawn(move || put_on(&copies, content))
+        };
+        holding.recv().unwrap();
+        let stopped = Arc::new(AtomicBool::new(false));
+        let waiting = {
+            let (copies, content, stopped) = (copies.clone(), text("second"), stopped.clone());
+            thread::spawn(move || {
+                stopping(
+                    move || stopped.load(Ordering::SeqCst),
+                    || put_on(&copies, content),
+                )
+            })
+        };
+        thread::sleep(Duration::from_millis(50));
+        stopped.store(true, Ordering::SeqCst);
+        release.send(()).unwrap();
+        assert!(blocker.join().unwrap());
+        assert!(!waiting.join().unwrap());
+        assert_eq!(*texts.lock().unwrap(), ["first"]);
+    }
 }

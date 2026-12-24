@@ -9,6 +9,7 @@ mod http;
 pub mod keys;
 pub mod llm_server;
 mod model;
+mod model_log;
 pub mod ocr;
 pub mod parse;
 mod process;
@@ -63,11 +64,13 @@ use beekeeper_core::actions::{
     PowerAction, SettingsPage, SystemError, SystemInfo, Ticket, Volume,
 };
 use beekeeper_core::apps::{InstalledApp, merge_apps};
+use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::scroll::service::{ScrollSystem, picture_shown};
 use beekeeper_core::scroll::stitch::Frame;
 use beekeeper_core::smart::Post;
 use beekeeper_core::studio::Captures;
+use serde_json::Value;
 
 pub use clipboard::copy_text;
 pub use http::{Https, KeyCheck, check_key, ollama_models};
@@ -150,6 +153,8 @@ type Notice = Box<dyn Fn(&str, &str) + Send + Sync>;
 type Dictate = Box<dyn Fn() + Send + Sync>;
 type OpenSettings = Box<dyn Fn(Ticket) + Send + Sync>;
 type Circle = Box<dyn Fn() + Send + Sync>;
+/// The app's models for the smart path, with their keys and its own server.
+type Models = Box<dyn Fn(&Value) -> Vec<Provider> + Send + Sync>;
 
 pub struct SystemPlatform {
     /// The app's own data folder.
@@ -167,6 +172,7 @@ pub struct SystemPlatform {
     dictate: OnceLock<Dictate>,
     open_settings: OnceLock<OpenSettings>,
     circle: OnceLock<Circle>,
+    models: OnceLock<Models>,
     apps: Arc<Mutex<Option<AppList>>>,
     front: Mutex<Option<(Front, Instant)>>,
 }
@@ -185,6 +191,7 @@ impl SystemPlatform {
             dictate: OnceLock::new(),
             open_settings: OnceLock::new(),
             circle: OnceLock::new(),
+            models: OnceLock::new(),
             apps: Arc::default(),
             front: Mutex::default(),
         }
@@ -257,6 +264,11 @@ impl SystemPlatform {
         let _ = self.circle.set(Box::new(circle));
     }
 
+    /// Set once, by the app that keeps the model keys and runs its own model.
+    pub fn models_with(&self, models: impl Fn(&Value) -> Vec<Provider> + Send + Sync + 'static) {
+        let _ = self.models.set(Box::new(models));
+    }
+
     /// The captures for Capture Studio, whose numbers each picture notes.
     pub fn captures(&self) -> &Captures {
         &self.captures
@@ -313,6 +325,17 @@ fn is_mail(link: &str) -> bool {
 }
 
 impl Platform for SystemPlatform {
+    fn providers(&self, settings: &Value) -> Vec<Provider> {
+        match self.models.get() {
+            Some(models) => models(settings),
+            None => llm::providers(settings, |_, _| None, None),
+        }
+    }
+
+    fn record_model_step(&self, step: &Value) -> bool {
+        model_log::append(&self.data_dir, step).is_ok()
+    }
+
     fn open_url(&self, url: &str) -> bool {
         is_web(url) && os::open_url(url)
     }
