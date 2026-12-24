@@ -1995,13 +1995,14 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   countdown) goes on until Esc, "stop" or its Cancel; a newer request does not end it.
 - Words that name a file or ask about your own things are never sent to a search engine: the app's rules (`keepsSaid`,
   held to the same cases by a test), and a request to read a file anywhere on a drive or at the root. With "Keep
-  questions on this PC" on, or the app's own model chosen, a request that no command reads is not sent to a search engine
-  or a model off this PC; with the toggle on a model sends nothing off it, and with the model on this PC, what a model
-  would send is asked about first, with the words in the question (for weather with no place, the saved city, or that the
-  PC is found from its internet address and any saved city used if that fails), in read-only mode too, where the yes is
-  taken: a look-up changes nothing. Under "Suggest only" it is said instead, with no button.
+  questions on this PC" on, or a model on this PC chosen (the app's own, or one of Ollama's that runs here), a request
+  that no command reads is not sent to a search engine or a model off this PC; with the toggle on a model sends nothing
+  off it, and with the model on this PC, what a model would send is asked about first, with the words in the question
+  (for weather with no place, the saved city, or that the PC is found from its internet address and any saved city used
+  if that fails), in read-only mode too, where the yes is taken: a look-up changes nothing. Under "Suggest only" it is
+  said instead, with no button.
 - A request that no command reads goes to a language model when one is set up (`ai.llmProviders`, Azure, or the app's
-  own server on this PC), to one off this PC only with "Keep questions on this PC" off and the app's own model not chosen
+  own server on this PC), to one off this PC only with "Keep questions on this PC" off and no model on this PC chosen
   and, for words about your own things, never. It carries the words, the day and time, the program in front (never a
   password manager) and up to three earlier exchanges; those that keep to this PC (about your own things, or worked out
   from text of the screen) only to a model on this PC that may not act. A model is given tools, and may act, only while
@@ -2016,7 +2017,7 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   under that level, with a rule that allows the named browser; media keys and screenshots are always asked about. With
   "Keep questions on this PC", or for words about your own things, what it calls sends nothing off
   this PC (no search, video, page, place, weather where you are or word to define; only a known site's own front page
-  opens); with the app's own model chosen, what it would send is asked about first, read-only mode or not. Each step is
+  opens); with a model on this PC chosen, what it would send is asked about first, read-only mode or not. Each step is
   written to `model-steps.jsonl` (when, which command and Guardian's say, never the words) before it is done, and is not
   done when that fails. Only a successful answer of the server is read, and nothing is sent for a request that was
   stopped. When the words point at the screen ("search for this"), a model on this PC is also given the text selected in

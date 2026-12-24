@@ -97,6 +97,12 @@ describe('the setup of the smart answers', () => {
     ]);
   });
 
+  it('says that Ollama isn’t running rather than "Ready."', async () => {
+    await shown({ chosen: 'ollama', ollama: [], ollamaModel: 'qwen3:1.7b' });
+    expect(screen.getByText('Ollama isn’t running.')).toBeInTheDocument();
+    expect(screen.queryByText('Ready.')).not.toBeInTheDocument();
+  });
+
   it('shows the Ollama model in use, and picks it again when Ollama is chosen', async () => {
     const { llm, user } = await shown({
       chosen: 'off',

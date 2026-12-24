@@ -61,6 +61,16 @@ pub fn reads_kept(provider: &Provider, snapshot: &Snapshot, may_act: bool) -> bo
         || told(provider, snapshot, may_act).any(|turn| turn.keeps_here)
 }
 
+/// OpenAI's newer models, also as Azure deployments named after them, take function tools on this endpoint only without
+/// reasoning, which is their default. Only they get the field: services that do not know it may refuse it.
+fn needs_no_reasoning(provider: &Provider) -> bool {
+    let openai = provider.id == "azure" || provider.base_url.starts_with("https://api.openai.com/");
+    openai
+        && ["gpt-5.4", "gpt-5.5", "gpt-5.6", "gpt-6-luna", "gpt-6-sol"]
+            .iter()
+            .any(|family| provider.model.starts_with(family))
+}
+
 /// The request for these words; `now` says the day and time ("Monday 2026-06-15 10:30"). The tools are given only to a
 /// model that may act (`guard::may_act`). A model on this PC is given the selected text; one that may act is told no
 /// earlier exchange that keeps to this PC, as what it calls could carry it off.
@@ -94,6 +104,9 @@ pub fn request(
     });
     if may_act {
         body["tools"] = tools::catalog().clone();
+        if needs_no_reasoning(provider) {
+            body["reasoning_effort"] = json!("none");
+        }
     }
     if provider.local {
         // llama.cpp and Ollama: no thinking aloud, short answers, the cached prompt. Services off this PC refuse fields

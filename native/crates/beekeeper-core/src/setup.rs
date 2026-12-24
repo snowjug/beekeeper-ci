@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use crate::llm::{azure_base, base_url};
+use crate::llm::{azure_base, base_url, passed_on};
 
 /// A model in the cloud that the setup offers: its address and the model that it starts with.
 pub struct Cloud {
@@ -73,7 +73,8 @@ pub fn choice(input: &Value) -> Option<Choice> {
         "local" => Choice::Local,
         "off" => Choice::Off,
         "ollama" => Choice::Ollama {
-            model: text("model", 100)?,
+            // One of Ollama's cloud models would send the questions on: the card offers those on this PC.
+            model: text("model", 100).filter(|model| !passed_on(model))?,
         },
         "azure" => Choice::Azure {
             endpoint: text("endpoint", 300)?,
