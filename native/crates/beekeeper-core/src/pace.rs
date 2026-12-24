@@ -87,7 +87,7 @@ pub fn pace(text: &str, id: Option<&str>, slots: &serde_json::Value) -> Pace {
         id if NOW.contains(&id) => Pace::Now,
         // A step or mute is complete; a level may go on ("fifty … five").
         "volume" | "brightness" if action != "set" => Pace::Now,
-        _ if closed(id, slots, &words) => Pace::Now,
+        _ if closed(id, &words) => Pace::Now,
         "window-control" if action == "close" => Pace::Later,
         // "on youtube", "in brave": where a search goes is said last.
         "youtube" if ends_with_place(&words) => Pace::Soon,
@@ -100,17 +100,12 @@ pub fn pace(text: &str, id: Option<&str>, slots: &serde_json::Value) -> Pace {
 /// Browsers that may be named at the end.
 const BROWSERS: &[&str] = &["brave", "chrome", "edge", "firefox"];
 
-/// Whether the last words close the request: nothing more would make it another.
-fn closed(id: &str, slots: &serde_json::Value, words: &[&str]) -> bool {
+/// Whether the last words close the request: nothing more would make it another. Not the time ("… in London"), a
+/// screenshot ("… of this window") or the lock: a breath there must not cut them off.
+fn closed(id: &str, words: &[&str]) -> bool {
     let last = words.last().copied().unwrap_or_default();
     match id {
-        "datetime" => {
-            slots.get("place").is_none()
-                && matches!(last, "date" | "day" | "it" | "now" | "time" | "today")
-        }
         "battery" => matches!(last, "battery" | "charge" | "left" | "level" | "percentage"),
-        "screenshot" => slots["part"] != true && matches!(last, "screen" | "screenshot"),
-        "lock" => matches!(last, "computer" | "laptop" | "lock" | "pc" | "screen"),
         // "… in Brave", "… in Chrome browser": the browser is said last.
         "open-app" | "open-website" | "youtube" => {
             matches!(words, [.., "in", browser] | [.., browser, "browser"] if BROWSERS.contains(browser))

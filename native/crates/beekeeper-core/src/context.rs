@@ -92,6 +92,15 @@ impl Recent {
         }
     }
 
+    /// What came of this request is worked out from text of the screen: it goes to no model off this PC.
+    pub fn keep_here(&mut self, request: u64) {
+        for (number, exchange) in &mut self.rows {
+            if *number == request {
+                exchange.keeps_here = true;
+            }
+        }
+    }
+
     /// Those of these requests are dropped.
     pub fn forget(&mut self, requests: &HashSet<u64>) {
         self.rows.retain(|(request, _)| !requests.contains(request));
@@ -152,8 +161,25 @@ const NOT_ON_SCREEN: [&str; 11] = [
     "computer",
 ];
 
+/// Verbs after which "it" or "that" is a text: "translate it".
+const ON_TEXT: [&str; 12] = [
+    "translate",
+    "summarise",
+    "summarize",
+    "explain",
+    "read",
+    "rewrite",
+    "rephrase",
+    "proofread",
+    "correct",
+    "fix",
+    "shorten",
+    "simplify",
+];
+
 /// Whether the words speak of something on the screen ("what does this mean", "isko translate karo"). "that" and "it"
-/// only when nothing was said before for them to mean.
+/// only when nothing was said before for them to mean, and only as a text is spoken of ("translate it", "reply to that",
+/// "what does that mean"): not "it is too loud".
 pub fn points_at_screen(words: &str, said_before: bool) -> bool {
     let words: Vec<String> = words
         .split_whitespace()
@@ -162,34 +188,82 @@ pub fn points_at_screen(words: &str, said_before: bool) -> bool {
                 .to_lowercase()
         })
         .collect();
-    words
-        .iter()
-        .enumerate()
-        .any(|(at, word)| match word.as_str() {
-            "this" => !words
-                .get(at + 1)
-                .is_some_and(|next| NOT_ON_SCREEN.contains(&next.as_str())),
-            "these" | "selected" | "selection" | "highlighted" | "ye" | "yeh" | "isko" | "isse"
-            | "iska" | "iski" | "inko" | "यह" | "ये" | "इसे" | "इसको" | "इसका" | "इसकी" => {
-                true
-            }
-            "that" | "it" => !said_before,
-            _ => false,
-        })
+    let word_at = |at: Option<usize>| {
+        at.and_then(|at| words.get(at))
+            .map(String::as_str)
+            .unwrap_or_default()
+    };
+    (0..words.len()).any(|at| match words[at].as_str() {
+        "this" => !NOT_ON_SCREEN.contains(&word_at(Some(at + 1))),
+        "these" | "selected" | "selection" | "highlighted" | "ye" | "yeh" | "isko" | "isse"
+        | "iska" | "iski" | "inko" | "यह" | "ये" | "इसे" | "इसको" | "इसका" | "इसकी" => {
+            true
+        }
+        "that" | "it" => {
+            let before = word_at(at.checked_sub(1));
+            let replied = before == "to" && word_at(at.checked_sub(2)) == "reply";
+            let asked = matches!(word_at(Some(at + 1)), "mean" | "say" | "says");
+            !said_before && (asked || replied || ON_TEXT.contains(&before))
+        }
+        _ => false,
+    })
 }
 
 patterns! {
     THERE_IN_BROWSER = r"^(?:now )?(?:(?:open|show|load|launch|play|search(?: for)?|do|try) )?(?:that|it|this|that one|the same(?: thing)?)(?: again)? (?:in|on|with) (?:the )?(brave|chrome|google chrome|edge|microsoft edge|firefox)(?: browser)?$";
     THAT_ON_YOUTUBE = r"^(?:now )?(?:(?:search(?: for)?|play|open|show|find|do) )(?:that|it|this|that one|the same(?: thing)?)(?: again)? on youtube$";
+    // Hindi and Hinglish, on the words as said: the rewriting that reads them drops "this" ("isko brave mein kholo").
+    HINDI_IN_BROWSER = r"^(?:ab |अब )?(?:isko|ise|isse|usko|wahi|wohi|yahi|इसे|इसको|उसे|उसको|वही) (brave|chrome|edge|firefox|ब्रेव|क्रोम|एज) (?:mein|me|pe|par|में|पर) (?:kholo|khol do|open karo|chalao|chala do|dikhao|खोलो|खोल दो|चलाओ|दिखाओ)$";
+    HINDI_ON_YOUTUBE = r"^(?:ab |अब )?(?:isko|ise|wahi|wohi|yahi|इसे|इसको|वही) (?:youtube|यूट्यूब) (?:pe|par|mein|me|पर|में) (?:search karo|chalao|chala do|kholo|dikhao|play karo|सर्च करो|चलाओ|खोलो|दिखाओ)$";
+    // The step just taken, again, or more or less: "a bit more", "thoda aur", "aur kam karo".
+    MORE = r"^(?:(?:a (?:bit|little) |some )?more|again|(?:thoda |थोड़ा )?(?:aur|और)(?: karo| करो)?)$";
+    HIGHER = r"^(?:(?:even |a bit |a little )?(?:higher|louder|brighter)|(?:thoda |थोड़ा )?(?:aur|और) (?:badhao|badha do|tez|बढ़ाओ|बढ़ा दो|तेज़|तेज)(?: karo| करो)?)$";
+    LOWER = r"^(?:(?:even |a bit |a little )?(?:lower|quieter|softer|dimmer)|(?:thoda |थोड़ा )?(?:aur|और) (?:kam|dheere|कम|धीमा|धीरे)(?: karo| kar do| करो| कर दो)?)$";
+}
+
+/// How long after a step of the volume or brightness "a bit more" is still about it.
+const STEP_AGAIN_MS: i64 = 2 * 60 * 1000;
+
+/// "a bit more" after the volume or the brightness was just changed: the same way, or the way that the words say.
+fn step_again(said: &str, turns: &[Turn], now: i64) -> Option<String> {
+    let turn = turns.last().filter(|turn| now - turn.at <= STEP_AGAIN_MS)?;
+    let target = match turn.command_id.as_deref()? {
+        id @ ("volume" | "brightness") => id,
+        _ => return None,
+    };
+    if !matches!(turn.slots["action"].as_str()?, "step" | "set") {
+        return None;
+    }
+    let other: &[&str] = match target {
+        "volume" => &["brighter", "dimmer"],
+        _ => &["louder", "quieter", "softer"],
+    };
+    if other.iter().any(|word| said.ends_with(word)) {
+        return None;
+    }
+    let up = if js::test(&HIGHER, said) {
+        true
+    } else if js::test(&LOWER, said) {
+        false
+    } else if js::test(&MORE, said) {
+        turn.slots["direction"] != "down"
+    } else {
+        return None;
+    };
+    Some(format!("{target} {}", if up { "up" } else { "down" }))
 }
 
 /// "open that in brave" after "search for lofi" is "search for lofi in brave": the words with what "that" was put in,
-/// from the latest request that had something to open. None for other words.
-pub fn refer_back(words: &str, turns: &[Turn]) -> Option<String> {
+/// from the latest request that had something to open; "a bit more" is the step just taken. None for other words.
+pub fn refer_back(words: &str, turns: &[Turn], now: i64) -> Option<String> {
     let said = normalize(words).text;
-    let browser =
-        js::captures(&THERE_IN_BROWSER, &said).and_then(|groups| groups[1].map(str::to_string));
-    let youtube = js::test(&THAT_ON_YOUTUBE, &said);
+    if let Some(step) = step_again(&said, turns, now) {
+        return Some(step);
+    }
+    let browser = js::captures(&THERE_IN_BROWSER, &said)
+        .or_else(|| js::captures(&HINDI_IN_BROWSER, &said))
+        .and_then(|groups| groups[1].map(english_name));
+    let youtube = js::test(&THAT_ON_YOUTUBE, &said) || js::test(&HINDI_ON_YOUTUBE, &said);
     if browser.is_none() && !youtube {
         return None;
     }
@@ -219,4 +293,14 @@ pub fn refer_back(words: &str, turns: &[Turn]) -> Option<String> {
         Some(browser) => format!("{what} in {browser}"),
         None => what,
     })
+}
+
+fn english_name(browser: &str) -> String {
+    match browser {
+        "ब्रेव" => "brave",
+        "क्रोम" => "chrome",
+        "एज" => "edge",
+        other => other,
+    }
+    .to_string()
 }

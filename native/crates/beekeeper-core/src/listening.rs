@@ -54,6 +54,8 @@ const PHRASE_FLUSH_AFTER_MS: u32 = 300;
 const FLUSH_MS: u32 = 2000;
 /// Speech this long after a flush is going on: the utterance is read again without the silence, which garbles it.
 const RESUMED_MS: u32 = 40;
+/// Sound after a flush that is louder than this may be a soft word, half what counts as speech.
+const SOFT_RMS: f32 = LEAST_THRESHOLD / 2.0;
 /// Words that stand this long are stable enough to get ready for.
 const STABLE_MS: u32 = 200;
 /// After this much speech a pause may be a breath in a long sentence.
@@ -66,7 +68,7 @@ const LONGEST_HELD_MS: u32 = 60_000;
 
 /// Whether someone speaks, told by loudness against a noise floor that follows the room (`EndpointDetector`).
 #[derive(Debug)]
-struct Voice {
+pub struct Voice {
     floor: f32,
     candidate_ms: u32,
     spoke: bool,
@@ -79,8 +81,8 @@ const FLOOR_MARGIN: f32 = 3.2;
 /// Speech shorter than this is a knock or a click.
 const LEAST_SPEECH_MS: u32 = 120;
 
-impl Voice {
-    fn new() -> Self {
+impl Default for Voice {
+    fn default() -> Self {
         Voice {
             floor: 0.004,
             candidate_ms: 0,
@@ -89,8 +91,15 @@ impl Voice {
             quiet_ms: 0,
         }
     }
+}
 
-    fn push(&mut self, rms: f32, ms: u32) {
+impl Voice {
+    /// Whether someone speaks now: loud for longer than a knock or a click.
+    pub fn speaking(&self) -> bool {
+        self.candidate_ms >= LEAST_SPEECH_MS
+    }
+
+    pub fn push(&mut self, rms: f32, ms: u32) {
         self.floor = if rms < self.floor {
             rms
         } else {
@@ -228,6 +237,8 @@ pub struct Listening<R> {
     audio: Vec<f32>,
     /// The recogniser was given silence: it takes no more audio unless the speech goes on.
     flushed: bool,
+    /// Sound came after the flush that the recogniser has not read.
+    unread: bool,
     stable_ms: u32,
     /// The standing words that a flush has already looked behind.
     checked: String,
@@ -243,11 +254,12 @@ impl<R: Streaming> Listening<R> {
         Listening {
             mode,
             recognizer,
-            voice: Voice::new(),
+            voice: Voice::default(),
             words: String::new(),
             told: String::new(),
             audio: Vec::new(),
             flushed: false,
+            unread: false,
             stable_ms: 0,
             checked: String::new(),
             likely: String::new(),
@@ -280,6 +292,8 @@ impl<R: Streaming> Listening<R> {
         } else if self.voice.candidate_ms >= RESUMED_MS {
             self.reread(rate, &mut events);
         } else {
+            // Too soft or too short to be taken as going on, but maybe a word: it is read before the end.
+            self.unread |= level > SOFT_RMS.max(self.voice.floor * 2.0);
             self.stable_ms = self.stable_ms.saturating_add(ms);
         }
 
@@ -336,8 +350,20 @@ impl<R: Streaming> Listening<R> {
 
     fn flush(&mut self, rate: u32) -> String {
         self.flushed = true;
+        self.unread = false;
         let silence = vec![0.0; (u64::from(rate) * u64::from(FLUSH_MS) / 1000) as usize];
         self.recognizer.accept(&silence, rate)
+    }
+
+    /// Has every word said so far: what came after the last flush is read with the rest, and flushed out.
+    fn read_all(&mut self, rate: u32, events: &mut Vec<Event>) {
+        if self.flushed && self.unread {
+            self.reread(rate, events);
+        }
+        if !self.flushed {
+            let words = self.flush(rate);
+            self.heard(words, 0, events);
+        }
     }
 
     /// The speech went on after a flush: all of it is read again, without the flush's silence.
@@ -368,12 +394,9 @@ impl<R: Streaming> Listening<R> {
         false
     }
 
-    /// Ends it with the words, flushed out first if they were not yet.
+    /// Ends it with the words, all of them read.
     fn end(&mut self, rate: u32, events: &mut Vec<Event>) {
-        if !self.flushed {
-            let words = self.flush(rate);
-            self.heard(words, 0, events);
-        }
+        self.read_all(rate, events);
         self.over = true;
         events.push(match self.words.is_empty() {
             true => Event::Nothing,
@@ -396,15 +419,12 @@ impl<R: Streaming> Listening<R> {
                 let long =
                     self.audio.len() as u64 * 1000 >= u64::from(rate) * u64::from(LONGEST_HELD_MS);
                 if long || (!self.words.is_empty() && (paused || stood)) {
-                    if !self.flushed {
-                        let words = self.flush(rate);
-                        self.heard(words, 0, events);
-                    }
+                    self.read_all(rate, events);
                     if !self.words.is_empty() {
                         events.push(Event::Final(std::mem::take(&mut self.words)));
                     }
                     self.recognizer.reset();
-                    self.voice = Voice::new();
+                    self.voice = Voice::default();
                     self.audio.clear();
                     self.told.clear();
                     self.flushed = false;

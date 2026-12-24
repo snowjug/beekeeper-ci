@@ -68,6 +68,7 @@ export class SpeechEngine implements SpeechService {
   private lastError: string | undefined;
   /** A model that was reading when another was wanted: warming looks again once it is done. */
   private warmAfterReading = false;
+  private disposed = false;
   private readonly listeners = new Set<(state: SpeechState) => void>();
   private readonly unsubscribe: () => void;
 
@@ -120,6 +121,7 @@ export class SpeechEngine implements SpeechService {
   }
 
   async preload(options: { tts?: boolean; stt?: boolean }): Promise<void> {
+    if (this.disposed) return;
     const jobs: Array<Promise<unknown>> = [];
     if (options.tts && this.deps.packs.isReady('supertonic-3')) jobs.push(this.ensureTts());
     const model = this.pickWhisper();
@@ -204,8 +206,7 @@ export class SpeechEngine implements SpeechService {
     if (!size) throw new Error(NOT_INSTALLED_STT);
     const requested = request.language ?? this.deps.settings().voice.language;
 
-    const slot = await this.ensureStt(size);
-    slot.inflight += 1;
+    const slot = await this.ensureStt(size, true);
     try {
       let language: '' | 'en' | 'hi' = requested === 'auto' ? '' : requested;
       let detected = requested === 'auto' ? '' : requested;
@@ -280,6 +281,8 @@ export class SpeechEngine implements SpeechService {
   }
 
   async dispose(): Promise<void> {
+    // A request that the workers' end rejects would otherwise warm new ones.
+    this.disposed = true;
     this.unsubscribe();
     this.listeners.clear();
     this.deps.packs.dispose();
@@ -326,12 +329,14 @@ export class SpeechEngine implements SpeechService {
     return slot;
   }
 
-  private async ensureStt(size: WhisperSize): Promise<SttSlot> {
+  private async ensureStt(size: WhisperSize, reading = false): Promise<SttSlot> {
     const pack = whisperPackFor(size);
     if (!this.deps.packs.isReady(pack)) throw new Error(NOT_INSTALLED_STT);
     if (this.stt && this.stt.detail !== size) await this.releaseStt(this.stt);
     const existing = this.stt;
     if (existing?.worker.alive) {
+      // Counted before the wait, so that it is not swapped while a request waits for it to load.
+      if (reading) existing.inflight += 1;
       await this.awaitSlot(existing, () => this.releaseStt(existing));
       return existing;
     }
@@ -341,7 +346,7 @@ export class SpeechEngine implements SpeechService {
       ready: Promise.resolve(),
       loaded: false,
       detail: size,
-      inflight: 0,
+      inflight: reading ? 1 : 0,
       timer: null,
     };
     this.stt = slot;

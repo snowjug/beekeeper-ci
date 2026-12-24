@@ -1860,6 +1860,16 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   (microphone off) stand for it.
 - It downloads a speech model only when asked (the Download buttons of the bar, of the settings and of the first-run
   screen, and the wake-word switches of those and the tray), into its own data folder, never the Electron app's: the
+  Whisper packs from huggingface.co (redirected to its CDN), the natural voice and the live listening model (Kroko's
+  `sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06`, about 57 MB, which comes with a Whisper download or the wake
+  word) from the releases of `k2-fsa/sherpa-onnx` on github.com (redirected to githubusercontent.com), and the wake
+  word's model from ccoreilly.github.io or raw.githubusercontent.com. Over https only, redirects too, with the system's
+  certificates. A file takes its name only when its size and SHA-256 are the ones pinned in the source (a part is kept to
+  resume; a whole file that does not match is deleted). The voice's and the listening model's archives are unpacked
+  keeping only their listed files: an entry that points outside refuses the archive, and no link is made. A wake word's
+  archive is checked again before it is unpacked.
+- It opens the microphone only while the microphone is allowed and the wake word is on, the bar listens or a dictation
+  runs, and lets it go a couple of seconds after; the sound stays in memory, is heard on this PC, and is not kept.
   Whisper packs from huggingface.co (redirected to its CDN), the natural voice from the releases of `k2-fsa/sherpa-onnx`
   on github.com (redirected to githubusercontent.com), and the wake word's model from ccoreilly.github.io or
   raw.githubusercontent.com. Over https only, redirects too, with the system's certificates. A file takes its name only
@@ -1877,15 +1887,16 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   that it or the Electron app downloaded and checked. A page's recording is taken only while the microphone is allowed,
   at most a minute of it, and is not kept or written anywhere.
 - A page is given the microphone only while it is allowed and you see it listen: the bar while it is shown, the
-  dictation pill while a dictation records, and the first-run screen's microphone test; never a camera or the screen.
-  The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded, so nothing it records
-  outlives the dictation. The bar's page, once given the microphone, is loaded anew after the bar is hidden and its
-  reply has been said, at the latest after a minute, which ends any stream it kept. Switching the microphone off hides
-  the bar and loads these pages anew at once, which ends a recording.
   dictation pill while a dictation records, and the microphone tests of the first-run screen and the settings; never a
   camera or the screen. The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded,
-  so nothing it records outlives the dictation. Switching the microphone off hides the bar and loads these pages anew,
-  which ends a recording.
+  so nothing it records outlives the dictation. The bar's page, once given the microphone, is loaded anew after the bar
+  is hidden: at once after Esc or the hotkey, otherwise once a reply that was on its way has been said, at the latest
+  after a minute, which ends any stream it kept. Switching the microphone off hides the bar and loads these pages anew at
+  once, which ends a recording.
+- Where it can, the app hears the bar's requests and a dictation itself instead of their pages, with its own recogniser
+  on this PC: only while the bar is shown or the dictation runs. Hiding the bar, ending the dictation or switching the
+  microphone off ends it, and the microphone is let go of within a few seconds; the sound stays in memory and is not
+  kept.
 - Dictation types only into the window that had the keyboard when it started, never into Beekeeper, stops when that
   changes or the microphone is switched off, and waits for the shortcut's keys to be let go; what it may not type is left
   on the clipboard (nothing once the microphone is off). It types into no elevated window, unless Beekeeper itself runs
@@ -1947,8 +1958,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   folder (an edit never over the picture as taken), move those files to the bin, and set it as the wallpaper (a copy that
   did not become the wallpaper is not kept). In read-only mode none of these is done (a saved picture may still be shown
   in its folder). A button pressed while the capture still writes its files does nothing if "stop" comes while it
-  waits, and no second file is deleted after it. "Extract text" reads the picture on this PC; its "Search web" opens
-  Bing with that text.
+  waits, and no second file is deleted after it. "Share" sends only a file of the screenshot folders: onto the clipboard,
+  to Windows' own "Open with" (never while Beekeeper runs as administrator), or onto the clipboard with a new e-mail
+  that holds nothing but the subject. "Extract text" reads the picture on this PC; its "Search web" opens Bing with that
+  text.
 - Circle to Search reads the picture of the screen on this PC. Its actions, the automatic one of the settings too, copy,
   save (into Pictures/Beekeeper), open Bing or a link, and set a reminder only as long as the overlay is open and no Esc
   or "stop" came since it was asked for; in read-only mode none of them does (a sum is still shown, not copied). A link
@@ -1970,6 +1983,24 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   would send is asked about first, with the words in the question (for weather with no place, the saved city, or that the
   PC is found from its internet address).
 - A request that no command reads goes to a language model when one is set up (`ai.llmProviders`, Azure, or the app's
+  own server on this PC), to one off this PC only with "Keep questions on this PC" off and, for words about your own
+  things, never. It carries the words, the day and time, the program in front (never a password manager) and up to three
+  earlier exchanges; those about your own things only to a model on this PC that may not act. A model is given tools,
+  and may act, only while Settings > AI > "Plan tasks" is on; otherwise it answers in words only. What it calls is
+  checked as strictly as a command (no web address with a query or fragment) and by Guardian: nothing in read-only mode
+  or "Suggest only"; no program of the built-in list or with a "never" rule is opened, switched to or closed; closing an
+  app and locking the PC are always asked about (as shutting down and emptying the Recycle Bin already are); "Ask every
+  time" (the default) asks about every change, in one question and in the order said; the other levels run only small
+  steps that are undone at once, apps and websites under "Autonomous inside my allow-list" only where a rule allows the
+  app. With "Keep questions on this PC", or for words about your own things, what it calls sends nothing off this PC (no
+  search, video, page, place or word to define; only a known site's own front page opens). Each step is written to
+  `model-steps.jsonl` (when, which command and Guardian's say, never the words) before it is done, and is not done when
+  that fails. Only a successful answer of the server is read, and nothing is sent for a request that was stopped. When
+  the words point at the screen ("search for this"), a model on this PC is also given the text selected in the program in
+  front (never a password field or a password manager); then every change it calls, and anything it would send off this
+  PC, is asked about first, and what comes of that request goes to no cloud model later. Nothing that holds a password or
+  key is sent off. Rules are judged on the window's program or the remembered browser that a name comes to, and a step
+  acts only on what was judged, also after a yes.
   own server on this PC), to one off this PC only with "Keep questions on this PC" off and the app's own model not chosen
   and, for words about your own things, never. It carries the words, the day and time, the program in front (never a
   password manager) and up to three earlier exchanges; those about your own things only to a model on this PC that may

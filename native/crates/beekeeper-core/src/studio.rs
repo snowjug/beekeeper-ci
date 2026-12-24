@@ -514,8 +514,14 @@ impl Session {
         }
     }
 
-    /// Moves the files that were written to the bin, one at a time: none once `stopped`.
-    pub fn delete(&mut self, platform: &dyn Platform, stopped: &dyn Fn() -> bool) -> Value {
+    /// Moves the files that were written to the bin, one at a time: none once `stopped`, nor once `read_only` says that
+    /// read-only mode is on, which may be switched on between the two.
+    pub fn delete(
+        &mut self,
+        platform: &dyn Platform,
+        stopped: &dyn Fn() -> bool,
+        read_only: &dyn Fn() -> bool,
+    ) -> Value {
         if self.saved.is_none() && self.edited.is_none() {
             return result(false, "Not saved, so there is nothing to delete.");
         }
@@ -526,6 +532,12 @@ impl Session {
                     return match deleted {
                         true => result(false, "Stopped: one file was not deleted."),
                         false => json!({ "ok": false }),
+                    };
+                }
+                if read_only() {
+                    return match deleted {
+                        true => result(false, "Read-only mode is on: one file was not deleted."),
+                        false => result(false, "Read-only mode is on"),
                     };
                 }
                 if let Err(error) = platform.trash_picture(path) {
@@ -555,6 +567,22 @@ pub enum Button<'a> {
     Reveal {
         stem: &'a str,
     },
+    /// A share target that sends the picture's file, saved first if it is not.
+    Share {
+        stem: &'a str,
+        to: SendTo,
+    },
+}
+
+/// Where "Share" sends the picture's file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendTo {
+    /// "Copy as file".
+    File,
+    /// "Open with…".
+    OpenWith,
+    /// "Email…": the file is copied, to be pasted into the new e-mail.
+    Mail,
 }
 
 /// What a button of the preview acts with.
@@ -602,7 +630,7 @@ impl Press<'_> {
                     (false, false) => result(false, "That screenshot is closed."),
                 }),
             Button::Save { stem } => session.save(edit, stem, self.platform),
-            Button::Delete => session.delete(self.platform, &stopped),
+            Button::Delete => session.delete(self.platform, &stopped, self.read_only),
             Button::Wallpaper { stamp } => {
                 let held = || stopped() || (self.read_only)();
                 let answer = session.wallpaper(edit, stamp, self.platform, &held);
@@ -613,6 +641,58 @@ impl Press<'_> {
                 }
             }
             Button::Reveal { stem } => session.reveal(edit, stem, self.platform, &stopped),
+            Button::Share { stem, to } => {
+                let path = match session.persist(edit, stem, self.platform) {
+                    Ok(path) => path,
+                    Err(answer) => return answer,
+                };
+                if stopped() {
+                    return nothing();
+                }
+                // Switched on while the file was written: nothing is opened with it then.
+                if (self.read_only)() {
+                    return read_only();
+                }
+                self.share(to, &path)
+            }
+        }
+    }
+
+    /// Sends the file at `path`; the clipboard takes its turn with the captures' own copies.
+    fn share(&self, to: SendTo, path: &str) -> Value {
+        let done = json!({ "ok": true, "path": path });
+        if to == SendTo::OpenWith {
+            return match self.platform.open_with(path) {
+                true => done,
+                false => result(false, "Could not open it."),
+            };
+        }
+        let copied = self.captures.copy_if(
+            || (self.open)() && !self.stop.ended() && !(self.read_only)(),
+            || self.platform.copy_file(path),
+        );
+        match copied {
+            Some(true) => {}
+            Some(false) => return result(false, "Could not copy the file."),
+            None => return json!({ "ok": false }),
+        }
+        if to == SendTo::File {
+            return json!({ "ok": true, "path": path, "message": "Copied as a file" });
+        }
+        if self.stop.ended() {
+            return json!({ "ok": false });
+        }
+        if (self.read_only)() {
+            return result(false, "Read-only mode is on");
+        }
+        match self.platform.open_mail_draft() {
+            true => {
+                json!({ "ok": true, "path": path, "message": "Copied: paste it into your e-mail." })
+            }
+            false => json!({
+                "ok": false, "path": path,
+                "message": "No e-mail app could be opened. The screenshot is copied: paste it where you need it.",
+            }),
         }
     }
 }

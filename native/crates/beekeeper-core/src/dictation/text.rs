@@ -328,6 +328,11 @@ struct Chunk<'t> {
     key: String,
 }
 
+/// After it a command word is an ordinary noun.
+fn is_determiner(chunk: &Chunk) -> bool {
+    chunk.trail.is_empty() && DETERMINERS.contains(&chunk.key.as_str())
+}
+
 fn parse_chunks(text: &str) -> Vec<Chunk<'_>> {
     text.split(' ')
         .filter(|raw| !raw.is_empty())
@@ -364,6 +369,97 @@ fn match_at(chunks: &[Chunk], index: usize) -> Option<&'static Spoken> {
                 })
         })
     })
+}
+
+/// Whether the words from `from` on could be the start of a spoken command that goes on after them.
+fn begins_command(chunks: &[Chunk], from: usize) -> bool {
+    let tail = &chunks[from..];
+    let noun = from
+        .checked_sub(1)
+        .is_some_and(|before| is_determiner(&chunks[before]));
+    let starts = |spoken: &Spoken| {
+        spoken.words.len() > tail.len()
+            && tail
+                .iter()
+                .zip(&spoken.words)
+                .enumerate()
+                .all(|(offset, (chunk, word))| {
+                    chunk.key == *word
+                        && (offset == tail.len() - 1 || chunk.trail.is_empty())
+                        && (offset == 0 || chunk.lead.is_empty())
+                })
+    };
+    !noun && COMMANDS.iter().any(starts)
+}
+
+/// The words at the end of `words` that could begin a spoken command which the next words complete, a pause having
+/// split it ("full", before "stop"): how many.
+pub fn unfinished_command(words: &str) -> usize {
+    let all = parse_chunks(words);
+    // Punctuation on its own, as a hesitation leaves it, is no word.
+    let chunks: Vec<Chunk> = parse_chunks(words)
+        .into_iter()
+        .filter(|chunk| !chunk.core.is_empty())
+        .collect();
+    let held = (1..=chunks.len())
+        .rev()
+        .find(|&count| begins_command(&chunks, chunks.len() - count))
+        .unwrap_or(0);
+    // "literal" before them, or at the end, makes words of what follows: it waits for that too.
+    let literal = chunks
+        .len()
+        .checked_sub(held + 1)
+        .is_some_and(|at| chunks[at].key == "literal" && chunks[at].trail.is_empty());
+    let Some(first) = (held + usize::from(literal)).checked_sub(1) else {
+        return 0;
+    };
+    let from = all
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, chunk)| !chunk.core.is_empty())
+        .nth(first)
+        .map_or(0, |(at, _)| at);
+    all.len() - from
+}
+
+/// `words` without their hesitations ("um"), which `post_process` leaves out wherever they are.
+pub fn unhesitating(words: &str) -> String {
+    collapse(&strip_fillers(words))
+}
+
+/// `post_process` of what more words may follow: without the punctuation that the recogniser put at its end, and any
+/// comma or colon, which a spoken mark said next takes the place of ("Hello." then "comma" is "Hello,").
+pub fn post_process_unfinished(raw: &str, spoken_punctuation: bool) -> String {
+    let mut text = post_process(raw, spoken_punctuation, None);
+    if spoken_punctuation {
+        let recognised = &raw[raw.trim_end_matches(is_sentence_punctuation).len()..];
+        if !recognised.is_empty() && text.ends_with(recognised) {
+            text.truncate(text.len() - recognised.len());
+        }
+        let kept = text.trim_end_matches([',', ';', ':']).len();
+        text.truncate(kept);
+    }
+    text
+}
+
+/// The words held back at a pause and what was said after it; where a spoken command spans them, without the
+/// punctuation that the recogniser put at the pause.
+pub fn join_phrases(held: &str, next: &str) -> String {
+    if held.is_empty() || next.is_empty() {
+        return format!("{held}{next}");
+    }
+    let joined = format!("{} {next}", held.trim_end_matches(is_sentence_punctuation));
+    let chunks = parse_chunks(&joined);
+    let before = held.split(' ').filter(|word| !word.is_empty()).count();
+    let spans = (0..before).any(|from| {
+        match_at(&chunks, from).is_some_and(|spoken| from + spoken.words.len() > before)
+    });
+    if spans {
+        joined
+    } else {
+        format!("{held} {next}")
+    }
 }
 
 /// A lower-case Latin word with a capital; iPhone, e.g. and github.com stay as they are.
@@ -535,10 +631,9 @@ fn write(text: &str, commands: bool) -> String {
             index += 1 + next.words.len();
             continue;
         }
-        let noun = index.checked_sub(1).is_some_and(|before| {
-            let previous = &chunks[before];
-            previous.trail.is_empty() && DETERMINERS.contains(&previous.key.as_str())
-        });
+        let noun = index
+            .checked_sub(1)
+            .is_some_and(|before| is_determiner(&chunks[before]));
         if commands
             && !noun
             && let Some(found) = match_at(&chunks, index)

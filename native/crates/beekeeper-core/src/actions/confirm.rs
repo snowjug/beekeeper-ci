@@ -35,10 +35,12 @@ pub enum Pending {
     EmptyBin,
     /// Shut down, restart or sleep, after a countdown.
     Power(PowerAction),
-    /// What a model chose to do, asked about first (Guardian): the request's words and each command with its slots.
+    /// What a model chose to do, asked about first (Guardian): the request's words, each command with its slots, and the
+    /// settings it was asked under, which the steps run with.
     Steps {
         words: String,
         steps: Vec<(&'static str, Value)>,
+        settings: Value,
     },
 }
 
@@ -145,7 +147,7 @@ impl Pending {
                 Err(error) => run.refused_yes().unwrap_or(Done::Failed(error.message)),
             },
             Pending::Power(action) => changed(run.platform.power(*action)),
-            Pending::Steps { words, steps } => run_steps(words, steps, run),
+            Pending::Steps { words, steps, .. } => run_steps(words, steps, run),
         }
     }
 }
@@ -166,6 +168,10 @@ fn run_steps(words: &str, steps: &[(&'static str, Value)], run: &Run) -> Done {
         if !model::record(&intent, "approved", run) {
             let why = "It couldn't be written down first, so nothing more was done.";
             return Done::Failed(why.to_string());
+        }
+        // Writing it down took a moment, in which Esc, "stop" or read-only mode may have come.
+        if let Some(refused) = run.refused_yes() {
+            return refused;
         }
         cards.extend(answer(words, Some(&intent), run).cards);
     }
@@ -338,9 +344,18 @@ impl Confirmations {
 
     /// Drops the question `id`, or all of them, and ends the run of one that is being run; how many that was.
     pub fn cancel(&mut self, id: Option<&str>) -> usize {
+        self.cancel_if(|entry| id.is_none_or(|id| entry.id == id))
+    }
+
+    /// The bar was put away, and its Cancel with it: a shutdown, restart or sleep that waits, counts down or runs is off.
+    pub fn disarm_power(&mut self) -> usize {
+        self.cancel_if(|entry| matches!(entry.pending, Pending::Power(_)))
+    }
+
+    fn cancel_if(&mut self, chosen: impl Fn(&Entry) -> bool) -> usize {
         let mut cancelled = 0;
         self.entries.retain(|entry| {
-            if entry.done.is_some() || id.is_some_and(|id| entry.id != id) {
+            if entry.done.is_some() || !chosen(entry) {
                 return true;
             }
             cancelled += 1;
@@ -434,7 +449,11 @@ fn right_now<'a>(machine: &Machine<'a>) -> Context<'a> {
 /// Does what was agreed to and keeps the answer.
 fn carry_out(id: &str, pending: &Pending, machine: &Machine) -> Value {
     let context = right_now(machine);
-    let run = machine.run(&context, machine.read_only_now, &Value::Null);
+    let settings = match pending {
+        Pending::Steps { settings, .. } => settings,
+        _ => &Value::Null,
+    };
+    let run = machine.run(&context, machine.read_only_now, settings);
     let before = machine.revisions();
     let done = if machine.ticket.ended() {
         Done::Stopped

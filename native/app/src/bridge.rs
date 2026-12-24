@@ -26,6 +26,7 @@ use crate::preferences::{self, SETTINGS};
 use crate::shell::{self, Shell};
 use crate::speech::{self, Speech};
 use crate::studio;
+use crate::voice;
 use crate::wake::Wake;
 
 #[tauri::command]
@@ -96,7 +97,12 @@ pub async fn ipc_slow(
     tauri::async_runtime::spawn_blocking(move || {
         let input = input.unwrap_or(Value::Null);
         match channel.as_str() {
-            "speech:removePack" => app.state::<Speech>().remove_pack(window.label(), &input),
+            "speech:removePack" => {
+                let state = app.state::<Speech>().remove_pack(window.label(), &input)?;
+                // The live listening's fetch that came with it goes too.
+                listen::paused(&app, &input);
+                Ok(state)
+            }
             "voice:modelRemove" => app.state::<Wake>().remove_model(&app),
             "settings:update" => {
                 let refused = settings::refused_fields(window.label(), &input);
@@ -176,9 +182,11 @@ pub async fn speech_synthesize(
 ) -> Result<Response, String> {
     allow(window.label(), "speech:synthesize")?;
     let request = speak_request(&input).ok_or("Invalid input for speech:synthesize")?;
+    // Only the bar's own reply keeps its hidden page: not a voice sample of the settings, nor the studio reading aloud.
+    let bar = window.label() == shell::ASSISTANT;
     let audio = tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
-        let _replying = shell.replying();
+        let _replying = bar.then(|| shell.replying());
         speech::synthesize(&app, &request)
     })
     .await
@@ -275,9 +283,13 @@ pub fn ipc(
             let on = input["on"]
                 .as_bool()
                 .ok_or("Invalid input for guardian:setPrivate")?;
-            // What was said in a private session is forgotten as it ends.
-            if shell.set_private(on) && !on {
+            // What was said in a private session is forgotten as it ends; what the memory showed, at each change.
+            let was = shell.set_private(on);
+            if was && !on {
                 app.state::<Desk>().forget_conversation();
+            }
+            if was != on {
+                app.state::<Desk>().forget_shown_memories();
             }
             // The bar's lock and the settings' switch agree.
             let state = json!({ "privateSession": on });
@@ -290,10 +302,15 @@ pub fn ipc(
         "focus:status" => json!({ "active": false }),
         "speech:status" => app.state::<Speech>().status_for(role),
         "speech:ensurePack" => {
+            let state = app.state::<Speech>().ensure_pack(role, &input)?;
             listen::asked(&app, &input);
-            app.state::<Speech>().ensure_pack(role, &input)?
+            state
         }
-        "speech:cancelPack" => app.state::<Speech>().cancel_pack(role, &input)?,
+        "speech:cancelPack" => {
+            let state = app.state::<Speech>().cancel_pack(role, &input)?;
+            listen::paused(&app, &input);
+            state
+        }
         "os:openMicSettings" => {
             let app = app.clone();
             // Off the main thread: opening them can take a few seconds.
@@ -357,6 +374,12 @@ pub fn ipc(
             shell.set_speaking(input["speaking"] == true);
             Value::Null
         }
+        "voice:listen" => voice::listen(&app, input["mode"].as_str().unwrap_or_default())?,
+        "voice:endListen" => {
+            let session = input["session"].as_u64().unwrap_or_default();
+            voice::end_listen(&app, session, input["submit"] == true);
+            Value::Null
+        }
         "voice:micActive" => {
             if input["active"] == true {
                 latency::reached("listening");
@@ -376,6 +399,10 @@ pub fn ipc(
             // Esc is the user's "stop": it ends whatever still runs for them.
             if reason == HideReason::Escape {
                 app.state::<Desk>().stop();
+            }
+            // A click beside the bar puts its Cancel away, so a countdown to a shutdown is off.
+            if input["reason"] == "backdrop" {
+                app.state::<Desk>().disarm_power();
             }
             shell::hide(app.app_handle(), reason);
             Value::Null
