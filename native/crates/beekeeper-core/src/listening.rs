@@ -196,24 +196,6 @@ pub fn to_16k(samples: &[f32], rate: u32) -> Vec<f32> {
         .collect()
 }
 
-/// Audio at 16 kHz at `rate`, each sample between the two that it falls between.
-pub fn from_16k(samples: &[f32], rate: u32) -> Vec<f32> {
-    if rate == 16_000 || rate == 0 || samples.is_empty() {
-        return samples.to_vec();
-    }
-    let step = 16_000.0 / f64::from(rate);
-    let length = (samples.len() as f64 / step) as usize;
-    (0..length)
-        .map(|at| {
-            let position = at as f64 * step;
-            let before = (position as usize).min(samples.len() - 1);
-            let after = (before + 1).min(samples.len() - 1);
-            let share = (position - before as f64) as f32;
-            samples[before] * (1.0 - share) + samples[after] * share
-        })
-        .collect()
-}
-
 /// The longest audio that is read again (Whisper takes 30 s at once).
 const MOST_REREAD_MS: u64 = 30_000;
 /// What is kept of the audio before the words are first heard, which lag behind the speech.
@@ -264,10 +246,15 @@ fn same_words(a: &str, b: &str) -> bool {
     words_of(a) == words_of(b)
 }
 
-/// Whether `new` says all that `old` does, and maybe more: its words as they were, or, where it has more of them, all
-/// but one in five of them in their order, as a recogniser takes an earlier word back when it hears on ("a" … "the").
+/// Whether `new` says all that `old` does, and maybe more, articles aside (a recogniser takes them back and adds them as
+/// it hears on): its words as they were, or, where it has more of them, all but one in five of them in their order.
 fn goes_on_from(old: &str, new: &str) -> bool {
-    let (old, new) = (words_of(old), words_of(new));
+    let bare = |text| {
+        let mut words = words_of(text);
+        words.retain(|word| !matches!(word.as_str(), "a" | "an" | "the"));
+        words
+    };
+    let (old, new) = (bare(old), bare(new));
     new.starts_with(&old)
         || (new.len() > old.len() && in_order(&old, &new) >= old.len() - old.len() / 5)
 }

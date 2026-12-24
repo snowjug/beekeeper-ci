@@ -21,9 +21,12 @@ patterns! {
     ON_THE_TIMER = r"(?i)^(?:give\s+me|put)\s+(.+?)\s+on\s+(?:the|a|my)\s+timer$";
     DONT_FORGET = r"(?i)^(?:don'?t|do\s+not)\s+let\s+me\s+forget\s+to\s+(.+)$";
     DYING = r"(?i)^(?:is\s+(?:my|the)\s+(?:laptop|pc|computer|battery)\s+(?:about\s+to\s+die|dying|running\s+(?:low|out)|almost\s+(?:dead|empty))|how\s+long\s+(?:will|can)\s+(?:my|the)\s+(?:laptop|battery)\s+last)$";
-    THE_SOUND = r"(?i)^(?:turn|switch)\s+(?:the\s+)?sound\s+(up|down)(?:\s+(?:a\s+(?:bit|little)|a\s+notch))?$";
+    THE_SOUND = r"(?i)^(?:(?:turn|switch)\s+(?:the\s+)?sound\s+(up|down)|(?:turn|switch)\s+(up|down)\s+(?:the\s+)?sound|(lower|reduce|decrease|raise|increase)\s+(?:the\s+)?sound|sound\s+(up|down))(?:\s+(?:a\s+(?:bit|little)|a\s+notch))?$";
+    ALL_THE_WAY = r"(?i)^(?:(?:turn|put|set|bring|crank)\s+(?:(up|down)\s+)?)?(?:the\s+)?(volume|sound|brightness)(?:\s+(up|down))?\s+all\s+the\s+way(?:\s+(up|down))?$";
     BRING_UP_WINDOW = r"(?i)^(?:bring|pull)\s+up\s+(?:the\s+|my\s+)?(.+?)\s+window$";
     PULL_UP_YOUTUBE = r"(?i)^(?:bring|pull)\s+up\s+(youtube\b.*)$";
+    // "music chalu karo": the music is started again.
+    MUSIC_ON = r"(?i)^(?:music|म्यूजिक|म्यूज़िक)\s+(?:chalu|chaalu|on|चालू|ऑन)\s+(?:karo|kar\s+do|kardo|करो|कर\s+दो)$";
     // "पंद्रह प्रतिशत ऑफ दो हज़ार": "of" said in English in a Hindi sum.
     PERCENT_OF = r"^(.+?)\s+(?:प्रतिशत|परसेंट)\s+(?:ऑफ|ऑफ़|आफ|of)\s+(.+?)(?:\s+कितना\s+(?:होता\s+)?है)?\s*[?।]?$";
 }
@@ -59,14 +62,35 @@ fn rephrased(words: &str) -> Option<String> {
     if js::test(&DYING, words) {
         return Some("battery level".to_string());
     }
-    if let Some(direction) = part(&THE_SOUND) {
-        return Some(format!("turn the volume {}", direction.to_lowercase()));
+    if let Some(found) = js::captures(&THE_SOUND, words) {
+        let said = [1, 2, 3, 4].into_iter().find_map(|at| found[at])?;
+        let up = matches!(said.to_lowercase().as_str(), "up" | "raise" | "increase");
+        return Some(format!(
+            "turn the volume {}",
+            if up { "up" } else { "down" }
+        ));
+    }
+    if let Some(found) = js::captures(&ALL_THE_WAY, words) {
+        let said = [1, 3, 4].into_iter().find_map(|at| found[at])?;
+        let setting = match found[2]?.to_lowercase().as_str() {
+            "brightness" => "brightness",
+            _ => "volume",
+        };
+        let level = if said.eq_ignore_ascii_case("up") {
+            100
+        } else {
+            0
+        };
+        return Some(format!("set the {setting} to {level}"));
     }
     if let Some(name) = part(&BRING_UP_WINDOW) {
         return Some(format!("switch to {name}"));
     }
     if let Some(rest) = part(&PULL_UP_YOUTUBE) {
         return Some(format!("open {rest}"));
+    }
+    if js::test(&MUSIC_ON, words) {
+        return Some("play music".to_string());
     }
     let sum = js::captures(&PERCENT_OF, words)?;
     Some(format!("{} का {} प्रतिशत कितना होता है", sum[2]?, sum[1]?))

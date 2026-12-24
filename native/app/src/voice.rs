@@ -1,5 +1,6 @@
-//! The bar's listening: `voice:listen` starts one with the app's own microphone and recogniser (`listen`), what it hears
-//! goes to the bar (`voice:heard`), and `voice:endListen` ends it. Where the app cannot listen, the bar's page does.
+//! The bar's listening: `voice:listen` starts one with the app's own microphone and recogniser (`listen`), or with what
+//! the bar's page feeds it (`voice:feed`); what it hears goes to the bar (`voice:heard`), and `voice:endListen` ends it.
+//! Where the app cannot listen, the bar's page does.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -11,28 +12,40 @@ use tauri::{AppHandle, Manager};
 use crate::ask;
 use crate::desk::Desk;
 use crate::latency;
-use crate::listen::{self, Heard, Mode, Session};
+use crate::listen::{self, Feed, Heard, Mode, Session};
 use crate::shell::{self, ASSISTANT};
+
+/// The listening under way: its number, what ends its getting ready early, and the feed of one that the page is the
+/// microphone of.
+type Current = (u64, Session, Ticket, Option<Feed>);
 
 #[derive(Default)]
 pub struct Voice {
-    /// The listening under way, its number, and what ends its getting ready early; dropping it cancels it.
-    current: Mutex<Option<(u64, Session, Ticket)>>,
+    /// Dropping the listening cancels it.
+    current: Mutex<Option<Current>>,
     count: AtomicU64,
 }
 
 impl Voice {
-    fn current(&self) -> MutexGuard<'_, Option<(u64, Session, Ticket)>> {
+    fn current(&self) -> MutexGuard<'_, Option<Current>> {
         self.current.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-/// The most of the page's own audio that a listening reads first: 5 s at 16 kHz.
-const MOST_ALREADY: usize = 80_000;
+/// The most of the page's audio that is taken at once: 5 s at 16 kHz.
+const MOST_AT_ONCE: usize = 80_000;
 
-/// `voice:listen`: the listening's number, or null where the page listens itself. `already` is what the page heard of
-/// it at 16 kHz, when a voice cut an answer.
-pub fn listen(app: &AppHandle, mode: &str, already: &Value) -> Result<Value, String> {
+fn samples(audio: &[Value]) -> Vec<f32> {
+    audio
+        .iter()
+        .take(MOST_AT_ONCE)
+        .map(|sample| sample.as_f64().unwrap_or_default() as f32)
+        .collect()
+}
+
+/// `voice:listen`: the listening's number, or null where the page listens itself. With `audio` the page is the
+/// microphone of it: what it heard already, at 16 kHz, and then what `voice:feed` brings.
+pub fn listen(app: &AppHandle, mode: &str, audio: &Value) -> Result<Value, String> {
     let mode = match mode {
         "command" => Mode::Command,
         "answer" => Mode::Answer,
@@ -46,13 +59,6 @@ pub fn listen(app: &AppHandle, mode: &str, already: &Value) -> Result<Value, Str
     if !listen::available(app) {
         return Ok(Value::Null);
     }
-    let already = already.as_array().map_or_else(Vec::new, |samples| {
-        samples
-            .iter()
-            .take(MOST_ALREADY)
-            .map(|sample| sample.as_f64().unwrap_or_default() as f32)
-            .collect()
-    });
     let voice = app.state::<Voice>();
     let session = voice.count.fetch_add(1, Ordering::Relaxed) + 1;
     let pages = app.clone();
@@ -60,7 +66,7 @@ pub fn listen(app: &AppHandle, mode: &str, already: &Value) -> Result<Value, Str
     // What is got ready early ends with Esc or "stop", and with a listening that is dropped.
     let early = app.state::<Desk>().stops.confirmed();
     let ticket = early.clone();
-    let listening = listen::start_after(app, mode, already, move |heard| {
+    let told = move |heard: Heard| {
         // What the words so far will need is got ready while the rest is said.
         if matches!(mode, Mode::Command)
             && let Heard::Likely(words) = &heard
@@ -77,11 +83,31 @@ pub fn listen(app: &AppHandle, mode: &str, already: &Value) -> Result<Value, Str
             said["session"] = session.into();
             shell::send(&pages, ASSISTANT, "voice:heard", said);
         }
-    });
-    if let Some((_, _, before)) = voice.current().replace((session, listening, early)) {
+    };
+    let (listening, feed) = match audio.as_array() {
+        Some(audio) => {
+            let (listening, feed) = listen::start_fed(app, mode, told);
+            feed.push(&samples(audio));
+            (listening, Some(feed))
+        }
+        None => (listen::start(app, mode, told), None),
+    };
+    if let Some((_, _, before, _)) = voice.current().replace((session, listening, early, feed)) {
         before.cancel();
     }
     Ok(json!({ "session": session }))
+}
+
+/// `voice:feed`: more of what the page hears, for the listening that it is the microphone of.
+pub fn feed(app: &AppHandle, session: u64, audio: &Value) {
+    let voice = app.state::<Voice>();
+    let current = voice.current();
+    if let Some((number, _, _, Some(feed))) = current.as_ref()
+        && *number == session
+        && let Some(audio) = audio.as_array()
+    {
+        feed.push(&samples(audio));
+    }
 }
 
 /// What `voice:heard` says of it.
@@ -102,7 +128,7 @@ pub fn end_listen(app: &AppHandle, session: u64, submit: bool) {
     let voice = app.state::<Voice>();
     let mut current = voice.current();
     match current.as_ref() {
-        Some((number, listening, early)) if *number == session => {
+        Some((number, listening, early, _)) if *number == session => {
             if submit {
                 listening.finish();
             } else {
@@ -117,7 +143,7 @@ pub fn end_listen(app: &AppHandle, session: u64, submit: bool) {
 /// The bar is hidden: nothing is listened to for it.
 pub fn stop(app: &AppHandle) {
     if let Some(voice) = app.try_state::<Voice>()
-        && let Some((_, _, early)) = voice.current().take()
+        && let Some((_, _, early, _)) = voice.current().take()
     {
         early.cancel();
     }
