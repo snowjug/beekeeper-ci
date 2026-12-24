@@ -71,6 +71,8 @@ struct Fake {
     desktop: Option<Desktop>,
     /// A window that Windows does not let be moved.
     refused_window: Option<u64>,
+    /// Apps do not start.
+    launch_fails: bool,
     /// The screen and its windows, as they are told while a picture is taken of it.
     on_screen: Option<(Area, Vec<ScreenWindow>)>,
 }
@@ -426,6 +428,9 @@ impl Platform for Fake {
     }
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
         self.note(format!("launch {}", app.target));
+        if self.launch_fails {
+            return Err(SystemError::new(ErrorKind::Failed, "It did not start."));
+        }
         if let Some(stops) = &self.launch_stopped {
             stops.stop();
             return Err(SystemError::new(ErrorKind::Failed, "Stopped."));
@@ -940,6 +945,51 @@ fn my_browser_is_the_one_that_was_said() {
     // Off: nothing of the memory is read.
     let off = send(&fake, &kept, "open my browser", &json!({}));
     assert_eq!(off["cards"][0]["title"], "I do not know your browser yet");
+}
+
+#[test]
+fn in_my_browser_is_the_remembered_one_and_it_is_never_said() {
+    let fake = Fake {
+        browser_app: true,
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let on = json!({ "memory": { "enabled": true } });
+    let unknown = send(&fake, &kept, "search for cats in my browser", &on);
+    assert_eq!(
+        unknown["cards"][0]["title"], "Nothing was opened",
+        "{unknown}"
+    );
+    assert!(fake.log.borrow().is_empty());
+    send(&fake, &kept, "remember that my browser is Edge", &on);
+    fake.log.borrow_mut().clear();
+    let searched = send(&fake, &kept, "search for cats in my browser", &on);
+    let site = send(&fake, &kept, "open youtube in my browser", &on);
+    let log = fake.log.take();
+    assert_eq!(
+        log[0], "open in Edge https://www.bing.com/search?q=cats",
+        "{log:?}"
+    );
+    assert!(
+        log[1].starts_with("open in Edge https://www.youtube.com"),
+        "{log:?}"
+    );
+    for answer in [&searched, &site] {
+        let said = answer["speech"].as_str().unwrap();
+        assert!(!said.contains("Edge"), "{answer}");
+    }
+
+    let broken = Fake {
+        launch_fails: true,
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    send(&broken, &kept, "remember that my browser is Chrome", &on);
+    let failed = send(&broken, &kept, "open my browser", &on);
+    assert_eq!(
+        failed["speech"], "Sorry, I couldn't open your browser.",
+        "{failed}"
+    );
 }
 
 #[test]

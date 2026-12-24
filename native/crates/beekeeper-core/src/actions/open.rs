@@ -31,7 +31,7 @@ pub(super) fn open_app(slots: &Value, run: &Run) -> Outcome {
     match decide_launch(query, &matches) {
         Decision::Launch(found) => launch(&found.app, None, slots, run),
         Decision::Site(site) => open_site(site, run),
-        Decision::Choose(choices) => which(query, choices, run),
+        Decision::Choose(choices) => which(query, choices, false, run),
         Decision::Nothing => match failed {
             Some(error) => run.failure("look through your apps", &error),
             None => not_found(query, run),
@@ -53,7 +53,17 @@ fn launch(app: &InstalledApp, spoken: Option<&str>, slots: &Value, run: &Run) ->
         return unvetted(run);
     }
     if let Err(error) = run.platform.launch_app(app) {
-        return run.failure(&format!("open {}", app.name), &error);
+        let mut failed = run.failure(&format!("open {}", app.name), &error);
+        // The remembered browser is shown, never said.
+        if spoken.is_some()
+            && failed
+                .speech
+                .as_deref()
+                .is_some_and(|said| said.contains(&app.name))
+        {
+            failed.speech = Some("Sorry, I couldn't open your browser.".to_string());
+        }
+        return failed;
     }
     let title = format!("Opening {}", app.name);
     let card = run.status("success", "app", &title, None);
@@ -82,8 +92,9 @@ fn open_site(site: &Site, run: &Run) -> Outcome {
     run.reply(card, format!("{title}."), 1500)
 }
 
-/// A question with a button for each app; the answer to it is picked from what was offered.
-fn which(query: &str, choices: &[AppMatch], run: &Run) -> Outcome {
+/// A question with a button for each app; the answer to it is picked from what was offered. A choice of the
+/// remembered browser (`mine`) is shown, never said.
+fn which(query: &str, choices: &[AppMatch], mine: bool, run: &Run) -> Outcome {
     let (title, how_many) = match choices {
         [only] => (format!("Did you mean {}?", only.app.name), "one app"),
         _ => ("Which one did you mean?".to_string(), "a few apps"),
@@ -110,24 +121,33 @@ fn which(query: &str, choices: &[AppMatch], run: &Run) -> Outcome {
     );
     let apps: Vec<&InstalledApp> = choices.iter().map(|m| &m.app).collect();
     let keys: Vec<&str> = apps.iter().map(|app| app.key.as_str()).collect();
+    let said = if mine {
+        "Which one did you mean?".to_string()
+    } else {
+        title
+    };
     Outcome {
         cards: vec![card],
-        speech: Some(title),
+        speech: Some(said),
         pin: true,
-        context: Some(json!({ "chooseFrom": { "query": query, "keys": keys, "apps": apps } })),
+        context: Some(
+            json!({ "chooseFrom": { "query": query, "keys": keys, "apps": apps, "mine": mine } }),
+        ),
         ..Outcome::default()
     }
 }
 
 /// The app that a button of a question named, among those that it offered, and no other.
 fn chosen(pick: &str, slots: &Value, run: &Run) -> Outcome {
-    let offered: Vec<InstalledApp> = offer_of(pick, run.context)
-        .and_then(|turn| turn.context.get("chooseFrom"))
+    let offer = offer_of(pick, run.context).and_then(|turn| turn.context.get("chooseFrom"));
+    let offered: Vec<InstalledApp> = offer
         .and_then(|offered| serde_json::from_value(offered["apps"].clone()).ok())
         .unwrap_or_default();
+    let remembered = offer.is_some_and(|offered| offered["mine"] == true);
     let named: Vec<&InstalledApp> = offered.iter().filter(|app| app.key == pick).collect();
     if let [only] = named.as_slice() {
-        return launch(only, None, slots, run);
+        let spoken = remembered.then_some("Opening your browser.");
+        return launch(only, spoken, slots, run);
     }
     let (title, detail) = if named.is_empty() {
         return expired_choice(run);
@@ -217,7 +237,7 @@ fn remembered(browser: &str, slots: &Value, run: &Run) -> Outcome {
     let matches = browser_apps(browser, &apps);
     match decide_launch(browser, &matches) {
         Decision::Launch(found) => launch(&found.app, Some("Opening your browser."), slots, run),
-        Decision::Choose(choices) => which(browser, choices, run),
+        Decision::Choose(choices) => which(browser, choices, true, run),
         _ => Outcome {
             cards: vec![run.status(
                 "warning",
