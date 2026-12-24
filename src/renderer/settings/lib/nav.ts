@@ -1,5 +1,6 @@
 import { SETTINGS_PAGES } from '@shared/ipc/schemas';
 import type { IconName } from '@renderer/components/Icon';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 
@@ -122,6 +123,23 @@ export const SECTIONS: readonly SectionMeta[] = [
 ];
 
 export const DEFAULT_SECTION: SettingsPage = 'general';
+
+/** The pages that the Rust app has, so far (native/app/src/preferences.rs lists the same). */
+const NATIVE_PAGES: ReadonlySet<SettingsPage> = new Set<SettingsPage>([
+  'general',
+  'voice',
+  'hotkeys',
+  'capture',
+  'dictation',
+  'privacy',
+  'guardian',
+  'about',
+]);
+
+/** The pages that this app shows, in order. */
+export function shownSections(): readonly SectionMeta[] {
+  return inNativeApp() ? SECTIONS.filter((entry) => NATIVE_PAGES.has(entry.id)) : SECTIONS;
+}
 
 /** Id of the single tab panel; every tab controls it. */
 export const PANEL_ID = 'settings-panel';

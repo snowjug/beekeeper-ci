@@ -31,6 +31,8 @@ const MESSAGE_MS: u64 = 2600;
 const CANCEL_MS: u64 = 250;
 /// A dictation into the same window within this time goes on with the sentence.
 const CONTINUE_MS: u64 = 30_000;
+/// A dictation that the app hears ends after this long with nothing said, as the pill's recording does.
+const NO_SPEECH_MS: u64 = 10_000;
 
 /// The window that the words go to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +71,8 @@ pub enum Timer {
     Watchdog,
     Stop,
     Hide,
+    /// The silence after which a dictation that the app hears ends.
+    Quiet,
 }
 
 /// Given to `Ports::alarm`, and back to `Dictation::expired` when its time has come.
@@ -107,6 +111,15 @@ pub trait Ports {
     fn destroy_pill(&self);
     /// Loads the hidden pill's page anew: whatever it records ends with it, whatever the page itself does.
     fn renew_pill(&self);
+    /// Whether the app hears a dictation itself, with its own microphone and recogniser; the pill then only shows it.
+    fn hears_itself(&self) -> bool;
+    /// Starts hearing for the dictation `session`; its words come back through `heard_*`, never before this returns.
+    /// Neither this nor `finish_listening` and `cancel_listening` waits for what calls them.
+    fn listen(&self, session: u64, language: &str) -> Result<(), String>;
+    /// Ends the hearing: what was said last still comes, then `heard_end`.
+    fn finish_listening(&self);
+    /// Gives the hearing up: nothing more of it is wanted.
+    fn cancel_listening(&self);
     /// Takes Esc for the dictation (or gives it back).
     fn escape(&self, armed: bool);
     /// Stops what runs for the user and drops what waits for a yes.
@@ -152,6 +165,17 @@ struct Session {
     watchdog: Option<u64>,
     stop_timer: Option<u64>,
     hide_timer: Option<u64>,
+    quiet_timer: Option<u64>,
+    /// The app hears it, and is not done with it.
+    hearing: bool,
+    /// When the listening began, and when something was last heard.
+    started_at: u64,
+    heard_at: Option<u64>,
+    /// The silence of the settings that ends it.
+    silence_ms: u64,
+    /// The phrases typed, and those that could not be, which go to the clipboard.
+    typed: String,
+    rest: String,
 }
 
 /// The last text typed, which the next may go on.
@@ -250,6 +274,7 @@ impl<P: Ports> Dictation<P> {
             Timer::Watchdog => &mut session.watchdog,
             Timer::Stop => &mut session.stop_timer,
             Timer::Hide => &mut session.hide_timer,
+            Timer::Quiet => &mut session.quiet_timer,
         };
         *slot = Some(serial);
         self.ports.alarm(ms, Alarm { timer, serial });
@@ -263,6 +288,10 @@ impl<P: Ports> Dictation<P> {
         session.ended = true;
         session.watchdog = None;
         session.stop_timer = None;
+        session.quiet_timer = None;
+        if std::mem::take(&mut session.hearing) {
+            self.ports.cancel_listening();
+        }
         if std::mem::take(&mut session.mic_on) {
             self.ports.mic_active(false);
         }
@@ -304,6 +333,13 @@ impl<P: Ports> Dictation<P> {
                 watchdog: None,
                 stop_timer: None,
                 hide_timer: None,
+                quiet_timer: None,
+                hearing: false,
+                started_at: 0,
+                heard_at: None,
+                silence_ms: 0,
+                typed: String::new(),
+                rest: String::new(),
             });
             state.phase = Phase::Starting;
             self.arm(&mut state, id, Timer::Watchdog, START_MS);
@@ -348,6 +384,12 @@ impl<P: Ports> Dictation<P> {
             return self.fail(id, messages::UNRESPONSIVE);
         }
         let look = self.ports.look();
+        let hears = self.ports.hears_itself();
+        let silence_ms = (settings["dictation"]["silenceSeconds"]
+            .as_f64()
+            .unwrap_or(2.0)
+            * 1000.0)
+            .round() as u64;
         self.ports.escape(true);
         {
             let mut state = self.lock();
@@ -356,21 +398,32 @@ impl<P: Ports> Dictation<P> {
                 return self.give_back_escape();
             };
             session.mic_on = true;
+            session.hearing = hears;
+            session.started_at = self.ports.now();
+            session.silence_ms = silence_ms;
             self.ports.mic_active(true);
             state.phase = Phase::Listening;
-            state.recorded = true;
+            // A pill that only shows what the app hears takes no microphone.
+            state.recorded |= !hears;
             self.arm(&mut state, id, Timer::Watchdog, LISTEN_MS);
+            if hears {
+                self.arm(&mut state, id, Timer::Quiet, NO_SPEECH_MS);
+            }
             self.ports.pill_start(json!({
                 "language": language(&settings),
                 "micDeviceId": settings["voice"]["micDeviceId"],
-                "silenceMs": (settings["dictation"]["silenceSeconds"].as_f64().unwrap_or(2.0) * 1000.0).round() as u64,
+                "silenceMs": silence_ms,
                 "maxSeconds": MAX_SECONDS,
                 "earcons": settings["voice"]["earcons"],
                 "theme": look["theme"],
                 "accent": look["accent"],
                 "appearanceSeq": look["appearanceSeq"],
                 "hotkey": look["hotkey"],
+                "listens": hears,
             }));
+        }
+        if hears && let Err(error) = self.ports.listen(id, language(&settings)) {
+            self.fail(id, transcribe_error_message(&error));
         }
     }
 
@@ -424,9 +477,133 @@ impl<P: Ports> Dictation<P> {
         };
         session.stop_requested = true;
         let id = session.id;
-        self.ports.pill_stop(true);
-        // The pill normally answers within a few hundred milliseconds.
+        if session.hearing {
+            session.quiet_timer = None;
+            self.ports.finish_listening();
+            self.ports.pill_status(json!({ "phase": "transcribing" }));
+        } else {
+            self.ports.pill_stop(true);
+        }
+        // The pill, or the app's recogniser, normally answers within a few hundred milliseconds.
         self.arm(&mut state, id, Timer::Stop, STOP_MS);
+    }
+
+    /// The pill's microphone button, where the app hears the dictation itself.
+    pub fn finish(&self) {
+        self.request_stop();
+    }
+
+    /// How loud the app hears it, for the pill's waveform.
+    pub fn heard_level(&self, id: u64, level: f32) {
+        let mut state = self.lock();
+        if state
+            .live(id)
+            .is_some_and(|s| s.hearing && !s.stop_requested)
+        {
+            self.ports
+                .pill_status(json!({ "phase": "listening", "level": level }));
+        }
+    }
+
+    /// The words of the phrase being said, so far.
+    pub fn heard_partial(&self, id: u64, text: &str) {
+        let mut state = self.lock();
+        if !text.trim().is_empty() {
+            self.note_speech(&mut state, id);
+        }
+        if state
+            .live(id)
+            .is_some_and(|s| s.hearing && !s.stop_requested)
+        {
+            self.ports
+                .pill_status(json!({ "phase": "listening", "text": text }));
+        }
+    }
+
+    /// Something was said: the first time, the silence that ends the listening is counted from here on.
+    fn note_speech(&self, state: &mut State, id: u64) {
+        let now = self.ports.now();
+        let Some(session) = state.live(id).filter(|s| s.hearing) else {
+            return;
+        };
+        let first = session.heard_at.replace(now).is_none();
+        let silence_ms = session.silence_ms;
+        if first && !session.stop_requested {
+            self.arm(state, id, Timer::Quiet, silence_ms);
+        }
+    }
+
+    /// A phrase that the app heard: typed at once, while it goes on hearing.
+    pub fn heard_phrase(&self, id: u64, heard: &str) {
+        {
+            let mut state = self.lock();
+            self.note_speech(&mut state, id);
+            if !state.live(id).is_some_and(|s| s.hearing) {
+                return;
+            }
+        }
+        let settings = self.ports.settings();
+        // Switched off while it was heard: nothing of it is written (GU-01).
+        if settings["voice"]["microphoneAllowed"] == false {
+            return self.cancel(Cancel::MicOff);
+        }
+        let punctuation = settings["dictation"]["spokenPunctuation"] != false;
+        let text = post_process(heard, punctuation, None);
+        if text.is_empty() {
+            return;
+        }
+        // Once something could not be typed, or where nothing can be, the words are kept for the clipboard, in order.
+        {
+            let mut state = self.lock();
+            let Some(session) = state.live(id) else {
+                return;
+            };
+            if session.target.is_none() || !session.rest.is_empty() {
+                join(&mut session.rest, &text);
+                return;
+            }
+        }
+        match self.inject(id, &text, &settings) {
+            None => {
+                if let Some(session) = self.lock().live(id) {
+                    join(&mut session.typed, &text);
+                }
+            }
+            Some(rest) => {
+                if let Some(session) = self.lock().live(id) {
+                    join(&mut session.rest, &rest);
+                }
+                self.request_stop();
+            }
+        }
+    }
+
+    /// The app heard the last of it, or could not go on.
+    pub fn heard_end(&self, id: u64, result: Result<(), String>) {
+        let (typed, rest) = {
+            let mut state = self.lock();
+            let Some(session) = state.live(id).filter(|s| s.hearing) else {
+                return;
+            };
+            session.hearing = false;
+            (
+                std::mem::take(&mut session.typed),
+                std::mem::take(&mut session.rest),
+            )
+        };
+        if let Err(error) = result
+            && typed.is_empty()
+            && rest.is_empty()
+        {
+            return self.fail(id, transcribe_error_message(&error));
+        }
+        if !rest.is_empty() {
+            self.copy_rest(id, &rest, &rest);
+        } else if typed.is_empty() {
+            self.fail(id, messages::NOTHING_HEARD);
+        } else {
+            self.finish_with(id, json!({ "phase": "done", "text": typed }), DONE_MS);
+        }
     }
 
     /// What the pill recorded (`dictation:submit`): heard, cleaned up and typed.
@@ -437,7 +614,7 @@ impl<P: Ports> Dictation<P> {
             if state.phase != Phase::Listening {
                 return inactive;
             }
-            let Some(session) = state.session.as_mut().filter(|s| !s.ended) else {
+            let Some(session) = state.session.as_mut().filter(|s| !s.ended && !s.hearing) else {
                 return inactive;
             };
             session.stop_timer = None;
@@ -497,12 +674,17 @@ impl<P: Ports> Dictation<P> {
             self.finish_with(id, json!({ "phase": "done", "text": text }), DONE_MS);
             return answer(true, Some(text), None);
         };
+        self.copy_rest(id, &rest, text)
+    }
+
+    /// Puts what could not be typed on the clipboard and ends the session, saying so; `text` is what the pill shows.
+    fn copy_rest(&self, id: u64, rest: &str, text: &str) -> Value {
         // Switched off while it was typed: what was not typed goes to no clipboard either (GU-01).
         if self.ports.settings()["voice"]["microphoneAllowed"] == false {
             self.cancel(Cancel::MicOff);
             return cancelled();
         }
-        let copied = self.ports.copy(&rest);
+        let copied = self.ports.copy(rest);
         if !copied {
             // Neither typed nor copied: the text is lost, and the pill must not claim otherwise.
             self.finish_with(
@@ -670,6 +852,7 @@ impl<P: Ports> Dictation<P> {
     /// An alarm that was asked for has come; one that was replaced or cancelled since does nothing.
     pub fn expired(&self, alarm: Alarm) {
         let mut state = self.lock();
+        let listening = state.phase == Phase::Listening;
         let Some(session) = state.session.as_mut() else {
             return;
         };
@@ -677,6 +860,7 @@ impl<P: Ports> Dictation<P> {
             Timer::Watchdog => &mut session.watchdog,
             Timer::Stop => &mut session.stop_timer,
             Timer::Hide => &mut session.hide_timer,
+            Timer::Quiet => &mut session.quiet_timer,
         };
         if *slot != Some(alarm.serial) {
             return;
@@ -690,10 +874,35 @@ impl<P: Ports> Dictation<P> {
                 self.put_away(&mut state);
             }
             Timer::Stop => {
-                if state.phase == Phase::Listening {
+                if !listening {
+                    return;
+                }
+                if session.hearing {
+                    // The app never said that it was done: what it typed stands.
+                    self.ports.cancel_listening();
+                    drop(state);
+                    self.heard_end(id, Ok(()));
+                } else {
                     drop(state);
                     self.fail(id, messages::UNRESPONSIVE);
                 }
+            }
+            Timer::Quiet => {
+                if !listening || session.stop_requested {
+                    return;
+                }
+                let quiet = session
+                    .heard_at
+                    .map_or(session.started_at + NO_SPEECH_MS, |at| {
+                        at + session.silence_ms
+                    });
+                let due = quiet.min(session.started_at + u64::from(MAX_SECONDS) * 1000);
+                let now = self.ports.now();
+                if now < due {
+                    return self.arm(&mut state, id, Timer::Quiet, due - now);
+                }
+                drop(state);
+                self.request_stop();
             }
             Timer::Watchdog => {
                 // Stuck: nothing more of it is typed, and closing the window is the sure way to release the microphone.
@@ -708,6 +917,14 @@ impl<P: Ports> Dictation<P> {
             }
         }
     }
+}
+
+/// Adds a phrase to those before it.
+fn join(all: &mut String, phrase: &str) {
+    if !all.is_empty() && !all.ends_with(char::is_whitespace) {
+        all.push(' ');
+    }
+    all.push_str(phrase.trim_start_matches(' '));
 }
 
 /// The language that Whisper is asked for: "inherit" follows the voice's.

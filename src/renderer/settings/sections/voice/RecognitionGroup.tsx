@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { SettingsGroup, StatusPill } from '@renderer/components/forms';
 import { modelManifest } from '@shared/models';
 import { SPEECH_PACKS, whisperPackFor } from '@shared/speech/packs';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController, useSectionUpdater, useSettingsStore, useView } from '../../context';
 import { speechConfigured } from '../../lib/azure';
 import { describeModel } from '../../lib/describe';
@@ -21,7 +22,7 @@ const RECOMMENDED = (
   </StatusPill>
 );
 
-function WhisperRow({ model }: { model: 'small' | 'base' }) {
+function WhisperRow({ model, selected }: { model: 'small' | 'base'; selected?: boolean }) {
   const { voice } = useView();
   const update = useSectionUpdater('voice');
   const pack = whisperPackFor(model);
@@ -34,10 +35,36 @@ function WhisperRow({ model }: { model: 'small' | 'base' }) {
       choice={{
         group: GROUP,
         value: pack,
-        selected: voice.sttEngine === 'whisper' && voice.whisperModel === model,
+        selected: selected ?? (voice.sttEngine === 'whisper' && voice.whisperModel === model),
         onSelect: () => update({ sttEngine: 'whisper', whisperModel: model }),
       }}
     />
+  );
+}
+
+/** The Rust app hears with Whisper alone: the chosen pack, or the other while only that one is downloaded. */
+function NativeRecognition() {
+  const { voice } = useView();
+  const speech = useSettingsStore((state) => state.speech);
+  const ready = (model: 'small' | 'base') => speech?.packs[whisperPackFor(model)].state === 'ready';
+  const other = voice.whisperModel === 'small' ? 'base' : 'small';
+  const used = !ready(voice.whisperModel) && ready(other) ? other : voice.whisperModel;
+  return (
+    <SettingsGroup title="Speech recognition" footer="Your voice stays on this PC.">
+      <div
+        role="radiogroup"
+        aria-label="Recognition engine"
+        className="divide-y divide-line overflow-hidden rounded-card"
+      >
+        <WhisperRow model="small" selected={used === 'small'} />
+        <WhisperRow model="base" selected={used === 'base'} />
+      </div>
+      {speech !== null && !ready('small') && !ready('base') ? (
+        <div className="px-4 py-3">
+          <InlineNotice tone="warning">Download one to use your voice.</InlineNotice>
+        </div>
+      ) : null}
+    </SettingsGroup>
   );
 }
 
@@ -107,6 +134,10 @@ function AzureRow() {
 
 /** Which recogniser listens: pick a card, download what it needs, and see what is used meanwhile. */
 export function RecognitionGroup() {
+  return inNativeApp() ? <NativeRecognition /> : <AllRecognition />;
+}
+
+function AllRecognition() {
   const view = useView();
   const speech = useSettingsStore((state) => state.speech);
   const model = useSettingsStore((state) => state.model);

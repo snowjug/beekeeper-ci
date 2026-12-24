@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { openWebsiteCommand } from '@main/commands/apps-web/open-website';
+import { webSearchCommand } from '@main/commands/apps-web/web-search';
+import { youtubeCommand } from '@main/commands/apps-web/youtube';
 import { isValidDomain, parseWebsite, restoreCase } from '@main/commands/apps-web/domain';
 import { KNOWN_SITES, findKnownSite } from '@main/commands/apps-web/sites';
+import type { CommandResult } from '@shared/cards';
 import type { MemoryService } from '@main/commands/types';
 import { createHarness, match, runCommand, scoreOf, slotsOf } from './support';
 
@@ -158,9 +161,42 @@ describe('open-website in a browser that is named', () => {
   it('opens the address in that browser and says which', async () => {
     const harness = createHarness();
     const result = await runCommand(openWebsiteCommand, { ...youtube, browser: 'brave' }, harness);
-    expect(harness.ui.openExternal).toHaveBeenCalledExactlyOnceWith(youtube.url, 'brave');
+    expect(harness.ui.openExternal).toHaveBeenCalledExactlyOnceWith(youtube.url, 'brave', {
+      signal: harness.ctx.signal,
+    });
     expect(result.speech).toBe('Opening www.youtube.com in Brave.');
   });
+
+  type Run = (browser: 'mine' | 'brave', harness: ReturnType<typeof createHarness>) => unknown;
+  it.each<[string, Run]>([
+    [
+      'Opening www.youtube.com',
+      (browser, harness) => runCommand(openWebsiteCommand, { ...youtube, browser }, harness),
+    ],
+    [
+      'Searching Google for cats',
+      (browser, harness) =>
+        runCommand(webSearchCommand, { engine: 'google', query: 'cats', browser }, harness),
+    ],
+    [
+      'Searching YouTube for lofi',
+      (browser, harness) => runCommand(youtubeCommand, { query: 'lofi', browser }, harness),
+    ],
+  ])(
+    '%s: a browser that only the memory says is not named in what is spoken',
+    async (said, start) => {
+      const memory = {
+        browser: () => ({ state: 'known', browser: 'Brave' }),
+      } as unknown as MemoryService;
+      const speech = async (browser: 'mine' | 'brave', openExternal = true) =>
+        ((await start(browser, createHarness({ memory, openExternal }))) as CommandResult).speech;
+      expect(await speech('mine')).toBe(`${said} in your browser.`);
+      expect(await speech('mine', false)).toBe("Sorry, I couldn't open your browser.");
+      // A browser that the words name is said.
+      expect(await speech('brave')).toBe(`${said} in Brave.`);
+      expect(await speech('brave', false)).toBe("Sorry, I couldn't open Brave.");
+    },
+  );
 
   it('says that the browser could not be opened', async () => {
     const harness = createHarness({ openExternal: false });
@@ -170,7 +206,10 @@ describe('open-website in a browser that is named', () => {
   });
 
   it.each([
-    [{ state: 'known', browser: 'Brave' }, ['https://www.youtube.com/', 'brave']],
+    [
+      { state: 'known', browser: 'Brave' },
+      ['https://www.youtube.com/', 'brave', { signal: expect.any(AbortSignal) as unknown }],
+    ],
     [{ state: 'unknown' }, ['https://www.youtube.com/']],
   ] as const)('opens "my browser" as the memory says: %o', async (preference, called) => {
     const memory = { browser: () => preference } as unknown as MemoryService;

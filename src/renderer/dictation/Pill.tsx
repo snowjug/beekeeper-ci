@@ -75,7 +75,7 @@ export function Pill({ controller }: { controller: PillController }) {
   const state = usePillStore();
   const copy = describePill(state);
   const listening = state.phase === 'listening';
-  const showWave = listening && state.speaking && !reduceMotion;
+  const showWave = listening && state.speaking && !state.text && !reduceMotion;
   const cancellable = listening || state.phase === 'transcribing';
 
   // The pill never has the keyboard focus (the main process cancels on Esc); this covers a focused one.

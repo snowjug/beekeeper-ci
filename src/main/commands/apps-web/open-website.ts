@@ -3,7 +3,13 @@ import { failureForLog } from '@shared/failure';
 import type { NormalizedInput } from '@shared/assistant/normalize';
 import { matchLeadingVerb } from '../text';
 import { defineCommand, type CommandMatch } from '../types';
-import { openedInBrowser, openIn, resolveBrowser, type BrowserAsked } from './browsers';
+import {
+  openedInBrowser,
+  openIn,
+  resolveBrowser,
+  spokenWhere,
+  type BrowserAsked,
+} from './browsers';
 import { browserFailure, OPEN_BROWSER, statusCard } from './cards';
 import { DESCRIPTOR, parseWebsite, restoreCase } from './domain';
 import { findKnownSite } from './sites';
@@ -98,11 +104,11 @@ export const openWebsiteCommand = defineCommand<OpenWebsiteSlots>({
     const browser = resolveBrowser(asked, ctx);
     let opened = false;
     try {
-      opened = await openIn(ctx.services.ui, url, browser);
+      opened = await openIn(ctx.services.ui, url, browser, ctx.signal);
     } catch (error) {
       ctx.logger.warn('Could not open a web address:', failureForLog(error));
     }
-    if (!opened) return browserFailure(ctx, browser);
+    if (!opened) return browserFailure(ctx, browser, asked);
     const where = browser === undefined ? '' : ` in ${BROWSER_TITLES[browser]}`;
     const card = statusCard(ctx, {
       tone: 'success',
@@ -112,6 +118,10 @@ export const openWebsiteCommand = defineCommand<OpenWebsiteSlots>({
       copyText: url,
       openUrl: url,
     });
-    return { cards: [card], speech: `Opening ${host}${where}.`, autoCloseMs: 1500 };
+    return {
+      cards: [card],
+      speech: `Opening ${host}${spokenWhere(asked, browser)}.`,
+      autoCloseMs: 1500,
+    };
   },
 });

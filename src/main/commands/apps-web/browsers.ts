@@ -2,7 +2,7 @@
  * "Open youtube in brave", "open brave and go to youtube": the browser that a page or a search is asked for in. A question about
  * a browser ("how to clear cache in chrome") keeps its words.
  */
-import type { BrowserId } from '@shared/browsers';
+import { BROWSER_TITLES, type BrowserId } from '@shared/browsers';
 import { matchLeadingVerb } from '../text';
 import type { RunContext, UiBridge } from '../types';
 
@@ -109,13 +109,14 @@ export function openedInBrowser(
   return verb === null ? null : { target: verb.rest, browser: split.browser, exact: verb.exact };
 }
 
-/** Opens the address in the browser that was named, or in the default one. */
+/** Opens the address in the browser that was named, or in the default one. A stop that comes while it is looked for starts none. */
 export const openIn = (
   ui: UiBridge,
   url: string,
   browser: BrowserId | undefined,
+  signal: AbortSignal,
 ): Promise<boolean> =>
-  browser === undefined ? ui.openExternal(url) : ui.openExternal(url, browser);
+  browser === undefined ? ui.openExternal(url) : ui.openExternal(url, browser, { signal });
 
 /** The browser to open for what was asked: "my browser" is the one that the memory says, when it says one. */
 export function resolveBrowser(
@@ -129,4 +130,16 @@ export function resolveBrowser(
     return named === null || named === 'mine' ? undefined : named;
   }
   return asked ?? undefined;
+}
+
+/**
+ * " in Firefox", for speech. A browser that only the memory says ("my browser") is "your browser": what is spoken may go to a voice in the cloud, and the
+ * memories go to another service only when the user allows it. The cards, which stay here, name it.
+ */
+export function spokenWhere(
+  asked: BrowserAsked | undefined,
+  browser: BrowserId | undefined,
+): string {
+  if (browser === undefined) return '';
+  return ` in ${asked === 'mine' ? 'your browser' : BROWSER_TITLES[browser]}`;
 }

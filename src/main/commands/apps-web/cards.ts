@@ -4,6 +4,7 @@ import { failureForLog } from '@shared/failure';
 import { SystemError } from '../../system/types';
 import { maskQuotes } from '../lib/thisPc';
 import type { RunContext } from '../types';
+import type { BrowserAsked } from './browsers';
 
 export interface StatusOptions {
   tone: CardTone;
@@ -43,8 +44,16 @@ export function failureResult(ctx: RunContext, action: string, error: unknown): 
   return { cards: [card], speech: `Sorry, I couldn't ${action}.`, failed: true };
 }
 
-/** `ui.openExternal` returned false or threw: the browser could not be started. */
-export function browserFailure(ctx: RunContext, browser?: BrowserId): CommandResult {
+/**
+ * `ui.openExternal` returned false or threw: the browser could not be started. A stop is no failure of the browser. One that the memory said (`asked` is
+ * "mine") is named on the card only, and not in what is spoken.
+ */
+export function browserFailure(
+  ctx: RunContext,
+  browser?: BrowserId,
+  asked?: BrowserAsked,
+): CommandResult {
+  if (ctx.signal.aborted) return { cards: [], failed: true };
   const title = browser === undefined ? 'your browser' : BROWSER_TITLES[browser];
   const card = statusCard(ctx, {
     tone: 'error',
@@ -53,7 +62,8 @@ export function browserFailure(ctx: RunContext, browser?: BrowserId): CommandRes
     detail:
       browser === undefined ? 'Check your default browser and try again.' : 'Is it installed?',
   });
-  return { cards: [card], speech: `Sorry, I couldn't open ${title}.`, failed: true };
+  const spoken = asked === 'mine' ? 'your browser' : title;
+  return { cards: [card], speech: `Sorry, I couldn't open ${spoken}.`, failed: true };
 }
 
 /** Words that start another step after "then" or a full stop, or after "and" whatever follows. */

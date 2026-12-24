@@ -77,6 +77,8 @@ struct Desk {
     secret_from: Option<usize>,
     /// The window says it is confidential once it was not brought to the front.
     retitled_when_refused: bool,
+    /// The window on top, and in front.
+    on_top: Rc<Cell<u64>>,
 }
 
 impl Desk {
@@ -102,6 +104,7 @@ impl Desk {
             key_in_wait: false,
             secret_from: None,
             retitled_when_refused: false,
+            on_top: Rc::new(Cell::new(7)),
         }
     }
 
@@ -124,7 +127,7 @@ impl Desk {
 
     fn window(&self) -> ScreenWindow {
         ScreenWindow {
-            id: 7,
+            id: self.on_top.get(),
             pid: 70,
             app: self.app.to_string(),
             title: self.title.clone(),
@@ -150,7 +153,7 @@ impl ScrollSystem for Desk {
             monitor: self.pointer_on.get(),
             work: self.pointer_on.get(),
             windows: vec![self.window()],
-            front: Some(7),
+            front: Some(self.on_top.get()),
         })
     }
 
@@ -243,6 +246,33 @@ fn a_picture_notes_the_screen_and_window_it_shows() {
     })
     .unwrap();
     assert_eq!(picture.shows, None);
+
+    // Unless the platform says which screen it read.
+    desk.pointer_on.set(LEFT);
+    let pointer = desk.pointer_on.clone();
+    let read = Shown {
+        screen: LEFT,
+        target: None,
+    };
+    let picture = picture_shown(Some(&mut desk), || {
+        pointer.set(RIGHT);
+        Ok::<_, ()>(Picture {
+            shows: Some(read.clone()),
+            ..shot()
+        })
+    })
+    .unwrap();
+    assert_eq!(picture.shows, Some(read.clone()));
+
+    // Another window came to the front while the picture was taken: which of them it shows cannot be told.
+    desk.pointer_on.set(LEFT);
+    let on_top = desk.on_top.clone();
+    let picture = picture_shown(Some(&mut desk), || {
+        on_top.set(8);
+        Ok::<_, ()>(shot())
+    })
+    .unwrap();
+    assert_eq!(picture.shows, Some(read));
 }
 
 #[test]

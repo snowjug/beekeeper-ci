@@ -28,8 +28,8 @@ pub use confirm::{Confirmations, Pending, confirm, counted_down};
 pub use history::{HistoryBook, summarize};
 pub use notes::{Note, NoteBook};
 pub use platform::{
-    Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, PowerAction,
-    SettingsPage, SystemError, SystemInfo, Volume,
+    Battery, Browser, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform,
+    PowerAction, SettingsPage, SystemError, SystemInfo, Volume,
 };
 pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
@@ -170,6 +170,10 @@ impl Run<'_> {
 
     /// `failureResult`: a friendly card for an action that did not work; `action` completes "I couldn't ...".
     fn failure(&self, action: &str, error: &SystemError) -> Outcome {
+        // Esc or "stop" ended what was under way: that is no failure to tell.
+        if self.ticket.ended() {
+            return Outcome::default();
+        }
         let expected = matches!(
             error.kind,
             ErrorKind::Unsupported | ErrorKind::NotFound | ErrorKind::InvalidArgument
@@ -188,6 +192,9 @@ impl Run<'_> {
     }
 
     fn browser_failure(&self) -> Outcome {
+        if self.ticket.ended() {
+            return Outcome::default();
+        }
         Outcome {
             cards: vec![self.status(
                 "error",

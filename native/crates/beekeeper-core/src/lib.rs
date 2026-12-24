@@ -14,6 +14,7 @@ pub mod hotwords;
 pub mod ipc;
 pub mod listener;
 pub mod listening;
+pub mod llm;
 pub mod pace;
 pub mod packs;
 pub mod processes;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController } from '../context';
 
 /**
@@ -10,6 +11,8 @@ export function useFullScreen(): { fullScreen: boolean; setFullScreen: (on: bool
   const [fullScreen, setState] = useState(false);
 
   useEffect(() => {
+    // The Rust app's window has the system's own title bar, and no full screen.
+    if (inNativeApp()) return undefined;
     let told = false;
     let live = true;
     const off = controller.bridge.on('window:fullScreenChanged', (next) => {

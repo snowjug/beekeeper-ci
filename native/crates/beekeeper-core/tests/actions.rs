@@ -14,8 +14,8 @@ use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::studio::{
-    Captures, Dismiss, Session, Taken, capture_folder, hand_over, keep_long, new_capture,
-    save_chosen,
+    Captures, Delivered, Delivery, Dismiss, Preview, Session, capture_folder, save_chosen,
+    take_picture,
 };
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -44,6 +44,8 @@ struct Fake {
     no_copy: bool,
     /// Read-only mode is switched on while the bin is counted.
     read_only_while_counting: Option<Arc<AtomicBool>>,
+    /// Esc is pressed while an app is started, which then does not start.
+    launch_stopped: Option<Stops>,
 }
 
 impl Fake {
@@ -173,7 +175,15 @@ impl Platform for Fake {
             _ => Err(FetchError::Timeout),
         }
     }
-    fn set_wallpaper(&self, png: &[u8], stamp: &str) -> Result<(), SystemError> {
+    fn set_wallpaper(
+        &self,
+        png: &[u8],
+        stamp: &str,
+        allowed: &dyn Fn() -> bool,
+    ) -> Result<(), SystemError> {
+        if !allowed() {
+            return Err(SystemError::new(ErrorKind::Failed, "Read-only mode is on"));
+        }
         self.note(format!(
             "wallpaper {stamp} {}",
             png.last().copied().unwrap_or(0)
@@ -184,8 +194,9 @@ impl Platform for Fake {
         self.note(format!("write {path}"));
         Ok(())
     }
-    fn open_setup(&self) -> bool {
-        self.note("setup".into());
+    fn open_app_settings(&self, ticket: Ticket) -> bool {
+        self.note("settings".into());
+        assert!(!ticket.ended());
         true
     }
     fn start_dictation(&self) -> bool {
@@ -299,6 +310,10 @@ impl Platform for Fake {
     }
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
         self.note(format!("launch {}", app.target));
+        if let Some(stops) = &self.launch_stopped {
+            stops.stop();
+            return Err(SystemError::new(ErrorKind::Failed, "Stopped."));
+        }
         Ok(())
     }
 }
@@ -663,14 +678,23 @@ fn a_deleted_row_takes_its_turn_and_its_answer_with_it() {
 }
 
 #[test]
-fn open_settings_opens_the_first_run_screen() {
+fn open_settings_opens_the_settings_window() {
     let fake = Fake::default();
-    let opened = send(&fake, &Kept::default(), "open settings", &json!({}));
-    assert_eq!(
-        opened["cards"][0]["title"], "Opening the welcome tour",
-        "{opened}"
-    );
-    assert_eq!(*fake.log.borrow(), ["setup"]);
+    let kept = Kept::default();
+    let opened = send(&fake, &kept, "open settings", &json!({}));
+    assert_eq!(opened["cards"][0]["title"], "Opening settings", "{opened}");
+    assert_eq!(*fake.log.borrow(), ["settings"]);
+
+    // Stopped before it was answered: nothing opens.
+    let ticket = kept.stops.request();
+    kept.stops.stop();
+    let request = json!({ "text": "open settings", "source": "text" });
+    let stopped = with_machine(&fake, &kept, &ticket, &|| false, |machine| {
+        submit(&request, &json!({}), machine)
+    })
+    .unwrap();
+    assert_eq!(stopped["cards"], json!([]), "{stopped}");
+    assert_eq!(*fake.log.borrow(), ["settings"]);
 }
 
 #[test]
@@ -842,6 +866,18 @@ fn a_screenshot_is_saved_unless_the_request_is_stopped_or_read_only_mode_comes_o
 }
 
 #[test]
+fn a_stop_while_an_app_is_started_tells_no_failure() {
+    let kept = Kept::default();
+    let fake = Fake {
+        launch_stopped: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    let answer = send(&fake, &kept, "open chrome", &json!({}));
+    assert_eq!(answer["cards"], json!([]));
+    assert_eq!(fake.log.borrow().len(), 1, "{:?}", fake.log.borrow());
+}
+
+#[test]
 fn no_screenshot_is_taken_while_sensitive_programs_are_to_be_covered() {
     let fake = Fake::default();
     let covered = json!({ "guardian": { "coverInCaptures": true } });
@@ -866,17 +902,71 @@ fn a_screenshot_that_cannot_be_taken_away_is_told_outside_the_bar() {
     );
 }
 
+/// A screenshot as the app takes it for Capture Studio and delivers it as the settings say, its preview shown at once.
+fn deliver_new(
+    fake: &Fake,
+    settings: &Value,
+    captures: &Captures,
+    ended: &dyn Fn() -> bool,
+) -> Delivered {
+    let never = || false;
+    let asked = captures.ask();
+    let Some(picture) = take_picture(settings, fake, &never, ended).unwrap() else {
+        return Delivered::Ended;
+    };
+    let delivery = Delivery {
+        settings,
+        platform: fake,
+        captures,
+        asked,
+        read_only: &never,
+    };
+    if settings["capture"]["openStudio"] != false {
+        delivery.previewed(&picture, Some("Shot"), || Preview::Shown)
+    } else {
+        delivery.unseen(&picture, Some("Shot"), ended)
+    }
+}
+
+/// A picture that is delivered to the preview, which comes up after `up` runs.
+fn deliver_to_preview(
+    fake: &Fake,
+    settings: &Value,
+    name: Option<&str>,
+    read_only: &dyn Fn() -> bool,
+    up: impl FnOnce() -> Preview,
+) -> Delivered {
+    let captures = Captures::default();
+    let delivery = Delivery {
+        settings,
+        platform: fake,
+        captures: &captures,
+        asked: captures.ask(),
+        read_only,
+    };
+    delivery.previewed(&small_picture(), name, up)
+}
+
+fn small_picture() -> Picture {
+    Picture {
+        png: b"\x89PNG\r\n\x1a\n".to_vec(),
+        width: 1,
+        height: 1,
+        shows: None,
+        asked: 0,
+    }
+}
+
 #[test]
 fn new_capture_saves_only_what_the_settings_say() {
-    let never = || false;
     let log_of = |capture: Value| {
         let fake = Fake::default();
         let settings = json!({ "capture": capture });
-        let taken = new_capture(&settings, &fake, "Shot", &never, &never).unwrap();
-        let Taken::Picture(picture) = taken else {
-            panic!("{taken:?}");
+        let delivered = deliver_new(&fake, &settings, &Captures::default(), &|| false);
+        let Delivered::Kept { saved, .. } = delivered else {
+            panic!("{delivered:?}");
         };
-        (picture.saved, fake.log.into_inner())
+        (saved, fake.log.into_inner())
     };
     // "Save automatically" off: the picture stays in memory.
     let kept_in_memory = (None, vec!["capture".to_string()]);
@@ -891,27 +981,88 @@ fn new_capture_saves_only_what_the_settings_say() {
 #[test]
 fn new_capture_writes_nothing_once_ended_or_read_only() {
     let never = || false;
+    // Ended before the screen is read: it is not read.
+    let fake = Fake::default();
+    let ended = take_picture(&json!({}), &fake, &never, &|| true);
+    assert!(matches!(ended, Ok(None)), "{ended:?}");
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+
     let fake = Fake::default();
     let after_the_capture = || !fake.log.borrow().is_empty();
-    let ended = new_capture(&json!({}), &fake, "Shot", &never, &after_the_capture);
-    assert!(matches!(ended, Ok(Taken::Ended)), "{ended:?}");
+    let ended = take_picture(&json!({}), &fake, &never, &after_the_capture);
+    assert!(matches!(ended, Ok(None)), "{ended:?}");
     assert_eq!(*fake.log.borrow(), ["capture"]);
 
     let fake = Fake::default();
     let after_the_capture = || !fake.log.borrow().is_empty();
-    let refused = new_capture(&json!({}), &fake, "Shot", &after_the_capture, &never);
+    let refused = take_picture(&json!({}), &fake, &after_the_capture, &never);
     assert!(refused.is_err(), "{refused:?}");
     assert_eq!(*fake.log.borrow(), ["capture"]);
 
-    // Ended while it was written: the file is taken away again.
+    // Ended while it was written, without a preview: the file is taken away again.
     let fake = Fake::default();
     let after_the_save = || fake.log.borrow().len() > 1;
-    let ended = new_capture(&json!({}), &fake, "Shot", &never, &after_the_save);
-    assert!(matches!(ended, Ok(Taken::Ended)), "{ended:?}");
+    let settings = json!({ "capture": { "openStudio": false } });
+    let ended = deliver_new(&fake, &settings, &Captures::default(), &after_the_save);
+    assert_eq!(ended, Delivered::Ended);
     assert_eq!(
         *fake.log.borrow(),
         ["capture", "save Shot", "remove /pictures/Shot.png"]
     );
+}
+
+#[test]
+fn the_preview_comes_before_the_clipboard_and_the_file() {
+    let fake = Fake::default();
+    let never = || false;
+    let settings = json!({ "capture": { "autoCopy": true } });
+    let kept = deliver_to_preview(&fake, &settings, Some("Shot"), &never, || {
+        fake.note("preview".into());
+        Preview::Shown
+    });
+    assert_eq!(
+        kept,
+        Delivered::Kept {
+            saved: Some("/pictures/Shot.png".into()),
+            unsaved: false
+        }
+    );
+    assert_eq!(*fake.log.borrow(), ["preview", "copy", "save Shot"]);
+
+    // Ended before it was on screen: nothing of it is kept.
+    fake.log.borrow_mut().clear();
+    let dropped = deliver_to_preview(&fake, &settings, Some("Shot"), &never, || Preview::Dropped);
+    assert_eq!(dropped, Delivered::Ended);
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+
+    // A preview that does not come up in time keeps it all the same.
+    deliver_to_preview(&fake, &settings, Some("Shot"), &never, || Preview::Late);
+    assert_eq!(*fake.log.borrow(), ["copy", "save Shot"]);
+
+    // A command saved it already: it is only copied.
+    fake.log.borrow_mut().clear();
+    deliver_to_preview(&fake, &settings, None, &never, || Preview::Shown);
+    assert_eq!(*fake.log.borrow(), ["copy"]);
+}
+
+#[test]
+fn a_slow_capture_does_not_take_the_clipboard_from_a_newer_one() {
+    let fake = Fake::default();
+    let never = || false;
+    let captures = Captures::default();
+    let settings = json!({ "capture": { "autoCopy": true } });
+    let delivery = Delivery {
+        settings: &settings,
+        platform: &fake,
+        captures: &captures,
+        asked: captures.ask(),
+        read_only: &never,
+    };
+    delivery.previewed(&small_picture(), Some("Long"), || {
+        captures.ask();
+        Preview::Shown
+    });
+    assert_eq!(*fake.log.borrow(), ["save Long"]);
 }
 
 #[test]
@@ -1096,66 +1247,74 @@ fn the_last_answer_is_said_again_and_copied() {
 #[test]
 fn a_long_picture_is_neither_saved_nor_copied_once_read_only() {
     let fake = Fake::default();
-    let picture = Picture {
-        png: vec![1],
-        width: 1,
-        height: 2,
-        shows: None,
-        asked: 0,
-    };
     let settings = json!({ "capture": { "autoCopy": true } });
     // Read-only mode came on while it scrolled.
-    let kept = keep_long(&settings, &fake, "Long", &picture, &|| true);
-    assert_eq!((kept.saved, kept.unsaved), (None, false));
+    let kept = deliver_to_preview(&fake, &settings, Some("Long"), &|| true, || Preview::Shown);
+    let nothing = Delivered::Kept {
+        saved: None,
+        unsaved: false,
+    };
+    assert_eq!(kept, nothing);
     assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
 
-    // Or while it was saved.
-    let after_the_save = || !fake.log.borrow().is_empty();
-    let kept = keep_long(&settings, &fake, "Long", &picture, &after_the_save);
-    assert_eq!(kept.saved.as_deref(), Some("/pictures/Long.png"));
-    assert_eq!(*fake.log.borrow(), ["save Long"]);
+    // Or while its preview was put up.
+    let on = Cell::new(false);
+    deliver_to_preview(&fake, &settings, Some("Long"), &|| on.get(), || {
+        on.set(true);
+        Preview::Shown
+    });
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+
+    // Or while it was copied.
+    let after_the_copy = || !fake.log.borrow().is_empty();
+    let kept = deliver_to_preview(&fake, &settings, Some("Long"), &after_the_copy, || {
+        Preview::Shown
+    });
+    assert_eq!(kept, nothing);
+    assert_eq!(*fake.log.borrow(), ["copy"]);
 
     fake.log.borrow_mut().clear();
-    keep_long(&settings, &fake, "Long", &picture, &|| false);
-    assert_eq!(*fake.log.borrow(), ["save Long", "copy"]);
+    deliver_to_preview(&fake, &settings, Some("Long"), &|| false, || Preview::Shown);
+    assert_eq!(*fake.log.borrow(), ["copy", "save Long"]);
 }
 
 #[test]
 fn an_idle_preview_closes_after_the_set_time() {
     let mut dismiss = Dismiss::default();
-    dismiss.arm(3, 1_000);
+    dismiss.arm("a", 3, 1_000);
     assert_eq!(dismiss.wait(1_000), Some(3_000));
-    assert!(!dismiss.fire(3_999));
+    assert_eq!(dismiss.fire(3_999), None);
     // What the user does starts the time again.
     dismiss.activity(false, 3_500);
-    assert!(!dismiss.fire(4_000));
-    assert!(dismiss.fire(6_500));
-    assert!(!dismiss.fire(10_000));
+    assert_eq!(dismiss.fire(4_000), None);
+    // It says whose time is over: a preview that has replaced it by then is left alone.
+    assert_eq!(dismiss.fire(6_500).as_deref(), Some("a"));
+    assert_eq!(dismiss.fire(10_000), None);
     // Closed or replaced, or never: nothing is due.
-    dismiss.arm(3, 0);
+    dismiss.arm("b", 3, 0);
     dismiss.disarm();
     assert_eq!(dismiss.wait(0), None);
-    dismiss.arm(0, 0);
+    dismiss.arm("c", 0, 0);
     assert_eq!(dismiss.wait(0), None);
 }
 
 #[test]
 fn a_preview_stays_while_it_is_worked_at_or_another_capture_runs() {
     let mut dismiss = Dismiss::default();
-    dismiss.arm(1, 0);
+    dismiss.arm("a", 1, 0);
     // A menu or an edit is open.
     dismiss.activity(true, 500);
-    assert!(!dismiss.fire(60_000));
+    assert_eq!(dismiss.fire(60_000), None);
     dismiss.activity(false, 60_000);
-    assert!(dismiss.fire(61_000));
+    assert_eq!(dismiss.fire(61_000).as_deref(), Some("a"));
     // A scroll capture or "New capture" runs.
-    dismiss.arm(1, 0);
+    dismiss.arm("b", 1, 0);
     dismiss.hold();
     dismiss.activity(false, 500);
-    assert!(!dismiss.fire(60_000));
+    assert_eq!(dismiss.fire(60_000), None);
     dismiss.release(60_000);
-    assert!(!dismiss.fire(60_999));
-    assert!(dismiss.fire(61_000));
+    assert_eq!(dismiss.fire(60_999), None);
+    assert_eq!(dismiss.fire(61_000).as_deref(), Some("b"));
 }
 
 #[test]
@@ -1164,52 +1323,21 @@ fn a_long_picture_that_cannot_be_copied_is_said_so() {
         no_copy: true,
         ..Fake::default()
     };
-    let picture = Picture {
-        png: vec![1],
-        width: 1,
-        height: 2,
-        shows: None,
-        asked: 0,
-    };
     let settings = json!({ "capture": { "autoCopy": true } });
-    let kept = keep_long(&settings, &fake, "Long", &picture, &|| false);
-    assert_eq!(kept.saved.as_deref(), Some("/pictures/Long.png"));
+    let kept = deliver_to_preview(&fake, &settings, Some("Long"), &|| false, || Preview::Shown);
+    let saved = Delivered::Kept {
+        saved: Some("/pictures/Long.png".into()),
+        unsaved: false,
+    };
+    assert_eq!(kept, saved);
     assert_eq!(
         *fake.log.borrow(),
         [
-            "save Long",
             "copy",
-            "notify Screenshot not copied: Use Copy in the preview."
+            "notify Screenshot not copied: Use Copy in the preview.",
+            "save Long"
         ]
     );
-}
-
-#[test]
-fn a_capture_ended_while_it_is_copied_is_not_opened() {
-    let fake = Fake::default();
-    let picture = Picture {
-        png: vec![1],
-        width: 1,
-        height: 1,
-        shows: None,
-        asked: 0,
-    };
-    let settings = json!({ "capture": { "autoCopy": true } });
-    // Esc, "stop", closing the Studio or a later capture while it is copied.
-    let while_copied = || !fake.log.borrow().is_empty();
-    assert!(!hand_over(
-        &settings,
-        &fake,
-        &picture,
-        &|| false,
-        &while_copied
-    ));
-    assert_eq!(*fake.log.borrow(), ["copy"]);
-    // Ended before: not even copied.
-    fake.log.borrow_mut().clear();
-    assert!(!hand_over(&settings, &fake, &picture, &|| false, &|| true));
-    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
-    assert!(hand_over(&settings, &fake, &picture, &|| false, &|| false));
 }
 
 #[test]
@@ -1281,16 +1409,30 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
         ]
     );
     // "Set as wallpaper" takes the picture as the page shows it, and nothing that is none.
-    assert_eq!(session.wallpaper(Some(&png(3)), "now", &fake)["ok"], true);
+    let never = || false;
     assert_eq!(
-        session.wallpaper(Some(b"GIF89a"), "then", &fake)["ok"],
+        session.wallpaper(Some(&png(3)), "now", &fake, &never)["ok"],
+        true
+    );
+    assert_eq!(
+        session.wallpaper(Some(b"GIF89a"), "then", &fake, &never)["ok"],
+        false
+    );
+    // In read-only mode nothing is set, also when it is switched on while the picture is written.
+    assert_eq!(
+        session.wallpaper(None, "later", &fake, &|| true)["ok"],
+        false
+    );
+    let asked = Cell::new(false);
+    let meanwhile = || asked.replace(true);
+    assert_eq!(
+        session.wallpaper(None, "later", &fake, &meanwhile)["ok"],
         false
     );
     assert_eq!(fake.log.borrow()[4..], ["wallpaper now 3"]);
     // "Save as" offers the file of the version shown, and writes only a .png that was chosen.
     assert_eq!(session.written(false), None);
     let shown = session.shown(Some(&png(4))).unwrap();
-    let never = || false;
     assert_eq!(
         save_chosen(&shown, "/home/me/a.PNG", &fake, &never, &never)["ok"],
         true
@@ -1318,18 +1460,13 @@ fn capture_studio_saves_into_the_folder_set_for_screenshots_and_the_command_does
     let fake = Fake::default();
     send(&fake, &Kept::default(), "take a screenshot", &json!({}));
     assert_eq!(fake.studio_saves.get(), 0);
-    let picture = || Picture {
-        png: b"\x89PNG\r\n\x1a\n".to_vec(),
-        width: 1,
-        height: 1,
-        shows: None,
-        asked: 0,
-    };
-    new_capture(&json!({}), &fake, "Shot", &|| false, &|| false).unwrap();
-    keep_long(&json!({}), &fake, "Long", &picture(), &|| false);
-    let mut session = Session::new("s".to_string(), picture(), None, NOW);
+    deliver_new(&fake, &json!({}), &Captures::default(), &|| false);
+    deliver_to_preview(&fake, &json!({}), Some("Long"), &|| false, || {
+        Preview::Shown
+    });
+    let mut session = Session::new("s".to_string(), small_picture(), None, NOW);
     session.save(None, "Beekeeper", &fake);
-    session.save(Some(&picture().png), "Beekeeper", &fake);
+    session.save(Some(&small_picture().png), "Beekeeper", &fake);
     assert_eq!(fake.studio_saves.get(), 4);
 
     // The folder of the settings is taken only when it is a usable absolute path.

@@ -24,6 +24,7 @@ use tauri::{
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 use crate::desk::Desk;
+use crate::escape;
 use crate::microphone;
 use crate::shell::{self, ASSISTANT, Shell};
 use crate::speech;
@@ -31,7 +32,6 @@ use crate::speech;
 pub const PILL: &str = "dictation";
 /// How long the pill's page may take to come up.
 const READY_WAIT: Duration = Duration::from_secs(10);
-const ESCAPE: &str = "Escape";
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -45,7 +45,6 @@ pub struct AppPorts {
     /// Held while the pill's window is made: the warm-up and a first dictation can both ask for it.
     making: Mutex<()>,
     ready: (Mutex<bool>, Condvar),
-    escape: AtomicBool,
     /// The wake word waits while a dictation has the microphone.
     paused: AtomicBool,
     /// The pill's page records: only then is it given the microphone.
@@ -64,7 +63,6 @@ pub fn state(app: &AppHandle) -> State {
         typist: Mutex::new(platform.typing_system()),
         making: Mutex::new(()),
         ready: (Mutex::new(false), Condvar::new()),
-        escape: AtomicBool::new(false),
         paused: AtomicBool::new(false),
         recording: AtomicBool::new(false),
         started: Instant::now(),
@@ -127,6 +125,11 @@ pub fn abort(app: &AppHandle, reason: String) {
     off_main(app, move |dictation| dictation.abort(&reason));
 }
 
+/// `dictation:finish`: the pill's button, where the app hears the dictation itself.
+pub fn finish(app: &AppHandle) {
+    off_main(app, |dictation| dictation.finish());
+}
+
 /// `dictation:submit`, which waits for the words to be heard and typed: call it off the main thread.
 pub fn submit(app: &AppHandle, samples: &[f32]) -> Value {
     app.state::<State>().0.submit(samples)
@@ -146,12 +149,6 @@ pub fn shortcut(settings: &Value) -> Option<Shortcut> {
         .for_system()
         .parse()
         .ok()
-}
-
-pub fn is_escape(shortcut: &Shortcut) -> bool {
-    ESCAPE
-        .parse::<Shortcut>()
-        .is_ok_and(|escape| escape == *shortcut)
 }
 
 fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
@@ -361,19 +358,21 @@ impl Ports for AppPorts {
         }
     }
 
+    // Until speech's listen.rs lands, the pill records and hands its recording over (`dictation:submit`).
+    fn hears_itself(&self) -> bool {
+        false
+    }
+
+    fn listen(&self, _session: u64, _language: &str) -> Result<(), String> {
+        Err("The app does not hear a dictation itself yet.".to_string())
+    }
+
+    fn finish_listening(&self) {}
+
+    fn cancel_listening(&self) {}
+
     fn escape(&self, armed: bool) {
-        if self.escape.swap(armed, Ordering::AcqRel) == armed {
-            return;
-        }
-        let shortcuts = self.app.global_shortcut();
-        let done = if armed {
-            shortcuts.register(ESCAPE)
-        } else {
-            shortcuts.unregister(ESCAPE)
-        };
-        if let Err(error) = done {
-            eprintln!("Esc is not the dictation's: {error}");
-        }
+        escape::dictating(&self.app, armed);
     }
 
     fn stop_running(&self) {

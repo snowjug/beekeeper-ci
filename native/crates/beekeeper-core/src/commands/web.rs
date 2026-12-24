@@ -2,6 +2,7 @@
 //! the commands that take some of the same words, until those have their own ports.
 
 pub(crate) mod apps;
+mod browsers;
 mod domain;
 mod guards;
 pub(crate) mod js;

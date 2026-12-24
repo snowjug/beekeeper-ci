@@ -21,6 +21,7 @@ use crate::desk;
 use crate::dictation;
 use crate::listen;
 use crate::onboarding::ONBOARDING;
+use crate::preferences::SETTINGS;
 use crate::shell::{self, Shell};
 
 /// How long after the microphone failed it is asked for again.
@@ -179,15 +180,17 @@ fn tell_off(app: &AppHandle, problem: WakeProblem) {
     desk::notify(app, "Wake word is off", problem.message());
 }
 
-/// What the first-run screen shows of the listener (`voice:wakeStatus`, the app's `WorkerStatus`).
+/// What the first-run screen and the settings show of the listener (`voice:wakeStatus`, the app's `WorkerStatus`).
 fn report_status(app: &AppHandle, state: &str, message: Option<&str>) {
     let mut status = json!({ "state": state });
     if let Some(message) = message {
         status["message"] = message.into();
     }
     *app.state::<Wake>().said() = Some(status.clone());
-    if app.get_webview_window(ONBOARDING).is_some() {
-        shell::send(app, ONBOARDING, "voice:wakeStatus", status);
+    for page in [ONBOARDING, SETTINGS] {
+        if app.get_webview_window(page).is_some() {
+            shell::send(app, page, "voice:wakeStatus", status.clone());
+        }
     }
 }
 

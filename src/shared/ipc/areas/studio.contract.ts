@@ -172,6 +172,10 @@ export const studioInvokeSchemas = {
 
 export const studioEventSchemas = {
   'studio:session': out<StudioSession>(),
-  'studio:cancel': out<{ reason: 'escape' | 'blur' | 'api' | 'display-change' }>(),
+  /** `sessionId`: only the preview with this id is meant; one that has replaced it stays. */
+  'studio:cancel': out<{
+    reason: 'escape' | 'blur' | 'api' | 'display-change';
+    sessionId?: string;
+  }>(),
   'pin:update': out<PinInfo>(),
 };

@@ -1,4 +1,3 @@
-import { BROWSER_TITLES } from '@shared/browsers';
 import type { SearchCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { defineCommand } from '../types';
@@ -7,6 +6,7 @@ import {
   openIn,
   resolveBrowser,
   searchBrowser,
+  spokenWhere,
   youtubeInBrowser,
   type BrowserAsked,
 } from './browsers';
@@ -87,7 +87,7 @@ export const youtubeCommand = defineCommand<YouTubeSlots>({
     const browser = resolveBrowser(asked, ctx);
     let opened = false;
     try {
-      opened = await openIn(ctx.services.ui, url, browser);
+      opened = await openIn(ctx.services.ui, url, browser, ctx.signal);
     } catch (error) {
       ctx.logger.warn('Could not open a web search:', failureForLog(error));
     }
@@ -103,13 +103,12 @@ export const youtubeCommand = defineCommand<YouTubeSlots>({
       copyText: query,
     };
     if (!opened) {
-      const failure = browserFailure(ctx, browser);
+      const failure = browserFailure(ctx, browser, asked);
       return { cards: [card, ...failure.cards], speech: failure.speech, failed: true };
     }
-    const where = browser === undefined ? '' : ` in ${BROWSER_TITLES[browser]}`;
     return {
       cards: [card],
-      speech: `Searching YouTube for ${spoken(query)}${where}.`,
+      speech: `Searching YouTube for ${spoken(query)}${spokenWhere(asked, browser)}.`,
       autoCloseMs: 3000,
     };
   },

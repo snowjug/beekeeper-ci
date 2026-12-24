@@ -39,8 +39,12 @@ export function AboutSection() {
       <SettingsGroup title="Details">
         <dl className="divide-y divide-line">
           <Fact label="Version" value={info?.version ?? '...'} />
-          <Fact label="Electron" value={info?.electron ?? '...'} />
-          <Fact label="Chromium" value={info?.chrome ?? '...'} />
+          {info?.electron === '' ? null : (
+            <>
+              <Fact label="Electron" value={info?.electron ?? '...'} />
+              <Fact label="Chromium" value={info?.chrome ?? '...'} />
+            </>
+          )}
           {info && info.osBuild > 0 ? (
             <Fact label="Windows build" value={String(info.osBuild)} />
           ) : null}

@@ -4,8 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use beekeeper_platform::documents;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::shell;
 
@@ -28,11 +27,13 @@ pub fn run(app: AppHandle, file: PathBuf) {
                     continue;
                 }
                 // None: another program holds it; it is looked at again.
-                let Some(settings) = documents::settings(&file) else {
-                    continue;
-                };
-                seen = Some(now);
-                shell::on_main(&app, move |app| shell::apply_settings(app, settings));
+                let shell = app.state::<shell::Shell>();
+                let taken = shell.settings_file().is_some_and(|settings| {
+                    settings.read(|settings| shell::apply_later(&app, &settings))
+                });
+                if taken {
+                    seen = Some(now);
+                }
             }
         });
     if let Err(error) = spawned {

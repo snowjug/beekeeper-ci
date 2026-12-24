@@ -4,6 +4,7 @@ import { SettingsGroup } from '@renderer/components/forms';
 import { DESKDIVE_WINDOWS_X64 } from '@shared/hive/engine';
 import { modelManifest } from '@shared/models';
 import { SPEECH_PACKS, type SpeechPackId } from '@shared/speech/packs';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 
 export interface NetworkUse {
   icon: IconName;
@@ -171,16 +172,42 @@ export const NETWORK_USES: readonly NetworkUse[] = [
   },
 ];
 
+/** What the Rust app can send, so far: the entries above that it has, its web search told as it works. */
+const NATIVE_USES: readonly NetworkUse[] = [
+  'Weather',
+  'Automatic weather location',
+  'Dictionary',
+  'Web search, Translate and websites',
+  'Voice model download',
+  'Natural voice download',
+  'Whisper speech models',
+].flatMap((title) =>
+  NETWORK_USES.filter((use) => use.title === title).map((use) =>
+    title === 'Web search, Translate and websites'
+      ? {
+          ...use,
+          title: 'Web search and websites',
+          text: '"search ..." and typed words that no command understands open bing.com in your default browser; spoken ones show a Search button first. "google ..." and "... on youtube" open those sites with your words, and "open github.com" opens that address. Beekeeper sends nothing itself: your browser asks the site.',
+        }
+      : use,
+  ),
+);
+
 /** Everything that can touch the network, in plain words. Anything not listed stays on this PC. */
 export function NetworkList() {
+  const native = inNativeApp();
   return (
     <SettingsGroup
       title="What can use the internet"
       footer="Everything else happens on this PC."
-      more="Everything else, including speech recognition, reading text from the screen and your notes, happens on this PC. What a task reads or sees goes only to the model that you chose to plan it: to a model on this PC it stays here."
+      more={
+        native
+          ? 'Everything else, including speech recognition and your notes, happens on this PC.'
+          : 'Everything else, including speech recognition, reading text from the screen and your notes, happens on this PC. What a task reads or sees goes only to the model that you chose to plan it: to a model on this PC it stays here.'
+      }
     >
       <ul className="divide-y divide-line">
-        {NETWORK_USES.map((use) => (
+        {(native ? NATIVE_USES : NETWORK_USES).map((use) => (
           <li key={use.title} className="flex items-start gap-3 px-4 py-3">
             <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-sunken text-accent-text">
               <Icon name={use.icon} size={16} />
