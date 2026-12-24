@@ -85,7 +85,8 @@ app; it is unsigned, so SmartScreen warns on its first run. A release build upda
 asks GitHub shortly after starting and every six hours (Settings > Updates, "Update automatically") or when you press
 "Check for updates", downloads a newer installer, checks its size and SHA-256 against what GitHub lists, and runs it when
 you press "Restart to update", once your notes, timers and history are saved. Unlike the Electron app it installs
-nothing by itself when you quit. The CI's "Rust Preview" and development builds don't update themselves.
+nothing by itself when you quit. The CI's "Rust Preview" and development builds don't update themselves. The tray's
+**Check for updates** opens Settings > Updates and checks.
 
 ## Taking over from the Electron app
 
@@ -124,13 +125,14 @@ the system to match it.
 ## Smart answers
 
 What no command reads goes to the model chosen in the first-run screen or Settings > AI: the app's own model on this PC
-(downloaded once, about 1.7 GB), your key for OpenAI, Gemini, Claude or Azure, an Ollama on this PC, or none. While the
-model on this PC is chosen, or "Keep questions on this PC" is on, no model off this PC is asked and no search is opened
-for words that nothing read. With the toggle on, a model's call sends nothing off the PC; with the model on this PC,
-what a model would send (a search, a video, a place, a page) is asked about first, with the words in the question; a
-weather question with no place names the saved city, or says that it finds the PC from its internet address. The setup's
-**Do what you ask** (`ai.agentEnabled`) lets the model act through Guardian, asking about each step or only the risky
-ones.
+(downloaded once, about 1.7 GB; a quit or restart that cuts the download off is made up at the next start, a Cancel is
+not), your key for OpenAI, Gemini, Claude or Azure, an Ollama on this PC, or none. A question asked while the model on
+this PC downloads or starts says so. While the model on this PC is chosen, or "Keep questions on this PC" is on, no model
+off this PC is asked and no search is opened for words that nothing read. With the toggle on, a model's call sends
+nothing off the PC; with the model on this PC, what a model would send (a search, a video, a place, a page) is asked
+about first, with the words in the question; a weather question with no place names the saved city, or says that it finds
+the PC from its internet address. The setup's **Do what you ask** (`ai.agentEnabled`) lets the model act through
+Guardian, asking about each step or only the risky ones.
 
 ## Speech models
 
