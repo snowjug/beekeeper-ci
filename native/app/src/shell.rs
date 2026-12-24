@@ -1301,6 +1301,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let asking = app.clone();
     app.state::<SystemPlatform>()
         .models_with(move |settings| asking.state::<Models>().providers(&asking, settings));
+    let waiting = app.clone();
+    app.state::<SystemPlatform>()
+        .pending_with(move |settings| waiting.state::<Models>().pending(settings));
     let settings = app.state::<Shell>().settings();
     app.state::<Models>().follow(app, &settings);
     app.state::<Models>().resume(&settings);

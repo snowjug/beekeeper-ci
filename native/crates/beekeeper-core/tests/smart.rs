@@ -51,6 +51,8 @@ struct Fake {
     keyed: bool,
     /// The app's own model server, where it is ready.
     own: Option<Provider>,
+    /// Why the chosen model on this PC can't be asked yet.
+    pending: Option<String>,
     /// The steps written down, as "verdict command".
     records: RefCell<Vec<String>>,
     unwritable: bool,
@@ -88,6 +90,9 @@ impl Platform for Fake {
     fn providers(&self, settings: &Value) -> Vec<Provider> {
         let key = |_: &str, _: &str| self.keyed.then(|| "key".into());
         llm::providers(settings, key, self.own.clone())
+    }
+    fn model_pending(&self, _: &Value) -> Option<String> {
+        self.pending.clone()
     }
     fn front_app(&self) -> Option<String> {
         self.selected.as_ref().map(|_| "chrome".into())
@@ -714,6 +719,19 @@ fn with_keep_questions_here_or_private_words_a_model_sends_nothing_off_this_pc()
     say(&fake, "put the tube on", &here);
     assert_eq!(fake.done().len(), 1, "{:?}", fake.done());
     assert!(fake.done()[0].contains("youtube.com"), "{:?}", fake.done());
+}
+
+#[test]
+fn a_question_before_the_chosen_model_is_ready_says_so_and_searches_nothing() {
+    let settings =
+        json!({ "ai": { "agentEnabled": true, "localModel": true, "preferredFast": "local" } });
+    let fake = Fake {
+        pending: Some("45% downloaded.".into()),
+        ..Fake::default()
+    };
+    let answer = say(&fake, "why is the sky blue", &settings);
+    assert_eq!(titles(&answer), ["Your model isn't ready yet"]);
+    assert!(fake.done().is_empty(), "{:?}", fake.done());
 }
 
 #[test]

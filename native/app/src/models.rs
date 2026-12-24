@@ -166,6 +166,25 @@ impl Models {
         }
     }
 
+    /// Why the app's own model, when the settings ask for it, can't be asked yet.
+    pub fn pending(&self, settings: &Value) -> Option<String> {
+        if !wanted(settings) {
+            return None;
+        }
+        let status = self.local_state();
+        let bytes = |name: &str| status[name].as_u64().unwrap_or_default();
+        Some(match status["state"].as_str()? {
+            "downloading" => format!(
+                "{}% downloaded.",
+                bytes("receivedBytes") * 100 / bytes("totalBytes").max(1)
+            ),
+            "starting" => "It is starting.".to_string(),
+            "missing" => "Download it in Settings > AI.".to_string(),
+            "error" => "It didn't start. Check Settings > AI.".to_string(),
+            _ => return None,
+        })
+    }
+
     fn local_state(&self) -> Value {
         let Some(local) = &self.local else {
             return json!({ "state": "unsupported", "receivedBytes": 0, "totalBytes": 0 });
