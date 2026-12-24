@@ -102,8 +102,7 @@
     "phrases": [
       "edge",
       "microsoft edge",
-      "ms edge",
-      "edge browser"
+      "ms edge"
     ],
     "names": [
       "microsoft edge"
@@ -138,8 +137,7 @@
     "phrases": [
       "firefox",
       "mozilla firefox",
-      "fire fox",
-      "firefox browser"
+      "fire fox"
     ],
     "names": [
       "firefox",
@@ -147,19 +145,6 @@
     ],
     "processes": [
       "firefox"
-    ]
-  },
-  {
-    "display": "Brave",
-    "phrases": [
-      "brave",
-      "brave browser"
-    ],
-    "names": [
-      "brave"
-    ],
-    "processes": [
-      "brave"
     ]
   },
   {
