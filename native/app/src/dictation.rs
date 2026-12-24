@@ -10,7 +10,7 @@ use beekeeper_core::bar::Rect;
 use beekeeper_core::dictation::controller::{
     Alarm, Cancel, Dictation, Ports, Source, Target, Typed,
 };
-use beekeeper_core::dictation::{PILL_SIZE, pill_bounds};
+use beekeeper_core::dictation::{PILL_SIZE, listening_reads, pill_bounds};
 use beekeeper_core::hotkeys::Accelerator;
 use beekeeper_core::security::own_page;
 use beekeeper_platform::typing::TypingSystem;
@@ -28,7 +28,7 @@ use crate::escape;
 use crate::listen::{self, Heard, Mode};
 use crate::microphone;
 use crate::shell::{self, ASSISTANT, Shell};
-use crate::speech;
+use crate::speech::{self, Speech};
 
 pub const PILL: &str = "dictation";
 /// How long the pill's page may take to come up.
@@ -379,10 +379,10 @@ impl Ports for AppPorts {
         }
     }
 
-    /// The app hears a dictation itself wherever it can listen; its streaming recogniser hears no Hindi, which Whisper
-    /// reads from the pill's recording.
+    /// The app hears a dictation itself wherever it can listen in the dictation's language; else the pill records it.
     fn hears_itself(&self) -> bool {
-        listen::available(&self.app) && self.settings()["dictation"]["language"] != "hi"
+        listen::available(&self.app)
+            && listening_reads(&self.settings(), self.app.state::<Speech>().hears())
     }
 
     fn listen(&self, session: u64, _language: &str) -> Result<(), String> {

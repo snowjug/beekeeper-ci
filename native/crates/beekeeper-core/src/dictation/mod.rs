@@ -6,6 +6,7 @@ pub mod text;
 use std::sync::LazyLock;
 
 use regex_lite::Regex;
+use serde_json::Value;
 
 use crate::bar::Rect;
 
@@ -152,6 +153,17 @@ pub mod messages {
     pub const MIC_OFF: &str = "The microphone is off in Settings > Guardian";
     pub const MIC_MISSING: &str = "No microphone found. Pick one in Settings > Voice";
     pub const MIC_BUSY: &str = "Another app is using the microphone";
+}
+
+/// Whether the app's own listening reads a dictation in the language that it is set to; else the pill records it and
+/// Whisper reads it. The listening hears English, and reads again with Whisper what may not be, only where the voice is
+/// not set to English; it reads no Hindi itself.
+pub fn listening_reads(settings: &Value, whisper: bool) -> bool {
+    match settings["dictation"]["language"].as_str() {
+        Some("hi") => false,
+        Some("auto") => !whisper || settings["voice"]["language"] != "en",
+        _ => true,
+    }
 }
 
 /// What a failed transcription shows.

@@ -8,7 +8,7 @@ use beekeeper_core::dictation::controller::{
     Alarm, Cancel, Dictation, Phase, Ports, Source, Target, Timer, Typed,
 };
 use beekeeper_core::dictation::text::post_process;
-use beekeeper_core::dictation::{messages, privileged};
+use beekeeper_core::dictation::{listening_reads, messages, privileged};
 use serde_json::{Value, json};
 
 const EDITOR: Target = Target { id: 7, pid: 70 };
@@ -885,6 +885,25 @@ fn esc_still_stops_a_phrase_that_is_typed_past_the_wait_after_a_stop() {
     dictation.heard_phrase(heard, "one");
     assert!(dictation.ports().has("status cancelled"));
     assert!(!dictation.ports().has("status done"));
+}
+
+#[test]
+fn the_app_hears_a_dictation_only_in_a_language_that_it_reads() {
+    let reads = |dictation: &str, voice: &str, whisper| {
+        let settings =
+            json!({ "dictation": { "language": dictation }, "voice": { "language": voice } });
+        listening_reads(&settings, whisper)
+    };
+    assert!(reads("inherit", "en", true));
+    assert!(reads("en", "auto", true));
+    assert!(!reads("hi", "auto", true));
+    // Auto is English and Hindi: where the voice is set to English, only the pill's recording reads Hindi.
+    assert!(!reads("auto", "en", true));
+    assert!(reads("auto", "auto", true));
+    assert!(
+        reads("auto", "en", false),
+        "without Whisper, English is better than nothing"
+    );
 }
 
 #[test]
