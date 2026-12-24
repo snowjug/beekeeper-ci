@@ -98,7 +98,7 @@ export const openWebsiteCommand = defineCommand<OpenWebsiteSlots>({
     const browser = resolveBrowser(asked, ctx);
     let opened = false;
     try {
-      opened = await openIn(ctx.services.ui, url, browser);
+      opened = await openIn(ctx.services.ui, url, browser, ctx.signal);
     } catch (error) {
       ctx.logger.warn('Could not open a web address:', failureForLog(error));
     }

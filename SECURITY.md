@@ -1904,7 +1904,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   keep a picture from being written. None is taken while "Black out sensitive programs" is on, which this version cannot
   do yet.
 - Capture Studio gets the picture in memory and may only act on it: copy it, save it or its edit into the screenshots
-  folder (an edit never over the picture as taken), and move those files to the bin.
+  folder (an edit never over the picture as taken), move those files to the bin, and set it as the wallpaper (never in
+  read-only mode; a copy that did not become the wallpaper is not kept).
 - "Scroll capture" turns the mouse wheel only over the window of the picture, brought to the front, and takes only that
   window's part of the screen. It never scrolls a program of the built-in list (password managers, shells, the registry
   editor) or one that a rule says "never" (its title words matched as the Electron app matches them, and held to be

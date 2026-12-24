@@ -21,7 +21,7 @@ import type { TaskStatus } from '@shared/hive/task';
 import type { UsageService } from '../hive/extras/usage/ports';
 import type { ToolsServices } from '../hive/tools/services';
 import type { BrowserPreference } from '../memory/typed';
-import type { SystemApi } from '../system/types';
+import type { LastLook, SystemApi } from '../system/types';
 
 export type { Logger } from '@shared/logger';
 import type { Logger } from '@shared/logger';
@@ -303,8 +303,16 @@ export interface UiBridge {
   copyToClipboard(text: string): void;
   /** Plain text of the most recent answer card, or null. */
   getLastAnswerText(): string | null;
-  /** Opens an http(s) URL in the named browser, or the default one. False if the URL was rejected or the browser did not start. */
-  openExternal(url: string, browser?: BrowserId): Promise<boolean>;
+  /**
+   * Opens an http(s) URL in the named browser, or the default one. False if the URL was rejected or the browser did not start. A named browser is looked for first: `options` stop it after all.
+   */
+  openExternal(url: string, browser?: BrowserId, options?: OpenInOptions): Promise<boolean>;
+}
+
+/** What a browser that is looked for first is given: the stop of the request, and a last look before it is started. */
+export interface OpenInOptions {
+  signal?: AbortSignal;
+  lastLook?: LastLook;
 }
 
 /**

@@ -173,7 +173,15 @@ impl Platform for Fake {
             _ => Err(FetchError::Timeout),
         }
     }
-    fn set_wallpaper(&self, png: &[u8], stamp: &str) -> Result<(), SystemError> {
+    fn set_wallpaper(
+        &self,
+        png: &[u8],
+        stamp: &str,
+        allowed: &dyn Fn() -> bool,
+    ) -> Result<(), SystemError> {
+        if !allowed() {
+            return Err(SystemError::new(ErrorKind::Failed, "Read-only mode is on"));
+        }
         self.note(format!(
             "wallpaper {stamp} {}",
             png.last().copied().unwrap_or(0)
@@ -1133,39 +1141,40 @@ fn a_long_picture_is_neither_saved_nor_copied_once_read_only() {
 #[test]
 fn an_idle_preview_closes_after_the_set_time() {
     let mut dismiss = Dismiss::default();
-    dismiss.arm(3, 1_000);
+    dismiss.arm("a", 3, 1_000);
     assert_eq!(dismiss.wait(1_000), Some(3_000));
-    assert!(!dismiss.fire(3_999));
+    assert_eq!(dismiss.fire(3_999), None);
     // What the user does starts the time again.
     dismiss.activity(false, 3_500);
-    assert!(!dismiss.fire(4_000));
-    assert!(dismiss.fire(6_500));
-    assert!(!dismiss.fire(10_000));
+    assert_eq!(dismiss.fire(4_000), None);
+    // It says whose time is over: a preview that has replaced it by then is left alone.
+    assert_eq!(dismiss.fire(6_500).as_deref(), Some("a"));
+    assert_eq!(dismiss.fire(10_000), None);
     // Closed or replaced, or never: nothing is due.
-    dismiss.arm(3, 0);
+    dismiss.arm("b", 3, 0);
     dismiss.disarm();
     assert_eq!(dismiss.wait(0), None);
-    dismiss.arm(0, 0);
+    dismiss.arm("c", 0, 0);
     assert_eq!(dismiss.wait(0), None);
 }
 
 #[test]
 fn a_preview_stays_while_it_is_worked_at_or_another_capture_runs() {
     let mut dismiss = Dismiss::default();
-    dismiss.arm(1, 0);
+    dismiss.arm("a", 1, 0);
     // A menu or an edit is open.
     dismiss.activity(true, 500);
-    assert!(!dismiss.fire(60_000));
+    assert_eq!(dismiss.fire(60_000), None);
     dismiss.activity(false, 60_000);
-    assert!(dismiss.fire(61_000));
+    assert_eq!(dismiss.fire(61_000).as_deref(), Some("a"));
     // A scroll capture or "New capture" runs.
-    dismiss.arm(1, 0);
+    dismiss.arm("b", 1, 0);
     dismiss.hold();
     dismiss.activity(false, 500);
-    assert!(!dismiss.fire(60_000));
+    assert_eq!(dismiss.fire(60_000), None);
     dismiss.release(60_000);
-    assert!(!dismiss.fire(60_999));
-    assert!(dismiss.fire(61_000));
+    assert_eq!(dismiss.fire(60_999), None);
+    assert_eq!(dismiss.fire(61_000).as_deref(), Some("b"));
 }
 
 #[test]
@@ -1291,16 +1300,30 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
         ]
     );
     // "Set as wallpaper" takes the picture as the page shows it, and nothing that is none.
-    assert_eq!(session.wallpaper(Some(&png(3)), "now", &fake)["ok"], true);
+    let never = || false;
     assert_eq!(
-        session.wallpaper(Some(b"GIF89a"), "then", &fake)["ok"],
+        session.wallpaper(Some(&png(3)), "now", &fake, &never)["ok"],
+        true
+    );
+    assert_eq!(
+        session.wallpaper(Some(b"GIF89a"), "then", &fake, &never)["ok"],
+        false
+    );
+    // In read-only mode nothing is set, also when it is switched on while the picture is written.
+    assert_eq!(
+        session.wallpaper(None, "later", &fake, &|| true)["ok"],
+        false
+    );
+    let asked = Cell::new(false);
+    let meanwhile = || asked.replace(true);
+    assert_eq!(
+        session.wallpaper(None, "later", &fake, &meanwhile)["ok"],
         false
     );
     assert_eq!(fake.log.borrow()[4..], ["wallpaper now 3"]);
     // "Save as" offers the file of the version shown, and writes only a .png that was chosen.
     assert_eq!(session.written(false), None);
     let shown = session.shown(Some(&png(4))).unwrap();
-    let never = || false;
     assert_eq!(
         save_chosen(&shown, "/home/me/a.PNG", &fake, &never, &never)["ok"],
         true

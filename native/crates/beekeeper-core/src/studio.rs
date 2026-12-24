@@ -228,6 +228,8 @@ pub fn keep_long(
 /// edit) or another capture runs. Times are milliseconds of one clock.
 #[derive(Debug, Default)]
 pub struct Dismiss {
+    /// The session of the preview that the time is of.
+    id: String,
     /// How long an idle preview stays; 0 while there is none to close.
     after: u64,
     busy: bool,
@@ -236,7 +238,8 @@ pub struct Dismiss {
 }
 
 impl Dismiss {
-    pub fn arm(&mut self, seconds: u64, now: u64) {
+    pub fn arm(&mut self, id: &str, seconds: u64, now: u64) {
+        self.id = id.to_string();
         self.after = seconds.saturating_mul(1000);
         self.busy = false;
         self.restart(now);
@@ -269,13 +272,13 @@ impl Dismiss {
         self.due.map(|due| due.saturating_sub(now))
     }
 
-    /// Whether it is due now. It fires once.
-    pub fn fire(&mut self, now: u64) -> bool {
+    /// The session whose preview is due now. It fires once.
+    pub fn fire(&mut self, now: u64) -> Option<String> {
         let due = self.due.is_some_and(|due| now >= due);
-        if due {
+        due.then(|| {
             self.disarm();
-        }
-        due
+            std::mem::take(&mut self.id)
+        })
     }
 
     fn restart(&mut self, now: u64) {
@@ -336,13 +339,23 @@ impl Session {
         if edited { &self.edited } else { &self.saved }.as_deref()
     }
 
-    /// "Set as wallpaper": the picture as the page shows it.
-    pub fn wallpaper(&self, edit: Option<&[u8]>, stamp: &str, platform: &dyn Platform) -> Value {
+    /// "Set as wallpaper": the picture as the page shows it. Nothing is written or changed in read-only mode, which is
+    /// asked again between writing the picture's copy and making it the background.
+    pub fn wallpaper(
+        &self,
+        edit: Option<&[u8]>,
+        stamp: &str,
+        platform: &dyn Platform,
+        read_only: &dyn Fn() -> bool,
+    ) -> Value {
+        if read_only() {
+            return result(false, "Read-only mode is on");
+        }
         let png = edit.unwrap_or(&self.picture.png);
         if !png.starts_with(PNG_START) {
             return unusable();
         }
-        match platform.set_wallpaper(png, stamp) {
+        match platform.set_wallpaper(png, stamp, &|| !read_only()) {
             Ok(()) => result(true, "Wallpaper updated"),
             Err(error) => result(false, &error.message),
         }

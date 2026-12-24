@@ -83,7 +83,7 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Dictionary definitions                                       | done                                  |
 | Calculator, unit conversion                                  | done                                  |
 | Timers, alarms, reminders, notes                             | done (copied from the Electron app)   |
-| Web search, YouTube, websites                                | done                                  |
+| Web search, YouTube, websites                                | done, in the browser you name         |
 | Open apps                                                    | done                                  |
 | Close apps                                                   | done (asks before force closing)      |
 | Play, pause, next, previous, stop                            | done                                  |

@@ -679,6 +679,12 @@ export function createVoiceSystem({
     if (active === session) active = null;
     models.scheduleRelease();
     if (session.cancelled) return;
+    // The Rust app could not hear the rest: why is told already, and nothing more is said of it.
+    if (session.native !== null && session.native.failure() !== null) {
+      quiet();
+      if (loop.epoch === session.epoch) dispatch({ type: 'stop' });
+      return;
+    }
     // Noise and the lines of videos are no request; the answer to a question is judged by the recognizer itself.
     const answering = (route !== null && route.epoch === session.epoch) || session.answers.command;
     const text = !answering && isJunkRequest(heard) ? '' : heard;

@@ -72,6 +72,8 @@ export function createDictation(deps: FeatureDeps): DictationFeature {
   router.handle('dictation:cancel', () => {
     controller.cancel('pill');
   });
+  // This app's pill records itself and hands its recording over: only the Rust app hears for its pill.
+  router.handle('dictation:finish', () => undefined);
   router.handle('dictation:abort', ({ reason }) => {
     controller.abort(reason);
   });

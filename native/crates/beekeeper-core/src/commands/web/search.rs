@@ -3,20 +3,20 @@
 use icu_normalizer::ComposingNormalizerBorrowed;
 use serde_json::json;
 
+use super::browsers::{
+    Asked, browser_named, open_browser, opened_in_browser, search_browser, youtube_in_browser,
+};
+use super::domain::{parse_website, without_descriptor};
 use super::js::{self, patterns};
+use crate::apps::known_site;
 use crate::commands::this_pc::mask_quotes;
 use crate::commands::words::match_leading_verb;
 use crate::commands::{Context, Found, Input};
 
 /// The length of the longest search, in the UTF-16 units that the app counts.
 const MAX_QUERY_UNITS: usize = 200;
-
-/// The browser (or search site) that is opened for what follows; the first group is its name.
-macro_rules! open_browser {
-    () => {
-        r"(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(google\s+chrome|google|bing|chrome|microsoft\s+edge|edge|firefox|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)"
-    };
-}
+/// The longest name that "open … in chrome" searches for.
+const MAX_OPENED_WORDS: usize = 6;
 
 /// Words that start another step after "then" or a full stop, or after "and" whatever follows.
 macro_rules! step_verbs {
@@ -122,8 +122,15 @@ patterns! {
     OPEN_THEN = r"^(?:open|go\s+to|launch|take\s+me\s+to)\s+you\s?tube\s+(?:and\s+(?:then\s+)?|then\s+)?(?:search|look\s?up|find|play|watch|put\s+on)\s+(?:(?:for|up)\s+)?(.+)$";
     // "open chrome and …", "take me to bing then …": a browser (or a search site) opened for what follows.
     BROWSER_PREFIX = concat!("^", open_browser!());
-    // "open google and search for cats", "open chrome and search cats": the search is made, in the default browser.
+    // "open google and search for cats", "open chrome and search cats": the search is made in the browser, when one is
+    // named.
     BROWSER_THEN = concat!("^", open_browser!(), r"(search|look\s?up|find|google)\s+(.+)$");
+    // "search on chrome for cats": the browser is where the search is made.
+    LEADING_BROWSER = r"^(?:in|on|using|with)\s+(?:(?:the|my)\s+)?((?:google\s+)?chrome|(?:microsoft\s+)?edge|firefox|brave)(?:\s+browser)?\s+for\s+(.+)$";
+    THE_BROWSER = r"^(?:(?:the|my)\s+)?browser$";
+    // Things of a browser, words that name nothing, the user's own things and files: "open … in chrome" searches for
+    // none of them.
+    NOTHING_TO_SEARCH = r"\b(?:tabs?|windows?|incognito|private|settings|downloads|history|bookmarks|extensions)\b|^(?:my|our)\b|^(?:it|that|this|them|something|anything|the\s+(?:app|page|link)|app|page|link)$|\\|\.[a-z0-9]{1,8}(?=\s|$)";
     // A request that goes on to another step ("search for cats and email them to sam", "… cats then close chrome",
     // "… cats. save it") is not only a search.
     MORE_STEPS = &more_steps();
@@ -222,6 +229,7 @@ struct Search {
     named: bool,
     query: String,
     score: f64,
+    browser: Asked,
 }
 
 fn engine_of(word: &str) -> Option<&'static str> {
@@ -248,6 +256,7 @@ fn finish(engine: Option<&'static str>, query: &str, score: f64) -> Option<Searc
         named: engine.is_some(),
         query,
         score,
+        browser: None,
     })
 }
 
@@ -263,7 +272,7 @@ fn parse_search(text: &str) -> Option<Search> {
         // not.
         let verb = if verb == "google" { "google" } else { "search" };
         let inner = parse_search(&format!("{verb} {rest}"))?;
-        let engine = if inner.named || browser.contains("browser") {
+        let engine = if inner.named || js::test(&THE_BROWSER, browser) {
             inner.engine
         } else if browser.contains("bing") || browser.contains("edge") {
             "bing"
@@ -273,6 +282,7 @@ fn parse_search(text: &str) -> Option<Search> {
         return Some(Search {
             engine,
             score: 0.95,
+            browser: browser_named(browser).or(inner.browser),
             ..inner
         });
     }
@@ -288,6 +298,14 @@ fn parse_search(text: &str) -> Option<Search> {
     let mut rest = found[2].unwrap_or_default();
     let mut engine = None;
     let mut explicit = false;
+
+    // "search on chrome for cats"
+    let mut browser = None;
+    if let Some(leading) = js::captures(&LEADING_BROWSER, rest) {
+        browser = browser_named(leading[1].unwrap_or_default());
+        explicit = true;
+        rest = leading[2].unwrap_or_default();
+    }
 
     if let Some(leading) = js::captures(&LEADING_ENGINE, rest) {
         if leading[1] == Some("youtube") {
@@ -319,33 +337,90 @@ fn parse_search(text: &str) -> Option<Search> {
     } else {
         0.85
     };
-    finish(
+    let mut search = finish(
         engine,
         &js::replace_first(&LEADING_PREPOSITION, rest, ""),
         score,
-    )
+    )?;
+    search.browser = browser;
+    Some(search)
+}
+
+/// "open amazon prime in brave": a thing that is no site by its name and no address is searched for in that browser.
+fn opened_unknown(text: &str) -> Option<Found> {
+    let asked = opened_in_browser(text, &BROWSER_PREFIX)?;
+    let browser = asked.browser.filter(|_| asked.exact)?;
+    let target = tidy_query(&without_descriptor(&asked.target));
+    let words = target.split(' ').count();
+    if target.is_empty() || words > MAX_OPENED_WORDS || goes_on(&target) {
+        return None;
+    }
+    if js::test(&NOTHING_TO_SEARCH, &target) || known_site(&target).is_some() {
+        return None;
+    }
+    if !target.contains(' ') && parse_website(&target).is_some() {
+        return None;
+    }
+    // Above opening an app of that name (0.93): a browser was named.
+    Some(Found {
+        score: 0.94,
+        slots: json!({ "engine": "bing", "query": target, "browser": browser }),
+    })
+}
+
+/// The slots, with the browser when one is named.
+fn with_browser(mut slots: serde_json::Value, browser: Asked) -> serde_json::Value {
+    if let Some(browser) = browser {
+        slots["browser"] = browser.into();
+    }
+    slots
 }
 
 pub fn web_search(input: &Input, _context: &Context) -> Option<Found> {
-    let search = parse_search(&input.text).or_else(|| {
+    if let Some(found) = opened_unknown(&input.text) {
+        return Some(found);
+    }
+    let split = search_browser(&input.text);
+    let text = split
+        .as_ref()
+        .map_or(input.text.as_str(), |split| &split.rest);
+    let search = parse_search(text).or_else(|| {
         // "serach for cats": a typo in the verb is forgiven, with less confidence.
-        let fixed = match_leading_verb(&input.text, &["search"]).filter(|fixed| !fixed.exact)?;
+        let fixed = match_leading_verb(text, &["search"]).filter(|fixed| !fixed.exact)?;
         let mut retry = parse_search(format!("search {}", fixed.rest).trim())?;
         retry.score = retry.score.min(0.8);
         Some(retry)
     })?;
+    let browser = split.and_then(|split| split.browser).or(search.browser);
     Some(Found {
         score: search.score,
-        slots: json!({ "engine": search.engine, "query": search.query }),
+        slots: with_browser(
+            json!({ "engine": search.engine, "query": search.query }),
+            browser,
+        ),
     })
 }
 
 pub fn youtube(input: &Input, _context: &Context) -> Option<Found> {
-    // "open chrome and search cats on youtube": the browser is only where YouTube is searched.
-    let text = js::replace_first(&BROWSER_PREFIX, &input.text, "");
+    let mut text = input.text.clone();
+    let mut browser = None;
+    for split in [youtube_in_browser, search_browser] {
+        if let Some(found) = split(&text) {
+            browser = found.browser.or(browser);
+            text = found.rest;
+        }
+    }
+    // "open chrome and search cats on youtube": the browser is where YouTube is searched.
+    let mut prefixed = false;
+    if let Some(prefix) = js::captures(&BROWSER_PREFIX, &text) {
+        browser = browser.or_else(|| browser_named(prefix[1].unwrap_or_default()));
+        let len = prefix[0].unwrap_or_default().len();
+        text = text[len..].to_string();
+        prefixed = true;
+    }
     let opened = js::captures(&OPEN_THEN, &text).and_then(|found| found[1]);
     // Another step after what was opened or searched in a browser is not only a search.
-    let after = opened.unwrap_or(if text == input.text { "" } else { &text });
+    let after = opened.unwrap_or(if prefixed { &text } else { "" });
     if goes_on(after) {
         return None;
     }
@@ -359,10 +434,16 @@ pub fn youtube(input: &Input, _context: &Context) -> Option<Found> {
     .into_iter()
     .find_map(|pattern| {
         let found = js::captures(pattern, &text)?[1]?;
-        let query = tidy_query(&js::replace_first(&FILLER, found, ""));
+        // "play despacito in brave on youtube"
+        let inside = search_browser(found);
+        let words = inside.as_ref().map_or(found, |split| &split.rest);
+        let query = tidy_query(&js::replace_first(&FILLER, words, ""));
         (!query.is_empty()).then(|| Found {
             score: 0.95,
-            slots: json!({ "query": query }),
+            slots: with_browser(
+                json!({ "query": query }),
+                browser.or(inside.and_then(|split| split.browser)),
+            ),
         })
     })
 }

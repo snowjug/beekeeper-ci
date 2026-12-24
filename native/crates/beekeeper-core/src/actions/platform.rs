@@ -74,9 +74,44 @@ pub enum FetchError {
     Json,
 }
 
+/// The browsers that a request may name ("open youtube in brave").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Browser {
+    Brave,
+    Chrome,
+    Edge,
+    Firefox,
+}
+
+impl Browser {
+    /// The browser of a request's "browser" slot; None for "mine" (the Rust app keeps no memory of it yet).
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "brave" => Some(Self::Brave),
+            "chrome" => Some(Self::Chrome),
+            "edge" => Some(Self::Edge),
+            "firefox" => Some(Self::Firefox),
+            _ => None,
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Brave => "Brave",
+            Self::Chrome => "Chrome",
+            Self::Edge => "Edge",
+            Self::Firefox => "Firefox",
+        }
+    }
+}
+
 pub trait Platform {
     /// Opens an http(s) address in the default browser; false when it could not.
     fn open_url(&self, url: &str) -> bool;
+    /// Opens an http(s) address in the named browser; false when it is not on this PC or did not start.
+    fn open_in(&self, _browser: Browser, _url: &str) -> bool {
+        false
+    }
     /// GETs a JSON document over https; the timeout covers the whole exchange.
     fn get_json(&self, _url: &str, _timeout_ms: u64) -> Result<serde_json::Value, FetchError> {
         Err(FetchError::Network)
@@ -150,8 +185,13 @@ pub trait Platform {
         ))
     }
     /// Makes the picture the desktop's background ("Set as wallpaper"); `stamp` ("20261224-153000") names the file that
-    /// is kept of it.
-    fn set_wallpaper(&self, _png: &[u8], _stamp: &str) -> Result<(), SystemError> {
+    /// is kept of it. The background changes only if `allowed` still says so right before.
+    fn set_wallpaper(
+        &self,
+        _png: &[u8],
+        _stamp: &str,
+        _allowed: &dyn Fn() -> bool,
+    ) -> Result<(), SystemError> {
         Err(SystemError::new(
             ErrorKind::Unsupported,
             "The wallpaper can't be set here.",

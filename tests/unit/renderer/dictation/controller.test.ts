@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TAIL_GRACE_MS, DictationPillController } from '@renderer/dictation/controller';
+import { describePill } from '@renderer/dictation/copy';
 import { resetPillStore, usePillStore } from '@renderer/dictation/store';
 import { MicError, openMic, type MicSession } from '@renderer/lib/voice/mic';
 import type { DictationStart } from '@shared/ipc/types';
@@ -460,6 +461,32 @@ describe('what the main process reports', () => {
     const harness = setup();
     harness.fake.emit('theme:changed', { theme: 'light', accent: '#ffb300', seq: 2 });
     expect(document.documentElement.dataset['theme']).toBe('light');
+  });
+});
+
+describe('a dictation that the app hears', () => {
+  it('opens no microphone, shows what the app hears and asks the app to finish', async () => {
+    const harness = setup();
+    harness.fake.handle('dictation:finish', () => undefined);
+    await begin(harness, { listens: true });
+    expect(harness.openMic).not.toHaveBeenCalled();
+    expect(usePillStore.getState()).toMatchObject({ phase: 'listening', preparing: false });
+
+    harness.fake.emit('dictation:status', { phase: 'listening', level: 0.1 });
+    expect(harness.controller.levelRef.current).toBeCloseTo(0.6);
+    harness.fake.emit('dictation:status', {
+      phase: 'listening',
+      text: 'please send it to the team',
+    });
+    const state = usePillStore.getState();
+    expect(state.speaking).toBe(true);
+    // The newest words stay in sight.
+    expect(describePill(state).title).toBe('…send it to the team');
+
+    harness.controller.finishNow();
+    expect(harness.fake.inputsOf('dictation:finish')).toHaveLength(1);
+    expect(usePillStore.getState().phase).toBe('transcribing');
+    harness.stop();
   });
 });
 
