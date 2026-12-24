@@ -3,8 +3,9 @@
 //! so nothing else that is understood changes.
 
 use super::normalize::after_wake;
+use super::this_pc::keeps_said;
 use super::web::js::{self, Regex, patterns};
-use super::{Context, Intent, understand};
+use super::{Context, Intent, understand, understand_keeping};
 
 /// A command left once a reason said beside it is dropped is taken only when it is sure.
 const SURE: f64 = 0.9;
@@ -86,6 +87,7 @@ fn without_reason(words: &str) -> Option<&str> {
 }
 
 /// `understand`, and when nothing reads the words, what they plainly ask in other words; the words read are given too.
+/// What the words as said keep to this PC, the other words keep too.
 pub fn understand_naturally(text: &str, context: &Context) -> (Option<Intent>, Option<String>) {
     let read = understand(text, context);
     let words = bare(after_wake(text));
@@ -105,7 +107,8 @@ pub fn understand_naturally(text: &str, context: &Context) -> (Option<Intent>, O
             None => return read,
         },
     };
-    match understand(&plain, context) {
+    // A part dropped ("the file is C:\…, …") may be what says that nothing of this goes to a search.
+    match understand_keeping(&plain, context, keeps_said(text)) {
         (Some(intent), english) if intent.score >= least => {
             (Some(intent), Some(english.unwrap_or(plain)))
         }

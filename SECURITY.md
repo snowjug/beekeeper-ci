@@ -2014,7 +2014,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   stopped. When the words point at the screen ("search for this"), a model on this PC is also given the text selected in
   the program in front (never a password field or a password manager); then every change it calls, and anything it would
   send off this PC, is asked about first, and what comes of that request, or of a later one that is told about it, goes
-  to no cloud model. Nothing that holds a password or key is sent off. Rules are judged on the window's program or the
+  to no cloud model. A password or key in the words or in an earlier exchange (a token, or one given with its name) goes
+  to no model off this PC and into no search of a request that no command reads, and a model's call for such words sends
+  nothing off. One with neither a shape nor a name beside it is not told from other words, and "search for …" searches
+  what it says. Rules are judged on the window's program or the
   remembered browser that a name comes to, and a step acts only on what was judged, also after a yes (an app by its
   name, kind, file and what its shortcut starts).
 - A follow-up ("open that in brave", "wahi youtube pe chalao") repeats the earlier command with its own values, which

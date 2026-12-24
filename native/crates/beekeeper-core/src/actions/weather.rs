@@ -172,6 +172,10 @@ fn implied_precipitation(condition: &str) -> i64 {
 }
 
 fn request(run: &Run, url: &str, timeout: u64) -> Result<Value, WeatherError> {
+    // Nothing more is asked for a request that Esc or "stop" ended.
+    if run.ticket.ended() {
+        return Err(WeatherError::NoNetwork);
+    }
     run.platform
         .get_json(url, timeout)
         .map_err(|error| match error {
@@ -264,6 +268,9 @@ fn locate(run: &Run, cache: &mut WeatherCache) -> Result<Place, WeatherError> {
         ("https://ipapi.co/json/", "error", "country_name"),
     ];
     for (url, flag, country) in providers {
+        if run.ticket.ended() {
+            break;
+        }
         let Ok(json) = run.platform.get_json(url, PROVIDER_TIMEOUT_MS) else {
             continue;
         };
@@ -468,12 +475,14 @@ pub(super) fn prefetch(run: &Run, slots: &Value) {
         && location["city"]
             .as_str()
             .is_some_and(|city| !city.trim().is_empty());
+    // Found less than six hours ago, as `locate` takes it: nothing early asks where this PC is.
     let known = run
         .weather
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .location
-        .is_some();
+        .as_ref()
+        .is_some_and(|(at, _)| run.context.now - at < LOCATION_CACHE_MS);
     if saved || known {
         let _ = forecast(run, None);
     }

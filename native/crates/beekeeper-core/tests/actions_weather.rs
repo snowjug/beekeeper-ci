@@ -21,6 +21,8 @@ struct Web {
     offline: bool,
     /// The day of the forecast that comes without its values (0 today, 1 tomorrow).
     gap: Option<usize>,
+    /// "Stop" comes while a place is looked up.
+    stop: Option<Stops>,
 }
 
 fn forecast() -> Value {
@@ -47,6 +49,11 @@ impl Platform for Web {
     }
     fn get_json(&self, url: &str, _: u64) -> Result<Value, FetchError> {
         self.asked.borrow_mut().push(url.to_string());
+        if url.starts_with("https://geocoding-api.open-meteo.com")
+            && let Some(stops) = &self.stop
+        {
+            stops.stop();
+        }
         if self.offline {
             return Err(FetchError::Network);
         }
