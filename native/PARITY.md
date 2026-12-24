@@ -130,7 +130,7 @@ for words that nothing read. With the toggle on, a model's call sends nothing of
 what a model would send (a search, a video, a place, a page) is asked about first, with the words in the question; a
 weather question with no place names the saved city, or says that it finds the PC from its internet address. The setup's
 **Do what you ask** (`ai.agentEnabled`) lets the model act through Guardian, asking about each step or only the risky
-ones.
+ones. With a monthly spending limit, which is not counted here yet, only a model on this PC is asked.
 
 ## Speech models
 

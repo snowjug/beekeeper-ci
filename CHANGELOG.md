@@ -901,6 +901,19 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **A PIN or password said aloud stays on this PC (Rust app)** also after "the,", "um" or "actually just the number".
+- **App names inside a Hinglish search or video stay search words.** "Youtube kholo aur chrome tutorial chalao" plays
+  it instead of opening Chrome, "brave kholo aur firefox ke features search karo" searches in Brave, a request to
+  translate such words is not run, and "youtube kholo aur github.com chalao" opens both (Rust app).
+- **"Gaana kholo" and "video band karo" open and close the app,** "vahi youtube pe chalao" replays the last video (Rust
+  app), and "ruk jao" is understood with a wake word or "please" around it.
+- **"Bray browser" is read as "Brave browser" only where a browser is meant,** so notes and searches keep their words.
+- **"Add a timer for 5 minutes to make tea" starts a timer again.**
+- **Rust app: "show desktop" works without Settings > Tools,** on every monitor, and can be put back.
+- **Rust app, smart answers:** an answer that ran into the model's length limit says it was cut off and runs no
+  half-written step; with a monthly spending limit set (not counted there yet) no cloud model is asked; after a yes to a
+  model's plan "Which one did you mean?" keeps its buttons and "a bit more" means the last step; and a model's searches
+  and sites follow the rules for your default browser.
 - **"youtube kholo aur lofi chalao" plays lofi.** It searched YouTube for "kholo aur lofi chalao".
 - **"youtube band karo" no longer searches YouTube for "band".** "alarm hata do", "phir se bolo", "chrome pe switch
   karo" and "notepad par jao" are understood now.
