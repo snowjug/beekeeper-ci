@@ -240,6 +240,15 @@ describe('listening in the Rust app', () => {
     expect(store().listening).toBe(true);
   });
 
+  it('listens in the app without a Whisper model, which only its page would need', async () => {
+    const bed = await boot({ handlers: { 'speech:status': () => speechState(['supertonic-3']) } });
+    await bed.listen();
+    expect(bed.sent('voice:listen')).toEqual([{ mode: 'command' }]);
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+    expect(store().listening).toBe(true);
+    expect(store().notice).toBeNull();
+  });
+
   it('listens with the page where the app does not listen itself', async () => {
     const bed = await boot({
       handlers: {

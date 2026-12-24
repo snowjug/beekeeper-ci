@@ -10,6 +10,7 @@ mod control;
 mod define;
 mod history;
 mod info;
+mod model;
 mod notes;
 mod open;
 mod platform;
@@ -110,6 +111,9 @@ pub struct Run<'a> {
     pub recent: &'a Mutex<Recent>,
     /// How often the conversation had been forgotten when this request began: nothing of it is kept once it is again.
     pub conversation: u64,
+    pub memory: &'a Mutex<Memory>,
+    /// Settings > Memory.
+    pub memory_on: bool,
 }
 
 impl Run<'_> {
@@ -372,6 +376,8 @@ impl Machine<'_> {
                 .map(|(_, text)| text.clone()),
             recent: self.recent,
             conversation: lock(self.recent).cleared(),
+            memory: self.memory,
+            memory_on: settings["memory"]["enabled"] == true,
         }
     }
 
@@ -414,25 +420,43 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     if let Some(answer) = remembered(asked, settings, &context, &read_only, machine) {
         return Ok(answer);
     }
-    let mut intent = commands::parse(text, &context);
+    // Hindi and Hinglish are read in their English rewriting (`english`); the model and the search get the words as said.
+    let (mut intent, english) = commands::understand(text, &context);
+    let read = english.as_deref().unwrap_or(text);
     let run = machine.run(&context, &read_only, settings);
-    // "search for cats and close Discord" does both.
-    let two = steps::search_and_step(text, intent.as_ref(), &context)
+    let rewritten_private = english.is_some() && commands::this_pc::keeps_said(text);
+    // "search for cats and close Discord" does both. A rewriting may drop words that keep it all to this PC.
+    let two = (!rewritten_private)
+        .then(|| steps::search_and_step(read, intent.as_ref(), &context))
+        .flatten()
         .filter(|compound| compound.is_meant(&run));
     // "mute and lock my pc" does both too.
     let several = match two {
         Some(_) => None,
-        None => steps::in_turn(text, intent.as_ref(), &context, &run),
+        None if rewritten_private => None,
+        None => steps::in_turn(read, intent.as_ref(), &context, &run),
     };
     let before = machine.revisions();
     // A button of a question that is gone ("open" and an app's key) is never searched for.
     let expired = source == "chip" && intent.is_none() && text.starts_with("open ");
+    let mut chosen = None;
     let mut outcome = match (&two, &several) {
-        (Some(compound), _) => steps::search_then_step(text, compound, &run),
+        (Some(compound), _) => steps::search_then_step(read, compound, &run),
         (None, Some(steps)) => steps::one_by_one(steps, &run),
         (None, None) if expired => open::expired_choice(&run),
-        (None, None) => answer(text, intent.as_ref(), &run),
+        // No command: a ringing alarm's "stop", else the user's model, else a search.
+        (None, None) if intent.is_none() => {
+            scheduled::rung_alarm(read, &run).unwrap_or_else(|| {
+                let (outcome, done) = model::or_fallback(text, settings, &run);
+                chosen = done;
+                outcome
+            })
+        }
+        (None, None) => answer(read, intent.as_ref(), &run),
     };
+    if chosen.is_some() {
+        intent = chosen;
+    }
     // The turn is the step's: it may have asked a question, and what it did (a note) may be for this PC alone.
     if let Some(compound) = two {
         intent = Some(compound.step);
@@ -499,7 +523,21 @@ fn remembered(
     read_only: &dyn Fn() -> bool,
     machine: &Machine,
 ) -> Option<Value> {
-    let request = memory::parse(asked)?;
+    let request = match memory::parse(asked) {
+        Some(request) => request,
+        // Words that ask to remember something and are not understood stay here all the same; a note or a reminder
+        // keeps them here too.
+        None => {
+            let why = memory::missed(asked)?;
+            let kept_by_a_command = commands::parse(asked, context).is_some_and(|intent| {
+                matches!(intent.id, "notes" | "reminder") && intent.score >= 0.7
+            });
+            if kept_by_a_command {
+                return None;
+            }
+            memory::Request::NotUnderstood(why)
+        }
+    };
     if lock(machine.confirms).waiting(machine.now)
         && commands::parse(asked, context).is_some_and(|intent| intent.id == "stop")
     {

@@ -112,7 +112,7 @@ impl Recent {
 pub struct Snapshot {
     pub app: Option<ActiveApp>,
     pub recent: Vec<Exchange>,
-    /// The selected text, when the words point at it (not read yet).
+    /// The selected text, when the words point at it.
     pub selection: Option<String>,
 }
 
@@ -125,6 +125,57 @@ impl Snapshot {
             selection: None,
         }
     }
+
+    /// Adds the text selected in the program in front when the words speak of it. `read` is not called otherwise, nor for
+    /// a password manager. Only a model on this PC is given it.
+    #[must_use]
+    pub fn with_selection(mut self, words: &str, read: impl FnOnce() -> Option<String>) -> Self {
+        if self.app.is_some() && points_at_screen(words, !self.recent.is_empty()) {
+            self.selection = read().filter(|text| !text.trim().is_empty());
+        }
+        self
+    }
+}
+
+/// Words that make "this" a time or the PC itself, not something on the screen.
+const NOT_ON_SCREEN: [&str; 11] = [
+    "week",
+    "weekend",
+    "month",
+    "year",
+    "morning",
+    "afternoon",
+    "evening",
+    "night",
+    "time",
+    "pc",
+    "computer",
+];
+
+/// Whether the words speak of something on the screen ("what does this mean", "isko translate karo"). "that" and "it"
+/// only when nothing was said before for them to mean.
+pub fn points_at_screen(words: &str, said_before: bool) -> bool {
+    let words: Vec<String> = words
+        .split_whitespace()
+        .map(|word| {
+            word.trim_matches(|c: char| c.is_ascii_punctuation() || c == '।')
+                .to_lowercase()
+        })
+        .collect();
+    words
+        .iter()
+        .enumerate()
+        .any(|(at, word)| match word.as_str() {
+            "this" => !words
+                .get(at + 1)
+                .is_some_and(|next| NOT_ON_SCREEN.contains(&next.as_str())),
+            "these" | "selected" | "selection" | "highlighted" | "ye" | "yeh" | "isko" | "isse"
+            | "iska" | "iski" | "inko" | "यह" | "ये" | "इसे" | "इसको" | "इसका" | "इसकी" => {
+                true
+            }
+            "that" | "it" => !said_before,
+            _ => false,
+        })
 }
 
 patterns! {

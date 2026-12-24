@@ -16,7 +16,7 @@ can't be read.
 | 5    | First-run tour                                  | done (see below)   |
 | 5    | Settings window                                 | done (see below)   |
 | 5    | Edge glow while the bar listens                 | done               |
-| 5    | Circle to Search                                | not yet            |
+| 5    | Circle to Search                                | partly (see below) |
 | 5    | History and private session                     | done               |
 | 5    | Memory ("remember that …")                      | partly: Windows    |
 | 5    | Workflows, bees, guardian                       | not yet            |
@@ -54,7 +54,8 @@ while "Save conversation history" is on; after that the two are apart. A private
 
 "Remember that …", "what do you remember" and "forget …" answer as the Electron app does, with its refusals of secrets,
 on Windows only for now: the memory is the Rust app's own `memory.bin`, sealed with DPAPI, not the Electron app's. It is
-on when Settings > Memory is; the settings page lists, edits and forgets it.
+on when Settings > Memory is; the settings page lists, edits and forgets it. "Open my browser" opens the browser that
+was said ("remember that my browser is Brave").
 
 ## Taking over from the Electron app
 
@@ -76,11 +77,11 @@ file cannot be written, for as long as the app runs. Rows for what the Rust app 
 ## The first-run screen
 
 It opens at the start until the settings say that it was finished or skipped, and shows the Electron app's screens
-without what the Rust app lacks: no Circle to Search, no "Light" voice and no claim of Hindi commands (dictation hears
-Hindi). The tray's **Welcome tour** and the settings' **Replay** open it again, and the tray's **Listen for the wake
-word** switches the wake word; turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login"
-elsewhere) and the settings' switch are one setting, `general.startWithWindows`, shared with the Electron app: a release
-build registers itself with the system to match it.
+without what the Rust app lacks: no "Light" voice and no claim of Hindi commands (dictation hears Hindi). The tray's
+**Welcome tour** and the settings' **Replay** open it again, and the tray's **Listen for the wake word** switches the
+wake word; turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login" elsewhere) and the
+settings' switch are one setting, `general.startWithWindows`, shared with the Electron app: a release build registers
+itself with the system to match it.
 
 ## Speech models
 
@@ -126,8 +127,9 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Routines, focus mode                                         | read, answered "Not in this version"  |
 | Find, organise, rename and undo files; duplicates            | read, answered "Not in this version"  |
 | Clipboard history, writing and pasting; arranging windows    | read, answered "Not in this version"  |
-| Workspaces, document summaries, Circle to Search, dashboard  | read, answered "Not in this version"  |
+| Workspaces, document summaries, dashboard                    | read, answered "Not in this version"  |
 | Screenshot                                                   | done, previewed in Capture Studio     |
+| Circle to Search                                             | partly (see below)                    |
 | Hindi and Hinglish, and everything else the Electron app has | not yet (a typed one is web searched) |
 
 Volume needs `wpctl` or `pactl` on Linux; brightness needs `brightnessctl` there, and macOS has none. Closing apps
@@ -139,13 +141,37 @@ capture makes one long picture of the window under the screenshot on Windows and
 wallpaper" sets it (on Linux, GNOME's); pinning, sharing beyond "Show in folder" and Photo assist are not there yet, and
 its Studio does not offer them.
 
+Circle to Search (its shortcut, "circle to search") freezes the screen under the pointer for a circle, scribble, box or
+tap. Windows' own text recognition reads it, on Windows only. It copies, searches or translates (in the browser) the
+text, copies, saves (into Pictures/Beekeeper) or searches the picture, reads aloud, and opens links, e-mail drafts, phone
+numbers, dates (as reminders) and sums found in the text. Asking AI about the picture and translating in place are not
+there yet. Stop, closing it or read-only mode hold back what it would copy, save, open or set.
+
 ## Speed
 
 The owner's budgets: the wake word or the shortcut to listening under 300 ms, the last word to the action under 150 ms
 for everyday commands (below zero when the app starts before the last word), and the first request after an idle hour
-no slower than any other. CI times them on real Windows: a synthesized request is played into a fake microphone, and the
-app, started with `BEEKEEPER_LATENCY=1`, prints when each step was reached (`native/gen/latency.mjs`). Nothing measured
-yet.
+no slower than any other. CI times them on real Windows: a synthesized request is played into a fake microphone, two
+more are typed, and the app, started with `BEEKEEPER_LATENCY=1`, prints when each step was reached
+(`native/gen/latency.mjs`).
+
+| What made the Electron app slow (measured)                 | The Rust app                                             |
+| ---------------------------------------------------------- | -------------------------------------------------------- |
+| Speech models released after 3 idle minutes; 9 s to reload | Kept while the wake word is on and on mains power        |
+| The end of speech waited for 1.2 s of silence              | 0.1 s after a whole command, 0.3 s if more may follow,   |
+|                                                            | 0.7 s for open text (`core::pace`, when the bar uses it) |
+| Recognition began only then (about 2 s)                    | Words are recognised while they are said (not yet wired) |
+| "open youtube in brave browser" opened the wrong thing     | The named browser is part of the command                 |
+
+Measured: the bar is shown 26–54 ms after the shortcut (Windows CI runner, 2026-12-24); reading a typed request takes
+1–2 ms and its checks under 1 ms (release build). Listening and the last word to the action are not measured yet: the
+bar of the Rust app does not listen itself until its voice part lands.
+
+A screenshot's preview and Circle to Search are to be on screen within 150 ms of their shortcut. On Linux (a 1920×1080
+X display without a graphics card, on a busy 8-core machine at load 60) they take a median 121 ms and 148 ms, about
+100 ms of it reading the screen; the first after a start took 250 ms and 151 ms. Before, the first screenshot took
+1.2 s: its window was made then. Their windows are now made at start, the preview comes up before the picture is copied
+and saved, and the picture is encoded with a fast PNG filter.
 
 ## What differs per system
 

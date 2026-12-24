@@ -10,4 +10,5 @@ export type Measures = Record<
 
 export function requests(log: string): Request[];
 export function measures(request: Request, speechEndMs: number): Measures;
+export function tables(all: Request[], speechEndMs: number): string[];
 export function padded(said: Buffer): { wav: Buffer; speechEndMs: number };

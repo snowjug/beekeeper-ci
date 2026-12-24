@@ -8,6 +8,7 @@ pub mod documents;
 mod http;
 pub mod keys;
 pub mod llm_server;
+mod model;
 pub mod ocr;
 pub mod parse;
 mod process;
@@ -38,6 +39,8 @@ mod windows_media;
 #[cfg(windows)]
 mod windows_scroll;
 #[cfg(windows)]
+mod windows_selection;
+#[cfg(windows)]
 mod windows_shell;
 #[cfg(windows)]
 mod windows_theme;
@@ -63,6 +66,7 @@ use beekeeper_core::apps::{InstalledApp, merge_apps};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::scroll::service::{ScrollSystem, picture_shown};
 use beekeeper_core::scroll::stitch::Frame;
+use beekeeper_core::smart::Post;
 use beekeeper_core::studio::Captures;
 
 pub use clipboard::copy_text;
@@ -131,6 +135,9 @@ pub(crate) struct Front {
     pub pid: u32,
     /// Its program's name.
     pub name: String,
+    /// The window inside it that had the keys (Windows: an edit box, say), else `id`.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub focus: u64,
 }
 
 /// Takes Beekeeper's own windows off the screen while a picture is taken; what it returns brings them back.
@@ -322,6 +329,14 @@ impl Platform for SystemPlatform {
         http::get_json(url, Duration::from_millis(timeout_ms))
     }
 
+    fn post_lines(
+        &self,
+        post: &Post,
+        line: &mut dyn FnMut(&str) -> bool,
+    ) -> Result<u16, FetchError> {
+        model::post_lines(post, line)
+    }
+
     fn volume(&self) -> Result<Volume, SystemError> {
         os::volume(self)
     }
@@ -416,6 +431,17 @@ impl Platform for SystemPlatform {
             .as_ref()
             .filter(|(_, noted)| noted.elapsed() < NOTE_LIFETIME)
             .map(|(front, _)| front.name.trim_end_matches(".exe").to_string())
+    }
+
+    fn selected_text(&self) -> Option<String> {
+        let (window, focus) = {
+            let front = self.front.lock().unwrap_or_else(PoisonError::into_inner);
+            front
+                .as_ref()
+                .filter(|(_, noted)| noted.elapsed() < NOTE_LIFETIME)
+                .map(|(front, _)| (front.id, front.focus))?
+        };
+        os::selected_text(window, focus)
     }
 
     fn close_noted(&self) -> Result<String, SystemError> {
