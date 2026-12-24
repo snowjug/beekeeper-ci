@@ -143,11 +143,14 @@ fn the_selection_is_read_only_when_the_words_point_at_the_screen() {
         "what's the weather this week",
         "shut down this pc",
         "open youtube",
+        "it is way too loud and I am leaving",
     ] {
         assert!(!points_at_screen(words, false), "{words}");
     }
+    assert!(points_at_screen("reply to that", false));
+    assert!(points_at_screen("what does it mean", false));
     // Something was said before: "that" means it, not the screen.
-    assert!(!points_at_screen("open that in brave", true));
+    assert!(!points_at_screen("translate that", true));
 
     let read = |front: &str, words: &str| {
         let calls = Cell::new(0);

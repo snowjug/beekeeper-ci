@@ -152,8 +152,25 @@ const NOT_ON_SCREEN: [&str; 11] = [
     "computer",
 ];
 
+/// Verbs after which "it" or "that" is a text: "translate it".
+const ON_TEXT: [&str; 12] = [
+    "translate",
+    "summarise",
+    "summarize",
+    "explain",
+    "read",
+    "rewrite",
+    "rephrase",
+    "proofread",
+    "correct",
+    "fix",
+    "shorten",
+    "simplify",
+];
+
 /// Whether the words speak of something on the screen ("what does this mean", "isko translate karo"). "that" and "it"
-/// only when nothing was said before for them to mean.
+/// only when nothing was said before for them to mean, and only as a text is spoken of ("translate it", "reply to that",
+/// "what does that mean"): not "it is too loud".
 pub fn points_at_screen(words: &str, said_before: bool) -> bool {
     let words: Vec<String> = words
         .split_whitespace()
@@ -162,20 +179,25 @@ pub fn points_at_screen(words: &str, said_before: bool) -> bool {
                 .to_lowercase()
         })
         .collect();
-    words
-        .iter()
-        .enumerate()
-        .any(|(at, word)| match word.as_str() {
-            "this" => !words
-                .get(at + 1)
-                .is_some_and(|next| NOT_ON_SCREEN.contains(&next.as_str())),
-            "these" | "selected" | "selection" | "highlighted" | "ye" | "yeh" | "isko" | "isse"
-            | "iska" | "iski" | "inko" | "यह" | "ये" | "इसे" | "इसको" | "इसका" | "इसकी" => {
-                true
-            }
-            "that" | "it" => !said_before,
-            _ => false,
-        })
+    let word_at = |at: Option<usize>| {
+        at.and_then(|at| words.get(at))
+            .map(String::as_str)
+            .unwrap_or_default()
+    };
+    (0..words.len()).any(|at| match words[at].as_str() {
+        "this" => !NOT_ON_SCREEN.contains(&word_at(Some(at + 1))),
+        "these" | "selected" | "selection" | "highlighted" | "ye" | "yeh" | "isko" | "isse"
+        | "iska" | "iski" | "inko" | "यह" | "ये" | "इसे" | "इसको" | "इसका" | "इसकी" => {
+            true
+        }
+        "that" | "it" => {
+            let before = word_at(at.checked_sub(1));
+            let replied = before == "to" && word_at(at.checked_sub(2)) == "reply";
+            let asked = matches!(word_at(Some(at + 1)), "mean" | "say" | "says");
+            !said_before && (asked || replied || ON_TEXT.contains(&before))
+        }
+        _ => false,
+    })
 }
 
 patterns! {
