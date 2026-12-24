@@ -830,6 +830,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Changed
 
+- **Quicker to hear.** The speech models stay loaded while the wake word is on or the PC is on mains power (loaded just after the start), so the first request after a quiet hour is no slower than any other; a spoken request ends after 0.9 s of silence instead of 1.2 s (longer sentences still get 1.2 s), and Whisper starts reading at a short pause instead of after the silence. Unit-tested.
 - **The assistant bar is one compact pill.** An orb, the words you say or type, the microphone, and the other controls under **More**; answers float above it, with no box inside a box. While it listens, a ring of colour turns round the pill and your words appear in it. The suggestion chips and the long hints in the field are gone.
 - **The listening glow is soft and round (it looked like a box).** One continuous light round the screen that follows rounded corners, at any scaling. The glow, the bar and the dictation pill no longer get Windows 11's shadow, rounded corners or accent-colour border, which drew a box round a see-through window. With several screens, it is on the screen of the bar, wherever the pointer is.
 - **The dictation pill says one word.** "Listening" instead of two lines of instructions; the key that finishes is on the microphone's tooltip, and the language chip shows only when a language is chosen.

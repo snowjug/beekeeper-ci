@@ -1150,6 +1150,7 @@ export function createVoiceSystem({
     const onEndpoint = (event: EndpointEvent): boolean => {
       // The wait for the next request is for the start of what the user says, not for the end of it.
       if (event === 'speech-start') dispatch({ type: 'speechStarted', epoch });
+      if (event === 'pause') recognition.anticipate?.();
       if (event === 'speech-end' || event === 'max-duration' || event === 'no-speech') {
         endCapture();
         return true;
