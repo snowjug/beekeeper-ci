@@ -156,7 +156,8 @@ pub fn judge(
         heard: true,
         turns: &[],
     };
-    match commands::parse(words, &context) {
+    // Read as a request is once it is sent: Hindi and the plain phrasings are commands here too.
+    match commands::natural::understand_naturally(words, &context).0 {
         Some(intent) => {
             let pace = pace(words, Some(intent.id), &intent.slots);
             // "… in London", "… of this window", "lock …": no habit says that no more comes.
