@@ -3913,6 +3913,7 @@ wake word).
    records it and Whisper reads it).
 6. With only the listening model (no Whisper), turn on talking over answers, ask something and talk over the reply: the
    bar goes on listening and offers no download.
+
 ## The Rust app: Capture Studio
 
 For the Rust preview (`native/`); CI opens and photographs it on real Windows, the rest is by hand.
