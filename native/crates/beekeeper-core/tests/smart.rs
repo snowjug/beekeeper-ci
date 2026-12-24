@@ -1078,8 +1078,12 @@ fn a_look_up_of_a_model_on_this_pc_is_asked_about_with_what_it_would_send() {
     every_step["guardian"] = json!({ "autonomy": "ask" });
     let mut read_only = on_this_pc();
     read_only["guardian"]["readOnly"] = json!(true);
+    // A city saved in manual mode and kept in auto mode, where it is used when the IP look-up fails.
+    let mut fallback = on_this_pc();
+    fallback["general"] = json!({ "weatherLocation": { "mode": "auto", "city": "Binghamton" } });
     for (tool, arguments, settings, names) in [
         ("weather", "{}", &saved, "Pune"),
+        ("weather", "{}", &fallback, "Binghamton"),
         ("weather", "{}", &on_this_pc(), "internet address"),
         ("weather", "{}", &every_step, "internet address"),
         ("weather", "{}", &read_only, "internet address"),
@@ -1100,6 +1104,14 @@ fn a_look_up_of_a_model_on_this_pc_is_asked_about_with_what_it_would_send() {
         assert!(!left, "{tool} {arguments}: {answer}");
         assert_eq!(answer["cards"][0]["kind"], "confirm", "{answer}");
         assert!(answer["cards"][0].to_string().contains(names), "{answer}");
+    }
+    // Under "Suggest only" it is said, not asked: there is no button that would send it.
+    let mut suggest = saved.clone();
+    suggest["guardian"] = json!({ "autonomy": "suggest" });
+    for (tool, arguments) in [("weather", "{}"), ("define", "{\"word\":\"serendipity\"}")] {
+        let (answer, left) = calls(tool, arguments, &suggest);
+        assert!(!left, "{tool} {arguments}: {answer}");
+        assert_eq!(answer["cards"][0]["title"], "Suggest only", "{answer}");
     }
     // "Keep questions on this PC" sends nothing at all.
     let mut kept = saved.clone();
