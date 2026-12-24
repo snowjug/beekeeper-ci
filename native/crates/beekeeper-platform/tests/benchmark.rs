@@ -1,10 +1,16 @@
 //! Natural requests in English, Hindi and Hinglish, and the action that each means (`native/benchmark/requests.json`):
-//! how often the instant path reads them, and how long that takes. `--nocapture` shows the report.
+//! how often the instant path reads them, and how long that takes; and, with `BEEKEEPER_SMART_URL` set, what a model
+//! makes of those it does not. `--nocapture` shows the report.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+use beekeeper_core::actions::Platform;
 use beekeeper_core::commands::{self, Context};
+use beekeeper_core::context::Snapshot;
+use beekeeper_core::llm::Provider;
+use beekeeper_core::smart::{self, Reply, tools};
+use beekeeper_platform::SystemPlatform;
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -93,6 +99,102 @@ fn right(case: &Case, got: &[(String, Value)]) -> bool {
             .iter()
             .zip(got)
             .all(|(expected, (id, slots))| is_action(expected, id, slots))
+}
+
+/// The requests that the instant path reads nothing in go to the model at `BEEKEEPER_SMART_URL` (the app's llama-server
+/// or another OpenAI-compatible address), as the app sends them: how often it calls what was meant, and how long until
+/// the first call. Nothing is done. Not run without that address.
+#[test]
+fn the_smart_path_reads_what_the_instant_path_does_not() {
+    let Ok(url) = std::env::var("BEEKEEPER_SMART_URL") else {
+        return;
+    };
+    let provider = Provider {
+        id: "local".into(),
+        base_url: url,
+        model: "local".into(),
+        key: std::env::var("BEEKEEPER_SMART_KEY").ok(),
+        local: true,
+    };
+    let platform = SystemPlatform::new(std::env::temp_dir().join("bk-smart-bench"), None);
+    platform
+        .post_lines(&smart::warm_up(&provider, true), &mut |_| true)
+        .expect("the model answers");
+    let context = Context {
+        now: NOW,
+        zone: &Utc,
+        heard: true,
+        turns: &[],
+    };
+    let cases = cases();
+    let mut score: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
+    let mut missed = Vec::new();
+    let mut first_calls = Vec::new();
+    for case in &cases {
+        let instant = read(&case.say);
+        let entry = score.entry(case.lang.clone()).or_default();
+        entry.2 += 1;
+        if right(case, &instant) {
+            entry.0 += 1;
+        }
+        // Only what no command reads reaches a model.
+        if !instant.is_empty() {
+            continue;
+        }
+        let post = smart::request(
+            &provider,
+            &case.say,
+            "Monday 2026-06-15 10:30",
+            &Snapshot::default(),
+            true,
+        );
+        let mut reply = Reply::default();
+        let mut got: Vec<(String, Value)> = Vec::new();
+        let mut first = None;
+        let started = Instant::now();
+        let mut add = |calls: Vec<(String, Value)>| {
+            for (name, args) in calls {
+                if let Some(intent) = tools::intent(&name, &args, &context) {
+                    let call = (intent.id.to_string(), intent.slots);
+                    if !got.contains(&call) {
+                        first.get_or_insert(started.elapsed());
+                        got.push(call);
+                    }
+                }
+            }
+        };
+        let status = platform.post_lines(&post, &mut |line| {
+            add(reply.line(line));
+            true
+        });
+        add(reply.finish());
+        let whole = started.elapsed();
+        if right(case, &got) {
+            entry.1 += 1;
+            first_calls.extend(first);
+        } else {
+            let answer = reply.answer().unwrap_or_default();
+            missed.push(format!(
+                "  [{}] {:?} -> {got:?} {answer:?} ({status:?}, {whole:?})",
+                case.lang, case.say
+            ));
+        }
+    }
+    first_calls.sort();
+    let at = |share: usize| {
+        first_calls
+            .get(first_calls.len().saturating_sub(1) * share / 100)
+            .copied()
+            .unwrap_or_default()
+    };
+    println!("first call: p50 {:?}, p95 {:?}", at(50), at(95));
+    for (lang, (instant, model, total)) in &score {
+        println!(
+            "{lang}: {instant}/{total} instantly, {model} more by the model: {}%",
+            (instant + model) * 100 / total
+        );
+    }
+    println!("missed by the model:\n{}", missed.join("\n"));
 }
 
 #[test]
