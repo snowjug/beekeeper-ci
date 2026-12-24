@@ -2,7 +2,8 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{
     Battery, ErrorKind, MediaAction, MediaOutcome, Picture, PowerAction, SettingsPage, SystemError,
@@ -22,12 +23,16 @@ use windows_sys::Win32::Graphics::Gdi::{
     CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW,
     MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, ReleaseDC, SRCCOPY, SelectObject,
 };
+use windows_sys::Win32::Security::{
+    GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
+};
 use windows_sys::Win32::System::Power::{
     GetSystemPowerStatus, SYSTEM_POWER_STATUS, SetSuspendState,
 };
 use windows_sys::Win32::System::Shutdown::LockWorkStation;
 use windows_sys::Win32::System::Threading::{
-    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput,
@@ -42,20 +47,23 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW,
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW, SC_CLOSE,
     SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SW_RESTORE, SW_SHOWNORMAL,
-    SetForegroundWindow, ShowWindow, SystemParametersInfoW, WM_SYSCOMMAND,
+    SetForegroundWindow, ShowWindow, SystemParametersInfoW, WM_CLOSE, WM_SYSCOMMAND,
 };
+
+use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 
 use crate::process::{empty_counted, run, spawn, stopped};
 use crate::typing::TypingSystem;
+use crate::windows_audio::{self, Change};
+use crate::windows_com::Com;
 use crate::{
-    Front, SystemPlatform, apps, parse, powershell, screen, shortcut, windows_scroll,
-    windows_typing,
+    Front, SystemPlatform, apps, parse, screen, shortcut, windows_brightness, windows_media,
+    windows_scroll, windows_shell, windows_theme, windows_typing,
 };
 
 const TIMEOUT: Duration = Duration::from_secs(15);
-/// How long Windows is given to list the packaged apps.
-const LIST_TIMEOUT: Duration = Duration::from_secs(30);
-const CLOSE_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long a window that is asked to close is waited for.
+const CLOSE_WAIT: Duration = Duration::from_secs(3);
 
 /// Windows 11 rounds a see-through window's corners and draws the accent colour around it, which shows as a box around
 /// the bar (the Electron app turns both off too). Older Windows has neither and refuses the calls. `window` is its HWND.
@@ -136,6 +144,8 @@ fn shell_open(target: &str, directory: Option<&str>) -> bool {
     if stopped() {
         return false;
     }
+    // Some shell extensions need COM on the thread that opens.
+    let _com = Com::new(COINIT_APARTMENTTHREADED);
     let (verb, file) = (wide("open"), wide(target));
     let directory = directory.map(wide);
     // SAFETY: the strings end with a zero and live through the call; the other arguments may be null.
@@ -229,59 +239,15 @@ pub(crate) fn pixels_of(left: i32, top: i32, width: u32, height: u32) -> Option<
     }
 }
 
-fn powershell_exe() -> String {
-    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-    PathBuf::from(root)
-        .join("System32\\WindowsPowerShell\\v1.0\\powershell.exe")
-        .to_string_lossy()
-        .into_owned()
-}
-
-/// Runs one of the embedded helpers; `args` are its parameters as they are.
-fn helper(data_dir: &Path, name: &str, args: &[&str]) -> Result<Value, SystemError> {
-    helper_within(data_dir, name, args, TIMEOUT)
-}
-
-fn helper_within(
-    data_dir: &Path,
-    name: &str,
-    args: &[&str],
-    timeout: Duration,
-) -> Result<Value, SystemError> {
-    let dir = data_dir.join("scripts");
-    powershell::write_helpers(&dir).map_err(|_| {
+/// The packaged (Store) apps that Windows lists.
+pub fn packaged_apps() -> Result<Vec<InstalledApp>, SystemError> {
+    let listed = windows_shell::start_apps().map_err(|error| {
         SystemError::new(
             ErrorKind::Failed,
-            "The helper scripts could not be written.",
+            format!("Windows refused: {}", error.message()),
         )
     })?;
-    let script = dir
-        .join(format!("{name}.ps1"))
-        .to_string_lossy()
-        .into_owned();
-    let mut argv = vec![
-        "-NoProfile",
-        "-NonInteractive",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        &script,
-    ];
-    argv.extend_from_slice(args);
-    let ran = run(&powershell_exe(), &argv, timeout)?;
-    if !ran.success {
-        return Err(SystemError::new(
-            ErrorKind::Failed,
-            format!("The \"{name}\" helper failed."),
-        ));
-    }
-    powershell::reply(name, &ran.stdout)
-}
-
-/// The packaged (Store) apps that Windows lists, which takes a second or two.
-pub fn packaged_apps(data_dir: &Path) -> Result<Vec<InstalledApp>, SystemError> {
-    let data = helper_within(data_dir, "uwp-apps", &[], LIST_TIMEOUT)?;
-    Ok(apps::packaged(&data))
+    Ok(apps::packaged(&listed))
 }
 
 /// Where Windows keeps a program of its own, named without a path (the current folder is never looked in).
@@ -304,7 +270,7 @@ fn locate(program: &str) -> Option<PathBuf> {
 
 /// The built-ins and the Start menu's shortcuts, and apart from them the packaged apps, which may fail to list.
 pub(crate) fn installed_apps(
-    data_dir: &Path,
+    _data_dir: &Path,
 ) -> (Vec<InstalledApp>, Result<Vec<InstalledApp>, SystemError>) {
     let builtins = windows_builtins()
         .into_iter()
@@ -315,12 +281,38 @@ pub(crate) fn installed_apps(
         .filter_map(|name| std::env::var_os(name).filter(|folder| !folder.is_empty()))
         .map(|folder| PathBuf::from(folder).join("Microsoft\\Windows\\Start Menu\\Programs"))
         .collect();
-    let packaged = packaged_apps(data_dir);
+    let packaged = packaged_apps();
     let others = builtins.chain(apps::shortcuts(&roots)).collect();
     (others, packaged)
 }
 
-/// Opens an app as a double click does (Explorer), which also opens packaged apps and the system's addresses.
+/// Whether Beekeeper runs as administrator: what it opens would then run so too.
+fn elevated() -> bool {
+    static ELEVATED: OnceLock<bool> = OnceLock::new();
+    *ELEVATED.get_or_init(|| {
+        let mut token = std::ptr::null_mut();
+        // SAFETY: this process's token is opened, read into a value of its size, and closed.
+        unsafe {
+            if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+                return false;
+            }
+            let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };
+            let mut size = 0;
+            let read = GetTokenInformation(
+                token,
+                TokenElevation,
+                (&raw mut elevation).cast(),
+                std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+                &mut size,
+            );
+            CloseHandle(token);
+            read != 0 && elevation.TokenIsElevated != 0
+        }
+    })
+}
+
+/// Opens an app as a double click does. While Beekeeper runs as administrator, Explorer is asked to instead, so that the
+/// app does not.
 pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
     let refused = || {
         SystemError::new(
@@ -328,6 +320,7 @@ pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
             format!("Windows could not start {}.", app.name),
         )
     };
+    let mut directory = None;
     let file = match app.kind {
         AppKind::Shortcut => {
             shortcut::checked(app)?;
@@ -337,7 +330,9 @@ pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
         // "ms-settings:" and "shell:Downloads" are addresses; a program is opened by its whole path.
         AppKind::Builtin if app.target.contains(':') => app.target.clone(),
         AppKind::Builtin => {
-            let program = locate(&app.target)
+            // In the user's folder, as from the Start menu: a shell would otherwise start in Beekeeper's.
+            directory = std::env::var("USERPROFILE").ok();
+            locate(&app.target)
                 .ok_or_else(|| {
                     SystemError::new(
                         ErrorKind::NotFound,
@@ -345,47 +340,34 @@ pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
                     )
                 })?
                 .to_string_lossy()
-                .into_owned();
-            // In the user's folder, as from the Start menu: a shell would otherwise start in Beekeeper's.
-            let home = std::env::var("USERPROFILE").ok();
-            return if shell_open(&program, home.as_deref()) {
-                Ok(())
-            } else {
-                Err(refused())
-            };
+                .into_owned()
         }
     };
-    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-    let explorer = PathBuf::from(root).join("explorer.exe");
-    // Explorer's exit code says nothing of whether the app started.
-    if spawn(&explorer.to_string_lossy(), &[&file]) {
-        Ok(())
+    let opened = if elevated() && directory.is_none() {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        // Explorer's exit code says nothing of whether the app started.
+        spawn(
+            &PathBuf::from(root).join("explorer.exe").to_string_lossy(),
+            &[&file],
+        )
     } else {
-        Err(refused())
-    }
+        shell_open(&file, directory.as_deref())
+    };
+    if opened { Ok(()) } else { Err(refused()) }
 }
 
-/// Play and pause ask the media session (`media-session.ps1`), as their key only toggles; stop, next and previous are
-/// the media keys, which go to the player that has the session.
+/// Play and pause ask the media session, as their key only toggles; stop, next and previous are the media keys, which go
+/// to the player that has the session.
 pub(crate) fn control_media(
-    platform: &SystemPlatform,
+    _: &SystemPlatform,
     action: MediaAction,
 ) -> Result<MediaOutcome, SystemError> {
     let key = match action {
         MediaAction::Play | MediaAction::Pause => {
-            let wanted = if action == MediaAction::Play {
-                "play"
-            } else {
-                "pause"
-            };
-            let data = helper(&platform.data_dir, "media-session", &["-Action", wanted])?;
-            return Ok(if data["done"] == true {
-                MediaOutcome::Done
-            } else if data["reason"] == "none" {
-                MediaOutcome::Nothing
-            } else {
-                MediaOutcome::Refused
-            });
+            if stopped() {
+                return Err(failed("Stopped."));
+            }
+            return windows_media::play_or_pause(action == MediaAction::Play);
         }
         MediaAction::Stop => VK_MEDIA_STOP,
         MediaAction::Next => VK_MEDIA_NEXT_TRACK,
@@ -638,170 +620,147 @@ pub(crate) fn activate(_: &SystemPlatform, program: &RunningProcess) -> Result<(
     Ok(())
 }
 
-/// The windows that a user can close, by their program (`windows.ps1`).
-pub(crate) fn open_windows(platform: &SystemPlatform) -> Result<Vec<RunningProcess>, SystemError> {
-    let data = helper(
-        &platform.data_dir,
-        "windows",
-        &["-CacheDir", &cache_dir(platform)],
-    )?;
-    Ok(apps::windows_list(&data))
+/// The windows that a user can close, by their program (`windows.ps1`, with no PowerShell to start).
+pub(crate) fn open_windows(_: &SystemPlatform) -> Result<Vec<RunningProcess>, SystemError> {
+    let listed: Vec<Value> = app_windows()
+        .into_iter()
+        .filter_map(|window| {
+            let pid = app_pid(window);
+            let name = process_name(pid)?;
+            Some(serde_json::json!({ "pid": pid, "name": name, "title": window_text(window) }))
+        })
+        .collect();
+    Ok(apps::windows_list(&Value::Array(listed)))
 }
 
-/// Posts each window what its close button posts, and waits (`close-windows.ps1`).
+unsafe extern "system" fn each_app_window(window: HWND, list: LPARAM) -> i32 {
+    // SAFETY: `list` is the vector that `app_windows` passes, which outlives the enumeration.
+    let list = unsafe { &mut *(list as *mut Vec<HWND>) };
+    if parse::is_app_window(looks(window)) {
+        list.push(window);
+    }
+    1
+}
+
+/// The windows that a user sees in Alt+Tab.
+fn app_windows() -> Vec<HWND> {
+    let mut found: Vec<HWND> = Vec::new();
+    // SAFETY: the callback writes into `found` only during this call.
+    unsafe {
+        EnumWindows(
+            Some(each_app_window),
+            &mut found as *mut Vec<HWND> as LPARAM,
+        )
+    };
+    found
+}
+
+/// Posts each window what its close button posts, and waits (`close-windows.ps1`, with no PowerShell to start): the
+/// pids of the programs that still show windows.
 pub(crate) fn close_windows(
-    platform: &SystemPlatform,
+    _: &SystemPlatform,
     programs: &[RunningProcess],
 ) -> Result<Vec<u32>, SystemError> {
-    let targets: Vec<String> = programs
+    if stopped() {
+        return Err(failed("Stopped."));
+    }
+    // A pid is used again once its program ends: only the program that was checked is asked.
+    let checked: Vec<u32> = programs
         .iter()
-        .map(|program| format!("{}:{}", program.pid, program.name))
+        .filter(|program| {
+            process_name(program.pid).is_some_and(|name| name.eq_ignore_ascii_case(&program.name))
+        })
+        .map(|program| program.pid)
         .collect();
-    let data = helper_within(
-        &platform.data_dir,
-        "close-windows",
-        &[
-            "-Targets",
-            &targets.join("|"),
-            "-WaitMs",
-            "3000",
-            "-CacheDir",
-            &cache_dir(platform),
-        ],
-        CLOSE_TIMEOUT,
-    )?;
-    data["remaining"]
-        .as_array()
-        .map(|pids| {
-            pids.iter()
-                .filter_map(|pid| pid.as_u64().and_then(|pid| u32::try_from(pid).ok()))
-                .collect()
-        })
-        .ok_or_else(|| {
-            SystemError::new(
-                ErrorKind::Failed,
-                "The \"close-windows\" helper returned an unexpected reply.",
-            )
-        })
+    for window in app_windows() {
+        if checked.contains(&app_pid(window)) {
+            // SAFETY: a message without pointers. A window of an elevated program refuses it, and stays.
+            unsafe { PostMessageW(window, WM_CLOSE, 0, 0) };
+        }
+    }
+    let deadline = Instant::now() + CLOSE_WAIT;
+    loop {
+        let open: Vec<u32> = app_windows().into_iter().map(app_pid).collect();
+        let remaining: Vec<u32> = checked
+            .iter()
+            .copied()
+            .filter(|pid| open.contains(pid))
+            .collect();
+        if remaining.is_empty() || Instant::now() >= deadline || stopped() {
+            return Ok(remaining);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
-/// Ends the process if it is still the program that was checked (pids are used again).
+/// Ends the process if it is still the program that was checked (pids are used again); one that is gone is done.
 pub(crate) fn end_process(program: &RunningProcess) -> Result<(), SystemError> {
-    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-    let taskkill = PathBuf::from(root).join("System32\\taskkill.exe");
-    let pid = format!("PID eq {}", program.pid);
-    let image = format!("IMAGENAME eq {}.exe", program.name);
-    let ran = run(
-        &taskkill.to_string_lossy(),
-        &["/F", "/FI", &pid, "/FI", &image],
-        TIMEOUT,
-    )?;
-    // With filters, taskkill succeeds when nothing matched: the program is gone.
-    if ran.success {
-        Ok(())
-    } else {
-        Err(SystemError::new(
+    if stopped() {
+        return Err(failed("Stopped."));
+    }
+    let refused = || {
+        SystemError::new(
             ErrorKind::Failed,
             format!("Windows would not end {}.", program.name),
-        ))
-    }
-}
-
-fn cache_dir(platform: &SystemPlatform) -> String {
-    platform
-        .data_dir
-        .join("ps-cache")
-        .to_string_lossy()
-        .into_owned()
-}
-
-fn audio(platform: &SystemPlatform, args: &[&str]) -> Result<Volume, SystemError> {
-    let cache = cache_dir(platform);
-    let mut all = args.to_vec();
-    all.extend(["-CacheDir", &cache]);
-    let data = helper(&platform.data_dir, "audio", &all)?;
-    match (data["percent"].as_f64(), data["muted"].as_bool()) {
-        (Some(percent), Some(muted)) => Ok(Volume {
-            percent: percent.round().clamp(0.0, 100.0) as u8,
-            muted,
-        }),
-        _ => Err(SystemError::new(
-            ErrorKind::Failed,
-            "The audio helper returned an unexpected reply.",
-        )),
-    }
-}
-
-pub(crate) fn volume(platform: &SystemPlatform) -> Result<Volume, SystemError> {
-    audio(platform, &["-Action", "get"])
-}
-
-pub(crate) fn set_volume(platform: &SystemPlatform, percent: u8) -> Result<Volume, SystemError> {
-    audio(
-        platform,
-        &["-Action", "set", "-Percent", &percent.to_string()],
-    )
-}
-
-pub(crate) fn adjust_volume(platform: &SystemPlatform, delta: i16) -> Result<Volume, SystemError> {
-    audio(
-        platform,
-        &["-Action", "adjust", "-Delta", &delta.to_string()],
-    )
-}
-
-pub(crate) fn set_muted(platform: &SystemPlatform, muted: bool) -> Result<Volume, SystemError> {
-    audio(
-        platform,
-        &["-Action", if muted { "mute" } else { "unmute" }],
-    )
-}
-
-fn level(data: &Value) -> Option<u8> {
-    if data["supported"] != true {
-        return None;
-    }
-    data["percent"]
-        .as_f64()
-        .map(|percent| percent.round().clamp(0.0, 100.0) as u8)
-}
-
-pub(crate) fn set_dark_mode(
-    platform: &SystemPlatform,
-    dark: Option<bool>,
-) -> Result<bool, SystemError> {
-    let mode = match dark {
-        Some(true) => "dark",
-        Some(false) => "light",
-        None => "toggle",
+        )
     };
-    let data = helper(&platform.data_dir, "theme", &["-Mode", mode])?;
-    match data["mode"].as_str() {
-        Some("dark") => Ok(true),
-        Some("light") => Ok(false),
-        _ => Err(SystemError::new(
-            ErrorKind::Failed,
-            "The theme helper returned an unexpected reply.",
-        )),
+    let same =
+        || process_name(program.pid).is_some_and(|name| name.eq_ignore_ascii_case(&program.name));
+    // SAFETY: the process is opened, ended while it is the one that was checked, and closed.
+    unsafe {
+        let process = OpenProcess(
+            PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
+            0,
+            program.pid,
+        );
+        if process.is_null() {
+            return if same() { Err(refused()) } else { Ok(()) };
+        }
+        let ended = !same() || TerminateProcess(process, 1) != 0;
+        CloseHandle(process);
+        if ended { Ok(()) } else { Err(refused()) }
     }
 }
 
-pub(crate) fn brightness(platform: &SystemPlatform) -> Result<Option<u8>, SystemError> {
-    match helper(&platform.data_dir, "brightness", &["-Action", "get"]) {
-        Ok(data) => Ok(level(&data)),
-        Err(error) if error.kind == ErrorKind::Unsupported => Ok(None),
-        Err(error) => Err(error),
-    }
+pub(crate) fn volume(_: &SystemPlatform) -> Result<Volume, SystemError> {
+    windows_audio::audio(Change::None)
 }
 
-pub(crate) fn set_brightness(platform: &SystemPlatform, percent: u8) -> Result<u8, SystemError> {
-    let data = helper(
-        &platform.data_dir,
-        "brightness",
-        &["-Action", "set", "-Percent", &percent.to_string()],
-    )?;
-    level(&data)
-        .ok_or_else(|| crate::unsupported("This display does not support brightness control."))
+pub(crate) fn set_volume(_: &SystemPlatform, percent: u8) -> Result<Volume, SystemError> {
+    change_audio(Change::Set(percent))
+}
+
+pub(crate) fn adjust_volume(_: &SystemPlatform, delta: i16) -> Result<Volume, SystemError> {
+    change_audio(Change::Adjust(delta))
+}
+
+pub(crate) fn set_muted(_: &SystemPlatform, muted: bool) -> Result<Volume, SystemError> {
+    change_audio(Change::Mute(muted))
+}
+
+fn change_audio(change: Change) -> Result<Volume, SystemError> {
+    if stopped() {
+        return Err(failed("Stopped."));
+    }
+    windows_audio::audio(change)
+}
+
+pub(crate) fn set_dark_mode(_: &SystemPlatform, dark: Option<bool>) -> Result<bool, SystemError> {
+    if stopped() {
+        return Err(failed("Stopped."));
+    }
+    windows_theme::set(dark)
+}
+
+pub(crate) fn brightness(_: &SystemPlatform) -> Result<Option<u8>, SystemError> {
+    windows_brightness::get()
+}
+
+pub(crate) fn set_brightness(_: &SystemPlatform, percent: u8) -> Result<u8, SystemError> {
+    if stopped() {
+        return Err(failed("Stopped."));
+    }
+    windows_brightness::set(percent)
 }
 
 pub(crate) fn battery(_: &SystemPlatform) -> Result<Battery, SystemError> {
