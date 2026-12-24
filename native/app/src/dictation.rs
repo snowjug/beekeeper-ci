@@ -1,7 +1,7 @@
 //! Dictation in the app: the controller of beekeeper-core, the pill's window, its shortcut and Esc, and typing through
 //! beekeeper-platform.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -31,8 +31,6 @@ use crate::speech;
 pub const PILL: &str = "dictation";
 /// How long the pill's page may take to come up.
 const READY_WAIT: Duration = Duration::from_secs(10);
-/// A hidden pill is closed after this long.
-const IDLE_CLOSE: Duration = Duration::from_secs(120);
 const ESCAPE: &str = "Escape";
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -44,12 +42,12 @@ pub struct AppPorts {
     /// Asked which window has the keyboard, also while the other types.
     looker: Mutex<Option<Box<dyn TypingSystem>>>,
     typist: Mutex<Option<Box<dyn TypingSystem>>>,
+    /// Held while the pill's window is made: the warm-up and a first dictation can both ask for it.
+    making: Mutex<()>,
     ready: (Mutex<bool>, Condvar),
     escape: AtomicBool,
     /// The wake word waits while a dictation has the microphone.
     paused: AtomicBool,
-    /// Counts the showings of the pill, so that an idle one is closed only if none came since.
-    shows: AtomicU64,
     started: Instant,
 }
 
@@ -62,10 +60,10 @@ pub fn state(app: &AppHandle) -> State {
         app: app.clone(),
         looker: Mutex::new(platform.typing_system()),
         typist: Mutex::new(platform.typing_system()),
+        making: Mutex::new(()),
         ready: (Mutex::new(false), Condvar::new()),
         escape: AtomicBool::new(false),
         paused: AtomicBool::new(false),
-        shows: AtomicU64::new(0),
         started: Instant::now(),
     })))
 }
@@ -86,6 +84,21 @@ fn off_main(app: &AppHandle, work: impl FnOnce(&Dictation<AppPorts>) + Send + 's
     if let Err(error) = spawned {
         eprintln!("Dictation could not run: {error}");
     }
+}
+
+/// Makes the pill's window ahead of its first use, while dictation can be used: WebView2 takes about a second to make
+/// one, which a dictation must not wait for.
+pub fn warm(app: &AppHandle) {
+    let settings = app.state::<Shell>().settings();
+    if app.get_webview_window(PILL).is_some()
+        || settings["dictation"]["enabled"] == false
+        || settings["voice"]["microphoneAllowed"] == false
+    {
+        return;
+    }
+    off_main(app, |dictation| {
+        dictation.ports().pill();
+    });
 }
 
 pub fn toggle(app: &AppHandle, source: Source) {
@@ -197,6 +210,20 @@ fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
+impl AppPorts {
+    /// The pill's window, made if there is none.
+    fn pill(&self) -> Option<WebviewWindow> {
+        let _making = lock(&self.making);
+        if let Some(window) = self.app.get_webview_window(PILL) {
+            return Some(window);
+        }
+        *lock(&self.ready.0) = false;
+        create(&self.app)
+            .inspect_err(|error| eprintln!("The dictation pill could not be made: {error}"))
+            .ok()
+    }
+}
+
 impl Ports for AppPorts {
     fn settings(&self) -> Value {
         self.app.state::<Shell>().settings()
@@ -244,19 +271,8 @@ impl Ports for AppPorts {
     fn mic_active(&self, _active: bool) {}
 
     fn show_pill(&self, _target: Option<&Target>) -> bool {
-        self.shows.fetch_add(1, Ordering::AcqRel);
-        let window = match self.app.get_webview_window(PILL) {
-            Some(window) => window,
-            None => {
-                *lock(&self.ready.0) = false;
-                match create(&self.app) {
-                    Ok(window) => window,
-                    Err(error) => {
-                        eprintln!("The dictation pill could not be made: {error}");
-                        return false;
-                    }
-                }
-            }
+        let Some(window) = self.pill() else {
+            return false;
         };
         let (flag, waiting) = &self.ready;
         let (ready, _) = waiting
@@ -310,22 +326,6 @@ impl Ports for AppPorts {
             && let Err(error) = window.hide()
         {
             eprintln!("The dictation pill could not be hidden: {error}");
-        }
-        // One that stays unused is closed: its page costs memory.
-        let shows = self.shows.load(Ordering::Acquire);
-        let app = self.app.clone();
-        let spawned = thread::Builder::new()
-            .name("dictation-idle".into())
-            .spawn(move || {
-                thread::sleep(IDLE_CLOSE);
-                let state = app.state::<State>();
-                let ports = state.0.ports();
-                if ports.shows.load(Ordering::Acquire) == shows {
-                    ports.destroy_pill();
-                }
-            });
-        if let Err(error) = spawned {
-            eprintln!("The dictation pill stays open: {error}");
         }
     }
 
