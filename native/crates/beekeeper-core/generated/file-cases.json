@@ -1,0 +1,3905 @@
+{
+  "now": 1795012200000,
+  "entries": [
+    {
+      "name": "Resume.pdf",
+      "kind": "file",
+      "sizeBytes": 120000,
+      "modifiedAt": 1793534400000
+    },
+    {
+      "name": "my-resume final.docx",
+      "kind": "file",
+      "sizeBytes": 45000,
+      "modifiedAt": 1791028800000
+    },
+    {
+      "name": "Tax 2025.pdf",
+      "kind": "file",
+      "sizeBytes": 2000000,
+      "modifiedAt": 1792497600000
+    },
+    {
+      "name": "taxes-notes.txt",
+      "kind": "file",
+      "sizeBytes": 900,
+      "modifiedAt": 1795003200000
+    },
+    {
+      "name": "holiday video.mp4",
+      "kind": "file",
+      "sizeBytes": 2500000000,
+      "modifiedAt": 1781006400000
+    },
+    {
+      "name": "clip.mov",
+      "kind": "file",
+      "sizeBytes": 150000000,
+      "modifiedAt": 1794916800000
+    },
+    {
+      "name": "Budget 2025.xlsx",
+      "kind": "file",
+      "sizeBytes": 3000000,
+      "modifiedAt": 1762257600000
+    },
+    {
+      "name": "budget",
+      "kind": "folder",
+      "sizeBytes": 0,
+      "modifiedAt": 1772452800000
+    },
+    {
+      "name": "Projects",
+      "kind": "folder",
+      "sizeBytes": 0,
+      "modifiedAt": 1794830400000
+    },
+    {
+      "name": "screenshot 2026-11-12.png",
+      "kind": "file",
+      "sizeBytes": 400000,
+      "modifiedAt": 1794484800000
+    },
+    {
+      "name": "login screenshot.png",
+      "kind": "file",
+      "sizeBytes": 400000,
+      "modifiedAt": 1794312000000
+    },
+    {
+      "name": "Café Menu.pdf",
+      "kind": "file",
+      "sizeBytes": 70000,
+      "modifiedAt": 1785585600000
+    },
+    {
+      "name": "Café photo.jpg",
+      "kind": "file",
+      "sizeBytes": 7000000,
+      "modifiedAt": 1777550400000
+    },
+    {
+      "name": "month.pdf",
+      "kind": "file",
+      "sizeBytes": 10000,
+      "modifiedAt": 1740830400000
+    },
+    {
+      "name": "large report.pdf",
+      "kind": "file",
+      "sizeBytes": 150000000,
+      "modifiedAt": 1768478400000
+    },
+    {
+      "name": "Quarterly Report 2025.pptx",
+      "kind": "file",
+      "sizeBytes": 9000000,
+      "modifiedAt": 1764676800000
+    },
+    {
+      "name": "march plan.md",
+      "kind": "file",
+      "sizeBytes": 5000,
+      "modifiedAt": 1772712000000
+    },
+    {
+      "name": "фото из отпуска.jpg",
+      "kind": "file",
+      "sizeBytes": 5000000,
+      "modifiedAt": 1782907200000
+    },
+    {
+      "name": "मेरी कहानी.txt",
+      "kind": "file",
+      "sizeBytes": 3000,
+      "modifiedAt": 1793620800000
+    },
+    {
+      "name": "setup.exe",
+      "kind": "file",
+      "sizeBytes": 90000000,
+      "modifiedAt": 1793707200000
+    },
+    {
+      "name": "backup.zip",
+      "kind": "file",
+      "sizeBytes": 600000000,
+      "modifiedAt": 1714824000000
+    },
+    {
+      "name": ".gitignore",
+      "kind": "file",
+      "sizeBytes": 20,
+      "modifiedAt": 1793707200000
+    }
+  ],
+  "cases": [
+    {
+      "request": "my resume",
+      "query": {
+        "words": [
+          "resume"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "both"
+      },
+      "empty": false,
+      "described": "files and folders named \"resume\"",
+      "matched": [
+        [
+          0,
+          7
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    {
+      "request": "resume.pdf",
+      "query": {
+        "words": [
+          "resume.pdf"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "both"
+      },
+      "empty": false,
+      "described": "files and folders named \"resume.pdf\"",
+      "matched": [
+        [
+          0,
+          3
+        ]
+      ]
+    },
+    {
+      "request": "the tax pdfs from last month",
+      "query": {
+        "words": [
+          "tax"
+        ],
+        "kinds": [],
+        "extensions": [
+          ".pdf"
+        ],
+        "include": "files",
+        "modifiedAfter": 1790812800000,
+        "modifiedBefore": 1793491200000
+      },
+      "empty": false,
+      "described": "PDF files named \"tax\", changed in October 2026",
+      "matched": [
+        [
+          2,
+          3
+        ]
+      ]
+    },
+    {
+      "request": "PDFs about taxes from last month in downloads",
+      "query": {
+        "words": [
+          "taxes"
+        ],
+        "kinds": [],
+        "extensions": [
+          ".pdf"
+        ],
+        "include": "files",
+        "modifiedAfter": 1790812800000,
+        "modifiedBefore": 1793491200000,
+        "root": "downloads"
+      },
+      "empty": false,
+      "described": "PDF files named \"taxes\", changed in October 2026, in Downloads",
+      "matched": []
+    },
+    {
+      "request": "large videos in my downloads",
+      "query": {
+        "words": [],
+        "kinds": [
+          "video"
+        ],
+        "extensions": [
+          ".mp4",
+          ".mov",
+          ".mkv",
+          ".avi",
+          ".wmv",
+          ".webm",
+          ".m4v"
+        ],
+        "include": "files",
+        "minBytes": 104857600,
+        "root": "downloads"
+      },
+      "empty": false,
+      "described": "video files of at least 100 MB, in Downloads",
+      "matched": [
+        [
+          4,
+          0
+        ],
+        [
+          5,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "huge files",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "minBytes": 1073741824
+      },
+      "empty": false,
+      "described": "files of at least 1 GB",
+      "matched": [
+        [
+          4,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "big photos from this year",
+      "query": {
+        "words": [],
+        "kinds": [
+          "image"
+        ],
+        "extensions": [
+          ".png",
+          ".jpg",
+          ".jpeg",
+          ".gif",
+          ".bmp",
+          ".webp",
+          ".heic",
+          ".tif",
+          ".tiff",
+          ".svg"
+        ],
+        "include": "files",
+        "minBytes": 104857600,
+        "modifiedAfter": 1767225600000,
+        "modifiedBefore": 1798761600000
+      },
+      "empty": false,
+      "described": "image files of at least 100 MB, changed in 2026",
+      "matched": []
+    },
+    {
+      "request": "files named budget",
+      "query": {
+        "words": [
+          "budget"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "files"
+      },
+      "empty": false,
+      "described": "files named \"budget\"",
+      "matched": [
+        [
+          6,
+          3
+        ]
+      ]
+    },
+    {
+      "request": "folders called projects",
+      "query": {
+        "words": [
+          "projects"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "folders"
+      },
+      "empty": false,
+      "described": "folders named \"projects\"",
+      "matched": [
+        [
+          8,
+          7
+        ]
+      ]
+    },
+    {
+      "request": "folders",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "folders"
+      },
+      "empty": false,
+      "described": "folders",
+      "matched": [
+        [
+          7,
+          0
+        ],
+        [
+          8,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "files and folders called draft",
+      "query": {
+        "words": [
+          "draft"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "both"
+      },
+      "empty": false,
+      "described": "files and folders named \"draft\"",
+      "matched": []
+    },
+    {
+      "request": "documents bigger than 5mb",
+      "query": {
+        "words": [],
+        "kinds": [
+          "document"
+        ],
+        "extensions": [
+          ".doc",
+          ".docx",
+          ".odt",
+          ".rtf",
+          ".txt",
+          ".md",
+          ".pdf"
+        ],
+        "include": "files",
+        "minBytes": 5242880
+      },
+      "empty": false,
+      "described": "document files of at least 5 MB",
+      "matched": [
+        [
+          14,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "files over 1.5 gb in documents folder",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "minBytes": 1610612736,
+        "root": "documents"
+      },
+      "empty": false,
+      "described": "files of at least 1.5 GB, in Documents",
+      "matched": [
+        [
+          4,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "files between 10 and 20 mb",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "minBytes": 10485760,
+        "maxBytes": 20971520
+      },
+      "empty": false,
+      "described": "files between 10 MB and 20 MB",
+      "matched": []
+    },
+    {
+      "request": "files between 100 kb and 2 mb",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "minBytes": 102400,
+        "maxBytes": 2097152
+      },
+      "empty": false,
+      "described": "files between 100 KB and 2 MB",
+      "matched": [
+        [
+          0,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          9,
+          0
+        ],
+        [
+          10,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "videos smaller than 300 megabytes",
+      "query": {
+        "words": [],
+        "kinds": [
+          "video"
+        ],
+        "extensions": [
+          ".mp4",
+          ".mov",
+          ".mkv",
+          ".avi",
+          ".wmv",
+          ".webm",
+          ".m4v"
+        ],
+        "include": "files",
+        "maxBytes": 314572800
+      },
+      "empty": false,
+      "described": "video files of at most 300 MB",
+      "matched": [
+        [
+          5,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "files at least 2gb",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "minBytes": 2147483648
+      },
+      "empty": false,
+      "described": "files of at least 2 GB",
+      "matched": [
+        [
+          4,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "spreadsheets modified in march",
+      "query": {
+        "words": [],
+        "kinds": [
+          "spreadsheet"
+        ],
+        "extensions": [
+          ".xls",
+          ".xlsx",
+          ".ods",
+          ".csv",
+          ".tsv"
+        ],
+        "include": "files",
+        "modifiedAfter": 1772323200000,
+        "modifiedBefore": 1775001600000
+      },
+      "empty": false,
+      "described": "spreadsheet files changed in March 2026",
+      "matched": []
+    },
+    {
+      "request": "presentations since 2023",
+      "query": {
+        "words": [],
+        "kinds": [
+          "presentation"
+        ],
+        "extensions": [
+          ".ppt",
+          ".pptx",
+          ".odp",
+          ".key"
+        ],
+        "include": "files",
+        "modifiedAfter": 1672531200000
+      },
+      "empty": false,
+      "described": "presentation files changed since Jan 1, 2023",
+      "matched": [
+        [
+          15,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "photos from june 2025",
+      "query": {
+        "words": [],
+        "kinds": [
+          "image"
+        ],
+        "extensions": [
+          ".png",
+          ".jpg",
+          ".jpeg",
+          ".gif",
+          ".bmp",
+          ".webp",
+          ".heic",
+          ".tif",
+          ".tiff",
+          ".svg"
+        ],
+        "include": "files",
+        "modifiedAfter": 1748736000000,
+        "modifiedBefore": 1751328000000
+      },
+      "empty": false,
+      "described": "image files changed in June 2025",
+      "matched": []
+    },
+    {
+      "request": "photos before june",
+      "query": {
+        "words": [],
+        "kinds": [
+          "image"
+        ],
+        "extensions": [
+          ".png",
+          ".jpg",
+          ".jpeg",
+          ".gif",
+          ".bmp",
+          ".webp",
+          ".heic",
+          ".tif",
+          ".tiff",
+          ".svg"
+        ],
+        "include": "files",
+        "modifiedBefore": 1780272000000
+      },
+      "empty": false,
+      "described": "image files last changed before Jun 1, 2026",
+      "matched": [
+        [
+          12,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "files after january",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "modifiedAfter": 1769904000000
+      },
+      "empty": false,
+      "described": "files changed since Feb 1, 2026",
+      "matched": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          9,
+          0
+        ],
+        [
+          10,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          12,
+          0
+        ],
+        [
+          16,
+          0
+        ],
+        [
+          17,
+          0
+        ],
+        [
+          18,
+          0
+        ],
+        [
+          19,
+          0
+        ],
+        [
+          21,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "files until march 2026",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "modifiedBefore": 1775001600000
+      },
+      "empty": false,
+      "described": "files last changed before Apr 1, 2026",
+      "matched": [
+        [
+          6,
+          0
+        ],
+        [
+          13,
+          0
+        ],
+        [
+          14,
+          0
+        ],
+        [
+          15,
+          0
+        ],
+        [
+          16,
+          0
+        ],
+        [
+          20,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "files in december",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "modifiedAfter": 1764547200000,
+        "modifiedBefore": 1767225600000
+      },
+      "empty": false,
+      "described": "files changed in December 2025",
+      "matched": [
+        [
+          15,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "files from 1850",
+      "query": {
+        "words": [
+          "1850"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "files"
+      },
+      "empty": false,
+      "described": "files named \"1850\"",
+      "matched": []
+    },
+    {
+      "request": "documents from the last 3 days",
+      "query": {
+        "words": [],
+        "kinds": [
+          "document"
+        ],
+        "extensions": [
+          ".doc",
+          ".docx",
+          ".odt",
+          ".rtf",
+          ".txt",
+          ".md",
+          ".pdf"
+        ],
+        "include": "files",
+        "modifiedAfter": 1794700800000
+      },
+      "empty": false,
+      "described": "document files changed since Nov 15, 2026",
+      "matched": [
+        [
+          3,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "files older than 2 weeks",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "modifiedBefore": 1793750400000
+      },
+      "empty": false,
+      "described": "files last changed before Nov 4, 2026",
+      "matched": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          12,
+          0
+        ],
+        [
+          13,
+          0
+        ],
+        [
+          14,
+          0
+        ],
+        [
+          15,
+          0
+        ],
+        [
+          16,
+          0
+        ],
+        [
+          17,
+          0
+        ],
+        [
+          18,
+          0
+        ],
+        [
+          19,
+          0
+        ],
+        [
+          20,
+          0
+        ],
+        [
+          21,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "files older than 6 months",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "modifiedBefore": 1779062400000
+      },
+      "empty": false,
+      "described": "files last changed before May 18, 2026",
+      "matched": [
+        [
+          6,
+          0
+        ],
+        [
+          12,
+          0
+        ],
+        [
+          13,
+          0
+        ],
+        [
+          14,
+          0
+        ],
+        [
+          15,
+          0
+        ],
+        [
+          16,
+          0
+        ],
+        [
+          20,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "files changed today",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "modifiedAfter": 1794960000000,
+        "modifiedBefore": 1795046400000
+      },
+      "empty": false,
+      "described": "files changed on Nov 18, 2026",
+      "matched": [
+        [
+          3,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "files from yesterday",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "modifiedAfter": 1794873600000,
+        "modifiedBefore": 1794960000000
+      },
+      "empty": false,
+      "described": "files changed on Nov 17, 2026",
+      "matched": [
+        [
+          5,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "files since yesterday",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "modifiedAfter": 1794873600000
+      },
+      "empty": false,
+      "described": "files changed since Nov 17, 2026",
+      "matched": [
+        [
+          3,
+          0
+        ],
+        [
+          5,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "documents from this week",
+      "query": {
+        "words": [],
+        "kinds": [
+          "document"
+        ],
+        "extensions": [
+          ".doc",
+          ".docx",
+          ".odt",
+          ".rtf",
+          ".txt",
+          ".md",
+          ".pdf"
+        ],
+        "include": "files",
+        "modifiedAfter": 1794787200000,
+        "modifiedBefore": 1795392000000
+      },
+      "empty": false,
+      "described": "document files changed in the week of Nov 16, 2026",
+      "matched": [
+        [
+          3,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "documents from last week",
+      "query": {
+        "words": [],
+        "kinds": [
+          "document"
+        ],
+        "extensions": [
+          ".doc",
+          ".docx",
+          ".odt",
+          ".rtf",
+          ".txt",
+          ".md",
+          ".pdf"
+        ],
+        "include": "files",
+        "modifiedAfter": 1794182400000,
+        "modifiedBefore": 1794787200000
+      },
+      "empty": false,
+      "described": "document files changed in the week of Nov 9, 2026",
+      "matched": []
+    },
+    {
+      "request": "files from this month",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "modifiedAfter": 1793491200000,
+        "modifiedBefore": 1796083200000
+      },
+      "empty": false,
+      "described": "files changed in November 2026",
+      "matched": [
+        [
+          0,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          9,
+          0
+        ],
+        [
+          10,
+          0
+        ],
+        [
+          18,
+          0
+        ],
+        [
+          19,
+          0
+        ],
+        [
+          21,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "files since last month",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "modifiedAfter": 1790812800000
+      },
+      "empty": false,
+      "described": "files changed since Oct 1, 2026",
+      "matched": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          9,
+          0
+        ],
+        [
+          10,
+          0
+        ],
+        [
+          18,
+          0
+        ],
+        [
+          19,
+          0
+        ],
+        [
+          21,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "files from last year",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "modifiedAfter": 1735689600000,
+        "modifiedBefore": 1767225600000
+      },
+      "empty": false,
+      "described": "files changed in 2025",
+      "matched": [
+        [
+          6,
+          0
+        ],
+        [
+          13,
+          0
+        ],
+        [
+          15,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "recent downloads",
+      "query": {
+        "words": [
+          "downloads"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "both",
+        "modifiedAfter": 1794355200000
+      },
+      "empty": false,
+      "described": "files and folders named \"downloads\", changed since Nov 11, 2026",
+      "matched": []
+    },
+    {
+      "request": "recently changed documents in the desktop folder",
+      "query": {
+        "words": [],
+        "kinds": [
+          "document"
+        ],
+        "extensions": [
+          ".doc",
+          ".docx",
+          ".odt",
+          ".rtf",
+          ".txt",
+          ".md",
+          ".pdf"
+        ],
+        "include": "files",
+        "modifiedAfter": 1794355200000,
+        "root": "desktop"
+      },
+      "empty": false,
+      "described": "document files changed since Nov 11, 2026, in Desktop",
+      "matched": [
+        [
+          3,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "recent files older than 30 days",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "modifiedBefore": 1792368000000
+      },
+      "empty": false,
+      "described": "files last changed before Oct 19, 2026",
+      "matched": [
+        [
+          1,
+          0
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          12,
+          0
+        ],
+        [
+          13,
+          0
+        ],
+        [
+          14,
+          0
+        ],
+        [
+          15,
+          0
+        ],
+        [
+          16,
+          0
+        ],
+        [
+          17,
+          0
+        ],
+        [
+          20,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "screenshots from last week",
+      "query": {
+        "words": [
+          "screenshot"
+        ],
+        "kinds": [
+          "image"
+        ],
+        "extensions": [
+          ".png",
+          ".jpg",
+          ".jpeg",
+          ".gif",
+          ".bmp",
+          ".webp",
+          ".heic",
+          ".tif",
+          ".tiff",
+          ".svg"
+        ],
+        "include": "files",
+        "modifiedAfter": 1794182400000,
+        "modifiedBefore": 1794787200000
+      },
+      "empty": false,
+      "described": "image files named \"screenshot\", changed in the week of Nov 9, 2026",
+      "matched": [
+        [
+          9,
+          3
+        ],
+        [
+          10,
+          1
+        ]
+      ]
+    },
+    {
+      "request": "the screenshot of the login page",
+      "query": {
+        "words": [
+          "screenshot",
+          "login",
+          "page"
+        ],
+        "kinds": [
+          "image"
+        ],
+        "extensions": [
+          ".png",
+          ".jpg",
+          ".jpeg",
+          ".gif",
+          ".bmp",
+          ".webp",
+          ".heic",
+          ".tif",
+          ".tiff",
+          ".svg"
+        ],
+        "include": "files"
+      },
+      "empty": false,
+      "described": "image files named \"screenshot login page\"",
+      "matched": []
+    },
+    {
+      "request": "*.xlsx files",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [
+          ".xlsx"
+        ],
+        "include": "files"
+      },
+      "empty": false,
+      "described": "XLSX files",
+      "matched": [
+        [
+          6,
+          0
+        ]
+      ]
+    },
+    {
+      "request": ".md files about plans",
+      "query": {
+        "words": [
+          "plans"
+        ],
+        "kinds": [],
+        "extensions": [
+          ".md"
+        ],
+        "include": "files"
+      },
+      "empty": false,
+      "described": "MD files named \"plans\"",
+      "matched": []
+    },
+    {
+      "request": "docx files",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [
+          ".docx"
+        ],
+        "include": "files"
+      },
+      "empty": false,
+      "described": "DOCX files",
+      "matched": [
+        [
+          1,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "pdf",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [
+          ".pdf"
+        ],
+        "include": "files"
+      },
+      "empty": false,
+      "described": "PDF files",
+      "matched": [
+        [
+          0,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          13,
+          0
+        ],
+        [
+          14,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "mp3s",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [
+          ".mp3"
+        ],
+        "include": "files"
+      },
+      "empty": false,
+      "described": "MP3 files",
+      "matched": []
+    },
+    {
+      "request": "zips and installers",
+      "query": {
+        "words": [],
+        "kinds": [
+          "archive",
+          "installer"
+        ],
+        "extensions": [
+          ".zip",
+          ".7z",
+          ".rar",
+          ".tar",
+          ".gz",
+          ".tgz",
+          ".exe",
+          ".msi",
+          ".msix",
+          ".appx"
+        ],
+        "include": "files"
+      },
+      "empty": false,
+      "described": "archive or installer files",
+      "matched": [
+        [
+          19,
+          0
+        ],
+        [
+          20,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "a file named \"Quarterly Report 2025\" from last year",
+      "query": {
+        "words": [
+          "quarterly",
+          "report",
+          "2025"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "modifiedAfter": 1735689600000,
+        "modifiedBefore": 1767225600000
+      },
+      "empty": false,
+      "described": "files named \"quarterly report 2025\", changed in 2025",
+      "matched": [
+        [
+          15,
+          9
+        ]
+      ]
+    },
+    {
+      "request": "files called 'march plan'",
+      "query": {
+        "words": [
+          "march",
+          "plan"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "files"
+      },
+      "empty": false,
+      "described": "files named \"march plan\"",
+      "matched": [
+        [
+          16,
+          8
+        ]
+      ]
+    },
+    {
+      "request": "the file named month.pdf",
+      "query": {
+        "words": [
+          "month.pdf"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "files"
+      },
+      "empty": false,
+      "described": "files named \"month.pdf\"",
+      "matched": [
+        [
+          13,
+          3
+        ]
+      ]
+    },
+    {
+      "request": "a file named large report.pdf",
+      "query": {
+        "words": [
+          "large",
+          "report.pdf"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "files"
+      },
+      "empty": false,
+      "described": "files named \"large report.pdf\"",
+      "matched": [
+        [
+          14,
+          4
+        ]
+      ]
+    },
+    {
+      "request": "files named 1.5mb",
+      "query": {
+        "words": [
+          "1.5mb"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "files"
+      },
+      "empty": false,
+      "described": "files named \"1.5mb\"",
+      "matched": []
+    },
+    {
+      "request": "file called the big one",
+      "query": {
+        "words": [
+          "big",
+          "one"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "files"
+      },
+      "empty": false,
+      "described": "files named \"big one\"",
+      "matched": []
+    },
+    {
+      "request": "named",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "both"
+      },
+      "empty": true,
+      "described": "files and folders",
+      "matched": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          9,
+          0
+        ],
+        [
+          10,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          12,
+          0
+        ],
+        [
+          13,
+          0
+        ],
+        [
+          14,
+          0
+        ],
+        [
+          15,
+          0
+        ],
+        [
+          16,
+          0
+        ],
+        [
+          17,
+          0
+        ],
+        [
+          18,
+          0
+        ],
+        [
+          19,
+          0
+        ],
+        [
+          20,
+          0
+        ],
+        [
+          21,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "called.pdf",
+      "query": {
+        "words": [
+          "called.pdf"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "both"
+      },
+      "empty": false,
+      "described": "files and folders named \"called.pdf\"",
+      "matched": []
+    },
+    {
+      "request": "my files",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files"
+      },
+      "empty": true,
+      "described": "files",
+      "matched": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          9,
+          0
+        ],
+        [
+          10,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          12,
+          0
+        ],
+        [
+          13,
+          0
+        ],
+        [
+          14,
+          0
+        ],
+        [
+          15,
+          0
+        ],
+        [
+          16,
+          0
+        ],
+        [
+          17,
+          0
+        ],
+        [
+          18,
+          0
+        ],
+        [
+          19,
+          0
+        ],
+        [
+          20,
+          0
+        ],
+        [
+          21,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "something",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "both"
+      },
+      "empty": true,
+      "described": "files and folders",
+      "matched": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          9,
+          0
+        ],
+        [
+          10,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          12,
+          0
+        ],
+        [
+          13,
+          0
+        ],
+        [
+          14,
+          0
+        ],
+        [
+          15,
+          0
+        ],
+        [
+          16,
+          0
+        ],
+        [
+          17,
+          0
+        ],
+        [
+          18,
+          0
+        ],
+        [
+          19,
+          0
+        ],
+        [
+          20,
+          0
+        ],
+        [
+          21,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "what did i save yesterday",
+      "query": {
+        "words": [
+          "save"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "both",
+        "modifiedAfter": 1794873600000,
+        "modifiedBefore": 1794960000000
+      },
+      "empty": false,
+      "described": "files and folders named \"save\", changed on Nov 17, 2026",
+      "matched": []
+    },
+    {
+      "request": "Café menu",
+      "query": {
+        "words": [
+          "café",
+          "menu"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "both"
+      },
+      "empty": false,
+      "described": "files and folders named \"café menu\"",
+      "matched": [
+        [
+          11,
+          8
+        ]
+      ]
+    },
+    {
+      "request": "CAFÉ photos",
+      "query": {
+        "words": [
+          "café"
+        ],
+        "kinds": [
+          "image"
+        ],
+        "extensions": [
+          ".png",
+          ".jpg",
+          ".jpeg",
+          ".gif",
+          ".bmp",
+          ".webp",
+          ".heic",
+          ".tif",
+          ".tiff",
+          ".svg"
+        ],
+        "include": "files"
+      },
+      "empty": false,
+      "described": "image files named \"café\"",
+      "matched": [
+        [
+          12,
+          3
+        ]
+      ]
+    },
+    {
+      "request": "resume in pictures",
+      "query": {
+        "words": [
+          "resume"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "both",
+        "root": "pictures"
+      },
+      "empty": false,
+      "described": "files and folders named \"resume\", in Pictures",
+      "matched": [
+        [
+          0,
+          7
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    {
+      "request": "music on my desktop",
+      "query": {
+        "words": [],
+        "kinds": [
+          "audio"
+        ],
+        "extensions": [
+          ".mp3",
+          ".wav",
+          ".flac",
+          ".m4a",
+          ".aac",
+          ".ogg",
+          ".wma"
+        ],
+        "include": "files",
+        "root": "desktop"
+      },
+      "empty": false,
+      "described": "audio files in Desktop",
+      "matched": []
+    },
+    {
+      "request": "budget from november 2025 in documents",
+      "query": {
+        "words": [
+          "budget"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "both",
+        "modifiedAfter": 1761955200000,
+        "modifiedBefore": 1764547200000,
+        "root": "documents"
+      },
+      "empty": false,
+      "described": "files and folders named \"budget\", changed in November 2025, in Documents",
+      "matched": [
+        [
+          6,
+          3
+        ]
+      ]
+    },
+    {
+      "request": "files from the past 24 hours",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "files",
+        "modifiedAfter": 1794925800000
+      },
+      "empty": false,
+      "described": "files changed since Nov 17, 2026",
+      "matched": [
+        [
+          3,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "logo pictures in downloads folder",
+      "query": {
+        "words": [
+          "logo"
+        ],
+        "kinds": [
+          "image"
+        ],
+        "extensions": [
+          ".png",
+          ".jpg",
+          ".jpeg",
+          ".gif",
+          ".bmp",
+          ".webp",
+          ".heic",
+          ".tif",
+          ".tiff",
+          ".svg"
+        ],
+        "include": "files",
+        "root": "downloads"
+      },
+      "empty": false,
+      "described": "image files named \"logo\", in Downloads",
+      "matched": []
+    },
+    {
+      "request": "the invoice from Q3",
+      "query": {
+        "words": [
+          "invoice",
+          "q3"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "both"
+      },
+      "empty": false,
+      "described": "files and folders named \"invoice q3\"",
+      "matched": []
+    },
+    {
+      "request": "notes.txt",
+      "query": {
+        "words": [
+          "notes.txt"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "both"
+      },
+      "empty": false,
+      "described": "files and folders named \"notes.txt\"",
+      "matched": [
+        [
+          3,
+          1
+        ]
+      ]
+    },
+    {
+      "request": "   ",
+      "query": {
+        "words": [],
+        "kinds": [],
+        "extensions": [],
+        "include": "both"
+      },
+      "empty": true,
+      "described": "files and folders",
+      "matched": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          4,
+          0
+        ],
+        [
+          5,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          9,
+          0
+        ],
+        [
+          10,
+          0
+        ],
+        [
+          11,
+          0
+        ],
+        [
+          12,
+          0
+        ],
+        [
+          13,
+          0
+        ],
+        [
+          14,
+          0
+        ],
+        [
+          15,
+          0
+        ],
+        [
+          16,
+          0
+        ],
+        [
+          17,
+          0
+        ],
+        [
+          18,
+          0
+        ],
+        [
+          19,
+          0
+        ],
+        [
+          20,
+          0
+        ],
+        [
+          21,
+          0
+        ]
+      ]
+    },
+    {
+      "request": "фото из отпуска",
+      "query": {
+        "words": [
+          "фото",
+          "из",
+          "отпуска"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "both"
+      },
+      "empty": false,
+      "described": "files and folders named \"фото из отпуска\"",
+      "matched": [
+        [
+          17,
+          9
+        ]
+      ]
+    },
+    {
+      "request": "मेरी कहानी",
+      "query": {
+        "words": [
+          "मेर",
+          "कहान"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "both"
+      },
+      "empty": false,
+      "described": "files and folders named \"मेर कहान\"",
+      "matched": [
+        [
+          18,
+          4
+        ]
+      ]
+    },
+    {
+      "request": "ｒｅｓｕｍｅ",
+      "query": {
+        "words": [
+          "resume"
+        ],
+        "kinds": [],
+        "extensions": [],
+        "include": "both"
+      },
+      "empty": false,
+      "described": "files and folders named \"resume\"",
+      "matched": [
+        [
+          0,
+          7
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    }
+  ],
+  "followUps": [
+    {
+      "text": "open 2",
+      "turn": [
+        "search-files",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 2,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open 2nd",
+      "turn": [
+        "search-files",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 2,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open the first one",
+      "turn": [
+        "search-files",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 1,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open the second file",
+      "turn": [
+        "search-files",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 2,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "launch number 3",
+      "turn": [
+        "search-files",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 3,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Documents\\budget",
+            "kind": "folder"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open result #2",
+      "turn": [
+        "search-files",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 2,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open 9",
+      "turn": [
+        "search-files",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 9,
+          "entry": null,
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open 0",
+      "turn": [
+        "search-files",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "0"
+        }
+      ]
+    },
+    {
+      "text": "show 1 in explorer",
+      "turn": [
+        "search-files",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "reveal",
+          "number": 1,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "show the third one in file explorer",
+      "turn": [
+        "search-files",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "reveal",
+          "number": 3,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Documents\\budget",
+            "kind": "folder"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "reveal 2 in explorer",
+      "turn": [
+        "search-files",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "reveal",
+          "number": 2,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "find 1 in explorer",
+      "turn": [
+        "search-files",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "reveal",
+          "number": 1,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open it",
+      "turn": [
+        "search-files",
+        3,
+        60000
+      ],
+      "read": null
+    },
+    {
+      "text": "show it in explorer",
+      "turn": [
+        "search-files",
+        3,
+        60000
+      ],
+      "read": null
+    },
+    {
+      "text": "open that file",
+      "turn": [
+        "search-files",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "that file"
+        }
+      ]
+    },
+    {
+      "text": "open two",
+      "turn": [
+        "search-files",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "two"
+        }
+      ]
+    },
+    {
+      "text": "open 11th",
+      "turn": [
+        "search-files",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "11th"
+        }
+      ]
+    },
+    {
+      "text": "open 2",
+      "turn": [
+        "search-files",
+        1,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 2,
+          "entry": null,
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open 2nd",
+      "turn": [
+        "search-files",
+        1,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 2,
+          "entry": null,
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open the first one",
+      "turn": [
+        "search-files",
+        1,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 1,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open the second file",
+      "turn": [
+        "search-files",
+        1,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 2,
+          "entry": null,
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "launch number 3",
+      "turn": [
+        "search-files",
+        1,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 3,
+          "entry": null,
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open result #2",
+      "turn": [
+        "search-files",
+        1,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 2,
+          "entry": null,
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open 9",
+      "turn": [
+        "search-files",
+        1,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 9,
+          "entry": null,
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open 0",
+      "turn": [
+        "search-files",
+        1,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "0"
+        }
+      ]
+    },
+    {
+      "text": "show 1 in explorer",
+      "turn": [
+        "search-files",
+        1,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "reveal",
+          "number": 1,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "show the third one in file explorer",
+      "turn": [
+        "search-files",
+        1,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "reveal",
+          "number": 3,
+          "entry": null,
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "reveal 2 in explorer",
+      "turn": [
+        "search-files",
+        1,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "reveal",
+          "number": 2,
+          "entry": null,
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "find 1 in explorer",
+      "turn": [
+        "search-files",
+        1,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "reveal",
+          "number": 1,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open it",
+      "turn": [
+        "search-files",
+        1,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 1,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "show it in explorer",
+      "turn": [
+        "search-files",
+        1,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "reveal",
+          "number": 1,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open that file",
+      "turn": [
+        "search-files",
+        1,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 1,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open two",
+      "turn": [
+        "search-files",
+        1,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "two"
+        }
+      ]
+    },
+    {
+      "text": "open 11th",
+      "turn": [
+        "search-files",
+        1,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "11th"
+        }
+      ]
+    },
+    {
+      "text": "open 2",
+      "turn": [
+        "found-file",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 2,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open 2nd",
+      "turn": [
+        "found-file",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 2,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open the first one",
+      "turn": [
+        "found-file",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 1,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open the second file",
+      "turn": [
+        "found-file",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 2,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "launch number 3",
+      "turn": [
+        "found-file",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 3,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Documents\\budget",
+            "kind": "folder"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open result #2",
+      "turn": [
+        "found-file",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 2,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open 9",
+      "turn": [
+        "found-file",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "open",
+          "number": 9,
+          "entry": null,
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open 0",
+      "turn": [
+        "found-file",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "0"
+        }
+      ]
+    },
+    {
+      "text": "show 1 in explorer",
+      "turn": [
+        "found-file",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "reveal",
+          "number": 1,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "show the third one in file explorer",
+      "turn": [
+        "found-file",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "reveal",
+          "number": 3,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Documents\\budget",
+            "kind": "folder"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "reveal 2 in explorer",
+      "turn": [
+        "found-file",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "reveal",
+          "number": 2,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "find 1 in explorer",
+      "turn": [
+        "found-file",
+        3,
+        60000
+      ],
+      "read": [
+        "found-file",
+        {
+          "action": "reveal",
+          "number": 1,
+          "entry": {
+            "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+            "kind": "file"
+          },
+          "listed": [
+            {
+              "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+              "kind": "file"
+            },
+            {
+              "path": "C:\\Users\\Asha\\Documents\\budget",
+              "kind": "folder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "open it",
+      "turn": [
+        "found-file",
+        3,
+        60000
+      ],
+      "read": null
+    },
+    {
+      "text": "show it in explorer",
+      "turn": [
+        "found-file",
+        3,
+        60000
+      ],
+      "read": null
+    },
+    {
+      "text": "open that file",
+      "turn": [
+        "found-file",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "that file"
+        }
+      ]
+    },
+    {
+      "text": "open two",
+      "turn": [
+        "found-file",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "two"
+        }
+      ]
+    },
+    {
+      "text": "open 11th",
+      "turn": [
+        "found-file",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "11th"
+        }
+      ]
+    },
+    {
+      "text": "open 2",
+      "turn": [
+        "search-files",
+        3,
+        660000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "2"
+        }
+      ]
+    },
+    {
+      "text": "open 2nd",
+      "turn": [
+        "search-files",
+        3,
+        660000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "2nd"
+        }
+      ]
+    },
+    {
+      "text": "open the first one",
+      "turn": [
+        "search-files",
+        3,
+        660000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "first one"
+        }
+      ]
+    },
+    {
+      "text": "open the second file",
+      "turn": [
+        "search-files",
+        3,
+        660000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "second file"
+        }
+      ]
+    },
+    {
+      "text": "launch number 3",
+      "turn": [
+        "search-files",
+        3,
+        660000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "number 3"
+        }
+      ]
+    },
+    {
+      "text": "open result #2",
+      "turn": [
+        "search-files",
+        3,
+        660000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "result #2"
+        }
+      ]
+    },
+    {
+      "text": "open 9",
+      "turn": [
+        "search-files",
+        3,
+        660000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "9"
+        }
+      ]
+    },
+    {
+      "text": "open 0",
+      "turn": [
+        "search-files",
+        3,
+        660000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "0"
+        }
+      ]
+    },
+    {
+      "text": "show 1 in explorer",
+      "turn": [
+        "search-files",
+        3,
+        660000
+      ],
+      "read": null
+    },
+    {
+      "text": "show the third one in file explorer",
+      "turn": [
+        "search-files",
+        3,
+        660000
+      ],
+      "read": null
+    },
+    {
+      "text": "reveal 2 in explorer",
+      "turn": [
+        "search-files",
+        3,
+        660000
+      ],
+      "read": null
+    },
+    {
+      "text": "find 1 in explorer",
+      "turn": [
+        "search-files",
+        3,
+        660000
+      ],
+      "read": null
+    },
+    {
+      "text": "open it",
+      "turn": [
+        "search-files",
+        3,
+        660000
+      ],
+      "read": null
+    },
+    {
+      "text": "show it in explorer",
+      "turn": [
+        "search-files",
+        3,
+        660000
+      ],
+      "read": null
+    },
+    {
+      "text": "open that file",
+      "turn": [
+        "search-files",
+        3,
+        660000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "that file"
+        }
+      ]
+    },
+    {
+      "text": "open two",
+      "turn": [
+        "search-files",
+        3,
+        660000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "two"
+        }
+      ]
+    },
+    {
+      "text": "open 11th",
+      "turn": [
+        "search-files",
+        3,
+        660000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "11th"
+        }
+      ]
+    },
+    {
+      "text": "open 2",
+      "turn": [
+        "web-search",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "2"
+        }
+      ]
+    },
+    {
+      "text": "open 2nd",
+      "turn": [
+        "web-search",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "2nd"
+        }
+      ]
+    },
+    {
+      "text": "open the first one",
+      "turn": [
+        "web-search",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "first one"
+        }
+      ]
+    },
+    {
+      "text": "open the second file",
+      "turn": [
+        "web-search",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "second file"
+        }
+      ]
+    },
+    {
+      "text": "launch number 3",
+      "turn": [
+        "web-search",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "number 3"
+        }
+      ]
+    },
+    {
+      "text": "open result #2",
+      "turn": [
+        "web-search",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "result #2"
+        }
+      ]
+    },
+    {
+      "text": "open 9",
+      "turn": [
+        "web-search",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "9"
+        }
+      ]
+    },
+    {
+      "text": "open 0",
+      "turn": [
+        "web-search",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "0"
+        }
+      ]
+    },
+    {
+      "text": "show 1 in explorer",
+      "turn": [
+        "web-search",
+        3,
+        60000
+      ],
+      "read": null
+    },
+    {
+      "text": "show the third one in file explorer",
+      "turn": [
+        "web-search",
+        3,
+        60000
+      ],
+      "read": null
+    },
+    {
+      "text": "reveal 2 in explorer",
+      "turn": [
+        "web-search",
+        3,
+        60000
+      ],
+      "read": null
+    },
+    {
+      "text": "find 1 in explorer",
+      "turn": [
+        "web-search",
+        3,
+        60000
+      ],
+      "read": null
+    },
+    {
+      "text": "open it",
+      "turn": [
+        "web-search",
+        3,
+        60000
+      ],
+      "read": null
+    },
+    {
+      "text": "show it in explorer",
+      "turn": [
+        "web-search",
+        3,
+        60000
+      ],
+      "read": null
+    },
+    {
+      "text": "open that file",
+      "turn": [
+        "web-search",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "that file"
+        }
+      ]
+    },
+    {
+      "text": "open two",
+      "turn": [
+        "web-search",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "two"
+        }
+      ]
+    },
+    {
+      "text": "open 11th",
+      "turn": [
+        "web-search",
+        3,
+        60000
+      ],
+      "read": [
+        "open-app",
+        {
+          "query": "11th"
+        }
+      ]
+    }
+  ],
+  "found": [
+    {
+      "path": "C:\\Users\\Asha\\Documents\\Resume.pdf",
+      "kind": "file"
+    },
+    {
+      "path": "C:\\Users\\Asha\\Downloads\\Tax 2025.pdf",
+      "kind": "file"
+    },
+    {
+      "path": "C:\\Users\\Asha\\Documents\\budget",
+      "kind": "folder"
+    }
+  ]
+}
