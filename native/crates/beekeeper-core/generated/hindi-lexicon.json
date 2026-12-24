@@ -1,0 +1,2763 @@
+{
+  "markers": [
+    "kya",
+    "kyun",
+    "kyon",
+    "kaise",
+    "kaisa",
+    "kaisi",
+    "kitna",
+    "kitne",
+    "kitni",
+    "kab",
+    "kahan",
+    "kaun",
+    "hai",
+    "hain",
+    "hoga",
+    "hogi",
+    "honge",
+    "tha",
+    "thi",
+    "ka",
+    "ki",
+    "ke",
+    "ko",
+    "mein",
+    "mujhe",
+    "mujhko",
+    "mera",
+    "meri",
+    "mere",
+    "aap",
+    "tum",
+    "abhi",
+    "aaj",
+    "kal",
+    "parso",
+    "subah",
+    "shaam",
+    "raat",
+    "dopahar",
+    "baje",
+    "karo",
+    "kar",
+    "kardo",
+    "karna",
+    "kijiye",
+    "kijiyega",
+    "batao",
+    "bata",
+    "bataiye",
+    "dikhao",
+    "dikha",
+    "dikhaiye",
+    "kholo",
+    "khol",
+    "kholiye",
+    "badhao",
+    "badha",
+    "ghatao",
+    "ghata",
+    "laga",
+    "lagao",
+    "lagana",
+    "lagado",
+    "chalao",
+    "chala",
+    "chalu",
+    "shuru",
+    "ruko",
+    "roko",
+    "hatao",
+    "mitao",
+    "sunao",
+    "likho",
+    "dhundo",
+    "khojo",
+    "liye",
+    "aur",
+    "nahi",
+    "nahin",
+    "bhi",
+    "toh",
+    "wala",
+    "wali",
+    "wale",
+    "mausam",
+    "samay",
+    "tareekh",
+    "ghanta",
+    "ghante",
+    "minat",
+    "awaz",
+    "awaaz",
+    "barish",
+    "baarish",
+    "garmi",
+    "thand",
+    "lo",
+    "haan",
+    "theek",
+    "thik",
+    "bilkul",
+    "zaroor",
+    "dobara",
+    "zara",
+    "thoda",
+    "sab",
+    "sabhi",
+    "bahut",
+    "bohot",
+    "dijiye",
+    "dena",
+    "dedo",
+    "chup",
+    "yaad",
+    "dilao",
+    "dilana",
+    "badlo",
+    "bandh",
+    "kholna"
+  ],
+  "vocabulary": [
+    [
+      "FILLER",
+      "!!कृपया !प्लीज़ !प्लीज !ज़रा !जरा !जी !अच्छा !हेलो !हैलो !हाय !अरे !सुनो !सुनिए !सुनिये !बीकीपर !!तो !!ही !!भी !!ना !ज़रा_सा !जरा_सा !please !pls !plz !zara !!अ !!एन !!a !!an !!the !ji !accha !acha !toh !hi !hello !hey !okay !ok !beekeeper !bee_keeper !!द !!दि !!yaar !!yar !!bhai !!bhaiya !!bro !!boss !!arre !!arey !!oye !!यार !!भाई !!भैया !!ओए"
+    ],
+    [
+      "WHAT",
+      "!!क्या !!kya !!kia !!kyaa !!व्हाट !!व्हॉट !!वाट !!वॉट !!व्हाट्स !!वाट्स !!what !!whats"
+    ],
+    [
+      "HOW",
+      "!कैसा !कैसी !कैसे !kaisa !kaisi !kaise !kesa !kese !kaisaa"
+    ],
+    [
+      "HOWMUCH",
+      "कितना कितनी कितने कितनों kitna kitni kitne kitnaa"
+    ],
+    [
+      "WHEN",
+      "!!कब !!kab"
+    ],
+    [
+      "WHICH",
+      "कौनसा कौनसी कौनसे कौन_सा कौन_सी कौन_से kaunsa kaunsi kaunse kaun_sa kaun_si konsa"
+    ],
+    [
+      "WHO",
+      "!!कौन !!kaun !!kon"
+    ],
+    [
+      "WHERE",
+      "!!कहाँ !!कहां !!kahan !!kaha"
+    ],
+    [
+      "BE",
+      "!!है !!हैं !!हें !!हूँ !!हूं !!हो !!hai !!hain !!hun !!ho !!hein !!इज़ !!इज !!आर !!is !!are"
+    ],
+    [
+      "WENT",
+      "!!गए !!गये !!गया !!गई !!गयी !!gaye !!gaya !!gayi"
+    ],
+    [
+      "FUT",
+      "!होगा !होगी !होंगे !होगें !रहेगा !रहेगी !रहेंगे !हो_सकता !हो_सकती !hoga !hogi !honge !rahega !rahegi !rahenge !निकलेगी !निकलेगा !निकलेंगे !पड़ेगी !पड़ेगा !पड़ेंगी !चलेगी !चलेगा !चलेंगे !nikalegi !padegi !chalegi"
+    ],
+    [
+      "PAST",
+      "!!था !!थी !!थे !!थीं !!tha !!thi"
+    ],
+    [
+      "HOTA",
+      "!!हुआ !!हुई !!हुए !!हुयी !!होता !!होती !!होते !!होने !!रहा !!रही !!रहे !!hua !!hui !!hue !!hota !!hoti !!hote !!raha !!rahi !!rahe"
+    ],
+    [
+      "KA",
+      "!!का !!की !!के !!कि !!ka !!kaa !!ki !!kee !!ke"
+    ],
+    [
+      "KO",
+      "!!को !!ko"
+    ],
+    [
+      "IN",
+      "!!में !!मे !!mein !!men !!mai !!me !!in !!इन"
+    ],
+    [
+      "I",
+      "!!मैं !!main"
+    ],
+    [
+      "ON",
+      "!!पर !!पे !!par !!pe !!pr"
+    ],
+    [
+      "FROM",
+      "!!से !!se"
+    ],
+    [
+      "TILL",
+      "!!तक !!tak"
+    ],
+    [
+      "FOR",
+      "!लिए !लिये !liye !lie !ke_liye !के_लिए !के_लिये !के_वास्ते !!फॉर !!फार !!for"
+    ],
+    [
+      "AFTER",
+      "!बाद !बाद_में !baad !baad_me !baad_mein !bad_me"
+    ],
+    [
+      "BEFORE",
+      "!पहले !pehle !pahle"
+    ],
+    [
+      "AND",
+      "!!और !!एवं !!एंड !!aur !!avam !!and"
+    ],
+    [
+      "OR",
+      "!!या !!ya"
+    ],
+    [
+      "WITH",
+      "!!साथ !!saath !!sath"
+    ],
+    [
+      "ABOUT",
+      "!के_बारे_में !के_बारे_मे !के_बारे !ke_bare_mein !ke_baare_mein !ke_bare_me"
+    ],
+    [
+      "THAT",
+      "!!यह !!ये !!इस !!इसे !!इसको !!वह !!वो !!उस !!उसे !!उसको !!जो !!yeh !!ye !!ise !!isko !!woh !!wo !!jo"
+    ],
+    [
+      "ALL",
+      "सब सभी सारे सारी सारा सबको सबकुछ सब_कुछ sab sabhi saare sare saari saara all every everything"
+    ],
+    [
+      "LAST",
+      "आख़िरी आखिरी आखरी आख़री पिछला पिछली पिछले अंतिम ताज़ा ताजा akhiri aakhri pichla pichhla pichli last latest recent previous"
+    ],
+    [
+      "NEW",
+      "!नया !नयी !नई !नए !naya !nayi !naye !new"
+    ],
+    [
+      "NO",
+      "!!नहीं !!नही !!नहिं !!मत !!nahi !!nahin !!nhi !!mat !!not"
+    ],
+    [
+      "YES",
+      "!!हाँ !!हां !!हा !!हाँजी !!हांजी !!बिल्कुल !!बिलकुल !!ज़रूर !!जरूर !!yes !!haan !!han !!bilkul !!zaroor !जी_हाँ !जी_हां !जी_हा !ठीक_है !ठीक_हैं !ji_haan !theek_hai !thik_hai"
+    ],
+    [
+      "CAN",
+      "!सकता !सकती !सकते !सकूँ !सकूं !सकें !सकोगे !sakta !sakti !sakte !sakun"
+    ],
+    [
+      "WANT",
+      "!चाहिए !चाहिये !चाहता !चाहती !चाहते !chahiye !chahta !chahti !chahte"
+    ],
+    [
+      "YOU",
+      "!!आप !!तुम !!तू !!तुम्हें !!आपको !!तुमने !!आपने !!aap !!tum !!tu !!tumhe !!apko !!aapko !!tumne !!aapne"
+    ],
+    [
+      "ME",
+      "!!मुझे !!मुझको !!मुझ !!mujhe !!mujhko !!mujh !मेरे_लिए !mere_liye !!मी"
+    ],
+    [
+      "MY",
+      "!!मेरा !!मेरी !!मेरे !!mera !!meri !!mere !!माय !!my"
+    ],
+    [
+      "OUTSIDE",
+      "!बाहर !बाहरी !bahar !outside !outdoor !outdoors"
+    ],
+    [
+      "TURN",
+      "!!टर्न !!turn"
+    ],
+    [
+      "LIKE",
+      "!!लाइक !!like"
+    ],
+    [
+      "YOUR",
+      "!!आपका !!आपकी !!आपके !!तुम्हारा !!तुम्हारी !!तुम्हारे !!aapka !!aapki !!tumhara"
+    ],
+    [
+      "NOW",
+      "!!अभी !!अब !!फिलहाल !इस_समय !!abhi !!ab !!filhal"
+    ],
+    [
+      "HERE",
+      "यहाँ यहां यहीं मेरे_शहर शहर मेरे_यहाँ मेरे_यहां मेरे_इलाके इलाके yahan yaha here"
+    ],
+    [
+      "THODA",
+      "थोड़ा थोड़ी थोड़े थोड़ा_सा थोड़ी_सी थोड़ा_और thoda thodi thoda_sa thodi_si"
+    ],
+    [
+      "MAX",
+      "फुल फूल मैक्स मैक्सिमम पूरा पूरी पूरे full max maximum highest"
+    ],
+    [
+      "MINW",
+      "मिनिमम न्यूनतम minimum lowest"
+    ],
+    [
+      "AGAIN",
+      "दोबारा दुबारा फिर_से फिरसे वापस एक_बार_फिर_से एक_बार_फिर dobara phir_se phirse wapas vapas"
+    ],
+    [
+      "PUT",
+      "डालो डाल डालिए डाल_दो daalo dalo"
+    ],
+    [
+      "KEEP",
+      "रखो रखना रख रखिए रखें rakho rakhna rakh"
+    ],
+    [
+      "TODAY",
+      "!!आज !!aaj !!aj !!today !!टुडे"
+    ],
+    [
+      "TOMORROW",
+      "!!कल !!kal !!tomorrow !!tmrw !!टुमॉरो !!टुमारो !!टुमोरो"
+    ],
+    [
+      "DAYAFTER",
+      "!परसों !परसो !parson !parso"
+    ],
+    [
+      "DO",
+      "करो करें कीजिए कीजिये कीजिएगा करिए करिये करना करता करती करते करके !!कर !!kar !!kr karo kro karein kare kijiye kijiyega kariye karna"
+    ],
+    [
+      "GIVE",
+      "!!दो !!दीजिए !!दीजिये !!दीजिएगा !!दें !!दे !!देना !!do !!de !!dijiye !!dijiyega !!dena"
+    ],
+    [
+      "TIME",
+      "समय टाइम वक्त वक़्त samay taim time waqt vakt"
+    ],
+    [
+      "DATE",
+      "तारीख तारीख़ तिथि डेट tareekh tarikh tithi date"
+    ],
+    [
+      "DAY",
+      "!दिन !वार !डे !din !vaar !day"
+    ],
+    [
+      "BAJE",
+      "!बजे !बजा !बजकर !बजके !baje !bajke !bajkar !baja !!बज !!बजी !!बजते !!baj !!bajte"
+    ],
+    [
+      "MORNING",
+      "सुबह सवेरे सवेरा सबेरे भोर subah subha savere morning"
+    ],
+    [
+      "NOON",
+      "दोपहर दुपहर दोपहरी dopahar dophar noon afternoon midday"
+    ],
+    [
+      "EVENING",
+      "शाम शाम_को sham shaam evening"
+    ],
+    [
+      "NIGHT",
+      "रात रात_को raat night"
+    ],
+    [
+      "MIDNIGHT",
+      "आधी_रात आधीरात midnight"
+    ],
+    [
+      "AMPM=am",
+      "!!एएम !ए_एम !!am !a_m"
+    ],
+    [
+      "AMPM=pm",
+      "!!पीएम !पी_एम !!pm !p_m"
+    ],
+    [
+      "WEEKEND",
+      "वीकेंड वीक_एंड सप्ताहांत weekend"
+    ],
+    [
+      "MIN",
+      "मिनट मिनिट मिनट्स मिनिट्स मिनटों minute minutes mins min minat minit"
+    ],
+    [
+      "HOUR",
+      "घंटा घंटे घण्टा घण्टे घंटों घन्टा घन्टे hour hours hrs hr ghanta ghante ghantaa"
+    ],
+    [
+      "SEC",
+      "सेकंड सेकेंड सेकण्ड सेकंड्स सेकेंड्स सेकण्ड्स second seconds secs sec sekand"
+    ],
+    [
+      "WEEK",
+      "हफ्ता हफ्ते हफ़्ता हफ़्ते सप्ताह हफ़्तों week weeks hafta hafte"
+    ],
+    [
+      "DAYU",
+      "दिनों days"
+    ],
+    [
+      "DAYW=monday",
+      "सोमवार सोम_वार somvar somwar monday"
+    ],
+    [
+      "DAYW=tuesday",
+      "मंगलवार मंगल_वार mangalvar mangalwar tuesday"
+    ],
+    [
+      "DAYW=wednesday",
+      "बुधवार बुध_वार budhvar budhwar wednesday"
+    ],
+    [
+      "DAYW=thursday",
+      "गुरुवार बृहस्पतिवार वीरवार guruvar brihaspativar veervar thursday"
+    ],
+    [
+      "DAYW=friday",
+      "शुक्रवार शुक्र_वार shukravar shukrawar friday"
+    ],
+    [
+      "DAYW=saturday",
+      "शनिवार शनि_वार shanivar shaniwar saturday"
+    ],
+    [
+      "DAYW=sunday",
+      "रविवार इतवार रवि_वार ravivar itvar itwar sunday"
+    ],
+    [
+      "WEATHER",
+      "मौसम वेदर वैदर mausam mosam weather"
+    ],
+    [
+      "RAIN",
+      "बारिश बरसात वर्षा बरसेगा बरसेगी बरसना बारिश_होना barish baarish barsaat barsat rain raining"
+    ],
+    [
+      "WATER",
+      "!पानी !pani !paani"
+    ],
+    [
+      "SNOW",
+      "बर्फ बर्फ़ बर्फबारी बर्फ़बारी हिमपात snow snowing barf"
+    ],
+    [
+      "HOT",
+      "गर्मी गरमी गर्म गरम garmi garam hot"
+    ],
+    [
+      "COLD",
+      "ठंड ठंडा ठंडी ठण्ड ठंडक सर्दी thand thandi thanda sardi cold"
+    ],
+    [
+      "TEMP",
+      "तापमान टेम्परेचर टेम्प्रेचर टेंपरेचर tapman taapmaan temperature temp"
+    ],
+    [
+      "UMBRELLA",
+      "छाता छतरी छाते chhata chhatri umbrella"
+    ],
+    [
+      "STORM",
+      "तूफान तूफ़ान आंधी आँधी storm toofan"
+    ],
+    [
+      "SUNNY",
+      "धूप धुप sunny dhoop"
+    ],
+    [
+      "CLOUDY",
+      "बादल बदली cloudy badal"
+    ],
+    [
+      "WINDY",
+      "हवा हवाएं windy hawa"
+    ],
+    [
+      "FORECAST",
+      "पूर्वानुमान फोरकास्ट फॉरकास्ट forecast"
+    ],
+    [
+      "CHANCE",
+      "संभावना सम्भावना चांस chance sambhavna"
+    ],
+    [
+      "TIMER",
+      "टाइमर टायमर टाइम्र टाईमर काउंटडाउन timer taimar countdown"
+    ],
+    [
+      "ALARM",
+      "अलार्म अलारम अलार्मे alarm alaram"
+    ],
+    [
+      "REMINDER",
+      "रिमाइंडर रिमाइन्डर रिमाईंडर reminder reminders"
+    ],
+    [
+      "REMINDV",
+      "रिमाइंड रिमाइन्ड रिमाईंड remind"
+    ],
+    [
+      "YAAD",
+      "!याद !yaad !yad"
+    ],
+    [
+      "DILA",
+      "दिलाओ दिलाना दिला दिलाइए दिलाइये दिलाएं दिलाएँ दिलाऊँ dilao dilana dila dilaiye"
+    ],
+    [
+      "WAKE",
+      "उठाओ उठा उठाना जगाओ !!जगा जगाना wake uthao jagao"
+    ],
+    [
+      "NOTE",
+      "!नोट !मेमो !note !memo !noat"
+    ],
+    [
+      "NOTES",
+      "नोट्स नोटों नोटस notes memos"
+    ],
+    [
+      "WRITE",
+      "लिखो लिख लिखिए लिखिये लिखें लिखना लिखकर likho likh write"
+    ],
+    [
+      "SAVE",
+      "सेव सेव_करो save"
+    ],
+    [
+      "LEFT",
+      "!बची !बचा !बचे !बाकी !शेष !bacha !bachi !baki !left !remaining"
+    ],
+    [
+      "DER",
+      "!देर !der"
+    ],
+    [
+      "VOLUME",
+      "आवाज़ आवाज आवाजें वॉल्यूम वाल्यूम वोल्यूम वॉल्युम वाल्युम awaaz awaz avaaz volume"
+    ],
+    [
+      "SOUND",
+      "साउंड साउण्ड ऑडियो ऑडिओ स्पीकर स्पीकर्स sound audio speaker speakers"
+    ],
+    [
+      "BRIGHT",
+      "ब्राइटनेस ब्राईटनेस ब्राइटनस रोशनी रौशनी चमक उजाला brightness roshni"
+    ],
+    [
+      "MUTE",
+      "म्यूट मूट म्युट mute"
+    ],
+    [
+      "UNMUTE",
+      "अनम्यूट अनमूट अनम्युट unmute"
+    ],
+    [
+      "DARK",
+      "डार्क dark"
+    ],
+    [
+      "LIGHTM",
+      "लाइट लाईट light"
+    ],
+    [
+      "MODE",
+      "मोड mode"
+    ],
+    [
+      "THEME",
+      "थीम theme"
+    ],
+    [
+      "PC",
+      "कंप्यूटर कम्प्यूटर कंपयूटर कम्पूटर पीसी लैपटॉप लैपटाप लेपटॉप सिस्टम मशीन डेस्कटॉप computer laptop pc system desktop machine"
+    ],
+    [
+      "SCREEN",
+      "स्क्रीन स्क्रिन screen"
+    ],
+    [
+      "SHUTDOWN",
+      "शटडाउन शट_डाउन शटडाऊन shutdown shut_down power_off पावर_ऑफ"
+    ],
+    [
+      "RESTART",
+      "रीस्टार्ट रिस्टार्ट रीबूट रिबूट restart reboot"
+    ],
+    [
+      "SLEEPM",
+      "स्लीप स्लिप हाइबरनेट स्टैंडबाय सुला सुलाओ सुला_दो sleep hibernate standby"
+    ],
+    [
+      "LOCK",
+      "लॉक लोक ताला lock"
+    ],
+    [
+      "BATTERY",
+      "बैटरी बेटरी battery batri"
+    ],
+    [
+      "CHARGE",
+      "चार्ज चार्जिंग चार्जर charge charging charger"
+    ],
+    [
+      "CPU",
+      "सीपीयू प्रोसेसर cpu processor"
+    ],
+    [
+      "RAM",
+      "रैम मेमोरी ram memory"
+    ],
+    [
+      "DISK",
+      "डिस्क स्टोरेज ड्राइव हार्ड_डिस्क disk storage drive ssd"
+    ],
+    [
+      "SPACE",
+      "जगह स्पेस space"
+    ],
+    [
+      "FREE",
+      "फ्री free"
+    ],
+    [
+      "USAGE",
+      "उपयोग इस्तेमाल यूसेज यूज़ usage !!use !!used"
+    ],
+    [
+      "INFO",
+      "जानकारी इन्फो इनफो इन्फॉर्मेशन इनफॉर्मेशन स्पेक्स स्पेसिफिकेशन स्टेटस स्थिति हाल हालत info information specs status haal halat"
+    ],
+    [
+      "SCREENSHOT",
+      "स्क्रीनशॉट स्क्रीन_शॉट स्क्रीनशाट स्क्रीनशॉर्ट screenshot screen_shot"
+    ],
+    [
+      "CAPTURE",
+      "कैप्चर कैप्चर capture"
+    ],
+    [
+      "PHOTO",
+      "फोटो फ़ोटो तस्वीर पिक्चर picture photo"
+    ],
+    [
+      "TAKE",
+      "!!लो !!ले !!लीजिए !!लीजिये !!लें !!लेना !!लेलो !!खींचो !!खींच !!खींचिए !!lo !!le !ले_जाना !ले_जाऊँ !!टेक !!take"
+    ],
+    [
+      "APPW",
+      "!!ऐप !!एप !!ऐप्स !!एप्स !!साइट !ऐप्लिकेशन !एप्लीकेशन !एप्लिकेशन !ब्राउज़र !ब्राउजर !वेबसाइट !वेब_साइट !!app !!apps !!application !!browser !!website !!site"
+    ],
+    [
+      "HOUSEHOLD",
+      "!दरवाज़ा !दरवाजा !दरवाज़े !दरवाजे !दरवाज़ों !खिड़की !खिड़कियाँ !किवाड़ !फाटक !पर्दा !परदा !पर्दे !बोतल !डिब्बा !डब्बा !पैकेट !किताब !पुस्तक !दुकान !अलमारी !बक्सा !लिफाफा !!पंखा !!पंखे !!टीवी !!एसी !!बल्ब !!गीजर !!गैस !!नल !!door !!window !!gate !!bottle !!darwaza !!darwaje !!khidki !!pankha !!fan !!tv !!ac !!bulb !!geyser !!gas !!nal"
+    ],
+    [
+      "MAKE",
+      "बनाओ बना बनाइए बनाइये बनाना बनाएँ बनाएं banao banana"
+    ],
+    [
+      "GO",
+      "!जाओ !जा !जाइए !जाइये !jao !ja"
+    ],
+    [
+      "RECYCLE",
+      "रीसायकल_बिन रिसाइकल_बिन रीसाइकिल_बिन रिसायकल_बिन रीसायकल रिसाइकल रीसाइकिल बिन ट्रैश कचरा कूड़ा कूड़ेदान कचरे कचरा_पेटी recycle_bin recycle bin trash"
+    ],
+    [
+      "EMPTY",
+      "खाली ख़ाली साफ़ साफ सफाई क्लियर क्लीयर एम्प्टी clear empty saaf khali"
+    ],
+    [
+      "SETTINGS",
+      "सेटिंग सेटिंग्स सेटिंगस सेटिंग्ज़ settings setting"
+    ],
+    [
+      "DASHBOARD",
+      "डैशबोर्ड डेशबोर्ड डैशबॉर्ड डेशबॉर्ड"
+    ],
+    [
+      "WIFI",
+      "वाईफाई वाई_फाई वाईफ़ाई वाइफाई वाई_फ़ाई वायफाई नेटवर्क इंटरनेट इन्टरनेट wifi wi_fi network internet wlan"
+    ],
+    [
+      "BLUETOOTH",
+      "ब्लूटूथ ब्लू_टूथ ब्लूटुथ bluetooth blue_tooth"
+    ],
+    [
+      "DISPLAY",
+      "डिस्प्ले मॉनिटर रेज़ोल्यूशन रिज़ॉल्यूशन display monitor resolution"
+    ],
+    [
+      "HELP",
+      "मदद सहायता हेल्प help madad"
+    ],
+    [
+      "COMMANDS",
+      "कमांड कमांड्स कमांडस कमान्ड आदेश फीचर फीचर्स command commands features"
+    ],
+    [
+      "CIRCLE",
+      "सर्कल गोला circle"
+    ],
+    [
+      "CIRCLETOSEARCH",
+      "सर्कल_टू_सर्च सर्कल_टु_सर्च circle_to_search"
+    ],
+    [
+      "COPY",
+      "कॉपी कोपी copy नकल"
+    ],
+    [
+      "ANSWER",
+      "जवाब उत्तर जबाब रिप्लाई रिज़ल्ट रिजल्ट परिणाम नतीजा answer reply result"
+    ],
+    [
+      "GREET",
+      "सुप्रभात गुड_मॉर्निंग गुड_मोर्निंग गुड_मार्निंग गुड_मॉर्निग suprabhat good_morning"
+    ],
+    [
+      "BRIEFING",
+      "ब्रीफिंग ब्रिफिंग ब्रीफ़िंग briefing brief"
+    ],
+    [
+      "REPEAT",
+      "दोहराओ दोहराइए दोहराना दोहरा रिपीट dohrao dohrana repeat"
+    ],
+    [
+      "DICTATE",
+      "डिक्टेशन डिक्टेट डिक्टेटिंग डिक्टेशन_मोड डिक्टेट_मोड dictation dictate dictating"
+    ],
+    [
+      "TYPE",
+      "!टाइप !टाइपिंग !type !typing"
+    ],
+    [
+      "VOICE",
+      "!वॉइस !वॉयस !वायस !voice"
+    ],
+    [
+      "OPEN",
+      "खोलो खोलिए खोलिये खोलें खोल खोलना खोलकर खोलियेगा खोलिएगा ओपन ओपेन लॉन्च लांच लॉंच kholo kholiye kholiyega kholein khol kholna open launch"
+    ],
+    [
+      "SET",
+      "लगाओ लगा लगाइए लगाइये लगाएँ लगाएं लगाना लगाइएगा सेट सैट lagao laga lagaiye lagana lagaye lagayen set"
+    ],
+    [
+      "START",
+      "शुरू शुरु शुरूआत शुरुआत चालू चालु आरंभ स्टार्ट ऑन !!on shuru shuroo shuruat start chalu chaalu begin"
+    ],
+    [
+      "PLAY",
+      "चलाओ चला चलाइए चलाइये चलाएँ चलाएं चलाना बजाओ बजाइए बजाइये बजाना प्ले सुनाओ सुनाइए सुना सुनाना chalao chala chalaiye chalana bajao play sunao"
+    ],
+    [
+      "OFF",
+      "!बंद !बन्द !band !bandh !bnd !ऑफ !off"
+    ],
+    [
+      "OFF=exit",
+      "!क्लोज़ !क्लोज !close !क्विट !quit !एग्जिट !एग्ज़िट !exit !किल !kill"
+    ],
+    [
+      "INC",
+      "बढ़ाओ बढ़ा बढ़ाइए बढ़ाइये बढ़ाएँ बढ़ाएं बढ़ाना बढ़ाओगे ज़्यादा ज्यादा अधिक तेज़ तेज ऊँचा ऊंचा ऊपर ऊँची ऊंची अप बूस्ट increase raise boost up higher badhao badha badhaiye badhana zyada jyada tez upar oopar"
+    ],
+    [
+      "DEC",
+      "घटाओ घटा घटाइए घटाइये घटाएँ घटाएं घटाना कम कमी धीमा धीमी धीमे धीरे नीचे डाउन डिक्रीज़ ghatao ghata ghatana kam dheema dheere dhire niche neeche down decrease lower reduce"
+    ],
+    [
+      "TELL",
+      "बताओ बताइए बताइये बता बताना बताएँ बताएं बताइएगा बताईये बतलाओ बोलो दिखाओ दिखा दिखाइए दिखाइये दिखाना दिखाएँ दिखाएं दिखाईये दिखादो देखो देखना देखें देखिए चेक पढ़ो पढ़कर पढ़ना पढ़िए पढ़ें पढ़ batao bata bataiye batana dikhao dikha dikhaiye dikhana dekho dekhna check show tell read"
+    ],
+    [
+      "SAY",
+      "!बोल !बोलना !कह !कहना !कहो !कहें !bol !bolna !kehna !kah !!कहा !!बोला !!बोलूँ !!बोलूं !!कहूँ !!कहूं !!बोलकर !!बोलके !!bolkar"
+    ],
+    [
+      "DEL",
+      "हटाओ हटा हटाइए हटाइये हटाएँ हटाएं हटाना मिटाओ मिटा मिटाइए मिटाना मिटाएँ डिलीट डीलीट रिमूव इरेज़ hatao hata hatana mitao mita delete remove erase"
+    ],
+    [
+      "CANCEL",
+      "रद्द रद रदद कैंसल कैन्सल कैंसिल निरस्त cancel"
+    ],
+    [
+      "SEARCH",
+      "सर्च खोज खोजो खोजिए खोजें ढूंढो ढूँढो ढूँढ़ो ढूंढ ढूँढ तलाश search find lookup khojo dhundo"
+    ],
+    [
+      "CALC",
+      "कैलकुलेट कैल्कुलेट कैलक्युलेट गणना हिसाब निकालो निकाल सॉल्व calculate calc solve"
+    ],
+    [
+      "CONVERT",
+      "कन्वर्ट रूपांतरित convert"
+    ],
+    [
+      "CHANGE",
+      "!!बदल बदलो बदलिए चेंज टॉगल स्विच toggle switch change badlo"
+    ],
+    [
+      "STOPW",
+      "रुको रुक रोको रोक स्टॉप स्टाप बस ruko ruk roko stop bas"
+    ],
+    [
+      "QUIET",
+      "चुप शांत ख़ामोश खामोश chup shant quiet"
+    ],
+    [
+      "NEVERMIND",
+      "रहने_दो छोड़ो छोड़_दो जाने_दो भूल_जाओ कोई_बात_नहीं नेवर_माइंड नेवरमाइंड कुछ_नहीं rehne_do chhodo koi_baat_nahi nevermind never_mind"
+    ],
+    [
+      "PLUS",
+      "जमा जोड़ जोड़ो जोड़ें जोड़ना प्लस ऐड jama jod plus add"
+    ],
+    [
+      "MINUS",
+      "माइनस ऋण घटाव minus"
+    ],
+    [
+      "TIMES",
+      "गुणा गुना मल्टीप्लाई मल्टिप्लाई ज़रब guna gunaa times multiply into !!x"
+    ],
+    [
+      "DIV",
+      "भाग भागा विभाजित डिवाइड डिवाइडेड bhag divide divided"
+    ],
+    [
+      "PERCENT",
+      "प्रतिशत परसेंट पर्सेंट फीसदी फ़ीसदी फीसद percent"
+    ],
+    [
+      "EQUALS",
+      "बराबर इक्वल इक्वल्स barabar equals"
+    ],
+    [
+      "SQRT",
+      "वर्गमूल वर्ग_मूल स्क्वायर_रूट स्क्वेयर_रूट square_root sqrt"
+    ],
+    [
+      "CBRT",
+      "घनमूल घन_मूल क्यूब_रूट cube_root"
+    ],
+    [
+      "SQUARE",
+      "वर्ग स्क्वायर स्क्वेयर square squared"
+    ],
+    [
+      "CUBE",
+      "घन क्यूब cube cubed"
+    ],
+    [
+      "POWER",
+      "घात पावर power"
+    ],
+    [
+      "MEANING",
+      "मतलब अर्थ मीनिंग matlab arth meaning"
+    ],
+    [
+      "WORD",
+      "शब्द shabd"
+    ],
+    [
+      "DOT=.com",
+      "डॉट_कॉम डोट_कॉम dot_com"
+    ],
+    [
+      "DOT=.org",
+      "डॉट_ओआरजी डॉट_ऑर्ग dot_org"
+    ],
+    [
+      "DOT=.in",
+      "डॉट_इन dot_in"
+    ],
+    [
+      "DOT=.net",
+      "डॉट_नेट dot_net"
+    ],
+    [
+      "UNIT=kilometers",
+      "किलोमीटर किमी किलो_मीटर कि_मी kilometer kilometers kilometre kilometres !!km !!kms"
+    ],
+    [
+      "UNIT=meters",
+      "मीटर मीटर्स meter meters metre metres"
+    ],
+    [
+      "UNIT=centimeters",
+      "सेंटीमीटर सेन्टीमीटर सेमी सेंटी_मीटर centimeter centimeters !!cm"
+    ],
+    [
+      "UNIT=millimeters",
+      "मिलीमीटर मिलि_मीटर मिमी millimeter millimeters !!mm"
+    ],
+    [
+      "UNIT=miles",
+      "मील मीलों miles mile"
+    ],
+    [
+      "UNIT=feet",
+      "फुट फीट फ़ुट foot feet !!ft"
+    ],
+    [
+      "UNIT=inches",
+      "इंच इंचों इन्च inch inches"
+    ],
+    [
+      "UNIT=yards",
+      "गज यार्ड yard yards"
+    ],
+    [
+      "UNIT=kilograms",
+      "किलोग्राम किलो केजी किलोग्राम्स किलोग्रैम kilogram kilograms kilo kilos !!kg"
+    ],
+    [
+      "UNIT=grams",
+      "ग्राम ग्रैम ग्राम्स gram grams"
+    ],
+    [
+      "UNIT=milligrams",
+      "मिलीग्राम मिलिग्राम milligram milligrams !!mg"
+    ],
+    [
+      "UNIT=pounds",
+      "पाउंड पौंड पाउण्ड pound pounds !!lb !!lbs"
+    ],
+    [
+      "UNIT=ounces",
+      "औंस आउंस ounce ounces !!oz"
+    ],
+    [
+      "UNIT=tonnes",
+      "टन tonne tonnes ton tons"
+    ],
+    [
+      "UNIT=celsius",
+      "सेल्सियस सेल्सीयस सेंटीग्रेड डिग्री_सेल्सियस डिग्री_सेल्सीयस celsius centigrade"
+    ],
+    [
+      "UNIT=fahrenheit",
+      "फ़ारेनहाइट फारेनहाइट फैरनहाइट फारेनहीट फॉरेनहाइट डिग्री_फारेनहाइट डिग्री_फ़ारेनहाइट fahrenheit farenheit"
+    ],
+    [
+      "UNIT=kelvin",
+      "केल्विन केलविन kelvin"
+    ],
+    [
+      "UNIT=bytes",
+      "बाइट बाइट्स byte bytes"
+    ],
+    [
+      "UNIT=kb",
+      "किलोबाइट किलो_बाइट केबी !!kb kilobyte kilobytes"
+    ],
+    [
+      "UNIT=mb",
+      "मेगाबाइट मेगा_बाइट एमबी !!mb megabyte megabytes"
+    ],
+    [
+      "UNIT=gb",
+      "गीगाबाइट गीगा_बाइट जीबी !!gb gigabyte gigabytes"
+    ],
+    [
+      "UNIT=tb",
+      "टेराबाइट टेरा_बाइट टीबी !!tb terabyte terabytes"
+    ]
+  ],
+  "places": [
+    [
+      "CITY=mumbai",
+      "मुंबई मुम्बई बॉम्बे बंबई बम्बई mumbai bombay"
+    ],
+    [
+      "CITY=delhi",
+      "दिल्ली delhi dilli"
+    ],
+    [
+      "CITY=new delhi",
+      "नई_दिल्ली नयी_दिल्ली new_delhi"
+    ],
+    [
+      "CITY=bengaluru",
+      "बेंगलुरु बैंगलोर बेंगलोर बंगलौर बंगलुरु बेंगलूरु बैंगलूर bengaluru bangalore"
+    ],
+    [
+      "CITY=chennai",
+      "चेन्नई मद्रास chennai madras"
+    ],
+    [
+      "CITY=kolkata",
+      "कोलकाता कलकत्ता कोलकत्ता kolkata calcutta"
+    ],
+    [
+      "CITY=hyderabad",
+      "हैदराबाद हैदराबाद hyderabad"
+    ],
+    [
+      "CITY=pune",
+      "पुणे पूना pune"
+    ],
+    [
+      "CITY=ahmedabad",
+      "अहमदाबाद अहमदाबाद ahmedabad"
+    ],
+    [
+      "CITY=jaipur",
+      "जयपुर jaipur"
+    ],
+    [
+      "CITY=lucknow",
+      "लखनऊ lucknow"
+    ],
+    [
+      "CITY=kanpur",
+      "कानपुर kanpur"
+    ],
+    [
+      "CITY=nagpur",
+      "नागपुर nagpur"
+    ],
+    [
+      "CITY=indore",
+      "इंदौर इन्दौर indore"
+    ],
+    [
+      "CITY=bhopal",
+      "भोपाल bhopal"
+    ],
+    [
+      "CITY=patna",
+      "पटना patna"
+    ],
+    [
+      "CITY=surat",
+      "सूरत surat"
+    ],
+    [
+      "CITY=vadodara",
+      "वडोदरा बड़ौदा vadodara baroda"
+    ],
+    [
+      "CITY=ludhiana",
+      "लुधियाना ludhiana"
+    ],
+    [
+      "CITY=agra",
+      "आगरा agra"
+    ],
+    [
+      "CITY=varanasi",
+      "वाराणसी बनारस varanasi banaras"
+    ],
+    [
+      "CITY=amritsar",
+      "अमृतसर amritsar"
+    ],
+    [
+      "CITY=chandigarh",
+      "चंडीगढ़ चण्डीगढ़ चंडीगढ chandigarh"
+    ],
+    [
+      "CITY=ranchi",
+      "रांची राँची ranchi"
+    ],
+    [
+      "CITY=guwahati",
+      "गुवाहाटी guwahati"
+    ],
+    [
+      "CITY=dehradun",
+      "देहरादून dehradun"
+    ],
+    [
+      "CITY=shimla",
+      "शिमला shimla"
+    ],
+    [
+      "CITY=noida",
+      "नोएडा noida"
+    ],
+    [
+      "CITY=gurgaon",
+      "गुड़गांव गुड़गाँव गुरुग्राम गुरग्राम gurgaon gurugram"
+    ],
+    [
+      "CITY=ghaziabad",
+      "गाज़ियाबाद गाजियाबाद ghaziabad"
+    ],
+    [
+      "CITY=faridabad",
+      "फरीदाबाद faridabad"
+    ],
+    [
+      "CITY=meerut",
+      "मेरठ meerut"
+    ],
+    [
+      "CITY=prayagraj",
+      "प्रयागराज इलाहाबाद prayagraj allahabad"
+    ],
+    [
+      "CITY=jodhpur",
+      "जोधपुर jodhpur"
+    ],
+    [
+      "CITY=udaipur",
+      "उदयपुर udaipur"
+    ],
+    [
+      "CITY=kochi",
+      "कोच्चि कोचीन kochi cochin"
+    ],
+    [
+      "CITY=thiruvananthapuram",
+      "तिरुवनंतपुरम त्रिवेंद्रम thiruvananthapuram trivandrum"
+    ],
+    [
+      "CITY=goa",
+      "गोवा goa"
+    ],
+    [
+      "CITY=visakhapatnam",
+      "विशाखापत्तनम विशाखापटनम विजाग visakhapatnam vizag"
+    ],
+    [
+      "CITY=bhubaneswar",
+      "भुवनेश्वर bhubaneswar"
+    ],
+    [
+      "CITY=raipur",
+      "रायपुर raipur"
+    ],
+    [
+      "CITY=rohtak",
+      "रोहतक rohtak"
+    ],
+    [
+      "CITY=jammu",
+      "जम्मू jammu"
+    ],
+    [
+      "CITY=srinagar",
+      "श्रीनगर srinagar"
+    ],
+    [
+      "CITY=leh",
+      "लेह leh"
+    ],
+    [
+      "CITY=mysore",
+      "मैसूर mysore"
+    ],
+    [
+      "CITY=coimbatore",
+      "कोयंबटूर कोयम्बटूर coimbatore"
+    ],
+    [
+      "CITY=madurai",
+      "मदुरै मदुरई madurai"
+    ],
+    [
+      "CITY=nashik",
+      "नासिक nashik"
+    ],
+    [
+      "CITY=aurangabad",
+      "औरंगाबाद aurangabad"
+    ],
+    [
+      "CITY=thane",
+      "ठाणे thane"
+    ],
+    [
+      "CITY=gwalior",
+      "ग्वालियर gwalior"
+    ],
+    [
+      "CITY=jabalpur",
+      "जबलपुर jabalpur"
+    ],
+    [
+      "CITY=kota",
+      "कोटा kota"
+    ],
+    [
+      "CITY=ajmer",
+      "अजमेर ajmer"
+    ],
+    [
+      "CITY=bikaner",
+      "बीकानेर bikaner"
+    ],
+    [
+      "CITY=dhanbad",
+      "धनबाद dhanbad"
+    ],
+    [
+      "CITY=jamshedpur",
+      "जमशेदपुर jamshedpur"
+    ],
+    [
+      "CITY=haridwar",
+      "हरिद्वार haridwar"
+    ],
+    [
+      "CITY=rishikesh",
+      "ऋषिकेश rishikesh"
+    ],
+    [
+      "CITY=mathura",
+      "मथुरा mathura"
+    ],
+    [
+      "CITY=india",
+      "भारत इंडिया हिंदुस्तान india"
+    ],
+    [
+      "CITY=london",
+      "लंदन लन्दन london"
+    ],
+    [
+      "CITY=paris",
+      "पेरिस पैरिस paris"
+    ],
+    [
+      "CITY=new york",
+      "न्यूयॉर्क न्यू_यॉर्क न्यूयार्क न्यू_यार्क न्यूयोर्क न्यू_योर्क new_york"
+    ],
+    [
+      "CITY=tokyo",
+      "टोक्यो टोकियो tokyo"
+    ],
+    [
+      "CITY=dubai",
+      "दुबई दुबै dubai"
+    ],
+    [
+      "CITY=singapore",
+      "सिंगापुर सिंगापूर singapore"
+    ],
+    [
+      "CITY=sydney",
+      "सिडनी सिडनी sydney"
+    ],
+    [
+      "CITY=berlin",
+      "बर्लिन berlin"
+    ],
+    [
+      "CITY=moscow",
+      "मॉस्को मास्को मोस्को moscow"
+    ],
+    [
+      "CITY=beijing",
+      "बीजिंग बीजिंग पेकिंग beijing"
+    ],
+    [
+      "CITY=washington",
+      "वाशिंगटन वॉशिंगटन washington"
+    ],
+    [
+      "CITY=los angeles",
+      "लॉस_एंजिल्स लॉस_एंजेलिस लॉस_एंजलिस los_angeles"
+    ],
+    [
+      "CITY=san francisco",
+      "सैन_फ्रांसिस्को सैन_फ़्रांसिस्को san_francisco"
+    ],
+    [
+      "CITY=chicago",
+      "शिकागो chicago"
+    ],
+    [
+      "CITY=toronto",
+      "टोरंटो टोरोंटो toronto"
+    ],
+    [
+      "CITY=karachi",
+      "कराची karachi"
+    ],
+    [
+      "CITY=lahore",
+      "लाहौर lahore"
+    ],
+    [
+      "CITY=islamabad",
+      "इस्लामाबाद islamabad"
+    ],
+    [
+      "CITY=dhaka",
+      "ढाका dhaka"
+    ],
+    [
+      "CITY=kathmandu",
+      "काठमांडू काठमाण्डू kathmandu"
+    ],
+    [
+      "CITY=colombo",
+      "कोलंबो कोलम्बो colombo"
+    ],
+    [
+      "CITY=bangkok",
+      "बैंकॉक बैंकाक bangkok"
+    ],
+    [
+      "CITY=hong kong",
+      "हांगकांग हॉन्ग_कॉन्ग हांग_कांग hong_kong"
+    ],
+    [
+      "CITY=seoul",
+      "सियोल सिओल seoul"
+    ],
+    [
+      "CITY=rome",
+      "रोम rome"
+    ],
+    [
+      "CITY=madrid",
+      "मैड्रिड मैड्रीड madrid"
+    ],
+    [
+      "CITY=amsterdam",
+      "एम्स्टर्डम एम्सटर्डम amsterdam"
+    ],
+    [
+      "CITY=istanbul",
+      "इस्तांबुल इस्तानबुल istanbul"
+    ],
+    [
+      "CITY=cairo",
+      "काहिरा कैरो cairo"
+    ],
+    [
+      "CITY=nairobi",
+      "नैरोबी nairobi"
+    ],
+    [
+      "CITY=johannesburg",
+      "जोहान्सबर्ग जोहांसबर्ग johannesburg"
+    ],
+    [
+      "CITY=abu dhabi",
+      "अबू_धाबी अबूधाबी abu_dhabi"
+    ],
+    [
+      "CITY=doha",
+      "दोहा doha"
+    ],
+    [
+      "CITY=riyadh",
+      "रियाद riyadh"
+    ],
+    [
+      "CITY=tehran",
+      "तेहरान tehran"
+    ],
+    [
+      "CITY=kabul",
+      "काबुल kabul"
+    ],
+    [
+      "CITY=melbourne",
+      "मेलबर्न melbourne"
+    ],
+    [
+      "CITY=auckland",
+      "ऑकलैंड ऑकलैण्ड auckland"
+    ],
+    [
+      "CITY=mexico city",
+      "मेक्सिको_सिटी mexico_city"
+    ],
+    [
+      "CITY=lisbon",
+      "लिस्बन lisbon"
+    ],
+    [
+      "CITY=vienna",
+      "वियना vienna"
+    ],
+    [
+      "CITY=zurich",
+      "ज्यूरिख zurich"
+    ],
+    [
+      "CITY=geneva",
+      "जिनेवा geneva"
+    ],
+    [
+      "CITY=stockholm",
+      "स्टॉकहोम stockholm"
+    ],
+    [
+      "CITY=oslo",
+      "ओस्लो oslo"
+    ],
+    [
+      "CITY=helsinki",
+      "हेलसिंकी helsinki"
+    ],
+    [
+      "CITY=copenhagen",
+      "कोपेनहेगन copenhagen"
+    ],
+    [
+      "CITY=brussels",
+      "ब्रुसेल्स brussels"
+    ],
+    [
+      "CITY=dublin",
+      "डबलिन dublin"
+    ],
+    [
+      "CITY=athens",
+      "एथेंस athens"
+    ],
+    [
+      "CITY=manila",
+      "मनीला manila"
+    ],
+    [
+      "CITY=jakarta",
+      "जकार्ता jakarta"
+    ],
+    [
+      "CITY=kuala lumpur",
+      "कुआलालंपुर कुआला_लम्पुर kuala_lumpur"
+    ],
+    [
+      "CITY=hanoi",
+      "हनोई hanoi"
+    ],
+    [
+      "CITY=taipei",
+      "ताइपे taipei"
+    ],
+    [
+      "CITY=shanghai",
+      "शंघाई शंघाई shanghai"
+    ],
+    [
+      "CITY=osaka",
+      "ओसाका osaka"
+    ],
+    [
+      "CITY=boston",
+      "बोस्टन boston"
+    ],
+    [
+      "CITY=miami",
+      "मियामी miami"
+    ],
+    [
+      "CITY=seattle",
+      "सिएटल seattle"
+    ],
+    [
+      "CITY=houston",
+      "ह्यूस्टन ह्यूस्टन houston"
+    ],
+    [
+      "CITY=dallas",
+      "डलास डैलस dallas"
+    ],
+    [
+      "CITY=las vegas",
+      "लास_वेगास लास_वेगस las_vegas"
+    ],
+    [
+      "CITY=japan",
+      "जापान japan"
+    ],
+    [
+      "CITY=china",
+      "चीन china"
+    ],
+    [
+      "CITY=france",
+      "फ्रांस फ़्रांस france"
+    ],
+    [
+      "CITY=germany",
+      "जर्मनी germany"
+    ],
+    [
+      "CITY=russia",
+      "रूस russia"
+    ],
+    [
+      "CITY=pakistan",
+      "पाकिस्तान pakistan"
+    ],
+    [
+      "CITY=bangladesh",
+      "बांग्लादेश बंगलादेश bangladesh"
+    ],
+    [
+      "CITY=nepal",
+      "नेपाल nepal"
+    ],
+    [
+      "CITY=sri lanka",
+      "श्रीलंका श्री_लंका sri_lanka"
+    ],
+    [
+      "CITY=england",
+      "इंग्लैंड इंग्लैण्ड england"
+    ]
+  ],
+  "apps": [
+    [
+      "APP=chrome",
+      "क्रोम क्रॉम गूगल_क्रोम गुगल_क्रोम chrome google_chrome"
+    ],
+    [
+      "APP=edge",
+      "एज माइक्रोसॉफ्ट_एज एज_ब्राउज़र एज_ब्राउजर microsoft_edge ms_edge"
+    ],
+    [
+      "APP=firefox",
+      "फायरफॉक्स फ़ायरफ़ॉक्स फायरफाक्स फायर_फॉक्स फ़ायर_फ़ॉक्स firefox fire_fox"
+    ],
+    [
+      "APP=teams",
+      "टीम्स माइक्रोसॉफ्ट_टीम्स एमएस_टीम्स teams microsoft_teams"
+    ],
+    [
+      "APP=outlook",
+      "आउटलुक आउटलुक outlook"
+    ],
+    [
+      "APP=spotify",
+      "स्पॉटिफाई स्पोटिफाई स्पॉटिफ़ाई स्पोटिफ़ाई स्पॉटिफ़ाय spotify"
+    ],
+    [
+      "APP=word",
+      "वर्ड माइक्रोसॉफ्ट_वर्ड एमएस_वर्ड ms_word microsoft_word"
+    ],
+    [
+      "APP=excel",
+      "एक्सेल एक्सल माइक्रोसॉफ्ट_एक्सेल एमएस_एक्सेल excel ms_excel"
+    ],
+    [
+      "APP=powerpoint",
+      "पावरपॉइंट पावर_पॉइंट पावरपोइंट पावर_पोइंट पीपीटी powerpoint power_point !!ppt"
+    ],
+    [
+      "APP=onenote",
+      "वननोट वन_नोट onenote one_note"
+    ],
+    [
+      "APP=terminal",
+      "टर्मिनल विंडोज़_टर्मिनल terminal windows_terminal"
+    ],
+    [
+      "APP=command prompt",
+      "कमांड_प्रॉम्प्ट कमांड_प्रोम्प्ट सीएमडी cmd command_prompt"
+    ],
+    [
+      "APP=powershell",
+      "पावरशेल पावर_शेल पॉवरशेल पावरशैल powershell power_shell"
+    ],
+    [
+      "APP=paint",
+      "पेंट पेन्ट एमएस_पेंट paint ms_paint"
+    ],
+    [
+      "APP=snipping tool",
+      "स्निपिंग_टूल स्निपिंग snipping_tool snip"
+    ],
+    [
+      "APP=control panel",
+      "कंट्रोल_पैनल कण्ट्रोल_पैनल control_panel"
+    ],
+    [
+      "APP=store",
+      "स्टोर माइक्रोसॉफ्ट_स्टोर ऐप_स्टोर store microsoft_store"
+    ],
+    [
+      "APP=regedit",
+      "रेजिस्ट्री_एडिटर रजिस्ट्री_एडिटर रेगएडिट regedit registry_editor"
+    ],
+    [
+      "APP=visual studio code",
+      "विज़ुअल_स्टूडियो_कोड विजुअल_स्टूडियो_कोड वीएस_कोड वी_एस_कोड विज़ुअल_स्टूडियो विजुअल_स्टूडियो vs_code vscode visual_studio_code visual_studio"
+    ],
+    [
+      "APP=file explorer",
+      "फाइल_एक्सप्लोरर फ़ाइल_एक्सप्लोरर फाइल_एक्सप्लोरर एक्सप्लोरर फाइल_मैनेजर फाइल्स file_explorer explorer file_manager"
+    ],
+    [
+      "APP=task manager",
+      "टास्क_मैनेजर टास्क_मेनेजर task_manager"
+    ],
+    [
+      "APP=notepad",
+      "नोटपैड नोटपेड नोट_पैड नोटपैड notepad note_pad"
+    ],
+    [
+      "APP=calculator",
+      "कैलकुलेटर कैल्कुलेटर कैलक्युलेटर कैलकुलेटर calculator"
+    ],
+    [
+      "APP=camera",
+      "कैमरा कैमेरा camera"
+    ],
+    [
+      "APP=photos",
+      "फोटोज़ फ़ोटोज़ फोटोज photos"
+    ],
+    [
+      "APP=clock",
+      "क्लॉक clock"
+    ],
+    [
+      "APP=youtube",
+      "यूट्यूब यूटयूब यू_ट्यूब यूट्यूब यूटूब youtube you_tube"
+    ],
+    [
+      "APP=gmail",
+      "जीमेल जी_मेल gmail"
+    ],
+    [
+      "APP=github",
+      "गिटहब गिथब गिट_हब गिटहब github"
+    ],
+    [
+      "APP=reddit",
+      "रेडिट रेड्डिट reddit"
+    ],
+    [
+      "APP=twitter",
+      "ट्विटर ट्वीटर twitter"
+    ],
+    [
+      "APP=facebook",
+      "फेसबुक फ़ेसबुक फेस_बुक facebook"
+    ],
+    [
+      "APP=instagram",
+      "इंस्टाग्राम इन्स्टाग्राम इंस्टा instagram insta"
+    ],
+    [
+      "APP=netflix",
+      "नेटफ्लिक्स नेटफ़्लिक्स netflix"
+    ],
+    [
+      "APP=amazon",
+      "अमेज़न अमेजन अमेज़ॉन amazon"
+    ],
+    [
+      "APP=linkedin",
+      "लिंक्डइन लिंक्डिन लिंकडिन लिंकडइन लिंक्ड_इन linkedin linked_in"
+    ],
+    [
+      "APP=wikipedia",
+      "विकिपीडिया विकीपीडिया wikipedia"
+    ],
+    [
+      "APP=stack overflow",
+      "स्टैक_ओवरफ्लो स्टैकओवरफ़्लो स्टैक_ओवरफ़्लो stack_overflow"
+    ],
+    [
+      "APP=chatgpt",
+      "चैटजीपीटी चैट_जीपीटी चैट_जी_पी_टी चैटजी_पी_टी chatgpt chat_gpt"
+    ],
+    [
+      "APP=google",
+      "गूगल गुगल google"
+    ],
+    [
+      "APP=bing",
+      "बिंग bing"
+    ],
+    [
+      "APP=google maps",
+      "गूगल_मैप्स गूगल_मैप गूगल_मैप्स google_maps"
+    ],
+    [
+      "APP=google drive",
+      "गूगल_ड्राइव google_drive"
+    ],
+    [
+      "APP=google docs",
+      "गूगल_डॉक्स गूगल_डॉक google_docs"
+    ],
+    [
+      "APP=google calendar",
+      "गूगल_कैलेंडर गूगल_कैलेण्डर google_calendar"
+    ],
+    [
+      "APP=google translate",
+      "गूगल_ट्रांसलेट गूगल_ट्रान्सलेट google_translate"
+    ],
+    [
+      "APP=twitch",
+      "ट्विच twitch"
+    ],
+    [
+      "APP=tiktok",
+      "टिकटॉक टिक_टॉक tiktok tik_tok"
+    ],
+    [
+      "APP=pinterest",
+      "पिंटरेस्ट pinterest"
+    ],
+    [
+      "APP=hacker news",
+      "हैकर_न्यूज़ हैकर_न्यूज hacker_news"
+    ],
+    [
+      "APP=duckduckgo",
+      "डकडकगो डक_डक_गो duckduckgo duck_duck_go"
+    ],
+    [
+      "APP=whatsapp",
+      "व्हाट्सएप व्हाट्सऐप व्हाट्सअप वॉट्सएप वाट्सएप वाट्सऐप वॉट्सऐप व्हाट्स_एप व्हाट्सएप्प व्हाट्सऐप्प whatsapp whats_app"
+    ],
+    [
+      "APP=telegram",
+      "टेलीग्राम टेलिग्राम टेलेग्राम telegram"
+    ],
+    [
+      "APP=zoom",
+      "ज़ूम जूम zoom"
+    ],
+    [
+      "APP=slack",
+      "स्लैक स्लेक slack"
+    ],
+    [
+      "APP=discord",
+      "डिस्कॉर्ड डिस्कोर्ड discord"
+    ],
+    [
+      "APP=vlc",
+      "वीएलसी वी_एल_सी vlc"
+    ],
+    [
+      "APP=skype",
+      "स्काइप स्काईप skype"
+    ],
+    [
+      "APP=steam",
+      "स्टीम steam"
+    ],
+    [
+      "APP=photoshop",
+      "फोटोशॉप फ़ोटोशॉप फोटोशाप photoshop"
+    ],
+    [
+      "APP=brave",
+      "ब्रेव brave"
+    ],
+    [
+      "APP=opera",
+      "ओपेरा opera"
+    ],
+    [
+      "APP=notion",
+      "नोशन notion"
+    ],
+    [
+      "APP=figma",
+      "फिग्मा figma"
+    ],
+    [
+      "APP=postman",
+      "पोस्टमैन postman"
+    ],
+    [
+      "APP=hotstar",
+      "हॉटस्टार हॉट_स्टार hotstar"
+    ],
+    [
+      "APP=canva",
+      "कैनवा canva"
+    ]
+  ],
+  "numbers": {
+    "HINDI_WORDS": [
+      [
+        0,
+        "शून्य सुन्न"
+      ],
+      [
+        1,
+        "एक*"
+      ],
+      [
+        2,
+        "दो*"
+      ],
+      [
+        3,
+        "तीन"
+      ],
+      [
+        4,
+        "चार"
+      ],
+      [
+        5,
+        "पाँच पांच पाच"
+      ],
+      [
+        6,
+        "छह छः छे छै छ"
+      ],
+      [
+        7,
+        "सात"
+      ],
+      [
+        8,
+        "आठ"
+      ],
+      [
+        9,
+        "नौ"
+      ],
+      [
+        10,
+        "दस"
+      ],
+      [
+        11,
+        "ग्यारह ग्यारा"
+      ],
+      [
+        12,
+        "बारह बारा"
+      ],
+      [
+        13,
+        "तेरह तेरा"
+      ],
+      [
+        14,
+        "चौदह चौदा"
+      ],
+      [
+        15,
+        "पंद्रह पन्द्रह पंद्रा पन्द्रा"
+      ],
+      [
+        16,
+        "सोलह सोला"
+      ],
+      [
+        17,
+        "सत्रह सतरह सत्रा"
+      ],
+      [
+        18,
+        "अठारह अट्ठारह अठारा"
+      ],
+      [
+        19,
+        "उन्नीस उन्निस उनीस"
+      ],
+      [
+        20,
+        "बीस"
+      ],
+      [
+        21,
+        "इक्कीस इकीस"
+      ],
+      [
+        22,
+        "बाईस बाइस"
+      ],
+      [
+        23,
+        "तेईस तेइस"
+      ],
+      [
+        24,
+        "चौबीस"
+      ],
+      [
+        25,
+        "पच्चीस पचीस"
+      ],
+      [
+        26,
+        "छब्बीस छबीस"
+      ],
+      [
+        27,
+        "सत्ताईस सताईस सत्ताइस"
+      ],
+      [
+        28,
+        "अट्ठाईस अठाईस अठ्ठाईस"
+      ],
+      [
+        29,
+        "उनतीस उन्तीस उनत्तीस"
+      ],
+      [
+        30,
+        "तीस"
+      ],
+      [
+        31,
+        "इकतीस इकत्तीस"
+      ],
+      [
+        32,
+        "बत्तीस बतीस"
+      ],
+      [
+        33,
+        "तैंतीस तेंतीस तैतीस"
+      ],
+      [
+        34,
+        "चौंतीस चौतीस"
+      ],
+      [
+        35,
+        "पैंतीस पैतीस"
+      ],
+      [
+        36,
+        "छत्तीस छतीस"
+      ],
+      [
+        37,
+        "सैंतीस सैतीस"
+      ],
+      [
+        38,
+        "अड़तीस अठतीस"
+      ],
+      [
+        39,
+        "उनतालीस उन्तालीस उनचालीस"
+      ],
+      [
+        40,
+        "चालीस"
+      ],
+      [
+        41,
+        "इकतालीस इकतालिस"
+      ],
+      [
+        42,
+        "बयालीस बयालिस"
+      ],
+      [
+        43,
+        "तैंतालीस तेतालीस तिरतालीस"
+      ],
+      [
+        44,
+        "चौवालीस चवालीस चौआलीस"
+      ],
+      [
+        45,
+        "पैंतालीस पैतालीस"
+      ],
+      [
+        46,
+        "छियालीस छयालीस"
+      ],
+      [
+        47,
+        "सैंतालीस सैतालीस"
+      ],
+      [
+        48,
+        "अड़तालीस अठतालीस"
+      ],
+      [
+        49,
+        "उनचास उन्चास"
+      ],
+      [
+        50,
+        "पचास"
+      ],
+      [
+        51,
+        "इक्यावन"
+      ],
+      [
+        52,
+        "बावन"
+      ],
+      [
+        53,
+        "तिरपन तिरेपन"
+      ],
+      [
+        54,
+        "चौवन चौअन"
+      ],
+      [
+        55,
+        "पचपन"
+      ],
+      [
+        56,
+        "छप्पन छपन"
+      ],
+      [
+        57,
+        "सत्तावन सतावन"
+      ],
+      [
+        58,
+        "अट्ठावन अठावन"
+      ],
+      [
+        59,
+        "उनसठ उन्सठ"
+      ],
+      [
+        60,
+        "साठ"
+      ],
+      [
+        61,
+        "इकसठ"
+      ],
+      [
+        62,
+        "बासठ"
+      ],
+      [
+        63,
+        "तिरसठ तिरेसठ"
+      ],
+      [
+        64,
+        "चौंसठ चौसठ"
+      ],
+      [
+        65,
+        "पैंसठ पैसठ"
+      ],
+      [
+        66,
+        "छियासठ छयासठ"
+      ],
+      [
+        67,
+        "सड़सठ सरसठ"
+      ],
+      [
+        68,
+        "अड़सठ अरसठ"
+      ],
+      [
+        69,
+        "उनहत्तर उनहतर उन्हत्तर"
+      ],
+      [
+        70,
+        "सत्तर"
+      ],
+      [
+        71,
+        "इकहत्तर"
+      ],
+      [
+        72,
+        "बहत्तर बहतर"
+      ],
+      [
+        73,
+        "तिहत्तर"
+      ],
+      [
+        74,
+        "चौहत्तर"
+      ],
+      [
+        75,
+        "पचहत्तर पचहतर"
+      ],
+      [
+        76,
+        "छिहत्तर"
+      ],
+      [
+        77,
+        "सतहत्तर"
+      ],
+      [
+        78,
+        "अठहत्तर"
+      ],
+      [
+        79,
+        "उन्यासी उनासी"
+      ],
+      [
+        80,
+        "अस्सी असी"
+      ],
+      [
+        81,
+        "इक्यासी"
+      ],
+      [
+        82,
+        "बयासी"
+      ],
+      [
+        83,
+        "तिरासी"
+      ],
+      [
+        84,
+        "चौरासी"
+      ],
+      [
+        85,
+        "पचासी"
+      ],
+      [
+        86,
+        "छियासी"
+      ],
+      [
+        87,
+        "सतासी"
+      ],
+      [
+        88,
+        "अट्ठासी अठासी"
+      ],
+      [
+        89,
+        "नवासी"
+      ],
+      [
+        90,
+        "नब्बे नब्बै"
+      ],
+      [
+        91,
+        "इक्यानवे इक्यानबे"
+      ],
+      [
+        92,
+        "बानवे बानबे"
+      ],
+      [
+        93,
+        "तिरानवे तिरानबे"
+      ],
+      [
+        94,
+        "चौरानवे चौरानबे"
+      ],
+      [
+        95,
+        "पचानवे पचानबे"
+      ],
+      [
+        96,
+        "छियानवे छियानबे"
+      ],
+      [
+        97,
+        "सत्तानवे सत्तानबे"
+      ],
+      [
+        98,
+        "अट्ठानवे अठानवे"
+      ],
+      [
+        99,
+        "निन्यानवे निन्यानबे"
+      ]
+    ],
+    "SCALES": [
+      [
+        100,
+        "सौ"
+      ],
+      [
+        1000,
+        "हज़ार हजार"
+      ],
+      [
+        100000,
+        "लाख"
+      ],
+      [
+        10000000,
+        "करोड़ करोड"
+      ]
+    ],
+    "ENGLISH_WORDS": [
+      [
+        0,
+        "ज़ीरो जीरो"
+      ],
+      [
+        1,
+        "वन*"
+      ],
+      [
+        2,
+        "टू*"
+      ],
+      [
+        3,
+        "थ्री"
+      ],
+      [
+        4,
+        "फोर*"
+      ],
+      [
+        5,
+        "फाइव"
+      ],
+      [
+        6,
+        "सिक्स"
+      ],
+      [
+        7,
+        "सेवन"
+      ],
+      [
+        8,
+        "एट* एइट"
+      ],
+      [
+        9,
+        "नाइन"
+      ],
+      [
+        10,
+        "टेन"
+      ],
+      [
+        11,
+        "इलेवन"
+      ],
+      [
+        12,
+        "ट्वेल्व ट्वेल्भ"
+      ],
+      [
+        13,
+        "थर्टीन"
+      ],
+      [
+        14,
+        "फोर्टीन"
+      ],
+      [
+        15,
+        "फिफ्टीन"
+      ],
+      [
+        16,
+        "सिक्सटीन"
+      ],
+      [
+        17,
+        "सेवनटीन"
+      ],
+      [
+        18,
+        "एटीन"
+      ],
+      [
+        19,
+        "नाइनटीन"
+      ],
+      [
+        20,
+        "ट्वेंटी"
+      ],
+      [
+        30,
+        "थर्टी"
+      ],
+      [
+        40,
+        "फोर्टी"
+      ],
+      [
+        50,
+        "फिफ्टी"
+      ],
+      [
+        60,
+        "सिक्सटी"
+      ],
+      [
+        70,
+        "सेवेंटी"
+      ],
+      [
+        80,
+        "एटी"
+      ],
+      [
+        90,
+        "नाइंटी"
+      ]
+    ],
+    "ENGLISH_SCALES": [
+      [
+        100,
+        "हंड्रेड हन्ड्रेड"
+      ],
+      [
+        1000,
+        "थाउजेंड थाउज़ेंड"
+      ]
+    ],
+    "FRACTIONS": [
+      [
+        "dedh",
+        1.5,
+        "डेढ़ डेढ"
+      ],
+      [
+        "dhai",
+        2.5,
+        "ढाई ढाइ"
+      ],
+      [
+        "half",
+        0.5,
+        "आधा आधी आधे"
+      ],
+      [
+        "sava",
+        1.25,
+        "सवा"
+      ],
+      [
+        "paun",
+        0.75,
+        "पौन पोन"
+      ],
+      [
+        "paune",
+        -0.25,
+        "पौने पोने"
+      ],
+      [
+        "sadhe",
+        0.5,
+        "साढ़े साड़े साढे"
+      ]
+    ],
+    "ROMAN_WORDS": [
+      [
+        0,
+        "shunya"
+      ],
+      [
+        1,
+        "ek*"
+      ],
+      [
+        2,
+        "do*"
+      ],
+      [
+        3,
+        "teen tin"
+      ],
+      [
+        4,
+        "char chaar"
+      ],
+      [
+        5,
+        "paanch panch pach paach"
+      ],
+      [
+        6,
+        "chhe chhah chheh che chah chhey chhai"
+      ],
+      [
+        7,
+        "saat"
+      ],
+      [
+        8,
+        "aath ath aat"
+      ],
+      [
+        9,
+        "nau nao"
+      ],
+      [
+        10,
+        "das dus"
+      ],
+      [
+        11,
+        "gyarah gyaarah"
+      ],
+      [
+        12,
+        "barah baarah"
+      ],
+      [
+        13,
+        "terah"
+      ],
+      [
+        14,
+        "chaudah chaudha"
+      ],
+      [
+        15,
+        "pandrah pandra"
+      ],
+      [
+        16,
+        "solah sola"
+      ],
+      [
+        17,
+        "satrah satra"
+      ],
+      [
+        18,
+        "atharah athara"
+      ],
+      [
+        19,
+        "unnis unnees"
+      ],
+      [
+        20,
+        "bees bis"
+      ],
+      [
+        25,
+        "pachchis pachees pachis"
+      ],
+      [
+        30,
+        "tees"
+      ],
+      [
+        40,
+        "chalis chaalis"
+      ],
+      [
+        50,
+        "pachas pachaas"
+      ]
+    ],
+    "ROMAN_SCALES": [
+      [
+        100,
+        "sau"
+      ],
+      [
+        1000,
+        "hazaar hazar"
+      ],
+      [
+        100000,
+        "lakh"
+      ],
+      [
+        10000000,
+        "crore karod"
+      ]
+    ],
+    "LATIN_ENGLISH": [
+      [
+        0,
+        "zero"
+      ],
+      [
+        1,
+        "one*"
+      ],
+      [
+        2,
+        "two*"
+      ],
+      [
+        3,
+        "three"
+      ],
+      [
+        4,
+        "four*"
+      ],
+      [
+        5,
+        "five"
+      ],
+      [
+        6,
+        "six"
+      ],
+      [
+        7,
+        "seven"
+      ],
+      [
+        8,
+        "eight"
+      ],
+      [
+        9,
+        "nine"
+      ],
+      [
+        10,
+        "ten"
+      ],
+      [
+        11,
+        "eleven"
+      ],
+      [
+        12,
+        "twelve"
+      ],
+      [
+        13,
+        "thirteen"
+      ],
+      [
+        14,
+        "fourteen"
+      ],
+      [
+        15,
+        "fifteen"
+      ],
+      [
+        16,
+        "sixteen"
+      ],
+      [
+        17,
+        "seventeen"
+      ],
+      [
+        18,
+        "eighteen"
+      ],
+      [
+        19,
+        "nineteen"
+      ],
+      [
+        20,
+        "twenty"
+      ],
+      [
+        30,
+        "thirty"
+      ],
+      [
+        40,
+        "forty"
+      ],
+      [
+        50,
+        "fifty"
+      ],
+      [
+        60,
+        "sixty"
+      ],
+      [
+        70,
+        "seventy"
+      ],
+      [
+        80,
+        "eighty"
+      ],
+      [
+        90,
+        "ninety"
+      ]
+    ],
+    "LATIN_SCALES": [
+      [
+        100,
+        "hundred"
+      ],
+      [
+        1000,
+        "thousand"
+      ]
+    ],
+    "ROMAN_FRACTIONS": [
+      [
+        "dedh",
+        1.5,
+        "dedh derh"
+      ],
+      [
+        "dhai",
+        2.5,
+        "dhai dhaai"
+      ],
+      [
+        "half",
+        0.5,
+        "aadha adha aadhe adhe aadhi adhi"
+      ],
+      [
+        "sava",
+        1.25,
+        "sawa sava"
+      ],
+      [
+        "paun",
+        0.75,
+        "paun poun"
+      ],
+      [
+        "paune",
+        -0.25,
+        "paune poune"
+      ],
+      [
+        "sadhe",
+        0.5,
+        "saadhe sadhe"
+      ]
+    ]
+  },
+  "gloss": {
+    "GLOSS": {
+      "OPEN": "open",
+      "SET": "set",
+      "START": "start",
+      "TURN": "turn",
+      "PLAY": "play",
+      "INC": "up",
+      "DEC": "down",
+      "OFF": "off",
+      "TELL": "show",
+      "DEL": "delete",
+      "CANCEL": "cancel",
+      "SEARCH": "search",
+      "CALC": "calculate",
+      "COPY": "copy",
+      "WRITE": "write",
+      "TIMER": "timer",
+      "ALARM": "alarm",
+      "REMINDER": "reminder",
+      "NOTE": "note",
+      "NOTES": "notes",
+      "VOLUME": "volume",
+      "BRIGHT": "brightness",
+      "MUTE": "mute",
+      "UNMUTE": "unmute",
+      "DARK": "dark",
+      "LIGHTM": "light",
+      "MODE": "mode",
+      "THEME": "theme",
+      "SCREEN": "screen",
+      "SCREENSHOT": "screenshot",
+      "LOCK": "lock",
+      "SHUTDOWN": "shutdown",
+      "RESTART": "restart",
+      "SLEEPM": "sleep",
+      "BATTERY": "battery",
+      "CPU": "cpu",
+      "RAM": "ram",
+      "DISK": "disk",
+      "WEATHER": "weather",
+      "RAIN": "rain",
+      "TEMP": "temperature",
+      "TIME": "time",
+      "DATE": "date",
+      "DAY": "day",
+      "TODAY": "today",
+      "TOMORROW": "tomorrow",
+      "WIFI": "wifi",
+      "BLUETOOTH": "bluetooth",
+      "SETTINGS": "settings",
+      "DASHBOARD": "dashboard",
+      "HELP": "help",
+      "RECYCLE": "recycle bin",
+      "EMPTY": "empty",
+      "PLUS": "plus",
+      "MINUS": "minus",
+      "TIMES": "times",
+      "DIV": "divided by",
+      "PERCENT": "percent"
+    },
+    "ENGLISH_PASS": [
+      "a",
+      "an",
+      "the",
+      "to",
+      "for",
+      "in",
+      "on",
+      "at",
+      "of",
+      "me",
+      "my",
+      "it",
+      "this",
+      "that",
+      "and",
+      "or",
+      "is",
+      "are",
+      "what",
+      "how",
+      "will",
+      "do",
+      "i",
+      "by",
+      "from",
+      "about"
+    ],
+    "VALUE_SYMS": [
+      "NUM",
+      "DUR",
+      "CLK",
+      "UNIT",
+      "APP",
+      "CITY",
+      "DAYW",
+      "DOT",
+      "DOMAIN",
+      "HHMM"
+    ]
+  }
+}
