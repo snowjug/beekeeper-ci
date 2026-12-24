@@ -193,6 +193,24 @@ impl SettingsFile {
     }
 }
 
+/// Removes the copy of `name` that the Electron app keeps in its `folder`, and what a write or the end of that app may
+/// have left of it beside (`<name>.tmp`, `<name>.exit.tmp`, `JsonStore`), when what it holds was cleared. One that is
+/// not there is done; all are tried before a failure is said.
+pub fn remove_copy(folder: &Path, name: &str) -> std::io::Result<()> {
+    let mut failed = None;
+    for file in [
+        name.to_string(),
+        format!("{name}.tmp"),
+        format!("{name}.exit.tmp"),
+    ] {
+        match fs::remove_file(folder.join(file)) {
+            Err(error) if error.kind() != ErrorKind::NotFound => failed = Some(error),
+            _ => {}
+        }
+    }
+    failed.map_or(Ok(()), Err)
+}
+
 /// `next` written over what the file held, so that what a newer version wrote and this one does not know stays.
 fn written_over(stored: Option<Value>, next: &Value) -> Value {
     let Some(Value::Object(mut file)) = stored else {

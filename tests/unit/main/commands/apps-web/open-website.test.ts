@@ -136,6 +136,8 @@ describe('open-website in a browser that is named', () => {
     ['open youtube on edge', { ...youtube, browser: 'edge' }],
     ['open youtube with fire fox', { ...youtube, browser: 'firefox' }],
     ['open brave and go to youtube', { ...youtube, browser: 'brave' }],
+    ['open fire fox and go to youtube', { ...youtube, browser: 'firefox' }],
+    ['open youtube in my brave', { ...youtube, browser: 'brave' }],
     ['open youtube in my browser', { ...youtube, browser: 'mine' }],
     ['open youtube in the browser', youtube],
     [
@@ -151,12 +153,32 @@ describe('open-website in a browser that is named', () => {
     expect(scoreOf(openWebsiteCommand, text)).toBe(0.96);
   });
 
-  it.each(['open youtube music in brave', 'open the edge', 'open amazon prime in brave'])(
-    'leaves "%s" to others',
-    (text) => {
-      expect(match(openWebsiteCommand, text)).toBeNull();
-    },
-  );
+  it.each([
+    'open youtube music in brave',
+    'open the edge',
+    'open amazon prime in brave',
+    'open google and go to youtube',
+    'open bing and go to youtube',
+  ])('leaves "%s" to others', (text) => {
+    expect(match(openWebsiteCommand, text)).toBeNull();
+  });
+
+  it.each([
+    [{ state: 'known', browser: 'Opera' }, "I can't open pages in your browser yet.", []],
+    [
+      { state: 'conflict', browsers: ['Chrome', 'Edge'] },
+      'Which browser? I remember more than one.',
+      ['chrome', 'edge'].map((name) => `open ${youtube.url} in ${name}`),
+    ],
+  ])('opens nothing for "my browser" that it cannot: %o', async (preference, speech, again) => {
+    const memory = { browser: () => preference } as unknown as MemoryService;
+    const harness = createHarness({ memory });
+    const result = await runCommand(openWebsiteCommand, { ...youtube, browser: 'mine' }, harness);
+    expect(harness.ui.openExternal).not.toHaveBeenCalled();
+    expect(result.speech).toBe(speech);
+    const card = result.cards[0] as { actions?: Array<{ text?: string }> };
+    expect(card.actions?.map((action) => action.text) ?? []).toEqual(again);
+  });
 
   it('opens the address in that browser and says which', async () => {
     const harness = createHarness();

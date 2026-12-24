@@ -1,0 +1,159 @@
+//! Hindi and Hinglish: the port of `src/main/commands/hindi`, without `localize`, which words the replies. An utterance
+//! such as "5 मिनट का टाइमर लगाओ" or "volume badha do" is rewritten into the English that the command matchers read
+//! ("set a timer for 5 minutes", "volume up"); English is handed back as it is.
+//!
+//! The words (vocabulary, places, apps and number words) are generated from the TypeScript (gen/contract.ts), and
+//! tests/hindi.rs holds the port to the app on thousands of utterances. Within `words::exactly` no typo is forgiven, as
+//! the app reads Latin words that were heard.
+
+mod gloss;
+mod lexicon;
+mod numbers;
+mod pipeline;
+mod romanize;
+mod rules;
+mod script;
+mod utterance;
+
+use std::collections::HashSet;
+use std::sync::LazyLock;
+
+use super::normalize;
+use super::time::find_duration;
+use super::web::js::{self, patterns};
+use utterance::Utterance;
+
+/// The app reads heard words that have no Devanagari with no typo tolerance (`words::exactly`).
+pub use script::has_devanagari;
+
+/// Commands are short: a longer utterance is a question or a dictation for the AI, not worth rewriting. In UTF-16
+/// units, as JavaScript counts.
+const MAX_COMMAND_LENGTH: usize = 400;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Locale {
+    En,
+    /// Hindi, Hinglish and English written in Devanagari.
+    Hi,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Normalized {
+    /// What the English command matchers should read: the utterance itself when nothing changed.
+    pub text: String,
+    /// The language the user spoke.
+    pub locale: Locale,
+    pub changed: bool,
+}
+
+patterns! {
+    LATIN_WORD = r"[a-z]+(?:['’-][a-z]+)*";
+    // A text in double quotes, straight or curly.
+    QUOTED = r#"["“”]([^"“”]+)["“”]"#;
+    // What stands for a quoted text while the rest is rewritten: a free word of its own length, which no rule knows.
+    STAND_IN = r"qzq(x*)z";
+}
+
+/// 'Hi' for Devanagari and for Latin text with a romanised Hindi word, otherwise 'En'.
+fn detect_locale(text: &str) -> Locale {
+    static MARKERS: LazyLock<HashSet<&str>> = LazyLock::new(|| {
+        lexicon::tables()
+            .markers
+            .iter()
+            .map(String::as_str)
+            .collect()
+    });
+    if script::has_devanagari(text) {
+        return Locale::Hi;
+    }
+    let lower = text.to_lowercase();
+    let hindi = js::match_all(&LATIN_WORD, &lower)
+        .into_iter()
+        .any(|(start, end)| MARKERS.contains(&lower[start..end]));
+    if hindi { Locale::Hi } else { Locale::En }
+}
+
+fn is_long(text: &str) -> bool {
+    text.encode_utf16().count() > MAX_COMMAND_LENGTH
+}
+
+fn unchanged(text: &str, locale: Locale) -> Normalized {
+    Normalized {
+        text: text.to_string(),
+        locale,
+        changed: false,
+    }
+}
+
+fn rewrite(text: &str) -> Normalized {
+    let locale = detect_locale(text);
+    if locale == Locale::En || is_long(text) {
+        return unchanged(text, locale);
+    }
+    let utterance = Utterance::read(text);
+    match rules::translate(&utterance).or_else(|| gloss::gloss_utterance(&utterance)) {
+        Some(english) if english != text => Normalized {
+            text: english,
+            locale: Locale::Hi,
+            changed: true,
+        },
+        _ => unchanged(text, Locale::Hi),
+    }
+}
+
+/// Whether the words say how long, or when: "5 minutes", "पाँच मिनट", "7 बजे".
+fn says_when(text: &str) -> bool {
+    find_duration(&normalize::normalize(text).tokens, 0).is_some()
+        || Utterance::read(text).has(&["DUR", "CLK"])
+}
+
+/// Rewrites a Hindi or Hinglish utterance into the English command it means. When the words say how long or when
+/// outside their quotes, what is in the quotes is a name (of a timer): it is neither read as the time nor translated.
+pub fn normalize_utterance(text: &str) -> Normalized {
+    let quoted = js::match_all(&QUOTED, text);
+    if quoted.is_empty() || is_long(text) || !says_when(&js::replace_all(&QUOTED, text, " ")) {
+        return rewrite(text);
+    }
+    let mut names = Vec::new();
+    let mut masked = String::new();
+    let mut last = 0;
+    for (start, end) in quoted {
+        let mut inside = text[start..end].chars();
+        inside.next();
+        inside.next_back();
+        masked.push_str(&text[last..start]);
+        masked.push_str(&format!(" qzq{}z ", "x".repeat(names.len())));
+        names.push(inside.as_str());
+        last = end;
+    }
+    masked.push_str(&text[last..]);
+    let read = rewrite(&masked);
+    if !read.changed {
+        return unchanged(text, read.locale);
+    }
+    let english = js::replace_each(&STAND_IN, &read.text, |word| {
+        names
+            .get(word.len() - "qzqz".len())
+            .map_or_else(String::new, |name| name.to_string())
+    });
+    Normalized {
+        text: english,
+        ..read
+    }
+}
+
+/// Whether the words that the commands read as a stop end what is going on, so that the question of a task takes them
+/// as the stop of the user and not as its answer (`ending.ts`): a word for stop, cancel, "be quiet" or "never mind", or
+/// for close, quit, exit or kill. A word for off alone ("बंद") is an answer. English is read by the stop command's own
+/// words, and has no such words.
+pub fn ends_what_is_going_on(text: &str) -> bool {
+    if detect_locale(text) == Locale::En {
+        return true;
+    }
+    let utterance = Utterance::read(text);
+    utterance.has(&["STOPW", "QUIET", "CANCEL", "NEVERMIND"])
+        || utterance
+            .toks
+            .iter()
+            .any(|token| token.sym == "OFF" && token.payload.as_deref() == Some("exit"))
+}

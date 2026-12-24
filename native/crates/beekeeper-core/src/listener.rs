@@ -139,7 +139,8 @@ pub enum Audio {
 /// What listening tells.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Listening {
-    Woke,
+    /// The phrase woke Beekeeper; it ended this many milliseconds ago.
+    Woke(u32),
     /// The microphone is let go of while something else has it, until it is asked for again.
     Paused,
     /// The microphone could not be opened, or stopped.
@@ -174,7 +175,8 @@ impl WakeProblem {
 /// What `keep_listening` reports.
 #[derive(Debug, PartialEq, Eq)]
 pub enum WakeReport {
-    Woke,
+    /// As `Listening::Woke`.
+    Woke(u32),
     /// The microphone is let go of while something else has it.
     Paused,
     /// For the user, who turned the wake word on: it cannot listen. Once at most, and never once `stop` is set.
@@ -222,7 +224,7 @@ pub fn keep_listening<E: Engine, M>(
                     paused,
                     retry,
                     |listening| match listening {
-                        Listening::Woke => report(WakeReport::Woke),
+                        Listening::Woke(ago) => report(WakeReport::Woke(ago)),
                         Listening::Paused => report(WakeReport::Paused),
                         Listening::Trouble(why) => {
                             report(WakeReport::Trouble(why));
@@ -257,6 +259,8 @@ pub struct WakeListener<E: Engine> {
     quiet_until: u64,
     /// Since when the words so far of the utterance have held the phrase.
     heard_since: Option<u64>,
+    /// How long before the last wake its phrase ended.
+    ago_ms: u32,
 }
 
 impl<E: Engine> WakeListener<E> {
@@ -280,11 +284,17 @@ impl<E: Engine> WakeListener<E> {
             session: None,
             quiet_until: 0,
             heard_since: None,
+            ago_ms: 0,
         })
     }
 
     pub fn phrase(&self) -> &str {
         &self.phrase
+    }
+
+    /// How long before the last wake its phrase ended, in milliseconds.
+    pub fn ago_ms(&self) -> u32 {
+        self.ago_ms
     }
 
     /// Forgets what was heard, when the microphone stops: what comes after is not one phrase with what came before.
@@ -376,6 +386,7 @@ impl<E: Engine> WakeListener<E> {
         let Some(audio) = session.segment(start - MARGIN_SECONDS, end + MARGIN_SECONDS) else {
             return Ok(false);
         };
+        let ago = session.fed as f32 / session.rate as f32 - end;
         let mut second = self.engine.recognizer(session.rate, &self.check)?;
         let first = second.accept(&audio).unwrap_or_default().text;
         let text = format!("{first} {}", second.flush().text);
@@ -383,6 +394,7 @@ impl<E: Engine> WakeListener<E> {
             return Ok(false);
         }
         self.quiet_until = now + COOLDOWN_MS;
+        self.ago_ms = (ago.max(0.0) * 1000.0) as u32;
         Ok(true)
     }
 
@@ -419,7 +431,7 @@ impl<E: Engine> WakeListener<E> {
                                 let now = u64::try_from(started.elapsed().as_millis())
                                     .unwrap_or(u64::MAX);
                                 if self.push(&chunk, rate, now)? && !stopped() {
-                                    told(Listening::Woke);
+                                    told(Listening::Woke(self.ago_ms));
                                 }
                             }
                             Ok(Audio::Chunk(_)) | Err(RecvTimeoutError::Timeout) => {}

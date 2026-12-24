@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use beekeeper_core::actions::Platform;
 use beekeeper_core::packs::Packs;
 use beekeeper_core::speech::{SpeakRequest, Told, catalog, pack_asked, voice_sid};
-use beekeeper_platform::Https;
+use beekeeper_platform::{Https, SystemPlatform};
 use beekeeper_speech::engine::{Engine, idle_after, threads};
 use beekeeper_speech::sherpa::LIBRARY_NAME;
 use serde_json::{Value, json};
@@ -34,18 +35,35 @@ fn tell_pages(app: &AppHandle) {
     }
 }
 
+/// Where sherpa-onnx is: beside the program, or BEEKEEPER_SHERPA_LIB.
+pub fn sherpa_library() -> PathBuf {
+    std::env::var_os("BEEKEEPER_SHERPA_LIB")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .map(|exe| exe.with_file_name(LIBRARY_NAME))
+        })
+        .unwrap_or_default()
+}
+
+/// Loaded models are kept while the wake word can ask at any moment, and on mains power; BEEKEEPER_SPEECH_IDLE_MS
+/// (tests) lets them go all the same.
+fn kept_warm(app: &AppHandle) -> bool {
+    std::env::var_os("BEEKEEPER_SPEECH_IDLE_MS").is_none()
+        && (app.state::<Shell>().settings()["voice"]["wakeWord"] == true
+            || app
+                .state::<SystemPlatform>()
+                .battery()
+                .ok()
+                .is_none_or(|battery| battery.on_ac))
+}
+
 impl Speech {
     /// `models` is the app's models folder: packs are downloaded there, and looked for there before the Electron app's
     /// (BEEKEEPER_SPEECH_MODELS in their place).
     pub fn open(app: &AppHandle, models: &Path, electron_data: Option<&Path>) -> Self {
-        let library = std::env::var_os("BEEKEEPER_SHERPA_LIB")
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::current_exe()
-                    .ok()
-                    .map(|exe| exe.with_file_name(LIBRARY_NAME))
-            })
-            .unwrap_or_default();
+        let library = sherpa_library();
         let earlier = std::env::var_os("BEEKEEPER_SPEECH_MODELS")
             .map(PathBuf::from)
             .or_else(|| electron_data.map(|data| data.join("models").join("speech")));
@@ -67,11 +85,14 @@ impl Speech {
             idle_after(idle.as_deref()),
         ));
         let weak = Arc::downgrade(&engine);
+        let warm = app.clone();
         let reaper = std::thread::Builder::new()
             .name("speech-idle".into())
             .spawn(move || {
                 while let Some(engine) = weak.upgrade() {
-                    engine.release_idle();
+                    if !kept_warm(&warm) {
+                        engine.release_idle();
+                    }
                     let pause = engine.idle().min(LOOK);
                     drop(engine);
                     std::thread::sleep(pause);
@@ -131,6 +152,35 @@ impl Speech {
     /// Whether what is said to the bar can be turned into text.
     pub fn hears(&self) -> bool {
         self.engine.can_hear()
+    }
+
+    /// What Whisper makes of a recording at 16 kHz, in the language of the settings: the text and its language.
+    pub fn reread(&self, samples: &[f32], settings: &Value) -> Option<(String, String)> {
+        if !self.engine.can_hear() {
+            return None;
+        }
+        let language = settings["voice"]["language"].as_str().unwrap_or("auto");
+        let heard = self
+            .engine
+            .transcribe(samples, language, &preferred(settings))
+            .inspect_err(|error| eprintln!("The words could not be read again: {error}"))
+            .ok()?;
+        (!heard.text.is_empty()).then_some((heard.text, heard.lang))
+    }
+
+    /// Loads at the start what answering and reading again will need, while the models are kept warm.
+    pub fn warm(&self, app: &AppHandle) {
+        let settings = app.state::<Shell>().settings();
+        let voice = &settings["voice"];
+        if voice["microphoneAllowed"] == false || !kept_warm(app) {
+            return;
+        }
+        let tts = voice["ttsEnabled"] != false
+            && voice["ttsEngine"].as_str().is_none_or(|e| e == "natural");
+        // Whisper reads again only what may not be English.
+        let stt =
+            voice["language"] != "en" && voice["sttEngine"].as_str().is_none_or(|e| e == "whisper");
+        self.preload(&json!({ "tts": tts, "stt": stt }), &settings);
     }
 
     /// Loads in the background what the page says it will need.

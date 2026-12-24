@@ -14,6 +14,7 @@ use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::ask;
+use crate::circle;
 use crate::desk::{self, Desk};
 use crate::dictation;
 use crate::glow;
@@ -136,6 +137,10 @@ pub async fn ipc_slow(
                 let shell = app.state::<Shell>();
                 let _replying = shell.replying();
                 ask::answer(&app, &channel, &input)
+            }
+            // What the overlay copies is held back as its other actions are.
+            "app:copyText" if window.label() == circle::CIRCLE => {
+                circle::answer(&app, &channel, &input)
             }
             _ => ask::answer(&app, &channel, &input),
         }
@@ -356,6 +361,13 @@ pub fn ipc(
         }
         "studio:getSession" | "studio:ready" | "studio:activity" | "studio:close" => {
             studio::quick(app.app_handle(), &channel, &input).unwrap_or(Value::Null)
+        }
+        "circle:getSession"
+        | "circle:ready"
+        | "circle:close"
+        | "circle:stopAi"
+        | "circle:stopTranslate" => {
+            circle::quick(app.app_handle(), &channel, &input).unwrap_or(Value::Null)
         }
         "dictation:ready" => {
             dictation::ready(app.app_handle());

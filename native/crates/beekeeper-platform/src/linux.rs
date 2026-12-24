@@ -14,7 +14,7 @@ use x11rb::connection::Connection;
 use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::xproto::{ConnectionExt as _, ImageFormat, ImageOrder};
 
-use crate::process::{run, start};
+use crate::process::{check_change, run, start};
 use crate::typing::TypingSystem;
 use crate::{
     Front, SystemPlatform, apps, parse, screen, step, unsupported, x11_scroll, x11_typing,
@@ -237,10 +237,9 @@ pub(crate) fn close_windows(
     programs: &[RunningProcess],
 ) -> Result<Vec<u32>, SystemError> {
     let wanted = |pid: u32| programs.iter().any(|program| program.pid == pid);
-    for window in window_list()?
-        .into_iter()
-        .filter(|window| wanted(window.pid))
-    {
+    let windows = window_list()?;
+    for window in windows.into_iter().filter(|window| wanted(window.pid)) {
+        check_change()?;
         run("wmctrl", &["-i", "-c", &window.id], TIMEOUT)?;
     }
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -264,6 +263,7 @@ pub(crate) fn end_process(program: &RunningProcess) -> Result<(), SystemError> {
     if program_name(program.pid).as_deref() != Some(program.name.as_str()) {
         return Ok(());
     }
+    check_change()?;
     output("kill", &["-KILL", &program.pid.to_string()]).map(|_| ())
 }
 
@@ -298,6 +298,7 @@ pub(crate) fn volume(_: &SystemPlatform) -> Result<Volume, SystemError> {
 }
 
 fn set_level(percent: u8) -> Result<(), SystemError> {
+    check_change()?;
     let level = format!("{percent}%");
     if pipewire() {
         output("wpctl", &["set-volume", SINK, &level])?;
@@ -308,6 +309,7 @@ fn set_level(percent: u8) -> Result<(), SystemError> {
 }
 
 fn mute(muted: bool) -> Result<(), SystemError> {
+    check_change()?;
     let flag = if muted { "1" } else { "0" };
     if pipewire() {
         output("wpctl", &["set-mute", SINK, flag])?;
@@ -371,6 +373,7 @@ pub(crate) fn brightness(_: &SystemPlatform) -> Result<Option<u8>, SystemError> 
 pub(crate) fn set_brightness(platform: &SystemPlatform, percent: u8) -> Result<u8, SystemError> {
     let no = || unsupported("This display does not support brightness control.");
     let level = format!("{percent}%");
+    check_change()?;
     let ran = run(
         "brightnessctl",
         &["-c", "backlight", "set", &level],
@@ -440,6 +443,7 @@ pub(crate) fn control_media(
         MediaAction::Next => "next",
         MediaAction::Previous => "previous",
     };
+    check_change()?;
     Ok(if run("playerctl", &[command], TIMEOUT)?.success {
         MediaOutcome::Done
     } else {
@@ -481,6 +485,7 @@ pub(crate) fn close_front(front: &Front) -> Result<(), SystemError> {
             "That window is gone.",
         ));
     }
+    check_change()?;
     output("wmctrl", &["-i", "-c", &format!("0x{:x}", front.id)]).map(|_| ())
 }
 
@@ -494,6 +499,7 @@ pub(crate) fn activate(_: &SystemPlatform, program: &RunningProcess) -> Result<(
     let window = own(false)
         .or_else(|| own(true))
         .ok_or_else(|| SystemError::new(ErrorKind::NotFound, "That window is gone."))?;
+    check_change()?;
     output("wmctrl", &["-i", "-a", &window.id]).map(|_| ())
 }
 
@@ -512,6 +518,7 @@ pub(crate) fn set_dark_mode(_: &SystemPlatform, dark: Option<bool>) -> Result<bo
         }
     };
     let scheme = if dark { "prefer-dark" } else { "default" };
+    check_change()?;
     let set = run(
         "gsettings",
         &["set", SCHEMA, "color-scheme", scheme],

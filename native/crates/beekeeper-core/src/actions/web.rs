@@ -10,7 +10,7 @@ const MAX_QUERY: usize = 200;
 const MAX_SPOKEN: usize = 80;
 
 /// JavaScript's `encodeURIComponent`.
-pub(super) fn encode_component(text: &str) -> String {
+pub(crate) fn encode_component(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
@@ -88,6 +88,10 @@ fn not_opened(run: &Run, browser: Option<Browser>) -> Outcome {
     let Some(browser) = browser else {
         return run.browser_failure();
     };
+    // Switched on while the browser was looked for: it was not started.
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
     let title = format!("I couldn't open {}", browser.title());
     Outcome {
         cards: vec![run.status("error", "web", &title, Some("Is it installed?"))],

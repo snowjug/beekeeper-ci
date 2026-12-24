@@ -203,8 +203,8 @@ interface ListeningSession {
   epoch: number;
   /** A stop came while the utterance was being decoded: what the decode returns is not sent. */
   cancelled: boolean;
-  /** Whether the words are the answer to a question: a task's, as the capture began, or a command's, as main says when the capture is read. */
-  answers: { task: boolean; command: boolean };
+  /** Whether the words are the answer to a question: a task's, as the capture began, or a command's, as main says when the capture is read; `known` resolves once main has said. */
+  answers: { task: boolean; command: boolean; known: Promise<unknown> };
 }
 
 /** The microphone that listens for a voice over the answer that is said, and then, for a moment, is the capture of what the voice says. */
@@ -673,6 +673,8 @@ export function createVoiceSystem({
       : commandAwaits().then((asks) => {
           session.answers.command = asks;
         });
+    // Words read ahead at a pause are ready at once: they are judged once main has answered.
+    session.answers.known = asked;
     const heard = session.recognition ? await session.recognition.finish() : '';
     await asked;
     session.recognition?.close();
@@ -1149,7 +1151,11 @@ export function createVoiceSystem({
     };
     let recognition: Recognition;
     // What is said for the question of a task or of a command is an answer: a short one ("okay") is not taken for noise.
-    const answers = { task: route !== null && route.epoch === epoch, command: false };
+    const answers = {
+      task: route !== null && route.epoch === epoch,
+      command: false,
+      known: Promise.resolve() as Promise<unknown>,
+    };
     try {
       if (native !== null) {
         recognition = native.recognition(handlers);
@@ -1164,6 +1170,8 @@ export function createVoiceSystem({
             get answering(): boolean {
               return answers.task || answers.command;
             },
+            known: () => answers.known,
+            threshold: () => detector.threshold,
           },
         );
       } else {

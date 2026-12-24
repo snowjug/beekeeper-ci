@@ -54,6 +54,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 interface Options {
@@ -781,6 +782,13 @@ describe('deleting a conversation', () => {
 });
 
 describe('Clear', () => {
+  it('says in the Rust app that the old app’s history goes too', async () => {
+    vi.stubEnv('VITE_NATIVE', '1');
+    const { user } = await open();
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByText('Clear all, old app’s too?')).toBeInTheDocument();
+  });
+
   it('asks first, then clears every request, and says so', async () => {
     const { fake, user } = await open();
     await user.click(screen.getByRole('button', { name: 'Clear' }));

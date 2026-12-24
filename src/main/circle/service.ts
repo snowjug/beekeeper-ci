@@ -4,6 +4,7 @@ import type { Rect, Size } from '@shared/geometry';
 import type { Logger } from '@shared/logger';
 import type { CircleSession, OcrResultDto, SmartActionResult } from '@shared/ipc/types';
 import type { Settings } from '@shared/settings';
+import { parseSafeExternalUrl } from '@shared/url';
 import {
   buildBingSearchUrl,
   buildBingTranslateUrl,
@@ -327,7 +328,9 @@ export class CircleService {
     const { actions } = this.deps;
     switch (type) {
       case 'url': {
-        const opened = await actions.openExternal(value);
+        // Web addresses only: a mailto: here would carry headers that nobody validated (see 'email').
+        const url = parseSafeExternalUrl(value);
+        const opened = url !== null && (await actions.openExternal(url.href));
         return opened ? { ok: true } : { ok: false, message: 'That link cannot be opened.' };
       }
       case 'email': {

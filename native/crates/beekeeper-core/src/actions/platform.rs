@@ -13,6 +13,8 @@ pub enum ErrorKind {
     NotFound,
     Timeout,
     InvalidArgument,
+    /// Read-only mode was switched on before the change was made.
+    ReadOnly,
 }
 
 /// Why something could not be done, in words that are shown to the user.
@@ -108,6 +110,10 @@ impl Browser {
 pub trait Platform {
     /// Opens an http(s) address in the default browser; false when it could not.
     fn open_url(&self, url: &str) -> bool;
+    /// Opens a draft in the mail app: `link` is a `mailto:` of an address alone; false when it could not.
+    fn open_mail(&self, _link: &str) -> bool {
+        false
+    }
     /// Opens an http(s) address in the named browser; false when it is not on this PC or did not start.
     fn open_in(&self, _browser: Browser, _url: &str) -> bool {
         false
@@ -265,6 +271,10 @@ pub trait Platform {
     /// Opens the app's settings window ("open settings") unless `ticket` has ended by the time it does; false where the
     /// app has none.
     fn open_app_settings(&self, _ticket: Ticket) -> bool {
+        false
+    }
+    /// Opens Circle to Search over the screen ("circle to search"); false where the app has none.
+    fn open_circle(&self) -> bool {
         false
     }
     /// Starts a dictation ("start dictation"); false where the app has none.

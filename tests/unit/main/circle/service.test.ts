@@ -274,6 +274,17 @@ describe('CircleService actions', () => {
     if (type === 'math') expect(result.resultText).toBe('4');
   });
 
+  it.each([
+    'mailto:a@example.com',
+    'mailto:a@example.com?bcc=evil@example.com',
+    'mailto:a@example.com%0d%0aBcc:evil@example.com',
+    'file:///etc/passwd',
+  ])('opens only web addresses as a url smart action, not %s', async (value) => {
+    const { service, mocks } = setup();
+    expect((await service.smartAction('url', value)).ok).toBe(false);
+    expect(mocks.openExternal).not.toHaveBeenCalled();
+  });
+
   it('reports failures of smart actions', async () => {
     const { service, mocks } = setup();
     mocks.openExternal.mockResolvedValue(false);

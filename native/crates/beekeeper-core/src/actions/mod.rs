@@ -34,6 +34,7 @@ pub use platform::{
 pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
 pub use weather::WeatherCache;
+pub(crate) use web::encode_component;
 
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -174,6 +175,10 @@ impl Run<'_> {
         if self.ticket.ended() {
             return Outcome::default();
         }
+        // Read-only mode was switched on while the change was looked for: it was not made.
+        if error.kind == ErrorKind::ReadOnly {
+            return self.read_only_answer();
+        }
         let expected = matches!(
             error.kind,
             ErrorKind::Unsupported | ErrorKind::NotFound | ErrorKind::InvalidArgument
@@ -194,6 +199,10 @@ impl Run<'_> {
     fn browser_failure(&self) -> Outcome {
         if self.ticket.ended() {
             return Outcome::default();
+        }
+        // Switched on while it was opened: it was not.
+        if (self.read_only)() {
+            return self.read_only_answer();
         }
         Outcome {
             cards: vec![self.status(
@@ -569,6 +578,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "close-app" => close::close_app(slots, run),
         "media" => control::media(slots, run),
         "screenshot" => screenshot::screenshot(slots, run),
+        "circle-to-search" => screenshot::circle(run),
         "window-control" => control::window_control(slots, run),
         "youtube" => web::youtube(slots, run),
         "open-website" => web::open_website(slots, run),

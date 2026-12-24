@@ -391,6 +391,13 @@ pub fn rank_apps(query: &str, apps: &[InstalledApp], limit: usize) -> Vec<AppMat
     matches
 }
 
+/// The names that sites are known by, for the recogniser's hot words.
+pub fn site_names() -> impl Iterator<Item = &'static str> {
+    SITES
+        .iter()
+        .flat_map(|site| site.names.iter().map(String::as_str))
+}
+
 /// The website that a spoken name refers to ("youtube", "google maps", "the reddit website").
 pub fn known_site(query: &str) -> Option<&'static Site> {
     let lower = query.to_lowercase();

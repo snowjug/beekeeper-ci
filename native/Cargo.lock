@@ -340,7 +340,9 @@ dependencies = [
  "beekeeper-core",
  "chrono",
  "core-graphics",
+ "getrandom 0.3.4",
  "png",
+ "security-framework",
  "serde_json",
  "sysinfo",
  "trash",
@@ -355,6 +357,7 @@ name = "beekeeper-speech"
 version = "0.1.0"
 dependencies = [
  "beekeeper-core",
+ "chrono",
  "cpal",
  "flate2",
  "hound",

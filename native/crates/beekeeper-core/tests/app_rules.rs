@@ -89,6 +89,20 @@ fn a_window_changes_only_what_the_electron_app_lets_it() {
 }
 
 #[test]
+fn only_the_settings_window_changes_the_start_at_sign_in() {
+    let patch = json!({ "general": { "startWithWindows": true } });
+    assert!(ipc::can_invoke("settings", "settings:update"));
+    assert!(settings::refused_fields("settings", &patch).is_empty());
+    assert_eq!(
+        settings::refused_fields("onboarding", &patch),
+        ["general.startWithWindows"]
+    );
+    for role in ["assistant", "studio", "dictation", "edge-glow"] {
+        assert!(!ipc::can_invoke(role, "settings:update"), "{role}");
+    }
+}
+
+#[test]
 fn a_microphone_chosen_in_the_electron_app_is_left_to_the_system() {
     let stored =
         json!({ "voice": { "micDeviceId": "an-id-of-the-electron-page", "language": "hi" } });

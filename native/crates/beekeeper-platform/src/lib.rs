@@ -6,11 +6,17 @@ mod browsers;
 mod clipboard;
 pub mod documents;
 mod http;
+pub mod keys;
+pub mod llm_server;
+pub mod ocr;
 pub mod parse;
 mod process;
 pub mod screen;
 pub mod shortcut;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod sound;
 mod system_info;
+pub mod takeover;
 pub mod typing;
 mod wallpaper;
 
@@ -36,6 +42,8 @@ mod windows_shell;
 mod windows_theme;
 #[cfg(windows)]
 mod windows_typing;
+#[cfg(windows)]
+mod windows_unelevated;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod x11_scroll;
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -58,9 +66,9 @@ use beekeeper_core::studio::Captures;
 
 pub use clipboard::copy_text;
 pub use http::Https;
-pub use process::stopping;
+pub use process::{holding, stopping};
 #[cfg(windows)]
-pub use windows::{borderless, composed, packaged_apps};
+pub use windows::{borderless, composed, elevated, packaged_apps};
 
 #[cfg(all(unix, not(target_os = "macos")))]
 use linux as os;
@@ -130,9 +138,10 @@ type StepAside = Box<dyn Fn() -> Box<dyn FnOnce()> + Send + Sync>;
 type Preview = Box<dyn Fn(&Picture, &str) + Send + Sync>;
 /// The app's notification, with a title and a body.
 type Notice = Box<dyn Fn(&str, &str) + Send + Sync>;
-/// The app's dictation, and its settings window.
+/// The app's dictation, its settings window and Circle to Search.
 type Dictate = Box<dyn Fn() + Send + Sync>;
 type OpenSettings = Box<dyn Fn(Ticket) + Send + Sync>;
+type Circle = Box<dyn Fn() + Send + Sync>;
 
 pub struct SystemPlatform {
     /// The app's own data folder.
@@ -149,6 +158,7 @@ pub struct SystemPlatform {
     notice: OnceLock<Notice>,
     dictate: OnceLock<Dictate>,
     open_settings: OnceLock<OpenSettings>,
+    circle: OnceLock<Circle>,
     apps: Arc<Mutex<Option<AppList>>>,
     front: Mutex<Option<(Front, Instant)>>,
 }
@@ -166,6 +176,7 @@ impl SystemPlatform {
             notice: OnceLock::new(),
             dictate: OnceLock::new(),
             open_settings: OnceLock::new(),
+            circle: OnceLock::new(),
             apps: Arc::default(),
             front: Mutex::default(),
         }
@@ -233,6 +244,11 @@ impl SystemPlatform {
         let _ = self.open_settings.set(Box::new(open));
     }
 
+    /// Set once, by the app that has Circle to Search.
+    pub fn circle_with(&self, circle: impl Fn() + Send + Sync + 'static) {
+        let _ = self.circle.set(Box::new(circle));
+    }
+
     /// The captures for Capture Studio, whose numbers each picture notes.
     pub fn captures(&self) -> &Captures {
         &self.captures
@@ -278,9 +294,23 @@ fn is_web(url: &str) -> bool {
         && !url.chars().any(char::is_control)
 }
 
+/// Only a `mailto:` of an address alone is handed to the mail app: no subject, copies or body come with it.
+fn is_mail(link: &str) -> bool {
+    link.strip_prefix("mailto:").is_some_and(|address| {
+        address.contains('@')
+            && !address
+                .chars()
+                .any(|c| c.is_control() || c.is_whitespace() || c == '?' || c == '&')
+    })
+}
+
 impl Platform for SystemPlatform {
     fn open_url(&self, url: &str) -> bool {
         is_web(url) && os::open_url(url)
+    }
+
+    fn open_mail(&self, link: &str) -> bool {
+        is_mail(link) && os::open_url(link)
     }
 
     fn open_in(&self, browser: Browser, url: &str) -> bool {
@@ -535,6 +565,10 @@ impl Platform for SystemPlatform {
         self.open_settings.get().map(|open| open(ticket)).is_some()
     }
 
+    fn open_circle(&self) -> bool {
+        self.circle.get().map(|circle| circle()).is_some()
+    }
+
     fn remove_picture(&self, path: &str) -> Result<(), SystemError> {
         match std::fs::remove_file(path) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
@@ -554,6 +588,22 @@ mod tests {
     use beekeeper_core::apps::AppKind;
 
     use super::*;
+
+    #[test]
+    fn only_a_bare_address_goes_to_the_mail_app() {
+        assert!(is_mail("mailto:a.b%25c@example.co.uk"));
+        for no in [
+            "mailto:a@b.com?bcc=c@d.com",
+            "mailto:a@b.com&body=x",
+            "mailto:a@b.com\r\nBcc:c@d.com",
+            "mailto:",
+            "https://example.com",
+            "file:///etc/passwd",
+        ] {
+            assert!(!is_mail(no), "{no}");
+        }
+        assert!(!is_web("mailto:a@b.com"));
+    }
 
     #[test]
     fn the_store_apps_listed_before_stay_and_apps_never_listed_are_told_missing() {

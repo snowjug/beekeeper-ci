@@ -5,17 +5,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use beekeeper_core::actions::{
-    Battery, Confirmations, ErrorKind, FetchError, HistoryBook, Machine, MediaAction, MediaOutcome,
-    NoteBook, Outcome, Pending, Picture, Platform, PowerAction, Run, SettingsPage, Stops,
-    SystemError, SystemInfo, Ticket, TimerBook, Volume, WeatherCache, answer, confirm,
+    Battery, Browser, Confirmations, ErrorKind, FetchError, HistoryBook, Machine, MediaAction,
+    MediaOutcome, NoteBook, Outcome, Pending, Picture, Platform, PowerAction, Run, SettingsPage,
+    Stops, SystemError, SystemInfo, Ticket, TimerBook, Volume, WeatherCache, answer, confirm,
     counted_down, forget, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
+use beekeeper_core::circle::{
+    Gate, Smart, copy_image, copy_text, open_text, perform, save_image, search_image,
+};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::studio::{
-    Captures, Delivered, Delivery, Dismiss, Preview, Session, capture_folder, save_chosen,
-    take_picture,
+    Button, Captures, Delivered, Delivery, Dismiss, Press, Preview, Session, cancellation,
+    capture_folder, save_chosen, take_picture,
 };
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -44,6 +47,8 @@ struct Fake {
     no_copy: bool,
     /// Read-only mode is switched on while the bin is counted.
     read_only_while_counting: Option<Arc<AtomicBool>>,
+    /// Read-only mode is switched on while the browser or the screen is looked for, which then is not changed.
+    read_only_while_looking: Option<Arc<AtomicBool>>,
     /// Esc is pressed while an app is started, which then does not start.
     launch_stopped: Option<Stops>,
 }
@@ -63,6 +68,10 @@ impl Fake {
 impl Platform for Fake {
     fn open_url(&self, url: &str) -> bool {
         self.note(format!("open {url}"));
+        true
+    }
+    fn open_mail(&self, link: &str) -> bool {
+        self.note(format!("mail {link}"));
         true
     }
     fn volume(&self) -> Result<Volume, SystemError> {
@@ -92,8 +101,23 @@ impl Platform for Fake {
         Ok(None)
     }
     fn set_brightness(&self, percent: u8) -> Result<u8, SystemError> {
+        if let Some(read_only) = &self.read_only_while_looking {
+            read_only.store(true, Ordering::SeqCst);
+            return Err(SystemError::new(
+                ErrorKind::ReadOnly,
+                "Read-only mode is on.",
+            ));
+        }
         self.note(format!("brightness {percent}"));
         Err(SystemError::new(ErrorKind::Unsupported, "no"))
+    }
+    fn open_in(&self, browser: Browser, url: &str) -> bool {
+        if let Some(read_only) = &self.read_only_while_looking {
+            read_only.store(true, Ordering::SeqCst);
+            return false;
+        }
+        self.note(format!("open in {} {url}", browser.title()));
+        true
     }
     fn battery(&self) -> Result<Battery, SystemError> {
         Ok(Battery {
@@ -199,6 +223,10 @@ impl Platform for Fake {
         assert!(!ticket.ended());
         true
     }
+    fn open_circle(&self) -> bool {
+        self.note("circle".into());
+        true
+    }
     fn start_dictation(&self) -> bool {
         self.note("dictate".into());
         true
@@ -271,7 +299,7 @@ impl Platform for Fake {
     }
     fn copy_text(&self, text: &str) -> bool {
         self.note(format!("copy text {text}"));
-        true
+        !self.no_copy
     }
     fn copy_image(&self, _png: &[u8]) -> Result<(), SystemError> {
         self.note("copy".into());
@@ -618,6 +646,14 @@ fn help_lists_only_what_this_app_does() {
 }
 
 #[test]
+fn circle_to_search_opens_the_overlay_and_closes_the_bar() {
+    let fake = Fake::default();
+    let answer = send(&fake, &Kept::default(), "circle to search", &json!({}));
+    assert_eq!(answer["closeNow"], true, "{answer}");
+    assert_eq!(*fake.log.borrow(), ["circle"]);
+}
+
+#[test]
 fn asked_what_it_is_doing_it_says_that_nothing_runs() {
     let said = send(
         &Fake::default(),
@@ -920,11 +956,12 @@ fn deliver_new(
         captures,
         asked,
         read_only: &never,
+        ended,
     };
     if settings["capture"]["openStudio"] != false {
         delivery.previewed(&picture, Some("Shot"), || Preview::Shown)
     } else {
-        delivery.unseen(&picture, Some("Shot"), ended)
+        delivery.unseen(&picture, Some("Shot"))
     }
 }
 
@@ -943,6 +980,7 @@ fn deliver_to_preview(
         captures: &captures,
         asked: captures.ask(),
         read_only,
+        ended: &|| false,
     };
     delivery.previewed(&small_picture(), name, up)
 }
@@ -1057,12 +1095,352 @@ fn a_slow_capture_does_not_take_the_clipboard_from_a_newer_one() {
         captures: &captures,
         asked: captures.ask(),
         read_only: &never,
+        ended: &never,
     };
     delivery.previewed(&small_picture(), Some("Long"), || {
         captures.ask();
         Preview::Shown
     });
     assert_eq!(*fake.log.borrow(), ["save Long"]);
+}
+
+#[test]
+fn a_preview_that_never_came_keeps_nothing_once_cancelled() {
+    let fake = Fake::default();
+    let settings = json!({ "capture": { "autoCopy": true } });
+    let captures = Captures::default();
+    let stopped = Cell::new(false);
+    let ended = || stopped.get();
+    let delivery = Delivery {
+        settings: &settings,
+        platform: &fake,
+        captures: &captures,
+        asked: captures.ask(),
+        read_only: &|| false,
+        ended: &ended,
+    };
+    // There is no screen to show it on, and "stop" came meanwhile.
+    let delivered = delivery.previewed(&small_picture(), Some("Shot"), || {
+        stopped.set(true);
+        Preview::Late
+    });
+    assert_eq!(delivered, Delivered::Ended);
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+}
+
+#[test]
+fn stop_cancels_what_a_preview_on_screen_has_still_to_write_but_closing_it_does_not() {
+    let settings = json!({ "capture": { "autoCopy": true } });
+    // The preview comes up while another copy has the clipboard's turn; "stop" or its closing comes before that ends.
+    let deliver = |stop_it: bool| {
+        let fake = Fake::default();
+        let captures = Captures::default();
+        let stops = Stops::default();
+        let stop = stops.confirmed();
+        let asked = captures.ask();
+        let shown = AtomicBool::new(false);
+        let ended = || stop.ended() || captures.ended(asked);
+        let cancelled = cancellation(&stop, &shown, &ended);
+        let delivery = Delivery {
+            settings: &settings,
+            platform: &fake,
+            captures: &captures,
+            asked,
+            read_only: &|| false,
+            ended: &cancelled,
+        };
+        let delivered = std::thread::scope(|threads| {
+            let (held, holding) = std::sync::mpsc::channel();
+            let (up, coming_up) = std::sync::mpsc::channel::<()>();
+            let (captures, stops) = (&captures, &stops);
+            threads.spawn(move || {
+                captures.copy_if(
+                    || true,
+                    || {
+                        held.send(()).unwrap();
+                        coming_up.recv().unwrap();
+                        if stop_it {
+                            stops.stop();
+                        } else {
+                            captures.close();
+                        }
+                    },
+                );
+            });
+            delivery.previewed(&small_picture(), Some("Shot"), || {
+                holding.recv().unwrap();
+                shown.store(true, Ordering::SeqCst);
+                up.send(()).unwrap();
+                Preview::Shown
+            })
+        });
+        (delivered, fake.log.into_inner())
+    };
+    assert_eq!(deliver(true), (Delivered::Ended, Vec::<String>::new()));
+    let kept = Delivered::Kept {
+        saved: Some("/pictures/Shot.png".into()),
+        unsaved: false,
+    };
+    assert_eq!(
+        deliver(false),
+        (kept, vec!["copy".into(), "save Shot".into()])
+    );
+}
+
+#[test]
+fn a_capture_cancelled_while_it_waits_for_the_clipboard_is_not_copied() {
+    let captures = Captures::default();
+    let cancelled = AtomicBool::new(false);
+    let (held, holding) = std::sync::mpsc::channel();
+    let (cancel, cancelling) = std::sync::mpsc::channel::<()>();
+    let fake = Fake::default();
+    std::thread::scope(|threads| {
+        let (captures, cancelled) = (&captures, &cancelled);
+        // Another copy has the clipboard's turn, and "stop" comes before it lets go.
+        threads.spawn(move || {
+            captures.copy_if(
+                || true,
+                || {
+                    held.send(()).unwrap();
+                    cancelling.recv().unwrap();
+                    cancelled.store(true, Ordering::SeqCst);
+                },
+            );
+        });
+        holding.recv().unwrap();
+        let asks = Cell::new(0);
+        // Asked at the start, after the (unwanted) save, and again once the copy has its turn.
+        let ended = || {
+            asks.set(asks.get() + 1);
+            if asks.get() == 2 {
+                cancel.send(()).unwrap();
+                return false;
+            }
+            cancelled.load(Ordering::SeqCst)
+        };
+        let settings =
+            json!({ "capture": { "autoCopy": true, "autoSave": false, "openStudio": false } });
+        let delivery = Delivery {
+            settings: &settings,
+            platform: &fake,
+            captures,
+            asked: captures.ask(),
+            read_only: &|| false,
+            ended: &ended,
+        };
+        assert_eq!(
+            delivery.unseen(&small_picture(), Some("Shot")),
+            Delivered::Ended
+        );
+    });
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+}
+
+#[test]
+fn circle_saves_its_picture_in_pictures_not_in_the_screenshot_folder() {
+    let fake = Fake::default();
+    let now = chrono::NaiveDate::from_ymd_opt(2026, 6, 15)
+        .and_then(|day| day.and_hms_opt(10, 30, 5))
+        .unwrap();
+    let stop = Stops::default().confirmed();
+    let gate = Gate {
+        stop: &stop,
+        open: &|| true,
+        read_only: &|| false,
+    };
+    let path = save_image(&fake, &gate, &small_picture().png, now).unwrap();
+    assert_eq!(path, "/pictures/Circle-2026-06-15-10-30-05.png");
+    assert_eq!(*fake.log.borrow(), ["save Circle-2026-06-15-10-30-05"]);
+    // Capture Studio's folder, which may be set elsewhere, is not where it goes.
+    assert_eq!(fake.studio_saves.get(), 0);
+}
+
+/// Every action of the overlay, the automatic ones too, with a `gate`; what the page was told of each smart action.
+fn every_circle_action(fake: &Fake, gate: &Gate<'_>) -> (Vec<bool>, Vec<Value>) {
+    let now = chrono::NaiveDate::from_ymd_opt(2026, 6, 15)
+        .and_then(|day| day.and_hms_opt(10, 30, 5))
+        .unwrap();
+    let png = small_picture().png;
+    let done = vec![
+        copy_image(fake, gate, &png).is_ok(),
+        copy_text(fake, gate, "read").is_ok(),
+        save_image(fake, gate, &png, now).is_ok(),
+        search_image(fake, gate, &png).is_ok(),
+        open_text(fake, gate, "search", "read").is_ok(),
+    ];
+    let smart = [
+        Smart::Open("https://example.com/".into()),
+        Smart::CopyPhone("+91 98".into()),
+        Smart::Remind(NOW + 60_000),
+        Smart::Calculated {
+            result: "4".into(),
+            message: "2+2 = 4".into(),
+        },
+        Smart::Mail("mailto:a@b.com".into()),
+    ];
+    let told = smart
+        .into_iter()
+        .map(|smart| {
+            perform(fake, gate, smart, |_| {
+                fake.note("remind".into());
+                true
+            })
+        })
+        .collect();
+    (done, told)
+}
+
+#[test]
+fn circle_acts_on_nothing_once_stopped_or_closed_or_in_read_only_mode() {
+    let stops = Stops::default();
+    let stop = stops.confirmed();
+    for (refusal, is_open, read_only) in [
+        ("Read-only mode is on", true, true),
+        ("Circle to Search was closed", false, false),
+        ("Stopped", true, false),
+    ] {
+        if refusal == "Stopped" {
+            stops.stop();
+        }
+        let fake = Fake::default();
+        let gate = Gate {
+            stop: &stop,
+            open: &|| is_open,
+            read_only: &|| read_only,
+        };
+        let (done, told) = every_circle_action(&fake, &gate);
+        assert_eq!(done, [false; 5], "{refusal}");
+        assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+        for (action, answer) in told.iter().enumerate() {
+            // Read-only mode still shows a calculation, without copying it.
+            if refusal == "Read-only mode is on" && action == 3 {
+                assert_eq!(answer["message"], "2+2 = 4");
+                assert_eq!(answer["resultText"], "4");
+            } else {
+                assert_eq!(answer["ok"], false, "{refusal} {answer}");
+                assert_eq!(answer["message"], refusal);
+            }
+        }
+    }
+    let fake = Fake::default();
+    let stop = Stops::default().confirmed();
+    let gate = Gate {
+        stop: &stop,
+        open: &|| true,
+        read_only: &|| false,
+    };
+    let (done, told) = every_circle_action(&fake, &gate);
+    assert_eq!(done, [true; 5]);
+    assert!(told.iter().all(|answer| answer["ok"] == true), "{told:?}");
+    assert_eq!(told[3]["message"], "2+2 = 4 (copied)");
+
+    // A sum that the clipboard did not take is not said to be copied.
+    let fake = Fake {
+        no_copy: true,
+        ..Fake::default()
+    };
+    let (_, told) = every_circle_action(&fake, &gate);
+    assert_eq!(told[3]["message"], "2+2 = 4");
+}
+
+#[test]
+fn circle_stopped_while_the_part_is_copied_opens_no_browser() {
+    let fake = Fake::default();
+    let stop = Stops::default().confirmed();
+    let asks = Cell::new(0);
+    // Open as the copy is made, gone before the browser would be opened.
+    let open = || {
+        asks.set(asks.get() + 1);
+        asks.get() == 1
+    };
+    let gate = Gate {
+        stop: &stop,
+        open: &open,
+        read_only: &|| false,
+    };
+    assert!(search_image(&fake, &gate, &small_picture().png).is_err());
+    assert_eq!(*fake.log.borrow(), ["copy"]);
+}
+
+#[test]
+fn a_preview_button_that_waited_does_nothing_once_stopped() {
+    let press = |button: Button<'_>, stop_it: bool| {
+        let fake = Fake::default();
+        let captures = Captures::default();
+        let stops = Stops::default();
+        let session = Session::new(
+            "1".into(),
+            small_picture(),
+            Some("/pictures/a.png".into()),
+            0,
+        );
+        let files = Mutex::new(session);
+        let pressed = Press {
+            platform: &fake,
+            captures: &captures,
+            stop: stops.confirmed(),
+            open: &|| true,
+            read_only: &|| false,
+        };
+        let answer = std::thread::scope(|threads| {
+            let (held, holding) = std::sync::mpsc::channel();
+            let (files, stops) = (&files, &stops);
+            // The capture still writes its files; "stop" comes before it lets go of them.
+            threads.spawn(move || {
+                let _writing = files.lock().unwrap();
+                held.send(()).unwrap();
+                if stop_it {
+                    stops.stop();
+                }
+            });
+            holding.recv().unwrap();
+            pressed.run(button, files, None)
+        });
+        (answer["ok"] == true, fake.log.into_inner())
+    };
+    for button in [
+        Button::Copy,
+        Button::Save { stem: "Shot" },
+        Button::Delete,
+        Button::Wallpaper { stamp: "now" },
+        Button::Reveal { stem: "Shot" },
+    ] {
+        assert_eq!(press(button, true), (false, Vec::new()), "{button:?}");
+    }
+    assert_eq!(press(Button::Copy, false), (true, vec!["copy".to_string()]));
+}
+
+#[test]
+fn a_preview_copy_stopped_while_it_waits_for_the_clipboard_is_not_made() {
+    let fake = Fake::default();
+    let captures = Captures::default();
+    let stops = Stops::default();
+    let files = Mutex::new(Session::new("1".into(), small_picture(), None, 0));
+    let pressed = Press {
+        platform: &fake,
+        captures: &captures,
+        stop: stops.confirmed(),
+        open: &|| true,
+        read_only: &|| false,
+    };
+    let answer = std::thread::scope(|threads| {
+        let (held, holding) = std::sync::mpsc::channel();
+        let (captures, stops) = (&captures, &stops);
+        threads.spawn(move || {
+            captures.copy_if(
+                || true,
+                || {
+                    held.send(()).unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    stops.stop();
+                },
+            );
+        });
+        holding.recv().unwrap();
+        pressed.run(Button::Copy, &files, None)
+    });
+    assert_eq!(answer, json!({ "ok": false }));
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
 }
 
 #[test]
@@ -1963,6 +2341,39 @@ fn a_late_answer_does_not_become_the_latest_question() {
     }
     let answered = send(&fake, &kept, "buy milk", &json!({}));
     assert_eq!(answered["cards"][0]["title"], "Note saved");
+}
+
+#[test]
+fn read_only_switched_on_while_a_change_is_looked_for_is_what_is_told() {
+    for text in [
+        "set brightness to 30",
+        "open youtube in brave",
+        "search for cats in firefox",
+    ] {
+        let read_only = Arc::new(AtomicBool::new(false));
+        let fake = Fake {
+            read_only_while_looking: Some(Arc::clone(&read_only)),
+            ..Fake::default()
+        };
+        let kept = Kept::default();
+        let now = || read_only.load(Ordering::SeqCst);
+        let result = with_machine(&fake, &kept, &kept.stops.request(), &now, |machine| {
+            submit(
+                &json!({ "text": text, "source": "text" }),
+                &json!({}),
+                machine,
+            )
+        })
+        .unwrap();
+        let titles: Vec<&str> = result["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|card| card["title"].as_str())
+            .collect();
+        assert_eq!(titles, ["Read-only mode is on"], "{text}");
+        assert!(fake.log.borrow().is_empty(), "{text}");
+    }
 }
 
 #[test]
