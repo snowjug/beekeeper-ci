@@ -428,15 +428,16 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     {
         return Err("Invalid input for assistant:submit".to_string());
     }
-    // Taken first: forgetting while this runs, even while its words are read, leaves nothing of it.
+    // Taken first: forgetting or clearing while this runs, even while its words are read, leaves nothing of it. The
+    // history's generation before the conversation's, and both before whether it is kept is asked.
+    let cleared = lock(machine.history).cleared();
     let conversation = lock(machine.recent).cleared();
+    // Kept only when saving was on as the request began and is on as it ends, and nothing was cleared meanwhile.
+    let kept_at_start = (machine.keeps_history)();
     let turns = lock(machine.turns).clone();
     // "open that in brave" is the earlier command again: what it was about stays data, never words to be read.
     let pointed = context::refer_back(asked, &turns, machine.now);
     let text = asked;
-    // Kept only when saving was on as the request began and is on as it ends, and nothing was cleared meanwhile.
-    let kept_at_start = (machine.keeps_history)();
-    let cleared = lock(machine.history).cleared();
     let context = Context {
         now: machine.now,
         zone: machine.zone,

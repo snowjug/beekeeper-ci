@@ -1002,8 +1002,9 @@ fn a_conversation_forgotten_while_a_request_is_read_keeps_none_of_it() {
 fn a_request_holds_one_lock_at_a_time() {
     let fake = Fake::default();
     let kept = Kept::default();
-    // The parser's patterns are compiled by the first request, so that the next one is at its locks at once.
-    send(&fake, &kept, "mute", &json!({}));
+    // A button reaches what a request runs with, without having taken `recent` first as a request does.
+    let asked = send(&fake, &kept, "empty the recycle bin", &json!({}));
+    let id = asked["cards"][0]["confirmId"].as_str().unwrap().to_string();
     let (recent, last_answer) = (&kept.recent, &kept.last_answer);
     let (held, locked) = std::sync::mpsc::channel();
     std::thread::scope(|scope| {
@@ -1015,9 +1016,49 @@ fn a_request_holds_one_lock_at_a_time() {
             last_answer.try_lock().is_ok()
         });
         locked.recv().unwrap();
-        send(&fake, &kept, "mute", &json!({}));
+        yes(&fake, &kept, &id, false);
         assert!(other.join().unwrap(), "both locks were held at once");
     });
+}
+
+#[test]
+fn a_history_cleared_while_a_request_is_read_stays_cleared() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let first = Cell::new(true);
+    with_machine(&fake, &kept, &kept.stops.request(), &|| false, |machine| {
+        // Cleared as the request first asks whether it is kept, before anything is read.
+        let keeps = || {
+            if first.replace(false) {
+                kept.history.lock().unwrap().clear();
+                kept.recent.lock().unwrap().clear();
+            }
+            true
+        };
+        let machine = Machine {
+            keeps_history: &keeps,
+            ..*machine
+        };
+        submit(
+            &json!({ "text": "calculate 9 plus 9", "source": "text" }),
+            &json!({}),
+            &machine,
+        )
+        .unwrap();
+    });
+    assert!(kept.history.lock().unwrap().list(None, None).0.is_empty());
+    assert!(kept.turns.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_repeated_yes_starts_no_second_wait_for_a_countdown() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let (id, _) = shut_down(&fake, &kept);
+    assert_eq!(yes(&fake, &kept, &id, false)["status"], "countdown");
+    let mut confirms = kept.confirms.lock().unwrap();
+    assert!(confirms.claim_countdown(&id));
+    assert!(!confirms.claim_countdown(&id));
 }
 
 #[test]
