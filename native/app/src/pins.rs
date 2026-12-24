@@ -1,0 +1,373 @@
+//! "Pin to screen" (`src/main/studio/pins.ts`): a screenshot in a small window of its own above the others, moved,
+//! zoomed and made see-through, its picture held in memory until it is closed. Letting clicks pass through is not
+//! offered: a window that lets them through is told nothing that could make it take them again.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use beekeeper_core::actions::{Platform, Ticket};
+use beekeeper_core::bar::Rect;
+use beekeeper_core::pin::{self, Action, Display, Entry};
+use beekeeper_platform::screen::png_size;
+use beekeeper_platform::{SystemPlatform, guarded};
+use serde_json::{Value, json};
+use tauri::menu::{
+    CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu,
+};
+use tauri::{AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewWindow, Wry};
+
+use crate::desk::{self, Desk};
+use crate::shell::{self, Shell};
+use crate::studio;
+
+const PREFIX: &str = "pin-";
+
+#[derive(Clone)]
+struct Pin {
+    png: Arc<Vec<u8>>,
+    width: u32,
+    height: u32,
+    scale: f64,
+    opacity: f64,
+}
+
+/// The pinned screenshots, by the labels of their windows.
+#[derive(Default)]
+pub struct Pins {
+    open: Mutex<HashMap<String, Pin>>,
+    made: AtomicU32,
+}
+
+impl Pins {
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, Pin>> {
+        self.open.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn get(&self, label: &str) -> Option<Pin> {
+        self.lock().get(label).cloned()
+    }
+}
+
+/// A monitor as the geometry reads it, in units of `factor` pixels.
+fn display(monitor: &Monitor, factor: f64) -> Display {
+    let (position, size, work) = (monitor.position(), monitor.size(), monitor.work_area());
+    let rect = |x: i32, y: i32, width: u32, height: u32| Rect {
+        x: f64::from(x) / factor,
+        y: f64::from(y) / factor,
+        width: f64::from(width) / factor,
+        height: f64::from(height) / factor,
+    };
+    Display {
+        bounds: rect(position.x, position.y, size.width, size.height),
+        work_area: rect(
+            work.position.x,
+            work.position.y,
+            work.size.width,
+            work.size.height,
+        ),
+        scale_factor: factor,
+    }
+}
+
+fn displays(app: &AppHandle, factor: f64) -> tauri::Result<Vec<Display>> {
+    Ok(app
+        .available_monitors()?
+        .iter()
+        .map(|monitor| display(monitor, factor))
+        .collect())
+}
+
+fn bounds_of(window: &WebviewWindow, factor: f64) -> tauri::Result<Rect> {
+    let (position, size) = (window.outer_position()?, window.inner_size()?);
+    Ok(Rect {
+        x: f64::from(position.x) / factor,
+        y: f64::from(position.y) / factor,
+        width: f64::from(size.width) / factor,
+        height: f64::from(size.height) / factor,
+    })
+}
+
+fn place(window: &WebviewWindow, bounds: Rect, factor: f64) -> tauri::Result<()> {
+    let pixels = |value: f64| (value * factor).round();
+    let position = PhysicalPosition::new(pixels(bounds.x) as i32, pixels(bounds.y) as i32);
+    let size = PhysicalSize::new(
+        pixels(bounds.width).max(1.0) as u32,
+        pixels(bounds.height).max(1.0) as u32,
+    );
+    // Twice: a move to a screen of another scaling takes two passes on Windows.
+    for _ in 0..2 {
+        window.set_position(position)?;
+        window.set_size(size)?;
+    }
+    Ok(())
+}
+
+/// Pins `png` on `monitor`: at most 40 % of it, in its middle, each a little down and right of the one before.
+pub fn create(app: &AppHandle, png: Vec<u8>, monitor: &Monitor) -> Result<(), String> {
+    let (width, height) = png_size(&png).ok_or("That image could not be used.")?;
+    let pins = app.state::<Pins>();
+    let factor = monitor.scale_factor();
+    let display = display(monitor, factor);
+    let image = (f64::from(width), f64::from(height));
+    let scale = pin::initial_scale(image.0, image.1, &display);
+    let size = pin::window_size(image.0, image.1, scale, factor);
+    let label = format!("{PREFIX}{}", pins.made.fetch_add(1, Ordering::SeqCst) + 1);
+    let bounds = {
+        let mut open = pins.lock();
+        let bounds = pin::cascaded(
+            size,
+            &display,
+            u32::try_from(open.len()).unwrap_or_default(),
+        );
+        let png = Arc::new(png);
+        let opacity = 1.0;
+        open.insert(
+            label.clone(),
+            Pin {
+                png,
+                width,
+                height,
+                scale,
+                opacity,
+            },
+        );
+        bounds
+    };
+    let shown =
+        studio::overlay(app, &label, "pin/index.html", "Beekeeper pin").and_then(|window| {
+            place(&window, bounds, factor)?;
+            window.show()
+        });
+    if let Err(error) = shown {
+        close(app, &label);
+        return Err(error.to_string());
+    }
+    Ok(())
+}
+
+/// What the page shows; the picture is sent once, and an update leaves it as it is.
+fn describe(label: &str, pin: &Pin, with_picture: bool) -> Value {
+    let image = match with_picture {
+        true => format!(
+            "data:image/png;base64,{}",
+            STANDARD.encode(pin.png.as_slice())
+        ),
+        false => String::new(),
+    };
+    json!({
+        "id": label,
+        "imageUrl": image,
+        "width": pin.width,
+        "height": pin.height,
+        "scale": pin.scale,
+        "opacity": pin.opacity,
+        "clickThrough": false,
+    })
+}
+
+/// `pin:getInfo` of the window `label`: null when it has no pin.
+pub fn info(app: &AppHandle, label: &str) -> Value {
+    app.state::<Pins>()
+        .get(label)
+        .map_or(Value::Null, |pin| describe(label, &pin, true))
+}
+
+/// `pin:action` of the window `label`; `pressed` was taken as the request arrived.
+pub fn act(app: &AppHandle, label: &str, input: &Value, pressed: &Ticket) -> Result<Value, String> {
+    let action = pin::action(input).ok_or("Invalid input for pin:action")?;
+    run(app, label, action, pressed)?;
+    Ok(Value::Null)
+}
+
+/// Runs `act`, which writes: not once stopped, nor in read-only mode.
+fn write<T>(app: &AppHandle, pressed: &Ticket, act: impl FnOnce() -> T) -> Result<T, String> {
+    if app.state::<Shell>().read_only() {
+        return Err("Read-only mode is on".to_string());
+    }
+    if pressed.ended() {
+        return Err("Stopped".to_string());
+    }
+    let (stopped, app) = (pressed.clone(), app.clone());
+    Ok(guarded(
+        move || stopped.ended(),
+        move || app.state::<Shell>().read_only(),
+        act,
+    ))
+}
+
+fn run(app: &AppHandle, label: &str, action: Action, pressed: &Ticket) -> Result<(), String> {
+    let Some(pin) = app.state::<Pins>().get(label) else {
+        return Ok(());
+    };
+    let platform = app.state::<SystemPlatform>();
+    let failed = |error: tauri::Error| error.to_string();
+    match action {
+        Action::Close => close(app, label),
+        Action::Copy => {
+            write(app, pressed, || platform.copy_image(&pin.png))?.map_err(|error| error.message)?
+        }
+        Action::Save => {
+            let path = write(app, pressed, || {
+                platform.save_capture(&studio::stem(), &pin.png)
+            })?
+            .map_err(|error| error.message)?;
+            desk::notify(app, "Pinned screenshot saved", &path);
+        }
+        Action::Opacity(value) => update(app, label, |pin| pin.opacity = value),
+        Action::Scale { value, anchor } => zoom(app, label, value, anchor).map_err(failed)?,
+        Action::ResetScale => zoom(app, label, 1.0, None).map_err(failed)?,
+        // Not offered.
+        Action::ClickThrough => {}
+        Action::Move { x, y } => move_to(app, label, (x, y)).map_err(failed)?,
+        Action::Menu => menu(app, label, &pin).map_err(failed)?,
+    }
+    Ok(())
+}
+
+/// Changes the pin and tells its page.
+fn update(app: &AppHandle, label: &str, change: impl FnOnce(&mut Pin)) {
+    let pin = {
+        let pins = app.state::<Pins>();
+        let mut open = pins.lock();
+        let Some(pin) = open.get_mut(label) else {
+            return;
+        };
+        change(pin);
+        pin.clone()
+    };
+    shell::send(app, label, "pin:update", describe(label, &pin, false));
+}
+
+/// Zooms to `value` with the point `anchor` of the window where it is, kept on a screen.
+fn zoom(app: &AppHandle, label: &str, value: f64, anchor: Option<(f64, f64)>) -> tauri::Result<()> {
+    let (Some(window), Some(pin)) = (
+        app.get_webview_window(label),
+        app.state::<Pins>().get(label),
+    ) else {
+        return Ok(());
+    };
+    let factor = window.scale_factor()?;
+    let image = (f64::from(pin.width), f64::from(pin.height));
+    let scale = pin::clamp_scale(value, image.0, image.1, factor);
+    let next = pin::window_size(image.0, image.1, scale, factor);
+    let zoomed = pin::zoomed(bounds_of(&window, factor)?, next, anchor);
+    place(
+        &window,
+        pin::kept_on_screen(zoomed, &displays(app, factor)?),
+        factor,
+    )?;
+    update(app, label, |pin| pin.scale = scale);
+    Ok(())
+}
+
+/// Moves the window's top left to `target`, kept on a screen.
+fn move_to(app: &AppHandle, label: &str, target: (f64, f64)) -> tauri::Result<()> {
+    let (Some(window), Some(pin)) = (
+        app.get_webview_window(label),
+        app.state::<Pins>().get(label),
+    ) else {
+        return Ok(());
+    };
+    let factor = window.scale_factor()?;
+    let current = bounds_of(&window, factor)?;
+    let image = (f64::from(pin.width), f64::from(pin.height));
+    let size = (current.width, current.height);
+    let moved = pin::moved(size, target, image, pin.scale, &displays(app, factor)?);
+    place(&window, moved, factor)
+}
+
+/// Closes the pin of the window `label`, or forgets it once the window is gone.
+pub fn close(app: &AppHandle, label: &str) {
+    if app.state::<Pins>().lock().remove(label).is_none() {
+        return;
+    }
+    if let Some(window) = app.get_webview_window(label)
+        && let Err(error) = window.destroy()
+    {
+        eprintln!("A pinned screenshot could not be closed: {error}");
+    }
+    shell::forget_page(app, label);
+}
+
+fn close_all(app: &AppHandle) {
+    let labels: Vec<String> = app.state::<Pins>().lock().keys().cloned().collect();
+    for label in labels {
+        close(app, &label);
+    }
+}
+
+type Item = Box<dyn IsMenuItem<Wry>>;
+
+/// The menu's entries, their ids after the pin's label, as every menu event of the app reaches one handler.
+fn items(app: &AppHandle, label: &str, entries: &[Entry]) -> tauri::Result<Vec<Item>> {
+    let id = |entry: &str| format!("{label}|{entry}");
+    entries
+        .iter()
+        .map(|entry| {
+            Ok(match entry {
+                Entry::Item { id: of, label } => {
+                    Box::new(MenuItem::with_id(app, id(of), label, true, None::<&str>)?) as Item
+                }
+                Entry::Check {
+                    id: of,
+                    label,
+                    checked,
+                } => Box::new(CheckMenuItem::with_id(
+                    app,
+                    id(of),
+                    label,
+                    true,
+                    *checked,
+                    None::<&str>,
+                )?) as Item,
+                Entry::Submenu {
+                    label: title,
+                    entries,
+                } => {
+                    let items = items(app, label, entries)?;
+                    let items: Vec<&dyn IsMenuItem<Wry>> = items.iter().map(Box::as_ref).collect();
+                    Box::new(Submenu::with_items(app, title, true, &items)?) as Item
+                }
+                Entry::Separator => Box::new(PredefinedMenuItem::separator(app)?) as Item,
+            })
+        })
+        .collect()
+}
+
+fn menu(app: &AppHandle, label: &str, pin: &Pin) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window(label) else {
+        return Ok(());
+    };
+    let count = app.state::<Pins>().lock().len();
+    let items = items(app, label, &pin::menu(pin.scale, pin.opacity, count))?;
+    let items: Vec<&dyn IsMenuItem<Wry>> = items.iter().map(Box::as_ref).collect();
+    window.popup_menu(&Menu::with_items(app, &items)?)
+}
+
+/// A choice in a pin's menu; other menus' events are left alone.
+pub fn menu_event(app: &AppHandle, event: MenuEvent) {
+    let Some((label, id)) = event.id().as_ref().split_once('|') else {
+        return;
+    };
+    if !label.starts_with(PREFIX) {
+        return;
+    }
+    if id == "pin:close-all" {
+        close_all(app);
+        return;
+    }
+    let Some(action) = pin::chosen(id) else {
+        return;
+    };
+    let pressed = app.state::<Desk>().stops.confirmed();
+    let (app, label) = (app.clone(), label.to_string());
+    // Copy and Save write to the clipboard and the disk: off the main thread.
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(why) = run(&app, &label, action, &pressed) {
+            desk::notify(&app, "Pinned screenshot", &why);
+        }
+    });
+}

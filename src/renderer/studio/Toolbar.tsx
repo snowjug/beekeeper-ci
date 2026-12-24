@@ -1,5 +1,4 @@
 import type { KeyboardEvent } from 'react';
-import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController, useStudio } from './context';
 import { Menu, type MenuEntry } from './Menu';
 import { ToolButton } from './ui';
@@ -29,8 +28,6 @@ export function Toolbar({ disabled }: { disabled: boolean }) {
   const controller = useController();
   const actions = useStudio((state) => state.actions);
   const scrollable = useStudio((state) => (state.session?.scrollable ?? false) && !state.edited);
-  // The Rust app does not pin yet.
-  const native = inNativeApp();
 
   const shareEntries: MenuEntry[] = [
     {
@@ -86,16 +83,14 @@ export function Toolbar({ disabled }: { disabled: boolean }) {
           onClick={() => void controller.scrollCapture()}
         />
       ) : null}
-      {native ? null : (
-        <ToolButton
-          icon="pin"
-          label="Pin to screen"
-          status={actions.pin}
-          disabled={disabled}
-          testId="toolbar-pin"
-          onClick={() => void controller.pin()}
-        />
-      )}
+      <ToolButton
+        icon="pin"
+        label="Pin to screen"
+        status={actions.pin}
+        disabled={disabled}
+        testId="toolbar-pin"
+        onClick={() => void controller.pin()}
+      />
       <ToolButton
         icon="copy"
         label="Copy"

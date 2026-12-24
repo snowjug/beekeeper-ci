@@ -22,6 +22,7 @@ use crate::latency;
 use crate::listen;
 use crate::models::Models;
 use crate::onboarding;
+use crate::pins;
 use crate::preferences::{self, SETTINGS};
 use crate::shell::{self, Shell};
 use crate::speech::{self, Speech};
@@ -41,7 +42,7 @@ pub fn page_usable(app: AppHandle, window: WebviewWindow) {
 }
 
 fn app_info(window: &WebviewWindow) -> Value {
-    let role = window.label();
+    let role = contract::role_of(window.label());
     let look = shell::appearance(window.app_handle());
     let platform = match std::env::consts::OS {
         "windows" => "win32",
@@ -95,7 +96,7 @@ pub async fn ipc_slow(
     channel: String,
     input: Option<Value>,
 ) -> Result<Value, String> {
-    allow(window.label(), &channel)?;
+    allow(contract::role_of(window.label()), &channel)?;
     // Taken as the request arrives, before it waits for a worker: a "stop" from here on ends what it asks, and what the
     // overlay asks is about the one that is open now, never a later one.
     let pressed = app.state::<Desk>().stops.confirmed();
@@ -174,6 +175,7 @@ pub async fn ipc_slow(
                 Some(admitted) => studio::take(&app, admitted).map(|()| Value::Null),
                 None => Ok(Value::Null),
             },
+            "pin:action" => pins::act(&app, window.label(), &input, &pressed),
             name if name.starts_with("studio:") => studio::answer(&app, &channel, &input, pressed),
             _ => ask::answer(&app, &channel, &input),
         }
@@ -277,11 +279,12 @@ pub fn ipc(
     channel: String,
     input: Option<Value>,
 ) -> Result<Value, String> {
-    let role = window.label();
+    let role = contract::role_of(window.label());
     allow(role, &channel)?;
     let input = input.unwrap_or(Value::Null);
     Ok(match channel.as_str() {
         "app:info" => app_info(&window),
+        "pin:getInfo" => pins::info(&app, window.label()),
         "app:log" => {
             log_from_page(role, &input)?;
             Value::Null

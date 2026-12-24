@@ -3926,6 +3926,9 @@ For the Rust preview (`native/`); CI opens and photographs it on real Windows, t
 3. **Share > Copy as file** pastes into Explorer as a file; **Open with…** shows Windows' list of apps (and says it could
    not open it while Beekeeper runs as administrator); **Email…** opens the mail app, and Ctrl+V pastes the picture into
    the message. **Photo assist > Extract text**, then **Search web**, opens Bing with the text.
+4. **Pin to screen** keeps the picture on top of other windows: drag it, zoom with the wheel, make it see-through with
+   the slider (also Ctrl+wheel), copy it and save it from its bar or its right-click menu, and close it with Esc or a
+   double-click. With Read-only mode on, copying and saving from a pin are refused.
 
 ## What PRIVACY.md says
 

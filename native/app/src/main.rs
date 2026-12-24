@@ -15,6 +15,7 @@ mod listen;
 mod microphone;
 mod models;
 mod onboarding;
+mod pins;
 mod preferences;
 mod shell;
 mod speech;
@@ -56,6 +57,8 @@ fn main() {
             Ok(())
         })
         .on_window_event(shell::on_window_event)
+        // Only the pins' menus: the tray has a handler of its own.
+        .on_menu_event(pins::menu_event)
         .build(tauri::generate_context!())
         .expect("Beekeeper could not start")
         .run(|app, event| {

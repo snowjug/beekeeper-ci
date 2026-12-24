@@ -16,6 +16,7 @@
     'studio:searchText',
     'studio:save',
     'studio:pin',
+    'pin:action',
     'studio:scroll',
     'studio:wallpaper',
     'studio:share',

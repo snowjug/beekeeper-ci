@@ -14,6 +14,7 @@ use base64::engine::general_purpose::STANDARD;
 use beekeeper_core::actions::{Picture, Ticket};
 use beekeeper_core::bar::{HideReason, Rect, pick_screen};
 use beekeeper_core::circle::{self, Crop};
+use beekeeper_core::ipc as contract;
 use beekeeper_core::scroll::engine::ScrollEnd;
 use beekeeper_core::scroll::service::{Outcome, Shown, Target, capture};
 use beekeeper_core::security::own_page;
@@ -36,6 +37,7 @@ use tauri_plugin_dialog::DialogExt as _;
 use crate::desk::{self, Desk};
 use crate::escape;
 use crate::latency;
+use crate::pins;
 use crate::shell::{self, Shell};
 
 pub const STUDIO: &str = "studio";
@@ -518,11 +520,12 @@ pub(crate) fn overlay(
         .shadow(false)
         .always_on_top(true)
         .skip_taskbar(true)
-        .resizable(false)
+        // GTK keeps a window that cannot be resized at its content's size: a pin is zoomed by resizing it.
+        .resizable(cfg!(target_os = "linux") && contract::role_of(label) == "pin")
         .maximizable(false)
         .minimizable(false)
         .visible(false)
-        .initialization_script(shell::init_script(label))
+        .initialization_script(shell::init_script(contract::role_of(label)))
         .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build()?;
@@ -707,7 +710,7 @@ fn edit(input: &Value) -> Option<Vec<u8>> {
 }
 
 /// Capture Studio's file names, as the Electron app's ("Beekeeper 2026-12-24 15.30.00").
-fn stem() -> String {
+pub(crate) fn stem() -> String {
     Local::now()
         .format("Beekeeper %Y-%m-%d %H.%M.%S")
         .to_string()
@@ -771,6 +774,30 @@ fn save_as(app: &AppHandle, input: &Value, ticket: Ticket) -> Value {
     )
 }
 
+/// "Pin to screen": the picture as the page shows it, in a window of its own on the screen that it was taken of.
+fn pin(app: &AppHandle, input: &Value) -> Value {
+    let found = app
+        .state::<Studio>()
+        .lock()
+        .as_ref()
+        .filter(|open| input["sessionId"] == open.id.as_str())
+        .map(|open| open.picture.clone());
+    let Some(picture) = found else {
+        return result(false, "That screenshot is closed.");
+    };
+    let png = edit(input).unwrap_or_else(|| picture.png.clone());
+    let screen = picture.shows.as_ref().map(|shows| shows.screen);
+    let pinned = match monitor_of(app, screen) {
+        Ok(Some(monitor)) => pins::create(app, png, &monitor),
+        Ok(None) => Err("There is no screen to pin it on.".to_string()),
+        Err(error) => Err(error.to_string()),
+    };
+    match pinned {
+        Ok(()) => json!({ "ok": true }),
+        Err(message) => result(false, &message),
+    }
+}
+
 /// Photo assist: the picture as the page shows it, read by Windows' OCR, for its text or for what is personal in it.
 fn assist(app: &AppHandle, input: &Value, pressed: &Ticket) -> Value {
     let failed = |message: &str| json!({ "ok": false, "task": input["task"], "message": message });
@@ -819,7 +846,6 @@ pub fn answer(
     pressed: Ticket,
 ) -> Result<Value, String> {
     let platform = app.state::<SystemPlatform>();
-    let not_yet = || result(false, "Not in this version yet.");
     Ok(match channel {
         "studio:openFolder" => json!(platform.open_pictures()),
         "studio:assist" => assist(app, input, &pressed),
@@ -888,7 +914,7 @@ pub fn answer(
             }
         }
         "studio:scroll" => scroll(app, input, pressed),
-        "studio:pin" => not_yet(),
+        "studio:pin" => pin(app, input),
         _ => return Err(format!("Not in the Rust app yet: {channel}")),
     })
 }
