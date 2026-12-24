@@ -723,6 +723,21 @@ fn with_keep_questions_here_or_private_words_a_model_sends_nothing_off_this_pc()
 }
 
 #[test]
+fn a_monthly_limit_that_cannot_be_counted_keeps_cloud_models_off_until_taken_away() {
+    let mut settings = cloud();
+    settings["ai"]["monthlyLimitUsd"] = json!(5);
+    let fake = Fake {
+        keyed: true,
+        ..Fake::default()
+    };
+    let answer = say(&fake, "why is the sky blue", &settings);
+    assert!(fake.posts.borrow().is_empty(), "{:?}", fake.posts);
+    assert_eq!(titles(&answer)[0], "Your monthly limit keeps the model off");
+    let patch = setup::act_patch(&json!({ "removeLimit": true })).unwrap();
+    assert_eq!(patch, json!({ "ai": { "monthlyLimitUsd": null } }));
+}
+
+#[test]
 fn a_question_before_the_chosen_model_is_ready_says_so_and_searches_nothing() {
     let settings =
         json!({ "ai": { "agentEnabled": true, "localModel": true, "preferredFast": "local" } });

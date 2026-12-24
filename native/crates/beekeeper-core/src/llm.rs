@@ -99,6 +99,11 @@ fn ollama_runs_here(ai: &Value) -> bool {
         })
 }
 
+/// The Electron app's monthly limit on models in the cloud, which this app cannot count: while it is set, none is asked.
+pub fn monthly_limit(settings: &Value) -> Option<f64> {
+    settings["ai"]["monthlyLimitUsd"].as_f64()
+}
+
 /// What a model is asked for.
 #[derive(Clone, Copy, PartialEq)]
 enum Needs {
@@ -187,7 +192,8 @@ fn listed(
         });
     }
     found.extend(local);
-    if stays_here(settings) {
+    // Pictures have their own rule (`vision::may_send`), which says why.
+    if stays_here(settings) || (needs == Needs::Tools && monthly_limit(settings).is_some()) {
         found.retain(|provider| provider.local);
     }
     found.sort_by_key(|provider| provider.id != preferred);

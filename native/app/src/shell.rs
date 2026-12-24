@@ -1251,7 +1251,8 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     }
 }
 
-/// The Electron app's saved keys come over once (PRIVACY.md); after a file that cannot be read, at the next start.
+/// The Electron app's saved keys come over once (PRIVACY.md); after a file that cannot be read or a key that cannot be
+/// opened, at the next start.
 fn import_keys(data: &Path, electron: Option<&Path>, settings: &Value) {
     let marker = data.join("keys-imported");
     let Some(electron) = electron.filter(|_| !marker.exists()) else {
@@ -1287,7 +1288,15 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             eprintln!("The old app is waited for again at the next start: {error}");
         }
         let settings = app.state::<Shell>().settings();
-        import_keys(&data, electron.as_deref(), &settings);
+        // The settings name the keys' addresses: while another program holds them, the keys wait for the next start.
+        let stored = app.state::<Shell>().settings_file().and_then(|file| {
+            let mut stored = None;
+            file.read(|read| stored = Some(read));
+            stored
+        });
+        if let Some(stored) = stored {
+            import_keys(&data, electron.as_deref(), &stored);
+        }
         // Once: without a window or a tour, the install would seem to have done nothing.
         if first && let Some(words) = beekeeper_core::setup::welcome(&settings) {
             desk::notify(app, "Beekeeper", words);

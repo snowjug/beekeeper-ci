@@ -137,7 +137,7 @@ export function AppRulesGroup() {
       title="Apps"
       more={
         native
-          ? 'These rules are for what a model does: a command you give yourself, such as “open Notepad”, is your own order and is not held to them. “Allowed” only matters at the levels that run small steps on their own. “Never” also keeps a program out of scroll captures and, with “Black out sensitive programs”, out of your pictures.'
+          ? 'These rules are for what a model does: a command you give yourself, such as “open Notepad”, is your own order and is not held to them. “Allowed” only matters at the levels that run small steps on their own. A “Never” program is not scrolled for a scroll capture; “Black out sensitive programs” also paints it over in your pictures.'
           : 'These rules are for what a task does: a command you give yourself, such as “open Notepad”, is your own order and is not held to them. “Allowed” only matters at the levels that run small steps on their own. A step that sends, deletes, pays or powers off always asks, whatever the rule says.'
       }
     >
@@ -159,7 +159,7 @@ export function AppRulesGroup() {
         description="Password managers, terminals, Task Manager and more."
         more={
           native
-            ? 'Password managers, Windows security prompts, Task Manager, the registry editor and the command line are never touched by a model or taken by a scroll capture, whatever the rules say.'
+            ? 'Password managers, Windows security prompts, Task Manager, the registry editor and the command line are never touched by a model or scrolled for a scroll capture, whatever the rules say.'
             : 'Password managers, Windows security prompts, Task Manager, the registry editor and the command line are never touched or captured by a task, whatever the rules say.'
         }
         below={

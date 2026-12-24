@@ -76,7 +76,9 @@ describe('Guardian page: autonomy', () => {
     expect(screen.queryByText(/No program is allowed yet/)).toBeNull();
 
     await user.click(screen.getByRole('radio', { name: /Autonomous inside my allow-list/ }));
-    expect(await screen.findByText(/No program is allowed yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/No program is allowed yet/)).toHaveTextContent(
+      'only small system steps, like the volume, run without asking',
+    );
 
     await user.type(screen.getByRole('textbox', { name: 'Program' }), 'notepad');
     await user.selectOptions(

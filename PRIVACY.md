@@ -238,12 +238,12 @@ read), never in the settings file, and is sent only to the service it was saved 
 copies the model keys that the app had saved (Azure's and your added models') into the Credential Manager, each for the
 address it was saved for; the app's `secrets.json` is only read. What no command reads goes to the model that you chose
 in its setup, or to one that you added: with a model on this PC chosen (its own, or one of Ollama's that runs here), or
-"Keep questions on this PC" on, it stays here;
-with your key, or a cloud model that you added, it goes to that service (the table below). The model is given the words,
-the day and time, the program in front and up to three earlier exchanges; a model off this PC is never given words about
-your own things or with a password or key in them (a token, or one given with its name, also "my password is …"), an
-earlier exchange with either, or anything worked out from text of the screen. A model on this PC is also given the
-selected text when the words point at the screen. “Ask about this” in Circle to Search sends the circled picture and
+"Keep questions on this PC" on, it stays here; with your key, or a cloud model that you added, it goes to that service
+(the table below), but not while a monthly limit is set, which this app cannot count. The model is given the words, the
+day and time, the program in front and up to three earlier exchanges; a model off this PC is never given words about your
+own things or with a password or key in them (a token, or one given with its name, also "my password is …"), an earlier
+exchange with either, or anything worked out from text of the screen. A model on this PC is also given the selected text
+when the words point at the screen. “Ask about this” in Circle to Search sends the circled picture and
 your question to your model that reads pictures (off this PC only without a model on this PC chosen, “Keep questions on
 this PC” and a monthly spending limit). While "Plan tasks" is on, the model may act as Guardian lets it, and each of its
 steps is written to `model-steps.jsonl` in the data folder (the time, the command and Guardian's say, no words). A

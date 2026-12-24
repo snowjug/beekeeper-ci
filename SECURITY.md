@@ -2002,8 +2002,9 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   if that fails), in read-only mode too, where the yes is taken: a look-up changes nothing. Under "Suggest only" it is
   said instead, with no button.
 - A request that no command reads goes to a language model when one is set up (`ai.llmProviders`, Azure, or the app's
-  own server on this PC), to one off this PC only with "Keep questions on this PC" off and no model on this PC chosen
-  and, for words about your own things, never. It carries the words, the day and time, the program in front (never a
+  own server on this PC), to one off this PC only with "Keep questions on this PC" off, no model on this PC chosen and no
+  monthly limit set (which the Rust app cannot count; its setup can take it away) and, for words about your own things,
+  never. It carries the words, the day and time, the program in front (never a
   password manager) and up to three earlier exchanges; those that keep to this PC (about your own things, or worked out
   from text of the screen) only to a model on this PC that may not act. A model is given tools, and may act, only while
   Settings > AI > "Plan tasks" (the setup's "Do what you ask") is on; otherwise it answers in words only. What it calls

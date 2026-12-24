@@ -10,7 +10,7 @@ use crate::commands::Intent;
 use crate::commands::this_pc::keeps_said;
 use crate::commands::web::apps::is_browser_request;
 use crate::context::Snapshot;
-use crate::llm::Provider;
+use crate::llm::{self, Provider};
 use crate::memory::BrowserPreference;
 use crate::processes::match_processes;
 use crate::secret::{holds_secret, holds_value};
@@ -69,16 +69,32 @@ pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, 
         }
     }
     let mut outcome = web::fallback(text, run);
-    if failed && !run.ticket.ended() {
-        let card = run.status(
-            "warning",
-            "warning",
-            "Your model did not answer",
-            Some("Check it in Settings > AI."),
-        );
+    let note = if run.ticket.ended() {
+        None
+    } else if failed {
+        Some(("Your model did not answer", "Check it in Settings > AI."))
+    } else if providers.is_empty() && !run.local_only && kept_off_by_limit(settings, run) {
+        Some((
+            "Your monthly limit keeps the model off",
+            "It can't be counted here. Settings > AI can remove it.",
+        ))
+    } else {
+        None
+    };
+    if let Some((title, detail)) = note {
+        let card = run.status("warning", "warning", title, Some(detail));
         outcome.cards.insert(0, card);
     }
     (outcome, None)
+}
+
+/// Whether only the monthly limit keeps every model in the cloud from being asked.
+fn kept_off_by_limit(settings: &Value, run: &Run) -> bool {
+    llm::monthly_limit(settings).is_some() && {
+        let mut unlimited = settings.clone();
+        unlimited["ai"]["monthlyLimitUsd"] = Value::Null;
+        !run.platform.providers(&unlimited).is_empty()
+    }
 }
 
 /// What the model's calls came to so far.
