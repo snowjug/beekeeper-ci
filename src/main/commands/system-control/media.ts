@@ -13,6 +13,9 @@ const PHRASES: ReadonlyArray<readonly [RegExp, MediaAction]> = [
   [new RegExp(String.raw`^stop${WHAT}$`), 'stop'],
   [new RegExp(String.raw`^(?:next|skip)${WHAT}?$`), 'next'],
   [new RegExp(String.raw`^previous${WHAT}$`), 'previous'],
+  // "go to the next track" is no window to switch to.
+  [/^(?:go|skip|jump)\s+to\s+(?:the\s+)?next\s+(?:song|track|video)$/, 'next'],
+  [/^(?:go|skip|jump)\s+(?:back\s+)?to\s+(?:the\s+)?previous\s+(?:song|track|video)$/, 'previous'],
 ];
 
 const TITLES: Readonly<Record<MediaAction, string>> = {
