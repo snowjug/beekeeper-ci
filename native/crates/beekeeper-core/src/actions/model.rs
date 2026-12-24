@@ -175,11 +175,9 @@ fn act((name, args): (String, Value), text: &str, settings: &Value, run: &Run, d
         .steps()
         .any(|earlier| earlier.id == intent.id && earlier.slots == intent.slots);
     // With "Keep questions on this PC", or for words about the user's own things, a model sends nothing off it. With the
-    // app's own model chosen, it looks things up on the web only when the request asks for that, not because it would
-    // rather search (c-sec 072652 F1).
+    // app's own model chosen, it sends only after a yes (below).
     let private = guard::sent(&intent).is_some_and(|sent| {
-        let asked = matches!(intent.id, "weather" | "define") || asks_the_web(text);
-        (run.local_only && !(run.model_here && asked)) || keeps_said(text) || keeps_said(sent)
+        (run.local_only && !run.model_here) || keeps_said(text) || keeps_said(sent)
     });
     if again || private {
         return;
@@ -193,6 +191,9 @@ fn act((name, args): (String, Value), text: &str, settings: &Value, run: &Run, d
         match guard::say(settings, &intent, &app) {
             // Asking which app was meant, or saying that none has the name, needs no leave.
             Say::Ask if opens_nothing => Say::Run,
+            // With the app's own model chosen, nothing that a model would send off this PC leaves it unasked: not for
+            // words that only seem to ask for the web ("without searching", c-cor 081924 F1).
+            Say::Run if run.model_here && guard::sent(&intent).is_some() => Say::Ask,
             say => say,
         }
     };
@@ -297,49 +298,6 @@ fn refused(intent: &Intent, run: &Run) -> Outcome {
         speech: Some(detail),
         ..Outcome::default()
     }
-}
-
-/// Whether the request itself asks for something from the web: it names it, or says to play or watch something.
-fn asks_the_web(text: &str) -> bool {
-    const NAMED: [&str; 20] = [
-        "search",
-        "google",
-        "bing",
-        "youtube",
-        "website",
-        "khoj",
-        "dhund",
-        "dhoond",
-        "chalao",
-        "bajao",
-        "sunao",
-        "खोज",
-        "ढूंढ",
-        "ढूँढ",
-        "सर्च",
-        "गूगल",
-        "यूट्यूब",
-        "चलाओ",
-        "बजाओ",
-        "सुनाओ",
-    ];
-    let text = text.to_lowercase();
-    if ["you tube", "look up"]
-        .iter()
-        .any(|said| text.contains(said))
-    {
-        return true;
-    }
-    text.split([',', ';', ':', '.', '!', '?', '।'])
-        .any(|clause| {
-            let words: Vec<&str> = clause.split_whitespace().collect();
-            words.iter().enumerate().any(|(at, word)| {
-                NAMED.iter().any(|name| word.starts_with(name))
-                    // Said as a command, not as in "the part he played".
-                    || (matches!(*word, "play" | "watch")
-                        && (at == 0 || matches!(words[at - 1], "and" | "then" | "please" | "you")))
-            })
-        })
 }
 
 /// The cards and words of all calls, in turn.

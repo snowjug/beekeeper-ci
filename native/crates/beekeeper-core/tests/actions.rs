@@ -20,7 +20,7 @@ use beekeeper_core::context::Recent;
 use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::studio::{
-    Button, Captures, Delivered, Delivery, Dismiss, Press, Preview, Session, cancellation,
+    Button, Captures, Delivered, Delivery, Dismiss, Press, Preview, SendTo, Session, cancellation,
     capture_folder, copy_read_text, save_chosen, search_read_text, take_picture, text_found,
 };
 use chrono::Utc;
@@ -75,6 +75,18 @@ impl Platform for Fake {
     }
     fn open_mail(&self, link: &str) -> bool {
         self.note(format!("mail {link}"));
+        true
+    }
+    fn open_mail_draft(&self) -> bool {
+        self.note("mail draft".into());
+        true
+    }
+    fn copy_file(&self, path: &str) -> bool {
+        self.note(format!("copy file {path}"));
+        !self.no_copy
+    }
+    fn open_with(&self, path: &str) -> bool {
+        self.note(format!("open with {path}"));
         true
     }
     fn volume(&self) -> Result<Volume, SystemError> {
@@ -1912,6 +1924,50 @@ fn studio_reads_copies_and_searches_the_text_of_the_picture() {
         false
     );
     assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+}
+
+#[test]
+fn share_sends_the_saved_file_and_nothing_once_stopped_or_read_only() {
+    let share = |to: SendTo, read_only: bool, stop_while_saving: bool| {
+        let stops = Stops::default();
+        let fake = Fake {
+            stuck: stop_while_saving.then(|| stops.clone()),
+            ..Fake::default()
+        };
+        let session = Session::new("1".into(), small_picture(), None, 0);
+        let press = Press {
+            platform: &fake,
+            captures: &Captures::default(),
+            stop: stops.confirmed(),
+            open: &|| true,
+            read_only: &|| read_only,
+        };
+        let button = Button::Share { stem: "Shot", to };
+        let answer = press.run(button, &Mutex::new(session), None);
+        (answer, fake.log.into_inner())
+    };
+    let file = "/pictures/Shot.png";
+    let (answer, log) = share(SendTo::File, false, false);
+    assert_eq!(answer["message"], "Copied as a file");
+    assert_eq!(log, ["save Shot", &format!("copy file {file}")]);
+    let (answer, log) = share(SendTo::Mail, false, false);
+    assert_eq!(answer["ok"], true);
+    assert_eq!(
+        log,
+        ["save Shot", &format!("copy file {file}"), "mail draft"]
+    );
+    let (answer, log) = share(SendTo::OpenWith, false, false);
+    assert_eq!(answer["ok"], true);
+    assert_eq!(log, ["save Shot", &format!("open with {file}")]);
+    for to in [SendTo::File, SendTo::OpenWith, SendTo::Mail] {
+        let (answer, log) = share(to, true, false);
+        assert_eq!(answer["message"], "Read-only mode is on");
+        assert!(log.is_empty(), "{log:?}");
+        // "stop" while the file is written: nothing is sent.
+        let (answer, log) = share(to, false, true);
+        assert_eq!(answer["ok"], false);
+        assert_eq!(log, ["save Shot"], "{to:?}");
+    }
 }
 
 #[test]

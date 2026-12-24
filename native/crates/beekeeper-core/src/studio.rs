@@ -555,6 +555,22 @@ pub enum Button<'a> {
     Reveal {
         stem: &'a str,
     },
+    /// A share target that sends the picture's file, saved first if it is not.
+    Share {
+        stem: &'a str,
+        to: SendTo,
+    },
+}
+
+/// Where "Share" sends the picture's file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendTo {
+    /// "Copy as file".
+    File,
+    /// "Open with…".
+    OpenWith,
+    /// "Email…": the file is copied, to be pasted into the new e-mail.
+    Mail,
 }
 
 /// What a button of the preview acts with.
@@ -613,6 +629,51 @@ impl Press<'_> {
                 }
             }
             Button::Reveal { stem } => session.reveal(edit, stem, self.platform, &stopped),
+            Button::Share { stem, to } => {
+                let path = match session.persist(edit, stem, self.platform) {
+                    Ok(path) => path,
+                    Err(answer) => return answer,
+                };
+                if stopped() {
+                    return nothing();
+                }
+                self.share(to, &path)
+            }
+        }
+    }
+
+    /// Sends the file at `path`; the clipboard takes its turn with the captures' own copies.
+    fn share(&self, to: SendTo, path: &str) -> Value {
+        let done = json!({ "ok": true, "path": path });
+        if to == SendTo::OpenWith {
+            return match self.platform.open_with(path) {
+                true => done,
+                false => result(false, "Could not open it."),
+            };
+        }
+        let copied = self.captures.copy_if(
+            || (self.open)() && !self.stop.ended() && !(self.read_only)(),
+            || self.platform.copy_file(path),
+        );
+        match copied {
+            Some(true) => {}
+            Some(false) => return result(false, "Could not copy the file."),
+            None => return json!({ "ok": false }),
+        }
+        if to == SendTo::File {
+            return json!({ "ok": true, "path": path, "message": "Copied as a file" });
+        }
+        if self.stop.ended() {
+            return json!({ "ok": false });
+        }
+        match self.platform.open_mail_draft() {
+            true => {
+                json!({ "ok": true, "path": path, "message": "Copied: paste it into your e-mail." })
+            }
+            false => json!({
+                "ok": false, "path": path,
+                "message": "No e-mail app could be opened. The screenshot is copied: paste it where you need it.",
+            }),
         }
     }
 }

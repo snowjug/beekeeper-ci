@@ -24,6 +24,7 @@ const ANSWERED = new Set([
   'guardian:status',
   'hotkeys:set',
   'hotkeys:status',
+  'llm:act',
   'llm:cancel',
   'llm:status',
   'llm:use',
@@ -55,6 +56,8 @@ const tabNames = () => screen.getAllByRole('tab').map((tab) => tab.textContent);
 /** The setup of the smart model before anything is chosen (native/app/src/models.rs). */
 const SMART: LlmStatus = {
   chosen: null,
+  acts: false,
+  confirm: 'ask',
   localOnly: false,
   local: { state: 'missing', receivedBytes: 0, totalBytes: 1_834_000_000 },
   ollama: [],
@@ -139,6 +142,12 @@ describe('the settings window of the Rust app', () => {
           };
         },
         'llm:cancel': () => ({ ...SMART, chosen: 'local' }),
+        'llm:act': ({ on, confirm }) => ({
+          ...SMART,
+          chosen: 'openai',
+          acts: on,
+          confirm: confirm ?? 'ask',
+        }),
       },
     });
     renderWithController(<App />, h.controller);
@@ -166,6 +175,15 @@ describe('the settings window of the Rust app', () => {
     expect(await screen.findByText('Using OpenAI.')).toBeInTheDocument();
     expect(screen.getByLabelText('Key')).toHaveValue('');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    // Then it may also do what is asked, asking about each step or only the risky ones.
+    await user.click(screen.getByRole('switch', { name: 'Do what you ask' }));
+    await user.click(await screen.findByRole('radio', { name: 'Risky steps only' }));
+    expect(h.calls.filter((call) => call.channel === 'llm:act').map((call) => call.input)).toEqual([
+      { on: true },
+      { on: true, confirm: 'ask-risky' },
+    ]);
+    expect(await screen.findByRole('radio', { name: 'Risky steps only' })).toBeChecked();
   });
 
   it('offers none of the rows that it cannot do', async () => {

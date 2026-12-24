@@ -3,6 +3,7 @@
 //! mouse wheel. The long picture goes to `native-result/shots/` to be looked at.
 #![cfg(windows)]
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -14,7 +15,9 @@ use beekeeper_core::scroll::engine::ScrollEnd;
 use beekeeper_core::scroll::service::{Outcome, ScrollSystem, capture};
 use beekeeper_core::settings;
 use beekeeper_platform::{SystemPlatform, ocr, picture_of};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{KEYEVENTF_KEYUP, VK_MENU, keybd_event};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    KEYEVENTF_KEYUP, VK_ESCAPE, VK_MENU, keybd_event,
+};
 
 const ROWS: usize = 150;
 const WORDS: [&str; 7] = [
@@ -96,7 +99,27 @@ fn reg(arguments: &[&str]) {
     let _ = Command::new("reg").args(arguments).output();
 }
 
-/// Ends the Notepad of the test, and no other.
+/// The Notepads running, which the test leaves running.
+fn notepads() -> HashSet<u32> {
+    let listed = Command::new("tasklist")
+        .args(["/FI", "IMAGENAME eq notepad.exe", "/FO", "CSV", "/NH"])
+        .output()
+        .expect("the programs running");
+    String::from_utf8_lossy(&listed.stdout)
+        .lines()
+        .filter_map(|line| line.split("\",\"").nth(1)?.parse().ok())
+        .collect()
+}
+
+fn tap(key: u16) {
+    // SAFETY: a key pressed and let go.
+    unsafe {
+        keybd_event(key as u8, 0, 0, 0);
+        keybd_event(key as u8, 0, KEYEVENTF_KEYUP, 0);
+    }
+}
+
+/// Ends the Notepad that the test started. One that was running takes the file as a new tab, and is left alone.
 struct Kill(u32);
 
 impl Drop for Kill {
@@ -141,6 +164,7 @@ fn a_long_file_in_notepad_is_scrolled_into_one_picture_with_every_row() {
         "160",
         "/f",
     ]);
+    let before = notepads();
     Command::new("cmd")
         .args(["/d", "/c", "start", "", "/max", "notepad.exe"])
         .arg(&file)
@@ -152,16 +176,20 @@ fn a_long_file_in_notepad_is_scrolled_into_one_picture_with_every_row() {
         .scroll_system()
         .expect("the screen can be scrolled");
     let (window, pid) = window_of(system.as_mut(), &name);
-    let _notepad = Kill(pid);
+    let _notepad = (!before.contains(&pid)).then(|| Kill(pid));
     std::thread::sleep(Duration::from_millis(2500));
-    // Windows lets a program take the foreground after a key of its own: a press of Alt.
-    // SAFETY: a key pressed and let go.
-    unsafe {
-        keybd_event(VK_MENU as u8, 0, 0, 0);
-        keybd_event(VK_MENU as u8, 0, KEYEVENTF_KEYUP, 0);
+    // Windows lets a program take the foreground after a key of its own: a press of Alt. It would open Notepad's menu
+    // if Notepad had the keys already, so it is pressed only if not, and Esc closes a menu it opened anyway.
+    if !system.activate(window) {
+        tap(VK_MENU);
+        assert!(system.activate(window), "Notepad did not come to the front");
+        tap(VK_ESCAPE);
     }
-    assert!(system.activate(window), "Notepad did not come to the front");
     std::thread::sleep(Duration::from_millis(500));
+    // Made now, as the app makes it for a capture: the keys pressed before do not stop it.
+    let mut system = platform
+        .scroll_system()
+        .expect("the screen can be scrolled");
 
     let picture = platform.capture_screen().expect("a screenshot");
     let target = picture

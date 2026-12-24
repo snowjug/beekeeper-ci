@@ -2,6 +2,7 @@
 //! macOS one cannot move between threads. A copy asks its caller's gate on that thread, right before it is made.
 
 use std::borrow::Cow;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::thread;
@@ -15,6 +16,7 @@ enum Content {
         height: usize,
         rgba: Vec<u8>,
     },
+    Files(Vec<PathBuf>),
 }
 
 type Copy = (Content, Gate, SyncSender<bool>);
@@ -38,6 +40,7 @@ impl Board for arboard::Clipboard {
                 height,
                 bytes: Cow::Owned(rgba),
             }),
+            Content::Files(paths) => self.set().file_list(&paths),
         }
         .is_ok()
     }
@@ -75,6 +78,11 @@ pub fn copy_text(text: &str) -> bool {
     put(Content::Text(text.to_string()))
 }
 
+/// Puts the files on the clipboard, to be pasted into a folder or a message.
+pub(crate) fn copy_files(paths: Vec<PathBuf>) -> bool {
+    put(Content::Files(paths))
+}
+
 /// Puts a picture on the clipboard, four bytes a pixel.
 pub(crate) fn copy_pixels(width: usize, height: usize, rgba: Vec<u8>) -> bool {
     put(Content::Image {
@@ -91,7 +99,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::process::stopping;
+    use crate::process::guarded;
 
     /// A clipboard whose first copy is held until `release` says so.
     struct Slow {
@@ -112,8 +120,11 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_copy_stopped_while_it_waits_for_its_turn_is_not_made() {
+    /// A copy made through `guard` that waits for its turn behind another while `guard`'s flag is set; whether it was
+    /// made, and what the clipboard got.
+    fn queued(
+        guard: impl FnOnce(Arc<AtomicBool>, Box<dyn FnOnce() -> bool>) -> bool + Send + 'static,
+    ) -> (bool, Vec<String>) {
         let texts = Arc::new(Mutex::new(Vec::new()));
         let (entered, holding) = channel();
         let (release, held) = channel();
@@ -133,21 +144,28 @@ mod tests {
             thread::spawn(move || put_on(&copies, content))
         };
         holding.recv().unwrap();
-        let stopped = Arc::new(AtomicBool::new(false));
+        let flag = Arc::new(AtomicBool::new(false));
         let waiting = {
-            let (copies, content, stopped) = (copies.clone(), text("second"), stopped.clone());
-            thread::spawn(move || {
-                stopping(
-                    move || stopped.load(Ordering::SeqCst),
-                    || put_on(&copies, content),
-                )
-            })
+            let (copies, content, flag) = (copies.clone(), text("second"), flag.clone());
+            thread::spawn(move || guard(flag, Box::new(move || put_on(&copies, content))))
         };
         thread::sleep(Duration::from_millis(50));
-        stopped.store(true, Ordering::SeqCst);
+        flag.store(true, Ordering::SeqCst);
         release.send(()).unwrap();
         assert!(blocker.join().unwrap());
-        assert!(!waiting.join().unwrap());
-        assert_eq!(*texts.lock().unwrap(), ["first"]);
+        let made = waiting.join().unwrap();
+        let texts = texts.lock().unwrap().clone();
+        (made, texts)
+    }
+
+    #[test]
+    fn a_copy_stopped_or_held_back_while_it_waits_for_its_turn_is_not_made() {
+        let stopped =
+            queued(|flag, copy| guarded(move || flag.load(Ordering::SeqCst), || false, copy));
+        let read_only =
+            queued(|flag, copy| guarded(|| false, move || flag.load(Ordering::SeqCst), copy));
+        for made in [stopped, read_only] {
+            assert_eq!(made, (false, vec!["first".to_string()]));
+        }
     }
 }

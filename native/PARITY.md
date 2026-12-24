@@ -33,12 +33,12 @@ saver. When it cannot listen, a notification says why.
 
 Speech in and out use the Whisper and natural voice packs with the same sherpa-onnx as the Electron app's, which the
 program looks for beside itself (or `BEEKEEPER_SHERPA_LIB`); the voice makes the same audio as the Electron app's. The
-shortcut, the tray and the wake word open the bar listening, where a Whisper pack is there, and a question of a command
-is listened to for its answer; push-to-talk sends the words when the shortcut is let go. Dictation (its shortcut, the
-tray item or "start dictation") types into the window that has the keyboard on Windows and X11, and copies on macOS and
-Wayland; its paste method types too. Into a window of an elevated program (on X11, of root's or another user's) it types
-nothing and copies instead, unless on Windows Beekeeper itself runs as administrator. Esc stops it also while it types
-(the Electron app finishes typing). ElevenLabs and Azure are not there yet.
+shortcut, the tray and the wake word open the bar listening, where the app can listen itself or a Whisper pack is there,
+and a question of a command is listened to for its answer; push-to-talk sends the words when the shortcut is let go.
+Dictation (its shortcut, the tray item or "start dictation") types into the window that has the keyboard on Windows and
+X11, and copies on macOS and Wayland; its paste method types too. Into a window of an elevated program (on X11, of root's
+or another user's) it types nothing and copies instead, unless on Windows Beekeeper itself runs as administrator. Esc
+stops it also while it types (the Electron app finishes typing). ElevenLabs and Azure are not there yet.
 
 While the bar listens, the app itself hears (`app/src/listen.rs`) once the streaming recogniser is there, instead of the
 page: the microphone is shared with the wake word, so words said in the same breath as "Hey Beekeeper" are kept. The
@@ -48,11 +48,13 @@ if the speaker goes on. The request ends by what was said: after 0.1 s of quiet 
 "mute", 0.3 s for "open youtube" or "what time is it", 0.7 s for a search or anything destructive. It is biased to the names of this PC's
 apps, known sites and browsers, and of past requests (from the saved history only, so a private session and "Clear
 history" forget them). Whisper reads again only what is no command (where the language is not set to English: questions,
-Hindi). The model (57 MB, CC-BY-SA, Banafo) comes with a Whisper download or when the wake word is turned on; without it,
-or with Hindi or Azure set, the page records as before. It runs on the CPU (the sherpa-onnx builds have no DirectML, only
-CUDA, and it needs a small part of real time), stays loaded (about 200 MB), and Whisper and the voice stay loaded while
-the wake word is on or the PC is on mains power (about 1.2 GB with Whisper small, as the Electron app's README
-measures). `examples/listen_bench.rs` times the whole path on recordings.
+Hindi). Dictation hears the same way: the pill shows the words, and each phrase is typed at a pause; a command split by a
+pause ("full" ... "stop") is still read as one. A dictation set to Hindi, or to automatic while the voice is set to
+English, is recorded by the pill and read by Whisper. The model (57 MB, CC-BY-SA, Banafo) comes with a Whisper download
+or when the wake word is turned on; without it, or with Hindi or Azure set, the page records as before. It runs on the
+CPU (the sherpa-onnx builds have no DirectML, only CUDA, and it needs a small part of real time), stays loaded (about
+200 MB), and Whisper and the voice stay loaded while the wake word is on or the PC is on mains power (about 1.2 GB with
+Whisper small, as the Electron app's README measures). `examples/listen_bench.rs` times the whole path on recordings.
 
 History keeps the last 200 requests in the app's own `history.json`, copied from the Electron app's on the first start
 while "Save conversation history" is on; after that the two are apart. A private session (the bar's lock) saves none.
@@ -95,8 +97,10 @@ Electron app: a release build registers itself with the system to match it.
 What no command reads goes to the model chosen in the first-run screen or Settings > AI: the app's own model on this PC
 (downloaded once, about 1.9 GB), your key for OpenAI, Gemini, Claude or Azure, an Ollama on this PC, or none. While the
 model on this PC is chosen, or "Keep questions on this PC" is on, no model off this PC is asked and no search is opened
-for words that nothing read. With the toggle on, a model's call sends nothing off the PC; with the model on this PC, a
-search or a video is done only when the request asks for it (search, Google, YouTube, "play …").
+for words that nothing read. With the toggle on, a model's call sends nothing off the PC; with the model on this PC,
+what a model would send (a search, a video, a place, a page) is asked about first, with the words in the question. The
+setup's **Do what you ask** (`ai.agentEnabled`) lets the model act through Guardian, asking about each step or only the
+risky ones.
 
 ## Speech models
 
@@ -153,9 +157,9 @@ asks once for permission to control other apps; its media keys reach Spotify and
 screen under the pointer, without the bar, and its shortcut and the tray take one too; Linux needs X11 (not Wayland),
 and macOS asks for Screen Recording. Capture Studio edits, copies, saves (also with "Save as") and deletes, scroll
 capture makes one long picture of the window under the screenshot on Windows and Linux (not on macOS yet), "Extract
-text" reads the picture with Windows' own text recognition (Windows only), and "Set as wallpaper" sets it (on Linux,
-GNOME's); pinning, sharing beyond "Show in folder" and hiding sensitive info are not there yet, and its Studio does not
-offer them.
+text" reads the picture with Windows' own text recognition (Windows only), "Share" copies it as a file, shows it in its
+folder, opens it with another app (Windows only) or starts an e-mail with it on the clipboard, and "Set as wallpaper"
+sets it (on Linux, GNOME's); pinning and hiding sensitive info are not there yet, and its Studio does not offer them.
 
 Circle to Search (its shortcut, "circle to search") freezes the screen under the pointer for a circle, scribble, box or
 tap. Windows' own text recognition reads it, on Windows only. It copies, searches or translates (in the browser) the

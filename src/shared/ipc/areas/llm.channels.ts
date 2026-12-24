@@ -8,6 +8,8 @@ export const LLM_INVOKE = {
   'llm:status': ['settings', 'onboarding'],
   /** Sets up one choice: a key of the user's own is checked and kept first. */
   'llm:use': ['settings', 'onboarding'],
+  /** Lets the model do what is asked, or not. */
+  'llm:act': ['settings', 'onboarding'],
   /** Stops the download of the app's own model. */
   'llm:cancel': ['settings', 'onboarding'],
 } as const satisfies Record<string, Roles>;

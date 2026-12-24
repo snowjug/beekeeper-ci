@@ -10,8 +10,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
 
-use super::text::post_process;
+use super::text::{
+    join_phrases, post_process, post_process_unfinished, unfinished_command, unhesitating,
+};
 use super::{AudioFacts, abort_message, analyze_audio, messages, transcribe_error_message};
+use crate::listening::Voice;
 use crate::speech::WHISPER_SAMPLE_RATE;
 
 /// Longest recording of one dictation.
@@ -39,6 +42,8 @@ const READ_MS: u64 = 5000;
 const CATCH_UP_MS: u64 = 800;
 /// The app reads the last of it within this after a stop.
 const HEARD_STOP_MS: u64 = 15_000;
+/// How often the app tells the level of what it hears.
+const LEVEL_MS: u32 = 40;
 
 /// The window that the words go to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,12 +190,67 @@ struct Session {
     unread: bool,
     /// The silence does not end it before this.
     not_before: u64,
+    /// Whether someone speaks, by the level of what the app hears.
+    voice: Voice,
     /// What the app heard, as it was heard, and as it is written: the next phrase is formatted on from these.
     raw: String,
     written: String,
+    /// Words at the end of a phrase that could begin a spoken command, which wait for the next one.
+    held: String,
     /// The phrases typed, and those that could not be, which go to the clipboard.
     typed: String,
     rest: String,
+    /// A phrase is being typed.
+    typing: bool,
+    /// The hearing is over, and its end is writing what was left.
+    ending: bool,
+}
+
+impl Session {
+    /// Formats `heard` on from what is written, all the phrases as one text however they were paused: what to type, and
+    /// whether it goes on from what is written. Unless it is the `last`, words at the end that could begin a spoken
+    /// command are held back until what comes next says.
+    fn phrase(&mut self, heard: &str, punctuation: bool, last: bool) -> (String, bool) {
+        let pending = join_phrases(&self.held, &unhesitating(heard));
+        let words: Vec<&str> = pending.split(' ').filter(|w| !w.is_empty()).collect();
+        let waits = if punctuation && !last {
+            unfinished_command(&pending)
+        } else {
+            0
+        };
+        let now = words[..words.len() - waits].join(" ");
+        self.held = words[words.len() - waits..].join(" ");
+        if now.is_empty() && !last {
+            return (String::new(), false);
+        }
+        let so_far = |text: &str| match last {
+            true => post_process(text, punctuation, None),
+            false => post_process_unfinished(text, punctuation),
+        };
+        let raw = format!("{} {now}", self.raw).trim().to_string();
+        let all = so_far(&raw);
+        if self.written.is_empty() {
+            self.raw = raw;
+            self.written.clone_from(&all);
+            return (all, false);
+        }
+        match all.strip_prefix(self.written.as_str()) {
+            Some(new) => {
+                let new = new.to_string();
+                self.raw = raw;
+                self.written = all;
+                (new, true)
+            }
+            // What would change what is typed already (a spoken mark in place of one that was heard): the new words are
+            // written on their own, and what comes after is written on from them.
+            None => {
+                let alone = so_far(&now);
+                self.raw = now;
+                self.written.clone_from(&alone);
+                (alone, false)
+            }
+        }
+    }
 }
 
 /// The last text typed, which the next may go on.
@@ -355,10 +415,14 @@ impl<P: Ports> Dictation<P> {
                 silence_ms: 0,
                 unread: false,
                 not_before: 0,
+                voice: Voice::default(),
                 raw: String::new(),
                 written: String::new(),
+                held: String::new(),
                 typed: String::new(),
                 rest: String::new(),
+                typing: false,
+                ending: false,
             });
             state.phase = Phase::Starting;
             self.arm(&mut state, id, Timer::Watchdog, START_MS);
@@ -522,16 +586,20 @@ impl<P: Ports> Dictation<P> {
         self.request_stop(None);
     }
 
-    /// How loud the app hears it, for the pill's waveform.
+    /// How loud the app hears it, for the pill's waveform and for the silence that ends it.
     pub fn heard_level(&self, id: u64, level: f32) {
         let mut state = self.lock();
-        if state
-            .live(id)
-            .is_some_and(|s| s.hearing && !s.stop_requested)
-        {
-            self.ports
-                .pill_status(json!({ "phase": "listening", "level": level }));
+        let now = self.ports.now();
+        let Some(session) = state.live(id).filter(|s| s.hearing && !s.stop_requested) else {
+            return;
+        };
+        session.voice.push(level, LEVEL_MS);
+        // Words come a chunk of the recogniser late: speech that goes on after them is heard by its level.
+        if session.voice.speaking() && session.heard_at.is_some() {
+            session.heard_at = Some(now);
         }
+        self.ports
+            .pill_status(json!({ "phase": "listening", "level": level }));
     }
 
     /// The words of the phrase being said, so far.
@@ -598,61 +666,67 @@ impl<P: Ports> Dictation<P> {
         }
         let punctuation = settings["dictation"]["spokenPunctuation"] != false;
         // A filler or a noise on its own.
-        let alone = post_process(heard, punctuation, None);
-        if alone.is_empty() {
+        if post_process(heard, punctuation, None).is_empty() {
             return;
         }
-        // The phrases are written as one text however they were paused: all are formatted together, and what is new of
-        // that is typed.
+        if self.write_phrase(id, heard, &settings, false) {
+            self.request_stop(Some(id));
+        }
+    }
+
+    /// Types what `heard` adds to the text; `last` writes what was held back too. Whether not all of it could be typed.
+    fn write_phrase(&self, id: u64, heard: &str, settings: &Value, last: bool) -> bool {
+        let punctuation = settings["dictation"]["spokenPunctuation"] != false;
         let (text, continued) = {
             let mut state = self.lock();
             let Some(session) = state.live(id) else {
-                return;
+                return false;
             };
-            let raw = format!("{} {heard}", session.raw).trim_start().to_string();
-            let all = post_process(&raw, punctuation, None);
-            let (text, continued) = match all.strip_prefix(session.written.as_str()) {
-                Some(new) if !session.written.is_empty() => {
-                    let new = new.to_string();
-                    session.raw = raw;
-                    session.written = all;
-                    (new, true)
-                }
-                // The first phrase; or one that would change what is typed already (a spoken mark in place of one that
-                // was heard), which is typed on its own, and what comes after is written on from it.
-                _ => {
-                    session.raw = heard.to_string();
-                    session.written = alone.clone();
-                    (alone, false)
-                }
-            };
+            let (text, continued) = session.phrase(heard, punctuation, last);
             if text.is_empty() {
-                return;
+                return false;
             }
             // Once something could not be typed, or where nothing can be, the words are kept for the clipboard.
             if session.target.is_none() || !session.rest.is_empty() {
                 append(&mut session.rest, &text, continued);
-                return;
+                return false;
             }
+            session.typing = true;
             (text, continued)
         };
-        match self.inject(id, &text, &settings, continued) {
+        let rest = self.inject(id, &text, settings, continued);
+        let mut state = self.lock();
+        let Some(session) = state.live(id) else {
+            return false;
+        };
+        session.typing = false;
+        match rest {
             None => {
-                if let Some(session) = self.lock().live(id) {
-                    append(&mut session.typed, &text, continued);
-                }
+                append(&mut session.typed, &text, continued);
+                false
             }
             Some(rest) => {
-                if let Some(session) = self.lock().live(id) {
-                    session.rest.push_str(rest.trim_start_matches(' '));
-                }
-                self.request_stop(Some(id));
+                session.rest.push_str(rest.trim_start_matches(' '));
+                true
             }
         }
     }
 
     /// The app heard the last of it, or could not go on.
     pub fn heard_end(&self, id: u64, result: Result<(), String>) {
+        {
+            // One ending writes what is left, however many tell of it (the wait after a stop, the listening itself).
+            let mut state = self.lock();
+            let Some(session) = state.live(id).filter(|s| s.hearing && !s.ending) else {
+                return;
+            };
+            session.ending = true;
+        }
+        // Words that waited for a command that did not come, and the punctuation that waited for what came next.
+        let settings = self.ports.settings();
+        if settings["voice"]["microphoneAllowed"] != false {
+            self.write_phrase(id, "", &settings, true);
+        }
         let (typed, rest) = {
             let mut state = self.lock();
             let Some(session) = state.live(id).filter(|s| s.hearing) else {
@@ -664,12 +738,23 @@ impl<P: Ports> Dictation<P> {
                 std::mem::take(&mut session.rest),
             )
         };
+        // A closing mark alone is not worth the clipboard once the words were typed.
+        let rest = match typed.is_empty() || rest.chars().any(char::is_alphanumeric) {
+            true => rest,
+            false => String::new(),
+        };
         if let Err(error) = result {
             // Told even after words were typed: what was said after them is lost. What could not be typed is kept.
-            if !rest.is_empty() && self.ports.settings()["voice"]["microphoneAllowed"] != false {
-                self.ports.copy(&rest);
-            }
-            return self.fail(id, transcribe_error_message(&error));
+            let message = if rest.is_empty()
+                || self.ports.settings()["voice"]["microphoneAllowed"] == false
+            {
+                transcribe_error_message(&error)
+            } else if self.ports.copy(&rest) {
+                messages::CUT_COPIED
+            } else {
+                messages::LOST
+            };
+            return self.fail(id, message);
         }
         if !rest.is_empty() {
             self.copy_rest(id, &rest, &rest);
@@ -953,6 +1038,10 @@ impl<P: Ports> Dictation<P> {
                     return;
                 }
                 if session.hearing {
+                    // The last phrase is still being typed, which the app is not stuck for: Esc can still stop it.
+                    if session.typing {
+                        return self.arm(&mut state, id, Timer::Stop, HEARD_STOP_MS);
+                    }
                     // The app never said that it was done: what it typed stands.
                     self.ports.cancel_listening();
                     drop(state);
@@ -1002,7 +1091,11 @@ fn quiet_due(session: &Session) -> u64 {
 
 /// Adds what comes next of a dictation to what is there: as it is when it goes on from it, else as a phrase of its own.
 fn append(all: &mut String, text: &str, continued: bool) {
-    if !continued && !all.is_empty() && !all.ends_with(char::is_whitespace) {
+    if !continued
+        && !all.is_empty()
+        && !all.ends_with(char::is_whitespace)
+        && !text.starts_with([',', '.', ';', ':', '!', '?', '।'])
+    {
         all.push(' ');
     }
     all.push_str(text);

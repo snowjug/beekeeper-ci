@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::Platform;
 use beekeeper_core::apps::site_names;
+use beekeeper_core::dictation::reads_again;
 use beekeeper_core::hotwords::{hotwords, past_names};
 use beekeeper_core::listener::Audio;
 use beekeeper_core::listening::{Event, Listening, Recorded, judge};
@@ -425,7 +426,8 @@ fn run(
                 }
                 Event::Likely(words) => heard(Heard::Likely(words)),
                 Event::Final(words) => {
-                    let (text, lang) = settle(app, &words, said.take(rate));
+                    let dictating = mode == Mode::Dictation;
+                    let (text, lang) = settle(app, dictating, &words, said.take(rate));
                     // Reading it again takes a while: it may be unwanted by now.
                     if control.load(Ordering::Acquire) == CANCEL {
                         return Ok(());
@@ -452,9 +454,14 @@ fn judge_now(mode: Mode, words: &str) -> (Pace, bool) {
 
 /// The words of a request: what was streamed, unless it may not be English and is no command, which Whisper reads
 /// again (a question, Hindi), when it has all of its audio.
-fn settle(app: &AppHandle, words: &str, audio: Option<Vec<f32>>) -> (String, String) {
+fn settle(
+    app: &AppHandle,
+    dictating: bool,
+    words: &str,
+    audio: Option<Vec<f32>>,
+) -> (String, String) {
     let settings = app.state::<Shell>().settings();
-    if settings["voice"]["language"] != "en"
+    if reads_again(&settings, dictating)
         && !judge_now(Mode::Command, words).1
         && let Some(audio) = audio
         && let Some(again) = app.state::<Speech>().reread(&audio, &settings)

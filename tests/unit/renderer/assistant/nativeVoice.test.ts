@@ -32,6 +32,14 @@ vi.mock('@renderer/assistant/voice/earcons', () => ({
     dispose = vi.fn();
   },
 }));
+// A reply that is said stays being said: its clip never ends.
+vi.mock('@renderer/lib/voice/player', () => ({
+  SpeechPlayer: class {
+    enqueue = () => new Promise<void>(() => undefined);
+    stop = vi.fn();
+    dispose = () => Promise.resolve();
+  },
+}));
 
 const store = () => useAssistantStore.getState();
 const PUSH_TO_TALK = settingsWith((view) => {
@@ -237,6 +245,61 @@ describe('listening in the Rust app', () => {
     await settle();
     expect(bed.sent('voice:listen')).toEqual([{ mode: 'held' }, { mode: 'command' }]);
     expect(bed.sent('voice:endListen')).toEqual([{ session: 1, submit: false }]);
+    expect(store().listening).toBe(true);
+  });
+
+  it('takes over with the app when a voice cuts an answer that the page has no model to read', async () => {
+    const mic = fakeMic();
+    hoisted.openMic.mockImplementation(() => Promise.resolve(mic.session));
+    let listenings = 0;
+    const fake = createBridge({
+      'speech:status': () => speechState(['supertonic-3']),
+      'voice:modelStatus': () => modelStatus('missing'),
+      'voice:listen': () => ({ session: ++listenings }),
+      'voice:endListen': () => undefined,
+      'assistant:awaitsAnswer': () => false,
+      'glow:set': () => undefined,
+      'voice:micActive': () => undefined,
+      'speech:preload': () => undefined,
+      'speech:synthesize': () => ({
+        format: 'f32',
+        sampleRate: 16_000,
+        data: new ArrayBuffer(32),
+        durationMs: 1,
+        engine: 'natural',
+        lang: 'en',
+        elapsedMs: 1,
+      }),
+    });
+    store().setSettings(
+      settingsWith((view) => {
+        view.voice.ttsEngine = 'natural';
+        view.voice.bargeIn = true;
+      }),
+    );
+    const detector = { arm: vi.fn(), reset: vi.fn(), push: vi.fn(() => 'cut' as const) };
+    system = createVoiceSystem({
+      bridge: fake.bridge,
+      submit: () => Promise.resolve({ speech: 'It is ten o clock.' }),
+      answer: () => Promise.resolve(true),
+      barge: {
+        ring: { push: vi.fn(), slice: () => null, clear: vi.fn() },
+        createDetector: () => detector,
+      },
+    });
+    await settle();
+    system.toggleConversation();
+    await settle();
+    fake.emit('voice:heard', { session: 1, kind: 'final', text: 'what time is it', lang: 'en' });
+    await settle();
+    await settle();
+    expect(store().speaking).toBe(true);
+    mic.feed(new Float32Array(1_600).fill(0.1));
+    await settle();
+    expect(fake.inputsOf('voice:listen')).toHaveLength(2);
+    expect(mic.stop).toHaveBeenCalled();
+    expect(store().notice?.text ?? '').not.toContain('download');
+    expect(store().conversation).toBe(true);
     expect(store().listening).toBe(true);
   });
 
