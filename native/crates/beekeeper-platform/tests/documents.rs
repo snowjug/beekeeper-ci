@@ -1,6 +1,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use beekeeper_core::actions::NoteBook;
 use beekeeper_platform::documents::{self, Document};
@@ -84,12 +85,19 @@ fn the_settings_are_read_as_the_electron_app_reads_them() {
 fn a_page_s_change_is_written_into_the_settings_file() {
     let dir = folder("change");
     let file = dir.join("Beekeeper").join("settings.json");
-    let change = |path: &std::path::Path, change| documents::change_settings(path, &change, 7);
+    let mut kept = None;
+    let mut change = |path: &std::path::Path, patch| {
+        kept = None;
+        documents::change_settings(path, &patch, 7, |next| kept = Some(next.clone()))
+            .map(|next| assert_eq!(kept.as_ref(), Some(&next)))
+            .inspect_err(|_| assert_eq!(kept, None))
+    };
     // The first change of an install without the Electron app.
-    let (next, written) = change(&file, json!({ "voice": { "wakeWord": true } })).unwrap();
-    written.unwrap();
-    assert_eq!(next["voice"]["wakeWord"], true);
-    assert_eq!(documents::settings(&file).unwrap(), next);
+    change(&file, json!({ "voice": { "wakeWord": true } })).unwrap();
+    assert_eq!(
+        documents::settings(&file).unwrap()["voice"]["wakeWord"],
+        true
+    );
     // A refused change leaves the file, and one that is held is not written over.
     let text = fs::read_to_string(&file).unwrap();
     assert!(change(&file, json!({ "voice": { "wakeWord": 1 } })).is_err());
@@ -97,12 +105,64 @@ fn a_page_s_change_is_written_into_the_settings_file() {
     assert!(change(&dir, json!({})).is_err());
     // One that is no JSON is kept aside.
     fs::write(&file, "{").unwrap();
-    change(&file, json!({ "voice": { "wakeWord": true } }))
-        .unwrap()
-        .1
-        .unwrap();
+    change(&file, json!({ "voice": { "wakeWord": true } })).unwrap();
     let aside = dir.join("Beekeeper").join("settings.json.corrupt-7");
     assert_eq!(fs::read_to_string(aside).unwrap(), "{");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_change_that_cannot_be_written_is_not_taken() {
+    let dir = folder("unwritten");
+    let file = dir.join("settings.json");
+    // A folder by the temporary name keeps the new text from being written beside.
+    fs::create_dir(dir.join("settings.tmp")).unwrap();
+    let mut kept = false;
+    let patch = json!({ "voice": { "wakeWord": true } });
+    let failed = documents::change_settings(&file, &patch, 7, |_| kept = true).unwrap_err();
+    assert!(
+        failed.starts_with("Your change couldn't be saved"),
+        "{failed}"
+    );
+    assert!(!kept);
+    assert!(!file.exists());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn changes_made_at_once_are_all_kept() {
+    let dir = folder("at-once");
+    let file = dir.join("settings.json");
+    let changes = [
+        json!({ "voice": { "wakeWord": true } }),
+        json!({ "voice": { "pushToTalk": true } }),
+        json!({ "voice": { "ttsEnabled": false } }),
+        json!({ "onboarding": { "completed": true } }),
+        json!({ "general": { "theme": "dark" } }),
+        json!({ "capture": { "autoSave": false } }),
+    ];
+    let taken = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for patch in &changes {
+            let (file, taken) = (&file, &taken);
+            scope.spawn(move || {
+                documents::change_settings(file, patch, 7, |next| {
+                    taken.lock().unwrap().push(next.clone());
+                })
+                .unwrap();
+            });
+        }
+    });
+    let written = documents::settings(&file).unwrap();
+    for patch in &changes {
+        for (section, fields) in patch.as_object().unwrap() {
+            for (key, value) in fields.as_object().unwrap() {
+                assert_eq!(&written[section][key], value, "{section}.{key}");
+            }
+        }
+    }
+    // The last one taken up is what the file holds: an earlier one is never applied over a later one.
+    assert_eq!(taken.into_inner().unwrap().last(), Some(&written));
     fs::remove_dir_all(dir).unwrap();
 }
 

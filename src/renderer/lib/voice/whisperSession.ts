@@ -64,6 +64,8 @@ export function isPhantomTranscript(
 
 /** Longest recording sent for recognition (the main process accepts 60 s). */
 const MAX_SECONDS = 58;
+/** A longer one is not read ahead at its pauses: reading it twice would cost more than the wait saves. */
+const MAX_AHEAD = 10;
 /** Shorter recordings cannot contain a command. */
 const MIN_SECONDS = 0.25;
 
@@ -79,6 +81,9 @@ export class WhisperRecognitionSession {
   private seconds = 0;
   private result = '';
   private closed = false;
+  /** What was read ahead at a pause, and how much speech it held. */
+  private ahead: { speech: number; reading: Promise<TranscribeResult> } | null = null;
+  private reading = false;
 
   constructor(
     private readonly transcribe: Transcribe,
@@ -101,13 +106,35 @@ export class WhisperRecognitionSession {
     this.seconds += samples.length / sampleRate;
   }
 
+  /**
+   * The speaker paused: what was said is read now, while the silence that ends the utterance goes on. `finish` takes it
+   * when nothing more was said. One at a time, so that a sentence with pauses never queues readings before the last one.
+   */
+  anticipate(): void {
+    const speech = this.speechSeconds();
+    if (this.closed || this.reading || !Number.isFinite(speech) || this.seconds > MAX_AHEAD) return;
+    const audio = this.audio();
+    if (audio === null) return;
+    this.reading = true;
+    const reading = this.transcribe(audio);
+    // A failure is told by `finish`, if it takes this reading.
+    void reading.then(
+      () => (this.reading = false),
+      () => (this.reading = false),
+    );
+    this.ahead = { speech, reading };
+  }
+
   async finish(): Promise<string> {
     if (this.closed) return this.result;
-    const audio = normalizeLevel(resampleTo16k(concatChunks(this.chunks), this.rate));
+    const ahead = this.ahead?.speech === this.speechSeconds() ? this.ahead.reading : null;
+    const audio = ahead === null ? this.audio() : null;
     this.chunks.length = 0;
-    if (audio.length < MIN_SECONDS * WHISPER_RATE) return '';
+    this.ahead = null;
+    const reading = ahead ?? (audio === null ? null : this.transcribe(audio));
+    if (reading === null) return '';
     try {
-      const { text } = await this.transcribe(audio);
+      const { text } = await reading;
       const clean = text.trim();
       const speech = this.speechSeconds();
       // Sounds, subtitle lines and words in a loop are no speech. A request that noise is taken for ("thank you", "you") is dropped however long the noise was; an answer to a question keeps such a
@@ -128,5 +155,12 @@ export class WhisperRecognitionSession {
   close(): void {
     this.closed = true;
     this.chunks.length = 0;
+    this.ahead = null;
+  }
+
+  /** What was fed, as Whisper takes it; null when it is too short to hold a command. */
+  private audio(): Float32Array<ArrayBuffer> | null {
+    const audio = normalizeLevel(resampleTo16k(concatChunks(this.chunks), this.rate));
+    return audio.length < MIN_SECONDS * WHISPER_RATE ? null : audio;
   }
 }

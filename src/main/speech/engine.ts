@@ -38,6 +38,8 @@ export interface SpeechEngineDeps {
   logger: Logger;
   /** Models are released after this long without a request. */
   idleMs?: number;
+  /** While this holds, loaded models are kept, and `warm` loads them before the first request. */
+  keepWarm?: () => boolean;
   threads?: number;
 }
 
@@ -56,7 +58,8 @@ type SttSlot = Slot<WhisperSize>;
 /**
  * On-device speech with a lifecycle: models load lazily in worker threads, stay in memory while in
  * use and are released (the thread is terminated) after a few idle minutes, so an idle Beekeeper
- * costs no model memory.
+ * costs no model memory. While `keepWarm` holds (the wake word, mains power) they stay, so that the
+ * first request after an idle hour is as quick as any other.
  */
 export class SpeechEngine implements SpeechService {
   private tts: TtsSlot | null = null;
@@ -120,6 +123,16 @@ export class SpeechEngine implements SpeechService {
     const model = this.pickWhisper();
     if (options.stt && model) jobs.push(this.ensureStt(model));
     await Promise.allSettled(jobs);
+  }
+
+  /** Loads what hearing and answering will need, ahead of the first request, while the models are kept warm. */
+  async warm(): Promise<void> {
+    if (!this.deps.keepWarm?.()) return;
+    const voice = this.deps.settings().voice;
+    await this.preload({
+      stt: voice.sttEngine === 'whisper',
+      tts: voice.ttsEnabled && voice.ttsEngine === 'natural',
+    });
   }
 
   async synthesize(request: SynthesizeRequest): Promise<SynthesizeResult> {
@@ -364,11 +377,11 @@ export class SpeechEngine implements SpeechService {
     this.touch(slot, release);
   }
 
-  /** (Re)starts the idle timer: the models go away after `idleMs` without a request. */
+  /** (Re)starts the idle timer: the models go away after `idleMs` without a request, unless they are kept warm. */
   private touch<T>(slot: Slot<T>, release: () => Promise<void>): void {
     if (slot.timer) clearTimeout(slot.timer);
     slot.timer = setTimeout(() => {
-      if (slot.inflight > 0) {
+      if (slot.inflight > 0 || this.deps.keepWarm?.()) {
         this.touch(slot, release);
         return;
       }

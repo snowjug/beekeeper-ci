@@ -379,7 +379,7 @@ function partsAsked(clause: string) {
  * google for". The words that name the web first themselves (`WEB_FIRST`) are read by `partsAsked`.
  */
 const SEARCH_LEAD =
-  /^(?:(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(?:google\s+chrome|google|bing|chrome|microsoft\s+edge|edge|firefox|you\s?tube|(?:(?:the|my)\s+)?browser)(?:\s*[,.;]+\s*(?:(?:and|then)\s+)*|\s+(?:and\s+(?:then\s+)?|then\s+)?))*(?=(?:search|google|bing|look\s?up|find|youtube|play|listen|watch|put\s+on|stream|show(?=.*\son\s+youtube\b))\b)/;
+  /^(?:(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(?:google\s+chrome(?:\s+browser)?|google|bing|(?:chrome|microsoft\s+edge|edge|firefox|brave)(?:\s+browser)?|you\s?tube|(?:(?:the|my)\s+)?browser)(?:\s*[,.;]+\s*(?:(?:and|then)\s+)*|\s+(?:and\s+(?:then\s+)?|then\s+)?))*(?=(?:search|google|bing|look\s?up|find|youtube|play|listen|watch|put\s+on|stream|show(?=.*\son\s+youtube\b))\b)/;
 /** The words of such a lead up to what is looked for. */
 const LEAD_VERB =
   /^(?:search|google|bing|look\s?up|find|youtube|play|listen(?:\s+to)?|watch|put\s+on|stream|show(?:\s+me)?)(?:\s+(?:for|about))?\s+/;
@@ -556,14 +556,15 @@ const WORD_ENDS = String.raw`(?=[\s'"(\\/]|$)`;
 const NEXT_REQUEST = String.raw`(?:and|or|${REQUEST_WORDS})${WORD_ENDS}`;
 /** A profile folder's name, which after a plural's apostrophe is a folder's only as the first word ("Students' Documents\…", not "reports' peruse documents\…"). */
 const PROFILE_WORD = String.raw`(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive)`;
-/** A quote after a file's name ("…\app.js'") closes the path: it is no name's apostrophe. */
-const NOT_AFTER_A_FILE = String.raw`(?<!\.[a-z0-9]{1,16})`;
+/** A name with a suffix of any kind ("app.js", "a.user-settings"): a quote after one closes the path, unless it is a dotted folder's possessive ("Mrs.Smith's class"). */
+const DOTTED = String.raw`\.[^\s'"\\/.]{1,64}`;
+const NOT_AFTER_A_FILE = String.raw`(?<!${DOTTED})`;
 /** A word of a folder's name, apostrophes of its own too ("parents'"). */
 const FOLDER_WORD = String.raw`(?:[^\s'"\\/]|${NOT_AFTER_A_FILE}'(?=[^\s'"\\/~])|(?<=s)${NOT_AFTER_A_FILE}'(?=\s))+`;
 /** A plural's apostrophe before a space ("Students' work\lesson.py", "Students' and parents' night\…"), where the path goes on: up to three folder words, none of them a request's, then a separator. */
 const PLURAL_APOSTROPHE = String.raw`(?<=s)${NOT_AFTER_A_FILE}'(?=\s)(?=(?:\s+${PROFILE_WORD}(?![^\s\\/]))?(?:\s+(?!(?:${REQUEST_WORDS})${WORD_ENDS}|${PROFILE_WORD}(?![^\s\\/]))${FOLDER_WORD}){0,3}[\\/])`;
 /** An apostrophe inside a name ("John's", "90's", "José's", a plural's), which ends no quote: in a word, nothing that parts words stands on either side, and no folder of the user's follows. */
-const INNER_APOSTROPHE = String.raw`(?:(?<=[^\s'"\\/.,;:!?()<>|*=~-])${NOT_AFTER_A_FILE}'(?!${NEXT_REQUEST}|${PROFILE_WORD}[\\/])(?=[^\s'"\\/.,;:!?()<>|*=~-])|${PLURAL_APOSTROPHE})`;
+const INNER_APOSTROPHE = String.raw`(?:(?<=[^\s'"\\/.,;:!?()<>|*=~-])(?:${NOT_AFTER_A_FILE}'|'(?=s[\s\\/]))(?!${NEXT_REQUEST}|${PROFILE_WORD}[\\/])(?=[^\s'"\\/.,;:!?()<>|*=~-])|${PLURAL_APOSTROPHE})`;
 /** A closing quote: never after a space, which only opens one (no name of Windows ends with a space). */
 const CLOSING = String.raw`(?<!\s)'`;
 /** A path as a program writes it: quoted, or up to a space. An apostrophe inside a word is a name's, not the end of the quote, as Node quotes a path as it is. */
@@ -722,9 +723,20 @@ const EACH_PATH = new RegExp(MY_PATHS, 'g');
 const PLACE_IN_LITERAL = new RegExp(PLACE_WITHIN);
 /** A folder's name between two separators of a path, whatever its words ("…\John's backup (1)\…"): Windows ends none with a space or a dot. */
 const WHOLE_FOLDERS = /(?<=[\\/])[^\\/"<>|?*:]*[^\\/"<>|?*:\s.](?=[\\/])/g;
-/** What a literal holds after a plural's apostrophe, and a profile folder that may stand first in it ("Students' Documents\…"). */
+/** What a single-quoted literal holds after a plural's apostrophe or a dotted name's possessive, which may have closed it after all. */
 const PLURAL_TAIL = /(?<=s)'(?=\s)(.*)$/;
+const DOTTED_TAIL = /(?<=\.[^\s'"\\/.]{1,64})'s(?=[\s\\/])(.*)$/;
+/** A profile folder that may stand first after a plural's apostrophe ("Students' Documents\…"). */
 const LEADING_PROFILE = new RegExp(String.raw`^\s+${PROFILE_WORD}(?=[\\/])`);
+/** Whether what follows such an apostrophe is read as a request, before its folders are taken as names. */
+const tailAsks = (literal: string, inside: string): boolean => {
+  if (!literal.endsWith("'")) return false;
+  const plural = PLURAL_TAIL.exec(inside)?.[1]?.replace(LEADING_PROFILE, 'x');
+  const dotted = DOTTED_TAIL.exec(inside)?.[1];
+  return (
+    (plural !== undefined && keepsWords(plural)) || (dotted !== undefined && keepsWords(dotted))
+  );
+};
 
 /**
  * A program's literal starts with its path (or quotes it within: 'typeof import("c:/…")'). A path further in has words before it that ran into the literal, as after a quote left open
@@ -733,9 +745,7 @@ const LEADING_PROFILE = new RegExp(String.raw`^\s+${PROFILE_WORD}(?=[\\/])`);
 const runsOn = (record: string): boolean =>
   [...record.matchAll(LITERALS)].some(([literal]) => {
     const inside = literal.slice(literal.search(/["']/) + 1, -1).replace(LABEL, '');
-    const plural = PLURAL_TAIL.exec(inside);
-    // A plural's apostrophe may have closed the quote after all: what follows it is read as words before its folders are taken as names.
-    if (plural !== null && keepsWords(plural[1]?.replace(LEADING_PROFILE, 'x') ?? '')) return true;
+    if (tailAsks(literal, inside)) return true;
     if (ROOTED.test(inside)) {
       const last = inside.slice(Math.max(inside.lastIndexOf('\\'), inside.lastIndexOf('/')) + 1);
       const named = inside.replace(WHOLE_FOLDERS, 'x');

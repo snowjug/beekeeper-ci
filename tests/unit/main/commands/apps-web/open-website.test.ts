@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { openWebsiteCommand } from '@main/commands/apps-web/open-website';
 import { isValidDomain, parseWebsite, restoreCase } from '@main/commands/apps-web/domain';
 import { KNOWN_SITES, findKnownSite } from '@main/commands/apps-web/sites';
+import type { MemoryService } from '@main/commands/types';
 import { createHarness, match, runCommand, scoreOf, slotsOf } from './support';
 
 describe('open-website matching', () => {
@@ -118,6 +119,64 @@ describe('open-website run', () => {
       harness,
     );
     expect(result.cards[0]).toMatchObject({ tone: 'error', title: "I couldn't open your browser" });
+  });
+});
+
+describe('open-website in a browser that is named', () => {
+  const youtube = { url: 'https://www.youtube.com/', host: 'www.youtube.com' };
+
+  it.each([
+    ['open youtube in brave browser', { ...youtube, browser: 'brave' }],
+    ['open youtube in brave', { ...youtube, browser: 'brave' }],
+    ['Hey Beekeeper, open you tube on chrome', { ...youtube, browser: 'chrome' }],
+    ['open youtube using microsoft edge', { ...youtube, browser: 'edge' }],
+    ['open youtube on edge', { ...youtube, browser: 'edge' }],
+    ['open youtube with fire fox', { ...youtube, browser: 'firefox' }],
+    ['open brave and go to youtube', { ...youtube, browser: 'brave' }],
+    ['open youtube in my browser', { ...youtube, browser: 'mine' }],
+    ['open youtube in the browser', youtube],
+    [
+      'go to GitHub.com/Microsoft in firefox',
+      { url: 'https://github.com/Microsoft', host: 'github.com', browser: 'firefox' },
+    ],
+    [
+      'start gmail in chrome',
+      { url: 'https://mail.google.com/', host: 'mail.google.com', browser: 'chrome' },
+    ],
+  ])('"%s" opens the page there', (text, slots) => {
+    expect(slotsOf(openWebsiteCommand, text)).toEqual(slots);
+    expect(scoreOf(openWebsiteCommand, text)).toBe(0.96);
+  });
+
+  it.each(['open youtube music in brave', 'open the edge', 'open amazon prime in brave'])(
+    'leaves "%s" to others',
+    (text) => {
+      expect(match(openWebsiteCommand, text)).toBeNull();
+    },
+  );
+
+  it('opens the address in that browser and says which', async () => {
+    const harness = createHarness();
+    const result = await runCommand(openWebsiteCommand, { ...youtube, browser: 'brave' }, harness);
+    expect(harness.ui.openExternal).toHaveBeenCalledExactlyOnceWith(youtube.url, 'brave');
+    expect(result.speech).toBe('Opening www.youtube.com in Brave.');
+  });
+
+  it('says that the browser could not be opened', async () => {
+    const harness = createHarness({ openExternal: false });
+    const result = await runCommand(openWebsiteCommand, { ...youtube, browser: 'brave' }, harness);
+    expect(result.cards[0]).toMatchObject({ title: "I couldn't open Brave" });
+    expect(result.failed).toBe(true);
+  });
+
+  it.each([
+    [{ state: 'known', browser: 'Brave' }, ['https://www.youtube.com/', 'brave']],
+    [{ state: 'unknown' }, ['https://www.youtube.com/']],
+  ] as const)('opens "my browser" as the memory says: %o', async (preference, called) => {
+    const memory = { browser: () => preference } as unknown as MemoryService;
+    const harness = createHarness({ memory });
+    await runCommand(openWebsiteCommand, { ...youtube, browser: 'mine' }, harness);
+    expect(harness.ui.openExternal.mock.calls).toEqual([called]);
   });
 });
 

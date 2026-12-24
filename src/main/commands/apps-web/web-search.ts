@@ -1,14 +1,27 @@
+import { BROWSER_TITLES } from '@shared/browsers';
 import type { SearchCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { matchLeadingVerb } from '../text';
 import { defineCommand } from '../types';
+import {
+  browserNamed,
+  openedInBrowser,
+  openIn,
+  resolveBrowser,
+  searchBrowser,
+  type BrowserAsked,
+} from './browsers';
 import { browserFailure, goesOn, OPEN_BROWSER, spoken, tidyQuery } from './cards';
+import { DESCRIPTOR, parseWebsite } from './domain';
+import { findKnownSite } from './sites';
 
 export type SearchEngine = 'google' | 'bing';
 
 export interface WebSearchSlots {
   engine: SearchEngine;
   query: string;
+  /** The browser that was named; none: the default one. */
+  browser?: BrowserAsked;
 }
 
 const ENGINES: Readonly<Record<SearchEngine, { label: string; url: string }>> = {
@@ -16,11 +29,17 @@ const ENGINES: Readonly<Record<SearchEngine, { label: string; url: string }>> = 
   bing: { label: 'Bing', url: 'https://www.bing.com/search?q=' },
 };
 const DEFAULT_ENGINE: SearchEngine = 'bing';
+/** The longest name that "open … in chrome" searches for. */
+const MAX_OPENED_WORDS = 6;
 
 /** "google best pizza", "bing weather paris", "google search for cats". */
 const ENGINE_FIRST = /^(google|bing)\s+(?:search\s+)?(?:for\s+|about\s+)?(.+)$/;
-/** "open google and search for cats", "open chrome and search cats": the search is made, in the default browser. */
+const OPEN_BROWSER_AT_START = new RegExp(`^${OPEN_BROWSER}`);
+/** "open google and search for cats", "open chrome and search cats": the search is made in the browser, when one is named. */
 const BROWSER_THEN = new RegExp(`^${OPEN_BROWSER}(search|look\\s?up|find|google)\\s+(.+)$`);
+/** "search on chrome for cats": the browser is where the search is made. */
+const LEADING_BROWSER =
+  /^(?:in|on|using|with)\s+(?:(?:the|my)\s+)?((?:google\s+)?chrome|(?:microsoft\s+)?edge|firefox|brave)(?:\s+browser)?\s+for\s+(.+)$/;
 /** "search for cats", "look up electron docs", "search the web for x", "find x on google". */
 const VERB_FIRST =
   /^(?:(?:do|run|perform)\s+a\s+)?(?:(?:web|internet|online)\s+)?(search|look\s?up|find)\s+(.+)$/;
@@ -40,6 +59,7 @@ interface ParsedSearch {
   named: boolean;
   query: string;
   score: number;
+  browser?: BrowserAsked;
 }
 
 function asEngine(word: string | undefined): SearchEngine | null {
@@ -55,12 +75,12 @@ function parseSearch(text: string): ParsedSearch | null {
     const inner = parseSearch(`${verb === 'google' ? 'google' : 'search'} ${rest}`);
     if (inner === null) return null;
     const engine =
-      inner.named || /browser/.test(browser)
+      inner.named || /^(?:(?:the|my)\s+)?browser$/.test(browser)
         ? inner.engine
         : /bing|edge/.test(browser)
           ? 'bing'
           : 'google';
-    return { ...inner, engine, score: 0.95 };
+    return { ...inner, engine, browser: browserNamed(browser) ?? inner.browser, score: 0.95 };
   }
 
   const first = ENGINE_FIRST.exec(text);
@@ -74,6 +94,14 @@ function parseSearch(text: string): ParsedSearch | null {
   let rest = verbMatch[2] ?? '';
   let engine: SearchEngine | null = null;
   let explicit = false;
+
+  // "search on chrome for cats"
+  const [, where = '', after = ''] = LEADING_BROWSER.exec(rest) ?? [];
+  const browser = browserNamed(where);
+  if (browser !== null) {
+    explicit = true;
+    rest = after;
+  }
 
   const leading = LEADING_ENGINE.exec(rest);
   if (leading !== null) {
@@ -95,7 +123,8 @@ function parseSearch(text: string): ParsedSearch | null {
 
   if (verb === 'find' && !explicit) return null;
   const score = explicit ? 0.95 : verb === 'search' ? 0.9 : 0.85;
-  return finish(engine, rest.replace(/^(?:for|about|up)\s+/, ''), score);
+  const search = finish(engine, rest.replace(/^(?:for|about|up)\s+/, ''), score);
+  return search === null || browser === null ? search : { ...search, browser };
 }
 
 function finish(engine: SearchEngine | null, rawQuery: string, score: number): ParsedSearch | null {
@@ -127,25 +156,31 @@ export const webSearchCommand = defineCommand<WebSearchSlots>({
   ],
 
   match(input) {
-    let parsed = parseSearch(input.text);
+    const unknown = openedUnknown(input.text);
+    if (unknown !== null) return unknown;
+    const split = searchBrowser(input.text);
+    const text = split?.rest ?? input.text;
+    let parsed = parseSearch(text);
     if (parsed === null) {
       // "serach for cats": forgive a typo in the verb, with less confidence.
-      const fixed = matchLeadingVerb(input.text, ['search']);
+      const fixed = matchLeadingVerb(text, ['search']);
       const retry =
         fixed !== null && !fixed.exact ? parseSearch(`search ${fixed.rest}`.trim()) : null;
       if (retry !== null) parsed = { ...retry, score: Math.min(retry.score, 0.8) };
     }
-    return parsed === null
-      ? null
-      : { slots: { engine: parsed.engine, query: parsed.query }, score: parsed.score };
+    if (parsed === null) return null;
+    const { engine, query, score } = parsed;
+    const browser = split?.browser ?? parsed.browser;
+    return { slots: { engine, query, ...(browser == null ? {} : { browser }) }, score };
   },
 
-  async run({ engine, query }, ctx) {
+  async run({ engine, query, browser: asked }, ctx) {
     const { label, url: base } = ENGINES[engine];
     const url = `${base}${encodeURIComponent(query)}`;
+    const browser = resolveBrowser(asked, ctx);
     let opened = false;
     try {
-      opened = await ctx.services.ui.openExternal(url);
+      opened = await openIn(ctx.services.ui, url, browser);
     } catch (error) {
       ctx.logger.warn('Could not open a web search:', failureForLog(error));
     }
@@ -161,13 +196,31 @@ export const webSearchCommand = defineCommand<WebSearchSlots>({
       copyText: query,
     };
     if (!opened) {
-      const failure = browserFailure(ctx);
+      const failure = browserFailure(ctx, browser);
       return { cards: [card, ...failure.cards], speech: failure.speech, failed: true };
     }
+    const where = browser === undefined ? '' : ` in ${BROWSER_TITLES[browser]}`;
     return {
       cards: [card],
-      speech: `Searching ${label} for ${spoken(query)}.`,
+      speech: `Searching ${label} for ${spoken(query)}${where}.`,
       autoCloseMs: 3000,
     };
   },
 });
+
+/** Things of a browser, words that name nothing, the user's own things and files: "open … in chrome" searches for none of them. */
+const NOTHING_TO_SEARCH =
+  /\b(?:tabs?|windows?|incognito|private|settings|downloads|history|bookmarks|extensions)\b|^(?:my|our)\b|^(?:it|that|this|them|something|anything|the\s+(?:app|page|link)|app|page|link)$|\\|\.[a-z0-9]{1,8}(?=\s|$)/;
+
+/** "open amazon prime in brave": a thing that is no site by its name and no address is searched for in that browser. */
+function openedUnknown(text: string) {
+  const asked = openedInBrowser(text, OPEN_BROWSER_AT_START);
+  if (asked === null || asked.browser === null || !asked.exact) return null;
+  const target = tidyQuery(asked.target.replace(DESCRIPTOR, ''));
+  if (target === '' || target.split(' ').length > MAX_OPENED_WORDS || goesOn(target)) return null;
+  if (NOTHING_TO_SEARCH.test(target) || findKnownSite(target) !== null) return null;
+  if (!target.includes(' ') && parseWebsite(target) !== null) return null;
+  const slots: WebSearchSlots = { engine: DEFAULT_ENGINE, query: target, browser: asked.browser };
+  // Above opening an app of that name (0.93): a browser was named.
+  return { slots, score: 0.94 };
+}

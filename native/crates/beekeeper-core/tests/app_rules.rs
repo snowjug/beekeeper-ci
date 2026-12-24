@@ -64,6 +64,26 @@ fn a_change_from_a_page_is_taken_where_every_value_fits_its_field() {
 }
 
 #[test]
+fn a_window_changes_only_what_the_electron_app_lets_it() {
+    let writes: serde_json::Value =
+        serde_json::from_str(include_str!("../generated/settings-writes.json")).unwrap();
+    let cases = writes["cases"].as_array().unwrap();
+    assert!(cases.len() > 10);
+    for case in cases {
+        let role = case[0].as_str().unwrap();
+        let mut refused = settings::refused_fields(role, &case[1]);
+        refused.sort();
+        let mut expected: Vec<String> = serde_json::from_value(case[2].clone()).unwrap();
+        expected.sort();
+        assert_eq!(refused, expected, "{role} {}", case[1]);
+    }
+    assert_eq!(
+        settings::refused_fields("onboarding", &json!(null)),
+        ["settings"]
+    );
+}
+
+#[test]
 fn a_microphone_chosen_in_the_electron_app_is_left_to_the_system() {
     let stored =
         json!({ "voice": { "micDeviceId": "an-id-of-the-electron-page", "language": "hi" } });

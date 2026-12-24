@@ -437,6 +437,18 @@ describe('save', () => {
     expect(harness.store.getState().actions.save).toBe('idle');
   });
 
+  it('shows no folder after Save as, whose file is not the one it would show', async () => {
+    const harness = createHarness({
+      handlers: { 'studio:save': () => ({ ok: true, path: 'C:\\Users\\me\\copy.png' }) },
+    });
+    await open(harness);
+    await act(async () => {
+      await harness.controller.save(true);
+    });
+    expect(useToastStore.getState().toasts[0]).toMatchObject({ message: 'copy.png' });
+    expect(useToastStore.getState().toasts[0]?.action).toBeUndefined();
+  });
+
   it('shows why saving failed', async () => {
     const harness = createHarness({
       handlers: { 'studio:save': () => ({ ok: false, message: 'Could not save the screenshot.' }) },
