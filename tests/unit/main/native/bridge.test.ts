@@ -7,10 +7,11 @@ const source = readFileSync(join(process.cwd(), 'native', 'ui', 'bridge.js'), 'u
 
 interface Bridge {
   on(channel: string, listener: (payload: unknown) => void): () => void;
+  invoke(channel: string, input?: unknown): Promise<unknown>;
 }
 
-/** The Rust app's bridge on a stand-in for Tauri; `emit` is what the app sends. */
-function load(events: Array<[string, boolean]>) {
+/** The Rust app's bridge on a stand-in for Tauri; `emit` is what the app sends, `commands` what the page asked for. */
+function load(events: Array<[string, boolean]>, role = 'assistant') {
   const handlers = new Map<string, (event: { payload: unknown }) => void>();
   const current = {
     listen: (channel: string, handler: (event: { payload: unknown }) => void) => {
@@ -18,21 +19,35 @@ function load(events: Array<[string, boolean]>) {
       return Promise.resolve();
     },
   };
+  const commands: string[] = [];
   const window: Record<string, unknown> = {
-    __BEEKEEPER__: { role: 'assistant', events },
+    __BEEKEEPER__: { role, events },
     __TAURI__: {
       webviewWindow: { getCurrentWebviewWindow: () => current },
-      core: { invoke: () => Promise.resolve(null) },
+      core: {
+        invoke: (command: string) => {
+          if (command.startsWith('ipc')) commands.push(command);
+          return Promise.resolve(null);
+        },
+      },
     },
   };
   runInNewContext(source, { window, console, queueMicrotask });
   return {
     bridge: window['beekeeper'] as Bridge,
     emit: (channel: string, payload: unknown) => handlers.get(channel)?.({ payload }),
+    commands,
   };
 }
 
 describe('the bridge of the Rust app', () => {
+  it('answers a pin at once and in order, but copies and saves off the main thread', async () => {
+    const { bridge, commands } = load([], 'pin');
+    for (const type of ['move', 'copy', 'close', 'save']) {
+      await bridge.invoke('pin:action', { type });
+    }
+    expect(commands).toEqual(['ipc', 'ipc_slow', 'ipc', 'ipc_slow']);
+  });
   it('hands on the events that came before the page listened in their order, across channels', async () => {
     const { bridge, emit } = load([
       ['assistant:show', true],

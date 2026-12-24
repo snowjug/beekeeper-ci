@@ -291,6 +291,13 @@ pub fn ipc(
     Ok(match channel.as_str() {
         "app:info" => app_info(&window),
         "pin:getInfo" => pins::info(&app, window.label()),
+        // Answered here, in the order that they came: see bridge.js. Its copy and save go to `ipc_slow`.
+        "pin:action" => pins::act(
+            &app,
+            window.label(),
+            &input,
+            &app.state::<Desk>().stops.confirmed(),
+        )?,
         "updates:state" => app.state::<updates::Updates>().state(),
         "app:log" => {
             log_from_page(role, &input)?;

@@ -182,17 +182,24 @@ pub fn act(app: &AppHandle, label: &str, input: &Value, pressed: &Ticket) -> Res
     Ok(Value::Null)
 }
 
-/// Runs `act`, which writes: not once stopped, nor in read-only mode.
-fn write<T>(app: &AppHandle, pressed: &Ticket, act: impl FnOnce() -> T) -> Result<T, String> {
+/// Runs `act`, which writes: not once stopped, nor in read-only mode, nor once its pin is closed, also while it
+/// waits for the clipboard.
+fn write<T>(
+    app: &AppHandle,
+    label: &str,
+    pressed: &Ticket,
+    act: impl FnOnce() -> T,
+) -> Result<T, String> {
     if app.state::<Shell>().read_only() {
         return Err("Read-only mode is on".to_string());
     }
     if pressed.ended() {
         return Err("Stopped".to_string());
     }
-    let (stopped, app) = (pressed.clone(), app.clone());
+    let (stopped, label) = (pressed.clone(), label.to_string());
+    let (closing, app) = (app.clone(), app.clone());
     Ok(guarded(
-        move || stopped.ended(),
+        move || stopped.ended() || closing.state::<Pins>().get(&label).is_none(),
         move || app.state::<Shell>().read_only(),
         act,
     ))
@@ -206,11 +213,10 @@ fn run(app: &AppHandle, label: &str, action: Action, pressed: &Ticket) -> Result
     let failed = |error: tauri::Error| error.to_string();
     match action {
         Action::Close => close(app, label),
-        Action::Copy => {
-            write(app, pressed, || platform.copy_image(&pin.png))?.map_err(|error| error.message)?
-        }
+        Action::Copy => write(app, label, pressed, || platform.copy_image(&pin.png))?
+            .map_err(|error| error.message)?,
         Action::Save => {
-            let path = write(app, pressed, || {
+            let path = write(app, label, pressed, || {
                 platform.save_capture(&studio::stem(), &pin.png)
             })?
             .map_err(|error| error.message)?;
@@ -292,9 +298,13 @@ pub fn close(app: &AppHandle, label: &str) {
     shell::forget_page(app, label);
 }
 
+/// The labels of the pins' windows.
+pub fn labels(app: &AppHandle) -> Vec<String> {
+    app.state::<Pins>().lock().keys().cloned().collect()
+}
+
 fn close_all(app: &AppHandle) {
-    let labels: Vec<String> = app.state::<Pins>().lock().keys().cloned().collect();
-    for label in labels {
+    for label in labels(app) {
         close(app, &label);
     }
 }
@@ -364,10 +374,19 @@ pub fn menu_event(app: &AppHandle, event: MenuEvent) {
     };
     let pressed = app.state::<Desk>().stops.confirmed();
     let (app, label) = (app.clone(), label.to_string());
-    // Copy and Save write to the clipboard and the disk: off the main thread.
-    tauri::async_runtime::spawn_blocking(move || {
-        if let Err(why) = run(&app, &label, action, &pressed) {
+    let writes = matches!(action, Action::Copy | Action::Save);
+    let act = move || {
+        // A closed pin's copy that was held back is not told of.
+        if let Err(why) = run(&app, &label, action, &pressed)
+            && app.state::<Pins>().get(&label).is_some()
+        {
             desk::notify(&app, "Pinned screenshot", &why);
         }
-    });
+    };
+    // Copy and Save write to the clipboard and the disk: off the main thread. The rest stays in its order.
+    if writes {
+        tauri::async_runtime::spawn_blocking(act);
+    } else {
+        act();
+    }
 }

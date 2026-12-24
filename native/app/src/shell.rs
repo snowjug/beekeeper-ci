@@ -568,6 +568,9 @@ fn repaint(app: &AppHandle) {
     for page in other_pages(app) {
         send(app, page, "theme:changed", appearance(app));
     }
+    for pin in pins::labels(app) {
+        send(app, &pin, "theme:changed", appearance(app));
+    }
 }
 
 fn other_pages(app: &AppHandle) -> impl Iterator<Item = &'static str> {

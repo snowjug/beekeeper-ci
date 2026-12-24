@@ -42,7 +42,8 @@ fn each_window_may_call_and_receive_only_its_own_channels() {
 
 #[test]
 fn every_kept_page_that_may_hear_the_settings_or_the_look_is_told() {
-    // The bar is told first; the glow's window is made anew each time; this version has no pin or worker window yet.
+    // The bar is told first; the glow's window is made anew each time; pins are told by their windows' labels; this
+    // version has no worker window yet.
     let elsewhere = ["assistant", "edgeGlow", "pin", "worker"];
     let roles = [
         "assistant",
