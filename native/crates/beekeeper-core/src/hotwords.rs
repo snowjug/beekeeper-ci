@@ -12,6 +12,11 @@ const MOST_WORDS: usize = 4;
 /// Too many hot words make the recogniser hear them where they were not said.
 const MOST_PHRASES: usize = 300;
 
+/// What each token costs in a split of a hot word, so that the fewest tokens win, as the model writes words ("code" as
+/// "co de", not "co d e"): the plain ranks matched its splits of 866 of 957 words and cut hot words short ("visual
+/// studio cod"), this 942.
+const TOKEN_COST: f64 = 2.0;
+
 /// The vocabulary ("token score" lines) of a model from its tokens.txt ("token id" lines). The ids are in the order of
 /// how common the tokens are, which the scores keep.
 pub fn vocabulary(tokens: &str) -> String {
@@ -19,7 +24,7 @@ pub fn vocabulary(tokens: &str) -> String {
         .lines()
         .filter_map(|line| line.rsplit_once(' '))
         .filter_map(|(token, id)| Some((token, id.trim().parse::<u32>().ok()?)))
-        .map(|(token, id)| format!("{token}\t{:.4}\n", -f64::from(id + 2).ln()))
+        .map(|(token, id)| format!("{token}\t{:.4}\n", -f64::from(id + 2).ln() - TOKEN_COST))
         .collect()
 }
 
@@ -155,7 +160,7 @@ mod tests {
         );
         assert_eq!(
             vocabulary("<blk> 0\n▁you 21\nbad line\n"),
-            "<blk>\t-0.6931\n▁you\t-3.1355\n"
+            "<blk>\t-2.6931\n▁you\t-5.1355\n"
         );
     }
 }
