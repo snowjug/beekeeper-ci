@@ -1303,6 +1303,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .models_with(move |settings| asking.state::<Models>().providers(&asking, settings));
     let settings = app.state::<Shell>().settings();
     app.state::<Models>().follow(app, &settings);
+    app.state::<Models>().resume(&settings);
     app.manage(listen::Ears::new(app, &models));
     app.manage(dictation::state(app));
     let dictating = app.clone();
