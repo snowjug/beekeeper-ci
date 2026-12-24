@@ -37,7 +37,8 @@ nothing and copies instead, unless on Windows Beekeeper itself runs as administr
 ## The first-run screen
 
 It opens at the start until the settings say that it was finished or skipped, and shows the Electron app's screens
-without what the Rust app lacks: no Circle to Search, no "Light" voice and no mention of a settings window. The tray's
+without what the Rust app lacks: no Circle to Search, no "Light" voice, no mention of a settings window and no claim of
+Hindi commands (dictation hears Hindi). The tray's
 **Welcome tour** and the bar's **Settings** open it again, and the tray's **Listen for the wake word** switches the wake
 word; turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login" elsewhere) registers this
 app with the system; the Electron app's setting of that name starts only the Electron app.

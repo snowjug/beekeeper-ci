@@ -17,9 +17,13 @@ describe('the first-run screens of the Rust app', () => {
     const { user } = renderApp();
     await heading('Meet Beekeeper');
     expect(screen.getByText('Voice & text commands')).toBeInTheDocument();
+    expect(screen.getByText('English commands, Hindi dictation')).toBeInTheDocument();
     expect(screen.queryByText('Circle to Search')).not.toBeInTheDocument();
 
     await goTo(user, 'language');
+    expect(
+      screen.getByText('Commands are read in English; dictation also types Hindi.'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Best/ })).toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: /Light/ })).not.toBeInTheDocument();
 
