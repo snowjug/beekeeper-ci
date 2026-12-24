@@ -57,6 +57,8 @@ const FLUSH_MS: u32 = 2000;
 const RESUMED_MS: u32 = 40;
 /// Sound after a flush that is louder than this may be a soft word, half what counts as speech.
 const SOFT_RMS: f32 = LEAST_THRESHOLD / 2.0;
+/// This much of it: a click is shorter.
+const SOFT_LEAST_MS: u32 = 40;
 /// Words that stand this long are stable enough to get ready for.
 const STABLE_MS: u32 = 200;
 /// After this much speech a pause may be a breath in a long sentence.
@@ -220,18 +222,24 @@ fn rms(samples: &[f32]) -> f32 {
 
 /// Whether two readings have the same words, whatever their case and punctuation.
 fn same_words(a: &str, b: &str) -> bool {
-    let letters = |text: &str| -> Vec<String> {
-        text.split_whitespace()
-            .map(|word| {
-                word.chars()
-                    .filter(|c| c.is_alphanumeric())
-                    .flat_map(char::to_lowercase)
-                    .collect::<String>()
-            })
-            .filter(|word| !word.is_empty())
-            .collect()
-    };
-    letters(a) == letters(b)
+    words_of(a) == words_of(b)
+}
+
+/// Whether `new` says all that `old` does, and maybe more.
+fn goes_on_from(old: &str, new: &str) -> bool {
+    words_of(new).starts_with(&words_of(old))
+}
+
+fn words_of(text: &str) -> Vec<String> {
+    text.split_whitespace()
+        .map(|word| {
+            word.chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(char::to_lowercase)
+                .collect::<String>()
+        })
+        .filter(|word| !word.is_empty())
+        .collect()
 }
 
 pub struct Listening<R> {
@@ -245,8 +253,8 @@ pub struct Listening<R> {
     audio: Vec<f32>,
     /// The recogniser was given silence: it takes no more audio unless the speech goes on.
     flushed: bool,
-    /// Sound came after the flush that the recogniser has not read.
-    unread: bool,
+    /// Sound that came after the flush, too soft or short to count as speech, which the recogniser has not read.
+    soft_ms: u32,
     stable_ms: u32,
     /// The standing words that a flush has already looked behind.
     checked: String,
@@ -267,7 +275,7 @@ impl<R: Streaming> Listening<R> {
             told: String::new(),
             audio: Vec::new(),
             flushed: false,
-            unread: false,
+            soft_ms: 0,
             stable_ms: 0,
             checked: String::new(),
             likely: String::new(),
@@ -301,7 +309,9 @@ impl<R: Streaming> Listening<R> {
             self.reread(rate, &mut events);
         } else {
             // Too soft or too short to be taken as going on, but maybe a word: it is read before the end.
-            self.unread |= level > SOFT_RMS.max(self.voice.floor * 2.0);
+            if level > SOFT_RMS.max(self.voice.floor * 2.0) {
+                self.soft_ms = self.soft_ms.saturating_add(ms);
+            }
             self.stable_ms = self.stable_ms.saturating_add(ms);
         }
 
@@ -358,19 +368,27 @@ impl<R: Streaming> Listening<R> {
 
     fn flush(&mut self, rate: u32) -> String {
         self.flushed = true;
-        self.unread = false;
+        self.soft_ms = 0;
         let silence = vec![0.0; (u64::from(rate) * u64::from(FLUSH_MS) / 1000) as usize];
         self.recognizer.accept(&silence, rate)
     }
 
-    /// Has every word said so far: what came after the last flush is read with the rest, and flushed out.
+    /// Has every word said so far: a soft word after the last flush is read with the rest, and flushed out. A click or a
+    /// breath there does not change the words.
     fn read_all(&mut self, rate: u32, events: &mut Vec<Event>) {
-        if self.flushed && self.unread {
+        let soft = self.flushed && self.soft_ms >= SOFT_LEAST_MS;
+        let flushed = soft.then(|| self.words.clone());
+        if soft {
             self.reread(rate, events);
         }
         if !self.flushed {
             let words = self.flush(rate);
             self.heard(words, 0, events);
+        }
+        if let Some(flushed) = flushed
+            && !goes_on_from(&flushed, &self.words)
+        {
+            self.words = flushed;
         }
     }
 

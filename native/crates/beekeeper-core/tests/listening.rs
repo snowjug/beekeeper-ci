@@ -1,5 +1,8 @@
 //! When a listening ends, with a recogniser that says what a test tells it to.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use beekeeper_core::listening::{Event, Listening, Mode, Recorded, Streaming, to_16k};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::reflex::Habits;
@@ -21,6 +24,8 @@ struct Script {
     reached: Vec<u32>,
     silenced: bool,
     garbled: bool,
+    /// How often it was told to start anew.
+    resets: Rc<Cell<u32>>,
 }
 
 impl Streaming for Script {
@@ -50,9 +55,11 @@ impl Streaming for Script {
     }
 
     fn reset(&mut self) {
+        self.resets.set(self.resets.get() + 1);
         *self = Script {
             words: std::mem::take(&mut self.words),
             lag_ms: self.lag_ms,
+            resets: Rc::clone(&self.resets),
             ..Script::default()
         };
     }
@@ -207,6 +214,36 @@ fn nobody_speaking_is_told_after_eight_seconds() {
         [(8000, Event::Nothing)]
     );
     assert!(listening.is_over());
+}
+
+#[test]
+fn a_click_or_breath_after_a_flush_leaves_the_words_as_they_were() {
+    for (chunks, rereads) in [(1, 0), (3, 1)] {
+        let resets = Rc::new(Cell::new(0));
+        let script = Script {
+            words: vec![(120, "volume up"), (220, "volume app")],
+            resets: Rc::clone(&resets),
+            ..Script::default()
+        };
+        let mut listening = Listening::new(Mode::Command, script);
+        let mut clock = 0;
+        feed(&mut listening, true, 200, &mut clock);
+        feed(&mut listening, false, 60, &mut clock);
+        let mut events = Vec::new();
+        for _ in 0..chunks {
+            events.extend(listening.push(&[0.01; CHUNK], RATE, &judge));
+        }
+        events.extend(
+            feed(&mut listening, false, 200, &mut clock)
+                .into_iter()
+                .map(|(_, event)| event),
+        );
+        assert!(
+            events.contains(&Event::Final("volume up".into())),
+            "{events:?}"
+        );
+        assert_eq!(resets.get(), rereads, "{chunks} chunks");
+    }
 }
 
 #[test]
