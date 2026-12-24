@@ -70,7 +70,7 @@ It is also the foundation of something bigger. **The Hive** is the plan to grow 
 
 |                    | A typical cloud assistant             | **Beekeeper**                                                                                                      |
 | ------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| **Your voice**     | Streamed to a server to be understood | Recognised and spoken on your PC; the models load when you talk and are released when idle                         |
+| **Your voice**     | Streamed to a server to be understood | Recognised and spoken on your PC; the models stay loaded on mains power and are released when idle on battery      |
 | **Hindi**          | Added later, often English first      | Hindi, Hinglish and mixed sentences work in every command, and replies come back in Hindi                          |
 | **Your screen**    | Uploaded to be read                   | Circle to Search and Capture Studio read it with offline OCR; screenshots stay in memory until you save them       |
 | **Privacy**        | An account and telemetry              | No account, no telemetry; every network call is listed in [PRIVACY.md](PRIVACY.md)                                 |
@@ -692,10 +692,10 @@ more, loaded a few seconds after the start); on battery without the wake word th
 idle minutes (`BEEKEEPER_SPEECH_IDLE_MS` changes that; the wake word's own model is kept while it listens, and for fifteen
 minutes after it is turned off or paused):
 
-| Speech model               | When it is loaded                         | Extra memory | Time                                                                                      |
-| -------------------------- | ----------------------------------------- | ------------ | ----------------------------------------------------------------------------------------- |
-| Natural voice (Supertonic) | when the bar opens with spoken replies on | ~270 MB      | first reply after a pause ~4 s (load + speak), then ~0.8 s for a short Hindi line         |
-| Whisper small              | as soon as you start listening            | ~950 MB      | ~9 s to load, so the first request after a pause is slower; then ~2 s for a short request |
+| Speech model               | When it is loaded                                                                   | Extra memory | Time                                                                                              |
+| -------------------------- | ----------------------------------------------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------- |
+| Natural voice (Supertonic) | at the start (wake word on or mains power), else when the bar opens with replies on | ~270 MB      | first reply after an idle release ~4 s (load + speak), then ~0.8 s for a short Hindi line         |
+| Whisper small              | at the start (wake word on or mains power), else as soon as you start listening     | ~950 MB      | ~9 s to load, paid only by the first request after an idle release; then ~2 s for a short request |
 
 After the idle release the process tree is back to ~215 MB. The figures come from a laptop CPU without a GPU; a faster
 machine is quicker, and Whisper base (Settings > Voice) is smaller and faster but less accurate, especially for Hindi.
@@ -718,7 +718,8 @@ too, and a new idle budget is set and measured before they ship.
   Capture Studio and Circle to Search never need it. Downloads are checked against pinned SHA-256 sums; if Windows reports
   that it cannot unpack the voice, make sure `C:\Windows\System32\tar.exe` exists (Windows 10 1803 and later ship it).
 - **Beekeeper does not understand me** - open Settings > Voice and pick _Accurate recognition (Whisper small)_ and the language
-  you speak (or _Auto_). The first request after a pause takes a couple of seconds while the models load. Brand names can still
+  you speak (or _Auto_). On battery without the wake word, the first request after a few idle minutes waits a few seconds
+  while the models load. Brand names can still
   be misheard ("open crow" for Chrome): speak slowly or type them.
 - **The voice sounds like the old Windows voice** - the natural voice is not downloaded yet (or failed to start), so Beekeeper
   fell back to Windows. Settings > Voice shows its status and a _Download_ button.
