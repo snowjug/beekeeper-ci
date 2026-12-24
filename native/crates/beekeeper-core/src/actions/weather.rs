@@ -641,7 +641,7 @@ fn copy_text(forecast: &Forecast) -> String {
         current.summary.to_lowercase(),
         current.feels_like
     )];
-    if let Some(today) = forecast.days.first() {
+    if let Some(today) = today_of(forecast) {
         lines.push(format!(
             "Today: {}, high {}°{unit}, low {}°{unit}, {}% chance of rain",
             today.summary.to_lowercase(),
@@ -702,31 +702,41 @@ fn city_of(place: &str) -> &str {
         .unwrap_or(place)
 }
 
+/// Today's forecast, never another day's: none where today came without its values.
+fn today_of(forecast: &Forecast) -> Option<&Day> {
+    day_of(forecast, &Value::Null).and_then(|at| forecast.days.get(at))
+}
+
 /// Today's weather where this PC is, for the daily briefing (its card's line and what is said); none without it.
 pub(super) fn today(run: &Run) -> Option<(String, String)> {
     let forecast = forecast(run, None).ok()?;
-    let day = forecast.days.first()?;
     let city = city_of(&forecast.place);
     let unit = if forecast.units == "imperial" {
         "F"
     } else {
         "C"
     };
-    let (temp, high, low) = (forecast.current.temp, day.temp_max, day.temp_min);
+    let temp = forecast.current.temp;
     let summary = forecast.current.summary.to_lowercase();
-    let chance = day.precip_chance;
-    let (rain, rain_said) = if chance >= 50 {
-        (
-            format!(", {chance}% chance of rain"),
-            format!(", with a {chance} percent chance of rain"),
-        )
-    } else {
-        Default::default()
-    };
-    Some((
-        format!("**{city}** — {temp}°{unit}, {summary} (high {high}°, low {low}°{rain})"),
-        format!("In {city} it's {temp} degrees and {summary}, with a high of {high}{rain_said}."),
-    ))
+    let (mut line, mut said) = (
+        format!("**{city}** — {temp}°{unit}, {summary}"),
+        format!("In {city} it's {temp} degrees and {summary}"),
+    );
+    if let Some(day) = today_of(&forecast) {
+        let (high, low, chance) = (day.temp_max, day.temp_min, day.precip_chance);
+        let (rain, rain_said) = if chance >= 50 {
+            (
+                format!(", {chance}% chance of rain"),
+                format!(", with a {chance} percent chance of rain"),
+            )
+        } else {
+            Default::default()
+        };
+        line.push_str(&format!(" (high {high}°, low {low}°{rain})"));
+        said.push_str(&format!(", with a high of {high}{rain_said}"));
+    }
+    said.push('.');
+    Some((line, said))
 }
 
 pub(super) fn weather(slots: &Value, run: &Run) -> Outcome {

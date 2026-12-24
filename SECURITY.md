@@ -1944,6 +1944,11 @@ the Electron app's (`native/PARITY.md`). Its boundary:
 - "Snap this window left", "tile my windows" and the like move windows only while Settings > Tools has arranging windows
   on, never in read-only mode, never Beekeeper's own windows, the desktop or the taskbar, and only the window that was in
   front, the ones named, or those on its monitor. Where they were is kept in memory for half an hour, to put them back.
+- Finding files looks only while Settings > Tools has it on and Guardian may read files: at names, sizes and dates in
+  your Documents, Desktop, Downloads and Pictures folders, five folders deep, never through a link, a hidden file or
+  Beekeeper's, Windows' or a key folder. Nothing is indexed. "open 2" opens only a document, picture, sound or video of
+  the list shown, looked at again first, never a program, and nothing in read-only mode; a folder is only shown. The
+  names and paths go to no model or search engine off this PC, and the history keeps none.
 - It starts at sign-in only while `general.startWithWindows` is on (the switch of the settings window or of the tray,
   shared with the Electron app), in a release build, under its own name ("Beekeeper Rust"): in your Run key on Windows,
   in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; off, the entry is removed. No other page can change it.

@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use serde_json::Value;
 
 use crate::apps::InstalledApp;
+use crate::commands::time::unit_ms;
 use crate::commands::{self, Context, Zone};
 use crate::listener::Audio;
 use crate::pace::{Pace, names_one_app, pace};
@@ -285,26 +286,32 @@ fn same_words(a: &str, b: &str) -> bool {
     words_of(a) == words_of(b)
 }
 
-/// Whether `new` says all that `old` does, and maybe more: its words as they were (articles aside, which a recogniser takes
-/// back and adds as it hears on), or, where it has more of them, in their order but for one word of three or more (one in
-/// five of long ones) that was only heard better, beginning the same ("fifty", "fifteen"). What cannot be taken back, such
-/// as closing, only ever goes on.
-fn goes_on_from(old: &str, new: &str) -> bool {
+/// Whether `new` says all that `old` does, and maybe more: the words as they were (see `compared`), or, where it has more of
+/// them, in their order but for one word of three or more (one in five of long ones) that was only heard better in its
+/// place, beginning the same ("fifty", "fifteen"). With `only_goes_on`, or a word of a command that closes or cancels,
+/// there is no such word.
+fn goes_on_from(old: &str, new: &str, only_goes_on: bool) -> bool {
     let (heard, again) = (words_of(old), words_of(new));
-    let (old, new) = (without_articles(&heard), without_articles(&again));
+    let (old, new) = (compared(&heard), compared(&again));
     if old.is_empty() {
         return again.starts_with(&heard);
     }
     if new.starts_with(&old) {
         return true;
     }
-    // Words with a negation are never given up for the same without it ("do not forget that").
-    let negates = |words: &[String]| words.iter().any(|word| NEGATIONS.contains(&word.as_str()));
+    // A negation heard only now is never given up for the words without it ("do not forget that").
+    let negations = |words: &[String]| {
+        let negated = words
+            .iter()
+            .filter(|word| NEGATIONS.contains(&word.as_str()));
+        negated.count()
+    };
     let places = places_in(&old, &new);
-    if negates(&new) && !negates(&old) {
+    if negations(&new) > negations(&old) {
         return places.iter().flatten().count() * 2 >= old.len();
     }
-    if new.len() <= old.len()
+    if only_goes_on
+        || new.len() <= old.len()
         || old.len() < 3
         || old.iter().any(|word| ONLY_GOES_ON.contains(&word.as_str()))
     {
@@ -331,27 +338,23 @@ const NEGATIONS: &[&str] = &["cannot", "cant", "dont", "never", "no", "not"];
 /// Words of commands that act on what they name, at once or for good.
 #[rustfmt::skip]
 const ONLY_GOES_ON: &[&str] = &[
-    "cancel", "clear", "close", "delete", "empty", "end", "exit", "kill", "quit", "remove", "shut", "terminate",
-];
-/// Words before which "a" or "an" is a quantity or a time of day, not an article.
-#[rustfmt::skip]
-const COUNTED: &[&str] = &[
-    "day", "days", "hour", "hours", "m", "min", "mins", "minute", "minutes", "percent", "sec", "secs", "second",
-    "seconds", "week", "weeks",
+    "cancel", "clear", "close", "delete", "empty", "end", "exit", "kill", "quit", "remove", "shut", "stop", "terminate",
 ];
 
-fn without_articles(words: &[String]) -> Vec<String> {
-    let article = |at: usize| match words[at].as_str() {
-        "the" => true,
-        "a" | "an" => words
+/// The words that two readings are compared by: without articles, but with "one" for an "a" or "an" that counts a unit
+/// ("a minute", "7 a m").
+fn compared(words: &[String]) -> Vec<String> {
+    let counts = |at: usize| {
+        words
             .get(at + 1)
-            .is_none_or(|next| !COUNTED.contains(&next.as_str())),
-        _ => false,
+            .is_some_and(|next| next == "percent" || unit_ms(next).is_some())
     };
-    (0..words.len())
-        .filter(|&at| !article(at))
-        .map(|at| words[at].clone())
-        .collect()
+    let word = |(at, word): (usize, &String)| match word.as_str() {
+        "the" => None,
+        "a" | "an" => counts(at).then(|| "one".to_string()),
+        _ => Some(word.clone()),
+    };
+    words.iter().enumerate().filter_map(word).collect()
 }
 
 /// Whether `other` may be `word` heard better: they begin the same.
@@ -554,6 +557,9 @@ impl<R: Streaming> Listening<R> {
     fn read_all(&mut self, rate: u32, events: &mut Vec<Event>) {
         let soft = self.flushed && self.soft_ms >= SOFT_LEAST_MS;
         let flushed = soft.then(|| self.words.clone());
+        // A command that cannot be taken back, or takes open text, only ever goes on.
+        let (judged, pace, command) = &self.judged;
+        let only_goes_on = *command && *pace == Pace::Later && *judged == self.words;
         if soft {
             self.reread(rate, events);
         }
@@ -562,7 +568,7 @@ impl<R: Streaming> Listening<R> {
             self.heard(words, 0, events);
         }
         if let Some(flushed) = flushed
-            && !goes_on_from(&flushed, &self.words)
+            && !goes_on_from(&flushed, &self.words, only_goes_on)
         {
             self.words = flushed;
         }

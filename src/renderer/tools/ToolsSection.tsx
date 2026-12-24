@@ -16,12 +16,26 @@ export function ToolsSection() {
   return inNativeApp() ? <NativeTools /> : <AllTools />;
 }
 
-/** The Rust app arranges windows and runs saved workflows by voice, and has none of the other tools. */
+/** The Rust app looks for files, arranges windows and runs saved workflows by voice, and has none of the other tools yet. */
 function NativeTools() {
-  const { workflows } = useView();
+  const { tools, workflows } = useView();
   const run = useWorkflowsSwitch('enabled');
+  const files = useToolsSwitch('files');
   return (
     <SectionPage section="tools">
+      <SettingsGroup title="Files and folders">
+        <ToggleRow
+          label="Look for files and folders"
+          description="“Find PDFs from last month in downloads”"
+          more={
+            'Ask for them in plain words in the bar ("find PDFs about taxes from last month in downloads"), then "open 1" or "show 2 in explorer". ' +
+            'It looks at the names in your Documents, Desktop, Downloads and Pictures folders, shows what it found and opens a file only when you say so. It all stays on this PC.'
+          }
+          checked={tools.files}
+          onChange={files.change}
+          below={files.notice}
+        />
+      </SettingsGroup>
       <WindowsGroup />
       <SettingsGroup title="Workflows">
         <ToggleRow

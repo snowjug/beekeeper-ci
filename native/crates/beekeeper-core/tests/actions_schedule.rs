@@ -92,6 +92,8 @@ impl Desk {
             memory: &Mutex::default(),
             memory_on: false,
             arrange_on: false,
+            files_on: false,
+            files_denied: false,
         };
         let outcome = answer(text, intent.as_ref(), &run);
         self.turns.borrow_mut().push(Turn {

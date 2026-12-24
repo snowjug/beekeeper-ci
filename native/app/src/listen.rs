@@ -435,12 +435,15 @@ fn run(
                 return Err(MICROPHONE_OFF.to_string());
             }
         }
-        // For the latency log: how far behind the audio this thread is when the end comes, before any second reading:
-        // what waits to be read, which is nothing when it keeps up.
+        // For the latency log: the audio that still waits to be read when the end comes, before any second reading;
+        // nothing when this thread keeps up. A phrase of dictation goes on, so its audio cannot be counted.
         let behind = if listening.is_over() {
-            audio.try_iter().count() as u64 * u64::from(CHUNK_MS)
+            format!(
+                "-behind{}",
+                audio.try_iter().count() as u64 * u64::from(CHUNK_MS)
+            )
         } else {
-            0
+            String::new()
         };
         for event in events {
             if control.load(Ordering::Acquire) == CANCEL {
@@ -471,7 +474,7 @@ fn run(
                         return Err(MICROPHONE_OFF.to_string());
                     }
                     // For the latency log: what was waited for, and the lag.
-                    latency::reached(&format!("ended-{:?}-behind{behind}", listening.pace()));
+                    latency::reached(&format!("ended-{:?}{behind}", listening.pace()));
                     latency::reached("recognized");
                     heard(Heard::Final { text, lang });
                 }
