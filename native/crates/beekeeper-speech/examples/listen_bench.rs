@@ -209,6 +209,11 @@ fn time(
                     - f64::from(listener.ago_ms()) / 1000.0)
                     .max(0.0);
                 timed.wake = Some(ms(clock - phrase_end));
+                eprintln!(
+                    "wake: {} ms of audio after the phrase, then {} ms of work",
+                    ms(((at + 1) * size) as f64 / f64::from(rate) - phrase_end),
+                    ms(clock - ((at + 1) * size) as f64 / f64::from(rate))
+                );
                 from = (phrase_end * f64::from(rate)) as usize;
                 start = start.max(phrase_end);
                 break;
