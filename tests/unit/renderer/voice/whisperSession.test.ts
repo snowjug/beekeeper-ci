@@ -185,9 +185,49 @@ describe('WhisperRecognitionSession', () => {
     const session = new WhisperRecognitionSession(transcribe, handlers(), () => 1);
     feedSeconds(session, 1);
     session.anticipate();
-    feedSeconds(session, 0.5);
+    session.feed(new Float32Array(8000), 16_000);
     expect(await session.finish()).toBe('open youtube');
     expect(transcribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads it all again when a sound that the detector never counted came after the pause', async () => {
+    const transcribe = vi
+      .fn()
+      .mockResolvedValueOnce(result('close notepad'))
+      .mockResolvedValueOnce(result('close notepad tomorrow'));
+    const session = new WhisperRecognitionSession(transcribe, handlers(), () => 1, {
+      threshold: () => 0.05,
+    });
+    feedSeconds(session, 1);
+    session.anticipate();
+    session.feed(new Float32Array(1600).fill(0.1), 16_000);
+    expect(await session.finish()).toBe('close notepad tomorrow');
+  });
+
+  it('judges a reading that was ready before the question was known only once it is', async () => {
+    let answering = false;
+    let told: () => void = () => undefined;
+    const known = new Promise<void>((resolve) => {
+      told = resolve;
+    });
+    const session = new WhisperRecognitionSession(
+      vi.fn(() => Promise.resolve(result('okay'))),
+      handlers(),
+      () => 1,
+      {
+        get answering(): boolean {
+          return answering;
+        },
+        known: () => known,
+      },
+    );
+    feedSeconds(session, 1);
+    session.anticipate();
+    const finished = session.finish();
+    await Promise.resolve();
+    answering = true;
+    told();
+    expect(await finished).toBe('okay');
   });
 
   it('reads it all again when more was said after the pause', async () => {

@@ -433,6 +433,161 @@ impl Default for OfflineRecognizerResult {
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
+pub struct OnlineTransducerModelConfig {
+    pub encoder: *const c_char,
+    pub decoder: *const c_char,
+    pub joiner: *const c_char,
+}
+
+impl Default for OnlineTransducerModelConfig {
+    fn default() -> Self {
+        // SAFETY: pointers, numbers and structs of them, all of which may be zero.
+        unsafe { std::mem::zeroed() }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct OnlineParaformerModelConfig {
+    pub encoder: *const c_char,
+    pub decoder: *const c_char,
+}
+
+impl Default for OnlineParaformerModelConfig {
+    fn default() -> Self {
+        // SAFETY: pointers, numbers and structs of them, all of which may be zero.
+        unsafe { std::mem::zeroed() }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct OnlineZipformer2CtcModelConfig {
+    pub model: *const c_char,
+}
+
+impl Default for OnlineZipformer2CtcModelConfig {
+    fn default() -> Self {
+        // SAFETY: pointers, numbers and structs of them, all of which may be zero.
+        unsafe { std::mem::zeroed() }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct OnlineNemoCtcModelConfig {
+    pub model: *const c_char,
+}
+
+impl Default for OnlineNemoCtcModelConfig {
+    fn default() -> Self {
+        // SAFETY: pointers, numbers and structs of them, all of which may be zero.
+        unsafe { std::mem::zeroed() }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct OnlineToneCtcModelConfig {
+    pub model: *const c_char,
+}
+
+impl Default for OnlineToneCtcModelConfig {
+    fn default() -> Self {
+        // SAFETY: pointers, numbers and structs of them, all of which may be zero.
+        unsafe { std::mem::zeroed() }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct OnlineModelConfig {
+    pub transducer: OnlineTransducerModelConfig,
+    pub paraformer: OnlineParaformerModelConfig,
+    pub zipformer2_ctc: OnlineZipformer2CtcModelConfig,
+    pub tokens: *const c_char,
+    pub num_threads: i32,
+    pub provider: *const c_char,
+    pub debug: i32,
+    pub model_type: *const c_char,
+    pub modeling_unit: *const c_char,
+    pub bpe_vocab: *const c_char,
+    pub tokens_buf: *const c_char,
+    pub tokens_buf_size: i32,
+    pub nemo_ctc: OnlineNemoCtcModelConfig,
+    pub t_one_ctc: OnlineToneCtcModelConfig,
+}
+
+impl Default for OnlineModelConfig {
+    fn default() -> Self {
+        // SAFETY: pointers, numbers and structs of them, all of which may be zero.
+        unsafe { std::mem::zeroed() }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct OnlineCtcFstDecoderConfig {
+    pub graph: *const c_char,
+    pub max_active: i32,
+}
+
+impl Default for OnlineCtcFstDecoderConfig {
+    fn default() -> Self {
+        // SAFETY: pointers, numbers and structs of them, all of which may be zero.
+        unsafe { std::mem::zeroed() }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct OnlineRecognizerConfig {
+    pub feat_config: FeatureConfig,
+    pub model_config: OnlineModelConfig,
+    pub decoding_method: *const c_char,
+    pub max_active_paths: i32,
+    pub enable_endpoint: i32,
+    pub rule1_min_trailing_silence: f32,
+    pub rule2_min_trailing_silence: f32,
+    pub rule3_min_utterance_length: f32,
+    pub hotwords_file: *const c_char,
+    pub hotwords_score: f32,
+    pub ctc_fst_decoder_config: OnlineCtcFstDecoderConfig,
+    pub rule_fsts: *const c_char,
+    pub rule_fars: *const c_char,
+    pub blank_penalty: f32,
+    pub hotwords_buf: *const c_char,
+    pub hotwords_buf_size: i32,
+    pub hr: HomophoneReplacerConfig,
+}
+
+impl Default for OnlineRecognizerConfig {
+    fn default() -> Self {
+        // SAFETY: pointers, numbers and structs of them, all of which may be zero.
+        unsafe { std::mem::zeroed() }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct OnlineRecognizerResult {
+    pub text: *const c_char,
+    pub tokens: *const c_char,
+    pub tokens_arr: *const *const c_char,
+    pub timestamps: *mut f32,
+    pub count: i32,
+    pub json: *const c_char,
+}
+
+impl Default for OnlineRecognizerResult {
+    fn default() -> Self {
+        // SAFETY: pointers, numbers and structs of them, all of which may be zero.
+        unsafe { std::mem::zeroed() }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
 pub struct OfflineTtsVitsModelConfig {
     pub model: *const c_char,
     pub lexicon: *const c_char,

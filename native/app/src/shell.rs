@@ -41,6 +41,7 @@ use crate::dictation;
 use crate::escape;
 use crate::glow;
 use crate::latency;
+use crate::listen;
 use crate::microphone;
 use crate::onboarding::{self, ONBOARDING};
 use crate::preferences::{self, SETTINGS};
@@ -970,6 +971,10 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     }
     // Dictation or the microphone switched on: the pill is made ready.
     dictation::warm(app);
+    if old["voice"] != settings["voice"] {
+        listen::warm(app);
+        app.state::<Speech>().warm(app);
+    }
     let look = |settings: &Value| {
         ["theme", "accent", "accentCustom"].map(|name| settings["general"][name].clone())
     };
@@ -1003,6 +1008,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(escape::Escape::default());
     app.manage(Wake::new(app, &models, electron_data()));
     app.manage(Speech::open(app, &models, electron_data().as_deref()));
+    app.manage(listen::Ears::new(app, &models));
     app.manage(dictation::state(app));
     let dictating = app.clone();
     app.state::<SystemPlatform>()
@@ -1060,6 +1066,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.state::<Wake>()
         .apply(app, &app.state::<Shell>().settings());
     dictation::warm(app);
+    // Hot at sign-in: the recogniser and what reads again are loaded before they are asked for.
+    listen::warm(app);
+    app.state::<Speech>().warm(app);
     if app.state::<Shell>().settings()["onboarding"]["completed"] != true
         && let Err(error) = onboarding::open(app)
     {
