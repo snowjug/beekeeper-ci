@@ -11,8 +11,9 @@ use beekeeper_core::actions::{
     counted_down, forget, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
+use beekeeper_core::bar::Rect;
 use beekeeper_core::circle::{
-    Gate, Smart, copy_image, copy_text, open_text, perform, save_image, search_image,
+    Gate, Line, Smart, Word, copy_image, copy_text, open_text, perform, save_image, search_image,
 };
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::context::Recent;
@@ -20,7 +21,7 @@ use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::studio::{
     Button, Captures, Delivered, Delivery, Dismiss, Press, Preview, Session, cancellation,
-    capture_folder, save_chosen, take_picture,
+    capture_folder, copy_read_text, save_chosen, search_read_text, take_picture, text_found,
 };
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -1718,6 +1719,59 @@ fn a_reminder_that_was_stopped_while_it_waited_is_not_set() {
     );
     assert_eq!(answer, json!({ "ok": false, "message": "Stopped" }));
     assert!(!kept.get());
+}
+
+#[test]
+fn studio_reads_copies_and_searches_the_text_of_the_picture() {
+    let words = |texts: &[&str]| Line {
+        words: texts
+            .iter()
+            .map(|text| Word {
+                text: (*text).to_string(),
+                bbox: Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 1.0,
+                    height: 1.0,
+                },
+            })
+            .collect(),
+    };
+    let read = text_found(&[words(&["Order", "42"]), words(&["shipped"])]);
+    assert_eq!(read["text"], "Order 42\nshipped");
+    assert_eq!(
+        text_found(&[])["message"],
+        "No text found in this screenshot."
+    );
+
+    let stops = Stops::default();
+    let stop = stops.confirmed();
+    let fake = Fake::default();
+    assert_eq!(copy_read_text(&fake, &stop, &|| false, "read")["ok"], true);
+    assert_eq!(
+        search_read_text(&fake, &stop, &|| false, "read")["ok"],
+        true
+    );
+    assert_eq!(
+        *fake.log.borrow(),
+        ["copy text read", "open https://www.bing.com/search?q=read"]
+    );
+    fake.log.borrow_mut().clear();
+    assert_eq!(
+        copy_read_text(&fake, &stop, &|| true, "read")["message"],
+        "Read-only mode is on"
+    );
+    assert_eq!(
+        search_read_text(&fake, &stop, &|| true, "read")["ok"],
+        false
+    );
+    stops.stop();
+    assert_eq!(copy_read_text(&fake, &stop, &|| false, "read")["ok"], false);
+    assert_eq!(
+        search_read_text(&fake, &stop, &|| false, "read")["ok"],
+        false
+    );
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
 }
 
 #[test]

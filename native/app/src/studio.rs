@@ -13,14 +13,16 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use beekeeper_core::actions::{Picture, Ticket};
 use beekeeper_core::bar::{HideReason, Rect, pick_screen};
+use beekeeper_core::circle::{self, Crop};
 use beekeeper_core::scroll::engine::ScrollEnd;
 use beekeeper_core::scroll::service::{Outcome, Shown, Target, capture};
 use beekeeper_core::security::own_page;
 use beekeeper_core::studio::{
-    Asked, Button, Delivered, Delivery, Dismiss, Press, Preview, Session, cancellation, result,
-    save_chosen, take_picture,
+    Asked, Button, Delivered, Delivery, Dismiss, Press, Preview, Session, cancellation,
+    copy_read_text, result, save_chosen, search_read_text, take_picture, text_found,
 };
-use beekeeper_platform::{SystemPlatform, picture_of, stopping};
+use beekeeper_platform::screen::png_size;
+use beekeeper_platform::{SystemPlatform, ocr, picture_of, stopping};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
 use tauri::webview::NewWindowResponse;
@@ -735,6 +737,40 @@ fn save_as(app: &AppHandle, input: &Value, ticket: Ticket) -> Value {
     )
 }
 
+/// Photo assist's "Extract text": the picture as the page shows it, read by Windows' OCR. Hiding what is sensitive is
+/// not in this version yet.
+fn assist(app: &AppHandle, input: &Value, pressed: &Ticket) -> Value {
+    let failed = |message: &str| json!({ "ok": false, "task": input["task"], "message": message });
+    if input["task"] != "text" {
+        return failed("Not in this version yet.");
+    }
+    let found = app
+        .state::<Studio>()
+        .lock()
+        .as_ref()
+        .filter(|open| input["sessionId"] == open.id.as_str())
+        .map(|open| (open.picture.clone(), open.area.scale));
+    let Some((picture, scale)) = found else {
+        return failed("That screenshot is closed.");
+    };
+    let edited = edit(input);
+    let png = edited.as_deref().unwrap_or(&picture.png);
+    let Some((width, height)) = png_size(png) else {
+        return failed("That image could not be used.");
+    };
+    let crop = Crop {
+        x: 0,
+        y: 0,
+        width,
+        height,
+    };
+    match ocr::read_text(png, crop, circle::upscale(crop, scale)) {
+        _ if pressed.ended() => failed("Stopped"),
+        Ok((lines, _)) => text_found(&lines),
+        Err(error) => failed(&error.message),
+    }
+}
+
 /// The buttons that read or write files and the clipboard; `pressed` was taken as the request arrived, before it
 /// waited for a worker.
 pub fn answer(
@@ -747,9 +783,24 @@ pub fn answer(
     let not_yet = || result(false, "Not in this version yet.");
     Ok(match channel {
         "studio:openFolder" => json!(platform.open_pictures()),
-        "studio:assist" => json!({
-            "ok": false, "task": input["task"], "message": "Not in this version yet."
-        }),
+        "studio:assist" => assist(app, input, &pressed),
+        "studio:copyText" | "studio:searchText" => {
+            let text = input["text"]
+                .as_str()
+                .filter(|text| text.encode_utf16().count() <= 100_000)
+                .ok_or_else(|| format!("Invalid input for {channel}"))?;
+            let shell = app.state::<Shell>();
+            let read_only = || shell.read_only();
+            let cancelled = {
+                let pressed = pressed.clone();
+                move || pressed.ended()
+            };
+            // The clipboard's own thread asks again right before it writes.
+            stopping(cancelled, || match channel {
+                "studio:copyText" => copy_read_text(platform.inner(), &pressed, &read_only, text),
+                _ => search_read_text(platform.inner(), &pressed, &read_only, text),
+            })
+        }
         "studio:save" if input["saveAs"] == true => save_as(app, input, pressed),
         "studio:copy" | "studio:save" | "studio:delete" | "studio:share" | "studio:wallpaper" => {
             let Some(files) = files_of(app, input) else {
@@ -781,7 +832,7 @@ pub fn answer(
             stopping(cancelled, || press.run(button, &files, edit.as_deref()))
         }
         "studio:scroll" => scroll(app, input, pressed),
-        "studio:pin" | "studio:copyText" | "studio:searchText" => not_yet(),
+        "studio:pin" => not_yet(),
         "capture:start" => {
             latency::start("capture");
             take(app, pressed)?;

@@ -10,7 +10,7 @@ export function TopBar() {
   const assist = useStudio((state) => state.actions.assist);
   // While the picture is being changed, what is found in it would be where it was, not where it is.
   const changing = useStudio((state) => state.actions.edit === 'busy');
-  // The Rust app has no Photo assist yet.
+  // The Rust app reads the text of the picture, but does not hide what is sensitive yet.
   const native = inNativeApp();
 
   const assistEntries: MenuEntry[] = [
@@ -20,12 +20,16 @@ export function TopBar() {
       icon: 'note',
       onSelect: () => void controller.extractText(),
     },
-    {
-      id: 'hide-sensitive',
-      label: 'Hide sensitive info',
-      icon: 'shield',
-      onSelect: () => void controller.hideSensitive(),
-    },
+    ...(native
+      ? []
+      : [
+          {
+            id: 'hide-sensitive',
+            label: 'Hide sensitive info',
+            icon: 'shield' as const,
+            onSelect: () => void controller.hideSensitive(),
+          },
+        ]),
   ];
 
   const moreEntries: MenuEntry[] = [
@@ -65,26 +69,24 @@ export function TopBar() {
   return (
     <div className="flex items-center justify-between gap-3">
       <div className="flex items-center gap-2">
-        {native ? null : (
-          <Menu
-            id="assist"
-            label="Photo assist"
-            placement="bottom-start"
-            entries={assistEntries}
-            trigger={({ open, toggle }) => (
-              <Pill
-                icon="sparkle"
-                busy={assist === 'busy'}
-                disabled={changing}
-                menu={{ open }}
-                testId="pill-assist"
-                onClick={toggle}
-              >
-                Photo assist
-              </Pill>
-            )}
-          />
-        )}
+        <Menu
+          id="assist"
+          label="Photo assist"
+          placement="bottom-start"
+          entries={assistEntries}
+          trigger={({ open, toggle }) => (
+            <Pill
+              icon="sparkle"
+              busy={assist === 'busy'}
+              disabled={changing}
+              menu={{ open }}
+              testId="pill-assist"
+              onClick={toggle}
+            >
+              Photo assist
+            </Pill>
+          )}
+        />
         <Pill
           busy={wallpaper === 'busy'}
           testId="pill-wallpaper"

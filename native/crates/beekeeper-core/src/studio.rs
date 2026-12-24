@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{Value, json};
 
 use crate::actions::{Picture, Platform, SystemError, Ticket};
+use crate::circle::{Line, text_link};
 
 const PNG_START: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -613,6 +614,56 @@ impl Press<'_> {
             }
             Button::Reveal { stem } => session.reveal(edit, stem, self.platform, &stopped),
         }
+    }
+}
+
+/// Photo assist's "Extract text": what was read, as the page shows it.
+pub fn text_found(lines: &[Line]) -> Value {
+    let text: Vec<String> = lines.iter().map(Line::text).collect();
+    let text = text.join("\n");
+    match text.trim() {
+        "" => json!({
+            "ok": true, "task": "text", "text": "", "message": "No text found in this screenshot."
+        }),
+        text => json!({ "ok": true, "task": "text", "text": text }),
+    }
+}
+
+/// "Copy" of the text that was read: nothing once stopped, or in read-only mode.
+pub fn copy_read_text(
+    platform: &dyn Platform,
+    stop: &Ticket,
+    read_only: &dyn Fn() -> bool,
+    text: &str,
+) -> Value {
+    if stop.ended() {
+        return json!({ "ok": false });
+    }
+    if read_only() {
+        return result(false, "Read-only mode is on");
+    }
+    match platform.copy_text(text) {
+        true => result(true, "Text copied"),
+        false => result(false, "Could not copy the text."),
+    }
+}
+
+/// "Search web" for the text that was read: nothing once stopped, or in read-only mode.
+pub fn search_read_text(
+    platform: &dyn Platform,
+    stop: &Ticket,
+    read_only: &dyn Fn() -> bool,
+    text: &str,
+) -> Value {
+    if stop.ended() {
+        return json!({ "ok": false });
+    }
+    if read_only() {
+        return result(false, "Read-only mode is on");
+    }
+    match text_link("search", text) {
+        Some(link) if platform.open_url(&link) => json!({ "ok": true }),
+        _ => result(false, "Could not open the browser."),
     }
 }
 

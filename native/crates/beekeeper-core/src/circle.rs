@@ -178,7 +178,7 @@ pub struct Line {
 }
 
 impl Line {
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         let words: Vec<&str> = self.words.iter().map(|word| word.text.trim()).collect();
         words.join(" ")
     }
