@@ -3,9 +3,10 @@
 
 use beekeeper_core::bar::Rect;
 use beekeeper_core::pin::{
-    Display, cascaded, clamp_scale, initial_scale, kept_on_screen, moved, window_size, zoomed,
+    Action, Display, Entry, action, cascaded, chosen, clamp_scale, initial_scale, kept_on_screen,
+    menu, moved, window_size, zoomed,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const CASES: &str = include_str!("../generated/pin-cases.json");
 
@@ -44,6 +45,85 @@ fn assert_rect(found: Rect, expected: &Value, case: &Value) {
             && same(found.height, e.height),
         "{found:?} {case}"
     );
+}
+
+#[test]
+fn a_pin_takes_only_what_the_contract_lets_its_page_ask() {
+    let asked = |input: Value| action(&input);
+    assert_eq!(asked(json!({ "type": "close" })), Some(Action::Close));
+    assert_eq!(
+        asked(json!({ "type": "scale", "value": 2, "anchor": { "x": 1, "y": 2 } })),
+        Some(Action::Scale {
+            value: 2.0,
+            anchor: Some((1.0, 2.0))
+        })
+    );
+    assert_eq!(
+        asked(json!({ "type": "move", "x": -5, "y": 7.5 })),
+        Some(Action::Move { x: -5.0, y: 7.5 })
+    );
+    assert_eq!(
+        asked(json!({ "type": "interactive", "value": true })),
+        Some(Action::ClickThrough)
+    );
+    for refused in [
+        json!({ "type": "opacity", "value": 0.05 }),
+        json!({ "type": "opacity", "value": 1.5 }),
+        json!({ "type": "scale", "value": 9 }),
+        json!({ "type": "scale", "value": 1, "anchor": { "x": 1 } }),
+        json!({ "type": "move", "x": 2e7, "y": 0 }),
+        json!({ "type": "resize" }),
+        json!({}),
+    ] {
+        assert_eq!(asked(refused.clone()), None, "{refused}");
+    }
+}
+
+#[test]
+fn the_menu_marks_what_is_so_and_asks_for_what_is_chosen() {
+    let entries = menu(0.5, 0.75, 2);
+    let checked: Vec<&str> = entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Submenu { entries, .. } => Some(entries),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|entry| match entry {
+            Entry::Check {
+                id, checked: true, ..
+            } => Some(*id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(checked, ["pin:opacity:75", "pin:size:50"]);
+    assert!(
+        entries
+            .iter()
+            .any(|entry| matches!(entry, Entry::Submenu { label, .. } if label == "Size (50%)"))
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|entry| matches!(entry, Entry::Item { label, .. } if label == "Close all 2 pins"))
+    );
+    assert!(!menu(1.0, 1.0, 1).iter().any(|entry| matches!(
+        entry,
+        Entry::Item {
+            id: "pin:close-all",
+            ..
+        }
+    )));
+    assert_eq!(chosen("pin:opacity:25"), Some(Action::Opacity(0.25)));
+    assert_eq!(
+        chosen("pin:size:200"),
+        Some(Action::Scale {
+            value: 2.0,
+            anchor: None
+        })
+    );
+    assert_eq!(chosen("pin:close-all"), None);
+    assert_eq!(chosen("open"), None);
 }
 
 #[test]

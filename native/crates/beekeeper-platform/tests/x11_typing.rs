@@ -5,7 +5,7 @@
 use std::cell::Cell;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use beekeeper_platform::SystemPlatform;
 use x11rb::connection::Connection;
@@ -87,6 +87,25 @@ fn mapping(connection: &RustConnection) -> (u8, usize, Vec<u32>) {
     )
 }
 
+/// The characters of the keys that arrived, read only now, as by an application that was busy: what they say must not
+/// have changed since.
+fn read_late(connection: &RustConnection) -> String {
+    thread::sleep(Duration::from_millis(200));
+    sync(connection);
+    let (first, each, symbols) = mapping(connection);
+    let mut read = String::new();
+    while let Some(event) = connection.poll_for_event().expect("events") {
+        if let Event::KeyPress(key) = event {
+            assert!(!key.state.contains(KeyButMask::LOCK), "with Caps Lock on");
+            let shifted = key.state.contains(KeyButMask::SHIFT);
+            let symbol = symbols[usize::from(key.detail - first) * each + usize::from(shifted)];
+            // Latin-1 symbols are their characters; Shift's own press is none.
+            read.extend(char::from_u32(symbol).filter(|_| symbol < 0x100 && symbol > 0));
+        }
+    }
+    read
+}
+
 #[test]
 fn a_window_that_reads_its_keys_late_gets_every_character() {
     let Some((_one, connection)) = focused_window() else {
@@ -97,45 +116,10 @@ fn a_window_that_reads_its_keys_late_gets_every_character() {
         .expect("a typist");
     let text = "Hello, World! Set a timer for 5 minutes (ok?)";
     assert_eq!(typist.type_text(text, &|| true), text.chars().count());
-
-    // Only now are the keys read, as by an application that was busy: what they say must not have changed since.
-    thread::sleep(Duration::from_millis(200));
-    sync(&connection);
-    let (first, each, symbols) = mapping(&connection);
-    let mut read = String::new();
-    while let Some(event) = connection.poll_for_event().expect("events") {
-        if let Event::KeyPress(key) = event {
-            let shifted = key.state.contains(KeyButMask::SHIFT);
-            let symbol = symbols[usize::from(key.detail - first) * each + usize::from(shifted)];
-            // Latin-1 symbols are their characters; Shift's own press is none.
-            read.extend(char::from_u32(symbol).filter(|_| symbol < 0x100 && symbol > 0));
-        }
-    }
-    assert_eq!(read, text);
+    assert_eq!(read_late(&connection), text);
 }
 
-/// The characters that arrive, each read as it arrives, until there are `count` or nothing more comes.
-fn read_live(connection: &RustConnection, count: usize) -> String {
-    let mut read = String::new();
-    let until = Instant::now() + Duration::from_secs(10);
-    while read.chars().count() < count && Instant::now() < until {
-        let Some(event) = connection.poll_for_event().expect("events") else {
-            thread::sleep(Duration::from_millis(1));
-            continue;
-        };
-        if let Event::KeyPress(key) = event {
-            let reply = connection
-                .get_keyboard_mapping(key.detail, 1)
-                .expect("sent");
-            let symbols = reply.reply().expect("the mapping").keysyms;
-            let symbol = symbols[usize::from(key.state.contains(KeyButMask::SHIFT))];
-            read.extend(char::from_u32(symbol).filter(|_| symbol < 0x100 && symbol > 0));
-        }
-    }
-    read
-}
-
-/// Modifiers locked as Sticky Keys locks them, until it is dropped.
+/// Modifiers locked as Sticky Keys or Caps Lock locks them, until it is dropped.
 struct Locked<'a>(&'a RustConnection, ModMask);
 
 impl<'a> Locked<'a> {
@@ -164,21 +148,24 @@ fn set_locked(connection: &RustConnection, affect: ModMask, locked: ModMask) {
 }
 
 #[test]
-fn a_shift_that_sticky_keys_locked_does_not_change_what_is_typed() {
+fn locked_shift_and_caps_lock_change_nothing_and_stay_locked() {
     let Some((_one, connection)) = focused_window() else {
         return;
     };
     let mut typist = SystemPlatform::new(std::env::temp_dir(), None)
         .typing_system()
         .expect("a typist");
-    let _shift = Locked::new(&connection, ModMask::SHIFT);
+    let locks = ModMask::SHIFT | ModMask::LOCK;
+    let _locked = Locked::new(&connection, locks);
     let text = "hello, World! (ok?)";
-    let read = thread::scope(|scope| {
-        let reader = scope.spawn(|| read_live(&connection, text.len()));
-        assert_eq!(typist.type_text(text, &|| true), text.len());
-        reader.join().expect("read")
-    });
-    assert_eq!(read, text);
+    assert_eq!(typist.type_text(text, &|| true), text.len());
+    assert_eq!(read_late(&connection), text);
+    let state = connection.xkb_get_state(u16::from(xkb::ID::USE_CORE_KBD));
+    let state = state.expect("sent").reply().expect("the state");
+    assert_eq!(
+        u16::from(state.locked_mods) & u16::from(locks),
+        u16::from(locks)
+    );
 }
 
 #[test]

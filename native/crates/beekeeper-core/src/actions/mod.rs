@@ -466,6 +466,8 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         ..machine.run(&context, &read_only, settings)
     };
     let rewritten_private = english.is_some() && commands::this_pc::keeps_said(text);
+    // Taken before anything runs: what a workflow's steps change is saved before it is said to be done.
+    let before = machine.revisions();
     // A saved workflow's phrase (LE-06) gives way to every command, as to the memory above: it is looked for only where
     // words said or typed are none.
     let mut saved = (!single && intent.is_none())
@@ -482,7 +484,6 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         None if single || saved.is_some() => None,
         None => steps::in_turn(text, intent.as_ref(), &context, &run),
     };
-    let before = machine.revisions();
     // A button of a question that is gone ("open" and an app's key) is never searched for.
     let expired = source == "chip" && intent.is_none() && text.starts_with("open ");
     // Several commands in turn: whose turn it is, and what "copy that" means after them.
@@ -496,7 +497,11 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
             done.outcome
         }
         (None, None) if expired => open::expired_choice(&run),
-        (None, None) if saved.is_some() => saved.take().unwrap_or_default(),
+        (None, None) if saved.is_some() => {
+            let ran = saved.take().unwrap_or_default();
+            (chosen, steps_said) = (ran.step, ran.answer);
+            ran.outcome
+        }
         // No command: a ringing alarm's "stop", else the user's model, else a search.
         (None, None) if intent.is_none() => {
             scheduled::rung_alarm(read, &run).unwrap_or_else(|| {

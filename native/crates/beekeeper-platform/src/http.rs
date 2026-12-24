@@ -66,10 +66,17 @@ pub fn check_key(base: &str, key: &str, claude: bool) -> KeyCheck {
         request.header("authorization", format!("Bearer {key}"))
     };
     match request.call() {
-        // Gemini refuses a wrong key with 400.
-        Ok(response) if matches!(response.status().as_u16(), 400 | 401 | 403) => KeyCheck::Refused,
-        Ok(_) => KeyCheck::Taken,
+        Ok(response) => verdict(response.status().as_u16()),
         Err(_) => KeyCheck::Unreachable,
+    }
+}
+
+/// Only a success takes a key. Gemini refuses a wrong one with 400; a 404 is an address with no such API.
+fn verdict(status: u16) -> KeyCheck {
+    match status {
+        200..=299 => KeyCheck::Taken,
+        400 | 401 | 403 | 404 => KeyCheck::Refused,
+        _ => KeyCheck::Unreachable,
     }
 }
 
@@ -155,5 +162,21 @@ impl<R: Read> Read for Body<R> {
                 error
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{KeyCheck, verdict};
+
+    #[test]
+    fn only_a_success_takes_a_key() {
+        assert_eq!(verdict(200), KeyCheck::Taken);
+        for status in [400, 401, 403, 404] {
+            assert_eq!(verdict(status), KeyCheck::Refused, "{status}");
+        }
+        for status in [301, 429, 500, 503] {
+            assert_eq!(verdict(status), KeyCheck::Unreachable, "{status}");
+        }
     }
 }

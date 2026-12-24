@@ -157,18 +157,13 @@ impl Pending {
                 Err(error) => run.refused_yes().unwrap_or(Done::Failed(error.message)),
             },
             Pending::Power(action) => changed(run.platform.power(*action)),
-            Pending::Steps { words, steps, .. } => run_steps(words, steps, true, run),
+            Pending::Steps { words, steps, .. } => run_steps(words, steps, run),
         }
     }
 }
 
-/// The steps that were agreed to, in turn, the yes looked at again before each; a model's are written down first.
-pub(super) fn run_steps(
-    words: &str,
-    steps: &[(&'static str, Value)],
-    model: bool,
-    run: &Run,
-) -> Done {
+/// The steps that were agreed to, in turn, the yes looked at again before each, and each written down first.
+fn run_steps(words: &str, steps: &[(&'static str, Value)], run: &Run) -> Done {
     let mut cards = Vec::new();
     for (id, slots) in steps {
         if let Some(refused) = run.refused_step(id, slots) {
@@ -180,15 +175,13 @@ pub(super) fn run_steps(
             slots: slots.clone(),
             input: normalize(id),
         };
-        if model {
-            if !model::record(&intent, "approved", run) {
-                let why = "It couldn't be written down first, so nothing more was done.";
-                return Done::Failed(why.to_string());
-            }
-            // Writing it down took a moment, in which Esc, "stop" or read-only mode may have come.
-            if let Some(refused) = run.refused_step(id, slots) {
-                return refused;
-            }
+        if !model::record(&intent, "approved", run) {
+            let why = "It couldn't be written down first, so nothing more was done.";
+            return Done::Failed(why.to_string());
+        }
+        // Writing it down took a moment, in which Esc, "stop" or read-only mode may have come.
+        if let Some(refused) = run.refused_step(id, slots) {
+            return refused;
         }
         cards.extend(answer(words, Some(&intent), run).cards);
     }

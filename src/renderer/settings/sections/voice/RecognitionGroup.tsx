@@ -47,21 +47,31 @@ function NativeRecognition() {
   const { voice } = useView();
   const speech = useSettingsStore((state) => state.speech);
   const ready = (model: 'small' | 'base') => speech?.packs[whisperPackFor(model)].state === 'ready';
-  const other = voice.whisperModel === 'small' ? 'base' : 'small';
-  const used = !ready(voice.whisperModel) && ready(other) ? other : voice.whisperModel;
+  const chosen = voice.whisperModel;
+  const other = chosen === 'small' ? 'base' : 'small';
+  const title = (model: 'small' | 'base') =>
+    model === 'small' ? 'Whisper accurate' : 'Whisper fast';
   return (
     <SettingsGroup title="Speech recognition" footer="Your voice stays on this PC.">
+      {/* The choice is what was saved, so that picking the one that stands in keeps it. */}
       <div
         role="radiogroup"
         aria-label="Recognition engine"
         className="divide-y divide-line overflow-hidden rounded-card"
       >
-        <WhisperRow model="small" selected={used === 'small'} />
-        <WhisperRow model="base" selected={used === 'base'} />
+        <WhisperRow model="small" selected={chosen === 'small'} />
+        <WhisperRow model="base" selected={chosen === 'base'} />
       </div>
       {speech !== null && !ready('small') && !ready('base') ? (
         <div className="px-4 py-3">
           <InlineNotice tone="warning">Download one to use your voice.</InlineNotice>
+        </div>
+      ) : null}
+      {!ready(chosen) && ready(other) ? (
+        <div className="px-4 py-3">
+          <InlineNotice tone="info">
+            {title(other)} is used until {title(chosen)} is downloaded.
+          </InlineNotice>
         </div>
       ) : null}
     </SettingsGroup>

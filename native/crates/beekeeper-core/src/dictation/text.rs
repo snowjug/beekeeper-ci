@@ -451,7 +451,8 @@ pub fn join_phrases(held: &str, next: &str) -> String {
     if held.is_empty() || next.is_empty() {
         return format!("{held}{next}");
     }
-    let trimmed = held.trim_end_matches(is_sentence_punctuation);
+    // The punctuation at the pause, hesitations' too, is left out only where a command spans it.
+    let trimmed = held.trim_end_matches(|c| is_sentence_punctuation(c) || is_js_space(c));
     let joined = format!("{trimmed} {next}");
     let chunks = parse_chunks(&joined);
     let before = trimmed.split(' ').filter(|word| !word.is_empty()).count();

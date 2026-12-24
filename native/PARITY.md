@@ -93,7 +93,9 @@ quit (the released 1.1.1 saves nothing when told that the session ends). On its 
 runs, it copies nothing, asks you to quit it (right-click its tray icon, then Quit) and starts by itself once it is
 gone. It then removes the Electron app's start at sign-in (once this app's is registered, if the setting wants one); an
 Electron app that runs anyway is named in a notice, and the shortcuts are taken once it is quit. The settings file is
-shared; notes, timers and history are copied once, from the files the Electron app left. The Clear buttons of the
+shared; notes, timers and history are copied once, from the files the Electron app left. So are the saved keys of your
+models (Azure and the ones you added): Windows opens them for you, and they go into the Credential Manager, each for the
+address it was saved for (a key added to the Electron app later isn't copied). The Clear buttons of the
 history (bar and Settings) and of the notes (Settings) also delete the Electron app's copy.
 
 ## Settings
@@ -188,7 +190,8 @@ and deletes, scroll capture makes one long picture of the window under the scree
 yet), "Extract text" reads the picture with Windows' own text recognition and "Hide sensitive info" blurs the e-mail
 addresses, phone, card and ID numbers, keys and passwords that it reads there (both Windows only), "Share" copies it as a
 file, shows it in its folder, opens it with another app (Windows only) or starts an e-mail with it on the clipboard, and
-"Set as wallpaper" sets it (on Linux, GNOME's); pinning is not there yet, and its Studio does not offer it.
+"Set as wallpaper" sets it (on Linux, GNOME's). "Pin to screen" keeps it on top in its own window that is dragged,
+zoomed with the wheel, made see-through, copied, saved and closed; it cannot let clicks through to what is behind it.
 
 Circle to Search (its shortcut, "circle to search") freezes the screen under the pointer for a circle, scribble, box or
 tap. Windows' own text recognition reads it, on Windows only. It copies, searches or translates (in the browser) the
@@ -217,7 +220,9 @@ Measured on real Windows (CI, 2026-12-24): the bar is shown 16–26 ms after the
 acts 47 ms after Enter for a command and 82 ms for starting an app. With synthesized speech the wake word fired 433 ms
 after the phrase (budget 300), and from the last word to the decision took 310 ms, all of it silence waited (budget 150).
 The next run (hive-all `0c9e7e1`) heard from 48 to 107 ms after the shortcut (budget 300), the first time the slowest,
-and acted 291 to 338 ms after the last word, 650 ms for the first request. The voice path is timed by itself, stage by
+and acted 291 to 338 ms after the last word, 650 ms for the first request. The cold start, from the launch to a bar that
+can be used, took 506 ms, of which the setup 372 (hive-all `108efc1`; the report's limit fails CI over 1 s when
+`BEEKEEPER_LATENCY_LIMITS=1`). The voice path is timed by itself, stage by
 stage (`beekeeper-speech`'s `listen_bench`: wake, first words, last word to the decision), in CI with a budget of 700 ms
 for the median. On the Linux build machine (31 spoken requests, processors shared with other builds) the last word to the
 decision took 432 ms in the median and 1.2 s for the slowest tenth, about 0.3 s of it waiting for silence.

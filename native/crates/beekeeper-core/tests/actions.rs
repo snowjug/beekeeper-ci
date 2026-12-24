@@ -65,6 +65,8 @@ struct Fake {
     workflows: Option<(String, String)>,
     /// The yes in the window of the system that asks before steps run.
     yes_in_window: bool,
+    /// How long that window stays open before it is answered.
+    window_open_ms: u64,
     /// The windows and monitors that can be arranged.
     desktop: Option<Desktop>,
     /// The screen and its windows, as they are told while a picture is taken of it.
@@ -107,6 +109,7 @@ impl Platform for Fake {
     }
     fn ask_to_run(&self, question: &str, steps: &str) -> bool {
         self.note(format!("ask {question} {steps}"));
+        std::thread::sleep(std::time::Duration::from_millis(self.window_open_ms));
         self.yes_in_window
     }
     fn desktop(&self) -> Result<Desktop, SystemError> {
@@ -1664,19 +1667,14 @@ fn new_capture_saves_only_what_the_settings_say() {
 }
 
 #[test]
-fn a_screenshot_that_would_be_nowhere_is_saved_or_told_of() {
+fn a_screenshot_that_would_be_nowhere_is_told_of_and_not_saved_against_the_settings() {
     let never = || false;
-    // A preview that never comes up: saved when it would not be copied either.
+    // A preview that does not come up, with saving and copying off: nothing is written.
     let fake = Fake::default();
     let settings = json!({ "capture": { "autoSave": false, "autoCopy": false } });
-    let kept = deliver_to_preview(&fake, &settings, Some("Shot"), &never, || Preview::Late);
-    assert_eq!(
-        kept,
-        Delivered::Kept {
-            saved: Some("/pictures/Shot.png".into()),
-            unsaved: false
-        }
-    );
+    let lost = deliver_to_preview(&fake, &settings, Some("Shot"), &never, || Preview::Late);
+    assert_eq!(lost, Delivered::Lost);
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
     // The clipboard refuses the only copy of it, with a preview that never came and without one.
     let refusing = || Fake {
         no_copy: true,
@@ -3385,7 +3383,13 @@ fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
 
     // Asked in a window of the system, not by a card that a page could press.
     let done = send(&fake, &kept, "morning routine", &on);
-    assert_eq!(done["cards"][0]["title"], "Done", "{done}");
+    let titles: Vec<&Value> = done["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| &c["title"])
+        .collect();
+    assert_eq!(titles, ["Opening Google Chrome", "Volume 30%"], "{done}");
     let log = fake.log.take();
     assert!(log[0].starts_with("ask Run \"Morning\"? "), "{log:?}");
     assert_eq!(log[1..], ["launch Google Chrome.lnk", "set 30"]);
@@ -3444,6 +3448,81 @@ fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
     };
     send(&watcher, &kept, "morning routine", &on);
     assert!(watcher.log.borrow().is_empty());
+
+    // Text that would cut, break or turn around a line of the window: nothing is asked or run.
+    for query in ["cats\u{0}", "cats\nOK runs these steps.", "\u{202e}cats"] {
+        let hiding = Fake {
+            workflows: Some(saved(json!([
+                step("search_web", json!({ "query": query })),
+                step("open_website", json!({ "address": "example.com" })),
+            ]))),
+            yes_in_window: true,
+            ..Fake::default()
+        };
+        let answer = send(&hiding, &kept, "morning routine", &on);
+        assert_eq!(answer["cards"][0]["title"], "I did not run \"Morning\"");
+        assert!(hiding.log.borrow().is_empty(), "{query:?}");
+    }
+
+    // A timer starts at the yes, not at the question, and what a step keeps is saved before it is said to be done.
+    let timed = Fake {
+        workflows: Some(saved(json!([
+            step("start_timer", json!({ "seconds": 60 })),
+            step("add_note", json!({ "text": "tea" })),
+        ]))),
+        yes_in_window: true,
+        window_open_ms: 40,
+        ..Fake::default()
+    };
+    let slow = Kept {
+        full_disk: true,
+        ..Kept::default()
+    };
+    let answer = send(&timed, &slow, "morning routine", &on);
+    let timer = &slow.timers.lock().unwrap().list(NOW)[0];
+    assert!(
+        timer.started_at >= (NOW + 40) as f64,
+        "{}",
+        timer.started_at
+    );
+    let titles: Vec<&str> = answer["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|card| card["title"].as_str())
+        .collect();
+    assert!(titles.contains(&"Not saved yet"), "{answer}");
+    // Each step's answer is kept: a calculation's result, a timer's card, and a second step's buttons.
+    let both = Fake {
+        workflows: Some(saved(json!([
+            step("open_app", json!({ "name": "review suite" })),
+            step("calculate", json!({ "expression": "6 * 7" })),
+        ]))),
+        yes_in_window: true,
+        long_named_apps: true,
+        ..Fake::default()
+    };
+    let fresh = Kept::default();
+    let answer = send(&both, &fresh, "morning routine", &on);
+    let cards = answer["cards"].as_array().unwrap();
+    assert_eq!(cards.len(), 2, "{answer}");
+    assert_eq!(cards[1]["resultText"], "42", "{answer}");
+    let button = &cards[0]["actions"][0];
+    send_from(
+        &both,
+        &fresh,
+        "chip",
+        button["text"].as_str().unwrap(),
+        &json!({}),
+    );
+    assert!(
+        both.log
+            .borrow()
+            .last()
+            .is_some_and(|last| last.starts_with("launch Review Suite")),
+        "{:?}",
+        both.log.borrow()
+    );
 }
 
 #[test]

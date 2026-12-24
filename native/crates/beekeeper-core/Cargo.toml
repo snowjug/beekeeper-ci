@@ -8,6 +8,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+# The Electron app's saved keys are AES-256-GCM (`electron_keys`).
+aes-gcm = "0.10"
+base64 = "0.23"
 # The voice pack is a .tar.bz2: bzip2 in Rust (libbz2-rs-sys), with no C to compile.
 bzip2 = "0.6"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

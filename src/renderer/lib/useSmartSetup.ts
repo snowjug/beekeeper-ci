@@ -64,8 +64,11 @@ export function useSmartSetup(llm: LlmBridge | null): SmartSetupController {
       if (!llm) return false;
       setBusy(true);
       setError(null);
+      const seen = events.current;
       try {
-        setStatus(await llm.use(choice));
+        const next = await llm.use(choice);
+        // A state that came meanwhile is newer than the answer (c-cor 072214 F4, c-adv 083604 F3).
+        if (events.current === seen) setStatus(next);
         return true;
       } catch (failure) {
         setError(words(failure, USE_ERROR));
@@ -77,23 +80,26 @@ export function useSmartSetup(llm: LlmBridge | null): SmartSetupController {
     [llm],
   );
 
+  /** `act` and `cancel`: their answers too hold only if no newer state came meanwhile. */
+  const change = useCallback((pending: (() => Promise<LlmStatus>) | null) => {
+    if (!pending) return;
+    const seen = events.current;
+    pending()
+      .then((next) => {
+        if (events.current === seen) setStatus(next);
+      })
+      .catch((failure: unknown) => setError(words(failure, USE_ERROR)));
+  }, []);
+
   const act = useCallback(
-    (change: LlmAct) => {
+    (wanted: LlmAct) => {
       setError(null);
-      llm
-        ?.act(change)
-        .then(setStatus)
-        .catch((failure: unknown) => setError(words(failure, USE_ERROR)));
+      change(llm && (() => llm.act(wanted)));
     },
-    [llm],
+    [llm, change],
   );
 
-  const cancel = useCallback(() => {
-    llm
-      ?.cancel()
-      .then(setStatus)
-      .catch((failure: unknown) => setError(words(failure, USE_ERROR)));
-  }, [llm]);
+  const cancel = useCallback(() => change(llm && (() => llm.cancel())), [llm, change]);
 
   return { status, busy, error, use, act, cancel };
 }
