@@ -265,6 +265,18 @@ const NOT_VALUES: &[&str] = &[
     "returned",
     "failing",
     "failed",
+    "as",
+    "up",
+    "us",
+    "we",
+    "me",
+    "he",
+    "is",
+    "am",
+    "do",
+    "go",
+    "off",
+    "out",
 ];
 
 /// What a sentence may end with after its last word, which is no part of it when the word is looked up.
@@ -327,15 +339,31 @@ fn says_a_value(text: &str) -> bool {
     })
 }
 
-/// Whether the words from `first` on give the value: the first that does not only lead up to one ("the number 4821"), or
-/// a later one of the same sentence that looks like one ("my pin is not working, it was 4938").
+/// Whether the words from `first` on give the value: the first that does not only lead up to one ("the number 4821"), one
+/// in quotes or spelled out ("4 9 3 8"), or a later one of the same sentence that looks like one ("my pin is not working,
+/// it was 4938").
 fn gives_a_value(first: &str, rest: &str) -> bool {
     let words = || std::iter::once(first).chain(rest.split_whitespace());
-    let said = words().find(|word| !leads_up(word)).unwrap_or_default();
+    let mut after = words();
+    let said = after
+        .by_ref()
+        .find(|word| !leads_up(word))
+        .unwrap_or_default();
     let word = said.trim_end_matches(SENTENCE_MARKS).to_lowercase();
-    if said.trim_end_matches(['.', ',']).chars().count() >= 3
-        && !NOT_VALUES.contains(&word.as_str())
-    {
+    let quoted = said
+        .trim_end_matches(['.', ',', '?', '!', ';', ':', ')', ']', '…'])
+        .ends_with(['"', '\'', '”', '’']);
+    // A short value counts too ("ab"): the words said without one are listed.
+    let value = said.trim_end_matches(['.', ',']).chars().count() >= 2
+        && !NOT_VALUES.contains(&word.as_str());
+    if !word.is_empty() && (quoted || value) {
+        return true;
+    }
+    let single = |word: &str| {
+        let mut chars = word.trim_end_matches(SENTENCE_MARKS).chars();
+        chars.next().is_some_and(char::is_alphanumeric) && chars.next().is_none()
+    };
+    if single(said) && after.next().is_some_and(single) {
         return true;
     }
     for word in words() {
