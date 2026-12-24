@@ -570,6 +570,18 @@ fn help_lists_only_what_this_app_does() {
 }
 
 #[test]
+fn asked_what_it_is_doing_it_says_that_nothing_runs() {
+    let said = send(
+        &Fake::default(),
+        &Kept::default(),
+        "what are you doing",
+        &json!({}),
+    );
+    assert_eq!(said["speech"], "Nothing is running.");
+    assert_eq!(said["cards"][0]["title"], "Nothing is running.");
+}
+
+#[test]
 fn open_settings_opens_the_first_run_screen() {
     let fake = Fake::default();
     let opened = send(&fake, &Kept::default(), "open settings", &json!({}));

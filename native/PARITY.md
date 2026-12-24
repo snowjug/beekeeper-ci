@@ -83,7 +83,8 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Help ("what can you do")                                     | done (lists what works)               |
 | "Open settings"                                              | opens the welcome tour                |
 | Daily briefing ("good morning", "brief me")                  | done                                  |
-| Task status, routines, focus mode                            | read, answered "Not in this version"  |
+| "What are you doing?"                                        | done (no task runs here yet)          |
+| Routines, focus mode                                         | read, answered "Not in this version"  |
 | Find, organise, rename and undo files; duplicates            | read, answered "Not in this version"  |
 | Clipboard history, writing and pasting; arranging windows    | read, answered "Not in this version"  |
 | Workspaces, document summaries, Circle to Search, dashboard  | read, answered "Not in this version"  |
