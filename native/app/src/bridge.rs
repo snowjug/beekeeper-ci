@@ -397,6 +397,11 @@ pub fn ipc(
             let mode = input["mode"].as_str().unwrap_or_default();
             voice::listen(&app, mode, &input["audio"])?
         }
+        "voice:feed" => {
+            let session = input["session"].as_u64().unwrap_or_default();
+            voice::feed(&app, session, &input["audio"]);
+            Value::Null
+        }
         "voice:endListen" => {
             let session = input["session"].as_u64().unwrap_or_default();
             voice::end_listen(&app, session, input["submit"] == true);
