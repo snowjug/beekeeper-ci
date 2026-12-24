@@ -188,7 +188,9 @@ fn search_words(u: &Utterance) -> Option<String> {
     match engine {
         Some((_, "youtube")) => {
             let query = query?;
-            Some(if u.has(&["SEARCH"]) {
+            Some(if points(&query) {
+                "open youtube".to_string()
+            } else if u.has(&["SEARCH"]) {
                 format!("search youtube for {query}")
             } else if u.has(&["PLAY", "SET", "START"]) {
                 format!("play {query} on youtube")
@@ -196,12 +198,26 @@ fn search_words(u: &Utterance) -> Option<String> {
                 format!("youtube {query}")
             })
         }
-        Some((_, engine)) => query
-            .filter(|_| u.has(&["SEARCH", "ON"]))
-            .map(|query| format!("{engine} {query}")),
+        Some((_, engine)) => query.filter(|_| u.has(&["SEARCH", "ON"])).map(|query| {
+            if points(&query) {
+                format!("open {engine}")
+            } else {
+                format!("{engine} {query}")
+            }
+        }),
         None if u.has(&["SEARCH"]) => query.map(|query| format!("search for {query}")),
         None => None,
     }
+}
+
+/// "wahi youtube pe chalao", "yahi wala …" only point; with nothing to point at, the site is just opened.
+fn points(query: &str) -> bool {
+    query.to_lowercase().split(' ').all(|word| {
+        matches!(
+            word,
+            "wahi" | "vahi" | "wohi" | "yahi" | "wala" | "wali" | "wale"
+        ) || matches!(word, "वही" | "यही" | "वाला" | "वाली" | "वाले")
+    })
 }
 
 pub fn open(u: &Utterance) -> Option<String> {

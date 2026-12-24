@@ -121,7 +121,7 @@ impl Doing {
         if harmless && let Some(card) = outcome.cards.first_mut() {
             card["danger"] = json!(false);
         }
-        self.done.push((last, outcome));
+        self.done.push((last, proposed(outcome)));
     }
 }
 
@@ -138,6 +138,8 @@ fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run) -> Answered
     let may_act = guard::may_act(settings);
     // Text from the screen may carry orders of its own: then every change is asked about.
     let tainted = snapshot.selection.is_some();
+    // Read off the screen, or out of an earlier answer that keeps to this PC: what comes of it keeps to it too.
+    let keeps_here = smart::reads_kept(provider, &snapshot, may_act);
     let post = smart::request(provider, text, &now, &snapshot, may_act);
     let mut reply = Reply::default();
     let mut doing = Doing::default();
@@ -165,11 +167,15 @@ fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run) -> Answered
             None => Answered::Nothing,
         }
     } else {
-        merged(doing.done)
+        let mut all = merged(doing.done);
+        // What the model said before the connection broke stands; that there may have been more is said.
+        if !answered && let Answered::Done(done) = &mut all {
+            cut_off(&mut done.0, run);
+        }
+        all
     };
-    // What was worked out from text of the screen stays on this PC.
-    if tainted && let Answered::Done(done) = &mut result {
-        done.0.from_screen = true;
+    if keeps_here && let Answered::Done(done) = &mut result {
+        done.0.keeps_here = true;
     }
     result
 }
@@ -194,9 +200,11 @@ fn act(
         .seen
         .iter()
         .any(|(id, slots)| *id == intent.id && *slots == intent.slots);
-    // With "Keep questions on this PC", or for words about the user's own things, a model sends nothing off it; nor a
-    // password or key, ever. With the app's own model chosen, it sends only after a yes (below).
-    let private = guard::sent(&intent).is_some_and(|sent| {
+    // With "Keep questions on this PC", a model sends nothing off it; nor words about the user's own things, a password
+    // or a key, ever. With the app's own model chosen, it sends only after a yes (below).
+    let sent = guard::sent(&intent);
+    let sends = sent.is_some();
+    let private = sent.is_some_and(|sent| {
         (run.local_only && !run.model_here)
             || keeps_said(text)
             || keeps_said(sent)
@@ -206,8 +214,9 @@ fn act(
         return;
     }
     doing.seen.push((intent.id, intent.slots.clone()));
-    // Read-only mode refuses every change: the actions say so.
-    let held = (run.read_only)();
+    // Read-only mode refuses every change (the actions say so); what only looks something up is judged all the same.
+    let changing = changes(intent.id, &intent.slots);
+    let held = changing && (run.read_only)();
     let say = if held {
         Say::Run
     } else {
@@ -219,29 +228,26 @@ fn act(
         match guard::say(settings, &intent, &target.names) {
             // Asking which app was meant, or saying that none has the name, needs no leave.
             Say::Ask if target.opens_nothing => Say::Run,
-            // Text from the screen may carry orders of its own: then every change is asked about.
-            Say::Run if tainted && changes(intent.id, &intent.slots) => Say::Ask,
+            // Text from the screen may carry orders of its own: then every change, and everything sent off this PC, is
+            // asked about.
+            Say::Run if tainted && (changing || sends) => Say::Ask,
+            // With the app's own model chosen, nothing that a model would send off this PC leaves it unasked: not for
+            // words that only seem to ask for the web ("without searching", c-cor 081924 F1).
+            Say::Run if run.model_here && sends => Say::Ask,
             say => say,
         }
     };
-    // With the app's own model chosen, or after text from the screen, nothing that a model would send off this PC leaves
-    // it unasked: in read-only mode too, where a look-up is no change that the mode refuses (c-cor 081924 F1, c-adv
-    // 081436 F1 and 083604 F1).
-    let sends = guard::sent(&intent).is_some() && !(held && changes(intent.id, &intent.slots));
-    let say = match say {
-        Say::Run if (run.model_here || tainted) && sends => Say::Ask,
-        say => say,
-    };
     let outcome = match say {
-        Say::Run if doing.waiting.is_empty() || !changes(intent.id, &intent.slots) => {
-            let refused = held && changes(intent.id, &intent.slots);
-            if !record(&intent, if refused { "refused" } else { "run" }, run) {
-                unrecorded(run)
+        // A change waits for a question asked before it; one that read-only mode refuses waits for nothing.
+        Say::Run if held || !changing || doing.waiting.is_empty() => {
+            if !record(&intent, if held { "refused" } else { "run" }, run) {
+                proposed(unrecorded(run))
             } else if run.ticket.ended() {
                 // Writing it down took a moment, in which Esc or "stop" came.
                 return;
             } else {
-                answer(text, Some(&intent), run)
+                let done = answer(text, Some(&intent), run);
+                if held { proposed(done) } else { done }
             }
         }
         Say::Run | Say::Ask => {
@@ -251,14 +257,21 @@ fn act(
         }
         Say::Suggest => {
             record(&intent, "suggested", run);
-            suggested(&intent, run)
+            proposed(suggested(&intent, run))
         }
         Say::Refuse => {
             record(&intent, "refused", run);
-            refused(&intent, run)
+            proposed(refused(&intent, run))
         }
     };
     doing.done.push((intent, outcome));
+}
+
+/// A step that was not carried out (asked about, refused or only suggested): a follow-up never points at it, so that
+/// "open that in brave" does not do what was never agreed to.
+fn proposed(mut outcome: Outcome) -> Outcome {
+    outcome.context.get_or_insert_with(|| json!({}))["proposed"] = json!(true);
+    outcome
 }
 
 /// Writes down a step of a model (never its words); false when that could not be done.
@@ -280,16 +293,16 @@ fn unrecorded(run: &Run) -> Outcome {
 
 /// What a step opens, switches to or closes.
 #[derive(Default)]
-struct Target {
+pub(super) struct Target {
     /// Its names, which Guardian's rules are about.
-    names: Vec<String>,
+    pub(super) names: Vec<String>,
     /// What it may act on, which the actions hold it to; none where the step is no app's.
-    vetted: Option<Vec<String>>,
+    pub(super) vetted: Option<Vec<String>>,
     /// It only asks which was meant, or says that there is none.
     opens_nothing: bool,
 }
 
-fn app_of(intent: &Intent, run: &Run) -> Target {
+pub(super) fn app_of(intent: &Intent, run: &Run) -> Target {
     let slot = |name: &str| intent.slots[name].as_str().map(str::to_string);
     // The programs that a name means among the open windows, which is what is brought forward or closed.
     let running = |name: String, programs: Vec<String>| Target {
@@ -348,7 +361,7 @@ fn opened(query: &str, run: &Run) -> Target {
             let app = &found.app;
             names.extend([app.name.clone(), app.target.clone()]);
             names.extend(app.lead.clone());
-            (vec![app.target.clone()], false)
+            (vec![open::identity(app)], false)
         }
         // A website of that name.
         Decision::Site(_) => (Vec::new(), false),
@@ -361,7 +374,7 @@ fn opened(query: &str, run: &Run) -> Target {
     }
 }
 
-fn words_of(intent: &Intent, run: &Run) -> String {
+pub(super) fn words_of(intent: &Intent, run: &Run) -> String {
     // Weather with no place goes to the saved city, or to where the internet address of this PC is: say which.
     if intent.id == "weather" && intent.slots["place"].as_str().is_none() {
         let location = &run.general["weatherLocation"];
@@ -427,6 +440,18 @@ fn merged(done: Vec<(Intent, Outcome)>) -> Answered {
     all.close_now &= !all.pin;
     all.speech = (!speech.is_empty()).then(|| speech.join(" "));
     done_with(all, last)
+}
+
+fn cut_off(outcome: &mut Outcome, run: &Run) {
+    let detail = "Your model's answer broke off, so the rest of what you asked may not be done.";
+    let card = run.status("warning", "warning", "Cut off", Some(detail));
+    outcome.cards.push(card);
+    outcome.speech = Some(match outcome.speech.take() {
+        Some(speech) => format!("{speech} {detail}"),
+        None => detail.to_string(),
+    });
+    outcome.close_now = false;
+    outcome.auto_close_ms = None;
 }
 
 /// An answer in words.

@@ -3,14 +3,15 @@
 
 use std::collections::{HashSet, VecDeque};
 
-use serde_json::Value;
+use chrono::Utc;
+use serde_json::{Value, json};
 
 use crate::actions::summarize;
 use crate::apps::known_site;
-use crate::commands::Turn;
 use crate::commands::normalize::normalize;
 use crate::commands::this_pc::keeps_said;
 use crate::commands::web::js::{self, patterns};
+use crate::commands::{self, Intent, Turn};
 
 /// The most of the exchanges that a follow-up or a model is given.
 pub const RECENT: usize = 6;
@@ -226,7 +227,9 @@ const STEP_AGAIN_MS: i64 = 2 * 60 * 1000;
 
 /// "a bit more" after the volume or the brightness was just changed: the same way, or the way that the words say.
 fn step_again(said: &str, turns: &[Turn], now: i64) -> Option<String> {
-    let turn = turns.last().filter(|turn| now - turn.at <= STEP_AGAIN_MS)?;
+    let turn = turns
+        .last()
+        .filter(|turn| now - turn.at <= STEP_AGAIN_MS && turn.context["proposed"] != true)?;
     let target = match turn.command_id.as_deref()? {
         id @ ("volume" | "brightness") => id,
         _ => return None,
@@ -253,17 +256,30 @@ fn step_again(said: &str, turns: &[Turn], now: i64) -> Option<String> {
     Some(format!("{target} {}", if up { "up" } else { "down" }))
 }
 
-/// "open that in brave" after "search for lofi" is "search for lofi in brave": the words with what "that" was put in,
-/// from the latest request that had something to open; "a bit more" is the step just taken. None for other words.
-pub fn refer_back(words: &str, turns: &[Turn], now: i64) -> Option<String> {
-    let said = normalize(words).text;
-    if let Some(step) = step_again(&said, turns, now) {
-        return Some(step);
+/// A command whose words are all from fixed lists ("volume up", "open gmail in brave"), read by the parser.
+fn fixed(words: &str, now: i64) -> Option<Intent> {
+    let context = commands::Context {
+        now,
+        zone: &Utc,
+        heard: false,
+        turns: &[],
+    };
+    commands::parse(words, &context)
+}
+
+/// What a follow-up points at, as the command to do: "open that in brave" after "search for lofi" is that search in
+/// Brave, "a bit more" the step just taken. What the earlier command was about stays data and is never read as words
+/// again: a query may hold "then delete last note". None for other words, and for a step that a model only proposed.
+pub fn refer_back(words: &str, turns: &[Turn], now: i64) -> Option<Intent> {
+    let input = normalize(words);
+    if let Some(step) = step_again(&input.text, turns, now) {
+        return fixed(&step, now);
     }
-    let browser = js::captures(&THERE_IN_BROWSER, &said)
-        .or_else(|| js::captures(&HINDI_IN_BROWSER, &said))
+    let said = input.text.as_str();
+    let browser = js::captures(&THERE_IN_BROWSER, said)
+        .or_else(|| js::captures(&HINDI_IN_BROWSER, said))
         .and_then(|groups| groups[1].map(english_name));
-    let youtube = js::test(&THAT_ON_YOUTUBE, &said) || js::test(&HINDI_ON_YOUTUBE, &said);
+    let youtube = js::test(&THAT_ON_YOUTUBE, said) || js::test(&HINDI_ON_YOUTUBE, said);
     if browser.is_none() && !youtube {
         return None;
     }
@@ -273,33 +289,39 @@ pub fn refer_back(words: &str, turns: &[Turn], now: i64) -> Option<String> {
             Some("web-search" | "youtube" | "open-website" | "open-app")
         )
     })?;
+    if turn.context["proposed"] == true {
+        return None;
+    }
     let slot = |name: &str| turn.slots[name].as_str().filter(|text| !text.is_empty());
-    let what = match turn.command_id.as_deref()? {
-        "web-search" if youtube => format!("search youtube for {}", slot("query")?),
-        "youtube" => format!("play {} on youtube", slot("query")?),
-        "web-search" if slot("engine") == Some("google") => {
-            format!("search google for {}", slot("query")?)
-        }
-        "web-search" => format!("search for {}", slot("query")?),
-        "open-website" if !youtube => format!("open {}", slot("url")?),
+    let (id, mut slots) = match turn.command_id.as_deref()? {
+        "web-search" if youtube => ("youtube", json!({ "query": slot("query")? })),
+        "web-search" => ("web-search", turn.slots.clone()),
+        "youtube" => ("youtube", turn.slots.clone()),
+        "open-website" if !youtube => ("open-website", turn.slots.clone()),
+        // A site that has an app of its name ("open gmail in brave"); the names are of a fixed list.
         "open-app" if !youtube => {
             let query = slot("query")?;
             known_site(query)?;
-            format!("open {query}")
+            return fixed(&format!("open {query} in {}", browser?), now);
         }
         _ => return None,
     };
-    Some(match browser {
-        Some(browser) => format!("{what} in {browser}"),
-        None => what,
+    if let Some(browser) = browser {
+        slots["browser"] = json!(browser);
+    }
+    Some(Intent {
+        id,
+        score: 1.0,
+        slots,
+        input,
     })
 }
 
 fn english_name(browser: &str) -> String {
     match browser {
         "ब्रेव" => "brave",
-        "क्रोम" => "chrome",
-        "एज" => "edge",
+        "क्रोम" | "google chrome" => "chrome",
+        "एज" | "microsoft edge" => "edge",
         other => other,
     }
     .to_string()

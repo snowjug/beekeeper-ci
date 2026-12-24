@@ -5,7 +5,8 @@ use crate::actions::Ticket;
 use crate::apps::InstalledApp;
 use crate::llm::{self, Provider};
 use crate::processes::RunningProcess;
-use crate::scroll::service::Shown;
+use crate::scroll::engine::Area;
+use crate::scroll::service::{Screen, Shown};
 use crate::smart::Post;
 use serde_json::Value;
 
@@ -272,6 +273,15 @@ pub trait Platform {
     fn front_app(&self) -> Option<String> {
         None
     }
+    /// The Electron app's saved workflows and their voice commands, as their files say: `workflows.json` and
+    /// `workflow-phrases.json`.
+    fn saved_workflows(&self) -> Option<(String, String)> {
+        None
+    }
+    /// Asks in a window of the system, which no page can press, whether to run these steps; false without one.
+    fn ask_to_run(&self, _question: &str, _steps: &str) -> bool {
+        false
+    }
     /// The text selected in the noted window, while the note is fresh; the clipboard is not touched.
     fn selected_text(&self) -> Option<String> {
         None
@@ -295,6 +305,17 @@ pub trait Platform {
         Err(SystemError::new(
             ErrorKind::Unsupported,
             "Screenshots aren't here yet.",
+        ))
+    }
+    /// The screen under the pointer and its windows, the topmost first; none where they cannot be told.
+    fn visible_windows(&self) -> Option<Screen> {
+        None
+    }
+    /// The PNG with `boxes`, in its pixels, painted black.
+    fn black_out(&self, _png: &[u8], _boxes: &[Area]) -> Result<Vec<u8>, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Sensitive programs cannot be blacked out here, so nothing was taken.",
         ))
     }
     /// Writes a new picture file named `stem` (with a number if that is taken) into Pictures/Beekeeper: its path.

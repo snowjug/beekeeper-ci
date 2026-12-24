@@ -50,10 +50,11 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GetClassNameW,
     GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindow, GetWindowLongW,
-    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
-    IsWindowVisible, PostMessageW, SC_CLOSE, SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE,
-    SPIF_UPDATEINIFILE, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow,
-    SystemParametersInfoW, WM_CLOSE, WM_SYSCOMMAND,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IDOK, IsIconic, IsWindow,
+    IsWindowVisible, MB_DEFBUTTON2, MB_ICONQUESTION, MB_OKCANCEL, MB_SETFOREGROUND, MB_TOPMOST,
+    MessageBoxW, PostMessageW, SC_CLOSE, SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE,
+    SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow, SystemParametersInfoW, WM_CLOSE,
+    WM_SYSCOMMAND,
 };
 
 use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
@@ -107,6 +108,17 @@ pub fn borderless(window: isize) {
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
+}
+
+/// A question of Windows with OK and Cancel, over every window, which no page can press: Enter, Esc and closing it say
+/// Cancel. True only for OK.
+pub fn ask_ok_cancel(title: &str, text: &str) -> bool {
+    let (title, text) = (wide(title), wide(text));
+    let flags = MB_OKCANCEL | MB_DEFBUTTON2 | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND;
+    // SAFETY: both strings end with a nul and live until the call returns.
+    let pressed =
+        unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), flags) };
+    pressed == IDOK
 }
 
 pub(crate) fn set_wallpaper(path: &Path) -> Result<(), SystemError> {

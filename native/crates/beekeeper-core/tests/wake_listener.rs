@@ -105,6 +105,8 @@ struct Script {
     partial: String,
     flushed: String,
     check_takes: Duration,
+    /// The audio a recogniser must hold for a flush to hear `flushed`.
+    needs: usize,
 }
 
 #[derive(Clone, Default)]
@@ -113,6 +115,8 @@ struct Fake(Rc<RefCell<Script>>);
 struct Session {
     script: Rc<RefCell<Script>>,
     check: bool,
+    /// The audio it holds since it was opened or flushed.
+    held: usize,
 }
 
 impl Recognizer for Session {
@@ -121,6 +125,7 @@ impl Recognizer for Session {
             self.script.borrow_mut().heard_again.push(samples.len());
             return None;
         }
+        self.held += samples.len();
         let mut script = self.script.borrow_mut();
         if script.finals.is_empty() {
             return None;
@@ -135,9 +140,12 @@ impl Recognizer for Session {
         let text = if self.check {
             std::thread::sleep(script.check_takes);
             script.second.clone()
+        } else if self.held < script.needs {
+            String::new()
         } else {
             script.flushed.clone()
         };
+        self.held = 0;
         let words = if self.check || text.is_empty() {
             Vec::new()
         } else {
@@ -160,6 +168,7 @@ impl Engine for Fake {
         Ok(Session {
             script: Rc::clone(&self.0),
             check,
+            held: 0,
         })
     }
 }
@@ -217,9 +226,9 @@ fn reads_the_phrase_as_soon_as_the_speaker_pauses() {
     let mut listener = WakeListener::new(fake.clone(), "").unwrap();
     // Still speaking, and nothing after the phrase: the end of the utterance is waited for.
     assert!(listen(&mut listener, 3, 0).is_empty());
-    let quiet = vec![0.0; RATE as usize / 10];
+    let quiet = vec![0.0; RATE as usize / 20];
     assert!(!listener.push(&quiet, RATE, 300).unwrap());
-    assert!(listener.push(&quiet, RATE, 400).unwrap());
+    assert!(listener.push(&quiet, RATE, 350).unwrap());
 }
 
 #[test]
@@ -232,7 +241,28 @@ fn reads_the_phrase_while_the_speaker_goes_on() {
         script.second = "a beekeeper".into();
     }
     let mut listener = WakeListener::new(fake.clone(), "").unwrap();
-    assert_eq!(listen(&mut listener, 4, 0), [300]);
+    assert_eq!(listen(&mut listener, 4, 0), [100]);
+}
+
+#[test]
+fn an_early_reading_that_fails_leaves_the_words_to_be_read_again() {
+    let fake = Fake::default();
+    {
+        let mut script = fake.0.borrow_mut();
+        script.partial = "hey beekeeper".into();
+        script.flushed = "hey keeper".into();
+        script.second = "a beekeeper".into();
+        script.needs = RATE as usize * 12 / 10;
+    }
+    let mut listener = WakeListener::new(fake.clone(), "").unwrap();
+    assert!(listen(&mut listener, 8, 0).is_empty());
+    let quiet = vec![0.0; RATE as usize / 20];
+    // Read at the first pause, and not heard as the phrase.
+    assert!(!listener.push(&quiet, RATE, 800).unwrap());
+    assert!(!listener.push(&quiet, RATE, 850).unwrap());
+    fake.0.borrow_mut().flushed = "hey beekeeper".into();
+    // The end of the utterance is read as before, with all of it.
+    assert!((0..30).any(|at| listener.push(&quiet, RATE, 900 + at * 50).unwrap()));
 }
 
 #[test]

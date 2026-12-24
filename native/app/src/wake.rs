@@ -226,7 +226,7 @@ fn listen(app: &AppHandle, phrase: &str, stop: &Arc<AtomicBool>) {
         || model_of(app),
         phrase,
         || {
-            let (audio, rate, guard) = app.state::<listen::Ears>().tap(100, 0)?.split();
+            let (audio, rate, guard) = app.state::<listen::Ears>().tap(50, 0)?.split();
             report_status(app, "armed", None);
             Ok((audio, rate, guard))
         },

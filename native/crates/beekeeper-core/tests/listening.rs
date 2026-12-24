@@ -1,7 +1,12 @@
 //! When a listening ends, with a recogniser that says what a test tells it to.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use beekeeper_core::listening::{Event, Listening, Mode, Recorded, Streaming, to_16k};
 use beekeeper_core::pace::Pace;
+use beekeeper_core::reflex::Habits;
+use serde_json::{Value, json};
 
 const RATE: u32 = 16_000;
 /// 20 ms.
@@ -19,6 +24,8 @@ struct Script {
     reached: Vec<u32>,
     silenced: bool,
     garbled: bool,
+    /// How often it was told to start anew.
+    resets: Rc<Cell<u32>>,
 }
 
 impl Streaming for Script {
@@ -48,9 +55,11 @@ impl Streaming for Script {
     }
 
     fn reset(&mut self) {
+        self.resets.set(self.resets.get() + 1);
         *self = Script {
             words: std::mem::take(&mut self.words),
             lag_ms: self.lag_ms,
+            resets: Rc::clone(&self.resets),
             ..Script::default()
         };
     }
@@ -208,6 +217,63 @@ fn nobody_speaking_is_told_after_eight_seconds() {
 }
 
 #[test]
+fn a_soft_continuation_is_waited_for_not_cut_at_the_end() {
+    let words = [
+        (120, "open youtube"),
+        (700, "open youtube in"),
+        (900, "open youtube in brave"),
+    ];
+    let mut listening = listening(Mode::Command, &words);
+    let mut clock = 0;
+    feed(&mut listening, true, 600, &mut clock);
+    feed(&mut listening, false, 100, &mut clock);
+    let mut events = Vec::new();
+    for _ in 0..10 {
+        events.extend(listening.push(&[0.01; CHUNK], RATE, &judge));
+    }
+    assert!(
+        events.iter().all(|event| !matches!(event, Event::Final(_))),
+        "{events:?}"
+    );
+    feed(&mut listening, true, 200, &mut clock);
+    let end = feed(&mut listening, false, 1400, &mut clock);
+    assert_eq!(
+        end.last().map(|(_, event)| event.clone()),
+        Some(Event::Final("open youtube in brave".into()))
+    );
+}
+
+#[test]
+fn a_click_or_breath_after_a_flush_leaves_the_words_as_they_were() {
+    for (chunks, rereads) in [(1, 0), (3, 1)] {
+        let resets = Rc::new(Cell::new(0));
+        let script = Script {
+            words: vec![(120, "volume up"), (220, "volume app")],
+            resets: Rc::clone(&resets),
+            ..Script::default()
+        };
+        let mut listening = Listening::new(Mode::Command, script);
+        let mut clock = 0;
+        feed(&mut listening, true, 200, &mut clock);
+        feed(&mut listening, false, 60, &mut clock);
+        let mut events = Vec::new();
+        for _ in 0..chunks {
+            events.extend(listening.push(&[0.01; CHUNK], RATE, &judge));
+        }
+        events.extend(
+            feed(&mut listening, false, 200, &mut clock)
+                .into_iter()
+                .map(|(_, event)| event),
+        );
+        assert!(
+            events.contains(&Event::Final("volume up".into())),
+            "{events:?}"
+        );
+        assert_eq!(resets.get(), rereads, "{chunks} chunks");
+    }
+}
+
+#[test]
 fn a_word_too_short_or_soft_to_count_as_going_on_is_still_read() {
     let words = [(120, "turn the light"), (300, "turn the light off")];
     for amplitude in [0.1, 0.01] {
@@ -297,6 +363,27 @@ fn audio_longer_than_whisper_takes_is_not_read_again_in_part() {
         recorded.push(&second, RATE);
     }
     assert_eq!(recorded.take(RATE), None);
+}
+
+#[test]
+fn a_habit_does_not_hurry_what_more_may_follow() {
+    let rows: Vec<Value> = [
+        "what time is it",
+        "take a screenshot",
+        "lock my pc",
+        "open notepad",
+    ]
+    .iter()
+    .flat_map(|text| std::iter::repeat_n(json!({ "commandId": "x", "text": text }), 3))
+    .collect();
+    let habits = Habits::learn(&rows);
+    let paced = |words: &str| {
+        beekeeper_core::listening::judge(Mode::Command, words, 0, &chrono::Utc, &habits).0
+    };
+    for words in ["what time is it", "take a screenshot", "lock my pc"] {
+        assert_eq!(paced(words), Pace::Soon, "{words}");
+    }
+    assert_eq!(paced("open notepad"), Pace::Now);
 }
 
 #[test]
