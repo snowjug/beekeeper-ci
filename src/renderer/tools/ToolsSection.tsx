@@ -1,4 +1,5 @@
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useView } from '@renderer/settings/context';
 import { SectionPage } from '@renderer/settings/ui/SectionPage';
 import { ClipboardGroup } from './ClipboardGroup';
@@ -22,6 +23,15 @@ export function ToolsSection() {
   const routines = useToolsSwitch('routines');
   const palette = useToolsSwitch('palette');
   const paletteFiles = useToolsSwitch('paletteFiles');
+
+  // The Rust app has only the arranging of windows of these so far.
+  if (inNativeApp()) {
+    return (
+      <SectionPage section="tools">
+        <WindowsGroup />
+      </SectionPage>
+    );
+  }
 
   return (
     <SectionPage section="tools">

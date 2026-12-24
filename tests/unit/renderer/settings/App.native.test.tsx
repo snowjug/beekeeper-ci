@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@renderer/settings/App';
+import { WINDOWS_SWITCH_LABEL } from '@shared/hive/tools/windows/words';
 import type { LlmStatus } from '@shared/ipc/areas/llm.contract';
 import {
   clearToasts,
@@ -91,6 +92,7 @@ describe('the settings window of the Rust app', () => {
       'Circle to Search',
       'Capture Studio',
       'Dictation',
+      'Tools',
       'AI',
       'Memory',
       'Privacy',
@@ -103,6 +105,7 @@ describe('the settings window of the Rust app', () => {
       ['Circle to Search', 'Circle to Search'],
       ['Capture Studio', 'Capture Studio'],
       ['Dictation', 'Dictation'],
+      ['Tools', 'Everyday tools'],
       ['AI', 'AI (optional)'],
       ['Memory', 'Memory'],
       ['Privacy', 'Privacy'],
@@ -184,6 +187,19 @@ describe('the settings window of the Rust app', () => {
       { on: true, confirm: 'ask-risky' },
     ]);
     expect(await screen.findByRole('radio', { name: 'Risky steps only' })).toBeChecked();
+  });
+
+  it('turns the arranging of windows on, the only tool of these it has', async () => {
+    const user = userEvent.setup();
+    const h = await startController({ section: 'tools', handlers: RUST });
+    renderWithController(<App />, h.controller);
+    await heading('Everyday tools');
+    expect(screen.queryByText('Look for files and folders')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('switch', { name: WINDOWS_SWITCH_LABEL }));
+    expect(h.calls).toContainEqual({
+      channel: 'settings:update',
+      input: { tools: { windows: true } },
+    });
   });
 
   it('offers none of the rows that it cannot do', async () => {
