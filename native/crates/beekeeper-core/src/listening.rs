@@ -207,20 +207,30 @@ const FEED_CHUNK: usize = 320;
 const FEED_WAITING: usize = 1500;
 
 /// Audio that a listening is given, as by the bar's page, rather than takes from the microphone.
-pub struct Feed(SyncSender<Audio>);
+pub struct Feed {
+    to: SyncSender<Audio>,
+    /// What does not yet make a whole piece.
+    rest: Vec<f32>,
+}
 
 /// A feed, and what the listening reads of it.
 pub fn feed() -> (Feed, Receiver<Audio>) {
     let (to, audio) = sync_channel(FEED_WAITING);
-    (Feed(to), audio)
+    let rest = Vec::with_capacity(FEED_CHUNK);
+    (Feed { to, rest }, audio)
 }
 
 impl Feed {
-    /// More of it, at `FEED_RATE`. What one far ahead of the recogniser gives beyond what may wait is lost.
-    pub fn push(&self, samples: &[f32]) {
-        for chunk in samples.chunks(FEED_CHUNK) {
-            let _ = self.0.try_send(Audio::Chunk(chunk.to_vec()));
+    /// More of it, at `FEED_RATE`, however it is cut: it goes on in whole pieces, as the listening counts time by them.
+    /// What one far ahead of the recogniser gives beyond what may wait is lost.
+    pub fn push(&mut self, samples: &[f32]) {
+        self.rest.extend_from_slice(samples);
+        let (pieces, left) = self.rest.as_chunks::<FEED_CHUNK>();
+        let whole = self.rest.len() - left.len();
+        for piece in pieces {
+            let _ = self.to.try_send(Audio::Chunk(piece.to_vec()));
         }
+        self.rest.drain(..whole);
     }
 }
 
