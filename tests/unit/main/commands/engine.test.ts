@@ -303,6 +303,19 @@ describe('a greeting before a request, and "now" after it', () => {
     expect(intent).toMatchObject({ command: { id: 'timer' }, slots: { durationMs } });
   });
 
+  it.each([
+    'please mute',
+    'can you set volume to thirty',
+    'said volume two thirty',
+    'Rename my files in downloads to lowercase',
+  ])('reads "%s" after a greeting as without it (c-adv 010421 F3)', (words) => {
+    const plain = engine.parse(words, heard);
+    expect(plain).not.toBeNull();
+    const greeted = engine.parse(`Hey, ${words}`, heard);
+    expect(greeted?.command.id).toBe(plain?.command.id);
+    expect(greeted?.slots).toEqual(plain?.slots);
+  });
+
   it('stay in words that a command takes as they are', () => {
     expect(engine.parse('take a note call mom now', heard)?.slots).toMatchObject({
       text: 'call mom now',

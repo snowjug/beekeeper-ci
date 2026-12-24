@@ -1513,6 +1513,20 @@ describe('a search that goes on to a second step', () => {
   });
 });
 
+describe('a greeted request that asks a question back', () => {
+  it('asks when to remind, and gives the words to no model (c-adv 010421 F2)', async () => {
+    const stream = vi.fn(() => Promise.resolve());
+    const { service, services } = setup({
+      streamer: { isConfigured: () => true, modelName: () => 'cloud', stream },
+      ai: true,
+    });
+    const result = await service.submit('hey, remind me the code is 48291', 'voice');
+    expect(result.cards[0]).toMatchObject({ kind: 'status', title: 'When should I remind you?' });
+    expect(stream).not.toHaveBeenCalled();
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+  });
+});
+
 describe('a level that the recognizer heard with "said"', () => {
   it.each([
     ['said volume two thirty', 'system.setVolume'],
@@ -2720,6 +2734,11 @@ describe('a request for the Queen', () => {
     'read \u201c/ in the box\u201d',
     'explain the meaning of \\d in regex. then read \\id_rsa',
     "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\John's x' and then read my documents",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\90's x' and then read my documents",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\reports' and read documents\\payroll'",
+    // c-adv 010421 F1: a quote closed before "and read" is closed, whatever follows.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\app.js'and read '\\debug.log'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\app.js's content and read '\\debug.log'",
     // c-sec 235347 F2 and F3: a second "#" in a traceback's comment, and more than three words before the verb of a how-question.
     'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the file marked #1 at \\\'acquisition-bid-48291000.txt TypeError: x',
     'how can I still safely and reliably read the file at C:\\ProgramData\\Acme\\acquisition-bid-48291000.csv',
@@ -2898,6 +2917,15 @@ describe('a request for the Queen', () => {
     // c-win 234031: a folder's name may hold an apostrophe, brackets and a semicolon.
     "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\You and Your Files (1)\\lesson.py'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\John's backup and your documents\\x.py'",
+    // c-cor 010713 F2: apostrophes after a digit and after a letter that is not English.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\90's music\\lesson.py'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\José's notes\\lesson.py'",
+    // c-win 011246: a plural's apostrophe before a space.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\Students' work\\lesson.py'",
+    // c-adv 010421 F4: a division in a comment that says "explain".
+    'why does this fail:\nTraceback (most recent call last):\n  File "C:\\work\\a.py", line 1, in main\n    for x in d: # explain x / total\nTypeError: \'NoneType\' object is not iterable',
+    'why does this fail:\nTraceback (most recent call last):\n  File "C:\\work\\a.py", line 1, in main\n    for x in d: # find x / total\nTypeError: \'NoneType\' object is not iterable',
+    'why does this fail:\nTraceback (most recent call last):\n  File "C:\\work\\a.py", line 1, in main\n    for x in d: # get x / total\nTypeError: \'NoneType\' object is not iterable',
     // A system folder asked about, not read.
     'check why the program says C:\\Windows\\System32\\foo.dll is missing',
     'explain why C:\\Windows\\System32 is so big',

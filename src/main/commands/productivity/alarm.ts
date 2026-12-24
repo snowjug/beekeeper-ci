@@ -193,13 +193,13 @@ export function answerToRungAlarm(words: string, ctx: RunContext): CommandResult
   const next = ctx.services.timers.list().find((record) => record.type === 'alarm');
   const title = snooze ? "I can't snooze" : 'No alarm is ringing';
   const detail = snooze
-    ? 'Say "set an alarm in 10 minutes" instead.'
+    ? 'Say "set an alarm in 10 minutes".'
     : next === undefined
-      ? 'Say "set an alarm for 7 am" to add one.'
-      : `Your next alarm is ${atPhrase(new Date(next.endsAt), ctx.now)}. Say "cancel the alarm" to turn it off.`;
+      ? 'Say "set an alarm for 7 am".'
+      : `Next alarm ${atPhrase(new Date(next.endsAt), ctx.now)}.`;
   return {
     cards: [statusCard(ctx, { tone: 'neutral', icon: 'alarm', title, detail })],
-    speech: snooze ? `${title}. ${detail}` : `${title}.`,
+    speech: `${title}.`,
     autoCloseMs: 5000,
   };
 }
