@@ -1667,19 +1667,14 @@ fn new_capture_saves_only_what_the_settings_say() {
 }
 
 #[test]
-fn a_screenshot_that_would_be_nowhere_is_saved_or_told_of() {
+fn a_screenshot_that_would_be_nowhere_is_told_of_and_not_saved_against_the_settings() {
     let never = || false;
-    // A preview that never comes up: saved when it would not be copied either.
+    // A preview that does not come up, with saving and copying off: nothing is written.
     let fake = Fake::default();
     let settings = json!({ "capture": { "autoSave": false, "autoCopy": false } });
-    let kept = deliver_to_preview(&fake, &settings, Some("Shot"), &never, || Preview::Late);
-    assert_eq!(
-        kept,
-        Delivered::Kept {
-            saved: Some("/pictures/Shot.png".into()),
-            unsaved: false
-        }
-    );
+    let lost = deliver_to_preview(&fake, &settings, Some("Shot"), &never, || Preview::Late);
+    assert_eq!(lost, Delivered::Lost);
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
     // The clipboard refuses the only copy of it, with a preview that never came and without one.
     let refusing = || Fake {
         no_copy: true,
