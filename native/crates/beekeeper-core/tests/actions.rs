@@ -13,7 +13,8 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::bar::Rect;
 use beekeeper_core::circle::{
-    Gate, Line, Smart, Word, copy_image, copy_text, open_text, perform, save_image, search_image,
+    Gate, Line, Smart, Word, copy_image, copy_text, open_link, open_text, perform, save_image,
+    search_image,
 };
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::context::Recent;
@@ -1888,6 +1889,7 @@ fn every_circle_action(fake: &Fake, gate: &Gate<'_>) -> (Vec<bool>, Vec<Value>) 
         save_image(fake, gate, &png, now).is_ok(),
         search_image(fake, gate, &png).is_ok(),
         open_text(fake, gate, "search", "read").is_ok(),
+        open_link(fake, gate, "https://example.com/answer").is_ok(),
     ];
     let smart = [
         Smart::Open("https://example.com/".into()),
@@ -1930,7 +1932,7 @@ fn circle_acts_on_nothing_once_stopped_or_closed_or_in_read_only_mode() {
             read_only: &|| read_only,
         };
         let (done, told) = every_circle_action(&fake, &gate);
-        assert_eq!(done, [false; 5], "{refusal}");
+        assert_eq!(done, [false; 6], "{refusal}");
         assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
         for (action, answer) in told.iter().enumerate() {
             // Read-only mode still shows a calculation, without copying it.
@@ -1951,9 +1953,11 @@ fn circle_acts_on_nothing_once_stopped_or_closed_or_in_read_only_mode() {
         read_only: &|| false,
     };
     let (done, told) = every_circle_action(&fake, &gate);
-    assert_eq!(done, [true; 5]);
+    assert_eq!(done, [true; 6]);
     assert!(told.iter().all(|answer| answer["ok"] == true), "{told:?}");
     assert_eq!(told[3]["message"], "2+2 = 4 (copied)");
+    // What is no web address is not opened.
+    assert_eq!(open_link(&fake, &gate, "file:///etc/passwd"), Ok(false));
 
     // A sum that the clipboard did not take is not said to be copied.
     let fake = Fake {

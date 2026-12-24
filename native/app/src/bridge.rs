@@ -162,8 +162,8 @@ pub async fn ipc_slow(
                 let _replying = shell.replying();
                 ask::answer(&app, &channel, &input)
             }
-            // What the overlay copies is held back as its other actions are.
-            "app:copyText" if window.label() == circle::CIRCLE => {
+            // What the overlay copies and opens is held back as its other actions are.
+            "app:copyText" | "app:openExternal" if window.label() == circle::CIRCLE => {
                 circle::answer(&app, &channel, &input, overlay.as_deref())
             }
             name if name.starts_with("circle:") => {

@@ -537,6 +537,15 @@ pub fn answer(
             })??;
             Value::Null
         }
+        // A link of an answer.
+        "app:openExternal" => {
+            let url = input["url"]
+                .as_str()
+                .ok_or("Invalid input for app:openExternal")?;
+            json!(gated(app, about, input, |gate| {
+                circle::open_link(platform.inner(), gate, url)
+            })??)
+        }
         "circle:saveImage" => {
             let png = cut(app, input)?;
             let now = Local::now().naive_local();
