@@ -201,6 +201,10 @@ pub trait Platform {
     }
     /// Tells the user outside the bar, which may have dropped the request: a notification of the system.
     fn notify(&self, _title: &str, _body: &str) {}
+    /// Opens the first-run screen, the app's settings so far ("open settings"); false where the app has none.
+    fn open_setup(&self) -> bool {
+        false
+    }
     /// Starts a dictation ("start dictation"); false where the app has none.
     fn start_dictation(&self) -> bool {
         false

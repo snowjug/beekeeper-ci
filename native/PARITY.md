@@ -79,11 +79,12 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Empty the Recycle Bin                                        | done (asks first)                     |
 | Wi-Fi, Bluetooth, display and sound settings pages           | done (Linux: GNOME)                   |
 | Help ("what can you do")                                     | done (lists what works)               |
+| "Open settings"                                              | opens the welcome tour                |
 | Daily briefing ("good morning", "brief me")                  | done                                  |
 | Task status, routines, focus mode                            | read, answered "Not in this version"  |
 | Find, organise, rename and undo files; duplicates            | read, answered "Not in this version"  |
 | Clipboard history, writing and pasting; arranging windows    | read, answered "Not in this version"  |
-| Workspaces, document summaries, Circle to Search, settings   | read, answered "Not in this version"  |
+| Workspaces, document summaries, Circle to Search, dashboard  | read, answered "Not in this version"  |
 | Screenshot                                                   | done, previewed in Capture Studio     |
 | Hindi and Hinglish, and everything else the Electron app has | not yet (a typed one is web searched) |
 

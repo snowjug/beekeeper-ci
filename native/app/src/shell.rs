@@ -750,6 +750,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let dictating = app.clone();
     app.state::<SystemPlatform>()
         .dictate_with(move || dictation::toggle(&dictating, Source::Voice));
+    let tour = app.clone();
+    app.state::<SystemPlatform>()
+        .setup_with(move || open_tour(&tour));
     create_assistant(app)?;
     if let Err(error) = glow::create(app) {
         eprintln!("There is no listening glow: {error}");
