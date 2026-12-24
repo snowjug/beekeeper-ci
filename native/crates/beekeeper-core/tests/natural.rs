@@ -31,6 +31,8 @@ fn plain_requests_are_read_without_a_model() {
         ("lower the sound", "volume"),
         ("turn the volume all the way up", "volume"),
         ("brightness all the way down", "brightness"),
+        ("music chalu karo", "media"),
+        ("म्यूजिक चालू कर दो", "media"),
         ("bring up the word window", "window-control"),
         ("pull up youtube on brave and play lofi", "youtube"),
         ("lock the screen, i'm stepping away", "lock"),

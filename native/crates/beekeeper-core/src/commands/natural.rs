@@ -25,6 +25,8 @@ patterns! {
     ALL_THE_WAY = r"(?i)^(?:(?:turn|put|set|bring|crank)\s+(?:(up|down)\s+)?)?(?:the\s+)?(volume|sound|brightness)(?:\s+(up|down))?\s+all\s+the\s+way(?:\s+(up|down))?$";
     BRING_UP_WINDOW = r"(?i)^(?:bring|pull)\s+up\s+(?:the\s+|my\s+)?(.+?)\s+window$";
     PULL_UP_YOUTUBE = r"(?i)^(?:bring|pull)\s+up\s+(youtube\b.*)$";
+    // "music chalu karo": the music is started again.
+    MUSIC_ON = r"(?i)^(?:music|म्यूजिक|म्यूज़िक)\s+(?:chalu|chaalu|on|चालू|ऑन)\s+(?:karo|kar\s+do|kardo|करो|कर\s+दो)$";
     // "पंद्रह प्रतिशत ऑफ दो हज़ार": "of" said in English in a Hindi sum.
     PERCENT_OF = r"^(.+?)\s+(?:प्रतिशत|परसेंट)\s+(?:ऑफ|ऑफ़|आफ|of)\s+(.+?)(?:\s+कितना\s+(?:होता\s+)?है)?\s*[?।]?$";
 }
@@ -86,6 +88,9 @@ fn rephrased(words: &str) -> Option<String> {
     }
     if let Some(rest) = part(&PULL_UP_YOUTUBE) {
         return Some(format!("open {rest}"));
+    }
+    if js::test(&MUSIC_ON, words) {
+        return Some("play music".to_string());
     }
     let sum = js::captures(&PERCENT_OF, words)?;
     Some(format!("{} का {} प्रतिशत कितना होता है", sum[2]?, sum[1]?))
