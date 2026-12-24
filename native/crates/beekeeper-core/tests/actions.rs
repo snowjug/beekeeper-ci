@@ -1365,6 +1365,11 @@ fn a_screenshot_blacks_out_the_programs_that_are_never_touched() {
                 window("KeePass", area(-2000, 100, 300, 200)),
                 window("", area(-100, 1000, 500, 500)),
                 window("msedge", area(-1920, 0, 1920, 1080)),
+                // A desktop that cannot be named is no program's.
+                ScreenWindow {
+                    shell: true,
+                    ..window("", area(-1920, 0, 1920, 1080))
+                },
             ],
         )),
         ..Fake::default()

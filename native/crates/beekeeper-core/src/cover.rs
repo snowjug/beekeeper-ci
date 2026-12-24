@@ -21,7 +21,8 @@ pub fn boxes(settings: &Value, screen: &Screen, frame: Area) -> Vec<Area> {
         .windows
         .iter()
         .filter(|window| {
-            window.app.is_empty()
+            // The desktop or a panel that cannot be named (on Linux) shows no program of its own.
+            (window.app.is_empty() && !window.shell)
                 || window.app.eq_ignore_ascii_case(UNKNOWN_HOST)
                 || off_limits(settings, &window.app, &window.title, window.title_cut)
         })
