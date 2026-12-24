@@ -1,10 +1,21 @@
+import { BROWSER_TITLES } from '@shared/browsers';
 import type { SearchCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { defineCommand } from '../types';
+import {
+  browserNamed,
+  openIn,
+  resolveBrowser,
+  searchBrowser,
+  youtubeInBrowser,
+  type BrowserAsked,
+} from './browsers';
 import { browserFailure, goesOn, OPEN_BROWSER, spoken, tidyQuery } from './cards';
 
 export interface YouTubeSlots {
   query: string;
+  /** The browser that was named; none: the default one. */
+  browser?: BrowserAsked;
 }
 
 const SEARCH_URL = 'https://www.youtube.com/results?search_query=';
@@ -44,24 +55,39 @@ export const youtubeCommand = defineCommand<YouTubeSlots>({
   ],
 
   match(input) {
-    const text = input.text.replace(BROWSER_PREFIX, '');
+    let text = input.text;
+    let browser: BrowserAsked = null;
+    for (const split of [youtubeInBrowser, searchBrowser]) {
+      const found = split(text);
+      if (found !== null) [text, browser] = [found.rest, found.browser ?? browser];
+    }
+    const prefix = BROWSER_PREFIX.exec(text);
+    if (prefix !== null) {
+      text = text.slice(prefix[0].length);
+      browser ??= browserNamed(prefix[1] ?? '');
+    }
     const opened = OPEN_THEN.exec(text)?.[1];
     // Another step after what was opened or searched in a browser is not only a search.
-    if (goesOn(opened ?? (text === input.text ? '' : text))) return null;
+    if (goesOn(opened ?? (prefix === null ? '' : text))) return null;
     for (const pattern of [OPEN_THEN, ...PATTERNS]) {
       const found = pattern.exec(text)?.[1];
       if (found === undefined) continue;
-      const query = tidyQuery(found.replace(FILLER, ''));
-      if (query !== '') return { slots: { query }, score: 0.95 };
+      // "play despacito in brave on youtube"
+      const inside = searchBrowser(found);
+      const query = tidyQuery((inside?.rest ?? found).replace(FILLER, ''));
+      if (query === '') continue;
+      browser ??= inside?.browser ?? null;
+      return { slots: { query, ...(browser === null ? {} : { browser }) }, score: 0.95 };
     }
     return null;
   },
 
-  async run({ query }, ctx) {
+  async run({ query, browser: asked }, ctx) {
     const url = `${SEARCH_URL}${encodeURIComponent(query)}`;
+    const browser = resolveBrowser(asked, ctx);
     let opened = false;
     try {
-      opened = await ctx.services.ui.openExternal(url);
+      opened = await openIn(ctx.services.ui, url, browser);
     } catch (error) {
       ctx.logger.warn('Could not open a web search:', failureForLog(error));
     }
@@ -77,12 +103,13 @@ export const youtubeCommand = defineCommand<YouTubeSlots>({
       copyText: query,
     };
     if (!opened) {
-      const failure = browserFailure(ctx);
+      const failure = browserFailure(ctx, browser);
       return { cards: [card, ...failure.cards], speech: failure.speech, failed: true };
     }
+    const where = browser === undefined ? '' : ` in ${BROWSER_TITLES[browser]}`;
     return {
       cards: [card],
-      speech: `Searching YouTube for ${spoken(query)}.`,
+      speech: `Searching YouTube for ${spoken(query)}${where}.`,
       autoCloseMs: 3000,
     };
   },

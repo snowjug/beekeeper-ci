@@ -179,6 +179,41 @@ describe('WhisperRecognitionSession', () => {
     expect(await session.finish()).toBe('');
     expect(transcribe).not.toHaveBeenCalled();
   });
+
+  it('takes what it read at a pause when nothing more was said', async () => {
+    const transcribe = vi.fn(() => Promise.resolve(result('open youtube')));
+    const session = new WhisperRecognitionSession(transcribe, handlers(), () => 1);
+    feedSeconds(session, 1);
+    session.anticipate();
+    feedSeconds(session, 0.5);
+    expect(await session.finish()).toBe('open youtube');
+    expect(transcribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads it all again when more was said after the pause', async () => {
+    let speech = 1;
+    const transcribe = vi
+      .fn()
+      .mockResolvedValueOnce(result('open youtube'))
+      .mockResolvedValueOnce(result('open youtube in brave'));
+    const session = new WhisperRecognitionSession(transcribe, handlers(), () => speech);
+    feedSeconds(session, 1);
+    session.anticipate();
+    speech = 2;
+    feedSeconds(session, 1);
+    expect(await session.finish()).toBe('open youtube in brave');
+    expect(sentSamples(transcribe).length).toBe(16_000);
+    expect((transcribe.mock.calls[1] as unknown as [Float32Array])[0].length).toBe(32_000);
+  });
+
+  it('reads ahead once at a time', () => {
+    const transcribe = vi.fn(() => new Promise<TranscribeResult>(() => undefined));
+    const session = new WhisperRecognitionSession(transcribe, handlers(), () => 1);
+    feedSeconds(session, 1);
+    session.anticipate();
+    session.anticipate();
+    expect(transcribe).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('isPhantomTranscript', () => {

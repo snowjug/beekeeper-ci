@@ -24,7 +24,9 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
         .initialization_script(shell::init_script(ONBOARDING))
         .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
         .on_new_window(|_, _| NewWindowResponse::Deny)
-        .on_permission_request(|webview, kind| microphone::permission(webview.app_handle(), kind))
+        .on_permission_request(|webview, kind| {
+            microphone::permission(webview.app_handle(), webview.label(), kind)
+        })
         .build()?;
     microphone::prepare(&window);
     Ok(())

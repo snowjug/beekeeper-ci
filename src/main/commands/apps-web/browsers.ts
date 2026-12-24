@@ -1,0 +1,132 @@
+/**
+ * "Open youtube in brave", "open brave and go to youtube": the browser that a page or a search is asked for in. A question about
+ * a browser ("how to clear cache in chrome") keeps its words.
+ */
+import type { BrowserId } from '@shared/browsers';
+import { matchLeadingVerb } from '../text';
+import type { RunContext, UiBridge } from '../types';
+
+/** Each browser's names, as they are typed or heard. */
+const NAMES = String.raw`google\s+chrome|chrome|microsoft\s+edge|edge|mozilla\s+firefox|firefox|fire\s+fox|brave`;
+const PREPOSITION = String.raw`(?:in|on|using|with|via|through|inside)`;
+const SUFFIX = new RegExp(
+  String.raw`^(.*?\S)\s+${PREPOSITION}\s+(?:(the|my|a)\s+)?(?:(${NAMES})(\s+browser)?|(browser))$`,
+);
+const YOUTUBE_THEN = new RegExp(
+  String.raw`^((?:open|go\s+to|launch|take\s+me\s+to)\s+you\s?tube)\s+${PREPOSITION}\s+(?:(?:the|my)\s+)?(${NAMES})(?:\s+browser)?(?=\s+(?:and|then)\s)`,
+);
+/** "on edge" as a state of mind, not a browser: "why am i on edge". */
+const ON_EDGE =
+  /\b(?:feel(?:s|ing)?|felt|am|i'm|is|are|was|be|being|get(?:ting)?|so|very|bit|me|us)\s+on\s+edge$/;
+/** Words that make a browser the topic of a search, not where it is made. */
+const ABOUT_A_BROWSER =
+  /\bhow\s+(?:to|do|can|should|would)\b|\b(?:clear(?:ing)?\s+(?:the\s+)?(?:cache|cookies|history)|extensions?|add-?ons?|bookmarks?|incognito|private\s+(?:window|mode|browsing)|pop-?ups?|saved\s+passwords?|default\s+search|not\s+working|crash\w*)\b/;
+/** A place that is searched, after which a browser is where it is searched ("… on youtube in chrome"). */
+const AT_A_SITE = /\s(?:on|in)\s+(?:the\s+)?(?:you\s?tube|google|bing|web|internet)$/;
+
+export const BROWSER_VERBS = [
+  'open',
+  'go to',
+  'visit',
+  'navigate to',
+  'browse to',
+  'browse',
+  'take me to',
+  'head to',
+  'load',
+  'launch',
+  'start',
+  'show me',
+  'pull up',
+  'bring up',
+];
+/** "open brave and go to …", after `OPEN_BROWSER`. */
+const THEN_GO = /^(?:go\s+to|open|visit|navigate\s+to)\s+(.+)$/;
+
+/** A browser that is named, or the user's own ("my browser"), or none in particular ("the browser"). */
+export type BrowserAsked = BrowserId | 'mine' | null;
+
+export function browserNamed(name: string): BrowserAsked {
+  if (name.includes('chrome')) return 'chrome';
+  if (/^(?:microsoft\s+)?edge/.test(name)) return 'edge';
+  if (/fire\s?fox/.test(name)) return 'firefox';
+  if (name.startsWith('brave')) return 'brave';
+  return /^my\s+browser$/.test(name) ? 'mine' : null;
+}
+
+export interface InBrowser {
+  /** The words without the browser. */
+  rest: string;
+  browser: BrowserAsked;
+}
+
+/** The browser that the words end with: "open youtube in brave browser". */
+export function splitBrowser(text: string): InBrowser | null {
+  const found = SUFFIX.exec(text);
+  if (found === null) return null;
+  const [, rest = '', article, name, browserWord, bare] = found;
+  if (bare !== undefined) return { rest, browser: article === 'my' ? 'mine' : null };
+  // "on the edge", "with the brave": words of their own, unless they say "browser".
+  const idiom =
+    browserWord === undefined &&
+    ((article !== undefined && (name === 'edge' || name === 'brave')) || ON_EDGE.test(text));
+  return idiom ? null : { rest, browser: browserNamed(name ?? '') };
+}
+
+/** The browser that a search is asked for in; none where the words ask about a browser. */
+export function searchBrowser(text: string): InBrowser | null {
+  const split = splitBrowser(text);
+  if (split === null || AT_A_SITE.test(split.rest)) return split;
+  return ABOUT_A_BROWSER.test(split.rest) ? null : split;
+}
+
+/** "open youtube in brave and search for cats": the words as "open youtube and search for cats", and the browser. */
+export function youtubeInBrowser(text: string): InBrowser | null {
+  const found = YOUTUBE_THEN.exec(text);
+  if (found === null) return null;
+  const [whole, opened = '', name = ''] = found;
+  return { rest: `${opened}${text.slice(whole.length)}`, browser: browserNamed(name) };
+}
+
+/**
+ * What is to be opened in a browser that is named, after the words that open one ("open youtube in brave", "open brave and go to
+ * youtube"): `browserFirst` matches "open <browser> and …" with the browser as its first group.
+ */
+export function openedInBrowser(
+  text: string,
+  browserFirst: RegExp,
+): { target: string; browser: BrowserAsked; exact: boolean } | null {
+  const first = browserFirst.exec(text);
+  if (first !== null) {
+    const target = THEN_GO.exec(text.slice(first[0].length))?.[1];
+    return target === undefined
+      ? null
+      : { target, browser: browserNamed(first[1] ?? ''), exact: true };
+  }
+  const split = splitBrowser(text);
+  if (split === null) return null;
+  const verb = matchLeadingVerb(split.rest, BROWSER_VERBS);
+  return verb === null ? null : { target: verb.rest, browser: split.browser, exact: verb.exact };
+}
+
+/** Opens the address in the browser that was named, or in the default one. */
+export const openIn = (
+  ui: UiBridge,
+  url: string,
+  browser: BrowserId | undefined,
+): Promise<boolean> =>
+  browser === undefined ? ui.openExternal(url) : ui.openExternal(url, browser);
+
+/** The browser to open for what was asked: "my browser" is the one that the memory says, when it says one. */
+export function resolveBrowser(
+  asked: BrowserAsked | undefined,
+  ctx: RunContext,
+): BrowserId | undefined {
+  if (asked === 'mine') {
+    const preference = ctx.services.memory?.browser();
+    if (preference?.state !== 'known') return undefined;
+    const named = browserNamed(preference.browser.toLowerCase());
+    return named === null || named === 'mine' ? undefined : named;
+  }
+  return asked ?? undefined;
+}

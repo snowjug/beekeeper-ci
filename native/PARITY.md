@@ -17,15 +17,18 @@ can't be read.
 | 5    | Settings window                                 | done (see below)   |
 | 5    | Edge glow while the bar listens                 | done               |
 | 5    | Circle to Search                                | not yet            |
-| 5    | History, memory, workflows, bees, guardian      | not yet            |
+| 5    | History and private session                     | done               |
+| 5    | Memory, workflows, bees, guardian               | not yet            |
 | 5    | Focus mode                                      | not yet            |
 | 5    | Start at sign-in (its tray)                     | done               |
 | 5    | Installer, updates                              | not yet            |
 
-The wake word wakes as often as the Electron app's on the same audio (97% of sayings; 7.5% of near-phrases; none in an
-hour of noise). It opens the bar listening, and is paused while the bar is open. It needs the small speech model (see
-[Speech models](#speech-models)), `libvosk` beside the program (or `BEEKEEPER_VOSK_LIB`), and uses the default
-microphone; it does not pause in battery saver. When it cannot listen, a notification says why.
+The wake word wakes as often as the Electron app's on the same audio (98% of synthesized sayings; 5.5% of near-phrases;
+none in 1.5 hours of read speech or an hour of noise), and a median 0.2 s after the phrase (0.26 s for 9 in 10; it was
+0.84 s): the phrase is read as soon as the words so far hold it and the speaker pauses or goes on. It opens the bar
+listening, and is paused while the bar is open. It needs the small speech model (see [Speech models](#speech-models)),
+`libvosk` beside the program (or `BEEKEEPER_VOSK_LIB`), and uses the default microphone; it does not pause in battery
+saver. When it cannot listen, a notification says why.
 
 Speech in and out use the Whisper and natural voice packs with the same sherpa-onnx as the Electron app's, which the
 program looks for beside itself (or `BEEKEEPER_SHERPA_LIB`); the voice makes the same audio as the Electron app's. The
@@ -35,6 +38,9 @@ tray item or "start dictation") types into the window that has the keyboard on W
 Wayland; its paste method types too. Into a window of an elevated program (on X11, of root's or another user's) it types
 nothing and copies instead, unless on Windows Beekeeper itself runs as administrator. Esc stops it also while it types
 (the Electron app finishes typing). ElevenLabs and Azure are not there yet.
+
+History keeps the last 200 requests in the app's own `history.json`, copied from the Electron app's on the first start
+while "Save conversation history" is on; after that the two are apart. A private session (the bar's lock) saves none.
 
 ## Settings
 
@@ -89,7 +95,8 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Help ("what can you do")                                     | done (lists what works)               |
 | "Open settings"                                              | done (opens the settings window)      |
 | Daily briefing ("good morning", "brief me")                  | done                                  |
-| Task status, routines, focus mode                            | read, answered "Not in this version"  |
+| "What are you doing?"                                        | done (no task runs here yet)          |
+| Routines, focus mode                                         | read, answered "Not in this version"  |
 | Find, organise, rename and undo files; duplicates            | read, answered "Not in this version"  |
 | Clipboard history, writing and pasting; arranging windows    | read, answered "Not in this version"  |
 | Workspaces, document summaries, Circle to Search, dashboard  | read, answered "Not in this version"  |
@@ -104,6 +111,13 @@ and macOS asks for Screen Recording. Capture Studio edits, copies, saves (also w
 capture makes one long picture of the window under the screenshot on Windows and Linux (not on macOS yet), and "Set as
 wallpaper" sets it (on Linux, GNOME's); pinning, sharing beyond "Show in folder" and Photo assist are not there yet, and
 its Studio does not offer them.
+
+## Speed
+
+The owner's budgets: the wake word or the shortcut to listening under 300 ms, the end of speech to the action under
+700 ms for everyday commands, and the first request after an idle hour no slower than any other. CI times them on real
+Windows: a synthesized request is played into a fake microphone, and the app, started with `BEEKEEPER_LATENCY=1`, prints
+when each step was reached (`native/gen/latency.mjs`). Nothing measured yet.
 
 ## What differs per system
 

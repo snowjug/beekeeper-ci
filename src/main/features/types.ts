@@ -23,6 +23,8 @@ export interface BaseFeatureDeps {
   notifier: Pick<Notifier, 'notify'>;
   /** What Capture Studio's scroll capture needs of the application; without it there is none. */
   scrollHost?: ScrollHost;
+  /** Whether the PC runs on its battery: speech models are then let go of when idle, unless the wake word is on. */
+  onBattery?: () => boolean;
 }
 
 /** Dependencies of the features that are created after the speech service. */

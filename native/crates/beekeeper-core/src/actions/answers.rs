@@ -11,7 +11,8 @@ use crate::commands::gallery;
 const MAX_SPOKEN_CHARS: usize = 3000;
 const PREVIEW_CHARS: usize = 100;
 
-/// Commands that are read but not run yet: help leaves them out, and settings-and-help, whose dashboard is not here.
+/// What help leaves out: commands that are read but not run yet, settings-and-help, whose dashboard is not here, and
+/// task-status, as no task runs here.
 const NOT_LISTED: [&str; 19] = [
     "arrange-windows",
     "circle-to-search",
@@ -55,6 +56,16 @@ pub(super) fn help(slots: &Value, run: &Run) -> Outcome {
             }
         }
         _ => run.not_in_this_version(),
+    }
+}
+
+/// "What are you doing?" (`taskStatus.ts`): the Rust app runs no tasks of its own yet, so nothing is.
+pub(super) fn task_status(run: &Run) -> Outcome {
+    const WORDS: &str = "Nothing is running.";
+    Outcome {
+        cards: vec![run.status("neutral", "info", WORDS, None)],
+        speech: Some(WORDS.to_string()),
+        ..Outcome::default()
     }
 }
 

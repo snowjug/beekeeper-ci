@@ -45,7 +45,9 @@ architecture is built around "renderers cannot do anything the main process has 
   forbids `eval`, `new Function` and `child_process.exec`.
 - **Navigation is blocked.** Windows cannot navigate away from `beekeeper://app/...` and cannot
   open new windows; external links open in the default browser through `shell.openExternal`, only
-  for validated `http(s)` URLs (and `mailto:` built from a validated address).
+  for validated `http(s)` URLs (and `mailto:` built from a validated address). A browser that you name
+  ("open youtube in brave") is started itself, from its install folder or from the registry's App Paths
+  (only the program of that name), with the validated address as its one argument.
 - **Secrets.** Azure, ElevenLabs and the keys of the language models you add in Settings > AI (stored under
   `llm:<id>`) are stored with Electron `safeStorage` (Windows DPAPI), never reach a
   renderer (the Settings window sees a masked hint of each, and every other window is told only whether a key is saved) and
@@ -1861,8 +1863,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - Speech runs on this PC: sherpa-onnx (2.0.1, loaded from beside the program or `BEEKEEPER_SHERPA_LIB`) with the packs
   that it or the Electron app downloaded and checked. A page's recording is taken only while the microphone is allowed,
   at most a minute of it, and is not kept or written anywhere.
-- The bar's page, and the first-run screen's microphone test, record only while the microphone is allowed; they are given
-  no camera and no screen. Switching the microphone off hides the bar and loads these pages anew, which ends a recording.
+- A page is given the microphone only while it is allowed and you see it listen: the bar while it is shown, the
+  dictation pill while a dictation records, and the first-run screen's microphone test; never a camera or the screen.
+  The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded, so nothing it records
+  outlives the dictation. Switching the microphone off hides the bar and loads these pages anew, which ends a recording.
 - Dictation types only into the window that had the keyboard when it started, never into Beekeeper, stops when that
   changes or the microphone is switched off, and waits for the shortcut's keys to be let go; what it may not type is left
   on the clipboard (nothing once the microphone is off). It types into no elevated window, unless Beekeeper itself runs
@@ -1881,6 +1885,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - It shuts down, restarts or puts the PC to sleep only after a yes within two minutes, and then ten seconds later, so
   that the card's Cancel, Esc or "stop" can still end it. The Recycle Bin is emptied only after such a yes. Neither is
   done in read-only mode.
+- It saves the last 200 requests, with a line of each answer, in its own `history.json`, only while "Save conversation
+  history" is on and no private session is, at both the start and the end of the request; the bar may list, delete and
+  clear them and bring one back with the Up arrow. What a cleared history or a deleted row said, and what was said in a
+  private session once it ends, is forgotten by the follow-ups too ("copy that", "repeat that", a question that waits).
 - It starts at sign-in only when you tick that in its tray, under its own name ("Beekeeper Rust"): in your Run key on
   Windows, in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; unticked, the entry is removed. No page can ask
   for it.
@@ -1888,11 +1896,13 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   with Beekeeper's own windows left out, and saved as a new file (never over another): a requested one in
   Pictures/Beekeeper, and what Capture Studio takes or saves in the folder set for screenshots in the settings, else
   there. Nothing is sent anywhere. The Studio's "Save as" writes the picture shown into the .png that you name in the
-  system's own dialog, over a file only when you answer its question with yes; a page can only ask for the dialog, never
-  name the file. "New capture" keeps the picture in memory alone when "Save automatically" is off, unless "Open Capture
-  Studio" and "Copy automatically" are both off, as then it would be lost. The card's buttons open or show only .png
-  files of those two folders, and read-only mode, Esc or "stop" (for "New capture", closing the Studio too) keep a
-  picture from being written. None is taken while "Black out sensitive programs" is on, which this version cannot do yet.
+  system's own dialog, over a file only when you answer its question with yes; the old file stays until the new one is
+  whole, and nothing is written when read-only mode or Esc or "stop" came while the dialog was open. A page can only ask
+  for the dialog, never name the file. "New capture" keeps the picture in memory alone when "Save automatically" is off,
+  unless "Open Capture Studio" and "Copy automatically" are both off, as then it would be lost. The card's buttons open or
+  show only .png files of those two folders, and read-only mode, Esc or "stop" (for "New capture", closing the Studio too)
+  keep a picture from being written. None is taken while "Black out sensitive programs" is on, which this version cannot
+  do yet.
 - Capture Studio gets the picture in memory and may only act on it: copy it, save it or its edit into the screenshots
   folder (an edit never over the picture as taken), and move those files to the bin.
 - "Scroll capture" turns the mouse wheel only over the window of the picture, brought to the front, and takes only that

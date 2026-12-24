@@ -91,6 +91,7 @@ function setup(
     fetch?: typeof fetch;
     idleMs?: number;
     logger?: Logger;
+    keepWarm?: () => boolean;
   } = {},
 ) {
   const { packs, set } = fakePacks(options.ready ?? ['supertonic-3', 'whisper-small']);
@@ -110,6 +111,7 @@ function setup(
     logger: options.logger ?? logger,
     idleMs: options.idleMs ?? 1000,
     threads: 2,
+    ...(options.keepWarm ? { keepWarm: options.keepWarm } : {}),
   });
   return { engine, packs, set, workers, settings };
 }
@@ -384,6 +386,28 @@ describe('SpeechEngine lifecycle', () => {
     await vi.advanceTimersByTimeAsync(600);
     expect(workers[0]?.alive).toBe(false); // voice idle for 1.2 s
     expect(workers[1]?.alive).toBe(true); // recognition used 0.6 s ago
+  });
+
+  it('keeps the models while they are kept warm, and lets them go once not', async () => {
+    let warm = true;
+    const { engine, workers } = setup({ keepWarm: () => warm });
+    await engine.transcribe({ samples: new Float32Array(speech) });
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(workers[0]?.alive).toBe(true);
+    warm = false;
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(workers[0]?.alive).toBe(false);
+  });
+
+  it('warms what the voice settings use, and only while kept warm', async () => {
+    let warm = false;
+    const { engine, workers, settings } = setup({ keepWarm: () => warm });
+    await engine.warm();
+    expect(workers).toHaveLength(0);
+    warm = true;
+    settings.voice.ttsEngine = 'system';
+    await engine.warm();
+    expect(workers.map((worker) => worker.requests[0]?.type)).toEqual(['loadStt']);
   });
 
   it('preloads only what is installed', async () => {

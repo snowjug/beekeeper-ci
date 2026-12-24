@@ -26,6 +26,26 @@ const SURE_SCORE = 0.9;
 export const GREETING = /^\s*(?:(?:hey|hi|hello|yo|alright|all right)(?:\s+there)?[\s,]+)+/i;
 export const NOW = /\s+now$/;
 
+/** The words without the greetings before them, as read and as written ("Hey Beekeeper, alright, Rename my files" as "Rename my files"); `input` itself when nothing is taken off. */
+function ungreeted(input: NormalizedInput): NormalizedInput {
+  // Off the words as said first: normalizing "hey, thank you" leaves only the greeting.
+  const said = input.raw.replace(GREETING, '');
+  let text = normalizeInput(said).text;
+  for (let pass = 0; pass < 3; pass += 1) {
+    // Normalized again each time: what a greeting or a wake phrase hid ("please beekeeper, …", "hey, said …") is read as at the start.
+    const next = normalizeInput(text.replace(GREETING, '')).text;
+    if (next === text) break;
+    text = next;
+  }
+  if (text === input.text) return input;
+  // As written from the first word that is read the same, so that what a command takes from them keeps its capitals.
+  const start = [...said.matchAll(/\S+/g)]
+    .slice(0, 16)
+    .find((word) => normalizeInput(said.slice(word.index)).text === text);
+  const raw = start === undefined ? said : said.slice(start.index);
+  return { raw, text, tokens: text === '' ? [] : text.split(' ') };
+}
+
 function beats(
   candidate: { module: AnyCommandModule; score: number },
   best: { module: AnyCommandModule; score: number },
@@ -63,10 +83,10 @@ export function createCommandEngine(options: CommandEngineOptions): CommandEngin
       // A search of the user's own things on this PC is never taken by a command that sends words out of it.
       const local = ctx.keepWords === true || keepsSaid(input.raw);
 
-      const read = (words: NormalizedInput) =>
+      const read = (words: NormalizedInput, only = answering) =>
         readExactly(ctx.heard === true, () => {
           let found: { module: AnyCommandModule; score: number; slots: unknown } | null = null;
-          for (const module of answering === undefined ? modules : [answering]) {
+          for (const module of only === undefined ? modules : [only]) {
             if (local && module.sendsWords === true) continue;
             try {
               const match = module.match(words, ctx);
@@ -82,16 +102,12 @@ export function createCommandEngine(options: CommandEngineOptions): CommandEngin
       let best = read(input);
       let used = input;
       if (best === null || best.score < SURE_SCORE) {
-        // What a greeting was said before is read as if said without it, the capitals kept: "hey, remind me the code is 48291" asks when, and keeps its words.
-        const raw = input.raw.replace(GREETING, '');
-        let base = raw !== input.raw ? normalizeInput(raw) : input;
-        // A greeting after the wake phrase ("hey beekeeper, alright, …") is in what is read.
-        if (GREETING.test(base.text)) {
-          base = { ...normalizeInput(base.text.replace(GREETING, '')), raw: base.raw };
-        }
-        if (base.text === '') base = input;
-        if (base.text !== input.text) {
-          const again = read(base);
+        // What a greeting was said before is read as if said without it: "hey, remind me the code is 48291" asks when, and keeps its words.
+        const base = ungreeted(input);
+        // Only politeness is left ("hey, thank you"): it is the answer of the command that asked, as without the greeting.
+        const waiting = base.text === '' ? asking(ctx) : undefined;
+        if (base !== input && (base.text !== '' || waiting !== undefined)) {
+          const again = read(base, waiting ?? answering);
           // On a tie the words without the greeting are taken: an answer ("hey, buy milk") is saved without it.
           if (again !== null && (best === null || !beats(best, again)))
             [best, used] = [again, base];

@@ -30,6 +30,7 @@ mod x11_scroll;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod x11_typing;
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -435,7 +436,7 @@ impl Platform for SystemPlatform {
     }
 
     fn save_picture_at(&self, path: &str, png: &[u8]) -> Result<(), SystemError> {
-        std::fs::write(path, png)
+        documents::replace(Path::new(path), |file| file.write_all(png))
             .map_err(|_| screen::failed("The picture could not be saved there."))
     }
 

@@ -1,5 +1,28 @@
 use beekeeper_core::failure::{failure_from_window, log_scope};
-use beekeeper_core::security::own_page;
+use beekeeper_core::security::{may_record, own_page};
+
+#[test]
+fn a_page_has_the_microphone_only_while_the_user_sees_it_listen() {
+    // A page that is kept ready, hidden, records nothing (c-sec 033627 F1).
+    for (role, bar_shown, dictating, may) in [
+        ("assistant", true, false, true),
+        ("assistant", false, false, false),
+        ("assistant", false, true, false),
+        ("dictation", false, true, true),
+        ("dictation", false, false, false),
+        ("dictation", true, false, false),
+        ("onboarding", false, false, true),
+        ("settings", false, false, true),
+        ("studio", true, true, false),
+        ("edge-glow", true, true, false),
+    ] {
+        assert_eq!(
+            may_record(role, bar_shown, dictating),
+            may,
+            "{role} {bar_shown} {dictating}"
+        );
+    }
+}
 
 #[test]
 fn a_pages_scope_is_written_only_when_listed() {

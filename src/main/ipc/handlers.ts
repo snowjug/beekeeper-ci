@@ -324,6 +324,9 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   router.handle('voice:micActive', ({ active }) => {
     ctx.trayState.setMicActive(active, 'window');
   });
+  // The pages of this app listen themselves: only the Rust app listens for them.
+  router.handle('voice:listen', () => null);
+  router.handle('voice:endListen', () => undefined);
   router.handle('voice:wakeDetected', ({ phrase }) => {
     // Which phrase was heard: a wake that was heard for a phrase that has been changed since does not open the bar.
     ctx.wake.handleDetected({ phrase });

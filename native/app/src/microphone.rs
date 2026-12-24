@@ -1,14 +1,23 @@
 //! The pages' microphone (GU-01), as `src/main/security.ts` of the Electron app: sound for the app's own pages while the
-//! microphone is allowed, never a camera or the screen.
+//! microphone is allowed and the user sees them listen, never a camera or the screen.
 
+use beekeeper_core::security::may_record;
 use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
-use crate::shell::Shell;
+use crate::dictation;
+use crate::shell::{self, Shell};
 
-/// What a page asks for is given or not.
-pub fn permission(app: &AppHandle, kind: PermissionKind) -> PermissionResponse {
-    let allowed = || app.state::<Shell>().settings()["voice"]["microphoneAllowed"] != false;
+/// What the page of the window `role` asks for is given or not.
+pub fn permission(app: &AppHandle, role: &str, kind: PermissionKind) -> PermissionResponse {
+    let allowed = || {
+        app.state::<Shell>().settings()["voice"]["microphoneAllowed"] != false
+            && may_record(
+                role,
+                shell::visible(app),
+                app.state::<dictation::State>().recording(),
+            )
+    };
     match kind {
         PermissionKind::Microphone if allowed() => PermissionResponse::Allow,
         PermissionKind::Microphone | PermissionKind::Camera | PermissionKind::DisplayCapture => {

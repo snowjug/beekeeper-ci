@@ -33,6 +33,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use crate::desk::{self, Desk};
 use crate::dictation;
 use crate::glow;
+use crate::latency;
 use crate::microphone;
 use crate::onboarding::{self, ONBOARDING};
 use crate::preferences::{self, SETTINGS};
@@ -59,6 +60,8 @@ pub struct Shell {
     looks: AtomicU64,
     /// The bar is off the screen for a picture: losing the keys does not close it.
     aside: AtomicBool,
+    /// A private session is on: nothing that is asked is saved in the history.
+    private: AtomicBool,
 }
 
 /// A lock that a panic elsewhere cannot make unusable.
@@ -103,6 +106,7 @@ impl Shell {
             pages: Mutex::new(HashMap::new()),
             looks: AtomicU64::new(1),
             aside: AtomicBool::new(false),
+            private: AtomicBool::new(false),
         }
     }
 
@@ -116,6 +120,20 @@ impl Shell {
 
     pub fn read_only(&self) -> bool {
         lock(&self.settings)["guardian"]["readOnly"] == true
+    }
+
+    pub fn private(&self) -> bool {
+        self.private.load(Ordering::Acquire)
+    }
+
+    /// Whether it was on before.
+    pub fn set_private(&self, on: bool) -> bool {
+        self.private.swap(on, Ordering::AcqRel)
+    }
+
+    /// Whether a request may be saved in the history now.
+    pub fn keeps_history(&self) -> bool {
+        !self.private() && lock(&self.settings)["privacy"]["saveHistory"] != false
     }
 
     fn replace_settings(&self, settings: Value) -> Value {
@@ -203,7 +221,9 @@ fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     // The bar has no frame and stays on top: it shows the app's own pages only, and opens no window.
     .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
     .on_new_window(|_, _| NewWindowResponse::Deny)
-    .on_permission_request(|webview, kind| microphone::permission(webview.app_handle(), kind))
+    .on_permission_request(|webview, kind| {
+        microphone::permission(webview.app_handle(), webview.label(), kind)
+    })
     .build()?;
     // Else Windows 11 draws a box around the see-through window.
     #[cfg(windows)]
@@ -295,6 +315,12 @@ pub fn on_main(app: &AppHandle, act: impl FnOnce(&AppHandle) + Send + 'static) {
 }
 
 pub fn show(app: &AppHandle, source: &str) {
+    show_view(app, source, None);
+}
+
+/// Shows the bar, on its notes or timers when `view` names one of them; it does not listen then.
+fn show_view(app: &AppHandle, source: &str, view: Option<&str>) {
+    latency::start(source);
     let Some(window) = assistant(app) else {
         return;
     };
@@ -310,18 +336,20 @@ pub fn show(app: &AppHandle, source: &str) {
     if let Err(error) = window.show().and_then(|()| window.set_focus()) {
         eprintln!("The bar could not be shown: {error}");
     }
+    latency::reached("shown");
     // A pack that was installed while Beekeeper runs is heard of before the page listens.
     if let Some(state) = app.state::<Speech>().news_for(ASSISTANT) {
         send(app, ASSISTANT, "speech:state", state);
     }
     // The shortcut, the tray and the wake word open it to be spoken to, where there is a model to hear with.
-    let listen = matches!(source, "hotkey" | "tray" | "wake") && app.state::<Speech>().hears();
-    send(
-        app,
-        ASSISTANT,
-        "assistant:show",
-        json!({ "listen": listen, "source": source }),
-    );
+    let listen = view.is_none()
+        && matches!(source, "hotkey" | "tray" | "wake")
+        && app.state::<Speech>().hears();
+    let mut event = json!({ "listen": listen, "source": source });
+    if let Some(view) = view {
+        event["view"] = json!(view);
+    }
+    send(app, ASSISTANT, "assistant:show", event);
     if glow::demo() {
         glow::set(app, true);
     }
@@ -412,9 +440,10 @@ fn repaint(app: &AppHandle) {
     }
 }
 
-/// The windows besides the bar's that hear of the settings and the look while they are there.
+/// The windows besides the bar's that hear of the settings and the look while they are there (`send` drops what a page
+/// may not hear).
 fn other_pages(app: &AppHandle) -> impl Iterator<Item = &'static str> {
-    [STUDIO, ONBOARDING, SETTINGS]
+    [STUDIO, ONBOARDING, SETTINGS, dictation::PILL]
         .into_iter()
         .filter(|page| app.get_webview_window(page).is_some())
 }
@@ -560,9 +589,6 @@ fn step_aside(app: &AppHandle) -> Box<dyn FnOnce()> {
 pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_global_shortcut::Builder::new()
         .with_handler(|app, pressed, event| {
-            if event.state() != ShortcutState::Pressed {
-                return;
-            }
             let settings = app.state::<Shell>().settings();
             let is_pressed = |accelerator: &str| {
                 accelerator
@@ -570,11 +596,24 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                     .is_ok_and(|shortcut| shortcut == *pressed)
             };
             // Esc is registered only while a dictation can be cancelled.
-            if dictation::is_escape(pressed) {
+            let escape = dictation::is_escape(pressed);
+            let dictating = dictation::shortcut(&settings).as_ref() == Some(pressed);
+            let screenshot = takes_screenshot(&settings, is_pressed);
+            if event.state() == ShortcutState::Released {
+                // Push-to-talk: the key that opened the bar was let go.
+                if !(escape || dictating || screenshot) && settings["voice"]["pushToTalk"] == true {
+                    on_main(app, |app| {
+                        if visible(app) {
+                            let submit = json!({ "submit": true });
+                            send(app, ASSISTANT, "assistant:stopListening", submit);
+                        }
+                    });
+                }
+            } else if escape {
                 dictation::cancel(app, Cancel::Escape);
-            } else if dictation::shortcut(&settings).as_ref() == Some(pressed) {
+            } else if dictating {
                 dictation::toggle(app, Source::Hotkey);
-            } else if takes_screenshot(&settings, is_pressed) {
+            } else if screenshot {
                 capture(app);
             } else {
                 on_main(app, |app| toggle(app, "hotkey"));
@@ -718,6 +757,8 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         on,
         None::<&str>,
     )?;
+    let notes = MenuItem::with_id(app, "notes", "Notes", true, None::<&str>)?;
+    let timers = MenuItem::with_id(app, "timers", "Timers", true, None::<&str>)?;
     let settings_item = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
     let tour = MenuItem::with_id(app, "tour", "Welcome tour", true, None::<&str>)?;
     // The system's own registration is what it shows: the Electron app's setting starts that app, not this one.
@@ -742,6 +783,8 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             &screenshot,
             &dictate,
             &PredefinedMenuItem::separator(app)?,
+            &notes,
+            &timers,
             &wake,
             &settings_item,
             &tour,
@@ -759,6 +802,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             "open" => toggle(app, "tray"),
             "capture" => capture(app),
             "dictate" => dictation::toggle(app, Source::Tray),
+            list @ ("notes" | "timers") => show_view(app, "tray", Some(list)),
             "wake" => switch_wake_word(app),
             "settings" => open_settings(app, None),
             "tour" => open_tour(app),
@@ -804,6 +848,8 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
         revoke_microphone(app);
         dictation::cancel(app, Cancel::MicOff);
     }
+    // Dictation or the microphone switched on: the pill is made ready.
+    dictation::warm(app);
     let look = |settings: &Value| {
         ["theme", "accent", "accentCustom"].map(|name| settings["general"][name].clone())
     };
@@ -822,7 +868,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let data = app.path().app_data_dir()?;
     // Where the app downloads and unpacks the speech models.
     let models = data.join("models");
-    let (desk, wake_clock) = Desk::open(&data, electron_data().as_deref());
+    let keeps_history = app.state::<Shell>().keeps_history();
+    let (desk, wake_clock) = Desk::open(&data, electron_data().as_deref(), keeps_history);
     let pictures = app
         .path()
         .picture_dir()
@@ -872,6 +919,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .set_capture_folder(capture_folder(&app.state::<Shell>().settings()));
     app.state::<Wake>()
         .apply(app, &app.state::<Shell>().settings());
+    dictation::warm(app);
     if app.state::<Shell>().settings()["onboarding"]["completed"] != true
         && let Err(error) = onboarding::open(app)
     {

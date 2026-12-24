@@ -1,6 +1,11 @@
 export interface EndpointOptions {
-  /** Silence after speech that ends the utterance. Spec: ~1.2 s. */
+  /** Silence after speech that ends the utterance. */
   silenceMs: number;
+  /** After this much speech (a long sentence, with its longer pauses) the silence has to last `patientSilenceMs`. */
+  patientAfterMs?: number;
+  patientSilenceMs?: number;
+  /** A pause this long is told once ('pause'), so that what was said can be read ahead while the silence goes on. */
+  pauseMs?: number;
   /** Hard cap for one utterance. Spec: 15 s. */
   maxUtteranceMs: number;
   /** Give up when nothing was said at all. */
@@ -10,13 +15,17 @@ export interface EndpointOptions {
 }
 
 export const DEFAULT_ENDPOINT_OPTIONS: EndpointOptions = {
-  silenceMs: 1200,
+  silenceMs: 900,
+  patientAfterMs: 5000,
+  patientSilenceMs: 1200,
+  pauseMs: 350,
   maxUtteranceMs: 15_000,
   noSpeechMs: 8000,
   minSpeechMs: 120,
 };
 
-export type EndpointEvent = 'none' | 'speech-start' | 'speech-end' | 'max-duration' | 'no-speech';
+export type EndpointEvent =
+  'none' | 'speech-start' | 'pause' | 'speech-end' | 'max-duration' | 'no-speech';
 
 const MIN_THRESHOLD = 0.012;
 const FLOOR_MARGIN = 3.2;
@@ -32,6 +41,7 @@ export class EndpointDetector {
   private silenceMs = 0;
   private candidateMs = 0;
   private speaking = false;
+  private paused = false;
   private floor = 0.004;
   private finished = false;
 
@@ -56,6 +66,7 @@ export class EndpointDetector {
     this.silenceMs = 0;
     this.candidateMs = 0;
     this.speaking = false;
+    this.paused = false;
     this.floor = 0.004;
     this.finished = false;
   }
@@ -71,6 +82,7 @@ export class EndpointDetector {
 
     if (rms > this.threshold) {
       this.silenceMs = 0;
+      this.paused = false;
       this.candidateMs += dtMs;
       if (this.speaking) {
         this.speechMs += dtMs;
@@ -87,14 +99,25 @@ export class EndpointDetector {
     this.candidateMs = 0;
     if (this.speaking) {
       this.silenceMs += dtMs;
-      if (this.silenceMs >= this.options.silenceMs) return this.finish('speech-end');
+      if (this.silenceMs >= this.silenceNeededMs()) return this.finish('speech-end');
+      const { pauseMs } = this.options;
+      if (pauseMs !== undefined && !this.paused && this.silenceMs >= pauseMs) {
+        this.paused = true;
+        return 'pause';
+      }
       return 'none';
     }
     if (this.elapsedMs >= this.options.noSpeechMs) return this.finish('no-speech');
     return 'none';
   }
 
-  private finish(event: Exclude<EndpointEvent, 'none' | 'speech-start'>): EndpointEvent {
+  private silenceNeededMs(): number {
+    const { silenceMs, patientAfterMs, patientSilenceMs } = this.options;
+    if (patientAfterMs === undefined || this.speechMs < patientAfterMs) return silenceMs;
+    return Math.max(silenceMs, patientSilenceMs ?? silenceMs);
+  }
+
+  private finish(event: Exclude<EndpointEvent, 'none' | 'speech-start' | 'pause'>): EndpointEvent {
     this.finished = true;
     return event;
   }
