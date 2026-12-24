@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use beekeeper_core::apps::{AppKind, InstalledApp};
-use beekeeper_core::listening::{Event, Listening, Mode, Recorded, Streaming, from_16k, to_16k};
+use beekeeper_core::listening::{Event, Listening, Mode, Recorded, Streaming, to_16k};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::reflex::Habits;
 use serde_json::{Value, json};
@@ -248,7 +248,7 @@ fn a_soft_continuation_is_waited_for_not_cut_at_the_end() {
 fn a_quiet_word_begun_just_before_the_end_is_heard_out() {
     let mut listening = listening(
         Mode::Command,
-        &[(120, "open youtube"), (700, "open youtube in brave")],
+        &[(120, "open youtube"), (900, "open youtube in brave")],
     );
     let mut clock = 0;
     feed(&mut listening, true, 600, &mut clock);
@@ -257,8 +257,12 @@ fn a_quiet_word_begun_just_before_the_end_is_heard_out() {
         .into_iter()
         .map(|(_, event)| event)
         .collect();
-    for _ in 0..10 {
-        events.extend(listening.push(&[0.01; CHUNK], RATE, &judge));
+    // 300 ms of a soft word, with a dip in it.
+    for level in [0.01, 0.001]
+        .into_iter()
+        .chain(std::iter::repeat_n(0.01, 15))
+    {
+        events.extend(listening.push(&[level; CHUNK], RATE, &judge));
     }
     assert!(
         events.iter().all(|event| !matches!(event, Event::Final(_))),
@@ -268,6 +272,24 @@ fn a_quiet_word_begun_just_before_the_end_is_heard_out() {
     assert_eq!(
         end.last().map(|(_, event)| event.clone()),
         Some(Event::Final("open youtube in brave".into()))
+    );
+}
+
+#[test]
+fn a_word_taken_back_when_more_is_heard_keeps_what_follows() {
+    let before = "set a timer for five minutes";
+    let after = "set the timer for five minutes and ten seconds";
+    let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
+    let mut clock = 0;
+    feed(&mut listening, true, 600, &mut clock);
+    feed(&mut listening, false, 100, &mut clock);
+    for _ in 0..8 {
+        listening.push(&[0.01; CHUNK], RATE, &judge);
+    }
+    let end = feed(&mut listening, false, 3000, &mut clock);
+    assert_eq!(
+        end.last().map(|(_, event)| event.clone()),
+        Some(Event::Final(after.into()))
     );
 }
 
@@ -449,6 +471,10 @@ fn opening_an_app_ends_at_once_only_when_no_longer_name_goes_on_from_it() {
     }
     let plus = InstalledApp::new("Notepad++", AppKind::Shortcut, "npp");
     assert_eq!(paced("open notepad", &[apps[0].clone(), plus]), Pace::Soon);
+    // A site said as an app is still the site: "… in Brave" may follow.
+    for words in ["Open the YouTube app.", "open youtube app"] {
+        assert_eq!(paced(words, &apps), Pace::Soon, "{words}");
+    }
 }
 
 #[test]
@@ -458,17 +484,6 @@ fn audio_is_brought_to_16_khz_for_whisper() {
     assert_eq!(out.len(), 16);
     assert!(out.iter().all(|&s| (s - 1.0).abs() < 1e-6), "{out:?}");
     assert_eq!(to_16k(&[0.5; 441], 44_100).len(), 160);
-}
-
-#[test]
-fn audio_at_16_khz_is_brought_to_the_microphones_rate() {
-    let out = from_16k(&[0.0, 0.9, 0.0], 48_000);
-    let expected = [0.0, 0.3, 0.6, 0.9, 0.6, 0.3, 0.0, 0.0, 0.0];
-    assert_eq!(out.len(), expected.len());
-    let close = out.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-6);
-    assert!(close, "{out:?}");
-    assert_eq!(from_16k(&[0.5; 160], 44_100).len(), 441);
-    assert!(from_16k(&[], 48_000).is_empty());
 }
 
 #[test]

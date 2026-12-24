@@ -75,8 +75,6 @@ const COOLDOWN_MS: u64 = 3000;
 const EARLY_QUIET_MS: f64 = 100.0;
 const EARLY_MORE_MS: u64 = 100;
 const EARLY_STANDING_MS: u64 = 1000;
-/// How much of what was said is heard again after an early read that did not wake.
-const HEARD_AGAIN_SECONDS: u32 = 4;
 /// The audio kept for the second look: a phrase is over a moment after its final result.
 const KEPT_SECONDS: u32 = 12;
 /// What is heard again around the words of a phrase, and the silence put around that, both as measured.
@@ -90,6 +88,8 @@ struct Session<R> {
     opened: u64,
     kept: VecDeque<(u64, Vec<f32>)>,
     fed: u64,
+    /// Where the utterance under way began.
+    utterance: u64,
 }
 
 impl<R: Recognizer> Session<R> {
@@ -325,6 +325,9 @@ impl<E: Engine> WakeListener<E> {
         let Some(session) = self.session.as_mut() else {
             return Ok(false);
         };
+        if !was_open && self.gate.is_open() {
+            session.utterance = session.fed;
+        }
         for chunk in chunks {
             finals.extend(session.accept(chunk));
         }
@@ -362,7 +365,7 @@ impl<E: Engine> WakeListener<E> {
         Ok(false)
     }
 
-    /// Gives the recent audio to a new recogniser, and what it made of it on the way.
+    /// Gives the utterance under way (as far as it is kept) to a new recogniser, and what it made of it on the way.
     fn hear_again(&mut self) -> Result<Vec<Heard>, E::Error> {
         let Some(old) = self.session.take() else {
             return Ok(Vec::new());
@@ -373,14 +376,12 @@ impl<E: Engine> WakeListener<E> {
             opened: old.opened,
             kept: VecDeque::new(),
             fed: 0,
+            utterance: 0,
         };
-        let from = old
-            .fed
-            .saturating_sub(u64::from(HEARD_AGAIN_SECONDS * old.rate));
         let finals = old
             .kept
             .into_iter()
-            .filter(|(at, chunk)| at + chunk.len() as u64 > from)
+            .filter(|(at, chunk)| at + chunk.len() as u64 > old.utterance)
             .filter_map(|(_, chunk)| session.accept(chunk))
             .collect();
         self.session = Some(session);
@@ -397,6 +398,7 @@ impl<E: Engine> WakeListener<E> {
             opened: now,
             kept: VecDeque::new(),
             fed: 0,
+            utterance: 0,
         });
         Ok(())
     }

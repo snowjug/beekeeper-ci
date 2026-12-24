@@ -105,8 +105,12 @@ const BROWSERS: &[&str] = &["brave", "chrome", "edge", "firefox"];
 /// Whether `query` names an installed app that nothing still to be said would turn into another: no app's name goes on
 /// from it ("visual studio" … "code"), and it is no website, which "… in Brave" would send elsewhere.
 pub fn names_one_app(query: &str, apps: &[InstalledApp]) -> bool {
-    known_site(query).is_none()
-        && query_variants(query).iter().any(|name| {
+    let names = query_variants(query);
+    // "the YouTube app" is the site too.
+    std::iter::once(query)
+        .chain(names.iter().map(String::as_str))
+        .all(|name| known_site(name).is_none())
+        && names.iter().any(|name| {
             apps.iter().any(|app| app.key == *name)
                 && !apps.iter().any(|app| {
                     let rest = app.key.strip_prefix(name.as_str());

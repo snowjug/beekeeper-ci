@@ -1,0 +1,262 @@
+[
+  {
+    "personality": "balanced",
+    "instructions": "",
+    "question": null,
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are the visual search of Beekeeper. The user circled part of their screen. Say what it shows, answer their question if they asked one, and quote exact text when that is useful. Answer in one or two short sentences."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "What is this? Explain what is shown and read out any important text."
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "data:image/png;base64,cG5n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "personality": "brief",
+    "instructions": "",
+    "question": null,
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are the visual search of Beekeeper. The user circled part of their screen. Say what it shows, answer their question if they asked one, and quote exact text when that is useful. Answer in one or two short sentences.\n\nStyle: keep every answer to one or two short sentences, unless the user asks for more."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "What is this? Explain what is shown and read out any important text."
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "data:image/png;base64,cG5n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "personality": "friendly",
+    "instructions": "",
+    "question": null,
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are the visual search of Beekeeper. The user circled part of their screen. Say what it shows, answer their question if they asked one, and quote exact text when that is useful. Answer in one or two short sentences.\n\nStyle: be warm and conversational, like a helpful friend, and still keep it short."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "What is this? Explain what is shown and read out any important text."
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "data:image/png;base64,cG5n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "personality": "formal",
+    "instructions": "",
+    "question": null,
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are the visual search of Beekeeper. The user circled part of their screen. Say what it shows, answer their question if they asked one, and quote exact text when that is useful. Answer in one or two short sentences.\n\nStyle: use a polite, professional tone and complete sentences, with no slang and no emoji."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "What is this? Explain what is shown and read out any important text."
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "data:image/png;base64,cG5n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "personality": "teacher",
+    "instructions": "",
+    "question": null,
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are the visual search of Beekeeper. The user circled part of their screen. Say what it shows, answer their question if they asked one, and quote exact text when that is useful. Answer in one or two short sentences.\n\nStyle: explain step by step in plain language, as to a curious beginner, with one example when it helps. You may use a little more space than usual."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "What is this? Explain what is shown and read out any important text."
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "data:image/png;base64,cG5n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "personality": "balanced",
+    "instructions": "",
+    "question": "",
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are the visual search of Beekeeper. The user circled part of their screen. Say what it shows, answer their question if they asked one, and quote exact text when that is useful. Answer in one or two short sentences."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "What is this? Explain what is shown and read out any important text."
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "data:image/png;base64,cG5n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "personality": "balanced",
+    "instructions": "",
+    "question": "   ",
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are the visual search of Beekeeper. The user circled part of their screen. Say what it shows, answer their question if they asked one, and quote exact text when that is useful. Answer in one or two short sentences."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "What is this? Explain what is shown and read out any important text."
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "data:image/png;base64,cG5n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "personality": "balanced",
+    "instructions": "",
+    "question": "  What colour is the car?  ",
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are the visual search of Beekeeper. The user circled part of their screen. Say what it shows, answer their question if they asked one, and quote exact text when that is useful. Answer in one or two short sentences."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "What colour is the car?"
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "data:image/png;base64,cG5n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "personality": "teacher",
+    "instructions": "  Reply in Hindi.\r\n\r\n\r\n\r\nKeep\tit\u0007 short.\r  ",
+    "question": "यह क्या है?",
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are the visual search of Beekeeper. The user circled part of their screen. Say what it shows, answer their question if they asked one, and quote exact text when that is useful. Answer in one or two short sentences.\n\nStyle: explain step by step in plain language, as to a curious beginner, with one example when it helps. You may use a little more space than usual.\n\nStanding instructions from the user, to follow in every answer:\nReply in Hindi.\n\nKeep\tit short."
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "यह क्या है?"
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "data:image/png;base64,cG5n"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "personality": "brief",
+    "instructions": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "question": "why?",
+    "messages": [
+      {
+        "role": "system",
+        "content": "You are the visual search of Beekeeper. The user circled part of their screen. Say what it shows, answer their question if they asked one, and quote exact text when that is useful. Answer in one or two short sentences.\n\nStyle: keep every answer to one or two short sentences, unless the user asks for more.\n\nStanding instructions from the user, to follow in every answer:\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "why?"
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "data:image/png;base64,cG5n"
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

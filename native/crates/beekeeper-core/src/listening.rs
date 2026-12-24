@@ -60,8 +60,10 @@ const RESUMED_MS: u32 = 40;
 const SOFT_RMS: f32 = LEAST_THRESHOLD / 2.0;
 /// This much of it: a click is shorter.
 const SOFT_LEAST_MS: u32 = 40;
-/// A soft sound that is still going on when the end is due is heard out to this length before the words are judged.
-const SOFT_SETTLE_MS: u32 = 150;
+/// A soft sound going on when the end is due is waited for until it stops, and no longer than this.
+const SOFT_MOST_MS: u32 = 1000;
+/// Quieter moments shorter than this are part of a soft sound.
+const SOFT_GAP_MS: u32 = 100;
 /// Words that stand this long are stable enough to get ready for.
 const STABLE_MS: u32 = 200;
 /// After this much speech a pause may be a breath in a long sentence.
@@ -194,24 +196,6 @@ pub fn to_16k(samples: &[f32], rate: u32) -> Vec<f32> {
         .collect()
 }
 
-/// Audio at 16 kHz at `rate`, each sample between the two that it falls between.
-pub fn from_16k(samples: &[f32], rate: u32) -> Vec<f32> {
-    if rate == 16_000 || rate == 0 || samples.is_empty() {
-        return samples.to_vec();
-    }
-    let step = 16_000.0 / f64::from(rate);
-    let length = (samples.len() as f64 / step) as usize;
-    (0..length)
-        .map(|at| {
-            let position = at as f64 * step;
-            let before = (position as usize).min(samples.len() - 1);
-            let after = (before + 1).min(samples.len() - 1);
-            let share = (position - before as f64) as f32;
-            samples[before] * (1.0 - share) + samples[after] * share
-        })
-        .collect()
-}
-
 /// The longest audio that is read again (Whisper takes 30 s at once).
 const MOST_REREAD_MS: u64 = 30_000;
 /// What is kept of the audio before the words are first heard, which lag behind the speech.
@@ -262,9 +246,30 @@ fn same_words(a: &str, b: &str) -> bool {
     words_of(a) == words_of(b)
 }
 
-/// Whether `new` says all that `old` does, and maybe more.
+/// Whether `new` says all that `old` does, and maybe more: its words as they were, or, where it has more of them, all
+/// but one in five of them in their order, as a recogniser takes an earlier word back when it hears on ("a" … "the").
 fn goes_on_from(old: &str, new: &str) -> bool {
-    words_of(new).starts_with(&words_of(old))
+    let (old, new) = (words_of(old), words_of(new));
+    new.starts_with(&old)
+        || (new.len() > old.len() && in_order(&old, &new) >= old.len() - old.len() / 5)
+}
+
+/// How many words of `old` stand in `new` in the same order.
+fn in_order(old: &[String], new: &[String]) -> usize {
+    let mut row = vec![0; new.len() + 1];
+    for word in old {
+        let mut before = 0;
+        for (at, other) in new.iter().enumerate() {
+            let kept = row[at + 1];
+            row[at + 1] = if word == other {
+                before + 1
+            } else {
+                kept.max(row[at])
+            };
+            before = kept;
+        }
+    }
+    row[new.len()]
 }
 
 fn words_of(text: &str) -> Vec<String> {
@@ -292,8 +297,9 @@ pub struct Listening<R> {
     flushed: bool,
     /// Sound that came after the flush, too soft or short to count as speech, which the recogniser has not read.
     soft_ms: u32,
-    /// How long the soft sound going on now has lasted.
+    /// How long the soft sound going on now has lasted, and the quiet within it since it was last heard.
     soft_run_ms: u32,
+    soft_gap_ms: u32,
     stable_ms: u32,
     /// The standing words that a flush has already looked behind.
     checked: String,
@@ -316,6 +322,7 @@ impl<R: Streaming> Listening<R> {
             flushed: false,
             soft_ms: 0,
             soft_run_ms: 0,
+            soft_gap_ms: 0,
             stable_ms: 0,
             checked: String::new(),
             likely: String::new(),
@@ -351,9 +358,13 @@ impl<R: Streaming> Listening<R> {
             // Too soft or too short to be taken as going on, but maybe a word: it is read before the end.
             if level > SOFT_RMS.max(self.voice.floor * 2.0) {
                 self.soft_ms = self.soft_ms.saturating_add(ms);
-                self.soft_run_ms = self.soft_run_ms.saturating_add(ms);
-            } else {
-                self.soft_run_ms = 0;
+                self.soft_run_ms = self.soft_run_ms.saturating_add(self.soft_gap_ms + ms);
+                self.soft_gap_ms = 0;
+            } else if self.soft_run_ms > 0 {
+                self.soft_gap_ms = self.soft_gap_ms.saturating_add(ms);
+                if self.soft_gap_ms >= SOFT_GAP_MS {
+                    (self.soft_run_ms, self.soft_gap_ms) = (0, 0);
+                }
             }
             self.stable_ms = self.stable_ms.saturating_add(ms);
         }
@@ -413,6 +424,7 @@ impl<R: Streaming> Listening<R> {
         self.flushed = true;
         self.soft_ms = 0;
         self.soft_run_ms = 0;
+        self.soft_gap_ms = 0;
         let silence = vec![0.0; (u64::from(rate) * u64::from(FLUSH_MS) / 1000) as usize];
         self.recognizer.accept(&silence, rate)
     }
@@ -527,8 +539,8 @@ impl<R: Streaming> Listening<R> {
                 let unheard = (!self.voice.spoke || self.words.is_empty())
                     && quiet > 0
                     && self.elapsed_ms >= NO_SPEECH_MS;
-                // A sound that has just begun may be a quiet word: the end waits until it is long enough to be read.
-                let settling = self.flushed && (1..SOFT_SETTLE_MS).contains(&self.soft_run_ms);
+                // A soft sound may be a quiet word: the end waits until it stops, and it is read then.
+                let settling = self.flushed && (1..SOFT_MOST_MS).contains(&self.soft_run_ms);
                 if said && !settling && (quiet_enough || self.stands(pace, rate, events)) {
                     if !self.goes_on_softly(rate, events) {
                         self.end(rate, events);

@@ -334,6 +334,11 @@ impl Models {
         llm::providers(settings, |name, address| self.keys.get(name, address), own)
     }
 
+    /// The models that "Ask about this" may show a picture to (`llm::vision_providers`).
+    pub fn vision_providers(&self, settings: &Value) -> Vec<Provider> {
+        llm::vision_providers(settings, |name, address| self.keys.get(name, address))
+    }
+
     /// The server ends with the app, also one that still loads.
     pub fn stop(&self) {
         if let Some(local) = &self.local {
