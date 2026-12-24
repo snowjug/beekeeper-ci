@@ -26,6 +26,7 @@ use crate::preferences::{self, SETTINGS};
 use crate::shell::{self, Shell};
 use crate::speech::{self, Speech};
 use crate::studio;
+use crate::voice;
 use crate::wake::Wake;
 
 #[tauri::command]
@@ -175,9 +176,11 @@ pub async fn speech_synthesize(
 ) -> Result<Response, String> {
     allow(window.label(), "speech:synthesize")?;
     let request = speak_request(&input).ok_or("Invalid input for speech:synthesize")?;
+    // Only the bar's own reply keeps its hidden page: not a voice sample of the settings, nor the studio reading aloud.
+    let bar = window.label() == shell::ASSISTANT;
     let audio = tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
-        let _replying = shell.replying();
+        let _replying = bar.then(|| shell.replying());
         speech::synthesize(&app, &request)
     })
     .await
@@ -363,6 +366,12 @@ pub fn ipc(
         }
         "assistant:setSpeaking" => {
             shell.set_speaking(input["speaking"] == true);
+            Value::Null
+        }
+        "voice:listen" => voice::listen(&app, input["mode"].as_str().unwrap_or_default())?,
+        "voice:endListen" => {
+            let session = input["session"].as_u64().unwrap_or_default();
+            voice::end_listen(&app, session, input["submit"] == true);
             Value::Null
         }
         "voice:micActive" => {
