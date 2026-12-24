@@ -1,6 +1,7 @@
 //! The operating system as the commands need it (`SystemApi` of the app). `beekeeper-platform` is the real one; the
 //! tests give their own.
 
+use crate::actions::Ticket;
 use crate::apps::InstalledApp;
 use crate::processes::RunningProcess;
 use crate::scroll::service::Shown;
@@ -186,8 +187,13 @@ pub trait Platform {
         ))
     }
     /// Makes the picture the desktop's background ("Set as wallpaper"); `stamp` ("20261224-153000") names the file that
-    /// is kept of it.
-    fn set_wallpaper(&self, _png: &[u8], _stamp: &str) -> Result<(), SystemError> {
+    /// is kept of it. The background changes only if `allowed` still says so right before.
+    fn set_wallpaper(
+        &self,
+        _png: &[u8],
+        _stamp: &str,
+        _allowed: &dyn Fn() -> bool,
+    ) -> Result<(), SystemError> {
         Err(SystemError::new(
             ErrorKind::Unsupported,
             "The wallpaper can't be set here.",
@@ -258,8 +264,9 @@ pub trait Platform {
     }
     /// Tells the user outside the bar, which may have dropped the request: a notification of the system.
     fn notify(&self, _title: &str, _body: &str) {}
-    /// Opens the first-run screen, the app's settings so far ("open settings"); false where the app has none.
-    fn open_setup(&self) -> bool {
+    /// Opens the app's settings window ("open settings") unless `ticket` has ended by the time it does; false where the
+    /// app has none.
+    fn open_app_settings(&self, _ticket: Ticket) -> bool {
         false
     }
     /// Starts a dictation ("start dictation"); false where the app has none.

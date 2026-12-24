@@ -5,6 +5,7 @@ import type { VoiceReply } from '@renderer/assistant/controller';
 import { useAssistantStore } from '@renderer/assistant/store';
 import { createVoiceSystem, type VoiceSystem } from '@renderer/assistant/voice/system';
 import type { MicSession, OpenMicOptions } from '@renderer/lib/voice/mic';
+import { listenNatively } from '@renderer/lib/voice/nativeListening';
 import { createBridge, VIEW, type Handler } from './support';
 import {
   fakeMic,
@@ -148,6 +149,59 @@ describe('listening in the Rust app', () => {
     expect(store().notice?.text).toContain('The microphone is gone.');
     expect(bed.submit).not.toHaveBeenCalled();
     expect(store().listening).toBe(false);
+  });
+
+  it('keeps that reason when it comes while the last words are read', async () => {
+    const bed = await boot({ settings: PUSH_TO_TALK });
+    await bed.listen();
+    bed.system.hooks.stopListening(true);
+    await settle();
+    await bed.hears({ session: 1, kind: 'failed', message: 'The microphone is gone.' });
+    expect(store().notice?.text).toContain('The microphone is gone.');
+    expect(bed.submit).not.toHaveBeenCalled();
+    expect(store().orb).toBe('idle');
+  });
+
+  it('shows the words that came before the app answered that it listens', async () => {
+    let answered: (value: { session: number }) => void = () => undefined;
+    const bed = await boot({
+      handlers: { 'voice:listen': () => new Promise((resolve) => (answered = resolve)) },
+    });
+    bed.fake.emit('assistant:show', { listen: true, source: 'hotkey' });
+    const starting = bed.system.hooks.startListening('hotkey');
+    await settle();
+    await bed.hears({ session: 1, kind: 'partial', text: 'open notepad' });
+    answered({ session: 1 });
+    await starting;
+    await settle();
+    expect(store().listening).toBe(true);
+    expect(store().transcript.partial).toBe('open notepad');
+  });
+
+  it('stops hearing of a listening that was given up while it was asked for', async () => {
+    let answered: (value: { session: number }) => void = () => undefined;
+    const fake = createBridge({
+      'voice:listen': () => new Promise((resolve) => (answered = resolve)),
+      'voice:endListen': () => undefined,
+    });
+    const subscribed = new Set<unknown>();
+    const on = fake.bridge.on.bind(fake.bridge);
+    vi.spyOn(fake.bridge, 'on').mockImplementation((channel, listener) => {
+      subscribed.add(listener);
+      const off = on(channel, listener);
+      return () => {
+        subscribed.delete(listener);
+        off();
+      };
+    });
+    const abort = new AbortController();
+    const listening = listenNatively(fake.bridge, 'command', abort.signal);
+    const refused = expect(listening).rejects.toThrow();
+    abort.abort();
+    expect(subscribed.size).toBe(0);
+    answered({ session: 1 });
+    await refused;
+    expect(fake.inputsOf('voice:endListen')).toEqual([{ session: 1, submit: false }]);
   });
 
   it('holds push-to-talk until the app says that the key was let go', async () => {

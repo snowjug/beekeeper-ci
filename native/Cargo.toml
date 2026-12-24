@@ -18,6 +18,13 @@ serde_json = "1"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+# Little debug information, none for dependencies: the builders share one disk, and full debug builds took 15 GB each.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 4

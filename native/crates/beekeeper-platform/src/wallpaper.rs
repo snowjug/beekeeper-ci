@@ -10,12 +10,14 @@ use beekeeper_core::actions::{ErrorKind, SystemError};
 const KEPT: usize = 3;
 const NAME_TRIES: usize = 20;
 
-/// Writes `png` into a new file of `folder` named after `stamp` ("20261224-153000"), makes it the wallpaper with `apply`,
-/// and then removes all but the newest three.
+/// Writes `png` into a new file of `folder` named after `stamp` ("20261224-153000"), makes it the wallpaper with `apply`
+/// if `allowed` still says so, and then removes all but the newest three. A copy that did not become the wallpaper is not
+/// kept.
 pub(crate) fn set(
     folder: &Path,
     stamp: &str,
     png: &[u8],
+    allowed: &dyn Fn() -> bool,
     apply: impl FnOnce(&Path) -> Result<(), SystemError>,
 ) -> Result<(), SystemError> {
     let path = write_new(folder, stamp, png).map_err(|_| {
@@ -24,7 +26,15 @@ pub(crate) fn set(
             "The wallpaper picture could not be saved.",
         )
     })?;
-    apply(&path)?;
+    let applied = if allowed() {
+        apply(&path)
+    } else {
+        Err(SystemError::new(ErrorKind::Failed, "Read-only mode is on"))
+    };
+    if applied.is_err() {
+        let _ = fs::remove_file(&path);
+        return applied;
+    }
     prune(folder, &path);
     Ok(())
 }
@@ -38,7 +48,14 @@ fn write_new(folder: &Path, stamp: &str, png: &[u8]) -> std::io::Result<PathBuf>
         };
         let path = folder.join(name);
         match OpenOptions::new().write(true).create_new(true).open(&path) {
-            Ok(mut file) => return file.write_all(png).map(|()| path),
+            Ok(mut file) => {
+                return file
+                    .write_all(png)
+                    .inspect_err(|_| {
+                        let _ = fs::remove_file(&path);
+                    })
+                    .map(|()| path);
+            }
             Err(error) if error.kind() == Io::AlreadyExists => {}
             Err(error) => return Err(error),
         }
@@ -87,7 +104,7 @@ mod tests {
             "20260101-000002",
             "20260101-000003",
         ] {
-            set(&folder, stamp, b"png", |path| {
+            set(&folder, stamp, b"png", &|| true, |path| {
                 applied.push(path.to_path_buf());
                 Ok(())
             })
@@ -109,12 +126,20 @@ mod tests {
                 "wallpaper-20260101-000003.png",
             ]
         );
-        // What the system refuses is not counted: the older ones stay.
-        let refused = set(&folder, "20260101-000004", b"png", |_| {
+        // What the system refuses, or read-only mode, is not counted: the older ones stay and no copy of it is kept.
+        let refused = set(&folder, "20260101-000004", b"png", &|| true, |_| {
             Err(SystemError::new(ErrorKind::Failed, "no"))
         });
         assert!(refused.is_err());
+        let mut tried = false;
+        let read_only = set(&folder, "20260101-000005", b"png", &|| false, |_| {
+            tried = true;
+            Ok(())
+        });
+        assert!(read_only.is_err() && !tried);
         assert!(folder.join("wallpaper-20260101-000001.png").exists());
+        assert!(!folder.join("wallpaper-20260101-000004.png").exists());
+        assert!(!folder.join("wallpaper-20260101-000005.png").exists());
         fs::remove_dir_all(&folder).unwrap();
     }
 }

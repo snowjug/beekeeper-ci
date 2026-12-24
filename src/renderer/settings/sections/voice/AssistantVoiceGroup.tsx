@@ -5,6 +5,7 @@ import {
   ToggleRow,
   type SegmentedOption,
 } from '@renderer/components/forms';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useSetter, useSettingsStore, useView } from '../../context';
 import { describeTtsFallback, resolveFor } from '../../lib/engines';
 import { InlineNotice } from '../../ui/InlineNotice';
@@ -37,7 +38,14 @@ export function AssistantVoiceGroup() {
   const setVoice = useSetter('voice');
   const speech = useSettingsStore((state) => state.speech);
   const model = useSettingsStore((state) => state.model);
-  const note = describeTtsFallback(view, resolveFor(view, speech, model), speech);
+  // The Rust app speaks with the voices of this PC only.
+  const native = inNativeApp();
+  const engines = native ? ENGINES.filter(({ value }) => isLocalVoice(value)) : ENGINES;
+  const elsewhere = native && !isLocalVoice(voice.ttsEngine);
+  const note = elsewhere
+    ? null
+    : describeTtsFallback(view, resolveFor(view, speech, model), speech);
+  const azure = voice.ttsEngine === 'azure' && !native;
 
   return (
     <>
@@ -51,11 +59,11 @@ export function AssistantVoiceGroup() {
         <SettingRow
           stacked
           label="Voice engine"
-          description={ENGINE_TEXT[voice.ttsEngine]}
+          description={elsewhere ? 'Pick one of these two.' : ENGINE_TEXT[voice.ttsEngine]}
           below={
-            voice.ttsEngine === 'azure' || note ? (
+            azure || note ? (
               <div className="space-y-2.5">
-                {voice.ttsEngine === 'azure' ? <AzureSpeechHint /> : null}
+                {azure ? <AzureSpeechHint /> : null}
                 {note ? <InlineNotice tone={note.tone}>{note.text}</InlineNotice> : null}
               </div>
             ) : undefined
@@ -64,15 +72,17 @@ export function AssistantVoiceGroup() {
           <Segmented
             label="Voice engine"
             value={voice.ttsEngine}
-            options={ENGINES}
+            options={engines}
             onChange={(engine) => setVoice('ttsEngine', engine)}
           />
         </SettingRow>
       </SettingsGroup>
       {voice.ttsEngine === 'natural' ? <NaturalVoiceGroup /> : null}
       {voice.ttsEngine === 'system' ? <WindowsVoiceGroup /> : null}
-      {voice.ttsEngine === 'elevenlabs' ? <ElevenLabsGroup /> : null}
-      {voice.ttsEngine === 'azure' ? <AzureVoiceGroup /> : null}
+      {voice.ttsEngine === 'elevenlabs' && !native ? <ElevenLabsGroup /> : null}
+      {azure ? <AzureVoiceGroup /> : null}
     </>
   );
 }
+
+const isLocalVoice = (engine: Engine): boolean => engine === 'natural' || engine === 'system';

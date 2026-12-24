@@ -18,6 +18,7 @@ import { UNITS } from '../../src/main/commands/lib/units';
 import type { AnyCommandModule, RunContext } from '../../src/main/commands/types';
 import { kindOfCommand } from '../../src/main/hive/tools/effects';
 import { lockedSettings } from '../../src/main/services/settingsStore';
+import { buildSettingsView } from '../../src/main/settingsView';
 import { splitForWhisper, trimSilence } from '../../src/main/speech/audio';
 import { APP_ALIASES, normalizeAppName } from '../../src/main/system/appAliases';
 import { isNoiseName, mergeApps } from '../../src/main/system/appIndex';
@@ -716,6 +717,8 @@ export default {
     ),
   },
   'settings-views': { fields: SETTINGS_FIELDS, keysSaved: KEYS_SAVED },
+  // The key hints that the settings window is given where there are no keys (buildSettingsView).
+  'settings-secrets': buildSettingsView(SettingsSchema.parse({}), { mask: () => null }).secrets,
   // What each window may change of the settings (settingsWrites.ts), with what it refuses of some changes.
   'settings-writes': {
     writes: SETTINGS_WRITES,

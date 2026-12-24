@@ -12,6 +12,7 @@ fn a_page_has_the_microphone_only_while_the_user_sees_it_listen() {
         ("dictation", false, false, false),
         ("dictation", true, false, false),
         ("onboarding", false, false, true),
+        ("settings", false, false, true),
         ("studio", true, true, false),
         ("edge-glow", true, true, false),
     ] {

@@ -34,6 +34,7 @@ export default defineConfig({
         studio: resolve(root, 'studio', 'index.html'),
         dictation: resolve(root, 'dictation', 'index.html'),
         onboarding: resolve(root, 'onboarding', 'index.html'),
+        settings: resolve(root, 'settings', 'index.html'),
       },
     },
   },
