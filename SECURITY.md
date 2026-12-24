@@ -1934,6 +1934,11 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   `memory.bin`, sealed for your Windows user (DPAPI); on Windows only for now, only while Settings > Memory is on, and
   not in a private session or read-only mode. What is said to the memory goes to no history, follow-up, search or model,
   and what it holds is never read aloud.
+- A workflow saved by the Electron app (`workflows.json` and `workflow-phrases.json`, read as they are, only while
+  workflows are on) runs only by its voice command, said or typed where no command reads the words, after a window of
+  the system that no page can press lists every step: on Windows a message box whose Cancel Enter and Esc press. Never
+  in a private session; Guardian's rules hold for each step ("never" runs none, "Suggest only" only says them), read-only
+  mode, Esc and "stop" end it, and a step that asks on its own (to shut down) still asks.
 - It starts at sign-in only while `general.startWithWindows` is on (the switch of the settings window or of the tray,
   shared with the Electron app), in a release build, under its own name ("Beekeeper Rust"): in your Run key on Windows,
   in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; off, the entry is removed. No other page can change it.
@@ -1953,7 +1958,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   written, as does Esc until the preview is on screen; from then on the preview's own Esc only closes it, which keeps
   what it shows (before it is on screen, closing the Studio or a newer capture keeps it from being written too). The
   card's buttons open or show only .png files of those two folders, and read-only mode keeps a picture from being
-  written. None is taken while "Black out sensitive programs" is on, which this version cannot do yet.
+  written. With **Black out sensitive programs** on, every screenshot, Capture Studio and Circle to Search picture has
+  each window of a program that is never touched, or that cannot be named, painted black, also where another window lies
+  over it; the windows are told right before and right after the picture, and none is taken where they cannot be.
 - Capture Studio gets the picture in memory and may only act on it: copy it, save it or its edit into the screenshots
   folder (an edit never over the picture as taken), move those files to the bin, and set it as the wallpaper (a copy that
   did not become the wallpaper is not kept). In read-only mode none of these is done (a saved picture may still be shown
@@ -1969,10 +1976,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - "Scroll capture" turns the mouse wheel only over the window of the picture, brought to the front, and takes only that
   window's part of the screen. It never scrolls a program of the built-in list (password managers, shells, the registry
   editor) or one that a rule says "never" (its title words matched as the Electron app matches them, and held to be
-  there when a title cannot be read in full), is refused while "Black out sensitive programs" or read-only mode is on,
-  and Esc, "stop", a key, a mouse button or moving the mouse ends it. Read-only mode that comes on while it scrolls ends
-  it too: what was scrolled is only shown, neither saved nor copied. A rule or the blackout switched on meanwhile stops
-  it as well: nothing is turned or taken after that.
+  there when a title cannot be read in full), is refused while read-only mode is on, and with "Black out sensitive
+  programs" on paints such windows black in every picture it takes. Esc, "stop", a key, a mouse button or moving the
+  mouse ends it. Read-only mode that comes on while it scrolls ends it too: what was scrolled is only shown, neither saved
+  nor copied. A rule switched on meanwhile stops it as well: nothing is turned or taken after that.
 - Esc or "stop" ends everything under way, and a newer request ends the request before it: nothing more is opened,
   closed or changed for it, and a helper that runs for it is ended. What you said yes to (a force close, a shutdown's
   countdown) goes on until Esc, "stop" or its Cancel; a newer request does not end it.
@@ -1983,39 +1990,30 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   would send is asked about first, with the words in the question (for weather with no place, the saved city, or that the
   PC is found from its internet address), in read-only mode too, where the yes is taken: a look-up changes nothing.
 - A request that no command reads goes to a language model when one is set up (`ai.llmProviders`, Azure, or the app's
-  own server on this PC), to one off this PC only with "Keep questions on this PC" off and, for words about your own
-  things, never. It carries the words, the day and time, the program in front (never a password manager) and up to three
-  earlier exchanges; those about your own things only to a model on this PC that may not act. A model is given tools,
-  and may act, only while Settings > AI > "Plan tasks" is on; otherwise it answers in words only. What it calls is
-  checked as strictly as a command (no web address with a query or fragment) and by Guardian: nothing in read-only mode
-  or "Suggest only"; no program of the built-in list or with a "never" rule is opened, switched to or closed; closing an
-  app and locking the PC are always asked about (as shutting down and emptying the Recycle Bin already are); "Ask every
-  time" (the default) asks about every change, in one question and in the order said; the other levels run only small
-  steps that are undone at once, apps and websites under "Autonomous inside my allow-list" only where a rule allows the
-  app. With "Keep questions on this PC", or for words about your own things, what it calls sends nothing off this PC (no
-  search, video, page, place or word to define; only a known site's own front page opens). Each step is written to
-  `model-steps.jsonl` (when, which command and Guardian's say, never the words) before it is done, and is not done when
-  that fails. Only a successful answer of the server is read, and nothing is sent for a request that was stopped. When
-  the words point at the screen ("search for this"), a model on this PC is also given the text selected in the program in
-  front (never a password field or a password manager); then every change it calls, and anything it would send off this
-  PC, is asked about first, and what comes of that request goes to no cloud model later. Nothing that holds a password or
-  key is sent off. Rules are judged on the window's program or the remembered browser that a name comes to, and a step
-  acts only on what was judged, also after a yes.
   own server on this PC), to one off this PC only with "Keep questions on this PC" off and the app's own model not chosen
   and, for words about your own things, never. It carries the words, the day and time, the program in front (never a
-  password manager) and up to three earlier exchanges; those about your own things only to a model on this PC that may
-  not act. A model is given tools, and may act, only while Settings > AI > "Plan tasks" (the setup's "Do what you ask")
-  is on; otherwise it answers in words only. What it calls is checked as strictly as a command (no web address with a
-  query or fragment) and by Guardian: nothing in read-only mode or "Suggest only"; no program of the built-in list or
-  with a "never" rule is opened, switched to or closed; closing an app and locking the PC are always asked about (as
-  shutting down and emptying the Recycle Bin already are); "Ask every time" (the default) asks about every change, in one
-  question and in the order said; the other levels run only small steps that are undone at once, apps and websites under
-  "Autonomous inside my allow-list" only where a rule allows the app. With "Keep questions on this PC", or for words
-  about your own things, what it calls sends nothing off this PC (no search, video, page, place or word to define; only a
-  known site's own front page opens); with the app's own model chosen, what it would send is asked about first. Each step
-  is written to `model-steps.jsonl` (when, which command and Guardian's say, never the words) before it is done, and is
-  not done when that fails. Only a successful answer of the server is read, and nothing is sent for a request that was
-  stopped.
+  password manager) and up to three earlier exchanges; those that keep to this PC (about your own things, or worked out
+  from text of the screen) only to a model on this PC that may not act. A model is given tools, and may act, only while
+  Settings > AI > "Plan tasks" (the setup's "Do what you ask") is on; otherwise it answers in words only. What it calls
+  is checked as strictly as a command (no web address with a query or fragment) and by Guardian: no change in read-only
+  mode or "Suggest only"; no program of the built-in list or with a "never" rule is opened, switched to or closed;
+  closing an app and locking the PC are always asked about (as shutting down and emptying the Recycle Bin already are);
+  "Ask every time" (the default) asks about every change, in one question and in the order said; the other levels run on
+  their own only small steps that are undone at once: volume, brightness, theme, timers, alarms, reminders, notes,
+  opening or switching to an app, a settings page or a known site's front page (under "Autonomous inside my allow-list"
+  the last three only where a rule allows the app). A search, video or page that the model wrote runs on its own only
+  under that level, with a rule that allows the named browser; media keys and screenshots are always asked about. With
+  "Keep questions on this PC", or for words about your own things, what it calls sends nothing off
+  this PC (no search, video, page, place, weather where you are or word to define; only a known site's own front page
+  opens); with the app's own model chosen, what it would send is asked about first, read-only mode or not. Each step is
+  written to `model-steps.jsonl` (when, which command and Guardian's say, never the words) before it is done, and is not
+  done when that fails. Only a successful answer of the server is read, and nothing is sent for a request that was
+  stopped. When the words point at the screen ("search for this"), a model on this PC is also given the text selected in
+  the program in front (never a password field or a password manager); then every change it calls, and anything it would
+  send off this PC, is asked about first, and what comes of that request, or of a later one that is told about it, goes
+  to no cloud model. Nothing that holds a password or key is sent off. Rules are judged on the window's program or the
+  remembered browser that a name comes to, and a step acts only on what was judged, also after a yes (an app by its
+  name, kind, file and what its shortcut starts).
 - A follow-up ("open that in brave", "wahi youtube pe chalao") repeats the earlier command with its own values, which
   are never read as words again, and never points at a step that a model only proposed. What a button names is never
   split into several commands.

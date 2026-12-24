@@ -9,6 +9,7 @@ use super::engine::{
 use super::stitch::Frame;
 use super::target::{ScreenWindow, pick_target, top_at};
 use crate::actions::Picture;
+use crate::cover;
 use crate::guardian::off_limits;
 
 /// What the screen under the pointer shows.
@@ -133,7 +134,7 @@ const RELEASE_MS: u64 = 3000;
 /// How far a notch of the wheel scrolls in most browsers and editors, at 100 %.
 const NOTCH_PX: f64 = 100.0;
 /// The frame that Windows puts a program of the store in: a window that is only that cannot be told apart.
-const UNKNOWN_HOST: &str = "applicationframehost";
+pub const UNKNOWN_HOST: &str = "applicationframehost";
 /// The longest picture: its rows, and its pixels.
 const MAX_PIXELS: usize = 100_000_000;
 
@@ -176,9 +177,7 @@ impl Watched<'_> {
     /// Whether Guardian, as it is set now, keeps the window from being scrolled or taken.
     fn barred(&self, window: &ScreenWindow) -> bool {
         let settings = (self.settings)();
-        // Covering sensitive programs is not ported yet, as for screenshots.
-        settings["guardian"]["coverInCaptures"] == true
-            || window.app.is_empty()
+        window.app.is_empty()
             || window.app.eq_ignore_ascii_case(UNKNOWN_HOST)
             || off_limits(&settings, &window.app, &window.title, window.title_cut)
     }
@@ -241,13 +240,34 @@ impl ScrollPorts for Watched<'_> {
     }
 
     fn grab(&mut self, area: Area) -> Result<Option<Frame>, String> {
-        // Looked at right before the picture and right after it: a window that became one never to be taken meanwhile
-        // gives nothing.
-        if !self.takable() {
-            return Ok(None);
+        for _ in 0..LOOKS {
+            // Looked at right before the picture and right after it: a window that became one never to be taken meanwhile
+            // gives nothing.
+            if !self.takable() {
+                return Ok(None);
+            }
+            // While sensitive programs are blacked out, where they are right before and right after the picture is
+            // painted.
+            let settings = (self.settings)();
+            let before = cover::on(&settings)
+                .then(|| self.system.screen())
+                .transpose()?;
+            let mut frame = self.system.grab(area)?;
+            if !self.takable() {
+                return Ok(None);
+            }
+            // Guardian's settings changed while it was taken: it is taken again, under those that hold now.
+            if (self.settings)()["guardian"] != settings["guardian"] {
+                continue;
+            }
+            if let Some(before) = before {
+                let mut covered = cover::boxes(&settings, &before, area);
+                covered.extend(cover::boxes(&settings, &self.system.screen()?, area));
+                cover::paint(&mut frame.data, frame.width, &covered);
+            }
+            return Ok(Some(frame));
         }
-        let frame = self.system.grab(area)?;
-        Ok(self.takable().then_some(frame))
+        Ok(None)
     }
 
     fn cursor(&mut self) -> Option<Point> {

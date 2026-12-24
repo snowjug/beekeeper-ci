@@ -135,7 +135,7 @@ fn ask_about(
         read_only: &|| true,
         local_only: false,
         model_here: false,
-        cover_captures: false,
+        cover_captures: None,
         platform: web,
         new_id: &|| "1".to_string(),
         general: &general,

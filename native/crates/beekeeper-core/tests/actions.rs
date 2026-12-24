@@ -13,12 +13,16 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::bar::Rect;
 use beekeeper_core::circle::{
-    Gate, Line, Smart, Word, copy_image, copy_text, open_text, perform, save_image, search_image,
+    Gate, Line, Smart, Word, copy_image, copy_text, open_link, open_text, perform, save_image,
+    search_image,
 };
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::context::Recent;
 use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::scroll::engine::Area;
+use beekeeper_core::scroll::service::{Screen, Shown};
+use beekeeper_core::scroll::target::ScreenWindow;
 use beekeeper_core::studio::{
     Button, Captures, Delivered, Delivery, Dismiss, Press, Preview, SendTo, Session, cancellation,
     capture_folder, copy_read_text, save_chosen, search_read_text, take_picture, text_found,
@@ -56,6 +60,12 @@ struct Fake {
     read_only_while_writing: Option<Arc<AtomicBool>>,
     /// Esc is pressed while an app is started, which then does not start.
     launch_stopped: Option<Stops>,
+    /// The saved workflows and their phrases, as the Electron app's files say them.
+    workflows: Option<(String, String)>,
+    /// The yes in the window of the system that asks before steps run.
+    yes_in_window: bool,
+    /// The screen and its windows, as they are told while a picture is taken of it.
+    on_screen: Option<(Area, Vec<ScreenWindow>)>,
 }
 
 impl Fake {
@@ -88,6 +98,13 @@ impl Platform for Fake {
     fn open_mail_draft(&self) -> bool {
         self.note("mail draft".into());
         true
+    }
+    fn saved_workflows(&self) -> Option<(String, String)> {
+        self.workflows.clone()
+    }
+    fn ask_to_run(&self, question: &str, steps: &str) -> bool {
+        self.note(format!("ask {question} {steps}"));
+        self.yes_in_window
     }
     fn copy_file(&self, path: &str) -> bool {
         self.note(format!("copy file {path}"));
@@ -293,9 +310,28 @@ impl Platform for Fake {
             png: vec![1],
             width: 1920,
             height: 1080,
-            shows: None,
+            shows: self.on_screen.as_ref().map(|(screen, _)| Shown {
+                screen: *screen,
+                target: None,
+            }),
             asked: 0,
         })
+    }
+    fn visible_windows(&self) -> Option<Screen> {
+        self.on_screen.as_ref().map(|(screen, windows)| Screen {
+            monitor: *screen,
+            work: *screen,
+            windows: windows.clone(),
+            front: None,
+        })
+    }
+    fn black_out(&self, png: &[u8], boxes: &[Area]) -> Result<Vec<u8>, SystemError> {
+        let boxes: Vec<String> = boxes
+            .iter()
+            .map(|a| format!("{},{} {}x{}", a.x, a.y, a.width, a.height))
+            .collect();
+        self.note(format!("black out {}", boxes.join(" ")));
+        Ok(png.to_vec())
     }
     fn save_picture(&self, stem: &str, _png: &[u8]) -> Result<String, SystemError> {
         self.note(format!("save {stem}"));
@@ -401,7 +437,7 @@ fn ask(
         read_only: &move || read_only,
         local_only: false,
         model_here: false,
-        cover_captures: false,
+        cover_captures: None,
         platform: fake,
         new_id: &|| "1".to_string(),
         general: &general,
@@ -1457,12 +1493,63 @@ fn a_stop_while_an_app_is_started_tells_no_failure() {
 }
 
 #[test]
-fn no_screenshot_is_taken_while_sensitive_programs_are_to_be_covered() {
-    let fake = Fake::default();
+fn a_screenshot_blacks_out_the_programs_that_are_never_touched() {
     let covered = json!({ "guardian": { "coverInCaptures": true } });
+    // Nothing is taken where the windows cannot be told.
+    let fake = Fake::default();
     let result = send(&fake, &Kept::default(), "take a screenshot", &covered);
-    assert_eq!(result["cards"][0]["title"], "No screenshot was taken");
+    assert_eq!(result["cards"][0]["title"], "I couldn't take a screenshot");
     assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+    // A password manager over a browser is painted over; the browser is not. The screen is left of the main one.
+    let screen = Area {
+        x: -1920,
+        y: 0,
+        width: 1920,
+        height: 1080,
+    };
+    let window = |app: &str, bounds| ScreenWindow {
+        id: 1,
+        pid: 1,
+        app: app.to_string(),
+        title: "Vault".to_string(),
+        title_cut: false,
+        bounds,
+        own: false,
+        click_through: false,
+        topmost: false,
+        shell: false,
+    };
+    let area = |x, y, width, height| Area {
+        x,
+        y,
+        width,
+        height,
+    };
+    let fake = Fake {
+        on_screen: Some((
+            screen,
+            vec![
+                window("KeePass", area(-2000, 100, 300, 200)),
+                window("", area(-100, 1000, 500, 500)),
+                window("msedge", area(-1920, 0, 1920, 1080)),
+                // A desktop that cannot be named is no program's.
+                ScreenWindow {
+                    shell: true,
+                    ..window("", area(-1920, 0, 1920, 1080))
+                },
+            ],
+        )),
+        ..Fake::default()
+    };
+    let result = send(&fake, &Kept::default(), "take a screenshot", &covered);
+    assert_eq!(result["speech"], "Screenshot saved.");
+    let box_of = |x, y, width, height| format!("{x},{y} {width}x{height}");
+    // Before and after the picture, both as they were.
+    let boxes = [box_of(0, 100, 220, 200), box_of(1820, 1000, 100, 80)].join(" ");
+    let log = fake.log.borrow();
+    assert_eq!(log[0], "capture");
+    assert_eq!(log[1], format!("black out {boxes} {boxes}"));
+    assert!(log[2].starts_with("save Screenshot"), "{log:?}");
 }
 
 #[test]
@@ -1557,6 +1644,47 @@ fn new_capture_saves_only_what_the_settings_say() {
     assert_eq!(saved.as_deref(), Some("/pictures/Shot.png"));
     assert_eq!(log, ["capture", "save Shot"]);
     assert_eq!(log_of(json!({})).1, ["capture", "save Shot"]);
+}
+
+#[test]
+fn a_screenshot_that_would_be_nowhere_is_saved_or_told_of() {
+    let never = || false;
+    // A preview that never comes up: saved when it would not be copied either.
+    let fake = Fake::default();
+    let settings = json!({ "capture": { "autoSave": false, "autoCopy": false } });
+    let kept = deliver_to_preview(&fake, &settings, Some("Shot"), &never, || Preview::Late);
+    assert_eq!(
+        kept,
+        Delivered::Kept {
+            saved: Some("/pictures/Shot.png".into()),
+            unsaved: false
+        }
+    );
+    // The clipboard refuses the only copy of it, with a preview that never came and without one.
+    let refusing = || Fake {
+        no_copy: true,
+        ..Fake::default()
+    };
+    let settings = json!({ "capture": { "autoSave": false, "autoCopy": true } });
+    let fake = refusing();
+    let lost = deliver_to_preview(&fake, &settings, Some("Shot"), &never, || Preview::Late);
+    assert_eq!(lost, Delivered::Lost);
+    let mut unopened = settings.clone();
+    unopened["capture"]["openStudio"] = json!(false);
+    let lost = deliver_new(&refusing(), &unopened, &Captures::default(), &never);
+    assert_eq!(lost, Delivered::Lost);
+    // With the preview on screen, its Copy is still there.
+    let fake = refusing();
+    let kept = deliver_to_preview(&fake, &settings, Some("Shot"), &never, || Preview::Shown);
+    assert!(matches!(kept, Delivered::Kept { .. }), "{kept:?}");
+    assert!(
+        fake.log
+            .borrow()
+            .iter()
+            .any(|line| line.starts_with("notify Screenshot not copied")),
+        "{:?}",
+        fake.log.borrow()
+    );
 }
 
 #[test]
@@ -1813,6 +1941,7 @@ fn every_circle_action(fake: &Fake, gate: &Gate<'_>) -> (Vec<bool>, Vec<Value>) 
         save_image(fake, gate, &png, now).is_ok(),
         search_image(fake, gate, &png).is_ok(),
         open_text(fake, gate, "search", "read").is_ok(),
+        open_link(fake, gate, "https://example.com/answer").is_ok(),
     ];
     let smart = [
         Smart::Open("https://example.com/".into()),
@@ -1855,7 +1984,7 @@ fn circle_acts_on_nothing_once_stopped_or_closed_or_in_read_only_mode() {
             read_only: &|| read_only,
         };
         let (done, told) = every_circle_action(&fake, &gate);
-        assert_eq!(done, [false; 5], "{refusal}");
+        assert_eq!(done, [false; 6], "{refusal}");
         assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
         for (action, answer) in told.iter().enumerate() {
             // Read-only mode still shows a calculation, without copying it.
@@ -1876,9 +2005,11 @@ fn circle_acts_on_nothing_once_stopped_or_closed_or_in_read_only_mode() {
         read_only: &|| false,
     };
     let (done, told) = every_circle_action(&fake, &gate);
-    assert_eq!(done, [true; 5]);
+    assert_eq!(done, [true; 6]);
     assert!(told.iter().all(|answer| answer["ok"] == true), "{told:?}");
     assert_eq!(told[3]["message"], "2+2 = 4 (copied)");
+    // What is no web address is not opened.
+    assert_eq!(open_link(&fake, &gate, "file:///etc/passwd"), Ok(false));
 
     // A sum that the clipboard did not take is not said to be copied.
     let fake = Fake {
@@ -2518,6 +2649,21 @@ fn a_later_capture_or_closing_the_studio_ends_a_capture() {
     assert!(captures.ended(voice));
     captures.close();
     assert!(captures.ended(asked));
+}
+
+#[test]
+fn a_new_capture_takes_its_place_as_it_is_asked_for() {
+    let captures = Captures::default();
+    let scroll = captures.scroll();
+    // While a window is scrolled, it only finishes the scrolling.
+    assert!(captures.admit().is_none());
+    assert!(captures.finishing(scroll));
+    captures.scrolled(scroll);
+    // In the order they are asked for, whatever order they are taken in.
+    let first = captures.admit().unwrap();
+    let second = captures.admit().unwrap();
+    assert!(captures.ended(first));
+    assert!(!captures.ended(second));
 }
 
 #[test]
@@ -3187,6 +3333,100 @@ fn read_only_switched_on_while_a_change_waits_stops_it() {
     let notes = kept.notes.lock().unwrap().list(None, 10);
     assert_eq!((notes.0[0].text.as_str(), notes.1), ("buy milk", 1));
     assert_eq!(kept.timers.lock().unwrap().list(NOW).len(), 1);
+}
+
+#[test]
+fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
+    let saved = |steps: Value| {
+        let records = json!([{ "id": "w1", "workflow": {
+            "name": "Morning", "params": [{ "name": "level", "default": 30 }], "steps": steps } }]);
+        (
+            json!({ "version": 1, "records": records }).to_string(),
+            json!({ "version": 1, "phrases": { "w1": "Morning routine, please" } }).to_string(),
+        )
+    };
+    let step = |tool: &str, args: Value| json!({ "id": tool, "tool": tool, "args": args, "maxRisk": "low" });
+    let volume = step(
+        "set_volume",
+        json!({ "action": "set", "percent": { "param": "level" } }),
+    );
+    let morning = |yes_in_window| Fake {
+        workflows: Some(saved(json!([
+            step("open_app", json!({ "name": "chrome" })),
+            volume.clone(),
+        ]))),
+        yes_in_window,
+        ..Fake::default()
+    };
+    let fake = morning(true);
+    let kept = Kept::default();
+    let on = json!({ "workflows": { "enabled": true } });
+
+    let off = send(&fake, &kept, "morning routine", &json!({}));
+    assert_eq!(off["cards"][0]["confirmId"], Value::Null, "{off}");
+    fake.log.borrow_mut().clear();
+
+    // Asked in a window of the system, not by a card that a page could press.
+    let done = send(&fake, &kept, "morning routine", &on);
+    assert_eq!(done["cards"][0]["title"], "Done", "{done}");
+    let log = fake.log.take();
+    assert!(log[0].starts_with("ask Run \"Morning\"? "), "{log:?}");
+    assert_eq!(log[1..], ["launch Google Chrome.lnk", "set 30"]);
+
+    let no = morning(false);
+    let cancelled = send(&no, &kept, "morning routine", &on);
+    assert_eq!(cancelled["cards"][0]["title"], "Cancelled", "{cancelled}");
+    assert_eq!(no.log.borrow().len(), 1);
+
+    // Guardian's "never" holds for every step: none is asked about or done.
+    let never = json!({ "workflows": { "enabled": true },
+        "guardian": { "appRules": [{ "app": "Google Chrome", "access": "never" }] } });
+    let refused = send(&fake, &kept, "morning routine", &never);
+    assert_eq!(
+        refused["cards"][0]["title"], "I did not run \"Morning\"",
+        "{refused}"
+    );
+
+    // Read-only mode: nothing is asked.
+    let locked = json!({ "workflows": { "enabled": true }, "guardian": { "readOnly": true } });
+    let read_only = send(&fake, &kept, "morning routine", &locked);
+    assert_eq!(read_only["cards"][0]["title"], "Read-only mode is on");
+
+    // A private session runs none.
+    let private = Kept {
+        private: true,
+        ..Kept::default()
+    };
+    let hidden = send(&fake, &private, "morning routine", &on);
+    assert_eq!(
+        hidden["cards"][0]["title"], "I did not run \"Morning\"",
+        "{hidden}"
+    );
+    assert!(fake.log.borrow().is_empty());
+
+    // A tool that only the Electron app has.
+    let other = Fake {
+        workflows: Some(saved(json!([volume, step("run_command", json!({}))]))),
+        yes_in_window: true,
+        ..Fake::default()
+    };
+    let elsewhere = send(&other, &kept, "morning routine", &on);
+    assert_eq!(
+        elsewhere["cards"][0]["title"], "I did not run \"Morning\"",
+        "{elsewhere}"
+    );
+    assert!(other.log.borrow().is_empty());
+
+    // A step that was approved to look only changes nothing.
+    let mut looking = volume;
+    looking["maxRisk"] = "observe".into();
+    let watcher = Fake {
+        workflows: Some(saved(json!([looking]))),
+        yes_in_window: true,
+        ..Fake::default()
+    };
+    send(&watcher, &kept, "morning routine", &on);
+    assert!(watcher.log.borrow().is_empty());
 }
 
 #[test]

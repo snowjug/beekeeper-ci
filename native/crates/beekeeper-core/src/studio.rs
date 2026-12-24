@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{Value, json};
 
 use crate::actions::{Picture, Platform, SystemError, Ticket};
+use crate::bar::Rect;
 use crate::circle::{Line, text_link};
+use crate::cover;
 use crate::sensitive;
 
 const PNG_START: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -25,14 +27,10 @@ pub fn take_picture(
     if read_only() {
         return Err(read_only_refusal());
     }
-    // As for the command: covering sensitive programs is not ported yet.
-    if settings["guardian"]["coverInCaptures"] == true {
-        return Err("Sensitive programs cannot be covered yet".to_string());
-    }
     if ended() {
         return Ok(None);
     }
-    let picture = match platform.capture_screen() {
+    let picture = match cover::take(settings, platform) {
         Ok(picture) => picture,
         // The platform stops too once the capture is ended.
         Err(_) if ended() => return Ok(None),
@@ -87,6 +85,12 @@ impl Captures {
             closed: Some(self.closed.load(Ordering::SeqCst)),
             number: self.asked.fetch_add(1, Ordering::SeqCst) + 1,
         }
+    }
+
+    /// A "New capture", admitted as it is asked for, so that one asked for later is not overtaken by it: none when it only
+    /// finishes the scroll capture that runs.
+    pub fn admit(&self) -> Option<Asked> {
+        (!self.finish_scroll()).then(|| self.ask())
     }
 
     /// The number of the latest that was asked for, which a picture notes as it is taken.
@@ -185,9 +189,12 @@ pub enum Delivered {
     Ended,
     /// Ended, but its file could not be taken away again.
     LeftBehind(String),
+    /// Nowhere: there is no preview of it, it could not be copied, and it was not saved.
+    Lost,
 }
 
 /// What came of the clipboard.
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Clipboard {
     /// Copied, or nothing was to be.
     Done,
@@ -220,22 +227,28 @@ impl Delivery<'_> {
         name: Option<&str>,
         preview: impl FnOnce() -> Preview,
     ) -> Delivered {
-        if preview() == Preview::Dropped || (self.ended)() {
+        let up = preview();
+        if up == Preview::Dropped || (self.ended)() {
             return Delivered::Ended;
         }
-        match self.copy(picture) {
+        let copied = self.copy(picture);
+        match copied {
             Clipboard::Cancelled => return Delivered::Ended,
             // The clipboard still holds what was there before.
-            Clipboard::Failed => self
+            Clipboard::Failed if up == Preview::Shown => self
                 .platform
                 .notify("Screenshot not copied", "Use Copy in the preview."),
-            Clipboard::Done => {}
+            Clipboard::Failed | Clipboard::Done => {}
         }
         if (self.ended)() {
             return Delivered::Ended;
         }
-        let save = self.settings["capture"]["autoSave"] != false;
-        self.kept(picture, name.filter(|_| save))
+        let capture = &self.settings["capture"];
+        // Without a preview on screen, a picture that is neither saved nor copied would be lost.
+        let lost_otherwise = up == Preview::Late && capture["autoCopy"] != true;
+        let save = capture["autoSave"] != false || lost_otherwise;
+        let delivered = self.kept(picture, name.filter(|_| save));
+        self.told_if_lost(delivered, up == Preview::Late, copied, name)
     }
 
     /// Without a preview: saved and copied at once. A capture that is cancelled meanwhile keeps nothing: its file is
@@ -251,9 +264,25 @@ impl Delivery<'_> {
         match delivered {
             Delivered::Kept { saved, unsaved } => match self.copy(picture) {
                 Clipboard::Cancelled => self.taken_back(saved),
-                Clipboard::Done | Clipboard::Failed => Delivered::Kept { saved, unsaved },
+                copied => self.told_if_lost(Delivered::Kept { saved, unsaved }, true, copied, name),
             },
             ended => ended,
+        }
+    }
+
+    /// `delivered`, or `Lost` for a new picture (`name`) with no preview of it that was neither saved nor `copied`.
+    fn told_if_lost(
+        &self,
+        delivered: Delivered,
+        unseen: bool,
+        copied: Clipboard,
+        name: Option<&str>,
+    ) -> Delivered {
+        let nowhere = matches!(delivered, Delivered::Kept { saved: None, .. })
+            && (copied == Clipboard::Failed || self.settings["capture"]["autoCopy"] != true);
+        match unseen && name.is_some() && nowhere {
+            true => Delivered::Lost,
+            false => delivered,
         }
     }
 
@@ -699,8 +728,18 @@ impl Press<'_> {
 }
 
 /// Photo assist's "Hide sensitive info": where the personal data is in the picture of `size`, for the page to blur.
-pub fn sensitive_found(lines: &[Line], size: (u32, u32)) -> Value {
-    let regions = sensitive::regions(lines, Some(size), sensitive::PADDING);
+/// `lines` were read from the picture enlarged `factor` times, whose pixels their boxes are in.
+pub fn sensitive_found(lines: Vec<Line>, factor: f64, size: (u32, u32)) -> Value {
+    let mut lines = lines;
+    for word in lines.iter_mut().flat_map(|line| line.words.iter_mut()) {
+        word.bbox = Rect {
+            x: word.bbox.x / factor,
+            y: word.bbox.y / factor,
+            width: word.bbox.width / factor,
+            height: word.bbox.height / factor,
+        };
+    }
+    let regions = sensitive::regions(&lines, Some(size), sensitive::PADDING);
     if regions.is_empty() {
         return json!({
             "ok": true, "task": "sensitive", "regions": [], "message": "No sensitive info found."

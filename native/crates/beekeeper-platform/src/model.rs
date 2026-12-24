@@ -138,7 +138,7 @@ pub(crate) fn post_lines(
 #[cfg(test)]
 mod tests {
     use std::io::Write;
-    use std::net::TcpListener;
+    use std::net::{TcpListener, TcpStream};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Instant;
@@ -146,14 +146,37 @@ mod tests {
     use super::*;
     use crate::process::stopping;
 
+    /// The whole request, head and body: closing with bytes of it unread resets the connection on Windows, before the
+    /// answer is read.
+    fn read_request(stream: &mut TcpStream) {
+        let mut seen = Vec::new();
+        let mut chunk = [0; 4096];
+        loop {
+            if let Some(end) = seen.windows(4).position(|bytes| bytes == b"\r\n\r\n") {
+                let head = String::from_utf8_lossy(&seen[..end]).to_ascii_lowercase();
+                let length = head
+                    .lines()
+                    .find_map(|header| header.strip_prefix("content-length:"))
+                    .and_then(|value| value.trim().parse().ok())
+                    .unwrap_or(0_usize);
+                if seen.len() >= end + 4 + length {
+                    return;
+                }
+            }
+            match stream.read(&mut chunk) {
+                Ok(0) | Err(_) => return,
+                Ok(read) => seen.extend_from_slice(&chunk[..read]),
+            }
+        }
+    }
+
     /// A server on this PC that answers one request with `answer`, then keeps the connection for `held`.
     fn server(answer: &'static str, held: Duration) -> Post {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let mut seen = [0; 4096];
-            let _ = stream.read(&mut seen);
+            read_request(&mut stream);
             let _ = stream.write_all(answer.as_bytes());
             let _ = stream.flush();
             thread::sleep(held);

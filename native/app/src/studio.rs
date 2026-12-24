@@ -228,6 +228,15 @@ fn expire(app: &AppHandle, id: String) {
     });
 }
 
+/// Its window was asked to close (Alt+F4) or is gone: the preview closes, as when the user closes it.
+pub fn window_closed(app: &AppHandle) {
+    let studio = app.state::<Studio>();
+    let mut open = studio.lock();
+    if open.is_some() {
+        close(app, &mut open);
+    }
+}
+
 /// Closes the open preview. One that the user closes also ends a capture that is under way; one that closed by itself
 /// ends none, which would be a new capture that was asked for meanwhile.
 fn close(app: &AppHandle, open: &mut Option<Open>) {
@@ -322,6 +331,7 @@ fn report(app: &AppHandle, delivered: Delivered) {
             desk::notify(app, "Screenshot not saved", "Use Save in the preview.");
         }
         Delivered::LeftBehind(path) => desk::notify(app, "A screenshot was left behind", &path),
+        Delivered::Lost => desk::notify(app, "Screenshot lost", "Take it again."),
         Delivered::Kept { .. } | Delivered::Ended => {}
     }
 }
@@ -453,6 +463,10 @@ fn wait_shown(app: &AppHandle, id: &str, shown: &AtomicBool, ended: &dyn Fn() ->
                 discard(app, &mut open);
             }
             return Preview::Dropped;
+        }
+        // Taken off the screen before it was on it, as when it could not be shown.
+        if !is_open(&open, id) {
+            return Preview::Late;
         }
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -657,7 +671,13 @@ fn put_on_screen(app: &AppHandle, open: &mut Option<Open>) {
                 latency::reached("studio-shown");
             }
         }
-        Err(error) => eprintln!("The preview could not be shown: {error}"),
+        Err(error) => {
+            eprintln!("The preview could not be shown: {error}");
+            // Not left open and unseen: it is kept as the settings say, as a preview that never came.
+            desk::notify(app, "The preview could not be shown", "");
+            discard(app, open);
+            return;
+        }
     }
     preview.shown.store(true, Ordering::SeqCst);
     app.state::<Studio>().changed.notify_all();
@@ -782,7 +802,9 @@ fn assist(app: &AppHandle, input: &Value, pressed: &Ticket) -> Value {
     };
     match ocr::read_text(png, crop, circle::upscale(crop, scale)) {
         _ if pressed.ended() => failed("Stopped"),
-        Ok((lines, _)) if task == "sensitive" => sensitive_found(&lines, (width, height)),
+        Ok((lines, factor)) if task == "sensitive" => {
+            sensitive_found(lines, factor, (width, height))
+        }
         Ok((lines, _)) => text_found(&lines),
         Err(error) => failed(&error.message),
     }
@@ -867,11 +889,6 @@ pub fn answer(
         }
         "studio:scroll" => scroll(app, input, pressed),
         "studio:pin" => not_yet(),
-        "capture:start" => {
-            latency::start("capture");
-            take(app, pressed)?;
-            Value::Null
-        }
         _ => return Err(format!("Not in the Rust app yet: {channel}")),
     })
 }
@@ -1001,14 +1018,36 @@ fn long_preview(app: &AppHandle, picture: Picture, asked: Asked, held: Held) {
     report(app, delivered);
 }
 
+/// A "New capture" as it was asked for.
+pub struct Admitted {
+    /// Esc and "stop" since it was asked for.
+    ticket: Ticket,
+    /// Its place among the captures; none when it only finished the scroll capture that ran.
+    asked: Option<Asked>,
+}
+
+/// Admits a "New capture" as it is asked for, before it waits for a worker.
+pub fn admit(app: &AppHandle, ticket: Ticket) -> Admitted {
+    latency::start("capture");
+    let asked = app.state::<SystemPlatform>().captures().admit();
+    Admitted { ticket, asked }
+}
+
 /// "New capture": a screenshot of the screen under the pointer, previewed, then copied and saved as the settings say.
-/// Esc or "stop" since it was asked for (`ticket`) ends it.
-pub fn take(app: &AppHandle, ticket: Ticket) -> Result<(), String> {
-    let platform = app.state::<SystemPlatform>();
-    if platform.captures().finish_scroll() {
+/// Esc or "stop" since it was asked for ends it.
+pub fn take(app: &AppHandle, admitted: Admitted) -> Result<(), String> {
+    let Admitted {
+        ticket,
+        asked: Some(asked),
+    } = admitted
+    else {
+        return Ok(());
+    };
+    // Stopped while it waited for a worker: the captures that came after it are left as they are.
+    if ticket.ended() {
         return Ok(());
     }
-    let asked = platform.captures().ask();
+    let platform = app.state::<SystemPlatform>();
     let held = Held::new(app);
     // Esc stops it while there is no preview of it to close.
     let escape = escape::Capture::arm(app);

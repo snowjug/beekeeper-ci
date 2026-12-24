@@ -127,6 +127,10 @@ const TEXTS = [
   'Mot de passe password: héslo',
   'token: "abc" , PIN is 12',
   '¹²³ 4111 1111 1111 1111 ¹²³',
+  // What overlaps is covered whole.
+  'password: alice@example.com!PrivateSuffix9 now',
+  'token=9876543210abcdefghij1234567890',
+  '+91 98765 43210 9876543210',
 ];
 
 const TOKENS: Pieces[] = [

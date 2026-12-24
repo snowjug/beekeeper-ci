@@ -43,6 +43,7 @@ import { CALC_SENTENCES, CALC_SOURCES, CONVERSIONS } from './calc-cases';
 import { DICTATION_SENTENCES } from './dictation-cases';
 import { secretCases } from './secret-cases';
 import { sensitiveCases } from './sensitive-cases';
+import { pinCases } from './pin-cases';
 import { memoryCases } from './memory-cases';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, keepsBacklog } from '../../src/shared/ipc/channels';
 import { ACCENT_PRESETS } from '../../src/shared/appearance/accent';
@@ -757,6 +758,7 @@ export default {
   'guardian-cases': guardianCases(),
   'secret-cases': secretCases(),
   'sensitive-cases': sensitiveCases(),
+  'pin-cases': pinCases(),
   'memory-cases': memoryCases(),
   'command-registry': allCommands.map(
     ({ id, number, priority = 0, sendsWords = false, group, title, icon, examples }) => ({

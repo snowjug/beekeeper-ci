@@ -39,12 +39,17 @@ pub(super) fn open_app(slots: &Value, run: &Run) -> Outcome {
     }
 }
 
+/// The app as a model's step is held to it: a shortcut of the same file may come to start something else.
+pub(super) fn identity(app: &InstalledApp) -> String {
+    json!([app.kind, app.name, app.target, app.lead]).to_string()
+}
+
 fn launch(app: &InstalledApp, spoken: Option<&str>, slots: &Value, run: &Run) -> Outcome {
     // Looking through the apps takes a while.
     if let Some(refused) = run.refused_now() {
         return refused;
     }
-    if !vetted(slots, &app.target) {
+    if !vetted(slots, &identity(app)) {
         return unvetted(run);
     }
     if let Err(error) = run.platform.launch_app(app) {
