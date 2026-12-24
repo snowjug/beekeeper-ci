@@ -234,31 +234,44 @@ const NOT_VALUES: &[&str] = &[
     "failed",
 ];
 
+/// What a sentence may end with after its last word, which is no part of it when the word is looked up.
+const SENTENCE_MARKS: &[char] = &[
+    '.', ',', ';', ':', '?', '!', '"', '\'', '”', '’', ')', ']', '…',
+];
+
+// A value is a whole word, punctuation and all ("!Secret", "ab!cd"); "!" and "?" make a word look like a secret only
+// where more follows them ("help! is my password strong?" asks a question).
+macro_rules! secretish {
+    () => {
+        r"(?=\S*?(?:[0-9_@#$%^&*]|[!?](?=\S)))"
+    };
+}
+
 patterns! {
     // "my password is …", "the PIN for my card is …", "the key has been changed to …".
     SAID_IS = concat!(
         r"(?i)(?<![\p{L}\p{N}])", said_name!(),
-        r"(?:\s+(?:for|of|on|to|at|in)\s+(?:(?:my|the|our|your|this)\s+)?[^\s,;:?!]+(?:\s+(?:account|server|site|app|network|router|card))?)?",
-        r"(?:\s*(?:(?:is|was|are|equals)(?![\p{L}'’])|=|:)\s*[:,]?|\s+(?:(?:is|has\s+been|have\s+been|was)\s+)?(?:set|changed|reset|updated)\s+to(?![\p{L}])|\s+will\s+be(?![\p{L}]))",
-        r#"\s*["'“‘]?([^\s,;?!"'“”‘’]+)"#
+        r"(?:\s+(?:for|of|on|to|at|in)(?:\s+\S+){1,5}?)?",
+        r"(?:\s*(?:(?:is|was|are|equals)(?![\p{L}'’])|=|:)|\s+(?:(?:is|has\s+been|have\s+been|was)\s+)?(?:set|changed|reset|updated)\s+to(?![\p{L}])|\s+will\s+be(?![\p{L}]))",
+        r#"[\s:,.…]*["'“‘]?(\S+)"#
     );
     // "set my password to …".
     SAID_SET = concat!(
         r"(?i)(?<![\p{L}])(?:set|change|update|reset|make)\s+(?:(?:my|the|our)\s+)?(?:[\p{L}-]+\s+)?",
         said_name!(),
-        r#"\s+(?:to|as)\s+["'“‘]?([^\s,;?!"'“”‘’]+)"#
+        r#"\s+(?:to|as)(?![\p{L}])[\s:,.…]*["'“‘]?(\S+)"#
     );
-    // "hunter2 is my password", "mera password hunter2 hai", "pin 4937": a value with a digit or a sign beside the name.
+    // "hunter2 is my password", "mera password hunter2 hai", "pin 4937": a word that looks like a secret beside the name.
     SAID_BEFORE = concat!(
-        r"(?i)(?<!\S)[^\s,;?!]*[0-9_@#$%^&*][^\s,;?!]*\s+(?:is|was)\s+(?:my|our|the)\s+(?:[\p{L}-]+\s+)?",
-        said_name!()
+        r"(?i)(?<!\S)", secretish!(), r"\S+\s+(?:is|was)\s+(?:my|our|the)\s+(?:[\p{L}-]+\s+)?", said_name!()
     );
     SAID_NEXT = concat!(
-        r"(?i)(?<![\p{L}\p{N}])", said_name!(),
-        r"\s+(?:(?:hai|है)\s+)?(?=[^\s,;?!]*[0-9_@#$%^&*])[^\s,;?!]{3,}"
+        r"(?i)(?<![\p{L}\p{N}])", said_name!(), r"\s+(?:(?:hai|है)\s+)?", secretish!(), r"\S{3,}"
     );
     // A name that is also an everyday word needs a value that looks like one.
-    SAID_WEAK = r"(?i)(?<![\p{L}])(?:token|secret|key)\s+(?:is|was)\s+(?=[^\s,;?!]*[0-9_@#$%^&*])[^\s,;?!]{4,}";
+    SAID_WEAK = concat!(
+        r"(?i)(?<![\p{L}])(?:token|secret|key)\s+(?:is|was)\s+", secretish!(), r"\S{4,}"
+    );
 }
 
 /// Whether a credential's value is said with its name.
@@ -275,9 +288,10 @@ fn says_a_value(text: &str) -> bool {
             .any(|(start, end)| {
                 let value = js::captures(pattern, &text[start..end])
                     .and_then(|groups| groups.get(1).copied().flatten())
-                    .unwrap_or_default()
-                    .trim_end_matches('.');
-                value.chars().count() >= 3 && !NOT_VALUES.contains(&value.to_lowercase().as_str())
+                    .unwrap_or_default();
+                let word = value.trim_end_matches(SENTENCE_MARKS).to_lowercase();
+                value.trim_end_matches(['.', ',']).chars().count() >= 3
+                    && !NOT_VALUES.contains(&word.as_str())
             })
     })
 }
