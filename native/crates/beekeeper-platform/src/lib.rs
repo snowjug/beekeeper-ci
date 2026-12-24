@@ -3,6 +3,7 @@
 //! tools of the system.
 
 pub mod apps;
+mod browsers;
 mod clipboard;
 pub mod documents;
 mod http;
@@ -36,8 +37,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{
-    Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, PowerAction,
-    SettingsPage, SystemError, SystemInfo, Volume,
+    Battery, Browser, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform,
+    PowerAction, SettingsPage, SystemError, SystemInfo, Volume,
 };
 use beekeeper_core::apps::{InstalledApp, merge_apps};
 use beekeeper_core::processes::RunningProcess;
@@ -261,10 +262,19 @@ pub(crate) fn unsupported(message: &str) -> SystemError {
     SystemError::new(ErrorKind::Unsupported, message)
 }
 
+/// Only web addresses are handed to a browser.
+fn is_web(url: &str) -> bool {
+    (url.starts_with("https://") || url.starts_with("http://"))
+        && !url.chars().any(char::is_control)
+}
+
 impl Platform for SystemPlatform {
     fn open_url(&self, url: &str) -> bool {
-        let web = url.starts_with("https://") || url.starts_with("http://");
-        web && !url.chars().any(char::is_control) && os::open_url(url)
+        is_web(url) && os::open_url(url)
+    }
+
+    fn open_in(&self, browser: Browser, url: &str) -> bool {
+        is_web(url) && browsers::open(browser, url)
     }
 
     fn get_json(&self, url: &str, timeout_ms: u64) -> Result<serde_json::Value, FetchError> {

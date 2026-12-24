@@ -241,7 +241,7 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
     }
     // A search of the user's own things on this PC is never taken by a command that sends words out of it.
     let local = this_pc::keeps_said(&input.raw);
-    let read = |input: &Input| {
+    let read = |input: &Input, only: Option<&str>| {
         words::exactly(context.heard, || {
             if let Some(found) = web::apps::offered_choice(input, context) {
                 let entry = REGISTRY.iter().find(|entry| entry.id == "open-app")?;
@@ -254,7 +254,7 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
             }
             let mut best: Option<Candidate> = None;
             for (id, matcher) in matchers() {
-                if answering.is_some_and(|asked| asked != id) {
+                if only.is_some_and(|asked| asked != id) {
                     continue;
                 }
                 let Some(entry) = REGISTRY.iter().find(|entry| entry.id == id) else {
@@ -283,45 +283,38 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
             best
         })
     };
-    let mut best = read(&input);
+    let mut best = read(&input, answering);
     let mut used = None;
     let sure = |found: &Option<Candidate>| found.as_ref().is_some_and(|c| c.found.score >= SURE);
     if !sure(&best) {
-        // What a greeting was said before is read as if said without it, the capitals kept: "hey, remind me the code is
-        // 48291" asks when, and keeps its words.
-        let raw = js::replace_first(&GREETING, &input.raw, "");
-        let mut base = if raw != input.raw {
-            normalize::normalize(&raw)
-        } else {
-            input.clone()
-        };
-        // A greeting after the wake phrase ("hey beekeeper, alright, …") is in what is read.
-        if js::test(&GREETING, &base.text) {
-            let text = js::replace_first(&GREETING, &base.text, "");
-            base = Input {
-                raw: base.raw,
-                ..normalize::normalize(&text)
-            };
-        }
-        if base.text.is_empty() {
-            base = input.clone();
-        }
+        // What a greeting was said before is read as if said without it: "hey, remind me the code is 48291" asks when,
+        // and keeps its words.
+        let base = ungreeted(&input);
+        // Only politeness is left ("hey, thank you"): it is the answer of the command that asked, as without the
+        // greeting.
+        let waiting = base
+            .as_ref()
+            .is_some_and(|base| base.text.is_empty())
+            .then(|| asking(context))
+            .flatten();
         // On a tie the words without the greeting are taken: an answer ("hey, buy milk") is saved without it.
-        if base.text != input.text
-            && let Some(again) = read(&base)
+        if let Some(base) = &base
+            && (!base.text.is_empty() || waiting.is_some())
+            && let Some(again) = read(base, waiting.or(answering))
             && best.as_ref().is_none_or(|best| !best.beats(&again))
         {
             (best, used) = (Some(again), Some(base.clone()));
         }
         // "now" is read off only if that is not enough, and then only to be sure or to answer a question ("five now"): a
         // note keeps its "now".
+        let base = base.unwrap_or_else(|| input.clone());
         let bare = js::replace_first(&NOW_AFTER, &base.text, "");
         if !sure(&best) && bare != base.text && !bare.is_empty() {
             let plain = Input {
                 raw: base.raw.clone(),
                 ..normalize::normalize(&bare)
             };
-            if let Some(again) = read(&plain)
+            if let Some(again) = read(&plain, answering)
                 && (again.found.score >= SURE
                     || (best.is_none() && asking(context) == Some(again.id)))
             {
@@ -335,6 +328,44 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
         slots: found.slots,
         input: used.unwrap_or(input),
     })
+}
+
+/// The words without the greetings before them, as read and as written ("Hey Beekeeper, alright, Rename my files" as
+/// "Rename my files"); None when nothing is taken off.
+fn ungreeted(input: &Input) -> Option<Input> {
+    // Off the words as said first: normalizing "hey, thank you" leaves only the greeting.
+    let said = js::replace_first(&GREETING, &input.raw, "");
+    let mut text = normalize::normalize(&said).text;
+    for _ in 0..3 {
+        // Normalized again each time: what a greeting or a wake phrase hid ("please beekeeper, …", "hey, said …") is
+        // read as at the start.
+        let next = normalize::normalize(&js::replace_first(&GREETING, &text, "")).text;
+        if next == text {
+            break;
+        }
+        text = next;
+    }
+    if text == input.text {
+        return None;
+    }
+    // As written from the first word that is read the same, so that what a command takes from them keeps its capitals.
+    let mut starts = said
+        .char_indices()
+        .filter(|&(at, c)| {
+            !js::is_space(c) && said[..at].chars().next_back().is_none_or(js::is_space)
+        })
+        .map(|(at, _)| at)
+        .take(16);
+    let raw = starts
+        .find(|&at| normalize::normalize(&said[at..]).text == text)
+        .map_or(said.as_str(), |at| &said[at..])
+        .to_string();
+    let tokens = text
+        .split(' ')
+        .filter(|token| !token.is_empty())
+        .map(str::to_string)
+        .collect();
+    Some(Input { raw, text, tokens })
 }
 
 /// `text` without a greeting before it and a "now" after it.

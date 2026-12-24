@@ -333,6 +333,10 @@ pub fn ipc(
             dictation::cancel(app.app_handle(), Cancel::User);
             Value::Null
         }
+        "dictation:finish" => {
+            dictation::finish(app.app_handle());
+            Value::Null
+        }
         "dictation:abort" => {
             let reason = input["reason"].as_str().unwrap_or_default().to_string();
             dictation::abort(app.app_handle(), reason);

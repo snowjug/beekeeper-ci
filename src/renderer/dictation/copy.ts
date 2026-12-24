@@ -8,6 +8,13 @@ export function firstWords(text: string, count = 7): string {
   return words.length > count ? `${head}…` : head;
 }
 
+/** The words said last, which the pill shows while the app hears them ("…what time is it"). */
+export function lastWords(text: string, count = 5): string {
+  const words = text.trim().split(/\s+/u).filter(Boolean);
+  const tail = words.slice(-count).join(' ');
+  return words.length > count ? `…${tail}` : tail;
+}
+
 /** What the language badge shows. */
 export function languageBadge(language: DictationStart['language']): string {
   switch (language) {
@@ -44,12 +51,15 @@ export interface PillTextInput {
   message: string;
 }
 
-/** The lines of the pill for each phase: one short word while it listens or works, then what was typed. */
+/** The lines of the pill for each phase: one short word while it listens or works (the words as an app hears them), then what was typed. */
 export function describePill(input: PillTextInput): { title: string; subtitle: string } {
   const words = firstWords(input.text);
   switch (input.phase) {
     case 'listening':
-      return { title: input.preparing ? 'Starting…' : 'Listening', subtitle: '' };
+      return {
+        title: input.preparing ? 'Starting…' : lastWords(input.text) || 'Listening',
+        subtitle: '',
+      };
     case 'transcribing':
       return { title: 'Transcribing…', subtitle: '' };
     case 'typing':

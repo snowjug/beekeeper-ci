@@ -454,6 +454,31 @@ describe('the helper that a call starts, which the mode ends when it comes on, a
     expect(watch.refused()).toBe(false);
   });
 
+  it('gives a browser that is named a last look and a signal, so that the mode switched on while it is looked for starts none', async () => {
+    const state = { readOnly: false };
+    const services = createFakeServices();
+    let found: () => void = () => undefined;
+    const started = vi.fn();
+    const signals: AbortSignal[] = [];
+    services.ui.openExternal = vi.fn(async (_url, _browser, options) => {
+      if (options?.signal !== undefined) signals.push(options.signal);
+      await new Promise<void>((resolve) => (found = resolve));
+      options?.lastLook?.(false);
+      started();
+      return true;
+    });
+    const watch = watchReadOnly(services, () => state.readOnly);
+    const opening = watch.services.ui.openExternal('https://a.example/', 'brave', {
+      signal: new AbortController().signal,
+    });
+    state.readOnly = true;
+    await vi.waitFor(() => expect(signals[0]?.aborted).toBe(true));
+    found();
+    await expect(opening).rejects.toBeInstanceOf(ReadOnlyError);
+    expect(started).not.toHaveBeenCalled();
+    expect(watch.refused()).toBe(true);
+  });
+
   it('gives the signal of a close in its options, with what else the caller asked for, and ends it too', async () => {
     const state = { readOnly: false };
     const { given, wait } = waitingForItsHelper();

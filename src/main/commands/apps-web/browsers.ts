@@ -109,13 +109,14 @@ export function openedInBrowser(
   return verb === null ? null : { target: verb.rest, browser: split.browser, exact: verb.exact };
 }
 
-/** Opens the address in the browser that was named, or in the default one. */
+/** Opens the address in the browser that was named, or in the default one. A stop that comes while it is looked for starts none. */
 export const openIn = (
   ui: UiBridge,
   url: string,
   browser: BrowserId | undefined,
+  signal: AbortSignal,
 ): Promise<boolean> =>
-  browser === undefined ? ui.openExternal(url) : ui.openExternal(url, browser);
+  browser === undefined ? ui.openExternal(url) : ui.openExternal(url, browser, { signal });
 
 /** The browser to open for what was asked: "my browser" is the one that the memory says, when it says one. */
 export function resolveBrowser(

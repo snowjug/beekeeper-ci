@@ -79,6 +79,8 @@ export class DictationPillController {
   private attempt: AbortController | null = null;
   /** The user asked to finish before the microphone had opened. */
   private finishWhenOpen = false;
+  /** The app hears this dictation itself (the Rust app): the pill shows what it hears and opens no microphone. */
+  private appHears = false;
   /** Counts starts and teardowns: a mic that opens after one of them is dropped. */
   private generation = 0;
   private frame = 0;
@@ -133,8 +135,15 @@ export class DictationPillController {
     const generation = this.generation;
     this.keepLook(lookOf(payload));
     this.earconsOn = payload.earcons;
-    this.opening = true;
+    this.appHears = payload.listens === true;
+    this.opening = !this.appHears;
     this.store.getState().begin({ language: payload.language, hotkey: payload.hotkey });
+    if (this.appHears) {
+      // The app has the microphone already: there is nothing to wait for.
+      this.store.getState().setPreparing(false);
+      this.play('start');
+      return;
+    }
 
     let mic: MicSession;
     const attempt = new AbortController();
@@ -177,8 +186,14 @@ export class DictationPillController {
 
   /** Finishes and transcribes; if the microphone is still opening, as soon as it has opened. */
   private requestFinish(): void {
-    if (this.opening) this.finishWhenOpen = true;
-    else void this.finish({ grace: true });
+    if (this.appHears) {
+      this.store.getState().setStatus({ phase: 'transcribing' });
+      void this.deps.bridge.invoke('dictation:finish').catch(() => undefined);
+    } else if (this.opening) {
+      this.finishWhenOpen = true;
+    } else {
+      void this.finish({ grace: true });
+    }
   }
 
   private onChunk(
@@ -262,6 +277,10 @@ export class DictationPillController {
   // ---- what the main process reports ----------------------------------------------------------
 
   private onStatus(status: DictationStatus): void {
+    if (this.appHears && status.phase === 'listening') {
+      this.showHeard(status);
+      return;
+    }
     this.clearDismiss();
     this.store.getState().setStatus(status);
     if (status.phase === 'cancelled') {
@@ -276,6 +295,18 @@ export class DictationPillController {
         status.phase === 'done' && !status.message ? DONE_VISIBLE_MS : MESSAGE_VISIBLE_MS;
       this.dismissTimer = window.setTimeout(() => this.store.getState().dismiss(), wait);
     }
+  }
+
+  /** How loud the app hears it, or the words that it has heard so far. */
+  private showHeard(status: DictationStatus): void {
+    if (status.level !== undefined) {
+      // The same scale as the level of a microphone of the page's own.
+      this.levelRef.current = Math.min(1, Math.max(0, status.level) * 6);
+      return;
+    }
+    const store = this.store.getState();
+    store.setStatus(status);
+    if (status.text) store.setSpeaking(true);
   }
 
   // ---- cleanup ------------------------------------------------------------------------------
@@ -294,6 +325,7 @@ export class DictationPillController {
     this.attempt = null;
     this.opening = false;
     this.finishWhenOpen = false;
+    this.appHears = false;
     this.releaseMic();
     this.recording = null;
     this.finishing = false;
