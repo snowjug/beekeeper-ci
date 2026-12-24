@@ -10,12 +10,13 @@ use beekeeper_core::actions::{
 };
 use beekeeper_core::apps::{AppKind, InstalledApp, windows_builtins};
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::scroll::engine::Area;
 use beekeeper_core::scroll::service::ScrollSystem;
 use serde_json::Value;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_CLOAKED, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
-    DWMWCP_DONOTROUND, DwmGetWindowAttribute, DwmSetWindowAttribute,
+    DWMWCP_DONOTROUND, DwmFlush, DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap,
@@ -56,6 +57,16 @@ const TIMEOUT: Duration = Duration::from_secs(15);
 /// How long Windows is given to list the packaged apps.
 const LIST_TIMEOUT: Duration = Duration::from_secs(30);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Waits until Windows has composed the screen anew, twice, so that a window that was just left out of captures is out
+/// of the next one: a few frames, not a fixed wait.
+pub fn composed() {
+    // SAFETY: the calls take nothing.
+    unsafe {
+        DwmFlush();
+        DwmFlush();
+    }
+}
 
 /// Windows 11 rounds a see-through window's corners and draws the accent colour around it, which shows as a box around
 /// the bar (the Electron app turns both off too). Older Windows has neither and refuses the calls. `window` is its HWND.
@@ -155,12 +166,12 @@ fn shell_open(target: &str, directory: Option<&str>) -> bool {
 /// The screen under the pointer.
 pub(crate) fn capture() -> Result<Picture, SystemError> {
     // SAFETY: the pointers are to locals, and the handles made here are let go before it returns.
-    let (width, height, pixels) = unsafe { screen_pixels() }.ok_or_else(screen::not_captured)?;
-    screen::from_bgrx(width, height, &pixels)
+    let (screen, pixels) = unsafe { screen_pixels() }.ok_or_else(screen::not_captured)?;
+    screen::of_screen(screen, &pixels)
 }
 
-/// The pixels of the screen under the pointer, four bytes each, blue first, the top row first.
-unsafe fn screen_pixels() -> Option<(u32, u32, Vec<u8>)> {
+/// The screen under the pointer and its pixels, four bytes each, blue first, the top row first.
+unsafe fn screen_pixels() -> Option<(Area, Vec<u8>)> {
     unsafe {
         let mut at = POINT { x: 0, y: 0 };
         if GetCursorPos(&mut at) == 0 {
@@ -175,7 +186,13 @@ unsafe fn screen_pixels() -> Option<(u32, u32, Vec<u8>)> {
         let width = u32::try_from(area.right - area.left).ok()?;
         let height = u32::try_from(area.bottom - area.top).ok()?;
         let pixels = pixels_of(area.left, area.top, width, height)?;
-        Some((width, height, pixels))
+        let screen = Area {
+            x: area.left,
+            y: area.top,
+            width: i32::try_from(width).ok()?,
+            height: i32::try_from(height).ok()?,
+        };
+        Some((screen, pixels))
     }
 }
 

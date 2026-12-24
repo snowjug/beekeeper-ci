@@ -115,6 +115,17 @@ pub fn patched(current: &Value, patch: &Value) -> Result<Value, String> {
     Ok(next)
 }
 
+/// Whether a change tightens what Beekeeper may do, so that it holds for this session though it could not be saved
+/// (`restricts`, src/main/ipc/handlers.ts, as far as this app follows those switches).
+pub fn restricts(patch: &Value) -> bool {
+    patch.get("guardian").is_some()
+        || patch.get("privacy").is_some()
+        || patch["voice"]["microphoneAllowed"] == false
+        || patch["voice"]["wakeWord"] == false
+        || patch["dictation"]["enabled"] == false
+        || patch["ai"]["localOnly"] == true
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Writes {
@@ -443,10 +454,17 @@ pub fn for_native(mut settings: Value) -> Value {
     settings
 }
 
-/// What the window of `role` is given: the settings window all of it, every other window the fields that its page reads.
+/// What the window of `role` is given: the settings window all of it, with the key hints it reads (this app keeps no
+/// keys), every other window the fields that its page reads.
 pub fn view_for(role: &str, settings: &Value, key_saved: impl Fn(&str) -> bool) -> Value {
     if role == "settings" {
-        return settings.clone();
+        static SECRETS: LazyLock<Value> = LazyLock::new(|| {
+            serde_json::from_str(include_str!("../generated/settings-secrets.json"))
+                .expect("generated/settings-secrets.json is written by gen/generate.mjs")
+        });
+        let mut view = settings.clone();
+        view["secrets"] = SECRETS.clone();
+        return view;
     }
     let mut view = Map::new();
     if let Some(sections) = VIEWS.fields.get(role) {

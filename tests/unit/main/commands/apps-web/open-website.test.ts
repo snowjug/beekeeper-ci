@@ -158,7 +158,9 @@ describe('open-website in a browser that is named', () => {
   it('opens the address in that browser and says which', async () => {
     const harness = createHarness();
     const result = await runCommand(openWebsiteCommand, { ...youtube, browser: 'brave' }, harness);
-    expect(harness.ui.openExternal).toHaveBeenCalledExactlyOnceWith(youtube.url, 'brave');
+    expect(harness.ui.openExternal).toHaveBeenCalledExactlyOnceWith(youtube.url, 'brave', {
+      signal: harness.ctx.signal,
+    });
     expect(result.speech).toBe('Opening www.youtube.com in Brave.');
   });
 
@@ -170,7 +172,10 @@ describe('open-website in a browser that is named', () => {
   });
 
   it.each([
-    [{ state: 'known', browser: 'Brave' }, ['https://www.youtube.com/', 'brave']],
+    [
+      { state: 'known', browser: 'Brave' },
+      ['https://www.youtube.com/', 'brave', { signal: expect.any(AbortSignal) as unknown }],
+    ],
     [{ state: 'unknown' }, ['https://www.youtube.com/']],
   ] as const)('opens "my browser" as the memory says: %o', async (preference, called) => {
     const memory = { browser: () => preference } as unknown as MemoryService;

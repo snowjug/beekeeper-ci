@@ -65,6 +65,27 @@ describe('a browser that is named', () => {
     expect(wrong.spawnDetached).not.toHaveBeenCalled();
   });
 
+  it('starts nothing once the request was stopped, or the last look said no, while it was looked for', async () => {
+    let found: (there: boolean) => void = () => undefined;
+    const exists = () => new Promise<boolean>((resolve) => (found = resolve));
+    const { opener, spawnDetached } = pc([], {}, { exists });
+    const stop = new AbortController();
+    const opening = opener.open('brave', 'https://a.example/', { signal: stop.signal });
+    stop.abort();
+    found(true);
+    await expect(opening).resolves.toBe(false);
+
+    const said = new Error('Read-only mode is on.');
+    const vetoed = opener.open('brave', 'https://a.example/', {
+      lastLook: () => {
+        throw said;
+      },
+    });
+    found(true);
+    await expect(vetoed).rejects.toBe(said);
+    expect(spawnDetached).not.toHaveBeenCalled();
+  });
+
   it('says so when it is not installed, cannot start, or this is no Windows PC', async () => {
     const none = pc([]);
     await expect(none.opener.open('brave', 'https://a.example/')).resolves.toBe(false);

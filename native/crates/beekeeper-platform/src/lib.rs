@@ -3,6 +3,7 @@
 //! tools of the system.
 
 pub mod apps;
+mod browsers;
 mod clipboard;
 pub mod documents;
 mod http;
@@ -36,8 +37,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{
-    Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, PowerAction,
-    SettingsPage, SystemError, SystemInfo, Volume,
+    Battery, Browser, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform,
+    PowerAction, SettingsPage, SystemError, SystemInfo, Ticket, Volume,
 };
 use beekeeper_core::apps::{InstalledApp, merge_apps};
 use beekeeper_core::processes::RunningProcess;
@@ -49,7 +50,7 @@ pub use clipboard::copy_text;
 pub use http::Https;
 pub use process::stopping;
 #[cfg(windows)]
-pub use windows::{borderless, packaged_apps};
+pub use windows::{borderless, composed, packaged_apps};
 
 #[cfg(all(unix, not(target_os = "macos")))]
 use linux as os;
@@ -119,9 +120,9 @@ type StepAside = Box<dyn Fn() -> Box<dyn FnOnce()> + Send + Sync>;
 type Preview = Box<dyn Fn(&Picture, &str) + Send + Sync>;
 /// The app's notification, with a title and a body.
 type Notice = Box<dyn Fn(&str, &str) + Send + Sync>;
-/// The app's dictation, and its first-run screen.
+/// The app's dictation, and its settings window.
 type Dictate = Box<dyn Fn() + Send + Sync>;
-type Setup = Box<dyn Fn() + Send + Sync>;
+type OpenSettings = Box<dyn Fn(Ticket) + Send + Sync>;
 
 pub struct SystemPlatform {
     /// Where the Windows helpers are written and compiled.
@@ -137,7 +138,7 @@ pub struct SystemPlatform {
     preview: OnceLock<Preview>,
     notice: OnceLock<Notice>,
     dictate: OnceLock<Dictate>,
-    setup: OnceLock<Setup>,
+    open_settings: OnceLock<OpenSettings>,
     apps: Arc<Mutex<Option<AppList>>>,
     front: Mutex<Option<(Front, Instant)>>,
 }
@@ -154,7 +155,7 @@ impl SystemPlatform {
             preview: OnceLock::new(),
             notice: OnceLock::new(),
             dictate: OnceLock::new(),
-            setup: OnceLock::new(),
+            open_settings: OnceLock::new(),
             apps: Arc::default(),
             front: Mutex::default(),
         }
@@ -217,9 +218,9 @@ impl SystemPlatform {
         let _ = self.dictate.set(Box::new(dictate));
     }
 
-    /// Set once, by the app that has a first-run screen.
-    pub fn setup_with(&self, setup: impl Fn() + Send + Sync + 'static) {
-        let _ = self.setup.set(Box::new(setup));
+    /// Set once, by the app that has a settings window, which opens it unless the ticket has ended meanwhile.
+    pub fn settings_with(&self, open: impl Fn(Ticket) + Send + Sync + 'static) {
+        let _ = self.open_settings.set(Box::new(open));
     }
 
     /// The captures for Capture Studio, whose numbers each picture notes.
@@ -261,10 +262,19 @@ pub(crate) fn unsupported(message: &str) -> SystemError {
     SystemError::new(ErrorKind::Unsupported, message)
 }
 
+/// Only web addresses are handed to a browser.
+fn is_web(url: &str) -> bool {
+    (url.starts_with("https://") || url.starts_with("http://"))
+        && !url.chars().any(char::is_control)
+}
+
 impl Platform for SystemPlatform {
     fn open_url(&self, url: &str) -> bool {
-        let web = url.starts_with("https://") || url.starts_with("http://");
-        web && !url.chars().any(char::is_control) && os::open_url(url)
+        is_web(url) && os::open_url(url)
+    }
+
+    fn open_in(&self, browser: Browser, url: &str) -> bool {
+        is_web(url) && browsers::open(browser, url)
     }
 
     fn get_json(&self, url: &str, timeout_ms: u64) -> Result<serde_json::Value, FetchError> {
@@ -307,11 +317,17 @@ impl Platform for SystemPlatform {
         os::lock()
     }
 
-    fn set_wallpaper(&self, png: &[u8], stamp: &str) -> Result<(), SystemError> {
+    fn set_wallpaper(
+        &self,
+        png: &[u8],
+        stamp: &str,
+        allowed: &dyn Fn() -> bool,
+    ) -> Result<(), SystemError> {
         wallpaper::set(
             &self.data_dir.join("wallpaper"),
             stamp,
             png,
+            allowed,
             os::set_wallpaper,
         )
     }
@@ -412,8 +428,13 @@ impl Platform for SystemPlatform {
         // Read before the pixels: a capture asked for while they are taken is the later one.
         let asked = self.captures.latest();
         let mut system = os::scroll_system().ok();
-        let picture = picture_shown(system.as_deref_mut(), os::capture)
-            .map(|picture| Picture { asked, ..picture });
+        // Stopped while the windows stepped aside, or while another capture ran: the screen is not read.
+        let picture = if process::stopped() {
+            Err(screen::failed("Stopped."))
+        } else {
+            picture_shown(system.as_deref_mut(), os::capture)
+                .map(|picture| Picture { asked, ..picture })
+        };
         if let Some(back) = back {
             back();
         }
@@ -500,8 +521,8 @@ impl Platform for SystemPlatform {
         self.dictate.get().map(|dictate| dictate()).is_some()
     }
 
-    fn open_setup(&self) -> bool {
-        self.setup.get().map(|setup| setup()).is_some()
+    fn open_app_settings(&self, ticket: Ticket) -> bool {
+        self.open_settings.get().map(|open| open(ticket)).is_some()
     }
 
     fn remove_picture(&self, path: &str) -> Result<(), SystemError> {

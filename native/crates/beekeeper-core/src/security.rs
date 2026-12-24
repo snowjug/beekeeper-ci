@@ -36,8 +36,9 @@ pub fn may_record(role: &str, bar_shown: bool, dictating: bool) -> bool {
     match role {
         "assistant" => bar_shown,
         "dictation" => dictating,
-        // The first-run screen tries the microphone while the user looks at it; it is closed, not hidden.
-        "onboarding" => true,
+        // The first-run screen and the settings try the microphone while the user looks at them; they are closed, not
+        // hidden.
+        "onboarding" | "settings" => true,
         _ => false,
     }
 }

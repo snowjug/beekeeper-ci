@@ -194,6 +194,10 @@ impl Packs {
                 }
             }
         }
+        // A cancel that came as the last file ended leaves the pack missing.
+        if run.cancel.load(Ordering::Acquire) {
+            return Err(Failure::Cancelled);
+        }
         // The same marker as the Electron app writes.
         let files: Vec<Value> = pack
             .expected()

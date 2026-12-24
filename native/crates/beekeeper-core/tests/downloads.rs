@@ -277,6 +277,27 @@ fn a_cancel_leaves_the_pack_missing_and_its_part_for_the_next_time() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+#[test]
+fn a_cancel_during_the_last_read_publishes_nothing() {
+    let encoder = data(3000);
+    let dir = folder("cancel-last");
+    let server = Arc::new(Server::with(&[("encoder.onnx", &encoder)]));
+    let meet = Arc::new(Barrier::new(2));
+    server.fail(Fault::Pause(3000, meet.clone()));
+    let pack = files_pack(&[("encoder.onnx", &encoder)]);
+    let packs = packs(&[("whisper-base", pack)], &[&dir], &server);
+
+    let run = packs.ensure("whisper-base").expect("a download");
+    meet.wait();
+    packs.cancel("whisper-base");
+    meet.wait();
+    run.wait();
+
+    assert_eq!(state(&packs, "whisper-base"), ("missing".into(), "".into()));
+    assert!(!dir.join("whisper-base/encoder.onnx").exists());
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A .tar.bz2 of these entries; a name ending in `@` is a symbolic link to the text of its data.
 fn tar_bz2(entries: &[(&str, &[u8])]) -> Vec<u8> {
     let mut tar = tar::Builder::new(BzEncoder::new(Vec::new(), Compression::fast()));
@@ -417,6 +438,37 @@ fn wake_model(file: &[u8]) -> WakeModel {
         size_bytes: file.len() as u64,
         ..WAKE_MODEL.clone()
     }
+}
+
+#[test]
+fn a_corrupt_archive_of_the_wake_model_is_downloaded_again() {
+    let file = data(10_000);
+    let model = wake_model(&file);
+    let dir = folder("wake-corrupt");
+    let (own, electron) = (dir.join("own"), dir.join("electron"));
+    let server = Arc::new(Server::with(&[("first", &file)]));
+    let download = Arc::new(ModelDownload::new(
+        model.clone(),
+        own.clone(),
+        Some(electron.clone()),
+        server.clone(),
+        || {},
+    ));
+    // Of the pinned size but not the pinned model, in both folders: unpacking finds that.
+    for folder in [&own, &electron] {
+        fs::create_dir_all(folder).unwrap();
+        fs::write(folder.join(&model.file_name), vec![0; file.len()]).unwrap();
+    }
+    assert_eq!(download.status()["state"], "ready");
+    download.reject(&download.archive());
+    assert!(!own.join(&model.file_name).exists());
+    download.reject(&download.archive());
+    assert!(electron.join(&model.file_name).exists(), "only passed over");
+    assert_eq!(download.status()["state"], "missing");
+    download.ensure().expect("a download").wait();
+    assert_eq!(download.status()["state"], "ready");
+    assert_eq!(download.archive(), own.join(&model.file_name));
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
