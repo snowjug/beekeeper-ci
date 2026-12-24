@@ -266,6 +266,25 @@ fn an_early_reading_that_fails_leaves_the_words_to_be_read_again() {
 }
 
 #[test]
+fn a_long_phrase_is_heard_again_whole_after_a_failed_early_read() {
+    let fake = Fake::default();
+    {
+        let mut script = fake.0.borrow_mut();
+        script.flushed = "hey keeper".into();
+        script.second = "a beekeeper".into();
+        script.needs = RATE as usize * 6;
+    }
+    let mut listener = WakeListener::new(fake.clone(), "").unwrap();
+    assert!(listen(&mut listener, 60, 0).is_empty());
+    fake.0.borrow_mut().partial = "hey beekeeper".into();
+    let quiet = vec![0.0; RATE as usize / 20];
+    assert!(!listener.push(&quiet, RATE, 6000).unwrap());
+    assert!(!listener.push(&quiet, RATE, 6050).unwrap());
+    fake.0.borrow_mut().flushed = "hey beekeeper".into();
+    assert!((0..30).any(|at| listener.push(&quiet, RATE, 6100 + at * 50).unwrap()));
+}
+
+#[test]
 fn an_early_reading_is_held_to_the_same_looks() {
     let fake = Fake::default();
     {
