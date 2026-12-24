@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use crate::actions::FetchError;
-use crate::llm::Provider;
+use crate::llm::{Provider, stays_here};
 use crate::smart::Post;
 
 const PROMPT: &str = "You are the visual search of Beekeeper. The user circled part of their screen. Say what it shows, \
@@ -112,6 +112,12 @@ pub fn request(provider: &Provider, question: &Question) -> Post {
     }
 }
 
+/// Whether the picture may still be sent to `provider` as the settings are now: not off this PC while questions stay on
+/// it or a monthly spending limit is set.
+pub fn may_send(provider: &Provider, settings: &Value) -> bool {
+    provider.local || !(stays_here(settings) || settings["ai"]["monthlyLimitUsd"].is_number())
+}
+
 /// The models that may be asked now: with a monthly spending limit, which this version cannot count, only one on this PC.
 fn affordable(providers: Vec<Provider>, settings: &Value) -> Result<Vec<Provider>, &'static str> {
     if providers.is_empty() {
@@ -138,12 +144,14 @@ pub enum Told {
     Error(String),
 }
 
-/// Asks `providers` in turn until one answers, unless `ended` says no: what comes of it is told. `send` posts a request
-/// and gives each line of a successful answer until told not to (`Platform::post_lines`).
+/// Asks `providers` in turn until one answers, unless `ended` says no: what comes of it is told. `allowed` is asked before
+/// each one, as the settings may change meanwhile. `send` posts a request to it and gives each line of a successful
+/// answer until told not to (`Platform::post_lines`).
 pub fn ask(
     providers: Vec<Provider>,
     question: &Question,
-    mut send: impl FnMut(&Post, &mut dyn FnMut(&str) -> bool) -> Result<u16, FetchError>,
+    allowed: &dyn Fn(&Provider) -> bool,
+    mut send: impl FnMut(&Provider, &Post, &mut dyn FnMut(&str) -> bool) -> Result<u16, FetchError>,
     ended: &dyn Fn() -> bool,
     tell: &mut dyn FnMut(Told),
 ) {
@@ -156,6 +164,9 @@ pub fn ask(
         if ended() {
             return;
         }
+        if !allowed(provider) {
+            continue;
+        }
         if let Some((from, why)) = failed {
             tell(Told::Notice(format!(
                 "Switched from {} to {}: {why}.",
@@ -163,7 +174,7 @@ pub fn ask(
             )));
         }
         let mut answer = Answer::default();
-        let sent = send(&request(provider, question), &mut |line| {
+        let sent = send(provider, &request(provider, question), &mut |line| {
             if let Some(delta) = answer.line(line).filter(|_| !ended()) {
                 tell(Told::Delta(delta));
             }
@@ -177,10 +188,15 @@ pub fn ask(
             tell(Told::Delta(rest));
         }
         if answer.told == 0 {
-            failed = Some((provider, reason(sent)));
+            let why = if answered && answer.failed {
+                "it had a problem"
+            } else {
+                reason(sent)
+            };
+            failed = Some((provider, why));
             continue;
         }
-        if !answered {
+        if !answered || answer.failed {
             return tell(Told::Error("The answer broke off.".to_string()));
         }
         if answer.cut {
@@ -188,12 +204,14 @@ pub fn ask(
         }
         return tell(Told::Done);
     }
-    if let Some((provider, why)) = failed {
-        tell(Told::Error(format!(
+    let why = match failed {
+        Some((provider, why)) => format!(
             "{} could not answer: {why}. Check it in Settings > AI.",
             provider.model
-        )));
-    }
+        ),
+        None => "No model may be asked about pictures now. Check Settings > AI.".to_string(),
+    };
+    tell(Told::Error(why));
 }
 
 /// Why a model did not answer, as the Electron app words a switch.
@@ -219,6 +237,8 @@ struct Answer {
     /// How much of the words that are seen was told.
     told: usize,
     cut: bool,
+    /// The server said in the answer that it failed.
+    failed: bool,
 }
 
 impl Answer {
@@ -233,6 +253,7 @@ impl Answer {
             return None;
         };
         let chunk: Value = serde_json::from_str(data.trim()).ok()?;
+        self.failed |= !chunk["error"].is_null();
         let choice = &chunk["choices"][0];
         self.cut |= choice["finish_reason"] == "length";
         self.add(choice["delta"]["content"].as_str().unwrap_or_default());
@@ -242,6 +263,7 @@ impl Answer {
     /// The rest at the end, also the whole answer of a server that does not stream.
     fn finish(&mut self) -> Option<String> {
         if let Ok(whole) = serde_json::from_str::<Value>(&std::mem::take(&mut self.whole)) {
+            self.failed |= !whole["error"].is_null();
             let choice = &whole["choices"][0];
             self.cut |= choice["finish_reason"] == "length";
             self.add(choice["message"]["content"].as_str().unwrap_or_default());

@@ -1,10 +1,13 @@
 //! One listening: the words as a streaming recogniser gives them, when the speaker is done (which depends on what was
 //! said, see `pace`), and what may be got ready before. No audio device and no model here: the app gives both.
 
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+
 use serde_json::Value;
 
 use crate::apps::InstalledApp;
 use crate::commands::{self, Context, Zone};
+use crate::listener::Audio;
 use crate::pace::{Pace, names_one_app, pace};
 use crate::reflex::Habits;
 
@@ -200,6 +203,31 @@ pub fn to_16k(samples: &[f32], rate: u32) -> Vec<f32> {
 /// `heard_ms` of audio, of which `before_ms` was already there when it started.
 pub fn lag_ms(since_ms: u64, heard_ms: u32, before_ms: u32) -> i64 {
     i64::try_from(since_ms).unwrap_or(i64::MAX) + i64::from(before_ms) - i64::from(heard_ms)
+}
+
+/// The rate of the audio that a listening is fed (`Feed`).
+pub const FEED_RATE: u32 = 16_000;
+/// The pieces it comes in, as from the microphone: 20 ms.
+const FEED_CHUNK: usize = 320;
+/// The most of them that wait to be read: 30 s, as of the microphone's.
+const FEED_WAITING: usize = 1500;
+
+/// Audio that a listening is given, as by the bar's page, rather than takes from the microphone.
+pub struct Feed(SyncSender<Audio>);
+
+/// A feed, and what the listening reads of it.
+pub fn feed() -> (Feed, Receiver<Audio>) {
+    let (to, audio) = sync_channel(FEED_WAITING);
+    (Feed(to), audio)
+}
+
+impl Feed {
+    /// More of it, at `FEED_RATE`. What one far ahead of the recogniser gives beyond what may wait is lost.
+    pub fn push(&self, samples: &[f32]) {
+        for chunk in samples.chunks(FEED_CHUNK) {
+            let _ = self.0.try_send(Audio::Chunk(chunk.to_vec()));
+        }
+    }
 }
 
 /// The longest audio that is read again (Whisper takes 30 s at once).

@@ -120,6 +120,12 @@ describe('a browser named in Hindi and Hinglish', () => {
     ['क्रोम पर गिटहब खोलो', 'open-website', { host: 'github.com', browser: 'chrome' }],
     ['edge mein youtube par lofi chalao', 'youtube', { query: 'lofi', browser: 'edge' }],
     ['youtube kholo aur lofi chalao', 'youtube', { query: 'lofi' }],
+    ['youtube band karo', 'close-app', { query: 'youtube' }],
+    ['youtube par band baaja baraat chalao', 'youtube', { query: 'band baaja baraat' }],
+    ['chrome pe switch karo', 'window-control', { action: 'switch', name: 'chrome' }],
+    ['alarm hata do', 'alarm', { action: 'cancel' }],
+    ['phir se bolo', 'repeat', {}],
+    ['notepad par jao', 'open-app', { query: 'notepad' }],
     ['youtube kholo phir lofi chalao', 'youtube', { query: 'lofi' }],
     [
       'youtube kholo phir bhi dil hai hindustani chalao',

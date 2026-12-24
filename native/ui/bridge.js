@@ -29,7 +29,6 @@
     'circle:searchImage',
     'circle:openText',
     'circle:smartAction',
-    'circle:askAi',
     'circle:translate',
     'speech:removePack',
     'voice:modelRemove',

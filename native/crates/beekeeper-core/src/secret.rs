@@ -74,11 +74,212 @@ fn camel_apart(text: &str) -> String {
     out
 }
 
-/// Whether the words have a credential's value in them (a token, or a password or key given with its name): such words
-/// are sent to no model off this PC and no search engine. A question that only names one ("how do I reset my password")
-/// holds none. A pattern that gives up is taken for one.
+/// Whether the words have a credential's value in them (a token, or a password or key given with its name, also as said:
+/// "my password is …"): such words are sent to no model off this PC and no search engine. A question that only names one
+/// ("how do I reset my password") holds none. A pattern that gives up is taken for one.
 pub fn holds_value(words: &str) -> bool {
-    js::completed(|| looks_secret(words)).unwrap_or(true)
+    js::completed(|| looks_secret(words) || says_a_value(&as_read(words))).unwrap_or(true)
+}
+
+/// A credential's name as a person says it.
+macro_rules! said_name {
+    () => {
+        r"(?:pass[\s-]*(?:word|code|phrase)|passwd|pwd|pin(?:[\s-]*(?:code|number))?|otp|cvv|cvc|one[\s-]*time[\s-]*(?:password|code|pin)|(?:security|verification|recovery|backup|auth(?:entication)?)[\s-]*(?:code|key|phrase)|seed[\s-]*phrase|(?:api|access|secret|private|license|licence|product|encryption|wi-?fi|network)[\s-]*key|client[\s-]*secret|(?:api|access|auth|bearer)[\s-]*token|credentials?|पासवर्ड|पिन|ओटीपी)"
+    };
+}
+
+/// A word that is said after a name without being its value ("my password is wrong").
+const NOT_VALUES: &[&str] = &[
+    "a",
+    "an",
+    "the",
+    "my",
+    "your",
+    "our",
+    "his",
+    "her",
+    "their",
+    "its",
+    "it",
+    "this",
+    "that",
+    "these",
+    "those",
+    "what",
+    "why",
+    "how",
+    "where",
+    "when",
+    "which",
+    "who",
+    "whose",
+    "not",
+    "no",
+    "never",
+    "always",
+    "usually",
+    "just",
+    "only",
+    "also",
+    "still",
+    "already",
+    "probably",
+    "maybe",
+    "actually",
+    "really",
+    "now",
+    "here",
+    "there",
+    "about",
+    "in",
+    "on",
+    "at",
+    "for",
+    "with",
+    "from",
+    "to",
+    "of",
+    "by",
+    "and",
+    "or",
+    "but",
+    "so",
+    "because",
+    "if",
+    "then",
+    "too",
+    "very",
+    "wrong",
+    "incorrect",
+    "invalid",
+    "expired",
+    "expiring",
+    "working",
+    "broken",
+    "locked",
+    "blocked",
+    "disabled",
+    "forgotten",
+    "lost",
+    "weak",
+    "strong",
+    "long",
+    "short",
+    "required",
+    "needed",
+    "missing",
+    "empty",
+    "optional",
+    "mandatory",
+    "compromised",
+    "leaked",
+    "stolen",
+    "hacked",
+    "changed",
+    "changing",
+    "reset",
+    "resetting",
+    "saved",
+    "stored",
+    "shown",
+    "hidden",
+    "visible",
+    "case",
+    "be",
+    "being",
+    "been",
+    "going",
+    "getting",
+    "supposed",
+    "used",
+    "using",
+    "safe",
+    "secure",
+    "unsafe",
+    "old",
+    "new",
+    "different",
+    "same",
+    "sent",
+    "coming",
+    "received",
+    "arriving",
+    "delayed",
+    "pending",
+    "available",
+    "unavailable",
+    "valid",
+    "ready",
+    "unknown",
+    "private",
+    "public",
+    "important",
+    "default",
+    "something",
+    "anything",
+    "nothing",
+    "someone",
+    "rejected",
+    "refused",
+    "accepted",
+    "denied",
+    "showing",
+    "asking",
+    "asked",
+    "giving",
+    "given",
+    "returning",
+    "returned",
+    "failing",
+    "failed",
+];
+
+patterns! {
+    // "my password is …", "the PIN for my card is …", "the key has been changed to …".
+    SAID_IS = concat!(
+        r"(?i)(?<![\p{L}\p{N}])", said_name!(),
+        r"(?:\s+(?:for|of|on|to|at|in)\s+(?:(?:my|the|our|your|this)\s+)?[^\s,;:?!]+(?:\s+(?:account|server|site|app|network|router|card))?)?",
+        r"(?:\s*(?:(?:is|was|are|equals)(?![\p{L}'’])|=|:)\s*[:,]?|\s+(?:(?:is|has\s+been|have\s+been|was)\s+)?(?:set|changed|reset|updated)\s+to(?![\p{L}])|\s+will\s+be(?![\p{L}]))",
+        r#"\s*["'“‘]?([^\s,;?!"'“”‘’]+)"#
+    );
+    // "set my password to …".
+    SAID_SET = concat!(
+        r"(?i)(?<![\p{L}])(?:set|change|update|reset|make)\s+(?:(?:my|the|our)\s+)?(?:[\p{L}-]+\s+)?",
+        said_name!(),
+        r#"\s+(?:to|as)\s+["'“‘]?([^\s,;?!"'“”‘’]+)"#
+    );
+    // "hunter2 is my password", "mera password hunter2 hai", "pin 4937": a value with a digit or a sign beside the name.
+    SAID_BEFORE = concat!(
+        r"(?i)(?<!\S)[^\s,;?!]*[0-9_@#$%^&*][^\s,;?!]*\s+(?:is|was)\s+(?:my|our|the)\s+(?:[\p{L}-]+\s+)?",
+        said_name!()
+    );
+    SAID_NEXT = concat!(
+        r"(?i)(?<![\p{L}\p{N}])", said_name!(),
+        r"\s+(?:(?:hai|है)\s+)?(?=[^\s,;?!]*[0-9_@#$%^&*])[^\s,;?!]{3,}"
+    );
+    // A name that is also an everyday word needs a value that looks like one.
+    SAID_WEAK = r"(?i)(?<![\p{L}])(?:token|secret|key)\s+(?:is|was)\s+(?=[^\s,;?!]*[0-9_@#$%^&*])[^\s,;?!]{4,}";
+}
+
+/// Whether a credential's value is said with its name.
+fn says_a_value(text: &str) -> bool {
+    if [&SAID_BEFORE, &SAID_NEXT, &SAID_WEAK]
+        .iter()
+        .any(|pattern| js::test(pattern, text))
+    {
+        return true;
+    }
+    [&SAID_IS, &SAID_SET].iter().any(|pattern| {
+        js::match_all(pattern, text)
+            .into_iter()
+            .any(|(start, end)| {
+                let value = js::captures(pattern, &text[start..end])
+                    .and_then(|groups| groups.get(1).copied().flatten())
+                    .unwrap_or_default()
+                    .trim_end_matches('.');
+                value.chars().count() >= 3 && !NOT_VALUES.contains(&value.to_lowercase().as_str())
+            })
+    })
 }
 
 /// Whether the text, as a person reads it, has a token, a header or a name of a credential with its value.

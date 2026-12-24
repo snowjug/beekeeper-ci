@@ -141,6 +141,18 @@ describe('asking how long', () => {
   });
 });
 
+describe('adding time to a timer', () => {
+  it('starts no second timer, which would ring early', () => {
+    const h = createHarness();
+    for (const words of ['add 5 minutes to the timer', 'add 2 minutes to the tea timer']) {
+      expect(timerCommand.match(normalizeInput(words), h.parseContext([])), words).toBeNull();
+    }
+    for (const words of ['add a 5 minute timer', 'add a 5 minute timer to make tea']) {
+      expect(timerCommand.match(normalizeInput(words), h.parseContext([])), words).not.toBeNull();
+    }
+  });
+});
+
 describe('listing timers', () => {
   it('says so when nothing is running', async () => {
     const h = createHarness();

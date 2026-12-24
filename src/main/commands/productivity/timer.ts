@@ -57,6 +57,8 @@ const FILLERS: ReadonlySet<string> = new Set([
 ]);
 const ARTICLES: ReadonlySet<string> = new Set(['a', 'an']);
 const DURATION_PREPOSITIONS: ReadonlySet<string> = new Set(['for', 'in', 'of', 'to']);
+/** "add 5 minutes to the timer" extends one, which nothing here does: it is no second timer, due sooner. */
+const ADDS_TIME = /^add\b.*?\b(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\s+to\b/;
 const LABEL_MARKERS: ReadonlySet<string> = new Set([
   'called',
   'named',
@@ -91,6 +93,7 @@ function searchNoun(tokens: readonly string[], from: number, count: number): num
  */
 function parseStart(input: NormalizedInput): StartHit | null {
   const { text, tokens } = input;
+  if (ADDS_TIME.test(text)) return null;
   const verb = matchSetVerb(text, START_VERBS);
   let index = verb === null ? 0 : 1;
   while (FILLERS.has(tokens[index] ?? '')) index += 1;

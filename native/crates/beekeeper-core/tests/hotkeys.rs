@@ -151,6 +151,14 @@ fn says_which_shortcuts_are_registered() {
     assert!(status["capture"]["error"].is_string());
     assert_eq!(status["circle"]["registered"], true);
     assert!(status["circle"].get("error").is_none());
+    assert_eq!(
+        hotkeys::taken_notice(&status).as_deref(),
+        Some("Another app uses Alt+Shift+S. Change it in Settings > Hotkeys.")
+    );
+    assert_eq!(
+        hotkeys::taken_notice(&hotkeys::status(&settings, |_| true)),
+        None
+    );
 }
 
 #[test]

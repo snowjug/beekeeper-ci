@@ -21,14 +21,6 @@ const FEATURES: ReadonlyArray<{ icon: IconName; label: string }> = [
   { icon: 'shield', label: 'Private by default, works offline' },
 ];
 
-/** The Rust app reads its commands in English only so far (dictation hears Hindi too). */
-const NATIVE_FEATURES: typeof FEATURES = [
-  { icon: 'mic', label: 'Voice & text commands' },
-  { icon: 'translate', label: 'English commands, Hindi dictation' },
-  { icon: 'circle', label: 'Circle to Search' },
-  { icon: 'shield', label: 'Private by default, works offline' },
-];
-
 /**
  * The orb intro: four dots orbit and melt together, then spring apart into the breathing idle row
  * while the whole orb scales in. Played once per window; with reduced motion it is simply idle.
@@ -92,7 +84,7 @@ export function WelcomeScreen({ direction, intro }: WelcomeScreenProps) {
         aria-label="Highlights"
         className="mt-7 flex flex-wrap items-center justify-center gap-2.5"
       >
-        {(inNativeApp() ? NATIVE_FEATURES : FEATURES).map((feature) => (
+        {FEATURES.map((feature) => (
           <motion.li key={feature.label} variants={staggerItem}>
             <Pill icon={feature.icon}>{feature.label}</Pill>
           </motion.li>

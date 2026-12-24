@@ -152,7 +152,7 @@ describe('the settings window of the Rust app', () => {
         'llm:act': ({ on, confirm }) => ({
           ...SMART,
           chosen: 'openai',
-          acts: on,
+          acts: on ?? true,
           confirm: confirm ?? 'ask',
         }),
       },
@@ -188,7 +188,7 @@ describe('the settings window of the Rust app', () => {
     await user.click(await screen.findByRole('radio', { name: 'Risky steps only' }));
     expect(h.calls.filter((call) => call.channel === 'llm:act').map((call) => call.input)).toEqual([
       { on: true },
-      { on: true, confirm: 'ask-risky' },
+      { confirm: 'ask-risky' },
     ]);
     expect(await screen.findByRole('radio', { name: 'Risky steps only' })).toBeChecked();
   });

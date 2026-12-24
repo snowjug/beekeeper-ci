@@ -22,9 +22,12 @@ export const llmChoiceSchema = z.discriminatedUnion('kind', [
 
 export type LlmChoice = z.infer<typeof llmChoiceSchema>;
 
-/** Whether the model may do what is asked (`ai.agentEnabled`), and when it asks first (Guardian's autonomy). */
+/**
+ * Whether the model may do what is asked (`ai.agentEnabled`), and when it asks first (Guardian's autonomy). Only what is
+ * named is written: a switch never writes back what another one showed, which may be out of date by then.
+ */
 export const llmActSchema = z.object({
-  on: z.boolean(),
+  on: z.boolean().optional(),
   confirm: z.enum(['ask', 'ask-risky']).optional(),
   /** "Keep questions on this PC" (`ai.localOnly`), switched from the setup. */
   localOnly: z.boolean().optional(),

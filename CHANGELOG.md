@@ -23,19 +23,13 @@ All notable changes to Beekeeper are documented here. The format follows
   (Windows, while it is on). It understands Hindi and Hinglish requests ("गाना रोको", "volume badha do",
   "5 मिनट का टाइमर"), replying in English for now. Its tour and its bar can download the models it hears and speaks with
   (checked against pinned checksums), and it uses the Electron app's where that has them. A command that no rule reads
-  can go to a model (your own key, Ollama, or a small one on your PC), chosen in its first-run screen or Settings > AI,
-  which acts only while "Plan tasks" is on and as Guardian allows. A command you often say as it stands runs as soon as
-  you stop (read from your saved history, so private sessions and Clear forget it). A release adds its own installer
-  (`Beekeeper-Rust-Setup`), which takes the Electron app's place and updates itself. Much is not ported yet, and the
-  Electron installer still ships that app; what works and what does not is in [native/PARITY.md](native/PARITY.md).
-  Unit-tested and smoke-tested on Linux; not tried by a person.
   can go to a model (your own key, kept in the system's key store, Ollama, or a small one on your PC), chosen in its
   first-run screen or Settings > AI, which acts only while "Plan tasks" is on and as Guardian allows. A command you often
   say as it stands runs as soon as you stop (read from your saved history, so private sessions and Clear forget it). A
   release adds its own installer (`Beekeeper-Rust-Setup`), which takes the Electron app's place (its settings, notes and
-  saved keys come along) and updates itself. Much is not ported yet, and the Electron installer still ships that app; what
-  works and what does not is in [native/PARITY.md](native/PARITY.md). Unit-tested and smoke-tested on Linux; not tried by
-  a person.
+  saved keys come along; a notification says that it runs) and updates itself. Much is not ported yet, and the Electron
+  installer still ships that app; what works and what does not is in [native/PARITY.md](native/PARITY.md). Unit-tested and
+  smoke-tested on Linux; not tried by a person.
 - **Extend a screenshot.** Capture Studio has a **Scroll capture** button: it scrolls the window under the picture and stitches what comes next into one long picture (a sticky header appears once), until the page ends,
   you press Esc, move the mouse or press a key; when something else ends it, it says **Not the whole page**. The edges of the preview can now be dragged (or moved with the arrow keys): cut it narrower, or widen and
   heighten it again up to the whole screen that was taken. A long picture is edited at a readable width, scrolled in. Scroll capture is unit-tested and has
@@ -908,6 +902,10 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 ### Fixed
 
 - **"youtube kholo aur lofi chalao" plays lofi.** It searched YouTube for "kholo aur lofi chalao".
+- **"youtube band karo" no longer searches YouTube for "band".** "alarm hata do", "phir se bolo", "chrome pe switch
+  karo" and "notepad par jao" are understood now.
+- **"Go to the next track" skips to it** (it looked for a window of that name), and **"add 5 minutes to the timer" no
+  longer starts a second timer** that would ring early; adding time is not possible yet.
 - **"brave kholo aur youtube chalao" opens YouTube in Brave.** It opened Brave, and YouTube in the default browser.
 - **"Shut down in 30 minutes" no longer looks for an app called "in 30 minutes".** Beekeeper cannot shut down later yet;
   the words go where other questions go.

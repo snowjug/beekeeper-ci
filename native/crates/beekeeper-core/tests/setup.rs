@@ -1,6 +1,8 @@
 use beekeeper_core::llm::providers;
 use beekeeper_core::settings::{defaults, patched};
-use beekeeper_core::setup::{Choice, act_patch, choice, chosen, new_key, ollama_model, patch};
+use beekeeper_core::setup::{
+    Choice, act_patch, choice, chosen, new_key, ollama_model, patch, welcome,
+};
 use serde_json::{Value, json};
 
 /// The settings after the choice of `input`, with what was kept of it before, and the providers then asked.
@@ -82,6 +84,16 @@ fn a_provider_that_was_set_up_keeps_its_model_and_off_asks_none() {
 }
 
 #[test]
+fn the_first_start_says_where_the_app_is_and_where_answers_are_chosen() {
+    let fresh = defaults();
+    assert_eq!(welcome(&fresh), None);
+    let done = patched(&fresh, &json!({ "onboarding": { "completed": true } })).unwrap();
+    assert!(welcome(&done).unwrap().ends_with("Settings > AI."));
+    let local = patched(&done, &patch(&done, &Choice::Local).unwrap()).unwrap();
+    assert_eq!(welcome(&local), Some("Beekeeper is ready, by the clock."));
+}
+
+#[test]
 fn letting_the_model_act_writes_the_switch_and_only_the_confirming_that_was_picked() {
     let on = act_patch(&json!({ "on": true })).unwrap();
     assert_eq!(on, json!({ "ai": { "agentEnabled": true } }));
@@ -93,6 +105,15 @@ fn letting_the_model_act_writes_the_switch_and_only_the_confirming_that_was_pick
     assert_eq!(
         open,
         json!({ "ai": { "agentEnabled": false, "localOnly": false } })
+    );
+    // Another switch writes nothing about whether the model may act (c-adv 120855 F1).
+    assert_eq!(
+        act_patch(&json!({ "localOnly": true })),
+        Some(json!({ "ai": { "localOnly": true } }))
+    );
+    assert_eq!(
+        act_patch(&json!({ "confirm": "ask" })),
+        Some(json!({ "guardian": { "autonomy": "ask" } }))
     );
     // The setup offers no level that runs more.
     for input in [
