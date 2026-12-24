@@ -81,7 +81,7 @@ fn answered(id: &'static str, slots: &Value, now: i64) -> (Value, Value) {
         read_only: &|| true,
         local_only: false,
         model_here: false,
-        cover_captures: false,
+        cover_captures: None,
         platform: &NoPlatform,
         new_id: &|| "id".to_string(),
         general: &Value::Null,

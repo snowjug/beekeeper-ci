@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 
 use beekeeper_core::actions::{ErrorKind, Picture, SystemError};
 use beekeeper_core::circle::Crop;
-#[cfg(any(windows, target_os = "linux"))]
+use beekeeper_core::cover;
 use beekeeper_core::scroll::engine::Area;
 #[cfg(any(windows, target_os = "linux"))]
 use beekeeper_core::scroll::service::Shown;
@@ -128,6 +128,27 @@ pub fn rgba(png: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
         usize::try_from(frame.height).ok()?,
         data,
     ))
+}
+
+/// The PNG with `boxes`, in its pixels, painted black; none for what is no picture.
+pub fn black_out(png: &[u8], boxes: &[Area]) -> Option<Vec<u8>> {
+    let (width, height, mut pixels) = rgba(png)?;
+    cover::paint(&mut pixels, width, boxes);
+    let mut painted = Vec::new();
+    let mut encoder = png::Encoder::new(
+        &mut painted,
+        u32::try_from(width).ok()?,
+        u32::try_from(height).ok()?,
+    );
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
+    encoder
+        .write_header()
+        .ok()?
+        .write_image_data(&pixels)
+        .ok()?;
+    Some(painted)
 }
 
 /// The part `crop` of a PNG picture enlarged `factor` times (bilinear), as rows of RGBA; none for what is no picture or

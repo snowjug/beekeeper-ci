@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::actions::{Picture, Platform, SystemError, Ticket};
 use crate::circle::{Line, text_link};
+use crate::cover;
 use crate::sensitive;
 
 const PNG_START: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -25,14 +26,10 @@ pub fn take_picture(
     if read_only() {
         return Err(read_only_refusal());
     }
-    // As for the command: covering sensitive programs is not ported yet.
-    if settings["guardian"]["coverInCaptures"] == true {
-        return Err("Sensitive programs cannot be covered yet".to_string());
-    }
     if ended() {
         return Ok(None);
     }
-    let picture = match platform.capture_screen() {
+    let picture = match cover::take(settings, platform) {
         Ok(picture) => picture,
         // The platform stops too once the capture is ended.
         Err(_) if ended() => return Ok(None),

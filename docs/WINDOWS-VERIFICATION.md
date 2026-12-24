@@ -3905,6 +3905,8 @@ For the Rust preview (`native/`); CI opens and photographs it on real Windows, t
 1. Take a screenshot of a page that shows an e-mail address, a phone number, `4111 1111 1111 1111` and
    `password: hunter2`. **Photo assist > Hide sensitive info** boxes each of them; **Blur** hides them, and **Copy** puts
    the blurred picture on the clipboard. **Photo assist > Extract text** shows the page's text.
+2. Switch on Settings > Guardian > **Black out sensitive programs**, and lay a KeePass (or PowerShell) window partly over
+   a browser. A screenshot, Circle to Search and a scroll capture of the browser all show that window black.
 
 ## What PRIVACY.md says
 

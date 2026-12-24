@@ -6,6 +6,7 @@ pub mod bar;
 pub mod circle;
 pub mod commands;
 pub mod context;
+pub mod cover;
 pub mod dictation;
 pub mod download;
 pub mod failure;

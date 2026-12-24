@@ -66,7 +66,8 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{InstalledApp, merge_apps};
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::processes::RunningProcess;
-use beekeeper_core::scroll::service::{ScrollSystem, picture_shown};
+use beekeeper_core::scroll::engine::Area;
+use beekeeper_core::scroll::service::{Screen, ScrollSystem, picture_shown};
 use beekeeper_core::scroll::stitch::Frame;
 use beekeeper_core::smart::Post;
 use beekeeper_core::studio::Captures;
@@ -551,6 +552,16 @@ impl Platform for SystemPlatform {
             back();
         }
         picture
+    }
+
+    fn visible_windows(&self) -> Option<Screen> {
+        self.scroll_system().ok()?.screen().ok()
+    }
+
+    fn black_out(&self, png: &[u8], boxes: &[Area]) -> Result<Vec<u8>, SystemError> {
+        screen::black_out(png, boxes).ok_or_else(|| {
+            screen::failed("Could not black out sensitive programs, so nothing was taken.")
+        })
     }
 
     fn save_picture(&self, stem: &str, png: &[u8]) -> Result<String, SystemError> {

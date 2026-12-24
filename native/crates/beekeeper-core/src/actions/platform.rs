@@ -5,7 +5,8 @@ use crate::actions::Ticket;
 use crate::apps::InstalledApp;
 use crate::llm::{self, Provider};
 use crate::processes::RunningProcess;
-use crate::scroll::service::Shown;
+use crate::scroll::engine::Area;
+use crate::scroll::service::{Screen, Shown};
 use crate::smart::Post;
 use serde_json::Value;
 
@@ -295,6 +296,17 @@ pub trait Platform {
         Err(SystemError::new(
             ErrorKind::Unsupported,
             "Screenshots aren't here yet.",
+        ))
+    }
+    /// The screen under the pointer and its windows, the topmost first; none where they cannot be told.
+    fn visible_windows(&self) -> Option<Screen> {
+        None
+    }
+    /// The PNG with `boxes`, in its pixels, painted black.
+    fn black_out(&self, _png: &[u8], _boxes: &[Area]) -> Result<Vec<u8>, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Sensitive programs cannot be blacked out here, so nothing was taken.",
         ))
     }
     /// Writes a new picture file named `stem` (with a number if that is taken) into Pictures/Beekeeper: its path.
