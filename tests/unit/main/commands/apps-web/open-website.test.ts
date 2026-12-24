@@ -180,6 +180,20 @@ describe('open-website in a browser that is named', () => {
     expect(card.actions?.map((action) => action.text) ?? []).toEqual(again);
   });
 
+  it('offers only browsers that a page can be opened in, and says how to name one', async () => {
+    const memory = {
+      browser: () => ({ state: 'conflict', browsers: ['Chrome', 'Opera'] }),
+    } as unknown as MemoryService;
+    const harness = createHarness({ memory });
+    const result = await runCommand(openWebsiteCommand, { ...youtube, browser: 'mine' }, harness);
+    const card = result.cards[0] as { detail?: string; actions?: Array<{ text?: string }> };
+    expect(card.actions?.map((action) => action.text)).toEqual([`open ${youtube.url} in chrome`]);
+    expect(card.detail).toContain(`Say, for example, "open ${youtube.url} in chrome".`);
+    expect(slotsOf(openWebsiteCommand, `open ${youtube.url} in chrome`)).toMatchObject({
+      browser: 'chrome',
+    });
+  });
+
   it('opens the address in that browser and says which', async () => {
     const harness = createHarness();
     const result = await runCommand(openWebsiteCommand, { ...youtube, browser: 'brave' }, harness);

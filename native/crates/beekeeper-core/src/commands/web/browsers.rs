@@ -23,6 +23,16 @@ macro_rules! preposition {
         r"(?:in|on|using|with|via|through|inside)"
     };
 }
+macro_rules! also_other {
+    () => {
+        r"(?:cache|cookies|javascript|tabs?)"
+    };
+}
+macro_rules! done_to_them {
+    () => {
+        r"(?:clear(?:ing)?|delet(?:e|ing)|enabl(?:e|ing)|disabl(?:e|ing)|block(?:ing)?|allow(?:ing)?|turn(?:ing)?\s+(?:on|off)|manag(?:e|ing)|view(?:ing)?|see|reset(?:ting)?|remov(?:e|ing)|restor(?:e|ing)|reopen(?:ing)?|stored)"
+    };
+}
 
 patterns! {
     SUFFIX = concat!(
@@ -37,8 +47,12 @@ patterns! {
     // "on edge" as a state of mind, not a browser: "why am i on edge".
     ON_EDGE = r"\b(?:feel(?:s|ing)?|felt|am|i'm|is|are|was|be|being|get(?:ting)?|so|very|bit|me|us)\s+on\s+edge$";
     // What a browser does or has, which makes it the topic of a search and not where it is made ("how to clear cache in
-    // chrome"); hair and file extensions are no browser's.
-    BROWSER_HELP = r"\b(?:cache|cookies|(?:browsing|search)\s+history|(?:clear(?:ing)?|delet(?:e|ing))\s+(?:(?:the|my)\s+)?history|(?<!\b(?:hair|lash|eyelash|nail|file|tape[\s-]in|clip[\s-]in)\s)extensions?|add-?ons?|bookmarks?|incognito|private\s+(?:window|mode|browsing)|pop-?ups?|passwords?|default\s+(?:search|browser)|home\s?page|notifications?|settings|tabs?|autofill|javascript|dev(?:eloper)?\s?tools|view\s+source|keeps?\s+crashing|not\s+(?:working|loading|opening))\b";
+    // chrome"); hair and file extensions are no browser's. Cache, cookies, JavaScript and tabs are food, programming
+    // and music too: a browser's only with something done to them.
+    BROWSER_HELP = concat!(
+        r"\b(?:(?:browsing|search)\s+history|(?:clear(?:ing)?|delet(?:e|ing))\s+(?:(?:the|my)\s+)?history|(?<!\b(?:hair|lash|eyelash|nail|file|tape[\s-]in|clip[\s-]in)\s)extensions?|add-?ons?|bookmarks?|incognito|private\s+(?:window|mode|browsing)|pop-?ups?|passwords?|default\s+(?:search|browser)|home\s?page|notifications?|settings|(?:new|closed)\s+tabs?|autofill|dev(?:eloper)?\s?tools|view\s+source|keeps?\s+crashing|not\s+(?:working|loading|opening)|",
+        done_to_them!(), r"\b.*\b", also_other!(), r"|", also_other!(), r"\b.*\b", done_to_them!(), r")\b"
+    );
     // A place that is searched, after which a browser is where it is searched ("… on youtube in chrome").
     AT_A_SITE = r"\s(?:on|in)\s+(?:the\s+)?(?:you\s?tube|google|bing|web|internet)$";
     // "open brave and go to …", after `open_browser!`.
@@ -108,10 +122,13 @@ fn split_browser(text: &str) -> Option<InBrowser> {
     let idiom = found[4].is_none()
         && ((matches!(article, Some("the" | "a")) && matches!(name, "edge" | "brave"))
             || js::test(&ON_EDGE, text));
+    // "using brave" and "via brave" say where, whatever the words are about.
+    let after = text[rest.len()..].trim_start();
+    let says_where = after.starts_with("using ") || after.starts_with("via ");
     (!idiom).then(|| InBrowser {
         rest,
         browser: browser_named(name),
-        explicit: found[4].is_some(),
+        explicit: found[4].is_some() || says_where,
     })
 }
 
