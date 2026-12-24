@@ -936,6 +936,9 @@ fn a_key_or_password_said_aloud_goes_to_no_model_off_this_pc_and_no_search() {
         format!("the password for my home wifi is !{value}"),
         format!("!{value} is my password"),
         format!("password !{value}{code} hai"),
+        format!("my password is the {value}"),
+        format!("my pin is the number {code}"),
+        format!("my password is now {value}"),
     ] {
         assert!(holds_value(&said), "{said}");
     }
@@ -957,6 +960,10 @@ fn a_key_or_password_said_aloud_goes_to_no_model_off_this_pc_and_no_search() {
         "what? is my password safe",
         "my password is wrong!",
         "is my password ok?",
+        "my password is the same as before",
+        "my password is still wrong",
+        "my pin is now locked",
+        "i think my password is that!",
     ] {
         assert!(!holds_value(said), "{said}");
     }
