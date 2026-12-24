@@ -449,14 +449,18 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     if let Some(answer) = remembered(asked, settings, &context, &read_only, machine) {
         return Ok(answer);
     }
-    // A button does one thing and a follow-up points at one command: what they name is never split into more, as a search
-    // may hold "then delete last note".
-    let single = pointed.is_some() || matches!(source, "chip" | "circle");
     // Hindi and Hinglish are read in their English rewriting (`english`); the model and the search get the words as said.
+    let followed = pointed.is_some();
     let (mut intent, english) = match pointed {
         Some(intent) => (Some(intent), None),
         None => commands::understand(text, &context),
     };
+    // A follow-up points at one command, and a button that searches does one thing: what they name is never split into
+    // more, as a search may hold "then delete last note". "Run again" replays a request as it was, split as it was.
+    let searches = |intent: &Intent| matches!(intent.id, "web-search" | "youtube");
+    let single = followed
+        || source == "circle"
+        || (source == "chip" && intent.as_ref().is_some_and(searches));
     let read = english.as_deref().unwrap_or(text);
     let run = Run {
         conversation,
@@ -467,7 +471,7 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     let before = machine.revisions();
     // A saved workflow's phrase (LE-06) gives way to every command, as to the memory above: it is looked for only where
     // words said or typed are none.
-    let mut saved = (!single && intent.is_none())
+    let mut saved = (matches!(source, "voice" | "text") && intent.is_none())
         .then(|| workflow::asked(text, settings, machine.private_now, &run))
         .flatten();
     // "search for cats and close Discord" does both. A rewriting may drop words that keep it all to this PC.

@@ -1112,6 +1112,49 @@ fn a_repeated_yes_starts_no_second_wait_for_a_countdown() {
 }
 
 #[test]
+fn a_search_first_request_and_a_replay_lose_none_of_their_commands() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let found = "open https://www.bing.com/search?q=cats";
+    send(
+        &fake,
+        &kept,
+        "search for cats and mute and lock my pc",
+        &json!({}),
+    );
+    assert_eq!(fake.log.take(), [found, "set_muted true", "lock"]);
+    send(
+        &fake,
+        &kept,
+        "search for cats and set a timer for 5 minutes and mute",
+        &json!({}),
+    );
+    assert_eq!(fake.log.take(), [found, "set_muted true"]);
+    assert_eq!(kept.timers.lock().unwrap().list(NOW).len(), 1);
+    // One question stays one question.
+    send(
+        &fake,
+        &kept,
+        "search for how to mute and lock my pc",
+        &json!({}),
+    );
+    assert_eq!(fake.log.take().len(), 1);
+    // "Run again" replays both commands.
+    send_from(&fake, &kept, "chip", "mute and lock my pc", &json!({}));
+    assert_eq!(fake.log.take(), ["set_muted true", "lock"]);
+}
+
+#[test]
+fn a_stop_among_commands_drops_what_was_asked() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let answer = send(&fake, &kept, "set a timer and stop", &json!({}));
+    assert_eq!(answer["closeNow"], true, "{answer}");
+    send(&fake, &kept, "5 minutes", &json!({}));
+    assert!(kept.timers.lock().unwrap().list(NOW).is_empty(), "{answer}");
+}
+
+#[test]
 fn several_commands_in_one_request_are_done_in_turn() {
     let fake = Fake::default();
     let kept = Kept::default();

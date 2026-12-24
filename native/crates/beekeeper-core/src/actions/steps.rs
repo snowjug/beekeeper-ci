@@ -87,9 +87,21 @@ pub(super) fn in_turn(
         })
         .collect::<Option<_>>()?;
     // A command that read the whole request is left whole (a note's words). One that read only one of its parts, as a
-    // timer does ("set a timer for 5 minutes and mute"), leaves the rest out: each part is done.
+    // timer does ("set a timer for 5 minutes and mute"), leaves the rest out: each part is done. A search that read the
+    // whole ("search for cats and mute and lock my pc") took the commands after it into its words: each is done too,
+    // unless a quoted title or a how-to makes it one question.
+    let search_first = |whole: &Intent| {
+        SEARCHES_THE_WEB.contains(&whole.id)
+            && steps.first().is_some_and(|(_, first)| first.id == whole.id)
+            && steps[1..]
+                .iter()
+                .all(|(_, step)| !SEARCHES_THE_WEB.contains(&step.id))
+            && mask_quotes(text) == text
+            && !asks_how(&normalize(&steps[0].0).text)
+    };
     let whole_read = intent.is_some_and(|whole| {
         whole.score >= MEANT_STEP
+            && !search_first(whole)
             && !steps
                 .iter()
                 .any(|(_, step)| step.id == whole.id && step.slots == whole.slots)
@@ -143,6 +155,20 @@ pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> InTurn {
             question = Some((at, done.context.clone()));
         }
         all.context = done.context;
+        if intent.id == "stop" {
+            // "stop" ends what the steps before it asked, and the bar with them.
+            (question, all.pin) = (None, false);
+        }
+    }
+    // A stop that left some undone says so.
+    let undone = run.ticket.ended()
+        && steps
+            .iter()
+            .skip(ran.map_or(0, |at| at + 1))
+            .any(|(_, step)| step.id != "stop");
+    if undone {
+        let card = run.status("neutral", "stop", "Stopped", Some("The rest was not done."));
+        all.cards.push(card);
     }
     // A question of an earlier step is what the next words answer, and keeps the bar.
     let mut turn = ran;
@@ -211,6 +237,17 @@ pub(super) fn search_and_step(
     }
     let split = split_step(text)?;
     if keeps_said(text) {
+        return None;
+    }
+    // More than one command after the search ("… and set a timer and mute"): each is done in turn instead.
+    let tail: Vec<&str> = js::split(&JOINS, split.step)
+        .into_iter()
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    let a_command =
+        |part: &&str| commands::parse(part, context).is_some_and(|one| one.score >= MEANT_STEP);
+    if tail.len() > 1 && tail.iter().all(a_command) {
         return None;
     }
     let search = commands::parse(split.head, context)?;
