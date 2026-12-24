@@ -1,0 +1,142 @@
+//! Guardian's say about a step that a model chose (`decide`, src/main/guardian/policy.ts). The words of a command are the
+//! user's own leave for it; what a model chose is not: a model acts only while "Plan tasks" is on, and a step runs on its
+//! own only as far as the level of autonomy and the rules for apps let it. Read-only mode is the actions' own.
+
+use serde_json::Value;
+
+use crate::actions::changes;
+use crate::commands::Intent;
+use crate::guardian::{self, Access};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Say {
+    Run,
+    /// The user is asked first.
+    Ask,
+    /// "Suggest only": it is said, not done.
+    Suggest,
+    /// What is never touched.
+    Refuse,
+}
+
+/// Whether a model may do anything at all.
+pub fn may_act(settings: &Value) -> bool {
+    settings["ai"]["agentEnabled"] == true
+}
+
+/// `app` holds the names of what a step opens, switches to or closes, none for a step that is no app's.
+pub fn say(settings: &Value, intent: &Intent, app: &[String]) -> Say {
+    if !changes(intent.id, &intent.slots) {
+        return Say::Run;
+    }
+    let access = guardian::access(settings, app);
+    let screenshot = intent.id == "screenshot";
+    let screen = &settings["guardian"]["screenAccess"];
+    if access == Some(Access::Never) || (screenshot && screen == "deny") {
+        return Say::Refuse;
+    }
+    let level = settings["guardian"]["autonomy"].as_str().unwrap_or("ask");
+    if level == "suggest" {
+        return Say::Suggest;
+    }
+    // Shut down, restart, sleep and emptying the Recycle Bin ask on their own: one question, not two.
+    if matches!(intent.id, "power" | "recycle-bin") {
+        return Say::Run;
+    }
+    if access == Some(Access::Ask) || (screenshot && screen != "allow") {
+        return Say::Ask;
+    }
+    // A small step that is undone at once, in an app's window or not; None for the rest.
+    let small = match intent.id {
+        "volume" | "brightness" | "dark-mode" | "media" | "timer" | "alarm" | "reminder" => {
+            Some(false)
+        }
+        "screenshot" => Some(false),
+        "notes" if intent.slots["action"] == "add" => Some(false),
+        "open-app" | "window-control" | "open-website" | "web-search" | "youtube"
+        | "settings-pages" => Some(true),
+        // Closing an app, locking the PC and anything else.
+        _ => None,
+    };
+    let runs = match (level, small) {
+        ("ask-risky", Some(_)) => true,
+        ("allow-list", Some(in_app)) => !in_app || access == Some(Access::Allow),
+        _ => false,
+    };
+    if runs { Say::Run } else { Say::Ask }
+}
+
+fn capitalized(word: &str) -> String {
+    let mut letters = word.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
+}
+
+/// "5-minute", "90-second".
+fn length(ms: i64) -> String {
+    let seconds = ms / 1000;
+    match seconds {
+        _ if seconds % 3600 == 0 => format!("{}-hour", seconds / 3600),
+        _ if seconds % 60 == 0 => format!("{}-minute", seconds / 60),
+        _ => format!("{seconds}-second"),
+    }
+}
+
+/// The step in words, as a question says it: all of what it does. `when` writes a time on this PC's clock.
+pub fn describe(intent: &Intent, when: impl Fn(i64) -> String) -> String {
+    let slot = |name: &str| intent.slots[name].as_str().unwrap_or_default();
+    let time = || when(intent.slots["at"].as_i64().unwrap_or_default());
+    let action = slot("action");
+    let browser = intent.slots["browser"]
+        .as_str()
+        .map_or_else(String::new, |name| format!(" in {}", capitalized(name)));
+    match intent.id {
+        "open-app" => format!("open {}", slot("query")),
+        "close-app" => format!("close {}", slot("query")),
+        "window-control" => format!("switch to {}", slot("name")),
+        "open-website" => format!("open {}{browser}", slot("url")),
+        "web-search" => format!("search the web for \"{}\"{browser}", slot("query")),
+        "youtube" => format!("search YouTube for \"{}\"{browser}", slot("query")),
+        "volume" | "brightness" => {
+            let what = intent.id;
+            match action {
+                "set" => {
+                    let percent = intent.slots["percent"].as_f64().unwrap_or_default();
+                    format!("set the {what} to {percent:.0}%")
+                }
+                "step" => format!("turn the {what} {}", slot("direction")),
+                other => format!("{other} the sound"),
+            }
+        }
+        "dark-mode" => format!("switch to {} mode", slot("mode")),
+        "media" => match action {
+            "next" => "skip to the next track".to_string(),
+            "previous" => "go back a track".to_string(),
+            other => format!("{other} what's playing"),
+        },
+        "screenshot" => "take a screenshot".to_string(),
+        "lock" => "lock the PC".to_string(),
+        "power" => match action {
+            "shutdown" => "shut down the PC".to_string(),
+            "restart" => "restart the PC".to_string(),
+            _ => "put the PC to sleep".to_string(),
+        },
+        "recycle-bin" => "empty the Recycle Bin".to_string(),
+        "settings-pages" => format!("open the {} settings", slot("page")),
+        "timer" => {
+            let ms = intent.slots["durationMs"].as_i64().unwrap_or_default();
+            let label = slot("label");
+            let what_for = if label.is_empty() {
+                String::new()
+            } else {
+                format!(" for {label}")
+            };
+            format!("start a {} timer{what_for}", length(ms))
+        }
+        "alarm" => format!("set an alarm for {}", time()),
+        "reminder" => format!("remind you \"{}\" on {}", slot("text"), time()),
+        "notes" => format!("save the note \"{}\"", slot("text")),
+        other => format!("run {other}"),
+    }
+}

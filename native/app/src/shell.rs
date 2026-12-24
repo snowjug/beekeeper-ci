@@ -1105,6 +1105,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(Wake::new(app, &models, electron_data()));
     app.manage(Speech::open(app, &models, electron_data().as_deref()));
     app.manage(Models::open(app, &data, &models));
+    let asking = app.clone();
+    app.state::<SystemPlatform>()
+        .models_with(move |settings| asking.state::<Models>().providers(settings));
     let settings = app.state::<Shell>().settings();
     app.state::<Models>().follow(app, &settings);
     app.manage(listen::Ears::new(app, &models));
