@@ -91,10 +91,14 @@ export function restoreCase(raw: string, phrase: string): string {
   if (lower.length !== flat.length) return phrase;
   const index = lower.indexOf(phrase);
   if (index !== -1) return flat.slice(index, index + phrase.length);
-  // "youtube" is also how "you tube" is read (`normalizeInput`): what was written is then two words.
-  if (!phrase.includes('youtube')) return phrase;
+  // "youtube" is also how "you tube" is read, and "brave browser" how "bray" or "braves browser" is
+  // (`normalizeInput`): what was written is looked for as it was written.
+  if (!phrase.includes('youtube') && !phrase.includes('brave browser')) return phrase;
   const written = new RegExp(
-    phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll('youtube', 'you ?tube'),
+    phrase
+      .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      .replaceAll('youtube', 'you ?tube')
+      .replaceAll('brave browser', '(?:brave|braves|bray) browser'),
   ).exec(lower);
   return written === null ? phrase : flat.slice(written.index, written.index + written[0].length);
 }

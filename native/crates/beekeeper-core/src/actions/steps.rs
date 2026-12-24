@@ -281,7 +281,7 @@ pub(super) fn search_then_step(text: &str, compound: &Compound, run: &Run) -> Ou
         auto_close_ms: done.auto_close_ms,
         close_now: done.close_now,
         context: done.context,
-        from_screen: false,
+        keeps_here: false,
     }
 }
 

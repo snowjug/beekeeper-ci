@@ -5,9 +5,10 @@
 //!
 //! usage: cargo run --release --example listen_bench -- <sherpa library> <Kroko folder> [<libvosk> <Vosk model>] < list
 //!
-//! `list`: one 16-bit mono WAV file per line; with libvosk and its model, each must say the wake phrase first, and a
-//! missed one fails the run. BEEKEEPER_LATENCY_BUDGET_MS: fail when the median from the last word to the decision is
-//! more, over the requests that are commands.
+//! `list`: one 16-bit mono WAV file per line. With libvosk and its model a file that does not wake is listened to from
+//! its start, as after the hotkey; a wake phrase that was heard and did not wake fails the run.
+//! BEEKEEPER_LATENCY_BUDGET_MS: fail when the median from the last word to the decision is more, over the requests that
+//! are commands.
 
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,7 @@ use beekeeper_core::hotwords::hotwords;
 use beekeeper_core::listener::WakeListener;
 use beekeeper_core::listening::{Event, Listening, Mode, judge};
 use beekeeper_core::reflex::Habits;
+use beekeeper_core::wake::{DEFAULT_WAKE_ALIASES, DEFAULT_WAKE_PHRASE, confirms_phrase};
 use beekeeper_speech::engine::threads;
 use beekeeper_speech::online::Online;
 use beekeeper_speech::vosk::{Model, Vosk};
@@ -55,9 +57,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let file = PathBuf::from(line?);
         let (audio, rate) = read(&file)?;
         let timed = time(&audio, rate, &online, wake.as_ref(), &hotwords)?;
-        missed += usize::from(wake.is_some() && timed.wake.is_none());
+        let slept = wake.is_some()
+            && timed.wake.is_none()
+            && confirms_phrase(&timed.words, DEFAULT_WAKE_PHRASE, DEFAULT_WAKE_ALIASES);
+        missed += usize::from(slept);
         let id = command(&timed.words);
-        if let (Some(_), Some(end), Some(wait)) = (id, timed.end, timed.wait) {
+        // The app would never have started listening to a missed one.
+        if let (Some(_), Some(end), Some(wait), false) = (id, timed.end, timed.wait, slept) {
             ends.push(end);
             waits.push(wait);
             decodes.push(timed.decode);
@@ -65,7 +71,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let ms = |value: Option<i64>| value.map_or("-".to_string(), |v| v.to_string());
         println!(
             "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-            ms(timed.wake),
+            if slept {
+                "missed".to_string()
+            } else {
+                ms(timed.wake)
+            },
             ms(timed.partial),
             ms(timed.likely),
             ms(timed.end),
@@ -187,11 +197,11 @@ fn time(
     let mut from = 0;
     if let Some(model) = wake {
         let mut listener = WakeListener::new(model, "").ok_or("not a wake phrase")?;
-        let size = rate as usize / 10;
+        let size = rate as usize / 20;
         for (at, chunk) in padded.chunks(size).enumerate() {
             clock = f64::max(clock, ((at + 1) * size) as f64 / f64::from(rate));
             let reading = Instant::now();
-            let woke = listener.push(chunk, rate, at as u64 * 100)?;
+            let woke = listener.push(chunk, rate, at as u64 * 50)?;
             clock += reading.elapsed().as_secs_f64();
             if woke {
                 // The listening starts where the phrase ended, as the shared microphone gives it.
@@ -199,14 +209,18 @@ fn time(
                     - f64::from(listener.ago_ms()) / 1000.0)
                     .max(0.0);
                 timed.wake = Some(ms(clock - phrase_end));
+                eprintln!(
+                    "wake: {} ms of audio after the phrase, then {} ms of work",
+                    ms(((at + 1) * size) as f64 / f64::from(rate) - phrase_end),
+                    ms(clock - ((at + 1) * size) as f64 / f64::from(rate))
+                );
                 from = (phrase_end * f64::from(rate)) as usize;
                 start = start.max(phrase_end);
                 break;
             }
         }
-        // The app would never start listening.
         if timed.wake.is_none() {
-            return Ok(timed);
+            clock = 0.0;
         }
     }
     let size = (rate / 50) as usize;

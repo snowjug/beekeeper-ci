@@ -240,26 +240,34 @@ impl ScrollPorts for Watched<'_> {
     }
 
     fn grab(&mut self, area: Area) -> Result<Option<Frame>, String> {
-        // Looked at right before the picture and right after it: a window that became one never to be taken meanwhile
-        // gives nothing.
-        if !self.takable() {
-            return Ok(None);
+        for _ in 0..LOOKS {
+            // Looked at right before the picture and right after it: a window that became one never to be taken meanwhile
+            // gives nothing.
+            if !self.takable() {
+                return Ok(None);
+            }
+            // While sensitive programs are blacked out, where they are right before and right after the picture is
+            // painted.
+            let settings = (self.settings)();
+            let before = cover::on(&settings)
+                .then(|| self.system.screen())
+                .transpose()?;
+            let mut frame = self.system.grab(area)?;
+            if !self.takable() {
+                return Ok(None);
+            }
+            // Guardian's settings changed while it was taken: it is taken again, under those that hold now.
+            if (self.settings)()["guardian"] != settings["guardian"] {
+                continue;
+            }
+            if let Some(before) = before {
+                let mut covered = cover::boxes(&settings, &before, area);
+                covered.extend(cover::boxes(&settings, &self.system.screen()?, area));
+                cover::paint(&mut frame.data, frame.width, &covered);
+            }
+            return Ok(Some(frame));
         }
-        // While sensitive programs are blacked out, where they are right before and right after the picture is painted.
-        let settings = (self.settings)();
-        let before = cover::on(&settings)
-            .then(|| self.system.screen())
-            .transpose()?;
-        let mut frame = self.system.grab(area)?;
-        if !self.takable() {
-            return Ok(None);
-        }
-        if let Some(before) = before {
-            let mut covered = cover::boxes(&settings, &before, area);
-            covered.extend(cover::boxes(&settings, &self.system.screen()?, area));
-            cover::paint(&mut frame.data, frame.width, &covered);
-        }
-        Ok(Some(frame))
+        Ok(None)
     }
 
     fn cursor(&mut self) -> Option<Point> {

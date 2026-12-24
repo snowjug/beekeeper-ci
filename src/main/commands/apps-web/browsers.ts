@@ -20,12 +20,16 @@ const YOUTUBE_THEN = new RegExp(
 /** "on edge" as a state of mind, not a browser: "why am i on edge". */
 const ON_EDGE =
   /\b(?:feel(?:s|ing)?|felt|am|i'm|is|are|was|be|being|get(?:ting)?|so|very|bit|me|us)\s+on\s+edge$/;
+/** Words that are food, programming and music too: a browser's only with something done to them ("clear cache"). */
+const ALSO_OTHER = String.raw`(?:cache|cookies|javascript|tabs?)`;
+const DONE_TO_THEM = String.raw`(?:clear(?:ing)?|delet(?:e|ing)|enabl(?:e|ing)|disabl(?:e|ing)|block(?:ing)?|allow(?:ing)?|turn(?:ing)?\s+(?:on|off)|manag(?:e|ing)|view(?:ing)?|see|reset(?:ting)?|remov(?:e|ing)|restor(?:e|ing)|reopen(?:ing)?|stored)`;
 /**
  * What a browser does or has, which makes it the topic of a search and not where it is made ("how to clear cache in chrome"); hair and file extensions are
  * no browser's.
  */
-const BROWSER_HELP =
-  /\b(?:cache|cookies|(?:browsing|search)\s+history|(?:clear(?:ing)?|delet(?:e|ing))\s+(?:(?:the|my)\s+)?history|(?<!\b(?:hair|lash|eyelash|nail|file|tape[\s-]in|clip[\s-]in)\s)extensions?|add-?ons?|bookmarks?|incognito|private\s+(?:window|mode|browsing)|pop-?ups?|passwords?|default\s+(?:search|browser)|home\s?page|notifications?|settings|tabs?|autofill|javascript|dev(?:eloper)?\s?tools|view\s+source|keeps?\s+crashing|not\s+(?:working|loading|opening))\b/;
+const BROWSER_HELP = new RegExp(
+  String.raw`\b(?:(?:browsing|search)\s+history|(?:clear(?:ing)?|delet(?:e|ing))\s+(?:(?:the|my)\s+)?history|(?<!\b(?:hair|lash|eyelash|nail|file|tape[\s-]in|clip[\s-]in)\s)extensions?|add-?ons?|bookmarks?|incognito|private\s+(?:window|mode|browsing)|pop-?ups?|passwords?|default\s+(?:search|browser)|home\s?page|notifications?|settings|(?:new|closed)\s+tabs?|autofill|dev(?:eloper)?\s?tools|view\s+source|keeps?\s+crashing|not\s+(?:working|loading|opening)|${DONE_TO_THEM}\b.*\b${ALSO_OTHER}|${ALSO_OTHER}\b.*\b${DONE_TO_THEM})\b`,
+);
 /** A place that is searched, after which a browser is where it is searched ("… on youtube in chrome"). */
 const AT_A_SITE = /\s(?:on|in)\s+(?:the\s+)?(?:you\s?tube|google|bing|web|internet)$/;
 
@@ -80,7 +84,9 @@ export function splitBrowser(text: string): InBrowser | null {
     (((article === 'the' || article === 'a') && (name === 'edge' || name === 'brave')) ||
       ON_EDGE.test(text));
   if (idiom) return null;
-  return { rest, browser: browserNamed(name ?? ''), explicit: browserWord !== undefined };
+  // "using brave" and "via brave" say where, whatever the words are about.
+  const where = /^\s*(?:using|via)\s/.test(text.slice(rest.length));
+  return { rest, browser: browserNamed(name ?? ''), explicit: browserWord !== undefined || where };
 }
 
 /** The browser that a search is asked for in; none where the words ask about a browser. */
