@@ -24,13 +24,14 @@ use chrono::{Local, Utc};
 use serde_json::{Value, json};
 use tauri::webview::NewWindowResponse;
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
 use tauri_plugin_dialog::DialogExt as _;
 
 use crate::desk::{self, Desk};
 use crate::escape;
+use crate::latency;
 use crate::shell::{self, Shell};
 
 pub const STUDIO: &str = "studio";
@@ -65,7 +66,6 @@ struct Open {
     shown: Arc<AtomicBool>,
     /// Ended before it is on screen, it never is.
     ended: Ended,
-    timing: Option<Timing>,
     /// Closing by itself: its page's close then ends no capture that is under way.
     expiring: bool,
 }
@@ -73,14 +73,6 @@ struct Open {
 /// The window under the picture, which "Scroll capture" scrolls.
 fn target_of(picture: &Picture) -> Option<&Target> {
     picture.shows.as_ref()?.target.as_ref()
-}
-
-/// What the latency budget is about: from the capture shortcut until its preview is on screen.
-#[derive(Clone, Copy)]
-struct Timing {
-    asked: Instant,
-    /// Until the screen was read and encoded.
-    read: Duration,
 }
 
 #[derive(Default)]
@@ -288,7 +280,6 @@ pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
                 picture,
                 saved: Some(path),
                 ended,
-                timing: None,
             };
             preview(&app, &delivery, arriving, None, ())
         };
@@ -319,7 +310,6 @@ struct Arriving {
     /// Its file, when a command saved it already.
     saved: Option<String>,
     ended: Ended,
-    timing: Option<Timing>,
 }
 
 /// Puts up the preview of a capture, then copies and saves it as the settings say (`Delivery::previewed`). Its files are
@@ -336,7 +326,6 @@ fn preview(
         picture,
         saved,
         ended,
-        timing,
     } = arriving;
     let picture = Arc::new(picture);
     let session = Session::new(
@@ -362,7 +351,6 @@ fn preview(
                     files: files.clone(),
                     shown: Arc::default(),
                     ended,
-                    timing,
                     expiring: false,
                 },
             ),
@@ -463,35 +451,44 @@ pub fn prepare(app: &AppHandle) {
 }
 
 fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    overlay(app, STUDIO, "studio/index.html", "Beekeeper Capture Studio")
+}
+
+/// A hidden, see-through window over the screen with one of the app's pages.
+pub(crate) fn overlay(
+    app: &AppHandle,
+    label: &str,
+    page: &str,
+    title: &str,
+) -> tauri::Result<WebviewWindow> {
     // What is sent to it waits until its page listens.
-    shell::forget_page(app, STUDIO);
-    let window =
-        WebviewWindowBuilder::new(app, STUDIO, WebviewUrl::App("studio/index.html".into()))
-            .title("Beekeeper Capture Studio")
-            .decorations(false)
-            .transparent(true)
-            .shadow(false)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .resizable(false)
-            .maximizable(false)
-            .minimizable(false)
-            .visible(false)
-            .initialization_script(shell::init_script(STUDIO))
-            .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
-            .on_new_window(|_, _| NewWindowResponse::Deny)
-            .build()?;
+    shell::forget_page(app, label);
+    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+        .title(title)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .visible(false)
+        .initialization_script(shell::init_script(label))
+        .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .build()?;
     #[cfg(windows)]
     beekeeper_platform::borderless(window.hwnd()?.0 as isize);
     Ok(window)
 }
 
-/// The work area of the screen that the picture is of, else of the one that the pointer is on.
-fn area_for(
+/// The screen that the picture is of, else the one that the pointer is on.
+pub(crate) fn monitor_of(
     app: &AppHandle,
     screen: Option<beekeeper_core::scroll::engine::Area>,
-) -> tauri::Result<Option<Area>> {
-    let monitors = app.available_monitors()?;
+) -> tauri::Result<Option<Monitor>> {
+    let mut monitors = app.available_monitors()?;
     let screens: Vec<Rect> = monitors
         .iter()
         .map(|monitor| {
@@ -520,12 +517,20 @@ fn area_for(
             pick_screen(&screens, cursor.x, cursor.y)
         }
     };
-    Ok(at.map(|at| {
-        let work = monitors[at].work_area();
+    Ok(at.map(|at| monitors.swap_remove(at)))
+}
+
+/// The work area of the screen that the picture is of, else of the one that the pointer is on.
+fn area_for(
+    app: &AppHandle,
+    screen: Option<beekeeper_core::scroll::engine::Area>,
+) -> tauri::Result<Option<Area>> {
+    Ok(monitor_of(app, screen)?.map(|monitor| {
+        let work = monitor.work_area();
         Area {
             position: work.position,
             size: work.size,
-            scale: monitors[at].scale_factor(),
+            scale: monitor.scale_factor(),
         }
     }))
 }
@@ -614,12 +619,8 @@ fn put_on_screen(app: &AppHandle, open: &mut Option<Open>) {
     };
     match show(&window, preview.area) {
         Ok(()) => {
-            if let Some(timing) = preview.timing.take() {
-                eprintln!(
-                    "[timing] capture shown {} ms after the shortcut (screen read after {} ms)",
-                    timing.asked.elapsed().as_millis(),
-                    timing.read.as_millis()
-                );
+            if !preview.shown.load(Ordering::SeqCst) {
+                latency::reached("studio-shown");
             }
         }
         Err(error) => eprintln!("The preview could not be shown: {error}"),
@@ -750,7 +751,8 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
         "studio:scroll" => scroll(app, input),
         "studio:pin" | "studio:copyText" | "studio:searchText" => not_yet(),
         "capture:start" => {
-            take(app, Instant::now())?;
+            latency::start("capture");
+            take(app)?;
             Value::Null
         }
         _ => return Err(format!("Not in the Rust app yet: {channel}")),
@@ -874,15 +876,13 @@ fn long_preview(app: &AppHandle, picture: Picture, asked: Asked, held: Held) {
         picture,
         saved: None,
         ended: ending(app, ticket, asked),
-        timing: None,
     };
     let delivered = preview(app, &delivery, arriving, Some(&stem()), (held, escape));
     report(app, delivered);
 }
 
 /// "New capture": a screenshot of the screen under the pointer, previewed, then copied and saved as the settings say.
-/// The [timing] line counts from `asked_at`, when it was asked for.
-pub fn take(app: &AppHandle, asked_at: Instant) -> Result<(), String> {
+pub fn take(app: &AppHandle) -> Result<(), String> {
     let platform = app.state::<SystemPlatform>();
     if platform.captures().finish_scroll() {
         return Ok(());
@@ -904,10 +904,7 @@ pub fn take(app: &AppHandle, asked_at: Instant) -> Result<(), String> {
     let Some(picture) = taken else {
         return Ok(());
     };
-    let timing = Timing {
-        asked: asked_at,
-        read: asked_at.elapsed(),
-    };
+    latency::reached("screen-read");
     let delivery = Delivery {
         settings: &settings,
         platform: platform.inner(),
@@ -923,7 +920,6 @@ pub fn take(app: &AppHandle, asked_at: Instant) -> Result<(), String> {
             picture,
             saved: None,
             ended: ended.clone(),
-            timing: Some(timing),
         };
         preview(app, &delivery, arriving, Some(&stem), (held, escape))
     };

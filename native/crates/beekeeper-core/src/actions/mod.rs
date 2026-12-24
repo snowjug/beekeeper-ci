@@ -34,6 +34,7 @@ pub use platform::{
 pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
 pub use weather::WeatherCache;
+pub(crate) use web::encode_component;
 
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -562,6 +563,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "close-app" => close::close_app(slots, run),
         "media" => control::media(slots, run),
         "screenshot" => screenshot::screenshot(slots, run),
+        "circle-to-search" => screenshot::circle(run),
         "window-control" => control::window_control(slots, run),
         "youtube" => web::youtube(slots, run),
         "open-website" => web::open_website(slots, run),

@@ -6,6 +6,7 @@ pub mod apps;
 mod clipboard;
 pub mod documents;
 mod http;
+pub mod ocr;
 pub mod parse;
 pub mod powershell;
 mod process;
@@ -119,9 +120,10 @@ type StepAside = Box<dyn Fn() -> Box<dyn FnOnce()> + Send + Sync>;
 type Preview = Box<dyn Fn(&Picture, &str) + Send + Sync>;
 /// The app's notification, with a title and a body.
 type Notice = Box<dyn Fn(&str, &str) + Send + Sync>;
-/// The app's dictation, and its first-run screen.
+/// The app's dictation, its first-run screen and Circle to Search.
 type Dictate = Box<dyn Fn() + Send + Sync>;
 type Setup = Box<dyn Fn() + Send + Sync>;
+type Circle = Box<dyn Fn() + Send + Sync>;
 
 pub struct SystemPlatform {
     /// Where the Windows helpers are written and compiled.
@@ -138,6 +140,7 @@ pub struct SystemPlatform {
     notice: OnceLock<Notice>,
     dictate: OnceLock<Dictate>,
     setup: OnceLock<Setup>,
+    circle: OnceLock<Circle>,
     apps: Arc<Mutex<Option<AppList>>>,
     front: Mutex<Option<(Front, Instant)>>,
 }
@@ -155,6 +158,7 @@ impl SystemPlatform {
             notice: OnceLock::new(),
             dictate: OnceLock::new(),
             setup: OnceLock::new(),
+            circle: OnceLock::new(),
             apps: Arc::default(),
             front: Mutex::default(),
         }
@@ -220,6 +224,11 @@ impl SystemPlatform {
     /// Set once, by the app that has a first-run screen.
     pub fn setup_with(&self, setup: impl Fn() + Send + Sync + 'static) {
         let _ = self.setup.set(Box::new(setup));
+    }
+
+    /// Set once, by the app that has Circle to Search.
+    pub fn circle_with(&self, circle: impl Fn() + Send + Sync + 'static) {
+        let _ = self.circle.set(Box::new(circle));
     }
 
     /// The captures for Capture Studio, whose numbers each picture notes.
@@ -513,6 +522,10 @@ impl Platform for SystemPlatform {
 
     fn open_setup(&self) -> bool {
         self.setup.get().map(|setup| setup()).is_some()
+    }
+
+    fn open_circle(&self) -> bool {
+        self.circle.get().map(|circle| circle()).is_some()
     }
 
     fn remove_picture(&self, path: &str) -> Result<(), SystemError> {

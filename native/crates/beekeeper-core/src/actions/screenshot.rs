@@ -4,6 +4,19 @@ use serde_json::{Value, json};
 
 use super::{Outcome, Run};
 
+/// "Circle to search": the overlay over the frozen screen, on which anything can be circled.
+pub(super) fn circle(run: &Run) -> Outcome {
+    if !run.platform.open_circle() {
+        return run.not_in_this_version();
+    }
+    let detail = "Circle, scribble or tap anything on your screen.";
+    Outcome {
+        cards: vec![run.status("neutral", "circle", "Circle to Search", Some(detail))],
+        close_now: true,
+        ..Outcome::default()
+    }
+}
+
 pub(super) fn screenshot(slots: &Value, run: &Run) -> Outcome {
     if slots["part"] == true {
         // A picture of the whole screen would keep what is beside the part that was asked for.

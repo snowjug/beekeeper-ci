@@ -196,6 +196,10 @@ impl Platform for Fake {
         self.note("setup".into());
         true
     }
+    fn open_circle(&self) -> bool {
+        self.note("circle".into());
+        true
+    }
     fn start_dictation(&self) -> bool {
         self.note("dictate".into());
         true
@@ -608,6 +612,14 @@ fn help_lists_only_what_this_app_does() {
         let title = &answer["cards"][0]["title"];
         assert_ne!(title, "Not in this version yet", "{example}");
     }
+}
+
+#[test]
+fn circle_to_search_opens_the_overlay_and_closes_the_bar() {
+    let fake = Fake::default();
+    let answer = send(&fake, &Kept::default(), "circle to search", &json!({}));
+    assert_eq!(answer["closeNow"], true, "{answer}");
+    assert_eq!(*fake.log.borrow(), ["circle"]);
 }
 
 #[test]

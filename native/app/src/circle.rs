@@ -1,0 +1,530 @@
+//! Circle to Search: the app's overlay page over the frozen screen under the pointer, and what is done with a selection of
+//! it (`src/main/circle`). The page shows itself with `circle:ready`; what it asks of a selection is mapped by the core
+//! (`circle`), read by Windows' OCR, copied, saved or searched.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use beekeeper_core::actions::{Picture, Platform, TimerKind};
+use beekeeper_core::bar::{HideReason, Rect};
+use beekeeper_core::circle::{self, Crop, Geometry, Line, Smart};
+use beekeeper_core::studio::take_picture;
+use beekeeper_platform::{SystemPlatform, copy_text, ocr, stopping};
+use chrono::{Local, Utc};
+use serde_json::{Value, json};
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+
+use crate::desk::{self, Desk};
+use crate::escape;
+use crate::latency;
+use crate::shell::{self, Shell};
+use crate::studio;
+
+pub const CIRCLE: &str = "circle";
+
+/// How long the page has to come up, and to leave before the overlay is closed anyway.
+const SHOWN_WAIT: Duration = Duration::from_secs(5);
+const CLOSE_FALLBACK: Duration = Duration::from_millis(500);
+/// How long a lost focus may come back before the overlay closes.
+const BLUR_GRACE: Duration = Duration::from_millis(200);
+
+/// Whether an opening was ended: Esc, "stop" or a later opening.
+type Ended = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// The overlay's screen.
+struct Open {
+    id: String,
+    picture: Arc<Picture>,
+    geometry: Geometry,
+    scale: f64,
+    position: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    /// Until it is on screen: ended meanwhile, it never is.
+    pending: Option<Ended>,
+}
+
+#[derive(Default)]
+pub struct Circle {
+    open: Mutex<Option<Open>>,
+    /// Told when the overlay came on screen or went.
+    changed: Condvar,
+    /// Held while an overlay is put up or the window is made. The main thread never takes it.
+    publishing: Mutex<()>,
+    /// Counts the openings: a later one ends the one before.
+    asked: AtomicU64,
+}
+
+impl Circle {
+    fn lock(&self) -> MutexGuard<'_, Option<Open>> {
+        self.open.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn publishing(&self) -> MutexGuard<'_, ()> {
+        self.publishing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The Circle to Search shortcut and "circle to search": opens the overlay, or closes it when it is up.
+pub fn toggle(app: &AppHandle) {
+    let up = app
+        .state::<Circle>()
+        .lock()
+        .as_ref()
+        .is_some_and(|open| open.pending.is_none());
+    if up {
+        cancel(app, "hotkey");
+        return;
+    }
+    latency::start("circle");
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(why) = start(&app) {
+            desk::notify(&app, "Circle to Search could not start", &why);
+        }
+    });
+}
+
+/// Takes the picture and puts the overlay over it.
+fn start(app: &AppHandle) -> Result<(), String> {
+    let circle = app.state::<Circle>();
+    // Esc stops it while there is no overlay of it to close.
+    let _escape = escape::Capture::arm(app);
+    let asked = circle.asked.fetch_add(1, Ordering::SeqCst) + 1;
+    let ticket = app.state::<Desk>().stops.confirmed();
+    let ended: Ended = {
+        let app = app.clone();
+        Arc::new(move || {
+            ticket.ended() || app.state::<Circle>().asked.load(Ordering::SeqCst) != asked
+        })
+    };
+    let settings = app.state::<Shell>().settings();
+    let platform = app.state::<SystemPlatform>();
+    let stopped = ended.clone();
+    // Only looked at: read-only mode still lets it, and refuses what would be written.
+    let picture = stopping(
+        move || stopped(),
+        || take_picture(&settings, platform.inner(), &|| false, &*ended),
+    )?;
+    let Some(picture) = picture else {
+        return Ok(());
+    };
+    latency::reached("screen-read");
+    shell::hide(app, HideReason::Api);
+    let screen = picture.shows.as_ref().map(|shows| shows.screen);
+    let Some(monitor) = studio::monitor_of(app, screen).map_err(|error| error.to_string())? else {
+        return Ok(());
+    };
+    let scale = monitor.scale_factor();
+    let size = *monitor.size();
+    let id = app.state::<Desk>().new_id();
+    let open = Open {
+        id: id.clone(),
+        geometry: Geometry {
+            width: f64::from(size.width) / scale,
+            height: f64::from(size.height) / scale,
+            image_width: picture.width,
+            image_height: picture.height,
+        },
+        picture: Arc::new(picture),
+        scale,
+        position: *monitor.position(),
+        size,
+        pending: Some(ended.clone()),
+    };
+    publish(app, open).map_err(|error| error.to_string())?;
+    wait_shown(app, &id, &*ended)
+}
+
+/// Gives the overlay to the page, unless its opening ended; the page shows it with `circle:ready`.
+fn publish(app: &AppHandle, open: Open) -> tauri::Result<()> {
+    let circle = app.state::<Circle>();
+    let _publishing = circle.publishing();
+    let session = describe(app, &open);
+    {
+        let mut current = circle.lock();
+        if open.pending.as_ref().is_some_and(|ended| ended()) {
+            return Ok(());
+        }
+        *current = Some(open);
+    }
+    // A page that is there listens; a new one asks for the session when it starts.
+    if app.get_webview_window(CIRCLE).is_some() {
+        shell::send(app, CIRCLE, "circle:session", session);
+    } else {
+        create(app)?;
+    }
+    Ok(())
+}
+
+/// Waits until the overlay `id` is on screen or ended; one whose page does not come up is closed.
+fn wait_shown(app: &AppHandle, id: &str, ended: &dyn Fn() -> bool) -> Result<(), String> {
+    let circle = app.state::<Circle>();
+    let deadline = Instant::now() + SHOWN_WAIT;
+    let mut open = circle.lock();
+    loop {
+        let pending = open
+            .as_ref()
+            .is_some_and(|open| open.id == id && open.pending.is_some());
+        if !pending {
+            return Ok(());
+        }
+        let late = Instant::now() >= deadline;
+        if ended() || late {
+            discard(app, &mut open);
+            return match late && !ended() {
+                true => Err("The overlay did not respond in time.".to_string()),
+                false => Ok(()),
+            };
+        }
+        open = circle
+            .changed
+            .wait_timeout(open, Duration::from_millis(20))
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
+    }
+}
+
+fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    studio::overlay(
+        app,
+        CIRCLE,
+        "circle/index.html",
+        "Beekeeper Circle to Search",
+    )
+}
+
+/// Makes the window ahead of the first time, which would otherwise wait for it to load.
+pub fn prepare(app: &AppHandle) {
+    let circle = app.state::<Circle>();
+    let _publishing = circle.publishing();
+    if app.get_webview_window(CIRCLE).is_none()
+        && let Err(error) = create(app)
+    {
+        eprintln!("Circle to Search's window could not be made ahead: {error}");
+    }
+}
+
+/// The page's `CircleSession`.
+fn describe(app: &AppHandle, open: &Open) -> Value {
+    let settings = app.state::<Shell>().settings()["circle"].clone();
+    let text = |name: &str, or: &str| settings[name].as_str().unwrap_or(or).to_string();
+    json!({
+        "id": open.id,
+        "imageUrl": format!("data:image/png;base64,{}", STANDARD.encode(&open.picture.png)),
+        "width": open.picture.width,
+        "height": open.picture.height,
+        "scaleFactor": open.scale,
+        "display": { "id": 0, "bounds": {
+            "x": f64::from(open.position.x) / open.scale, "y": f64::from(open.position.y) / open.scale,
+            "width": open.geometry.width, "height": open.geometry.height,
+        }},
+        // No model answers about pictures or translates here yet.
+        "aiAvailable": false,
+        "translator": null,
+        "defaultAction": text("defaultAction", "show"),
+        "translateTo": text("translateTo", "hi"),
+    })
+}
+
+/// The channels that only look at the session or move the window; None for any other.
+pub fn quick(app: &AppHandle, channel: &str, input: &Value) -> Option<Value> {
+    let circle = app.state::<Circle>();
+    let mut open = circle.lock();
+    Some(match channel {
+        "circle:getSession" => open
+            .as_ref()
+            .map_or(Value::Null, |open| describe(app, open)),
+        "circle:ready" => {
+            if open
+                .as_ref()
+                .is_some_and(|open| input["sessionId"] == open.id.as_str())
+            {
+                put_on_screen(app, &mut open);
+            }
+            Value::Null
+        }
+        // The page closes whatever it shows.
+        "circle:close" => {
+            discard(app, &mut open);
+            Value::Null
+        }
+        "circle:stopAi" | "circle:stopTranslate" => Value::Null,
+        _ => return None,
+    })
+}
+
+/// The page is ready with the overlay: it is shown over the whole screen, unless its opening ended before it could be.
+fn put_on_screen(app: &AppHandle, open: &mut Option<Open>) {
+    let ended = open
+        .as_ref()
+        .and_then(|open| open.pending.as_ref())
+        .is_some_and(|ended| ended());
+    if ended {
+        discard(app, open);
+        return;
+    }
+    let Some(current) = open.as_mut() else {
+        return;
+    };
+    let Some(window) = app.get_webview_window(CIRCLE) else {
+        return;
+    };
+    match show(&window, current.position, current.size) {
+        Ok(()) => {
+            if current.pending.is_some() {
+                latency::reached("circle-shown");
+            }
+        }
+        Err(error) => eprintln!("Circle to Search could not be shown: {error}"),
+    }
+    current.pending = None;
+    app.state::<Circle>().changed.notify_all();
+}
+
+fn show(
+    window: &WebviewWindow,
+    position: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+) -> tauri::Result<()> {
+    // Twice: a move to a screen of another scaling takes two passes on Windows.
+    for _ in 0..2 {
+        window.set_position(position)?;
+        window.set_size(size)?;
+    }
+    window.show()?;
+    window.set_focus()
+}
+
+/// Takes the overlay and its picture away.
+fn discard(app: &AppHandle, open: &mut Option<Open>) {
+    *open = None;
+    app.state::<Circle>().changed.notify_all();
+    if let Some(window) = app.get_webview_window(CIRCLE)
+        && let Err(error) = window.hide()
+    {
+        eprintln!("Circle to Search could not be closed: {error}");
+    }
+}
+
+/// The overlay leaves with its animation; one whose page does not answer is closed anyway.
+pub fn cancel(app: &AppHandle, reason: &str) {
+    let Some(id) = app
+        .state::<Circle>()
+        .lock()
+        .as_ref()
+        .map(|open| open.id.clone())
+    else {
+        return;
+    };
+    shell::send(app, CIRCLE, "circle:cancel", json!({ "reason": reason }));
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(CLOSE_FALLBACK);
+        shell::on_main(&app, move |app| {
+            let circle = app.state::<Circle>();
+            let mut open = circle.lock();
+            if open.as_ref().is_some_and(|open| open.id == id) {
+                discard(app, &mut open);
+            }
+        });
+    });
+}
+
+/// The overlay lost the keys: it closes unless it has them back a moment later.
+pub fn blurred(app: &AppHandle) {
+    let up = app
+        .state::<Circle>()
+        .lock()
+        .as_ref()
+        .is_some_and(|open| open.pending.is_none());
+    if !up {
+        return;
+    }
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(BLUR_GRACE);
+        let focused = app
+            .get_webview_window(CIRCLE)
+            .is_some_and(|window| window.is_focused().unwrap_or(false));
+        if !focused {
+            cancel(&app, "blur");
+        }
+    });
+}
+
+/// The picture of the overlay that the page asks about.
+fn session(app: &AppHandle, input: &Value) -> Result<(Arc<Picture>, Geometry, f64), String> {
+    app.state::<Circle>()
+        .lock()
+        .as_ref()
+        .filter(|open| input["sessionId"] == open.id.as_str())
+        .map(|open| (open.picture.clone(), open.geometry, open.scale))
+        .ok_or_else(|| "Circle to Search is not active.".to_string())
+}
+
+fn number(value: &Value) -> Result<f64, String> {
+    value
+        .as_f64()
+        .filter(|number| number.is_finite())
+        .ok_or_else(|| "Invalid input".to_string())
+}
+
+fn crop_of(geometry: Geometry, rect: &Value) -> Result<Crop, String> {
+    let selection = Rect {
+        x: number(&rect["x"])?,
+        y: number(&rect["y"])?,
+        width: number(&rect["width"])?,
+        height: number(&rect["height"])?,
+    };
+    geometry
+        .crop(selection)
+        .ok_or_else(|| "The selection is outside the screen.".to_string())
+}
+
+/// What is read in a part of the picture, placed in the overlay.
+fn read(
+    picture: &Picture,
+    geometry: Geometry,
+    scale: f64,
+    crop: Crop,
+) -> Result<Vec<Line>, String> {
+    let factor = circle::upscale(crop, scale);
+    let (lines, factor) =
+        ocr::read_text(&picture.png, crop, factor).map_err(|error| error.message)?;
+    Ok(circle::placed(lines, crop, factor, geometry))
+}
+
+fn millis(since: Instant) -> u64 {
+    u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+/// The selection cut out of the picture, as a PNG.
+fn cut(app: &AppHandle, input: &Value) -> Result<Vec<u8>, String> {
+    let (picture, geometry, _) = session(app, input)?;
+    let crop = crop_of(geometry, &input["rect"])?;
+    ocr::cut(&picture.png, crop).map_err(|error| error.message)
+}
+
+/// The channels that read, write or open something.
+pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, String> {
+    let platform = app.state::<SystemPlatform>();
+    Ok(match channel {
+        "circle:ocr" => {
+            let started = Instant::now();
+            let (picture, geometry, scale) = session(app, input)?;
+            let crop = crop_of(geometry, &input["rect"])?;
+            let lines = read(&picture, geometry, scale, crop)?;
+            circle::reading(&lines, millis(started))
+        }
+        "circle:tap" => {
+            let started = Instant::now();
+            let (picture, geometry, scale) = session(app, input)?;
+            let (x, y) = (number(&input["point"]["x"])?, number(&input["point"]["y"])?);
+            let band = circle::tap_band(x, y, geometry);
+            let crop = geometry
+                .crop(band)
+                .ok_or("The selection is outside the screen.")?;
+            let lines = read(&picture, geometry, scale, crop)?;
+            let whole = input["whole"] == "line";
+            circle::tapped(&lines, x, y)
+                .and_then(|hit| circle::picked(&lines, hit, whole, geometry))
+                .map_or(Value::Null, |(rect, picked)| {
+                    json!({
+                        "rect": circle::rect_json(rect),
+                        "result": circle::reading(&picked, millis(started)),
+                    })
+                })
+        }
+        "circle:copyImage" => {
+            let png = cut(app, input)?;
+            platform.copy_image(&png).map_err(|error| error.message)?;
+            json!(true)
+        }
+        "circle:saveImage" => {
+            if app.state::<Shell>().read_only() {
+                return Err("Read-only mode is on".to_string());
+            }
+            let png = cut(app, input)?;
+            let name = format!("Circle-{}", Local::now().format("%Y-%m-%d-%H-%M-%S"));
+            let path = platform
+                .save_capture(&name, &png)
+                .map_err(|error| error.message)?;
+            json!({ "path": path })
+        }
+        // Bing's visual search takes no file from an app: the part is copied, to be pasted there.
+        "circle:searchImage" => {
+            let png = cut(app, input)?;
+            platform.copy_image(&png).map_err(|error| error.message)?;
+            json!(platform.open_url(circle::VISUAL_SEARCH))
+        }
+        "circle:openText" => {
+            let kind = input["kind"].as_str().unwrap_or_default();
+            let text = input["text"].as_str().ok_or("Invalid input")?;
+            json!(circle::text_link(kind, text).is_some_and(|link| platform.open_url(&link)))
+        }
+        "circle:smartAction" => smart(app, input)?,
+        "circle:translate" => {
+            json!({ "ok": false, "message": "Translate here is not in this version yet." })
+        }
+        "circle:askAi" => {
+            return Err("Asking about a picture is not in this version yet.".to_string());
+        }
+        _ => return Err(format!("Not in the Rust app yet: {channel}")),
+    })
+}
+
+/// A smart action of the read text (`circle:smartAction`).
+fn smart(app: &AppHandle, input: &Value) -> Result<Value, String> {
+    let kind = input["type"].as_str().ok_or("Invalid input")?;
+    let value = input["value"]
+        .as_str()
+        .filter(|value| value.len() <= 8000)
+        .ok_or("Invalid input")?;
+    let now = Utc::now().timestamp_millis();
+    let platform = app.state::<SystemPlatform>();
+    let done = |ok: bool, message: &str| json!({ "ok": ok, "message": message });
+    Ok(match circle::smart_action(kind, value, now, &Local) {
+        Smart::Open(link) => match platform.open_url(&link) {
+            true => json!({ "ok": true }),
+            false => done(false, "It could not be opened."),
+        },
+        Smart::CopyPhone(number) => match copy_text(&number) {
+            true => done(true, "Phone number copied."),
+            false => done(false, "It could not be copied."),
+        },
+        Smart::Remind(_) if app.state::<Shell>().read_only() => done(false, "Read-only mode is on"),
+        Smart::Remind(at) => {
+            let desk = app.state::<Desk>();
+            desk.reread();
+            let added = desk
+                .timers
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .schedule(
+                    desk.new_id(),
+                    TimerKind::Reminder,
+                    at as f64,
+                    "Reminder from Circle to Search",
+                    now,
+                )
+                .is_some();
+            if added && desk.save() {
+                desk.wake_clock();
+                done(true, "Reminder added.")
+            } else {
+                done(false, "The reminder could not be saved.")
+            }
+        }
+        Smart::Calculated { result, message } => {
+            copy_text(&result);
+            json!({ "ok": true, "message": message, "resultText": result })
+        }
+        Smart::Refused(message) => done(false, message),
+    })
+}

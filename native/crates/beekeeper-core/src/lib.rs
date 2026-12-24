@@ -3,6 +3,7 @@
 pub mod actions;
 pub mod apps;
 pub mod bar;
+pub mod circle;
 pub mod commands;
 pub mod dictation;
 pub mod download;

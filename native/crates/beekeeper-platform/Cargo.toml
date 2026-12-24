@@ -28,6 +28,15 @@ x11rb = { version = "0.13", features = ["randr", "res", "xtest"] }
 core-graphics = "0.25"
 
 [target.'cfg(windows)'.dependencies]
+# WinRT, for the OCR of Circle to Search (tauri already builds the crate).
+windows = { version = "0.62", features = [
+  "Foundation",
+  "Globalization",
+  "Graphics_Imaging",
+  "Media_Ocr",
+  "Security_Cryptography",
+  "Storage_Streams",
+] }
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",

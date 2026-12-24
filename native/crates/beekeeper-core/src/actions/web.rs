@@ -10,7 +10,7 @@ const MAX_QUERY: usize = 200;
 const MAX_SPOKEN: usize = 80;
 
 /// JavaScript's `encodeURIComponent`.
-pub(super) fn encode_component(text: &str) -> String {
+pub(crate) fn encode_component(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
