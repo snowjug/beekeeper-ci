@@ -8,6 +8,7 @@ use beekeeper_core::actions::{
 };
 use beekeeper_core::apps::InstalledApp;
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::scroll::engine::Area;
 use beekeeper_core::scroll::service::ScrollSystem;
 use x11rb::connection::Connection;
 use x11rb::protocol::randr::ConnectionExt as _;
@@ -79,11 +80,11 @@ pub(crate) fn capture() -> Result<Picture, SystemError> {
     if std::env::var_os("XDG_SESSION_TYPE").is_some_and(|kind| kind == "wayland") {
         return Err(unsupported("Screenshots need an X11 session for now."));
     }
-    let (width, height, pixels) = x_pixels().ok_or_else(screen::not_captured)?;
-    screen::from_bgrx(width, height, &pixels)
+    let (screen, pixels) = x_pixels().ok_or_else(screen::not_captured)?;
+    screen::of_screen(screen, &pixels)
 }
 
-fn x_pixels() -> Option<(u32, u32, Vec<u8>)> {
+fn x_pixels() -> Option<(Area, Vec<u8>)> {
     let (connection, number) = x11rb::connect(None).ok()?;
     let setup = connection.setup();
     let root = setup.roots.get(number)?;
@@ -116,8 +117,14 @@ fn x_pixels() -> Option<(u32, u32, Vec<u8>)> {
         .pixmap_formats
         .iter()
         .find(|format| format.depth == image.depth)?;
+    let area = Area {
+        x: x.into(),
+        y: y.into(),
+        width: width.into(),
+        height: height.into(),
+    };
     (format.bits_per_pixel == 32 && setup.image_byte_order == ImageOrder::LSB_FIRST)
-        .then(|| (u32::from(width), u32::from(height), image.data))
+        .then_some((area, image.data))
 }
 
 /// The desktop entries of the user, then of the system (with Flatpak's and Snap's).

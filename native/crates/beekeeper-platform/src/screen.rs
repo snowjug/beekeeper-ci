@@ -5,6 +5,10 @@ use std::io::{ErrorKind as IoKind, Write};
 use std::path::{Component, Path, PathBuf};
 
 use beekeeper_core::actions::{ErrorKind, Picture, SystemError};
+#[cfg(any(windows, target_os = "linux"))]
+use beekeeper_core::scroll::engine::Area;
+#[cfg(any(windows, target_os = "linux"))]
+use beekeeper_core::scroll::service::Shown;
 
 /// Names that are tried for one picture ("… (2).png").
 const NAME_ATTEMPTS: u32 = 50;
@@ -17,22 +21,23 @@ pub(crate) fn not_captured() -> SystemError {
     failed("Could not capture the screen.")
 }
 
-/// A picture of rows of four bytes a pixel, blue first, as Windows and X11 give them.
+/// A picture of rows of four bytes a pixel, blue first, as Windows and X11 give them. It is encoded for speed: the
+/// preview waits for it, and files are only a few times larger than the slowest encoding would make them.
 pub fn from_bgrx(width: u32, height: u32, pixels: &[u8]) -> Result<Picture, SystemError> {
     let count = u64::from(width) * u64::from(height);
     if count == 0 || pixels.len() as u64 != count * 4 {
         return Err(not_captured());
     }
-    let rgb: Vec<u8> = pixels
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .flat_map(|pixel| [pixel[2], pixel[1], pixel[0]])
-        .collect();
+    let mut rgb = vec![0u8; pixels.len() / 4 * 3];
+    let from = pixels.as_chunks::<4>().0;
+    for (to, from) in rgb.as_chunks_mut::<3>().0.iter_mut().zip(from) {
+        *to = [from[2], from[1], from[0]];
+    }
     let mut png = Vec::new();
     let mut encoder = png::Encoder::new(&mut png, width, height);
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
     encoder
         .write_header()
         .and_then(|mut writer| writer.write_image_data(&rgb))
@@ -43,6 +48,21 @@ pub fn from_bgrx(width: u32, height: u32, pixels: &[u8]) -> Result<Picture, Syst
         height,
         shows: None,
         asked: 0,
+    })
+}
+
+/// A picture of the whole of `screen`, which it notes: the Studio opens on it wherever the pointer goes meanwhile.
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn of_screen(screen: Area, pixels: &[u8]) -> Result<Picture, SystemError> {
+    let width = u32::try_from(screen.width).map_err(|_| not_captured())?;
+    let height = u32::try_from(screen.height).map_err(|_| not_captured())?;
+    let picture = from_bgrx(width, height, pixels)?;
+    Ok(Picture {
+        shows: Some(Shown {
+            screen,
+            target: None,
+        }),
+        ..picture
     })
 }
 
