@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{Platform, Ticket};
 use beekeeper_core::bar::{
-    Bar, HIDE_FALLBACK_MS, HideReason, Rect, accent_hex, assistant_bounds, numbered, pick_screen,
-    theme,
+    Bar, HIDE_FALLBACK_MS, HideReason, Rect, Work, accent_hex, assistant_bounds, numbered,
+    pick_screen, theme,
 };
 use beekeeper_core::dictation::controller::{Cancel, Source};
 use beekeeper_core::hotkeys::{
@@ -90,7 +90,7 @@ pub struct Shell {
 /// Work for the bar's page that may end with something for it to say: its request is answered, or its voice made.
 pub struct Replying<'a> {
     bar: &'a Mutex<Bar>,
-    page: u64,
+    work: Work,
     reply: bool,
 }
 
@@ -103,7 +103,7 @@ impl Replying<'_> {
 
 impl Drop for Replying<'_> {
     fn drop(&mut self) {
-        lock(self.bar).request_ended(self.page, self.reply);
+        lock(self.bar).request_ended(self.work, self.reply);
     }
 }
 
@@ -204,10 +204,10 @@ impl Shell {
 
     /// A reply may be on its way until what is returned is dropped.
     pub fn replying(&self) -> Replying<'_> {
-        let page = lock(&self.bar).request_started();
+        let work = lock(&self.bar).request_started();
         Replying {
             bar: &self.bar,
-            page,
+            work,
             reply: false,
         }
     }

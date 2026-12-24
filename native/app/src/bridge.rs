@@ -165,12 +165,6 @@ pub async fn ipc_slow(
                 latency::reached("acted");
                 answered
             }
-            // Its answer is shown, not said.
-            "assistant:confirm" => {
-                let shell = app.state::<Shell>();
-                let _replying = shell.replying();
-                ask::answer(&app, &channel, &input)
-            }
             // What the overlay copies and opens is held back as its other actions are.
             "app:copyText" | "app:openExternal" if window.label() == circle::CIRCLE => {
                 circle::answer(&app, &channel, &input, overlay.as_deref())
@@ -203,14 +197,9 @@ pub async fn speech_synthesize(
     let bar = window.label() == shell::ASSISTANT;
     let audio = tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
-        let mut replying = bar.then(|| shell.replying());
-        let audio = speech::synthesize(&app, &request);
-        if audio.is_ok()
-            && let Some(replying) = &mut replying
-        {
-            replying.made_reply();
-        }
-        audio
+        // A voice being made grants nothing, as any text can be asked for: only an answer made for the page does.
+        let _replying = bar.then(|| shell.replying());
+        speech::synthesize(&app, &request)
     })
     .await
     .map_err(|_| "The request did not finish".to_string())??;
