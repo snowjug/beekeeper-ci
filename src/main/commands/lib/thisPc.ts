@@ -622,7 +622,7 @@ const ASKS_IN_MESSAGE =
 /** What follows a source line in a traceback: nothing, the next frame, the carets under it, or the error. */
 const LINE_END = String.raw`(?=\s*$|\s+(?:file\s+"|[\^~]|[\w.]*(?:error|exception|warning|interrupt|exit|iteration)\b))`;
 /** A division between two values ("x / total"), which a comment's "explain" or "find" does not make a path: after a verb, or in a comment that reads or names a file, a "/" is one. */
-const DIVISION = String.raw`(?<=[\w)\]]\x20)(?<!\b(?:at|in|of|from|to|the|a|an|view|display|see|find|get|${OPENERS}|${READS}|${FILE_VERBS})\x20)(?<!#.*\b(?:${READS}|${FILE_VERBS}|view|display|see|files?|documents?|folders?|paths?|named|called|contents)(?![\w(]).*)\/(?=\x20[\w(])`;
+const DIVISION = String.raw`(?<=[\w)\]]\x20)(?<!\b(?:at|in|of|from|to|the|a|an|view|display|see|find|get|${OPENERS}|${READS}|${FILE_VERBS})\x20)(?<!#.*\b(?:${READS}|${FILE_VERBS}|view|display|see|file ?names?|folder ?names?|path ?names?|files?|documents?|folders?|paths?|named|called|contents)(?![\w(]).*)\/(?=\x20[\w(])`;
 /** A root path on a line of code: a pattern's escapes, a quoted quote and a slash before a space ("x / total") are the code's ("split on \n", 'it\'s'), unless a word of a comment reads or acts on them. */
 const CODE_ROOT = String.raw`(?:(?!${REGEX_ESCAPE}|\\['"]|[\\/]\x20(?![^\\/"?*<>|:]*\.\w{1,16}\b))|(?<=\b(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|find|get|contents\s+of)(?![\w(])[^#]*|#.*\b(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|find|get|contents\s+of)(?![\w(]).*)(?!${DIVISION}))${ROOT_FILE}`;
 /** What would make the gate hold words on a frame's line: a drive, a server, a home or a root path, a variable's folder, the user's own folders, or a place as the gate knows one. */
@@ -722,6 +722,9 @@ const EACH_PATH = new RegExp(MY_PATHS, 'g');
 const PLACE_IN_LITERAL = new RegExp(PLACE_WITHIN);
 /** A folder's name between two separators of a path, whatever its words ("…\John's backup (1)\…"): Windows ends none with a space or a dot. */
 const WHOLE_FOLDERS = /(?<=[\\/])[^\\/"<>|?*:]*[^\\/"<>|?*:\s.](?=[\\/])/g;
+/** What a literal holds after a plural's apostrophe, and a profile folder that may stand first in it ("Students' Documents\…"). */
+const PLURAL_TAIL = /(?<=s)'(?=\s)(.*)$/;
+const LEADING_PROFILE = new RegExp(String.raw`^\s+${PROFILE_WORD}(?=[\\/])`);
 
 /**
  * A program's literal starts with its path (or quotes it within: 'typeof import("c:/…")'). A path further in has words before it that ran into the literal, as after a quote left open
@@ -730,6 +733,9 @@ const WHOLE_FOLDERS = /(?<=[\\/])[^\\/"<>|?*:]*[^\\/"<>|?*:\s.](?=[\\/])/g;
 const runsOn = (record: string): boolean =>
   [...record.matchAll(LITERALS)].some(([literal]) => {
     const inside = literal.slice(literal.search(/["']/) + 1, -1).replace(LABEL, '');
+    const plural = PLURAL_TAIL.exec(inside);
+    // A plural's apostrophe may have closed the quote after all: what follows it is read as words before its folders are taken as names.
+    if (plural !== null && keepsWords(plural[1]?.replace(LEADING_PROFILE, 'x') ?? '')) return true;
     if (ROOTED.test(inside)) {
       const last = inside.slice(Math.max(inside.lastIndexOf('\\'), inside.lastIndexOf('/')) + 1);
       const named = inside.replace(WHOLE_FOLDERS, 'x');
