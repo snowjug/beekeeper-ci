@@ -32,10 +32,6 @@ describe('web-search matching', () => {
     ['search cats', 'bing', 'cats'],
     ['Hey Beekeeper, please google Best Pizza', 'google', 'best pizza'],
     ['open google and search for cats', 'google', 'cats'],
-    ['open chrome and search cats', 'google', 'cats'],
-    ['open edge and look up cats', 'bing', 'cats'],
-    ['open my browser and search for cats', 'bing', 'cats'],
-    ['open chrome and search for cats on bing', 'bing', 'cats'],
     [
       'open google and search for hotels and check availability',
       'google',
@@ -73,6 +69,47 @@ describe('web-search matching', () => {
     ],
   ])('"%s" searches %s for "%s"', (text, engine, query) => {
     expect(slotsOf(webSearchCommand, text)).toEqual({ engine, query });
+  });
+
+  it.each([
+    ['open chrome and search cats', 'google', 'cats', 'chrome'],
+    ['open chrome browser and search cats', 'google', 'cats', 'chrome'],
+    ['open edge and look up cats', 'bing', 'cats', 'edge'],
+    ['open my browser and search for cats', 'bing', 'cats', 'mine'],
+    ['open chrome and search for cats on bing', 'bing', 'cats', 'chrome'],
+    ['open brave and search for cats', 'google', 'cats', 'brave'],
+    ['search for cats in brave browser', 'bing', 'cats', 'brave'],
+    ['search on chrome for cats', 'bing', 'cats', 'chrome'],
+    ['google best pizza in firefox', 'google', 'best pizza', 'firefox'],
+    ['search for cats on google in edge', 'google', 'cats', 'edge'],
+    ['search for dark mode wallpapers in brave', 'bing', 'dark mode wallpapers', 'brave'],
+  ])('"%s" searches %s for "%s" in %s', (text, engine, query, browser) => {
+    expect(slotsOf(webSearchCommand, text)).toEqual({ engine, query, browser });
+  });
+
+  it.each([
+    ['search for how to clear cache in chrome', 'how to clear cache in chrome'],
+    ['search for ublock extensions in firefox', 'ublock extensions in firefox'],
+    ['search for why i feel on edge', 'why i feel on edge'],
+    ['search for films set on the edge', 'films set on the edge'],
+    ['search for the best phones with a curved edge', 'the best phones with a curved edge'],
+  ])('takes no browser from "%s", which only speaks of one', (text, query) => {
+    expect(slotsOf(webSearchCommand, text)).toEqual({ engine: 'bing', query });
+  });
+
+  it.each([
+    ['open amazon prime in brave', 'amazon prime', 'brave'],
+    ['open whatsapp in chrome browser', 'whatsapp', 'chrome'],
+    ['open brave and go to my college portal', null, null],
+    ['open a new tab in chrome', null, null],
+    ['open my bank statement in edge', null, null],
+    ['open report.pdf in edge', null, null],
+    ['open that in chrome', null, null],
+    ['open the door in the browser', null, null],
+  ])('searches for what "%s" names', (text, query, browser) => {
+    expect(slotsOf(webSearchCommand, text)).toEqual(
+      query === null ? null : { engine: 'bing', query, browser },
+    );
   });
 
   it('is surest when the engine is named', () => {

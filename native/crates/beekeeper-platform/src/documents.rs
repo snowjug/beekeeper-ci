@@ -1,11 +1,12 @@
 //! The app's saved documents on disk (`JsonStore`): read with a few tries while another program has them, written beside
 //! and renamed over, so that a write cut short leaves the old one.
 
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
@@ -49,14 +50,20 @@ pub fn settings(path: &Path) -> Option<Value> {
     Some(beekeeper_core::settings::read_stored(user.as_ref()))
 }
 
+/// One change of the settings at a time.
+static CHANGING: Mutex<()> = Mutex::new(());
+
 /// Writes a page's change into the settings file, as `SettingsStore.update` does: refused while another program holds
-/// the file, and one that is no JSON is put aside first. The settings as they then are, and whether they were written
-/// (when not, they still hold until the file changes).
+/// the file, and one that is no JSON is put aside first. `keep` is given the settings once they are written, and never
+/// else. Changes go one after another, from the read until `keep` has them, so that none is lost under another and they
+/// are taken up in the order they were written.
 pub fn change_settings(
     path: &Path,
     patch: &Value,
     now: i64,
-) -> Result<(Value, std::io::Result<()>), String> {
+    keep: impl FnOnce(&Value),
+) -> Result<Value, String> {
+    let _changing = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
     let stored = match read(path) {
         Document::Unreadable => {
             return Err("Another program holds the settings file. Try again.".to_string());
@@ -73,10 +80,12 @@ pub fn change_settings(
     };
     let current = beekeeper_core::settings::read_stored(stored.as_ref());
     let next = beekeeper_core::settings::patched(&current, patch)?;
-    let written = serde_json::to_string_pretty(&next)
+    serde_json::to_string_pretty(&next)
         .map_err(std::io::Error::from)
-        .and_then(|text| write(path, &text));
-    Ok((next, written))
+        .and_then(|text| write(path, &text))
+        .map_err(|error| format!("Your change couldn't be saved: {}", error.kind()))?;
+    keep(&next);
+    Ok(next)
 }
 
 /// Keeps a file that is not what it should be as `<name>.corrupt-<now>`.
@@ -105,6 +114,29 @@ pub fn write(path: &Path, text: &str) -> std::io::Result<()> {
             result => return result,
         }
     }
+}
+
+/// Writes a file that the user chose, over the one there: `fill` writes a new file beside it, which takes its name only
+/// when all of it is on the disk, so that a write that fails leaves the old one as it was.
+pub fn replace(
+    path: &Path,
+    fill: impl FnOnce(&mut File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_nanos());
+    let temporary = path.with_file_name(format!(".beekeeper-{}-{nanos}.tmp", std::process::id()));
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    let written = fill(&mut file).and_then(|()| file.sync_all());
+    drop(file);
+    let moved = written.and_then(|()| fs::rename(&temporary, path));
+    if moved.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    moved
 }
 
 /// Opens a document. One that is missing is first copied from `earlier` (the Electron app's), when that one reads; one

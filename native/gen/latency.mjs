@@ -1,0 +1,134 @@
+// The speed budgets on a real machine (CI): makes the recording that the fake microphone plays, and reads the app's stage
+// lines (BEEKEEPER_LATENCY=1) back into a table.
+//
+//   node native/gen/latency.mjs wav <said.wav> <mic.wav>   pads a 16 kHz mono 16-bit recording; prints where speech ends
+//   node native/gen/latency.mjs report <log> <speechEndMs>  prints the table; with BEEKEEPER_LATENCY_LIMITS=1 it fails
+//                                                            when a warm request is over the limits below
+import { readFileSync, writeFileSync } from 'node:fs';
+
+/** The owner's budgets, in milliseconds. */
+const TARGETS = { shown: 100, listening: 300, speechToAction: 700 };
+/** What CI fails over: tighten as the app gets faster, never loosen. Unset until the first measured runs. */
+const LIMITS = {};
+
+const LEAD_MS = 200;
+const TAIL_MS = 6000;
+const RATE = 16000;
+
+/** The samples of a PCM WAV file, 16 kHz mono 16-bit. */
+function samplesOf(wav) {
+  if (wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE')
+    throw new Error('not a WAV file');
+  let samples = null;
+  for (let at = 12; at + 8 <= wav.length;) {
+    const id = wav.toString('ascii', at, at + 4);
+    const size = wav.readUInt32LE(at + 4);
+    const body = wav.subarray(at + 8, at + 8 + size);
+    if (id === 'fmt ') {
+      const [format, channels, rate, bits] = [0, 2, 4, 14].map((o) =>
+        o === 4 ? body.readUInt32LE(o) : body.readUInt16LE(o),
+      );
+      if (format !== 1 || channels !== 1 || rate !== RATE || bits !== 16)
+        throw new Error(`not 16 kHz mono 16-bit PCM: ${format} ${channels} ${rate} ${bits}`);
+    }
+    if (id === 'data') samples = body;
+    at += 8 + size + (size % 2);
+  }
+  if (samples === null) throw new Error('no data chunk');
+  return new Int16Array(
+    samples.buffer.slice(samples.byteOffset, samples.byteOffset + samples.length),
+  );
+}
+
+function wavOf(samples) {
+  const data = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + data.length, 4);
+  header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(RATE, 24);
+  header.writeUInt32LE(RATE * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(data.length, 40);
+  return Buffer.concat([header, data]);
+}
+
+/** The recording between silences, and the millisecond at which its speech ends. */
+export function padded(said) {
+  const voice = samplesOf(said);
+  let last = voice.length - 1;
+  while (last > 0 && Math.abs(voice[last]) < 500) last -= 1;
+  const lead = (LEAD_MS * RATE) / 1000;
+  const all = new Int16Array(lead + voice.length + (TAIL_MS * RATE) / 1000);
+  all.set(voice, lead);
+  return { wav: wavOf(all), speechEndMs: Math.round(((lead + last) * 1000) / RATE) };
+}
+
+/** One entry per request: the first time of each stage after the bar was asked for. */
+export function requests(log) {
+  const all = [];
+  for (const [, stage, ms] of log.matchAll(/^latency: ([\w-]+) (\d+)\s*$/gm)) {
+    const time = Number(ms);
+    if (time === 0) all.push({ source: stage });
+    else if (all.length > 0 && !(stage in all.at(-1))) all.at(-1)[stage] = time;
+  }
+  return all;
+}
+
+/** The budgets' measures of one request; null where a stage was not reached. */
+export function measures(request, speechEndMs) {
+  const spoken = request.listening === undefined ? undefined : request.listening + speechEndMs;
+  const minus = (a, b) => (a === undefined || b === undefined ? null : a - b);
+  return {
+    shown: request.shown ?? null,
+    listening: request.listening ?? null,
+    endOfSpeech: minus(request.heard, spoken),
+    recognition: minus(request.recognized, request.heard),
+    action: minus(request.acted, request.asked),
+    speechToAction: minus(request.acted, spoken),
+  };
+}
+
+const ROWS = [
+  ['shown', 'bar shown'],
+  ['listening', 'listening'],
+  ['endOfSpeech', 'silence waited'],
+  ['recognition', 'recognition'],
+  ['action', 'action'],
+  ['speechToAction', 'end of speech to action'],
+];
+
+function report(log, speechEndMs) {
+  // The requests of the CI step, in order.
+  const names = ['first', 'after idle', 'warm'];
+  const found = requests(log).map((request) => measures(request, speechEndMs));
+  const cell = (value) => (value === null || value === undefined ? '-' : `${value}`);
+  const lines = [
+    `| ms | ${names.join(' | ')} | budget |`,
+    `|---|${names.map(() => '---|').join('')}---|`,
+    ...ROWS.map(
+      ([key, label]) =>
+        `| ${label} | ${names.map((_, i) => cell(found[i]?.[key])).join(' | ')} | ${cell(TARGETS[key])} |`,
+    ),
+  ];
+  console.log(lines.join('\n'));
+  const warm = found[2] ?? {};
+  const over = Object.entries(LIMITS).filter(([key, limit]) => !(warm[key] <= limit));
+  for (const [key, limit] of over)
+    console.log(`over the limit: ${key} ${cell(warm[key])} > ${limit}`);
+  return over.length === 0 || process.env.BEEKEEPER_LATENCY_LIMITS !== '1' ? 0 : 1;
+}
+
+const [command, ...args] = process.argv.slice(2);
+if (command === 'wav') {
+  const { wav, speechEndMs } = padded(readFileSync(args[0]));
+  writeFileSync(args[1], wav);
+  console.log(speechEndMs);
+} else if (command === 'report') {
+  process.exitCode = report(readFileSync(args[0], 'utf8'), Number(args[1]));
+}

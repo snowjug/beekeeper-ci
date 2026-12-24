@@ -29,3 +29,15 @@ pub fn own_page(scheme: &str, host: Option<&str>, windows: bool) -> bool {
         _ => false,
     }
 }
+
+/// GU-01: whether the page of the window `role` may open the microphone now, where the settings allow it. Only a page
+/// that the user sees listening may: a page that is kept ready while hidden records nothing.
+pub fn may_record(role: &str, bar_shown: bool, dictating: bool) -> bool {
+    match role {
+        "assistant" => bar_shown,
+        "dictation" => dictating,
+        // The first-run screen tries the microphone while the user looks at it; it is closed, not hidden.
+        "onboarding" => true,
+        _ => false,
+    }
+}

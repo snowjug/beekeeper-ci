@@ -1,3 +1,4 @@
+import { BROWSER_TITLES, type BrowserId } from '@shared/browsers';
 import type { CardAction, CardIcon, CardTone, CommandResult, StatusCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { SystemError } from '../../system/types';
@@ -42,15 +43,17 @@ export function failureResult(ctx: RunContext, action: string, error: unknown): 
   return { cards: [card], speech: `Sorry, I couldn't ${action}.`, failed: true };
 }
 
-/** `ui.openExternal` returned false or threw: the default browser could not be started. */
-export function browserFailure(ctx: RunContext): CommandResult {
+/** `ui.openExternal` returned false or threw: the browser could not be started. */
+export function browserFailure(ctx: RunContext, browser?: BrowserId): CommandResult {
+  const title = browser === undefined ? 'your browser' : BROWSER_TITLES[browser];
   const card = statusCard(ctx, {
     tone: 'error',
     icon: 'web',
-    title: "I couldn't open your browser",
-    detail: 'Check your default browser and try again.',
+    title: `I couldn't open ${title}`,
+    detail:
+      browser === undefined ? 'Check your default browser and try again.' : 'Is it installed?',
   });
-  return { cards: [card], speech: "Sorry, I couldn't open your browser.", failed: true };
+  return { cards: [card], speech: `Sorry, I couldn't open ${title}.`, failed: true };
 }
 
 /** Words that start another step after "then" or a full stop, or after "and" whatever follows. */
@@ -147,7 +150,7 @@ export function goesOn(words: string): boolean {
 /**
  * "Open chrome and …", "take me to bing then …": a browser (or a search site) opened for what follows. The first group is its name.
  */
-export const OPEN_BROWSER = String.raw`(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(google\s+chrome|google|bing|chrome|microsoft\s+edge|edge|firefox|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)`;
+export const OPEN_BROWSER = String.raw`(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(google\s+chrome(?:\s+browser)?|google|bing|(?:chrome|microsoft\s+edge|edge|firefox|brave)(?:\s+browser)?|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)`;
 
 /** Collapses whitespace and caps the length of text taken from the user. */
 export function tidyQuery(text: string, maxLength = 200): string {

@@ -1,10 +1,12 @@
 import type { Variants } from 'framer-motion';
 import { spring, tween } from './tokens';
 
-/** Assistant bar: slide up + scale 0.96 -> 1 + fade; reverse on exit. */
+/**
+ * Assistant bar: faded in within 120 ms (it must be there at once) while it slides up and settles; reverse on exit.
+ */
 export const barVariants: Variants = {
-  hidden: { opacity: 0, y: 28, scale: 0.96, transition: tween.fast },
-  visible: { opacity: 1, y: 0, scale: 1, transition: spring.soft },
+  hidden: { opacity: 0, y: 16, scale: 0.97, transition: tween.fast },
+  visible: { opacity: 1, y: 0, scale: 1, transition: { ...spring.snappy, opacity: tween.fast } },
   exit: { opacity: 0, y: 20, scale: 0.97, transition: tween.fast },
 };
 
@@ -52,7 +54,7 @@ export const wordVariants: Variants = {
     opacity: 1,
     filter: 'blur(0px)',
     transition: {
-      duration: 0.22,
+      duration: 0.14,
       ease: [0.2, 0, 0, 1],
       delay: Math.min(index, 24) * WORD_STAGGER_SECONDS,
     },

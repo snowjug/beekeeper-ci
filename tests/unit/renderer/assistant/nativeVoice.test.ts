@@ -1,0 +1,199 @@
+/** The bar in the Rust app (native/), which listens itself: the page shows what it hears and takes its words. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { VoiceHeard } from '@shared/ipc/areas/listen.contract';
+import type { VoiceReply } from '@renderer/assistant/controller';
+import { useAssistantStore } from '@renderer/assistant/store';
+import { createVoiceSystem, type VoiceSystem } from '@renderer/assistant/voice/system';
+import type { MicSession, OpenMicOptions } from '@renderer/lib/voice/mic';
+import { createBridge, VIEW, type Handler } from './support';
+import {
+  fakeMic,
+  installFrames,
+  installSpeechSynthesis,
+  modelStatus,
+  settingsWith,
+  settle,
+  speechState,
+  ZIRA,
+} from './voiceSupport';
+
+const hoisted = vi.hoisted(() => ({
+  openMic: vi.fn<(deviceId: string, options?: OpenMicOptions) => Promise<MicSession>>(),
+}));
+vi.mock('@renderer/lib/nativeApp', () => ({ inNativeApp: () => true }));
+vi.mock('@renderer/lib/voice/mic', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  openMic: hoisted.openMic,
+}));
+vi.mock('@renderer/assistant/voice/earcons', () => ({
+  Earcons: class {
+    play = vi.fn();
+    dispose = vi.fn();
+  },
+}));
+
+const store = () => useAssistantStore.getState();
+const PUSH_TO_TALK = settingsWith((view) => {
+  view.voice.pushToTalk = true;
+});
+
+let system: VoiceSystem | null = null;
+
+interface BootOptions {
+  settings?: typeof VIEW;
+  handlers?: Record<string, Handler>;
+}
+
+/** The voice system on a fake Rust app: its listenings are numbered from 1. */
+async function boot(options: BootOptions = {}) {
+  const frames = installFrames();
+  installSpeechSynthesis([ZIRA]);
+  let listenings = 0;
+  const fake = createBridge({
+    'speech:status': () => speechState(['whisper-small', 'supertonic-3']),
+    'voice:modelStatus': () => modelStatus('missing'),
+    'voice:listen': () => ({ session: ++listenings }),
+    'voice:endListen': () => undefined,
+    'assistant:awaitsAnswer': () => false,
+    'glow:set': () => undefined,
+    'voice:micActive': () => undefined,
+    'speech:preload': () => undefined,
+    ...options.handlers,
+  });
+  store().setSettings(options.settings ?? VIEW);
+  const submit = vi.fn<(text: string) => Promise<VoiceReply>>(() =>
+    Promise.resolve({ speech: null }),
+  );
+  const dismiss = vi.fn<() => void>();
+  system = createVoiceSystem({
+    bridge: fake.bridge,
+    submit,
+    answer: () => Promise.resolve(true),
+    dismiss,
+  });
+  await settle();
+  const hears = async (event: VoiceHeard): Promise<void> => {
+    fake.emit('voice:heard', event);
+    await settle();
+  };
+  const listen = async (source: 'hotkey' | 'wake' = 'hotkey'): Promise<void> => {
+    fake.emit('assistant:show', { listen: true, source });
+    await system?.hooks.startListening(source);
+    await settle();
+  };
+  const sent = (channel: string) => fake.inputsOf(channel);
+  return { system, fake, frames, submit, dismiss, hears, listen, sent };
+}
+
+beforeEach(() => {
+  hoisted.openMic.mockReset();
+  hoisted.openMic.mockImplementation(() => Promise.resolve(fakeMic().session));
+  store().reset();
+});
+
+afterEach(() => {
+  system?.dispose();
+  system = null;
+  vi.unstubAllGlobals();
+});
+
+describe('listening in the Rust app', () => {
+  it('shows the words as they come and sends the final ones once', async () => {
+    const bed = await boot();
+    await bed.listen();
+    expect(bed.sent('voice:listen')).toEqual([{ mode: 'command' }]);
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+    expect(store().listening).toBe(true);
+
+    await bed.hears({ session: 1, kind: 'level', level: 0.2 });
+    await bed.hears({ session: 1, kind: 'partial', text: 'open you' });
+    bed.frames.run(2);
+    expect(store().transcript.partial).toBe('open you');
+    expect(bed.system.levelRef.current).toBeGreaterThan(0);
+    // Another listening's words are not this one's.
+    await bed.hears({ session: 7, kind: 'partial', text: 'shut down' });
+    expect(store().transcript.partial).toBe('open you');
+
+    await bed.hears({ session: 1, kind: 'final', text: 'open youtube in brave', lang: 'en' });
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+    expect(bed.submit.mock.calls[0]?.[0]).toBe('open youtube in brave');
+    expect(store().listening).toBe(false);
+    expect(bed.sent('voice:endListen')).toEqual([]);
+    expect(bed.sent('glow:set')).toEqual([{ active: true }, { active: false }]);
+  });
+
+  it('closes the bar that the wake word opened for nothing', async () => {
+    const bed = await boot();
+    await bed.listen('wake');
+    await bed.hears({ session: 1, kind: 'nothing' });
+    expect(bed.submit).not.toHaveBeenCalled();
+    expect(bed.dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives a stop to the app, which then sends nothing', async () => {
+    const bed = await boot();
+    await bed.listen();
+    bed.system.hooks.stopListening(false);
+    await settle();
+    expect(bed.sent('voice:endListen')).toEqual([{ session: 1, submit: false }]);
+    await bed.hears({ session: 1, kind: 'final', text: 'open notepad', lang: 'en' });
+    expect(bed.submit).not.toHaveBeenCalled();
+    expect(store().listening).toBe(false);
+  });
+
+  it('says why the app could not hear, and nothing else', async () => {
+    const bed = await boot();
+    await bed.listen();
+    await bed.hears({ session: 1, kind: 'failed', message: 'The microphone is gone.' });
+    expect(store().notice?.text).toContain('The microphone is gone.');
+    expect(bed.submit).not.toHaveBeenCalled();
+    expect(store().listening).toBe(false);
+  });
+
+  it('holds push-to-talk until the app says that the key was let go', async () => {
+    const bed = await boot({ settings: PUSH_TO_TALK });
+    await bed.listen();
+    expect(bed.sent('voice:listen')).toEqual([{ mode: 'held' }]);
+    bed.system.hooks.stopListening(true);
+    await settle();
+    expect(bed.sent('voice:endListen')).toEqual([{ session: 1, submit: true }]);
+    expect(store().orb).toBe('thinking');
+    await bed.hears({ session: 1, kind: 'final', text: 'what time is it', lang: 'en' });
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a pause end a push-to-talk whose key was let go before it listened', async () => {
+    let answered: (value: { session: number }) => void = () => undefined;
+    let asked = 0;
+    const bed = await boot({
+      settings: PUSH_TO_TALK,
+      handlers: {
+        'voice:listen': () => {
+          asked += 1;
+          return asked === 1 ? new Promise((resolve) => (answered = resolve)) : { session: asked };
+        },
+      },
+    });
+    bed.fake.emit('assistant:show', { listen: true, source: 'hotkey' });
+    const starting = bed.system.hooks.startListening('hotkey');
+    await settle();
+    bed.system.hooks.stopListening(true);
+    answered({ session: 1 });
+    await starting;
+    await settle();
+    expect(bed.sent('voice:listen')).toEqual([{ mode: 'held' }, { mode: 'command' }]);
+    expect(bed.sent('voice:endListen')).toEqual([{ session: 1, submit: false }]);
+    expect(store().listening).toBe(true);
+  });
+
+  it('listens with the page where the app does not listen itself', async () => {
+    const bed = await boot({
+      handlers: {
+        'voice:listen': () => Promise.reject(new Error('Not in the Rust app yet: voice:listen')),
+      },
+    });
+    await bed.listen();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+    expect(store().listening).toBe(true);
+  });
+});

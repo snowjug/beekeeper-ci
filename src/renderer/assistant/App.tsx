@@ -3,6 +3,7 @@ import { useEffect, type MutableRefObject } from 'react';
 import { parseAccelerator, releasesAccelerator } from '@shared/hotkeys';
 import { Button } from '@renderer/components/Button';
 import { Icon } from '@renderer/components/Icon';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { barVariants } from '@renderer/motion/variants';
 import { useAnnouncement } from './announcement';
 import { AutoHeight } from './AutoHeight';
@@ -34,7 +35,8 @@ function usePushToTalk(onRelease: () => void): void {
   const source = useAssistantStore((state) => state.lastShow?.source);
 
   useEffect(() => {
-    if (!pushToTalk || !listening || source !== 'hotkey') return undefined;
+    // The Rust app tells the release itself, wherever the keyboard is then.
+    if (inNativeApp() || !pushToTalk || !listening || source !== 'hotkey') return undefined;
     const parsed = parseAccelerator(accelerator);
     if (!parsed) return undefined;
     const onKeyUp = (event: KeyboardEvent): void => {

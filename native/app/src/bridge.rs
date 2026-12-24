@@ -17,6 +17,7 @@ use crate::ask;
 use crate::desk::{self, Desk};
 use crate::dictation;
 use crate::glow;
+use crate::latency;
 use crate::onboarding;
 use crate::shell::{self, Shell};
 use crate::speech::{self, Speech};
@@ -88,7 +89,18 @@ pub async fn ipc_slow(
         match channel.as_str() {
             "speech:removePack" => app.state::<Speech>().remove_pack(window.label(), &input),
             "voice:modelRemove" => app.state::<Wake>().remove_model(&app),
-            "settings:update" => shell::change_settings(&app, window.label(), &input),
+            "settings:update" => {
+                let refused = settings::refused_fields(window.label(), &input);
+                if !refused.is_empty() {
+                    eprintln!(
+                        "Refused to let {} change {}",
+                        window.label(),
+                        refused.join(", ")
+                    );
+                    return Err("Forbidden".to_string());
+                }
+                shell::change_settings(&app, window.label(), &input)
+            }
             // This app has no settings window: the first-run screen has what it can change.
             "window:openSettings" => onboarding::open(&app)
                 .map(|()| Value::Null)
@@ -98,6 +110,12 @@ pub async fn ipc_slow(
                 shell::change_settings(&app, window.label(), &done)?;
                 shell::on_main(&app, onboarding::close);
                 Ok(Value::Null)
+            }
+            "assistant:submit" => {
+                latency::reached("asked");
+                let answered = ask::answer(&app, &channel, &input);
+                latency::reached("acted");
+                answered
             }
             _ => ask::answer(&app, &channel, &input),
         }
@@ -169,9 +187,14 @@ pub async fn speech_transcribe(
                 .ok_or_else(invalid)?,
         ),
     };
-    tauri::async_runtime::spawn_blocking(move || speech::transcribe(&app, &samples, language))
-        .await
-        .map_err(|_| "The request did not finish".to_string())?
+    latency::reached("heard");
+    tauri::async_runtime::spawn_blocking(move || {
+        let text = speech::transcribe(&app, &samples, language);
+        latency::reached("recognized");
+        text
+    })
+    .await
+    .map_err(|_| "The request did not finish".to_string())?
 }
 
 fn allow(role: &str, channel: &str) -> Result<(), String> {
@@ -200,7 +223,17 @@ pub fn ipc(
             Value::Null
         }
         "settings:get" => settings::view_for(role, &shell.settings(), |_| false),
-        "guardian:status" => json!({ "privateSession": false }),
+        "guardian:status" => json!({ "privateSession": shell.private() }),
+        "guardian:setPrivate" => {
+            let on = input["on"]
+                .as_bool()
+                .ok_or("Invalid input for guardian:setPrivate")?;
+            // What was said in a private session is forgotten as it ends.
+            if shell.set_private(on) && !on {
+                app.state::<Desk>().forget_conversation();
+            }
+            json!({ "privateSession": on })
+        }
         // Focus mode is not in Rust yet.
         "focus:status" => json!({ "active": false }),
         "speech:status" => app.state::<Speech>().status_for(role),
@@ -238,13 +271,40 @@ pub fn ipc(
             Value::Bool(awaits_answer(&turns, chrono::Utc::now().timestamp_millis()))
         }
         "assistant:timers" => app.state::<Desk>().running(),
-        "assistant:history" => json!({ "entries": [], "total": 0 }),
-        "assistant:recall" | "suggestions:next" => Value::Null,
+        "assistant:history" => app.state::<Desk>().history_list(&input),
+        "assistant:recall" => app.state::<Desk>().recall(&input),
+        "assistant:clearHistory" => {
+            let count = app.state::<Desk>().clear_history()?;
+            shell::send(
+                &app,
+                shell::ASSISTANT,
+                "assistant:historyChanged",
+                Value::Null,
+            );
+            json!(count)
+        }
+        "assistant:deleteHistory" => {
+            let answer = app.state::<Desk>().delete_history(&input)?;
+            shell::send(
+                &app,
+                shell::ASSISTANT,
+                "assistant:historyChanged",
+                Value::Null,
+            );
+            answer
+        }
+        "suggestions:next" => Value::Null,
         "assistant:setPinned" => {
             shell.set_pinned(input["pinned"].as_bool().unwrap_or(false));
             Value::Null
         }
-        "assistant:setSpeaking" | "voice:micActive" => Value::Null,
+        "assistant:setSpeaking" => Value::Null,
+        "voice:micActive" => {
+            if input["active"] == true {
+                latency::reached("listening");
+            }
+            Value::Null
+        }
         "glow:set" => {
             glow::set(app.app_handle(), input["active"] == true);
             Value::Null

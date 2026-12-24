@@ -5,9 +5,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use beekeeper_core::actions::{
-    Battery, Confirmations, ErrorKind, FetchError, Machine, MediaAction, MediaOutcome, NoteBook,
-    Outcome, Pending, Picture, Platform, PowerAction, Run, SettingsPage, Stops, SystemError,
-    SystemInfo, Ticket, TimerBook, Volume, WeatherCache, answer, confirm, counted_down, submit,
+    Battery, Confirmations, ErrorKind, FetchError, HistoryBook, Machine, MediaAction, MediaOutcome,
+    NoteBook, Outcome, Pending, Picture, Platform, PowerAction, Run, SettingsPage, Stops,
+    SystemError, SystemInfo, Ticket, TimerBook, Volume, WeatherCache, answer, confirm,
+    counted_down, forget, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
@@ -450,12 +451,28 @@ fn read_only_refuses_changes_and_answers_questions() {
     assert_eq!(read.cards[0]["title"], "Volume 40%");
 }
 
+#[derive(Clone, Copy)]
+enum Meanwhile {
+    /// Saving is switched off.
+    Off,
+    /// Saving is switched on: the private session ends.
+    On,
+    /// The history is cleared.
+    Clear,
+}
+
 /// What the app keeps between requests.
 #[derive(Default)]
 struct Kept {
     weather: Mutex<WeatherCache>,
     timers: Mutex<TimerBook>,
     notes: Mutex<NoteBook>,
+    history: Mutex<HistoryBook>,
+    /// "Save conversation history" switched off, or a private session.
+    history_off: Cell<bool>,
+    history_asks: Cell<u32>,
+    /// What happens while the next request runs.
+    meanwhile: Cell<Option<Meanwhile>>,
     turns: Mutex<Vec<Turn>>,
     last_answer: Mutex<Option<(u64, String)>>,
     confirms: Arc<Mutex<Confirmations>>,
@@ -478,6 +495,7 @@ fn with_machine<T>(
     read_only_now: &dyn Fn() -> bool,
     answer: impl FnOnce(&Machine) -> T,
 ) -> T {
+    kept.history_asks.set(0);
     answer(&Machine {
         now: NOW + kept.at.get(),
         zone: &Utc,
@@ -490,6 +508,21 @@ fn with_machine<T>(
         weather: &kept.weather,
         timers: &kept.timers,
         notes: &kept.notes,
+        history: &kept.history,
+        keeps_history: &|| {
+            // What the test set up happens as the request ends, at its second ask.
+            if kept.history_asks.replace(kept.history_asks.get() + 1) == 1 {
+                match kept.meanwhile.take() {
+                    Some(Meanwhile::Off) => kept.history_off.set(true),
+                    Some(Meanwhile::On) => kept.history_off.set(false),
+                    Some(Meanwhile::Clear) => {
+                        kept.history.lock().unwrap().clear();
+                    }
+                    None => {}
+                }
+            }
+            !kept.history_off.get()
+        },
         turns: &kept.turns,
         last_answer: &kept.last_answer,
         save: &|| !kept.full_disk && !kept.held_once.replace(false),
@@ -567,6 +600,66 @@ fn help_lists_only_what_this_app_does() {
         let title = &answer["cards"][0]["title"];
         assert_ne!(title, "Not in this version yet", "{example}");
     }
+}
+
+#[test]
+fn asked_what_it_is_doing_it_says_that_nothing_runs() {
+    let said = send(
+        &Fake::default(),
+        &Kept::default(),
+        "what are you doing",
+        &json!({}),
+    );
+    assert_eq!(said["speech"], "Nothing is running.");
+    assert_eq!(said["cards"][0]["title"], "Nothing is running.");
+}
+
+#[test]
+fn requests_are_saved_with_what_the_answer_said_unless_saving_is_off() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    send(&fake, &kept, "what is 6 times 7", &json!({}));
+    kept.history_off.set(true);
+    send(&fake, &kept, "what is 1 plus 1", &json!({}));
+    kept.history_off.set(false);
+    send(&fake, &kept, "lock my pc", &json!({}));
+    let (rows, total) = kept.history.lock().unwrap().list(None, None);
+    assert_eq!(total, 2, "{rows:?}");
+    assert_eq!(rows[0]["text"], "lock my pc");
+    assert_eq!(rows[1]["text"], "what is 6 times 7");
+    assert_eq!(rows[1]["commandId"], "calculate");
+    assert!(
+        rows[1]["summary"].as_str().unwrap().contains("42"),
+        "{rows:?}"
+    );
+
+    // Switched off or on, or cleared, while the request ran: it is not kept.
+    for meanwhile in [Meanwhile::Off, Meanwhile::On, Meanwhile::Clear] {
+        kept.history_off.set(matches!(meanwhile, Meanwhile::On));
+        kept.meanwhile.set(Some(meanwhile));
+        send(&fake, &kept, "what is 2 plus 2", &json!({}));
+        let (rows, _) = kept.history.lock().unwrap().list(Some("2 plus 2"), None);
+        assert!(rows.is_empty(), "{rows:?}");
+    }
+}
+
+#[test]
+fn a_deleted_row_takes_its_turn_and_its_answer_with_it() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    send(&fake, &kept, "what is 6 times 7", &json!({}));
+    let row = kept.history.lock().unwrap().list(None, None).0[0]["id"].clone();
+    let (count, requests) = kept
+        .history
+        .lock()
+        .unwrap()
+        .remove(&[row.as_str().unwrap()])
+        .unwrap();
+    assert_eq!(count, 1);
+    forget(&kept.turns, &kept.last_answer, &requests);
+    assert!(kept.turns.lock().unwrap().is_empty());
+    let copied = send(&fake, &kept, "copy that", &json!({}));
+    assert_eq!(copied["cards"][0]["title"], "Nothing to copy yet");
 }
 
 #[test]
@@ -1197,8 +1290,25 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
     // "Save as" offers the file of the version shown, and writes only a .png that was chosen.
     assert_eq!(session.written(false), None);
     let shown = session.shown(Some(&png(4))).unwrap();
-    assert_eq!(save_chosen(&shown, "/home/me/a.PNG", &fake)["ok"], true);
-    assert_eq!(save_chosen(&shown, "/home/me/a.jpg", &fake)["ok"], false);
+    let never = || false;
+    assert_eq!(
+        save_chosen(&shown, "/home/me/a.PNG", &fake, &never, &never)["ok"],
+        true
+    );
+    assert_eq!(
+        save_chosen(&shown, "/home/me/a.jpg", &fake, &never, &never)["ok"],
+        false
+    );
+    // Read-only mode switched on, or "stop", while the dialog was open: nothing is written.
+    let now = || true;
+    assert_eq!(
+        save_chosen(&shown, "/home/me/b.png", &fake, &now, &never)["ok"],
+        false
+    );
+    assert_eq!(
+        save_chosen(&shown, "/home/me/c.png", &fake, &never, &now)["ok"],
+        false
+    );
     assert_eq!(session.shown(Some(b"GIF89a")), None);
     assert_eq!(fake.log.borrow()[5..], ["write /home/me/a.PNG"]);
 }

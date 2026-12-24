@@ -8,6 +8,7 @@ mod bridge;
 mod desk;
 mod dictation;
 mod glow;
+mod latency;
 mod microphone;
 mod onboarding;
 mod shell;

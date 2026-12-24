@@ -58,7 +58,7 @@ export const APP_ALIASES: readonly AppAlias[] = [
   },
   {
     display: 'Microsoft Edge',
-    phrases: ['edge', 'microsoft edge', 'ms edge'],
+    phrases: ['edge', 'microsoft edge', 'ms edge', 'edge browser'],
     names: ['microsoft edge'],
     processes: ['msedge'],
   },
@@ -71,9 +71,15 @@ export const APP_ALIASES: readonly AppAlias[] = [
   },
   {
     display: 'Firefox',
-    phrases: ['firefox', 'mozilla firefox', 'fire fox'],
+    phrases: ['firefox', 'mozilla firefox', 'fire fox', 'firefox browser'],
     names: ['firefox', 'mozilla firefox'],
     processes: ['firefox'],
+  },
+  {
+    display: 'Brave',
+    phrases: ['brave', 'brave browser'],
+    names: ['brave'],
+    processes: ['brave'],
   },
   {
     display: 'Microsoft Teams',

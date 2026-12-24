@@ -192,20 +192,29 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
       return list?.some(isTarget) ? list : null;
     };
 
+    /** Whether the walk has the scrolled window as one that may be taken: its title may have changed since. */
+    const takable = (list: readonly ProbedWindow[]): boolean => {
+      const now = list.find(isTarget);
+      return now !== undefined && !excluded(now);
+    };
+
     /** The last picture that was checked, for a stop that comes while one is taken again. */
     let checked: Frame | undefined;
     /**
      * A picture of the area, with the programs that are never touched blacked out while Guardian says so: the windows
-     * right before it and right after it say where they are. One whose walk fails is thrown away and taken again.
+     * right before it and right after it say where they are, and that the scrolled window may still be taken. One whose
+     * walk fails is thrown away and taken again.
      */
-    const grab = async (rect: PixelRect): Promise<Frame> => {
+    const grab = async (rect: PixelRect): Promise<Frame | null> => {
       for (let look = 1; ; look += 1) {
-        const before = deps.cover() ? await around() : undefined;
+        const before = await around();
         const picture = grabber.grab(rect);
         const frame = { width: picture.width, height: picture.height, data: picture.bitmap };
-        if (before === undefined) return frame;
         const after = await around();
         if (before && after) {
+          // A window that became one never to be taken (as a page may retitle it) gives no picture.
+          if (!takable(before) || !takable(after)) return null;
+          if (!deps.cover()) return (checked = frame);
           const parts = [
             ...excludedParts(before, rect, excluded),
             ...excludedParts(after, rect, excluded),
@@ -217,7 +226,10 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
               : { ...frame, data: paintBoxes(frame.data, frame.width, frame.height, boxes) };
           return checked;
         }
-        if (look === LOOKS) throw new CaptureNotChecked();
+        if (look === LOOKS) {
+          if (deps.cover()) throw new CaptureNotChecked();
+          return null;
+        }
         await wait(LOOK_AGAIN_MS);
         if (signal.aborted && checked) return checked;
       }
@@ -264,6 +276,10 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
       unmark = deps.mark(display.bounds);
       // Windows may hand over the keys a moment late: it is asked a few times before giving up.
       for (let look = 1; ; look += 1) {
+        // Its title may have changed while it was waited for.
+        const list = await survey(wait, window);
+        if (stopped()) return { status: 'stopped' };
+        if (list?.some(isTarget) && !takable(list)) return { status: 'not-allowed' };
         const active = await deps.windows.activate(window, signal);
         if (stopped()) return { status: 'stopped' };
         if (active) break;

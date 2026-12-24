@@ -164,6 +164,7 @@ import { createSystemApi } from './system';
 import { programsOfKnownApp } from './system/appAliases';
 import { programsOf } from './system/appPrograms';
 import { createLazyAttributesPort } from './system/attributes';
+import { createBrowserOpener } from './system/browsers';
 import { createClipboardForeground } from './system/clipboardForeground';
 import { createDiskSealedFiles } from './system/clipboardFiles';
 import { createLazyClipboardProbe } from './system/clipboardProbe';
@@ -178,6 +179,7 @@ import { createLazyNoReplaceMove } from './system/noReplaceMove';
 import { createLazyPlaceFile } from './system/placeFile';
 import { programName } from './system/programNames';
 import { flushWhenTheSessionEnds } from './system/sessionEnd';
+import { nodeFs } from './system/systemFs';
 import { createElectronTrash } from './system/trash.electron';
 import { createCommandRunner } from './system/commandRunner';
 import { createLazyWindowPlacer } from './system/windowPlacer';
@@ -873,6 +875,11 @@ export function bootstrap(mainDir: string): AppContext {
       startCapture: (source) => void features?.studio.capture(source),
       openCaptureStudio: (shot) => void features?.studio.openFile(shot, 'voice'),
       startDictation: () => features?.dictation.toggle('voice'),
+      // As with shell.openExternal above, a test run starts no browser unless it asks for the real one.
+      openInBrowser:
+        e2e && process.env['BEEKEEPER_E2E_BROWSER'] !== '1'
+          ? () => Promise.resolve(true)
+          : createBrowserOpener({ logger, exists: (path) => nodeFs.exists(path) }).open,
       logger,
     }),
     // Late-bound: the Queen is made once the IPC router exists.
