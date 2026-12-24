@@ -82,6 +82,8 @@ struct Fake {
     /// Looking for files is switched off while the files are looked at.
     switched_off_while_looking: bool,
     files_off: Cell<bool>,
+    /// How long an app takes to start.
+    launch_ms: u64,
     /// One more installed app, by this name.
     extra_app: Option<&'static str>,
 }
@@ -459,6 +461,7 @@ impl Platform for Fake {
     }
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
         self.note(format!("launch {}", app.target));
+        std::thread::sleep(std::time::Duration::from_millis(self.launch_ms));
         if self.launch_fails {
             return Err(SystemError::new(ErrorKind::Failed, "It did not start."));
         }
@@ -3648,6 +3651,61 @@ fn saved_morning(steps: Value) -> (String, String) {
         json!({ "version": 1, "records": records }).to_string(),
         json!({ "version": 1, "phrases": { "w1": "Morning routine, please" } }).to_string(),
     )
+}
+
+#[test]
+fn a_stopped_workflow_asks_nothing_and_leaves_no_skipped_step_to_follow() {
+    let step = |tool: &str, args: Value| json!({ "id": tool, "tool": tool, "args": args, "maxRisk": "low" });
+    let open = step("open_app", json!({ "name": "chrome" }));
+    let on = json!({ "workflows": { "enabled": true } });
+
+    // Stopped while the steps were judged: the window never comes up.
+    let kept = Kept::default();
+    let fake = Fake {
+        workflows: Some(saved_morning(json!([open.clone()]))),
+        yes_in_window: true,
+        esc: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    send(&fake, &kept, "morning routine", &on);
+    assert!(fake.log.take().is_empty());
+
+    // Stopped by the first step: the second is nothing for "open that in brave" to open.
+    let kept = Kept::default();
+    let search = step("search_web", json!({ "query": "unreached tail" }));
+    let fake = Fake {
+        workflows: Some(saved_morning(json!([open, search]))),
+        yes_in_window: true,
+        launch_stopped: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    send(&fake, &kept, "morning routine", &on);
+    send(&fake, &kept, "open that in brave", &on);
+    // Asked about, and only the launch was done: the skipped search is nothing to open.
+    assert_eq!(fake.log.take()[1..], ["launch Google Chrome.lnk"]);
+}
+
+#[test]
+fn a_timer_of_a_later_step_starts_when_the_step_is_reached() {
+    let step = |tool: &str, args: Value| json!({ "id": tool, "tool": tool, "args": args, "maxRisk": "low" });
+    let kept = Kept::default();
+    let fake = Fake {
+        workflows: Some(saved_morning(json!([
+            step("open_app", json!({ "name": "chrome" })),
+            step("start_timer", json!({ "seconds": 60 })),
+        ]))),
+        yes_in_window: true,
+        launch_ms: 60,
+        ..Fake::default()
+    };
+    let on = json!({ "workflows": { "enabled": true } });
+    send(&fake, &kept, "morning routine", &on);
+    let timer = kept.timers.lock().unwrap().list(NOW).remove(0);
+    assert!(
+        timer.ends_at >= (NOW + 60 + 60_000) as f64,
+        "{}",
+        timer.ends_at
+    );
 }
 
 #[test]

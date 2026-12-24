@@ -1,6 +1,8 @@
 //! "search for cats and close Discord": the search, and the step that it goes on to (`searchAndStep`, `searchOnly` of
 //! `assistantService.ts`).
 
+use std::time::Instant;
+
 use serde_json::{Value, json};
 
 use super::{Outcome, Run, answer, answer_text, changes};
@@ -157,12 +159,20 @@ pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> InTurn {
     let mut question = None;
     let mut said = None;
     let mut last_answer = run.last_answer.clone();
+    let started = Instant::now();
     for (at, (words, intent)) in steps.iter().enumerate() {
         if run.ticket.ended() {
             break;
         }
+        // What a step starts, a timer say, starts as the step is reached, after those before it.
+        let since = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+        let later = Context {
+            now: run.context.now.saturating_add(since),
+            ..*run.context
+        };
         // "copy that" in a later step means what an earlier one answered.
         let now = Run {
+            context: &later,
             last_answer: last_answer.clone(),
             ..*run
         };
