@@ -29,7 +29,7 @@ fn turn(words: &str) -> Turn {
 /// What `words` stand for after the requests `before`, parsed: the command and its slots.
 fn after(before: &[&str], words: &str) -> Option<(&'static str, serde_json::Value)> {
     let turns: Vec<Turn> = before.iter().map(|words| turn(words)).collect();
-    let written = refer_back(words, &turns)?;
+    let written = refer_back(words, &turns, 0)?;
     let context = Context {
         now: 0,
         zone: &Utc,
@@ -82,7 +82,58 @@ fn other_words_are_left_as_they_are() {
     assert_eq!(after(&["what time is it"], "open that in brave"), None);
     // Nothing to open in a browser: an app that is no site.
     assert_eq!(after(&["open notepad"], "open that in brave"), None);
-    assert_eq!(refer_back("open that in brave", &[]), None);
+    assert_eq!(refer_back("open that in brave", &[], 0), None);
+}
+
+#[test]
+fn hindi_and_hinglish_point_back_the_same_way() {
+    let (id, slots) = after(&["search for lofi"], "isko brave mein kholo").unwrap();
+    assert_eq!(
+        (id, slots["browser"].as_str()),
+        ("web-search", Some("brave"))
+    );
+    let (id, slots) = after(&["search for lofi"], "इसे क्रोम में खोलो").unwrap();
+    assert_eq!(
+        (id, slots["browser"].as_str()),
+        ("web-search", Some("chrome"))
+    );
+    for words in ["wahi youtube pe chalao", "वही यूट्यूब पर चलाओ"] {
+        let (id, slots) = after(&["search for lofi"], words).unwrap();
+        assert_eq!(
+            (id, slots["query"].as_str()),
+            ("youtube", Some("lofi")),
+            "{words}"
+        );
+    }
+}
+
+#[test]
+fn a_bit_more_is_the_step_just_taken() {
+    let step = |before: &str, words: &str| {
+        after(&[before], words).map(|(id, slots)| (id, slots["direction"].clone()))
+    };
+    for (before, words, direction) in [
+        ("volume down", "a bit more", "down"),
+        ("volume up", "more", "up"),
+        ("volume 30", "thoda aur", "up"),
+        ("volume up", "even quieter", "down"),
+        ("volume down", "थोड़ा और बढ़ाओ", "up"),
+        ("brightness up", "aur kam karo", "down"),
+    ] {
+        let target = before.split(' ').next().unwrap();
+        assert_eq!(
+            step(before, words),
+            Some((target, json!(direction))),
+            "{before} / {words}"
+        );
+    }
+    // Only right after a step of its own kind.
+    assert_eq!(step("what time is it", "a bit more"), None);
+    assert_eq!(step("volume down", "even brighter"), None);
+    assert_eq!(
+        refer_back("more", &[turn("volume up")], 3 * 60 * 1000),
+        None
+    );
 }
 
 #[test]

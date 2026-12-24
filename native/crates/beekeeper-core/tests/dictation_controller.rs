@@ -8,7 +8,7 @@ use beekeeper_core::dictation::controller::{
     Alarm, Cancel, Dictation, Phase, Ports, Source, Target, Timer, Typed,
 };
 use beekeeper_core::dictation::text::post_process;
-use beekeeper_core::dictation::{messages, privileged};
+use beekeeper_core::dictation::{listening_reads, messages, privileged, reads_again};
 use serde_json::{Value, json};
 
 const EDITOR: Target = Target { id: 7, pid: 70 };
@@ -51,6 +51,10 @@ struct App {
     listening: Cell<u64>,
     /// While a phrase is typed: cancelled, then asked for again.
     restart_while_typing: Cell<bool>,
+    /// While a phrase is typed: stopped, the wait for the end of it runs out, and Esc is pressed.
+    stop_then_esc_while_typing: Cell<bool>,
+    /// While a phrase is typed: the hearing ends once more, and Esc is pressed.
+    end_again_while_typing: Cell<bool>,
     me: RefCell<Weak<Dictation<App>>>,
 }
 
@@ -191,6 +195,26 @@ impl Ports for App {
             me.cancel(Cancel::User);
             me.toggle(Source::Hotkey);
             return Typed::Stopped(0);
+        }
+        if self.stop_then_esc_while_typing.replace(false)
+            && let Some(me) = self.me.borrow().upgrade()
+        {
+            me.finish();
+            let (_, stop) = last(&me, Timer::Stop);
+            me.expired(stop);
+            me.cancel(Cancel::Escape);
+            if !go_on() {
+                return Typed::Stopped(0);
+            }
+        }
+        if self.end_again_while_typing.replace(false)
+            && let Some(me) = self.me.borrow().upgrade()
+        {
+            me.heard_end(self.listening.get(), Ok(()));
+            me.cancel(Cancel::Escape);
+            if !go_on() {
+                return Typed::Stopped(0);
+            }
         }
         if let Some(after) = self.recycled_after.get() {
             self.front.set(Some(Target {
@@ -738,6 +762,27 @@ fn a_phrase_that_takes_a_while_to_read_does_not_end_the_dictation() {
 }
 
 #[test]
+fn speech_heard_by_its_level_keeps_a_dictation_while_its_words_are_late() {
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_partial(heard, "one");
+    dictation.heard_phrase(heard, "one");
+    // Speaking again: loud at once, its words a chunk of the recogniser later.
+    for at in 0..5 {
+        dictation.ports().now.set(1900 + at * 40);
+        dictation.heard_level(heard, 0.2);
+    }
+    let (_, quiet) = last(&dictation, Timer::Quiet);
+    dictation.ports().now.set(2100);
+    dictation.expired(quiet);
+    assert!(!dictation.ports().has("finish listening"));
+    // Silent from then on: it ends after the silence of the settings.
+    let (_, quiet) = last(&dictation, Timer::Quiet);
+    dictation.ports().now.set(4100);
+    dictation.expired(quiet);
+    assert!(dictation.ports().has("finish listening"));
+}
+
+#[test]
 fn an_app_that_never_ends_the_hearing_is_given_up_on_with_what_it_typed() {
     let (dictation, heard) = heard_by_the_app();
     dictation.heard_phrase(heard, "kept");
@@ -775,13 +820,23 @@ fn phrases_read_as_one_text_however_they_are_paused() {
     for phrases in [
         &["well hyphen", "known"][..],
         &["hello", "comma how are you"],
+        &["hello comma", "how are you"],
         &["open quote fine", "close quote then full stop", "the next"],
+        &["open bracket", "hello", "close bracket"],
         &["first line new line", "second"],
+        // A command that the pause splits.
+        &["full", "stop"],
+        &["new", "line hello"],
+        // A hesitation between the halves changes nothing.
+        &["hello full um", "stop"],
+        // The mark said takes the place of what the recogniser put at the pause.
+        &["Hello.", "comma how are you?"],
     ] {
         let (dictation, heard) = heard_by_the_app();
         for phrase in phrases {
             dictation.heard_phrase(heard, phrase);
         }
+        dictation.heard_end(heard, Ok(()));
         let typed: String = written(&dictation)
             .iter()
             .map(|line| {
@@ -794,6 +849,181 @@ fn phrases_read_as_one_text_however_they_are_paused() {
             "{phrases:?}"
         );
     }
+}
+
+/// Words and spoken commands, some of which begin others, and words that change how a command is read.
+const WORDS: &[&str] = &[
+    "hello",
+    "world",
+    "the",
+    "a",
+    "full",
+    "stop",
+    "new",
+    "line",
+    "open",
+    "close",
+    "quote",
+    "bracket",
+    "comma",
+    "question",
+    "mark",
+    "colon",
+    "literal",
+    "next",
+    "paragraph",
+    "hyphen",
+    "um",
+];
+
+#[test]
+fn any_pauses_give_the_text_of_the_whole_utterance() {
+    let seed = 0x5eed_u64;
+    let mut random = seed;
+    let mut below = move |n: usize| {
+        random = random
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        usize::try_from(random >> 33).expect("small") % n
+    };
+    for round in 0..2000 {
+        let phrases: Vec<String> = (0..2 + below(3))
+            .map(|_| {
+                (0..1 + below(3))
+                    .map(|_| WORDS[below(WORDS.len())])
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect();
+        let (dictation, heard) = heard_by_the_app();
+        for phrase in &phrases {
+            dictation.heard_phrase(heard, phrase);
+        }
+        dictation.heard_end(heard, Ok(()));
+        let typed: String = written(&dictation)
+            .iter()
+            .map(|line| {
+                serde_json::from_str::<String>(&line["type 7 ".len()..]).expect("what was typed")
+            })
+            .collect();
+        assert_eq!(
+            typed,
+            post_process(&phrases.join(" "), true, None),
+            "seed {seed:#x}, round {round}: {phrases:?}"
+        );
+    }
+}
+
+#[test]
+fn a_second_end_of_a_hearing_does_not_take_esc_from_the_first() {
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_phrase(heard, "What is next");
+    dictation.ports().end_again_while_typing.set(true);
+    // The words that were held are typed at the end; the hearing ends again meanwhile, and Esc is pressed.
+    dictation.heard_end(heard, Ok(()));
+    assert!(dictation.ports().has("status cancelled"));
+    assert!(!dictation.ports().has("status done"));
+}
+
+#[test]
+fn a_command_split_by_a_pause_waits_for_its_other_half() {
+    // The recogniser ends each phrase with its own punctuation.
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_phrase(heard, "I am done full.");
+    dictation.heard_phrase(heard, "Stop.");
+    dictation.heard_end(heard, Ok(()));
+    assert_eq!(
+        written(&dictation),
+        ["type 7 \"I am done\"", "type 7 \".\""]
+    );
+
+    // Words that only looked like the start of one are typed with what comes next.
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_phrase(heard, "Please open");
+    assert_eq!(written(&dictation), ["type 7 \"Please\""]);
+    dictation.heard_phrase(heard, "the window, and a new");
+    dictation.heard_end(heard, Ok(()));
+    assert_eq!(
+        written(&dictation),
+        [
+            "type 7 \"Please\"",
+            "type 7 \" open the window, and a new\""
+        ]
+    );
+
+    // And at the end, where nothing comes.
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_phrase(heard, "What is next");
+    dictation.heard_end(heard, Ok(()));
+    assert_eq!(
+        written(&dictation),
+        ["type 7 \"What is\"", "type 7 \" next\""]
+    );
+}
+
+#[test]
+fn what_goes_to_the_clipboard_is_punctuated_as_typed() {
+    let (dictation, heard) = heard_by_the_app();
+    dictation.ports().front.set(Some(CHAT));
+    for phrase in ["hello", "comma", "world"] {
+        dictation.heard_phrase(heard, phrase);
+    }
+    dictation.heard_end(heard, Ok(()));
+    assert_eq!(written(&dictation), ["copy \"Hello, world\""]);
+}
+
+#[test]
+fn a_failure_does_not_lose_what_could_not_be_typed_unsaid() {
+    for (no_clipboard, message) in [(false, messages::CUT_COPIED), (true, messages::LOST)] {
+        let (dictation, heard) = heard_by_the_app();
+        dictation.ports().no_clipboard.set(no_clipboard);
+        dictation.heard_phrase(heard, "one");
+        dictation.ports().front.set(Some(CHAT));
+        dictation.heard_phrase(heard, "two");
+        dictation.heard_end(heard, Err("The microphone stopped: unplugged".to_string()));
+        assert!(
+            dictation.ports().has(&format!("status error {message}")),
+            "{message}"
+        );
+    }
+}
+
+#[test]
+fn esc_still_stops_a_phrase_that_is_typed_past_the_wait_after_a_stop() {
+    let (dictation, heard) = heard_by_the_app();
+    dictation.ports().stop_then_esc_while_typing.set(true);
+    dictation.heard_phrase(heard, "one");
+    assert!(dictation.ports().has("status cancelled"));
+    assert!(!dictation.ports().has("status done"));
+}
+
+#[test]
+fn the_app_hears_a_dictation_only_in_a_language_that_it_reads() {
+    let reads = |dictation: &str, voice: &str, whisper| {
+        let settings =
+            json!({ "dictation": { "language": dictation }, "voice": { "language": voice } });
+        listening_reads(&settings, whisper)
+    };
+    assert!(reads("inherit", "en", true));
+    assert!(reads("en", "auto", true));
+    assert!(!reads("hi", "auto", true));
+    // Auto is English and Hindi: where the voice is set to English, only the pill's recording reads Hindi.
+    assert!(!reads("auto", "en", true));
+    assert!(reads("auto", "auto", true));
+    assert!(
+        reads("auto", "en", false),
+        "without Whisper, English is better than nothing"
+    );
+    // What is heard is read again with Whisper in the voice's language, but not a dictation set to English.
+    let again = |dictation: &str, voice: &str, dictating| {
+        let settings =
+            json!({ "dictation": { "language": dictation }, "voice": { "language": voice } });
+        reads_again(&settings, dictating)
+    };
+    assert!(again("inherit", "auto", true));
+    assert!(!again("en", "auto", true));
+    assert!(again("en", "auto", false), "a request to the bar");
+    assert!(!again("auto", "en", true));
 }
 
 #[test]
