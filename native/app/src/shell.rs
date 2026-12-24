@@ -395,9 +395,10 @@ fn repaint(app: &AppHandle) {
     }
 }
 
-/// The windows besides the bar's that hear of the settings and the look while they are there.
+/// The windows besides the bar's that hear of the settings and the look while they are there (`send` drops what a page
+/// may not hear).
 fn other_pages(app: &AppHandle) -> impl Iterator<Item = &'static str> {
-    [STUDIO, ONBOARDING]
+    [STUDIO, ONBOARDING, dictation::PILL]
         .into_iter()
         .filter(|page| app.get_webview_window(page).is_some())
 }
