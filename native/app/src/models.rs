@@ -254,16 +254,19 @@ impl Models {
         }
         let patch = setup::patch(&app.state::<Shell>().settings(), &choice)?;
         let settings = shell::change_settings(app, SETTINGS, &patch)?;
-        if choice == Choice::Local
-            && let Some(local) = &self.local
-        {
-            lock(&local.server).failed = false;
-            if let Err(error) = fs::remove_file(&self.cancelled)
-                && error.kind() != io::ErrorKind::NotFound
-            {
-                eprintln!("The next start won't resume the download: {error}");
+        if let Some(local) = &self.local {
+            if choice == Choice::Local {
+                lock(&local.server).failed = false;
+                if let Err(error) = fs::remove_file(&self.cancelled)
+                    && error.kind() != io::ErrorKind::NotFound
+                {
+                    eprintln!("The next start won't resume the download: {error}");
+                }
+                local.packs.ensure(PACK);
+            } else {
+                // Its download ends too; chosen again, it goes on from there.
+                local.packs.cancel(PACK);
             }
-            local.packs.ensure(PACK);
         }
         // The settings apply on the main thread a moment later, and a retry changes none: the server follows the choice
         // here too (c-adv 065009 F3, F4).
