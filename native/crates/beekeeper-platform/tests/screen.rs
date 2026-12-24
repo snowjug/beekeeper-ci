@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use beekeeper_core::actions::{ErrorKind, Platform};
 use beekeeper_core::scroll::engine::Area;
@@ -62,6 +63,37 @@ fn capture_studio_saves_into_the_set_folder_and_else_into_pictures() {
     let kept = platform.save_capture("Beekeeper", b"three").unwrap();
     assert_eq!(kept, pictures.join("Beekeeper.png").to_string_lossy());
     assert!(platform.overwrite_picture(&path, b"four").is_err());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_save_stopped_or_held_back_on_the_way_writes_nothing() {
+    let root = folder("revoked");
+    let pictures = root.join("Beekeeper");
+    let platform = SystemPlatform::new(root.join("data"), Some(pictures.clone()));
+    // Revoked from the `asked`th time the gate is asked: after the set folder failed (as one on a share that hangs),
+    // then, with that folder gone, once the file is made.
+    let from = |asked: u32| {
+        let times = AtomicU32::new(0);
+        move || times.fetch_add(1, Ordering::SeqCst) >= asked
+    };
+    fs::write(root.join("file"), b"x").unwrap();
+    for (folder, asked) in [(Some(root.join("file").join("no")), 1), (None, 2)] {
+        platform.set_capture_folder(folder);
+        let stopped = guarded(
+            from(asked),
+            || false,
+            || platform.save_capture("Beekeeper", b"one"),
+        );
+        let locked = guarded(
+            || false,
+            from(asked),
+            || platform.save_capture("Beekeeper", b"one"),
+        );
+        assert!(stopped.is_err());
+        assert_eq!(locked.unwrap_err().kind, ErrorKind::ReadOnly);
+        assert!(!pictures.join("Beekeeper.png").exists());
+    }
     let _ = fs::remove_dir_all(&root);
 }
 
