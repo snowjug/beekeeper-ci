@@ -1746,6 +1746,88 @@
     "lines": [
       [
         [
+          "password: alice@example.com!PrivateSuffix9 now"
+        ],
+        100
+      ]
+    ],
+    "padding": 0,
+    "size": null,
+    "regions": [
+      {
+        "rect": {
+          "x": 100,
+          "y": 100,
+          "width": 320,
+          "height": 20
+        },
+        "kind": "email",
+        "label": "Email address"
+      }
+    ]
+  },
+  {
+    "lines": [
+      [
+        [
+          "token=9876543210abcdefghij1234567890"
+        ],
+        100
+      ]
+    ],
+    "padding": 0,
+    "size": null,
+    "regions": [
+      {
+        "rect": {
+          "x": 0,
+          "y": 100,
+          "width": 360,
+          "height": 20
+        },
+        "kind": "secret",
+        "label": "Token or key"
+      }
+    ]
+  },
+  {
+    "lines": [
+      [
+        [
+          "+91 98765 43210 9876543210"
+        ],
+        100
+      ]
+    ],
+    "padding": 0,
+    "size": null,
+    "regions": [
+      {
+        "rect": {
+          "x": 0,
+          "y": 100,
+          "width": 150,
+          "height": 20
+        },
+        "kind": "phone",
+        "label": "Phone number"
+      },
+      {
+        "rect": {
+          "x": 160,
+          "y": 100,
+          "width": 100,
+          "height": 20
+        },
+        "kind": "phone",
+        "label": "Phone number"
+      }
+    ]
+  },
+  {
+    "lines": [
+      [
+        [
           "key ",
           "gh",
           "p_ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef1234",
