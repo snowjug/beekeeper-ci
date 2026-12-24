@@ -7,7 +7,6 @@
 
 pub mod assistant;
 pub mod datetime;
-pub mod early;
 pub mod info;
 pub mod normalize;
 pub mod productivity;

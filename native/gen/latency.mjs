@@ -87,7 +87,6 @@ export function measures(request, speechEndMs) {
   return {
     shown: request.shown ?? null,
     listening: request.listening ?? null,
-    early: minus(request.early, spoken),
     endOfSpeech: minus(request.heard, spoken),
     recognition: minus(request.recognized, request.heard),
     action: minus(request.acted, request.asked),
@@ -98,7 +97,6 @@ export function measures(request, speechEndMs) {
 const ROWS = [
   ['shown', 'bar shown'],
   ['listening', 'listening'],
-  ['early', 'early start, from the last word'],
   ['endOfSpeech', 'silence waited'],
   ['recognition', 'recognition'],
   ['action', 'action'],
