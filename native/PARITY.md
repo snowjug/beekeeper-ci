@@ -199,7 +199,8 @@ under 1 s on the owner's budget; `ready` once the bar's page has its settings an
 Measured on real Windows (CI, 2026-12-24): the bar is shown 16–26 ms after the shortcut (budget 100); a typed request
 acts 47 ms after Enter for a command and 82 ms for starting an app. With synthesized speech the wake word fired 433 ms
 after the phrase (budget 300), and from the last word to the decision took 310 ms, all of it silence waited (budget 150).
-The time from the shortcut to listening is measured from the next run on. The voice path is timed by itself, stage by
+The next run (hive-all `0c9e7e1`) heard from 48 to 107 ms after the shortcut (budget 300), the first time the slowest,
+and acted 291 to 338 ms after the last word, 650 ms for the first request. The voice path is timed by itself, stage by
 stage (`beekeeper-speech`'s `listen_bench`: wake, first words, last word to the decision), in CI with a budget of 700 ms
 for the median. On the Linux build machine (31 spoken requests, processors shared with other builds) the last word to the
 decision took 432 ms in the median and 1.2 s for the slowest tenth, about 0.3 s of it waiting for silence.
