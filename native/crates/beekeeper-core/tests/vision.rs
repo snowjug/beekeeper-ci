@@ -2,7 +2,7 @@ use beekeeper_core::actions::FetchError;
 use beekeeper_core::llm::{Provider, vision_providers};
 use beekeeper_core::settings::{defaults, patched};
 use beekeeper_core::smart::Post;
-use beekeeper_core::vision::{Question, Told, ask, request};
+use beekeeper_core::vision::{Question, Told, ask, may_send, request};
 use serde_json::{Value, json};
 
 fn settings(ai: Value) -> Value {
@@ -90,21 +90,37 @@ fn asked(
     answers: Vec<Answer>,
     ended_after: usize,
 ) -> (Vec<Told>, Vec<String>) {
+    asked_while(providers, ai, None, answers, ended_after)
+}
+
+/// As `asked`, with the settings changed to `later` while the first model is asked.
+fn asked_while(
+    providers: Vec<Provider>,
+    ai: Value,
+    later: Option<Value>,
+    answers: Vec<Answer>,
+    ended_after: usize,
+) -> (Vec<Told>, Vec<String>) {
     let settings = settings(ai);
     let question = Question {
         image: "data:,",
         words: None,
         settings: &settings,
     };
+    let now = std::cell::RefCell::new(settings.clone());
     let told = std::cell::RefCell::new(Vec::new());
     let mut models = Vec::new();
     let mut answers = answers.into_iter();
     ask(
         providers,
         &question,
-        |post: &Post, line: &mut dyn FnMut(&str) -> bool| {
+        &|provider| may_send(provider, &now.borrow()),
+        |_: &Provider, post: &Post, line: &mut dyn FnMut(&str) -> bool| {
             let body: Value = serde_json::from_str(&post.body).unwrap();
             models.push(body["model"].as_str().unwrap().to_string());
+            if let Some(later) = &later {
+                *now.borrow_mut() = self::settings(later.clone());
+            }
             let (lines, status) = answers.next().unwrap();
             for text in lines {
                 if !line(text) {
@@ -232,6 +248,63 @@ fn a_stopped_question_tells_nothing_more_and_asks_no_other_model() {
     );
     assert_eq!(told, [delta("One")]);
     assert_eq!(models, ["a"]);
+}
+
+#[test]
+fn a_picture_is_not_sent_off_this_pc_once_a_setting_says_so_meanwhile() {
+    for later in [
+        json!({ "localOnly": true }),
+        json!({ "monthlyLimitUsd": 5 }),
+    ] {
+        let (told, models) = asked_while(
+            vec![provider("here", true), provider("cloud", false)],
+            json!({}),
+            Some(later),
+            vec![(vec![], Err(FetchError::Timeout))],
+            usize::MAX,
+        );
+        assert_eq!(models, ["here"]);
+        assert_eq!(
+            told,
+            [Told::Error(
+                "here could not answer: it took too long. Check it in Settings > AI.".into()
+            )]
+        );
+    }
+}
+
+#[test]
+fn an_error_said_in_the_answer_is_not_taken_for_its_end() {
+    let part = r#"data: {"choices":[{"delta":{"content":"Half"}}]}"#;
+    let error = r#"data: {"error":{"message":"overloaded"}}"#;
+    let (told, models) = asked(
+        vec![provider("a", true), provider("b", true)],
+        json!({}),
+        vec![(vec![part, error, "data: [DONE]"], Ok(200))],
+        usize::MAX,
+    );
+    assert_eq!(
+        told,
+        [delta("Half"), Told::Error("The answer broke off.".into())]
+    );
+    assert_eq!(models, ["a"]);
+
+    // Before any words, the next model is asked.
+    let (told, models) = asked(
+        vec![provider("a", true), provider("b", true)],
+        json!({}),
+        vec![(vec![error], Ok(200)), (vec![part], Ok(200))],
+        usize::MAX,
+    );
+    assert_eq!(
+        told,
+        [
+            Told::Notice("Switched from a to b: it had a problem.".into()),
+            delta("Half"),
+            Told::Done,
+        ]
+    );
+    assert_eq!(models, ["a", "b"]);
 }
 
 #[test]

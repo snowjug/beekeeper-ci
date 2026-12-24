@@ -48,6 +48,12 @@ describe('the bridge of the Rust app', () => {
     }
     expect(commands).toEqual(['ipc', 'ipc_slow', 'ipc', 'ipc_slow']);
   });
+  it('takes the turn of a question to a model in the order it came', async () => {
+    const { bridge, commands } = load([], 'circle');
+    await bridge.invoke('circle:askAi', {});
+    await bridge.invoke('circle:stopAi', {});
+    expect(commands).toEqual(['ipc', 'ipc']);
+  });
   it('hands on the events that came before the page listened in their order, across channels', async () => {
     const { bridge, emit } = load([
       ['assistant:show', true],
