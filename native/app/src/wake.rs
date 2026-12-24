@@ -12,7 +12,7 @@ use beekeeper_core::listener::{WakeProblem, WakeReport, keep_listening};
 use beekeeper_core::wake;
 use beekeeper_core::wake_model::{ModelDownload, WAKE_MODEL};
 use beekeeper_platform::Https;
-use beekeeper_speech::model::{self, ModelError, unpacked};
+use beekeeper_speech::model::{self, unpacked_or_fetched};
 use beekeeper_speech::vosk::{LIBRARY_NAME, Model, Vosk};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
@@ -210,16 +210,8 @@ fn model_of(app: &AppHandle) -> Result<Model, (WakeProblem, String)> {
         Some(path) => PathBuf::from(path),
         None => {
             let download = &app.state::<Wake>().model;
-            let mut folder = unpacked(&WAKE_MODEL, &download.archive(), download.own());
-            if let Err(ModelError::Changed(archive)) = &folder {
-                // Corrupt: the Electron app's takes its place, or it is downloaded again.
-                download.reject(archive);
-                folder = unpacked(&WAKE_MODEL, &download.archive(), download.own());
-                if matches!(folder, Err(ModelError::Missing(_))) {
-                    download.ensure();
-                }
-            }
-            folder.map_err(|error| no_model(error.to_string()))?
+            unpacked_or_fetched(&WAKE_MODEL, download)
+                .map_err(|error| no_model(error.to_string()))?
         }
     };
     vosk.model(&folder)
