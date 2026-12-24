@@ -110,6 +110,10 @@ impl Browser {
 pub trait Platform {
     /// Opens an http(s) address in the default browser; false when it could not.
     fn open_url(&self, url: &str) -> bool;
+    /// Opens a draft in the mail app: `link` is a `mailto:` of an address alone; false when it could not.
+    fn open_mail(&self, _link: &str) -> bool {
+        false
+    }
     /// Opens an http(s) address in the named browser; false when it is not on this PC or did not start.
     fn open_in(&self, _browser: Browser, _url: &str) -> bool {
         false

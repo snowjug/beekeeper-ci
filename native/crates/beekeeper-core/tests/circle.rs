@@ -160,7 +160,7 @@ fn smart_actions_open_copy_remind_and_calculate() {
     }
     assert_eq!(
         act("email", " a.b%c@example.co.uk "),
-        Smart::Open("mailto:a.b%25c@example.co.uk".into())
+        Smart::Mail("mailto:a.b%25c@example.co.uk".into())
     );
     for no in ["a@b", "a..b@example.com", "a@-example.com", "x@example.c1"] {
         assert!(matches!(act("email", no), Smart::Refused(_)), "{no}");
@@ -181,7 +181,7 @@ fn smart_actions_open_copy_remind_and_calculate() {
         act("math", "1000 * 1.5"),
         Smart::Calculated {
             result: "1,500".into(),
-            message: "1000 * 1.5 = 1,500 (copied)".into()
+            message: "1000 * 1.5 = 1,500".into()
         }
     );
     assert!(matches!(act("math", "hello"), Smart::Refused(_)));
