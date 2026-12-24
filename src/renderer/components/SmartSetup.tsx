@@ -1,7 +1,8 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from '@renderer/components/Button';
-import { SelectField } from '@renderer/components/forms';
+import { Segmented, SelectField } from '@renderer/components/forms';
 import { Icon } from '@renderer/components/Icon';
+import { Toggle } from '@renderer/components/Toggle';
 import { formatBytes } from '@renderer/lib/format';
 import type { SmartSetupController } from '@renderer/lib/useSmartSetup';
 import { ChoiceCard } from '@renderer/onboarding/components/ChoiceCard';
@@ -184,6 +185,49 @@ function OllamaPanel({ setup, status }: { setup: SmartSetupController; status: L
   );
 }
 
+/** Whether what is asked is done, and not only answered: each step asked about first, or only the risky ones. */
+function ActPanel({ setup, status }: { setup: SmartSetupController; status: LlmStatus }) {
+  return (
+    <div className="flex flex-col gap-2.5 rounded-card border border-line bg-raised px-3.5 py-3">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-[14px] font-semibold text-fg">Do what you ask</p>
+          <p className="text-[12.5px] text-fg-muted">
+            {status.acts ? 'Opens, searches and changes things for you.' : 'Answers only.'}
+          </p>
+        </div>
+        <Toggle
+          label="Do what you ask"
+          checked={status.acts}
+          disabled={setup.busy}
+          onChange={(on) => setup.act({ on })}
+        />
+      </div>
+      {status.acts && status.confirm === 'suggest' ? (
+        <p className="text-[12.5px] text-warning-text">Guardian is set to Suggest only.</p>
+      ) : null}
+      {status.acts && status.confirm !== 'suggest' ? (
+        <div className="flex items-center gap-3">
+          <p aria-hidden className="text-[12.5px] text-fg-muted">
+            Confirm
+          </p>
+          <Segmented<LlmStatus['confirm']>
+            label="Confirm"
+            value={status.confirm}
+            options={[
+              { value: 'ask', label: 'Every step' },
+              { value: 'ask-risky', label: 'Risky steps only' },
+            ]}
+            onChange={(confirm) => {
+              if (confirm === 'ask' || confirm === 'ask-risky') setup.act({ on: true, confirm });
+            }}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /** The one-click choice of what answers beyond the built-in commands: the app's own model, a key, Ollama or nothing. */
 export function SmartSetup({ setup }: { setup: SmartSetupController }) {
   const { status, error } = setup;
@@ -258,6 +302,7 @@ export function SmartSetup({ setup }: { setup: SmartSetupController }) {
       {shown === 'local' ? <LocalPanel setup={setup} status={status} /> : null}
       {shown === 'key' ? <KeyPanel setup={setup} status={status} /> : null}
       {shown === 'ollama' ? <OllamaPanel setup={setup} status={status} /> : null}
+      {status.chosen && status.chosen !== 'off' ? <ActPanel setup={setup} status={status} /> : null}
       {status.localOnly && cloud ? (
         <p role="status" className="text-[13px] text-warning-text">
           “Keep questions on this PC” is on, so your key isn’t used.

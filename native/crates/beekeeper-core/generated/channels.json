@@ -394,6 +394,10 @@
       "settings",
       "onboarding"
     ],
+    "llm:act": [
+      "settings",
+      "onboarding"
+    ],
     "llm:cancel": [
       "settings",
       "onboarding"

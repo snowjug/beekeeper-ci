@@ -134,6 +134,7 @@ pub async fn ipc_slow(
             }
             "llm:status" => Ok(app.state::<Models>().look(&app.state::<Shell>().settings())),
             "llm:use" => app.state::<Models>().use_choice(&app, &input),
+            "llm:act" => app.state::<Models>().act(&app, &input),
             "llm:cancel" => Ok(app
                 .state::<Models>()
                 .cancel(&app.state::<Shell>().settings())),
