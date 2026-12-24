@@ -159,15 +159,17 @@ pub async fn ipc_slow(
             "assistant:submit" => {
                 latency::reached("asked");
                 let shell = app.state::<Shell>();
-                let _replying = shell.replying();
+                let mut replying = shell.replying();
                 let answered = ask::answer(&app, &channel, &input);
+                // Only an answer with something to say lets the page claim to say it.
+                if answered
+                    .as_ref()
+                    .is_ok_and(|result| result["speech"].as_str().is_some_and(|s| !s.is_empty()))
+                {
+                    replying.made_reply();
+                }
                 latency::reached("acted");
                 answered
-            }
-            "assistant:confirm" => {
-                let shell = app.state::<Shell>();
-                let _replying = shell.replying();
-                ask::answer(&app, &channel, &input)
             }
             // What the overlay copies and opens is held back as its other actions are.
             "app:copyText" | "app:openExternal" if window.label() == circle::CIRCLE => {
@@ -201,6 +203,7 @@ pub async fn speech_synthesize(
     let bar = window.label() == shell::ASSISTANT;
     let audio = tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
+        // A voice being made grants nothing, as any text can be asked for: only an answer made for the page does.
         let _replying = bar.then(|| shell.replying());
         speech::synthesize(&app, &request)
     })
@@ -391,7 +394,10 @@ pub fn ipc(
             shell.set_speaking(input["speaking"] == true);
             Value::Null
         }
-        "voice:listen" => voice::listen(&app, input["mode"].as_str().unwrap_or_default())?,
+        "voice:listen" => {
+            let mode = input["mode"].as_str().unwrap_or_default();
+            voice::listen(&app, mode, &input["audio"])?
+        }
         "voice:endListen" => {
             let session = input["session"].as_u64().unwrap_or_default();
             voice::end_listen(&app, session, input["submit"] == true);
