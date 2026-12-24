@@ -103,6 +103,7 @@ pub async fn ipc_slow(
     let pressed = app.state::<Desk>().stops.confirmed();
     let overlay = circle::open_id(&app);
     let admitted = (channel == "capture:start").then(|| studio::admit(&app, pressed.clone()));
+    let translation = (channel == "circle:translate").then(|| circle::admit_translation(&app));
     tauri::async_runtime::spawn_blocking(move || {
         let input = input.unwrap_or(Value::Null);
         match channel.as_str() {
@@ -177,6 +178,12 @@ pub async fn ipc_slow(
             "app:copyText" | "app:openExternal" if window.label() == circle::CIRCLE => {
                 circle::answer(&app, &channel, &input, overlay.as_deref())
             }
+            "circle:translate" => match translation {
+                Some(translation) => {
+                    circle::translate(&app, overlay.as_deref(), &input, translation)
+                }
+                None => Ok(Value::Null),
+            },
             name if name.starts_with("circle:") => {
                 circle::answer(&app, &channel, &input, overlay.as_deref())
             }

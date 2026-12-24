@@ -1987,7 +1987,12 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   in the text opens only as a web address, an e-mail address only as a draft to that address alone. **Ask about this**
   sends the circled part and the question, with your standing instructions, to your model that can see pictures, only to
   one on this PC while "Keep questions on this PC" is on or a monthly spending limit is set; the answer is only shown,
-  and Stop, closing the overlay or another question end it.
+  and Stop, closing the overlay or another question end it. **Translate here** sends only text that Circle to Search read
+  of that capture. A piece in which the Electron app's rules find a password, a key or a card number (also one broken over
+  lines or columns) is never sent and keeps its original; the rules are a heuristic, so a secret that nothing marks as one
+  is sent like other words. The rest goes to your model, only to one on this PC where the overlay said so or while
+  questions stay here or a monthly spending limit is set; the translation is only drawn, and Stop, closing the overlay or
+  another translation end it.
 - "Scroll capture" turns the mouse wheel only over the window of the picture, brought to the front, and takes only that
   window's part of the screen. It never scrolls a program of the built-in list (password managers, shells, the registry
   editor) or one that a rule says "never" (its title words matched as the Electron app matches them, and held to be

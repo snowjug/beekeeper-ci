@@ -1,5 +1,13 @@
 import { execFile } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -8,8 +16,10 @@ import {
   expect,
   launchApp,
   pageFor,
+  projectRoot,
   renderScreen,
   test,
+  type Launched,
   type RenderedScreen,
   type ScreenText,
 } from './fixtures';
@@ -34,6 +44,19 @@ interface Rect {
 /** A temporary screenshots folder, so the tests never touch the user's Pictures folder. */
 function shotsFolder(): string {
   return mkdtempSync(join(tmpdir(), 'beekeeper-shots-'));
+}
+
+/**
+ * Keeps a failed test's error and the app's log in ci-out/shots, named as pictures: CI keeps only pictures of a test
+ * that passes on a retry.
+ */
+function keepFailure(launched: Launched, name: string, error: unknown): void {
+  const folder = join(projectRoot, 'ci-out', 'shots');
+  mkdirSync(folder, { recursive: true });
+  const to = (what: string) => join(folder, `${name}-failed-${test.info().retry}-${what}.txt.png`);
+  writeFileSync(to('error'), String((error as Error).stack ?? error));
+  const log = join(launched.userData, 'logs', 'main.log');
+  if (existsSync(log)) copyFileSync(log, to('log'));
 }
 
 /** `features.studio.capture('ui')`: the same path as the hotkey, the tray and the voice command. */
@@ -414,6 +437,9 @@ test.describe('Capture Studio', () => {
       await remaining.getByTestId('pin-root').dblclick();
       await expect.poll(() => visibleCount(app, 'pin'), { timeout: 10_000 }).toBe(0);
       expect(errors).toEqual([]);
+    } catch (error) {
+      keepFailure(launched, 'studio-pin', error);
+      throw error;
     } finally {
       await launched.close();
     }

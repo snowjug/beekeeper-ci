@@ -3894,12 +3894,15 @@ Esc (`native/app/tests/windows_capture.rs`); the rest is by hand.
    Capture Studio. **Copy image** and **Search image** (Bing Visual Search) work.
 4. Circle an e-mail address, a web address, a date with a time and a sum: **Compose** opens the mail app with that address
    alone, the link opens, the reminder is set at that time, the sum is shown and copied.
-5. With no model that reads pictures there is no **Ask about this** section; there is no **Translate here**, and the
-   settings' "Translate the text" opens Bing. In Settings > AI, set up OpenAI, Gemini or Claude with a key (or Azure, or an
-   Ollama model that reads pictures, such as llava), circle something and press **What is this?**: the answer streams
-   in. Ask your own question; press Esc while it answers: the overlay closes. With a monthly spending limit set and only a
-   cloud model, it says that only a model on this PC can look at pictures.
-6. Switch on Settings > Guardian > **Observe and answer, never act** and set Circle to Search's action to **Search the
+5. With no model that reads pictures there is no **Ask about this** section. In Settings > AI, set up OpenAI, Gemini or
+   Claude with a key (or Azure, or an Ollama model that reads pictures, such as llava), circle something and press **What
+   is this?**: the answer streams in. Ask your own question; press Esc while it answers: the overlay closes. With a monthly
+   spending limit set and only a cloud model, it says that only a model on this PC can look at pictures.
+6. With no model at all there is no **Translate here**, and the settings' "Translate the text" opens Bing. With one, circle
+   text of a few lines, one of them `Password: hunter2!x9`, press **Translate here** and pick a language: the translations
+   are drawn over the text, the password line stays as it is and is counted as not sent. **Stop** while it translates:
+   nothing is drawn.
+7. Switch on Settings > Guardian > **Observe and answer, never act** and set Circle to Search's action to **Search the
    web**: circle text. No browser opens and nothing is copied; a sum is shown but not copied.
 
 ## The Rust app: voice and dictation
