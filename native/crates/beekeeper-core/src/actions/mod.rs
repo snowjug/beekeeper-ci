@@ -356,6 +356,11 @@ impl Machine<'_> {
         read_only: &'r dyn Fn() -> bool,
         settings: &'r Value,
     ) -> Run<'r> {
+        // Each lock on its own: `submit` takes `recent` and then `last_answer` as it ends.
+        let last_answer = lock(self.last_answer)
+            .as_ref()
+            .map(|(_, text)| text.clone());
+        let conversation = lock(self.recent).cleared();
         Run {
             context,
             zone_name: self.zone_name,
@@ -370,11 +375,9 @@ impl Machine<'_> {
             notes: self.notes,
             confirms: self.confirms,
             ticket: self.ticket,
-            last_answer: lock(self.last_answer)
-                .as_ref()
-                .map(|(_, text)| text.clone()),
+            last_answer,
             recent: self.recent,
-            conversation: lock(self.recent).cleared(),
+            conversation,
             memory: self.memory,
             memory_on: settings["memory"]["enabled"] == true,
         }

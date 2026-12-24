@@ -894,6 +894,28 @@ fn what_is_said_to_the_memory_goes_nowhere_else() {
 }
 
 #[test]
+fn a_request_holds_one_lock_at_a_time() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    // The parser's patterns are compiled by the first request, so that the next one is at its locks at once.
+    send(&fake, &kept, "mute", &json!({}));
+    let (recent, last_answer) = (&kept.recent, &kept.last_answer);
+    let (held, locked) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        // Holds `recent`, as the end of another request does, and then wants `last_answer`: that must be free.
+        let other = scope.spawn(move || {
+            let _recent = recent.lock().unwrap();
+            held.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            last_answer.try_lock().is_ok()
+        });
+        locked.recv().unwrap();
+        send(&fake, &kept, "mute", &json!({}));
+        assert!(other.join().unwrap(), "both locks were held at once");
+    });
+}
+
+#[test]
 fn several_commands_in_one_request_are_done_in_turn() {
     let fake = Fake::default();
     let kept = Kept::default();
