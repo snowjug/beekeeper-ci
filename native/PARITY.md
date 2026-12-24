@@ -229,8 +229,8 @@ acts 47 ms after Enter for a command and 82 ms for starting an app. With synthes
 after the phrase (budget 300), and from the last word to the decision took 310 ms, all of it silence waited (budget 150).
 The next run (hive-all `0c9e7e1`) heard from 48 to 107 ms after the shortcut (budget 300), the first time the slowest,
 and acted 291 to 338 ms after the last word, 650 ms for the first request. The cold start, from the launch to a bar that
-can be used, took 506 ms, of which the setup 372 (hive-all `108efc1`; the report's limit fails CI over 1 s when
-`BEEKEEPER_LATENCY_LIMITS=1`). The voice path is timed by itself, stage by
+can be used, took 506 ms, of which the setup 372 (hive-all `108efc1`; the report fails over 1 s unless
+`BEEKEEPER_LATENCY_LIMITS=0`). The voice path is timed by itself, stage by
 stage (`beekeeper-speech`'s `listen_bench`: wake, first words, last word to the decision), in CI with a budget of 700 ms
 for the median. On the Linux build machine (31 spoken requests, processors shared with other builds) the last word to the
 decision took 432 ms in the median and 1.2 s for the slowest tenth, about 0.3 s of it waiting for silence.
