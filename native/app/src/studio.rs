@@ -18,7 +18,7 @@ use beekeeper_core::scroll::engine::ScrollEnd;
 use beekeeper_core::scroll::service::{Outcome, Shown, Target, capture};
 use beekeeper_core::security::own_page;
 use beekeeper_core::studio::{
-    Asked, Button, Delivered, Delivery, Dismiss, Press, Preview, Session, cancellation,
+    Asked, Button, Delivered, Delivery, Dismiss, Press, Preview, SendTo, Session, cancellation,
     copy_read_text, result, save_chosen, search_read_text, take_picture, text_found,
 };
 use beekeeper_platform::screen::png_size;
@@ -814,8 +814,19 @@ pub fn answer(
                 "studio:save" => Button::Save { stem: &stem },
                 "studio:delete" => Button::Delete,
                 "studio:wallpaper" => Button::Wallpaper { stamp: &stamp },
-                _ if input["target"] == "reveal" => Button::Reveal { stem: &stem },
-                _ => return Ok(not_yet()),
+                _ => {
+                    let to = match input["target"].as_str() {
+                        Some("reveal") => None,
+                        Some("file") => Some(SendTo::File),
+                        Some("openWith") => Some(SendTo::OpenWith),
+                        Some("mail") => Some(SendTo::Mail),
+                        _ => return Err(format!("Invalid input for {channel}")),
+                    };
+                    match to {
+                        None => Button::Reveal { stem: &stem },
+                        Some(to) => Button::Share { stem: &stem, to },
+                    }
+                }
             };
             let cancelled = {
                 let pressed = pressed.clone();

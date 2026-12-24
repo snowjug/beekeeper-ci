@@ -141,6 +141,21 @@ pub(crate) fn open_file(path: &Path) -> bool {
     path.to_str().is_some_and(|file| shell_open(file, None))
 }
 
+/// Windows' "How do you want to open this file?": `OpenAs_RunDLL` takes the rest of its command line as the path. Not
+/// while Beekeeper runs as administrator, as what opens would too.
+pub(crate) fn open_with(path: &Path) -> bool {
+    let Some(rundll32) = locate("rundll32.exe") else {
+        return false;
+    };
+    !elevated()
+        && may_change()
+        && Command::new(rundll32)
+            .arg("shell32.dll,OpenAs_RunDLL")
+            .raw_arg(path)
+            .spawn()
+            .is_ok()
+}
+
 pub(crate) fn reveal(path: &Path) -> bool {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     let explorer = PathBuf::from(root).join("explorer.exe");

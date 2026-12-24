@@ -23,6 +23,11 @@ use crate::{
 const TIMEOUT: Duration = Duration::from_secs(10);
 const SINK: &str = "@DEFAULT_AUDIO_SINK@";
 
+/// There is no common "Open with" dialog here.
+pub(crate) fn open_with(_path: &Path) -> bool {
+    false
+}
+
 pub(crate) fn open_url(url: &str) -> bool {
     start("xdg-open", &[url])
 }

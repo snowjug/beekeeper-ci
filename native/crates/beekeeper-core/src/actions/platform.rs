@@ -131,6 +131,18 @@ pub trait Platform {
     fn open_mail(&self, _link: &str) -> bool {
         false
     }
+    /// A new e-mail about a screenshot, with nothing in it; false when it could not.
+    fn open_mail_draft(&self) -> bool {
+        false
+    }
+    /// Puts the picture at `path`, one of the screenshot folders, on the clipboard as a file; false when it could not.
+    fn copy_file(&self, _path: &str) -> bool {
+        false
+    }
+    /// Windows' "How do you want to open this file?" for a picture of the screenshot folders; false when it could not.
+    fn open_with(&self, _path: &str) -> bool {
+        false
+    }
     /// Opens an http(s) address in the named browser; false when it is not on this PC or did not start.
     fn open_in(&self, _browser: Browser, _url: &str) -> bool {
         false

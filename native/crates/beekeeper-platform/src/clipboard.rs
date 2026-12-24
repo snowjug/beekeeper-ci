@@ -2,6 +2,7 @@
 //! macOS one cannot move between threads. A copy asks its caller's gate on that thread, right before it is made.
 
 use std::borrow::Cow;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::thread;
@@ -15,6 +16,7 @@ enum Content {
         height: usize,
         rgba: Vec<u8>,
     },
+    Files(Vec<PathBuf>),
 }
 
 type Copy = (Content, Gate, SyncSender<bool>);
@@ -38,6 +40,7 @@ impl Board for arboard::Clipboard {
                 height,
                 bytes: Cow::Owned(rgba),
             }),
+            Content::Files(paths) => self.set().file_list(&paths),
         }
         .is_ok()
     }
@@ -73,6 +76,11 @@ fn put(content: Content) -> bool {
 /// Puts the text on the clipboard; false when it could not.
 pub fn copy_text(text: &str) -> bool {
     put(Content::Text(text.to_string()))
+}
+
+/// Puts the files on the clipboard, to be pasted into a folder or a message.
+pub(crate) fn copy_files(paths: Vec<PathBuf>) -> bool {
+    put(Content::Files(paths))
 }
 
 /// Puts a picture on the clipboard, four bytes a pixel.
