@@ -177,6 +177,31 @@ fn smart_actions_open_copy_remind_and_calculate() {
     for past in ["2026-06-15", "2026-02-30", "soon"] {
         assert!(matches!(act("date", past), Smart::Refused(_)), "{past}");
     }
+    // A zone that the text names is that instant, whatever the zone of this PC.
+    let kolkata = chrono::FixedOffset::east_opt(19_800).unwrap();
+    for (text, at) in [
+        ("2030-01-02T15:30+05:30", "2030-01-02T10:00:00Z"),
+        ("2030-01-02T15:30-0800", "2030-01-02T23:30:00Z"),
+        ("2030-01-02T15:30:45Z", "2030-01-02T15:30:45Z"),
+        ("2030-01-02T15:30:45", "2030-01-02T10:00:45Z"),
+    ] {
+        let at = at
+            .parse::<chrono::DateTime<Utc>>()
+            .unwrap()
+            .timestamp_millis();
+        assert_eq!(
+            smart_action("date", text, now, &kolkata),
+            Smart::Remind(at),
+            "{text}"
+        );
+    }
+    for bad in [
+        "2030-01-02T15:30+25:00",
+        "2030-01-02T15:30+05:99",
+        "2030-01-02T25:00",
+    ] {
+        assert!(matches!(act("date", bad), Smart::Refused(_)), "{bad}");
+    }
     assert_eq!(
         act("math", "1000 * 1.5"),
         Smart::Calculated {

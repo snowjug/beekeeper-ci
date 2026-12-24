@@ -2,7 +2,7 @@
 //! there, and what the results' buttons open. The overlay works in its own logical pixels (DIPs), the picture in the
 //! screen's.
 
-use chrono::{NaiveDate, NaiveDateTime, TimeZone};
+use chrono::{FixedOffset, NaiveDate, NaiveDateTime, TimeZone};
 use serde_json::{Value, json};
 
 use crate::actions::{Platform, Ticket, encode_component};
@@ -379,25 +379,65 @@ fn mailto(address: &str) -> Option<String> {
         .then(|| format!("mailto:{}@{domain}", local.replace('%', "%25")))
 }
 
-/// When "2026-11-10" or "2026-11-10T15:30" reminds, in ms since the epoch, after `now`; a date alone at nine.
+/// When "2026-11-10", "2026-11-10T15:30" or "2026-11-10T15:30:45+05:30" reminds, in ms since the epoch, after `now`: a
+/// time that names its zone is that instant, one without is local, and a date alone reminds at nine.
 fn reminder_time<Z: TimeZone>(iso: &str, now: i64, zone: &Z) -> Option<i64> {
     let (date, time) = match iso.split_once('T') {
         Some((date, time)) => (date, Some(time)),
         None => (iso, None),
     };
     let date = NaiveDate::parse_from_str(date.get(..10)?, "%Y-%m-%d").ok()?;
-    let (hour, minute) = match time {
-        Some(time) => {
-            let (hour, minute) = time.get(..5)?.split_once(':')?;
-            (hour.parse().ok()?, minute.parse().ok()?)
-        }
-        None => (REMINDER_HOUR, 0),
+    let (clock, named) = match time {
+        Some(time) => time.split_at(time.find(['Z', '+', '-']).unwrap_or(time.len())),
+        None => ("", ""),
     };
-    let at = zone
-        .from_local_datetime(&date.and_hms_opt(hour, minute, 0)?)
-        .earliest()?
-        .timestamp_millis();
+    let (hour, minute, second) = match time {
+        Some(_) => {
+            let mut parts = clock.split(':');
+            let hour = parts.next()?.parse().ok()?;
+            let minute = parts.next()?.parse().ok()?;
+            let second = match parts.next() {
+                Some(seconds) => seconds.split('.').next()?.parse().ok()?,
+                None => 0,
+            };
+            (hour, minute, second)
+        }
+        None => (REMINDER_HOUR, 0, 0),
+    };
+    let written = date.and_hms_opt(hour, minute, second)?;
+    let at = if named.is_empty() {
+        zone.from_local_datetime(&written)
+            .earliest()?
+            .timestamp_millis()
+    } else {
+        offset(named)?
+            .from_local_datetime(&written)
+            .single()?
+            .timestamp_millis()
+    };
     (at > now).then_some(at)
+}
+
+/// The offset that "Z", "+05:30" or "-0800" names.
+fn offset(zone: &str) -> Option<FixedOffset> {
+    if zone == "Z" {
+        return FixedOffset::east_opt(0);
+    }
+    let sign = match zone.get(..1)? {
+        "+" => 1,
+        "-" => -1,
+        _ => return None,
+    };
+    let digits = zone.get(1..)?.replacen(':', "", 1);
+    if digits.len() != 4 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let hours: i32 = digits.get(..2)?.parse().ok()?;
+    let minutes: i32 = digits.get(2..)?.parse().ok()?;
+    if minutes > 59 {
+        return None;
+    }
+    FixedOffset::east_opt(sign * (hours * 3600 + minutes * 60))
 }
 
 /// Why an action of the overlay does not go on.
