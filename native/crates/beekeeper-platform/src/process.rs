@@ -61,6 +61,11 @@ impl Gate {
         }
     }
 
+    /// Whether the request was stopped, on whatever thread this is asked.
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.stopped.as_ref().is_some_and(|is| is())
+    }
+
     pub(crate) fn check(&self) -> Result<(), SystemError> {
         let yes = |predicate: &Option<Predicate>| predicate.as_ref().is_some_and(|is| is());
         if yes(&self.stopped) {

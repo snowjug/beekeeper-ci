@@ -73,10 +73,20 @@ pub(crate) fn azure_base(endpoint: &str) -> Option<String> {
     Some(url.to_string())
 }
 
+/// Whether the user's questions stay on this PC: "Keep questions on this PC", or the app's own model chosen, which the
+/// setup offers as keeping them here.
+pub fn stays_here(settings: &Value) -> bool {
+    let ai = &settings["ai"];
+    let preferred = ai["preferredFast"].as_str().unwrap_or_default().trim();
+    ai["localOnly"] == true
+        || preferred == "local"
+        || (preferred.is_empty() && ai["localModel"] == true)
+}
+
 /// The models to ask, in the order to try them: the preferred one, Azure, the others as they are listed and `local` (the
-/// app's own model server) last. A model in the cloud is left out without its key, and every one of them with "keep
-/// questions on this PC"; all are with the preference "off" (the setup's "no smart answers"). `key` is the saved key of a
-/// name (`openai` for Azure, else `llm:<id>`) for an address.
+/// app's own model server) last. A model in the cloud is left out without its key, and every one of them while the
+/// questions stay on this PC (`stays_here`); all are with the preference "off" (the setup's "no smart answers"). `key` is
+/// the saved key of a name (`openai` for Azure, else `llm:<id>`) for an address.
 pub fn providers(
     settings: &Value,
     key: impl Fn(&str, &str) -> Option<String>,
@@ -131,7 +141,7 @@ pub fn providers(
         });
     }
     found.extend(local);
-    if ai["localOnly"] == true {
+    if stays_here(settings) {
         found.retain(|provider| provider.local);
     }
     found.sort_by_key(|provider| provider.id != preferred);

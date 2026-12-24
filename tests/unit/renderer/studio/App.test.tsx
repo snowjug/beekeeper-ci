@@ -52,7 +52,10 @@ describe('the preview', () => {
   it('offers only what the Rust app does with a picture there', async () => {
     vi.stubEnv('VITE_NATIVE', '1');
     const { user } = await renderStudio();
-    expect(screen.queryByRole('button', { name: 'Photo assist' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Photo assist' }));
+    expect(screen.getByRole('menuitem', { name: 'Extract text' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Hide sensitive info' })).toBeNull();
+    await user.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'Set as wallpaper' })).toBeInTheDocument();
     const toolbar = screen.getByRole('toolbar', { name: 'Screenshot actions' });
     expect(

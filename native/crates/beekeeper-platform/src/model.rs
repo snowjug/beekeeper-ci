@@ -1,16 +1,17 @@
 //! The request to a language model, whose answer is read line by line as it comes. It is read on a thread of its own, so
-//! that a stop is not kept waiting for a slow server; that thread ends the connection once nobody reads its lines.
+//! that a stop is not kept waiting for a slow server; that thread ends the connection once nobody reads its lines. A stop
+//! that comes before the words are sent keeps them here, and only a successful answer's lines are given.
 
-use std::io::{BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader, Cursor, Read};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
 use beekeeper_core::actions::FetchError;
 use beekeeper_core::smart::Post;
-use ureq::Error;
+use ureq::{Error, SendBody};
 
-use crate::process::stopped;
+use crate::process::{Gate, stopped};
 
 /// A server on this PC may take a while to read a long prompt the first time.
 const FIRST_ANSWER: Duration = Duration::from_secs(60);
@@ -31,12 +32,51 @@ fn failed(error: Error) -> FetchError {
     }
 }
 
+/// What is sent, read only while the request is still wanted.
+struct Wanted {
+    body: Cursor<Vec<u8>>,
+    gate: Gate,
+}
+
+impl Read for Wanted {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        if self.gate.is_stopped() {
+            return Err(io::Error::other("The request was stopped."));
+        }
+        self.body.read(into)
+    }
+}
+
+/// Sends the request, asking at each piece of the body whether it is still wanted: a stop that comes while the server is
+/// being reached keeps the words here.
+fn send(
+    agent: &ureq::Agent,
+    post: Post,
+    gate: Gate,
+) -> Result<ureq::http::Response<ureq::Body>, Error> {
+    let mut request = agent.post(&post.url);
+    for (name, value) in post.headers {
+        request = request.header(name, value);
+    }
+    let body = Wanted {
+        body: Cursor::new(post.body.into_bytes()),
+        gate,
+    };
+    // A length of its own: a body that is read as it goes is otherwise sent in chunks.
+    request = request.header("content-length", body.body.get_ref().len().to_string());
+    request.send(SendBody::from_owned_reader(body))
+}
+
 /// Posts the request (redirects are not followed: a key goes to the address that was set up and nowhere else), giving
-/// each line of the answer to `line` until it says false; the HTTP status.
+/// each line of a successful answer to `line` until it says false; the HTTP status. Nothing is sent for a request that
+/// was stopped.
 pub(crate) fn post_lines(
     post: &Post,
     line: &mut dyn FnMut(&str) -> bool,
 ) -> Result<u16, FetchError> {
+    if stopped() {
+        return Err(FetchError::Network);
+    }
     let mut config = ureq::Agent::config_builder()
         .tls_config(crate::http::tls())
         .max_redirects(0)
@@ -50,14 +90,11 @@ pub(crate) fn post_lines(
         config = config.proxy(None);
     }
     let agent: ureq::Agent = config.build().into();
-    let (url, headers, body) = (post.url.clone(), post.headers.clone(), post.body.clone());
+    let post = post.clone();
+    let gate = Gate::current();
     let (sender, parts) = mpsc::sync_channel(64);
     thread::spawn(move || {
-        let mut request = agent.post(&url);
-        for (name, value) in headers {
-            request = request.header(name, value);
-        }
-        let response = match request.send(body.as_str()) {
+        let response = match send(&agent, post, gate) {
             Ok(response) => response,
             Err(error) => {
                 let _ = sender.send(Part::Failed(failed(error)));
@@ -65,14 +102,17 @@ pub(crate) fn post_lines(
             }
         };
         let status = response.status().as_u16();
-        let reader = BufReader::new(response.into_body().into_reader().take(MAX_ANSWER));
-        for text in reader.lines() {
-            let Ok(text) = text else {
-                let _ = sender.send(Part::Failed(FetchError::Network));
-                return;
-            };
-            if sender.send(Part::Line(text)).is_err() {
-                return;
+        // What a refusal says is no answer of the model's: none of it is acted on.
+        if (200..300).contains(&status) {
+            let reader = BufReader::new(response.into_body().into_reader().take(MAX_ANSWER));
+            for text in reader.lines() {
+                let Ok(text) = text else {
+                    let _ = sender.send(Part::Failed(FetchError::Network));
+                    return;
+                };
+                if sender.send(Part::Line(text)).is_err() {
+                    return;
+                }
             }
         }
         let _ = sender.send(Part::Status(status));
@@ -141,6 +181,54 @@ mod tests {
             content-length: 0\r\nconnection: close\r\n\r\n";
         let moved = post_lines(&server(MOVED, Duration::ZERO), &mut |_| true);
         assert_eq!(moved, Ok(307));
+    }
+
+    #[test]
+    fn what_a_refusal_says_is_not_given() {
+        const BROKEN: &str = "HTTP/1.1 500 Internal Server Error\r\ncontent-type: text/event-stream\r\n\
+            connection: close\r\n\r\ndata: {\"a\":1}\n\ndata: [DONE]\n\n";
+        let mut lines = 0;
+        let status = post_lines(&server(BROKEN, Duration::ZERO), &mut |_| {
+            lines += 1;
+            true
+        });
+        assert_eq!((status, lines), (Ok(500), 0));
+    }
+
+    #[test]
+    fn a_stopped_request_is_not_sent_and_a_stop_while_connecting_keeps_the_words() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let post = Post {
+            url: format!(
+                "http://{}/v1/chat/completions",
+                listener.local_addr().unwrap()
+            ),
+            headers: vec![("content-type", "application/json".into())],
+            body: "{\"words\":\"canary\"}".into(),
+        };
+        let status = stopping(|| true, || post_lines(&post, &mut |_| true));
+        assert!(status.is_err());
+        listener.set_nonblocking(true).unwrap();
+        thread::sleep(Duration::from_millis(200));
+        assert!(listener.accept().is_err(), "nothing connects");
+        listener.set_nonblocking(false).unwrap();
+
+        // A stop that the sending thread only sees once it has reached the server.
+        let received = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut seen = Vec::new();
+            let _ = stream.read_to_end(&mut seen);
+            String::from_utf8_lossy(&seen).into_owned()
+        });
+        let gate = stopping(|| true, Gate::current);
+        let agent = ureq::Agent::new_with_defaults();
+        assert!(send(&agent, post, gate).is_err());
+        drop(agent);
+        let seen = received.join().unwrap();
+        assert!(!seen.contains("canary"), "{seen}");
     }
 
     #[test]

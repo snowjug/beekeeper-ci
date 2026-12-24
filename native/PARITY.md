@@ -44,15 +44,15 @@ While the bar listens, the app itself hears (`app/src/listen.rs`) once the strea
 page: the microphone is shared with the wake word, so words said in the same breath as "Hey Beekeeper" are kept. The
 recogniser (Kroko's English streaming model) reads 1.3 s of audio at a time, so words appear as each stretch is read; at a
 pause the app hands it 2 s of silence ahead of time, so that the last words come at once, and reads the sentence again
-if the speaker goes on. The request ends by what was said: after 0.1 s of quiet for a step such as "volume up" or "what
-time is it", 0.3 s for "open youtube", 0.7 s for a search or anything destructive. It is biased to the names of this PC's
+if the speaker goes on. The request ends by what was said: after 0.1 s of quiet for a step such as "volume up" or
+"mute", 0.3 s for "open youtube" or "what time is it", 0.7 s for a search or anything destructive. It is biased to the names of this PC's
 apps, known sites and browsers, and of past requests (from the saved history only, so a private session and "Clear
 history" forget them). Whisper reads again only what is no command (where the language is not set to English: questions,
 Hindi). The model (57 MB, CC-BY-SA, Banafo) comes with a Whisper download or when the wake word is turned on; without it,
 or with Hindi or Azure set, the page records as before. It runs on the CPU (the sherpa-onnx builds have no DirectML, only
 CUDA, and it needs a small part of real time), stays loaded (about 200 MB), and Whisper and the voice stay loaded while
-the wake word is on or the PC is on mains power (about 700 MB with Whisper small). `examples/listen_bench.rs` times the
-whole path on recordings.
+the wake word is on or the PC is on mains power (about 1.2 GB with Whisper small, as the Electron app's README
+measures). `examples/listen_bench.rs` times the whole path on recordings.
 
 History keeps the last 200 requests in the app's own `history.json`, copied from the Electron app's on the first start
 while "Save conversation history" is on; after that the two are apart. A private session (the bar's lock) saves none.
@@ -64,29 +64,39 @@ was said ("remember that my browser is Brave").
 
 ## Taking over from the Electron app
 
-On Windows a release build closes a running Electron app, after telling it that the session ends so that it saves what
-it holds back, removes its start at sign-in (once this app's is registered, if the setting wants one) and takes its
-shortcuts. One that does not answer in time is left running: on the first start the Rust app then says to close it, and
-ends, so that nothing of it is copied before it is saved. The settings file is shared; notes, timers and history are
-copied once, after the Electron app has saved them. The Clear buttons of the history (bar and Settings) and of the notes
-(Settings) also delete the Electron app's copy.
+On Windows a release build never ends a running Electron app, as what it holds back is saved for sure only when it is
+quit (the released 1.1.1 saves nothing when told that the session ends). On its first start, while the Electron app
+runs, it copies nothing, asks you to quit it (right-click its tray icon, then Quit) and starts by itself once it is
+gone. It then removes the Electron app's start at sign-in (once this app's is registered, if the setting wants one); an
+Electron app that runs anyway is named in a notice, and the shortcuts are taken once it is quit. The settings file is
+shared; notes, timers and history are copied once, from the files the Electron app left. The Clear buttons of the
+history (bar and Settings) and of the notes (Settings) also delete the Electron app's copy.
 
 ## Settings
 
 The tray's **Settings**, "open settings" and the bar's **Settings** open the Electron app's settings window with the pages
-of what the Rust app does: General, Voice, Hotkeys, Capture Studio, Dictation, Privacy, Guardian and About. A change is
-written to the settings file at once, and applies to the Rust app from then on. What restricts Beekeeper (the
-microphone, wake word or dictation turned off, Guardian, privacy, "Keep questions on this PC") also applies when the
-file cannot be written, for as long as the app runs. Rows for what the Rust app lacks are not shown.
+of what the Rust app does: General, Voice, Hotkeys, Circle to Search, Capture Studio, Dictation, AI, Memory, Privacy,
+Guardian and About. A change is written to the settings file at once, and applies to the Rust app from then on. What
+restricts Beekeeper (the microphone, wake word or dictation turned off, Guardian, privacy, "Keep questions on this PC")
+also applies when the file cannot be written, for as long as the app runs. Rows for what the Rust app lacks are not
+shown.
 
 ## The first-run screen
 
 It opens at the start until the settings say that it was finished or skipped, and shows the Electron app's screens
-without what the Rust app lacks: no "Light" voice and no claim of Hindi commands (dictation hears Hindi). The tray's
-**Welcome tour** and the settings' **Replay** open it again, and the tray's **Listen for the wake word** switches the
-wake word; turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login" elsewhere) and the
-settings' switch are one setting, `general.startWithWindows`, shared with the Electron app: a release build registers
-itself with the system to match it.
+without what the Rust app lacks: no "Light" voice and no claim of Hindi commands (dictation hears Hindi), and one screen
+more, **Smart answers**. The tray's **Welcome tour** and the settings' **Replay** open it again, and the tray's **Listen
+for the wake word** switches the wake word; turned on, its model is downloaded. The tray's **Start with Windows**
+("Start at login" elsewhere) and the settings' switch are one setting, `general.startWithWindows`, shared with the
+Electron app: a release build registers itself with the system to match it.
+
+## Smart answers
+
+What no command reads goes to the model chosen in the first-run screen or Settings > AI: the app's own model on this PC
+(downloaded once, about 1.9 GB), your key for OpenAI, Gemini, Claude or Azure, an Ollama on this PC, or none. While the
+model on this PC is chosen, or "Keep questions on this PC" is on, no model off this PC is asked and no search is opened
+for words that nothing read. With the toggle on, a model's call sends nothing off the PC; with the model on this PC, a
+search or a video is done only when the request asks for it (search, Google, YouTube, "play …").
 
 ## Speech models
 
@@ -142,9 +152,10 @@ and switching need `wmctrl` on Linux (X11), "close this window" also `xprop`, an
 asks once for permission to control other apps; its media keys reach Spotify and Music only. A screenshot is of the
 screen under the pointer, without the bar, and its shortcut and the tray take one too; Linux needs X11 (not Wayland),
 and macOS asks for Screen Recording. Capture Studio edits, copies, saves (also with "Save as") and deletes, scroll
-capture makes one long picture of the window under the screenshot on Windows and Linux (not on macOS yet), and "Set as
-wallpaper" sets it (on Linux, GNOME's); pinning, sharing beyond "Show in folder" and Photo assist are not there yet, and
-its Studio does not offer them.
+capture makes one long picture of the window under the screenshot on Windows and Linux (not on macOS yet), "Extract
+text" reads the picture with Windows' own text recognition (Windows only), and "Set as wallpaper" sets it (on Linux,
+GNOME's); pinning, sharing beyond "Show in folder" and hiding sensitive info are not there yet, and its Studio does not
+offer them.
 
 Circle to Search (its shortcut, "circle to search") freezes the screen under the pointer for a circle, scribble, box or
 tap. Windows' own text recognition reads it, on Windows only. It copies, searches or translates (in the browser) the
@@ -176,10 +187,10 @@ by stage (`beekeeper-speech`'s `listen_bench`: wake, first words, last word to t
 to the decision took 432 ms in the median and 1.2 s for the slowest tenth, about 0.3 s of it waiting for silence.
 
 A screenshot's preview and Circle to Search are to be on screen within 150 ms of their shortcut. On Linux (a 1920×1080
-X display without a graphics card, on a busy 8-core machine at load 60) they take a median 121 ms and 148 ms, about
-100 ms of it reading the screen; the first after a start took 250 ms and 151 ms. Before, the first screenshot took
-1.2 s: its window was made then. Their windows are now made at start, the preview comes up before the picture is copied
-and saved, and the picture is encoded with a fast PNG filter.
+X display without a graphics card, on a busy 8-core machine at load 30) they take a median 75 ms and 88 ms, most of it
+reading the screen; the first after a start took 241 ms and 156 ms. Before, the first screenshot took 1.2 s: its window
+was made then. Their windows are now made at start, the preview comes up before the picture is copied and saved, and the
+picture is encoded with a fast PNG filter.
 
 ## What differs per system
 

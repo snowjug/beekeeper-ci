@@ -316,7 +316,7 @@ fn hex(hash: Sha256) -> String {
 }
 
 /// Whether `path` is the pinned file; one of its size with other bytes is removed.
-pub(crate) fn verified(path: &Path, bytes: u64, sha256: &str) -> bool {
+pub fn verified(path: &Path, bytes: u64, sha256: &str) -> bool {
     if !path.is_file() || length(path) != bytes {
         return false;
     }

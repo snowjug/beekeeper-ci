@@ -1,12 +1,15 @@
 //! The app's own language model server: llama.cpp's `llama-server`, unpacked from its pinned archive, run hidden on this
-//! PC alone with a key of its own, and ended with the app.
+//! PC alone with a key of its own, on a port that it picks and then names, and ended with the app.
 
-use std::io;
-use std::net::{Ipv4Addr, TcpListener};
+use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStderr, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
+
+use beekeeper_core::download::verified;
 
 /// The system's `tar`, which on Windows reads zip archives as well.
 fn tar() -> PathBuf {
@@ -28,9 +31,15 @@ fn hidden(command: &mut Command) -> &mut Command {
     command
 }
 
-/// Unpacks `archive` (checked against its pinned SHA-256 when it was downloaded) into `into`, which it makes whole or not
-/// at all.
-pub fn unpack(archive: &Path, into: &Path) -> io::Result<()> {
+/// Unpacks `archive` anew into `into`, which it makes whole or not at all, when it is the pinned one of `bytes` and
+/// `sha256`; another is removed, so that it is downloaded again.
+pub fn unpack(archive: &Path, bytes: u64, sha256: &str, into: &Path) -> io::Result<()> {
+    if !verified(archive, bytes, sha256) {
+        return Err(io::Error::other("The model server's download has changed."));
+    }
+    if into.exists() {
+        std::fs::remove_dir_all(into)?;
+    }
     let partial = into.with_extension("partial");
     if partial.exists() {
         std::fs::remove_dir_all(&partial)?;
@@ -49,19 +58,17 @@ pub fn unpack(archive: &Path, into: &Path) -> io::Result<()> {
     std::fs::rename(partial, into)
 }
 
-/// What the server is started with: on this PC alone, asked only with `key`, tool calls in the model's own template
-/// (`--jinja`), no "thinking" before an answer, and no busy waiting for work.
-fn arguments(model: &Path, port: u16, key: &str) -> Vec<String> {
-    let port = port.to_string();
+/// What the server is started with: on this PC alone, on a port that it picks itself, tool calls in the model's own
+/// template (`--jinja`), no "thinking" before an answer, and no busy waiting for work. Its key is not among them: other
+/// users of this PC can read a command line.
+fn arguments(model: &Path) -> Vec<String> {
     [
         "-m",
         &model.to_string_lossy(),
         "--host",
         "127.0.0.1",
         "--port",
-        &port,
-        "--api-key",
-        key,
+        "0",
         "--jinja",
         "--reasoning",
         "off",
@@ -84,38 +91,92 @@ fn new_key() -> io::Result<String> {
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
+/// The port that a line of the server's log says that it listens on.
+fn named_port(line: &str) -> Option<u16> {
+    let (_, port) = line.split_once("listening on http://127.0.0.1:")?;
+    port.split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// Reads the server's log as long as it runs, so that it never waits on it, and keeps only the port that it names: the
+/// log may hold what was asked.
+fn follow_log(log: ChildStderr) -> Receiver<u16> {
+    let (named, port) = channel();
+    std::thread::spawn(move || {
+        let mut log = BufReader::new(log);
+        let mut line = Vec::new();
+        while log.read_until(b'\n', &mut line).is_ok_and(|read| read > 0) {
+            if let Some(port) = named_port(&String::from_utf8_lossy(&line)) {
+                let _ = named.send(port);
+            }
+            line.clear();
+        }
+    });
+    port
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn end(child: &Mutex<Child>) {
+    let mut child = lock(child);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Ends a server that another thread waits for.
+pub struct Stopper(Arc<Mutex<Child>>);
+
+impl Stopper {
+    pub fn stop(&self) {
+        end(&self.0);
+    }
+}
+
 pub struct LlmServer {
-    child: Child,
+    child: Arc<Mutex<Child>>,
+    named: Receiver<u16>,
+    /// 0 until the server names it.
     port: u16,
     key: String,
     #[cfg(windows)]
-    _job: Option<job::Job>,
+    _job: job::Job,
 }
 
 impl LlmServer {
     pub fn start(server: &Path, model: &Path) -> io::Result<Self> {
-        // A port that is free now; the server takes it a moment later.
-        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?
-            .local_addr()?
-            .port();
         let key = new_key()?;
-        let child = hidden(&mut Command::new(server))
-            .args(arguments(model, port, &key))
+        let mut child = hidden(&mut Command::new(server))
+            .args(arguments(model))
+            .env("LLAMA_API_KEY", &key)
             .stdin(Stdio::null())
-            // Its log may hold what was asked.
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()?;
+        #[cfg(windows)]
+        let Some(job) = job::Job::holding(&child) else {
+            // Without it, the server would outlive an app that crashes (c-sec 063018 F3).
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io::Error::other("The model server could not be held."));
+        };
+        let Some(log) = child.stderr.take() else {
+            return Err(io::Error::other("The model server's log is not read."));
+        };
         Ok(Self {
-            #[cfg(windows)]
-            _job: job::Job::holding(&child),
-            child,
-            port,
+            named: follow_log(log),
+            child: Arc::new(Mutex::new(child)),
+            port: 0,
             key,
+            #[cfg(windows)]
+            _job: job,
         })
     }
 
-    /// The address of its OpenAI-compatible API.
+    /// The address of its OpenAI-compatible API, once it is ready.
     pub fn base_url(&self) -> String {
         format!("http://127.0.0.1:{}/v1", self.port)
     }
@@ -124,14 +185,18 @@ impl LlmServer {
         &self.key
     }
 
-    /// Whether it still runs.
-    pub fn running(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(None))
+    pub fn stopper(&self) -> Stopper {
+        Stopper(Arc::clone(&self.child))
     }
 
-    /// Waits until it answers that the model is loaded; false when it ended or took longer than `patience`.
+    /// Whether it still runs.
+    pub fn running(&mut self) -> bool {
+        matches!(lock(&self.child).try_wait(), Ok(None))
+    }
+
+    /// Waits until it has named its port and answers there that the model is loaded; false when it ended or took longer
+    /// than `patience`. Only that port is asked, which the server holds: none that another program could take first.
     pub fn wait_ready(&mut self, patience: Duration) -> bool {
-        let health = format!("http://127.0.0.1:{}/health", self.port);
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(2)))
             .proxy(None)
@@ -139,6 +204,16 @@ impl LlmServer {
             .into();
         let until = Instant::now() + patience;
         while Instant::now() < until && self.running() {
+            if self.port == 0 {
+                match self.named.recv_timeout(Duration::from_millis(200)) {
+                    Ok(port) => self.port = port,
+                    Err(RecvTimeoutError::Timeout) => {}
+                    // Its log ended: the server does, or names nothing.
+                    Err(RecvTimeoutError::Disconnected) => sleep(Duration::from_millis(200)),
+                }
+                continue;
+            }
+            let health = format!("http://127.0.0.1:{}/health", self.port);
             if agent.get(&health).call().is_ok() {
                 return true;
             }
@@ -150,8 +225,7 @@ impl LlmServer {
 
 impl Drop for LlmServer {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        end(&self.child);
     }
 }
 

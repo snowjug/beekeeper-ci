@@ -769,6 +769,19 @@ describe('the selection box', () => {
   });
 });
 
+describe('leaving the overlay', () => {
+  // The Rust app stops what waits for the capture on this word, long before the animation ends.
+  it('says so at once, before the animation is over', () => {
+    const made = fakeBridge();
+    const controller = controllerFor(made.bridge);
+    useCircleStore.getState().setSession(SESSION);
+    useCircleStore.getState().setVisible(true);
+    controller.beginExit();
+    expect(made.of('circle:closing')).toEqual([{ sessionId: SESSION.id }]);
+    expect(made.of('circle:close')).toEqual([]);
+  });
+});
+
 describe('a translated selection', () => {
   it.each([
     [
