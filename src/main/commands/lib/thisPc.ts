@@ -556,8 +556,8 @@ const WORD_ENDS = String.raw`(?=[\s'"(\\/]|$)`;
 const NEXT_REQUEST = String.raw`(?:and|or|${REQUEST_WORDS})${WORD_ENDS}`;
 /** A profile folder's name, which after a plural's apostrophe is a folder's only as the first word ("Students' Documents\…", not "reports' peruse documents\…"). */
 const PROFILE_WORD = String.raw`(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive)`;
-/** A name with a suffix of any kind ("app.js", "a.user-settings"): a quote after one closes the path, unless it is a dotted folder's possessive ("Mrs.Smith's class"). */
-const DOTTED = String.raw`\.[^\s'"\\/.]{1,64}`;
+/** A name with a suffix of any kind, spaces in it too ("app.js", "report.backup files"): a quote after one closes the path, unless it is a dotted folder's possessive ("Mrs.Smith's class"). */
+const DOTTED = String.raw`\.[^'"\\/.]{1,255}`;
 const NOT_AFTER_A_FILE = String.raw`(?<!${DOTTED})`;
 /** A word of a folder's name, apostrophes of its own too ("parents'"). */
 const FOLDER_WORD = String.raw`(?:[^\s'"\\/]|${NOT_AFTER_A_FILE}'(?=[^\s'"\\/~])|(?<=s)${NOT_AFTER_A_FILE}'(?=\s))+`;
@@ -725,7 +725,7 @@ const PLACE_IN_LITERAL = new RegExp(PLACE_WITHIN);
 const WHOLE_FOLDERS = /(?<=[\\/])[^\\/"<>|?*:]*[^\\/"<>|?*:\s.](?=[\\/])/g;
 /** What a single-quoted literal holds after a plural's apostrophe or a dotted name's possessive, which may have closed it after all. */
 const PLURAL_TAIL = /(?<=s)'(?=\s)(.*)$/;
-const DOTTED_TAIL = /(?<=\.[^\s'"\\/.]{1,64})'s(?=[\s\\/])(.*)$/;
+const DOTTED_TAIL = /(?<=\.[^'"\\/.]{1,255})'s(?=[\s\\/])(.*)$/;
 /** A profile folder that may stand first after a plural's apostrophe ("Students' Documents\…"). */
 const LEADING_PROFILE = new RegExp(String.raw`^\s+${PROFILE_WORD}(?=[\\/])`);
 /** Whether what follows such an apostrophe is read as a request, before its folders are taken as names. */
