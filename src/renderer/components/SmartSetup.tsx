@@ -21,6 +21,10 @@ const SERVICES: ReadonlyArray<{ value: Service; label: string; company: string }
 
 const serviceOf = (id: string | null) => SERVICES.find((service) => service.value === id);
 
+/** An Ollama model that Ollama passes on to its own servers: one saved in the Electron app (`llm::passed_on`). */
+const inOllamasCloud = (status: LlmStatus): boolean =>
+  status.chosen === 'ollama' && /[:-]cloud$/i.test(status.ollamaModel ?? '');
+
 /** The card of the choice in use; null for none, or for a model that was set up elsewhere. */
 function cardOf(chosen: string | null): Card | null {
   if (chosen === 'local' || chosen === 'ollama' || chosen === 'off') return chosen;
@@ -183,7 +187,13 @@ function OllamaPanel({ setup, status }: { setup: SmartSetupController; status: L
         />
       ) : null}
       {status.chosen === 'ollama' && !setup.busy ? (
-        configured && status.ollama.includes(configured) ? (
+        inOllamasCloud(status) ? (
+          <p role="status" className="text-[12.5px] text-warning-text">
+            {status.localOnly
+              ? 'That model runs in Ollama’s cloud, so it isn’t used.'
+              : 'That model runs in Ollama’s cloud: your questions go there.'}
+          </p>
+        ) : configured && status.ollama.includes(configured) ? (
           <Done>Ready.</Done>
         ) : (
           <p role="status" className="text-[12.5px] text-warning-text">
@@ -288,7 +298,7 @@ function Limit({ setup, limit }: { setup: SmartSetupController; limit: number })
   return (
     <div className="flex items-center gap-3 rounded-card border border-line bg-raised px-3.5 py-3">
       <p role="status" className="min-w-0 flex-1 text-[12.5px] text-warning-text">
-        Your ${limit} monthly limit can’t be counted here, so your key isn’t used.
+        Your ${limit} monthly limit can’t be counted here, so cloud models aren’t used.
       </p>
       <Button
         variant="secondary"
@@ -320,7 +330,7 @@ export function SmartSetup({ setup }: { setup: SmartSetupController }) {
   const shown = open ?? cardOf(status.chosen);
   const unsupported = status.local.state === 'unsupported';
   const found = status.ollama.length > 0 || status.chosen === 'ollama';
-  const cloud = serviceOf(status.chosen) !== undefined;
+  const cloud = serviceOf(status.chosen) !== undefined || inOllamasCloud(status);
   const select = (card: Card): void => {
     setOpen(card);
     // A choice that could not be made does not stay ticked: the one in use shows again, and it can be tried anew.
