@@ -48,9 +48,10 @@ fn window_of(system: &mut dyn ScrollSystem, title: &str) -> (u64, u32) {
     }
 }
 
-/// The row numbers read in the picture, from the top.
-fn rows_read(png: &[u8], width: u32, height: u32) -> Vec<usize> {
+/// The row numbers read in the picture, from the top, and each part's lines as they were read, for a failure.
+fn rows_read(png: &[u8], width: u32, height: u32) -> (Vec<usize>, Vec<String>) {
     let mut rows = Vec::new();
+    let mut read = Vec::new();
     for y in (0..height).step_by(PART as usize) {
         let crop = Crop {
             x: 0,
@@ -58,13 +59,14 @@ fn rows_read(png: &[u8], width: u32, height: u32) -> Vec<usize> {
             width: width.min(PART),
             height: PART.min(height - y),
         };
-        let (mut lines, _) = ocr::read_text(png, crop, 2.0).expect("the text");
+        let (mut lines, factor) = ocr::read_text(png, crop, 2.0).expect("the text");
         lines.sort_by(|a, b| {
             let top = |line: &beekeeper_core::circle::Line| {
                 line.words.first().map_or(0.0, |word| word.bbox.y)
             };
             top(a).total_cmp(&top(b))
         });
+        read.push(format!("{crop:?} x{factor:.2}: {} lines", lines.len()));
         for line in lines {
             let text: Vec<&str> = line.words.iter().map(|word| word.text.as_str()).collect();
             let text = text.join(" ").to_lowercase().replace("r0w", "row");
@@ -77,9 +79,10 @@ fn rows_read(png: &[u8], width: u32, height: u32) -> Vec<usize> {
                     rows.push(number);
                 }
             }
+            read.push(text);
         }
     }
-    rows
+    (rows, read)
 }
 
 /// The longest run of strictly increasing numbers that can be picked out, in order.
@@ -210,9 +213,15 @@ fn a_long_file_in_notepad_is_scrolled_into_one_picture_with_every_row() {
     shot(&long.png);
     assert_eq!(end, ScrollEnd::End);
 
-    let rows = rows_read(&long.png, long.width, long.height);
+    let (rows, read) = rows_read(&long.png, long.width, long.height);
     let once = increasing(&rows);
-    assert!(once >= ROWS - 6, "{once} of {ROWS}: {rows:?}");
+    assert!(
+        once >= ROWS - 6,
+        "{once} of {ROWS}: {rows:?}\n{}x{} read: {:?}",
+        long.width,
+        long.height,
+        &read[..read.len().min(30)]
+    );
     assert!(rows.len() - once <= 3, "rows read twice: {rows:?}");
     let _ = fs::remove_dir_all(&folder);
 }

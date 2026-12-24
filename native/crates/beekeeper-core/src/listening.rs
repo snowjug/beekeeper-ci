@@ -246,10 +246,15 @@ fn same_words(a: &str, b: &str) -> bool {
     words_of(a) == words_of(b)
 }
 
-/// Whether `new` says all that `old` does, and maybe more: its words as they were, or, where it has more of them, all
-/// but one in five of them in their order, as a recogniser takes an earlier word back when it hears on ("a" … "the").
+/// Whether `new` says all that `old` does, and maybe more, articles aside (a recogniser takes them back and adds them as
+/// it hears on): its words as they were, or, where it has more of them, all but one in five of them in their order.
 fn goes_on_from(old: &str, new: &str) -> bool {
-    let (old, new) = (words_of(old), words_of(new));
+    let bare = |text| {
+        let mut words = words_of(text);
+        words.retain(|word| !matches!(word.as_str(), "a" | "an" | "the"));
+        words
+    };
+    let (old, new) = (bare(old), bare(new));
     new.starts_with(&old)
         || (new.len() > old.len() && in_order(&old, &new) >= old.len() - old.len() / 5)
 }

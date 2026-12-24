@@ -95,19 +95,14 @@ function MicrophoneSwitchGroup() {
 function CoverGroup() {
   const { guardian } = useView();
   const setGuardian = useSetter('guardian');
-  const native = inNativeApp();
   return (
     <SettingsGroup title="Pictures you take">
       <ToggleRow
         label="Black out sensitive programs"
-        description={
-          native
-            ? 'Not in this version: on, it takes no screenshots.'
-            : 'Covers password managers and terminals.'
-        }
+        description="Covers password managers and terminals."
         more={
-          native
-            ? undefined
+          inNativeApp()
+            ? 'Screenshots, Capture Studio, Circle to Search and scroll captures paint over the windows of the programs that are never touched: password managers, terminals, and those that your rules below say never. Such a window is blacked out whole, also where another window lies over it. If the system cannot say which windows are open, no picture is taken.'
             : 'Screenshots, Capture Studio and Circle to Search paint over the windows of the programs that are never touched: password managers and terminals, and those that your rules below say never. Such a window is blacked out whole, also where another window lies over it (that one may be see-through). If Windows cannot say which windows are open, no picture is taken. Tasks never see these windows, with this switch or without it.'
         }
         checked={guardian.coverInCaptures}
@@ -117,14 +112,63 @@ function CoverGroup() {
   );
 }
 
-/** The Rust app has no agents: it follows read-only mode, the microphone switch and, for pictures, the cover switch. */
+/** How much of what a model or a task chose runs without asking. */
+function AutonomyGroup() {
+  const { guardian } = useView();
+  const setGuardian = useSetter('guardian');
+  const native = inNativeApp();
+  const hasAllowRule = guardian.appRules.some((rule) => rule.access === 'allow');
+  return (
+    <SettingsGroup
+      title="How much Beekeeper may do on its own"
+      footer={
+        native
+          ? 'Your own commands run as before.'
+          : 'Sending, deleting and paying always ask first.'
+      }
+      more={
+        native
+          ? 'For what a model does with “Do what you ask” (Settings > AI). Closing an app, locking the PC, shutting down and emptying the Recycle Bin always ask first.'
+          : 'Whatever you pick, a step that sends, deletes, pays or powers off always asks first.'
+      }
+    >
+      {AUTONOMY_LEVELS.map((level) => (
+        <ChoiceRow
+          key={level}
+          title={AUTONOMY_LABELS[level].label}
+          description={AUTONOMY_LABELS[level].description}
+          badge={level === 'ask' ? <StatusPill tone="info">Default</StatusPill> : undefined}
+          choice={{
+            group: 'guardian-autonomy',
+            value: level,
+            selected: guardian.autonomy === level,
+            onSelect: () => setGuardian('autonomy', level),
+          }}
+        >
+          {level === 'allow-list' && guardian.autonomy === level && !hasAllowRule ? (
+            <InlineNotice tone="warning">
+              No program is allowed yet, so every step still asks. Allow one under Apps below.
+            </InlineNotice>
+          ) : null}
+        </ChoiceRow>
+      ))}
+    </SettingsGroup>
+  );
+}
+
+/**
+ * The Rust app's model acts through Guardian: the level of autonomy and the rules for apps hold for it, as do read-only
+ * mode, the microphone switch and, for pictures, the cover switch.
+ */
 export function GuardianSection() {
   if (!inNativeApp()) return <AgentGuardian />;
   return (
     <SectionPage section="guardian">
+      <AutonomyGroup />
       <ReadOnlyGroup />
       <MicrophoneSwitchGroup />
       <CoverGroup />
+      <AppRulesGroup />
       <PrivateGroup />
     </SectionPage>
   );
@@ -134,7 +178,6 @@ function AgentGuardian() {
   const controller = useController();
   const { guardian } = useView();
   const setGuardian = useSetter('guardian');
-  const hasAllowRule = guardian.appRules.some((rule) => rule.access === 'allow');
 
   const stopNow = async (): Promise<void> => {
     const result = await controller.run('Could not stop', (bridge) =>
@@ -177,32 +220,7 @@ function AgentGuardian() {
         </More>
       </InlineNotice>
 
-      <SettingsGroup
-        title="How much Beekeeper may do on its own"
-        footer="Sending, deleting and paying always ask first."
-        more="Whatever you pick, a step that sends, deletes, pays or powers off always asks first."
-      >
-        {AUTONOMY_LEVELS.map((level) => (
-          <ChoiceRow
-            key={level}
-            title={AUTONOMY_LABELS[level].label}
-            description={AUTONOMY_LABELS[level].description}
-            badge={level === 'ask' ? <StatusPill tone="info">Default</StatusPill> : undefined}
-            choice={{
-              group: 'guardian-autonomy',
-              value: level,
-              selected: guardian.autonomy === level,
-              onSelect: () => setGuardian('autonomy', level),
-            }}
-          >
-            {level === 'allow-list' && guardian.autonomy === level && !hasAllowRule ? (
-              <InlineNotice tone="warning">
-                No program is allowed yet, so every step still asks. Allow one under Apps below.
-              </InlineNotice>
-            ) : null}
-          </ChoiceRow>
-        ))}
-      </SettingsGroup>
+      <AutonomyGroup />
 
       <ReadOnlyGroup />
 
