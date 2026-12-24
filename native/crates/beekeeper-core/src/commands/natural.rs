@@ -2,7 +2,7 @@
 //! is too dim, make it brighter". Only words that nothing understands (and "bring up the … window") are read this way,
 //! so nothing else that is understood changes.
 
-use super::normalize::after_wake;
+use super::normalize::{after_wake, normalize};
 use super::this_pc::keeps_said;
 use super::web::js::{self, Regex, patterns};
 use super::{Context, Intent, understand, understand_keeping};
@@ -108,9 +108,6 @@ fn rephrased(words: &str) -> Option<String> {
     if js::test(&NIGHT_LIGHT, words) {
         return Some("open display settings".to_string());
     }
-    if js::test(&SHOW_DESKTOP, words) {
-        return Some("minimize all windows".to_string());
-    }
     if let Some(setting) = part(&HALF) {
         return Some(format!("set the {} to 50", setting.to_lowercase()));
     }
@@ -137,6 +134,16 @@ fn without_reason(words: &str) -> Option<&str> {
 pub fn understand_naturally(text: &str, context: &Context) -> (Option<Intent>, Option<String>) {
     let read = understand(text, context);
     let words = bare(after_wake(text));
+    // "show desktop" minimizes every window, on every monitor: not an arrangement of Settings > Tools.
+    if read.0.is_none() && js::test(&SHOW_DESKTOP, words) {
+        let intent = Intent {
+            id: "arrange-windows",
+            score: 1.0,
+            slots: serde_json::json!({ "action": "desktop" }),
+            input: normalize(words),
+        };
+        return (Some(intent), None);
+    }
     // "bring up the word window" reads as opening an app called "word window": the window is meant.
     let window = read
         .0
