@@ -52,9 +52,11 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Shut down, restart, sleep                                    | done (asks, then 10 s to cancel)      |
 | Empty the Recycle Bin                                        | done (asks first)                     |
 | Wi-Fi, Bluetooth, display and sound settings pages           | done (Linux: GNOME)                   |
-| Daily briefing, task status                                  | read, answered "Not in this version"  |
-| Organise, rename and undo files, suggest how to organise     | read, answered "Not in this version"  |
-| Writing from and pasting the clipboard, arranging windows    | read, answered "Not in this version"  |
+| Help ("what can you do")                                     | done (lists what works)               |
+| Daily briefing, task status, routines, focus mode            | read, answered "Not in this version"  |
+| Find, organise, rename and undo files; duplicates            | read, answered "Not in this version"  |
+| Clipboard history, writing and pasting; arranging windows    | read, answered "Not in this version"  |
+| Workspaces, document summaries, Circle to Search, settings   | read, answered "Not in this version"  |
 | Screenshot                                                   | done, previewed in Capture Studio     |
 | Hindi and Hinglish, and everything else the Electron app has | not yet (a typed one is web searched) |
 

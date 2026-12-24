@@ -393,12 +393,19 @@ export default {
   // The letters that are matched as the letters they are forms of (asMatched), and the "never" rules' cases.
   'letter-forms': LETTER_FORMS,
   'guardian-cases': guardianCases(),
-  'command-registry': allCommands.map(({ id, number, priority = 0, sendsWords = false }) => ({
-    id,
-    number,
-    priority,
-    sendsWords,
-  })),
+  'command-registry': allCommands.map(
+    ({ id, number, priority = 0, sendsWords = false, group, title, icon, examples }) => ({
+      id,
+      number,
+      priority,
+      sendsWords,
+      group,
+      title,
+      icon,
+      // What "what can you do" shows of it.
+      examples: examples.slice(0, 3),
+    }),
+  ),
   'command-cases': commandCases(),
   'keeps-cases': keepsCases(),
   // The places that "what time is it in ..." knows.

@@ -165,6 +165,10 @@ impl Platform for Fake {
             _ => Err(FetchError::Timeout),
         }
     }
+    fn start_dictation(&self) -> bool {
+        self.note("dictate".into());
+        true
+    }
     fn empty_bin(&self) -> Result<(), SystemError> {
         self.note("empty bin".into());
         Ok(())
@@ -512,6 +516,25 @@ fn shut_down(fake: &Fake, kept: &Kept) -> (String, Value) {
     let counting = yes(fake, kept, &id, false);
     assert_eq!(counting["status"], "countdown", "{counting}");
     (id, counting)
+}
+
+#[test]
+fn help_lists_only_what_this_app_does() {
+    let fake = Fake::default();
+    let help = send(&fake, &Kept::default(), "what can you do", &json!({}));
+    let groups = help["cards"][0]["groups"].as_array().unwrap();
+    let examples: Vec<&str> = groups
+        .iter()
+        .flat_map(|group| group["commands"].as_array().unwrap())
+        .flat_map(|command| command["examples"].as_array().unwrap())
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(examples.len() > 40, "{help}");
+    for example in examples {
+        let answer = send(&Fake::default(), &Kept::default(), example, &json!({}));
+        let title = &answer["cards"][0]["title"];
+        assert_ne!(title, "Not in this version yet", "{example}");
+    }
 }
 
 #[test]

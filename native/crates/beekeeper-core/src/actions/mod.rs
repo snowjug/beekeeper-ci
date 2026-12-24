@@ -122,6 +122,13 @@ impl Run<'_> {
         )
     }
 
+    fn not_in_this_version(&self) -> Outcome {
+        Outcome {
+            cards: vec![self.status("neutral", "info", "Not in this version yet", None)],
+            ..Outcome::default()
+        }
+    }
+
     /// A card and its words, which go after `auto_close_ms`.
     fn reply(&self, card: Value, speech: impl Into<String>, auto_close_ms: u32) -> Outcome {
         Outcome {
@@ -487,6 +494,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "battery" => info::battery(slots, run),
         "system-info" => info::system_info(slots, run),
         "define" => define::define(slots, run),
+        "settings-and-help" => answers::help(slots, run),
         "calculate" => calc::calculate(slots, run),
         "convert" => calc::convert(slots, run),
         "weather" => weather::weather(slots, run),
@@ -518,9 +526,6 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "reminder" => scheduled::reminder(slots, run),
         "notes" => notes::notes(slots, run),
         // Read by the engine but not run here yet: never taken for something else.
-        _ => Outcome {
-            cards: vec![run.status("neutral", "info", "Not in this version yet", None)],
-            ..Outcome::default()
-        },
+        _ => run.not_in_this_version(),
     }
 }
