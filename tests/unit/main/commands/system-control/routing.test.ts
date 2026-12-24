@@ -46,6 +46,8 @@ describe('cross-command ambiguity', () => {
   it.each([
     // apps, settings pages and websites
     ['open notepad', 'open-app'],
+    ['go to the next track', 'media'],
+    ['go back to the previous song', 'media'],
     ['open youtube', 'open-app'],
     ['open the settings app', 'open-app'],
     ['open windows settings', 'open-app'],
