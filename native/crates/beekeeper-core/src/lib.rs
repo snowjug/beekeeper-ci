@@ -2,6 +2,7 @@
 
 pub mod actions;
 pub mod apps;
+pub mod arrange;
 pub mod bar;
 pub mod circle;
 pub mod commands;

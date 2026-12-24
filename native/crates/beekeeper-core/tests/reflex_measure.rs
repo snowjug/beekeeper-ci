@@ -3,7 +3,9 @@
 //! its last 200 saved requests, as `history.json` keeps them. `--nocapture` shows the numbers.
 
 use std::collections::VecDeque;
+use std::sync::LazyLock;
 
+use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::listening::{Mode, judge};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::reflex::Habits;
@@ -73,9 +75,26 @@ impl Random {
     }
 }
 
-/// Whether a habit makes these words end at once that would have waited.
+/// Whether a habit makes these words end at once that would have waited, with the usual apps installed (an app that no
+/// other name goes on from ends at once without one).
 fn hurried(words: &str, habits: &Habits) -> bool {
-    let pace = |habits: &Habits| judge(Mode::Command, words, 1_781_519_400_000, &Utc, habits).0;
+    static APPS: LazyLock<Vec<InstalledApp>> = LazyLock::new(|| {
+        [
+            "Google Chrome",
+            "Notepad",
+            "Calculator",
+            "Word",
+            "Spotify",
+            "Visual Studio Code",
+            "Visual Studio 2022",
+            "WhatsApp",
+            "Instagram",
+        ]
+        .map(|name| InstalledApp::new(name, AppKind::Shortcut, "app.lnk"))
+        .to_vec()
+    });
+    let now = 1_781_519_400_000;
+    let pace = |habits: &Habits| judge(Mode::Command, words, now, &Utc, habits, &APPS).0;
     pace(&Habits::default()) == Pace::Soon && pace(habits) == Pace::Now
 }
 
@@ -104,7 +123,7 @@ fn reflex_ends_habitual_requests_sooner_and_rarely_cuts_one_short() {
         share(sooner),
         share(cut)
     );
-    // Right at least nineteen times in twenty of those it hurries, and worth having.
-    assert!(sooner >= 19 * cut, "{sooner} sooner, {cut} cut short");
-    assert!(share(sooner) >= 20.0, "{sooner}");
+    // Right at least nine times in ten of those it hurries (apps that end at once anyway aside), and worth having.
+    assert!(sooner >= 9 * cut, "{sooner} sooner, {cut} cut short");
+    assert!(share(sooner) >= 10.0, "{sooner}");
 }

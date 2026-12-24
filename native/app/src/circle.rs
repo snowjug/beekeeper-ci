@@ -303,7 +303,13 @@ fn put_on_screen(app: &AppHandle, open: &mut Option<Open>) {
                 latency::reached("circle-shown");
             }
         }
-        Err(error) => eprintln!("Circle to Search could not be shown: {error}"),
+        Err(error) => {
+            eprintln!("Circle to Search could not be shown: {error}");
+            // Not taken for up: the next shortcut opens a new one.
+            desk::notify(app, "Circle to Search could not start", &error.to_string());
+            discard(app, open);
+            return;
+        }
     }
     current.pending = None;
     app.state::<Circle>().changed.notify_all();
@@ -354,6 +360,15 @@ pub fn cancel(app: &AppHandle, reason: &str) {
             }
         });
     });
+}
+
+/// Its window was asked to close (Alt+F4) or is gone: so is the overlay, and the next shortcut opens a new one.
+pub fn window_closed(app: &AppHandle) {
+    let circle = app.state::<Circle>();
+    let mut open = circle.lock();
+    if open.is_some() {
+        discard(app, &mut open);
+    }
 }
 
 /// The overlay lost the keys: it closes unless it has them back a moment later.
@@ -536,6 +551,15 @@ pub fn answer(
                 circle::copy_text(platform.inner(), gate, text)
             })??;
             Value::Null
+        }
+        // A link of an answer.
+        "app:openExternal" => {
+            let url = input["url"]
+                .as_str()
+                .ok_or("Invalid input for app:openExternal")?;
+            json!(gated(app, about, input, |gate| {
+                circle::open_link(platform.inner(), gate, url)
+            })??)
         }
         "circle:saveImage" => {
             let png = cut(app, input)?;

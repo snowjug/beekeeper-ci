@@ -18,11 +18,30 @@ pub fn read_text(png: &[u8], crop: Crop, factor: f64) -> Result<(Vec<Line>, f64)
     for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
-    let lines = recognize(&pixels, width, height).map_err(|error| {
+    let lines = in_apartment(|| recognize(&pixels, width, height)).map_err(|error| {
         eprintln!("The text could not be read: {error}");
         screen::failed("Windows could not read the text here.")
     })?;
     Ok((lines, factor))
+}
+
+/// `read` on a thread of its own in the multithreaded apartment: WinRT needs an apartment, and a worker that opened
+/// something may be in a single-threaded one, where waiting for the answer could not return.
+#[cfg(windows)]
+fn in_apartment<T: Send>(
+    read: impl FnOnce() -> windows::core::Result<T> + Send,
+) -> windows::core::Result<T> {
+    use windows::Win32::System::Com::COINIT_MULTITHREADED;
+
+    std::thread::scope(|threads| {
+        threads
+            .spawn(|| {
+                let _com = crate::windows_com::Com::new(COINIT_MULTITHREADED);
+                read()
+            })
+            .join()
+    })
+    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
 #[cfg(windows)]

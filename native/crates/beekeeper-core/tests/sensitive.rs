@@ -62,6 +62,21 @@ fn a_box_of_an_enlarged_reading_lands_on_the_picture() {
 }
 
 #[test]
+fn an_address_inside_a_password_leaves_none_of_it_uncovered() {
+    let words = json!(["password: alice@example.com!PrivateSuffix9"]);
+    let found = sensitive_found(vec![line(&words, 100.0)], 1.0, (1000, 200));
+    // The value starts at 100 and is 32 characters long.
+    assert_eq!(
+        found["regions"],
+        json!([{
+            "rect": { "x": 96, "y": 96, "width": 328, "height": 28 },
+            "kind": "email",
+            "label": "Email address",
+        }])
+    );
+}
+
+#[test]
 fn the_boxes_are_those_that_the_electron_app_finds() {
     let cases: Vec<Value> = serde_json::from_str(CASES).unwrap();
     assert!(cases.len() > 100, "{}", cases.len());

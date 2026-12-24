@@ -2,6 +2,7 @@
 //! (`src/main/commands`, `assistantService.submit`). The operating system is behind `Platform`.
 
 mod answers;
+mod arrange;
 mod briefing;
 mod calc;
 mod close;
@@ -135,6 +136,8 @@ pub struct Run<'a> {
     pub memory: &'a Mutex<Memory>,
     /// Settings > Memory.
     pub memory_on: bool,
+    /// Settings > Tools: arranging windows.
+    pub arrange_on: bool,
 }
 
 impl Run<'_> {
@@ -403,6 +406,7 @@ impl Machine<'_> {
             conversation,
             memory: self.memory,
             memory_on: settings["memory"]["enabled"] == true,
+            arrange_on: settings["tools"]["windows"] == true,
         }
     }
 
@@ -742,6 +746,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "screenshot" => screenshot::screenshot(slots, run),
         "circle-to-search" => screenshot::circle(run),
         "window-control" => control::window_control(slots, run),
+        "arrange-windows" => arrange::arrange(slots, run),
         "youtube" => web::youtube(slots, run),
         "open-website" => web::open_website(slots, run),
         "timer" => scheduled::timer(slots, run),
