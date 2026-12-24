@@ -23,6 +23,7 @@ pub mod login;
 pub mod memory;
 pub mod pace;
 pub mod packs;
+pub mod pin;
 pub mod processes;
 pub mod reflex;
 pub mod schema;
