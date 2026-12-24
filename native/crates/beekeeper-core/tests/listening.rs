@@ -292,6 +292,7 @@ fn a_word_taken_back_when_more_is_heard_keeps_what_follows() {
         ),
         ("set volume to fifty", "set volume to fifteen percent"),
         ("open a windows terminal", "open windows terminal preview"),
+        ("forget that", "do not forget that"),
     ] {
         let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
         let mut clock = 0;
@@ -324,6 +325,8 @@ fn a_reading_that_is_no_longer_reading_leaves_the_words() {
         ("close notepad now", "close chrome now please"),
         ("close notepad now", "close notes now please"),
         ("please close notepad now", "please close notes now thanks"),
+        // Noise that holds a "no" is still noise.
+        ("turn it up", "no pan you too"),
     ] {
         let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
         let mut clock = 0;

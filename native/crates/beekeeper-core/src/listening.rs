@@ -287,19 +287,26 @@ fn goes_on_from(old: &str, new: &str) -> bool {
     if new.starts_with(&old) {
         return true;
     }
+    // Words with a negation are never given up for the same without it ("do not forget that").
+    let negates = |words: &[String]| words.iter().any(|word| NEGATIONS.contains(&word.as_str()));
+    let kept = kept_in_order(&old, &new);
+    if negates(&new) && !negates(&old) {
+        return kept.iter().filter(|&&kept| kept).count() * 2 >= old.len();
+    }
     if new.len() <= old.len()
         || old.len() < 3
         || old.iter().any(|word| ONLY_GOES_ON.contains(&word.as_str()))
     {
         return false;
     }
-    let kept = kept_in_order(&old, &new);
     let lost: Vec<&String> = (0..old.len())
         .filter(|&at| !kept[at])
         .map(|at| &old[at])
         .collect();
     lost.len() <= (old.len() / 5).max(1) && lost.iter().all(|word| heard_better(word, &new))
 }
+
+const NEGATIONS: &[&str] = &["cannot", "cant", "dont", "never", "no", "not"];
 
 /// Words of commands that act on what they name, at once or for good.
 #[rustfmt::skip]
