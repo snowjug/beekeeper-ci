@@ -215,6 +215,20 @@ pub fn ollama_model(settings: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
+/// What the first start says to a user of the Electron app, whom no tour opens for: where the app is, and, while nothing
+/// answers beyond the commands, where that is chosen. None where the tour opens.
+pub fn welcome(settings: &Value) -> Option<&'static str> {
+    if settings["onboarding"]["completed"] != true {
+        return None;
+    }
+    Some(match chosen(settings) {
+        Some(_) => "Beekeeper is ready, by the clock.",
+        None => {
+            "Beekeeper is ready, by the clock. Choose what answers your questions in Settings > AI."
+        }
+    })
+}
+
 /// The choice in use: the preferred model, else the app's own, else the first one set up.
 pub fn chosen(settings: &Value) -> Option<String> {
     let ai = &settings["ai"];
