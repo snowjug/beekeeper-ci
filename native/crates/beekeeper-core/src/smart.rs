@@ -145,6 +145,8 @@ pub struct Reply {
     content: String,
     /// The lines of an answer that was not streamed.
     whole: String,
+    /// It ended at the model's limit of length ("length"): what it had not written is missing.
+    cut_short: bool,
 }
 
 impl Reply {
@@ -180,10 +182,16 @@ impl Reply {
             self.add(index, &call["function"]);
             ready.extend(self.complete());
         }
-        if choice["finish_reason"].is_string() {
+        if let Some(reason) = choice["finish_reason"].as_str() {
+            self.cut_short |= reason == "length";
             ready.extend(self.finish());
         }
         ready
+    }
+
+    /// Whether the answer ended before the model was done.
+    pub fn cut_short(&self) -> bool {
+        self.cut_short
     }
 
     /// The calls that are whole, in the order the model said them: one whose arguments are still to come holds back
@@ -199,11 +207,13 @@ impl Reply {
         ready
     }
 
-    /// The calls not yet handed out, at the end of the answer.
+    /// The calls not yet handed out, at the end of the answer. Of one that was cut off, only those that are whole: one
+    /// whose arguments had not begun may not be meant to have none.
     pub fn finish(&mut self) -> Vec<(String, Value)> {
         if !self.whole.is_empty()
             && let Ok(whole) = serde_json::from_str::<Value>(&std::mem::take(&mut self.whole))
         {
+            self.cut_short |= whole["choices"][0]["finish_reason"] == "length";
             let message = &whole["choices"][0]["message"];
             self.add_content(message["content"].as_str().unwrap_or_default());
             for (index, call) in message["tool_calls"]
@@ -217,7 +227,12 @@ impl Reply {
                 self.add(index, &call["function"]);
             }
         }
-        self.calls.iter_mut().filter_map(take_rest).collect()
+        let take = if self.cut_short {
+            take_complete
+        } else {
+            take_rest
+        };
+        self.calls.iter_mut().filter_map(take).collect()
     }
 
     /// What the model answered in words, its thinking left out.

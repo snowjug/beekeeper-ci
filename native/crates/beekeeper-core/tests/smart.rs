@@ -211,6 +211,14 @@ fn call(index: u64, name: Option<&str>, arguments: &str) -> String {
     event(json!({ "tool_calls": [{ "index": index, "function": function }] }))
 }
 
+/// The event that says why the answer ended.
+fn finish(reason: &str) -> String {
+    format!(
+        "data: {}",
+        json!({ "choices": [{ "delta": {}, "finish_reason": reason }] })
+    )
+}
+
 /// A model on this PC that may act ("Plan tasks"), its small steps on their own.
 fn local() -> Value {
     json!({
@@ -853,6 +861,57 @@ fn a_broken_off_answer_says_that_more_may_not_be_done() {
     let answer = say(&fake, "hush and then some", &local());
     assert_eq!(fake.done(), ["muted true"]);
     assert!(titles(&answer).contains(&"Cut off".to_string()), "{answer}");
+}
+
+#[test]
+fn an_answer_cut_off_at_the_token_limit_says_so_and_runs_no_call_that_was_cut() {
+    let cut_off = |answer: &Value| {
+        let titles = titles(answer);
+        assert!(titles.contains(&"Cut off".to_string()), "{answer}");
+        assert!(answer.get("autoCloseMs").is_none(), "{answer}");
+    };
+    let fake = Fake::default();
+    fake.answers.borrow_mut().push_back(Ok(vec![
+        call(0, Some("volume"), "{\"action\":\"mute\"}"),
+        // Its arguments had not begun: none is not what the model meant.
+        call(1, Some("weather"), ""),
+        finish("length"),
+        "data: [DONE]".into(),
+    ]));
+    let answer = say(&fake, "too loud, and will it rain", &local());
+    assert_eq!(fake.done(), ["muted true"]);
+    cut_off(&answer);
+
+    // An answer that was not streamed says why it ended too.
+    let fake = Fake::default();
+    let whole = json!({ "choices": [{ "finish_reason": "length", "message": { "tool_calls": [
+        { "function": { "name": "volume", "arguments": "{\"action\":\"mute\"}" } },
+        { "function": { "name": "brightness", "arguments": "{\"action\":" } }
+    ] } }] });
+    fake.answers
+        .borrow_mut()
+        .push_back(Ok(vec![whole.to_string()]));
+    cut_off(&say(&fake, "too loud and too bright", &local()));
+    assert_eq!(fake.done(), ["muted true"]);
+
+    // Words are shown as far as they got.
+    let fake = Fake::default();
+    fake.answers.borrow_mut().push_back(Ok(vec![
+        event(json!({ "content": "Paris is the" })),
+        finish("length"),
+    ]));
+    let answer = say(&fake, "which city is the capital of france then", &local());
+    assert_eq!(answer["cards"][0]["markdown"], "Paris is the");
+    cut_off(&answer);
+
+    // With nothing whole, it did not answer: that is not the same as having nothing to say.
+    let fake = Fake::default();
+    fake.answers.borrow_mut().push_back(Ok(vec![
+        call(0, Some("volume"), "{\"action\":"),
+        finish("length"),
+    ]));
+    let answer = say(&fake, "it is way too loud", &local());
+    assert_eq!(titles(&answer)[0], "Your model did not answer", "{answer}");
 }
 
 #[test]

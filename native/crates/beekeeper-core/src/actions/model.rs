@@ -160,16 +160,25 @@ fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run) -> Answered
         }
     }
     doing.ask(text, settings, run);
+    // Broken off, or cut off at the model's limit: there may have been more to it.
+    let whole = answered && !reply.cut_short();
     let mut result = if doing.done.is_empty() {
         match reply.answer() {
             _ if !answered => Answered::Failed,
-            Some(words) => done_with(said(provider, &words, run), None),
+            Some(words) => {
+                let mut outcome = said(provider, &words, run);
+                if !whole {
+                    cut_off(&mut outcome, run);
+                }
+                done_with(outcome, None)
+            }
+            None if !whole => Answered::Failed,
             None => Answered::Nothing,
         }
     } else {
         let mut all = merged(doing.done);
-        // What the model said before the connection broke stands; that there may have been more is said.
-        if !answered && let Answered::Done(done) = &mut all {
+        // What the model said before it was cut off stands; that there may have been more is said.
+        if !whole && let Answered::Done(done) = &mut all {
             cut_off(&mut done.0, run);
         }
         all
