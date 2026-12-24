@@ -26,6 +26,7 @@ use tauri::{
 use tauri_plugin_dialog::DialogExt as _;
 
 use crate::desk::{self, Desk};
+use crate::escape;
 use crate::shell::{self, Shell};
 
 pub const STUDIO: &str = "studio";
@@ -41,6 +42,8 @@ struct Area {
 struct Open {
     session: Session,
     area: Area,
+    /// Closing by itself: its page's close then ends no capture that is under way.
+    expiring: bool,
 }
 
 /// The window under the picture, which "Scroll capture" scrolls.
@@ -48,9 +51,21 @@ fn target_of(picture: &Picture) -> Option<&Target> {
     picture.shows.as_ref()?.target.as_ref()
 }
 
+/// What the latency budget is about: from the capture shortcut until its preview is on screen.
+#[derive(Clone, Copy)]
+struct Timing {
+    asked: Instant,
+    /// Until the picture of the screen was there.
+    pictured: Duration,
+}
+
 #[derive(Default)]
 pub struct Studio {
     open: Mutex<Option<Open>>,
+    /// Held while the window is made, so that it is made once.
+    creating: Mutex<()>,
+    /// Of the capture whose preview is on its way.
+    timing: Mutex<Option<Timing>>,
     /// Closes an idle preview; `dismissal_changed` wakes its clock, which the first preview starts.
     dismiss: Mutex<Dismiss>,
     dismissal_changed: Condvar,
@@ -101,7 +116,7 @@ impl Drop for Held {
 const CLOSE_FALLBACK: Duration = Duration::from_millis(500);
 
 /// Starts the idle time of the preview that the page shows (`capture.dismissAfterSeconds`).
-fn arm(app: &AppHandle) {
+fn arm(app: &AppHandle, id: &str) {
     let seconds = app.state::<Shell>().settings()["capture"]["dismissAfterSeconds"]
         .as_u64()
         .unwrap_or(0);
@@ -115,7 +130,7 @@ fn arm(app: &AppHandle) {
             eprintln!("The preview will not close by itself: {error}");
         }
     });
-    studio.dismissal(|dismiss, now| dismiss.arm(seconds, now));
+    studio.dismissal(|dismiss, now| dismiss.arm(id, seconds, now));
 }
 
 /// Closes each preview whose idle time is over, until the app ends.
@@ -124,9 +139,9 @@ fn run_dismissal(app: &AppHandle) {
     let mut dismiss = studio.dismiss();
     loop {
         let now = studio.now();
-        if dismiss.fire(now) {
+        if let Some(id) = dismiss.fire(now) {
             drop(dismiss);
-            expire(app);
+            expire(app, id);
             dismiss = studio.dismiss();
             continue;
         }
@@ -145,34 +160,43 @@ fn run_dismissal(app: &AppHandle) {
     }
 }
 
+/// Whether the preview of this session is the one that is open.
+fn is_open(open: &Option<Open>, id: &str) -> bool {
+    open.as_ref().is_some_and(|open| open.session.id == id)
+}
+
 /// The idle preview leaves as it does on Esc; one whose page does not answer is closed anyway.
-fn expire(app: &AppHandle) {
-    let id = app
-        .state::<Studio>()
-        .lock()
-        .as_ref()
-        .map(|open| open.session.id.clone());
-    let Some(id) = id else {
-        return;
-    };
-    shell::send(app, STUDIO, "studio:cancel", json!({ "reason": "api" }));
+fn expire(app: &AppHandle, id: String) {
+    {
+        let studio = app.state::<Studio>();
+        let mut open = studio.lock();
+        match open.as_mut().filter(|open| open.session.id == id) {
+            Some(open) => open.expiring = true,
+            None => return,
+        }
+    }
+    let cancel = json!({ "reason": "api", "sessionId": id });
+    shell::send(app, STUDIO, "studio:cancel", cancel);
     thread::sleep(CLOSE_FALLBACK);
     shell::on_main(app, move |app| {
         let studio = app.state::<Studio>();
         let mut open = studio.lock();
-        if open.as_ref().is_some_and(|open| open.session.id == id) {
+        if is_open(&open, &id) {
             close(app, &mut open);
         }
     });
 }
 
-/// Closes the open preview.
+/// Closes the open preview. One that the user closes also ends a capture that is under way; one that closed by itself
+/// ends none, which would be a new capture that was asked for meanwhile.
 fn close(app: &AppHandle, open: &mut Option<Open>) {
-    *open = None;
+    let by_user = open.take().is_some_and(|open| !open.expiring);
     app.state::<Studio>()
         .dismissal(|dismiss, _| dismiss.disarm());
     // A "New capture" that still runs does not bring it back.
-    app.state::<SystemPlatform>().captures().close();
+    if by_user {
+        app.state::<SystemPlatform>().captures().close();
+    }
     if let Some(window) = app.get_webview_window(STUDIO)
         && let Err(error) = window.hide()
     {
@@ -227,7 +251,11 @@ fn open(
         saved,
         Utc::now().timestamp_millis(),
     );
-    let open = Open { session, area };
+    let open = Open {
+        session,
+        area,
+        expiring: false,
+    };
     let shown = describe(app, &open);
     {
         let studio = app.state::<Studio>();
@@ -240,15 +268,36 @@ fn open(
         studio.dismissal(|dismiss, _| dismiss.disarm());
     }
     // A page that is there listens; a new one asks for the session when it starts.
-    if app.get_webview_window(STUDIO).is_some() {
+    if !made_window(app)? {
         shell::send(app, STUDIO, "studio:session", shown);
-    } else {
-        create(app)?;
     }
     Ok(())
 }
 
+/// Makes the Studio's window, hidden, if it is not there; whether it made it.
+fn made_window(app: &AppHandle) -> tauri::Result<bool> {
+    let studio = app.state::<Studio>();
+    let _creating = studio
+        .creating
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if app.get_webview_window(STUDIO).is_some() {
+        return Ok(false);
+    }
+    create(app)?;
+    Ok(true)
+}
+
+/// Makes the window ahead of its first capture, whose preview would otherwise wait for it to load.
+pub fn prepare(app: &AppHandle) {
+    if let Err(error) = made_window(app) {
+        eprintln!("The preview window could not be made ahead: {error}");
+    }
+}
+
 fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    // What is sent to it waits until its page listens.
+    shell::forget_page(app, STUDIO);
     let window =
         WebviewWindowBuilder::new(app, STUDIO, WebviewUrl::App("studio/index.html".into()))
             .title("Beekeeper Capture Studio")
@@ -316,7 +365,7 @@ fn area_for(
 
 /// The page's `StudioSession`.
 fn describe(app: &AppHandle, open: &Open) -> Value {
-    let Open { session, area } = open;
+    let Open { session, area, .. } = open;
     let look = shell::appearance(app);
     let capture = app.state::<Shell>().settings()["capture"].clone();
     let logical = |pixels: f64| (pixels / area.scale).round();
@@ -362,7 +411,19 @@ pub fn quick(app: &AppHandle, channel: &str, input: &Value) -> Option<Value> {
                 if let Err(error) = show(&window, open.area) {
                     eprintln!("The preview could not be shown: {error}");
                 }
-                arm(app);
+                let timing = studio
+                    .timing
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .take();
+                if let Some(timing) = timing {
+                    eprintln!(
+                        "[timing] capture shown {} ms after the shortcut (picture after {} ms)",
+                        timing.asked.elapsed().as_millis(),
+                        timing.pictured.as_millis()
+                    );
+                }
+                arm(app, &open.session.id);
             }
             Value::Null
         }
@@ -626,7 +687,10 @@ fn take(app: &AppHandle) -> Result<(), String> {
     if platform.captures().finish_scroll() {
         return Ok(());
     }
+    let started = Instant::now();
     let _held = Held::new(app);
+    // Esc stops it while there is no preview of it to close.
+    let _escape = escape::Capture::arm(app);
     let asked = platform.captures().ask();
     let ticket: Ticket = app.state::<Desk>().stops.confirmed();
     // Esc, "stop", closing the Studio or a later capture ends it.
@@ -648,6 +712,14 @@ fn take(app: &AppHandle) -> Result<(), String> {
     })?;
     match taken {
         Taken::Picture(capture) => {
+            let timing = Timing {
+                asked: started,
+                pictured: started.elapsed(),
+            };
+            *app.state::<Studio>()
+                .timing
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(timing);
             if capture.unsaved {
                 desk::notify(app, "Screenshot not saved", "Use Save in the preview.");
             }

@@ -24,6 +24,7 @@ use tauri::{
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 use crate::desk::Desk;
+use crate::escape;
 use crate::microphone;
 use crate::shell::{self, ASSISTANT, Shell};
 use crate::speech;
@@ -33,7 +34,6 @@ pub const PILL: &str = "dictation";
 const READY_WAIT: Duration = Duration::from_secs(10);
 /// A hidden pill is closed after this long.
 const IDLE_CLOSE: Duration = Duration::from_secs(120);
-const ESCAPE: &str = "Escape";
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -45,7 +45,6 @@ pub struct AppPorts {
     looker: Mutex<Option<Box<dyn TypingSystem>>>,
     typist: Mutex<Option<Box<dyn TypingSystem>>>,
     ready: (Mutex<bool>, Condvar),
-    escape: AtomicBool,
     /// The wake word waits while a dictation has the microphone.
     paused: AtomicBool,
     /// Counts the showings of the pill, so that an idle one is closed only if none came since.
@@ -63,7 +62,6 @@ pub fn state(app: &AppHandle) -> State {
         looker: Mutex::new(platform.typing_system()),
         typist: Mutex::new(platform.typing_system()),
         ready: (Mutex::new(false), Condvar::new()),
-        escape: AtomicBool::new(false),
         paused: AtomicBool::new(false),
         shows: AtomicU64::new(0),
         started: Instant::now(),
@@ -125,12 +123,6 @@ pub fn shortcut(settings: &Value) -> Option<Shortcut> {
         .for_system()
         .parse()
         .ok()
-}
-
-pub fn is_escape(shortcut: &Shortcut) -> bool {
-    ESCAPE
-        .parse::<Shortcut>()
-        .is_ok_and(|escape| escape == *shortcut)
 }
 
 fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
@@ -340,18 +332,7 @@ impl Ports for AppPorts {
     }
 
     fn escape(&self, armed: bool) {
-        if self.escape.swap(armed, Ordering::AcqRel) == armed {
-            return;
-        }
-        let shortcuts = self.app.global_shortcut();
-        let done = if armed {
-            shortcuts.register(ESCAPE)
-        } else {
-            shortcuts.unregister(ESCAPE)
-        };
-        if let Err(error) = done {
-            eprintln!("Esc is not the dictation's: {error}");
-        }
+        escape::dictating(&self.app, armed);
     }
 
     fn stop_running(&self) {

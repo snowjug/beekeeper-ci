@@ -121,7 +121,10 @@ export class StudioController {
     const { bridge, store } = this;
     const offs = [
       bridge.on('studio:session', (session) => void this.onSession(session)),
-      bridge.on('studio:cancel', () => this.beginExit()),
+      bridge.on('studio:cancel', ({ sessionId }) => {
+        // A preview that replaced the one meant stays.
+        if (sessionId === undefined || sessionId === this.sessionId) this.beginExit();
+      }),
       bridge.on('settings:changed', (settings) => store.getState().setSettings(settings)),
       bridge.on('theme:changed', (look) => void this.keepLook(look)),
     ];

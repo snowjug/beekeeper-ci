@@ -234,6 +234,15 @@ describe('closing', () => {
     expect(harness.store.getState().visible).toBe(false);
   });
 
+  it('keeps a preview when the one that it replaced is told to close', async () => {
+    const harness = createHarness();
+    await open(harness);
+    harness.emit('studio:cancel', { reason: 'api', sessionId: 'session-0' });
+    expect(harness.store.getState().visible).toBe(true);
+    harness.emit('studio:cancel', { reason: 'api', sessionId: 'session-1' });
+    expect(harness.store.getState().visible).toBe(false);
+  });
+
   it('acknowledges at once when the preview was never shown', async () => {
     const harness = createHarness();
     harness.decode.mockImplementation(() => new Promise(() => undefined));

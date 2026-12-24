@@ -32,6 +32,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::desk::{self, Desk};
 use crate::dictation;
+use crate::escape;
 use crate::glow;
 use crate::microphone;
 use crate::onboarding::{self, ONBOARDING};
@@ -41,6 +42,9 @@ use crate::wake::Wake;
 use crate::watch;
 
 pub const ASSISTANT: &str = "assistant";
+
+/// How long after the start the windows that are made ahead of their first use are made.
+const PREPARE_AFTER: Duration = Duration::from_secs(2);
 
 /// A page that has said it listens gets events at once; until then they wait for it.
 #[derive(Default)]
@@ -502,9 +506,9 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                     .parse::<Shortcut>()
                     .is_ok_and(|shortcut| shortcut == *pressed)
             };
-            // Esc is registered only while a dictation can be cancelled.
-            if dictation::is_escape(pressed) {
-                dictation::cancel(app, Cancel::Escape);
+            // Esc is registered only while a dictation or a capture can be cancelled.
+            if escape::is_escape(pressed) {
+                escape::pressed(app);
             } else if dictation::shortcut(&settings).as_ref() == Some(pressed) {
                 dictation::toggle(app, Source::Hotkey);
             } else if takes_screenshot(&settings, is_pressed) {
@@ -747,6 +751,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(SystemPlatform::new(data, pictures));
     app.manage(desk);
     app.manage(Studio::default());
+    app.manage(escape::Escape::default());
     app.manage(Wake::new(app, &models, electron_data()));
     app.manage(Speech::open(app, &models, electron_data().as_deref()));
     app.manage(dictation::state(app));
@@ -782,6 +787,17 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         });
     if let Err(error) = warm_up {
         eprintln!("The first request may be slow: {error}");
+    }
+    // After the start, which it would slow: Capture Studio's window, so that the first capture's preview does not wait.
+    let studio = app.clone();
+    let prepare = std::thread::Builder::new()
+        .name("studio-prepare".into())
+        .spawn(move || {
+            std::thread::sleep(PREPARE_AFTER);
+            studio::prepare(&studio);
+        });
+    if let Err(error) = prepare {
+        eprintln!("The first screenshot may be slow: {error}");
     }
     app.state::<SystemPlatform>()
         .set_capture_folder(capture_folder(&app.state::<Shell>().settings()));

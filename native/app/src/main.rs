@@ -7,6 +7,7 @@ mod ask;
 mod bridge;
 mod desk;
 mod dictation;
+mod escape;
 mod glow;
 mod microphone;
 mod onboarding;

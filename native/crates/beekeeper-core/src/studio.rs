@@ -228,6 +228,8 @@ pub fn keep_long(
 /// edit) or another capture runs. Times are milliseconds of one clock.
 #[derive(Debug, Default)]
 pub struct Dismiss {
+    /// The session of the preview that the time is of.
+    id: String,
     /// How long an idle preview stays; 0 while there is none to close.
     after: u64,
     busy: bool,
@@ -236,7 +238,8 @@ pub struct Dismiss {
 }
 
 impl Dismiss {
-    pub fn arm(&mut self, seconds: u64, now: u64) {
+    pub fn arm(&mut self, id: &str, seconds: u64, now: u64) {
+        self.id = id.to_string();
         self.after = seconds.saturating_mul(1000);
         self.busy = false;
         self.restart(now);
@@ -269,13 +272,13 @@ impl Dismiss {
         self.due.map(|due| due.saturating_sub(now))
     }
 
-    /// Whether it is due now. It fires once.
-    pub fn fire(&mut self, now: u64) -> bool {
+    /// The session whose preview is due now. It fires once.
+    pub fn fire(&mut self, now: u64) -> Option<String> {
         let due = self.due.is_some_and(|due| now >= due);
-        if due {
+        due.then(|| {
             self.disarm();
-        }
-        due
+            std::mem::take(&mut self.id)
+        })
     }
 
     fn restart(&mut self, now: u64) {
