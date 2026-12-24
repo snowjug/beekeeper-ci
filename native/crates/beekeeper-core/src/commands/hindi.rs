@@ -60,9 +60,9 @@ patterns! {
     QUOTED = r#"["“”]([^"“”]+)["“”]"#;
     // What stands for a quoted text while the rest is rewritten: a free word of its own length, which no rule knows.
     STAND_IN = r"qzq(x*)z";
-    // Hinglish that has no marker: a romanised number of time ("paanch minute"; "minute" is English) and "ruk jao"
-    // ("ruk" alone is no stop).
-    ROMAN_PHRASE = r"(?i)^\s*(?:(?:ek|do|teen|chaar|paanch|panch|paach|chhe|chhah|saat|aath|nau|das|dus|pandrah|bees|tees)\s+(?:minutes?|mins?|seconds?|secs?|hours?|ghanta|ghante)(?:\s+(?:ke\s+liye|ka|baad))?|ruk\s+(?:jao|ja|jaiye))[\s.!?]*$";
+    // Hinglish that has no marker: a romanised number of time ("paanch minute"; "minute" is English), "ruk jao" ("ruk"
+    // alone is no stop) and "next gaana" ("open gaana", the app, is English).
+    ROMAN_PHRASE = r"(?i)^\s*(?:(?:ek|do|teen|chaar|paanch|panch|paach|chhe|chhah|saat|aath|nau|das|dus|pandrah|bees|tees)\s+(?:minutes?|mins?|seconds?|secs?|hours?|ghanta|ghante)(?:\s+(?:ke\s+liye|ka|baad))?|ruk\s+(?:jao|ja|jaiye)|(?:next|previous)\s+(?:gaana|gaane))[\s.!?]*$";
 }
 
 /// 'Hi' for Devanagari, for Latin text with a romanised Hindi word and for a `ROMAN_PHRASE`, otherwise 'En'.

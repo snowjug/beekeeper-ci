@@ -215,6 +215,8 @@ interface Monitor {
   heard: Float32Array[];
   /** The judge of what the microphone hears: it is told of the sounds that the page plays itself. */
   watcher: BargeMonitor;
+  /** Aborted when the monitor is let go of: a handover to the app that is under way is given up with it. */
+  letGo: AbortController;
 }
 
 /** What hears an utterance, as `chooseEngine` chose it. */
@@ -1268,6 +1270,7 @@ export function createVoiceSystem({
     const held = monitor;
     if (held === null) return;
     monitor = null;
+    held.letGo.abort();
     held.mic.stop();
     const state = store.getState();
     state.setListening(false);
@@ -1328,7 +1331,7 @@ export function createVoiceSystem({
       dispatch({ type: 'monitorFailed', epoch });
       return;
     }
-    monitor = { mic, heard, watcher };
+    monitor = { mic, heard, watcher, letGo: new AbortController() };
     // A sound of the page's own that is still in the room when the microphone opens is not a voice either.
     watcher.holdUntil(ownSoundUntil);
     mic.onSamples((samples, _rate, ageMs) => watcher.feed(samples, ageMs));
@@ -1342,7 +1345,7 @@ export function createVoiceSystem({
   /**
    * A voice cut the answer: the microphone that heard it goes on as the capture of what it says. What it heard since the voice began
    * is given to the recognizer first, and what it hears while the recognizer is chosen is kept for it. Where the Rust app's page has no
-   * model to read it with, the app listens from here on: the start of what was said over the answer is lost, not all of it.
+   * model to read it with, the app listens from here on, and is given what was heard so far.
    */
   const takeOverMonitor = async (epoch: number): Promise<void> => {
     const held = monitor;
@@ -1353,11 +1356,15 @@ export function createVoiceSystem({
     });
     if (inNativeApp()) {
       await speechStateReady;
+      // A stop came meanwhile: the app is not asked to listen at all.
+      if (monitor !== held || loop.epoch !== epoch) return;
       const settings = store.getState().settings;
       const pageReads =
         settings !== null &&
         resolveEngines(settings.voice, availability(false, false)).stt === 'whisper';
-      const native = pageReads ? null : await listenNatively(bridge, 'command').catch(() => null);
+      const native = pageReads
+        ? null
+        : await listenNatively(bridge, 'command', held.letGo.signal, held.heard).catch(() => null);
       // A stop came meanwhile (it let go of the monitor's microphone).
       if (monitor !== held || loop.epoch !== epoch) {
         native?.mic.stop();

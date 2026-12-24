@@ -40,7 +40,10 @@ describe('adding notes', () => {
     await execute(h, notesCommand, 'Take a note: Call Dr. Smith about the Q3 numbers');
     // Read as "youtube" by the commands, and kept as it was written.
     await execute(h, notesCommand, 'take a note Send the You Tube link to Bob at Acme');
+    // Nor does the repair of a browser's misheard name change a note.
+    await execute(h, notesCommand, 'take a note the BRAVES Browser is DOWN, use Bray browser');
     expect(h.notes.list().notes.map((note) => note.text)).toEqual([
+      'the BRAVES Browser is DOWN, use Bray browser',
       'Send the You Tube link to Bob at Acme',
       'Call Dr. Smith about the Q3 numbers',
     ]);

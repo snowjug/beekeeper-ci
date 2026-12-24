@@ -1,0 +1,160 @@
+//! Arranging windows (`commands/tools/arrangeWindows.ts`), while it is on in Settings > Tools: snap, maximize,
+//! minimize, move to another monitor, tile, and put back.
+
+use serde_json::{Value, json};
+
+use super::{Outcome, Run, control};
+use crate::arrange::{self, Desktop, Failure, State, Window};
+use crate::processes::RunningProcess;
+
+/// How long the bar stays after windows were moved or put back.
+const AUTO_CLOSE_MS: u32 = 3000;
+/// The most windows that "all" takes.
+const MOST: usize = 40;
+
+pub(super) fn arrange(slots: &Value, run: &Run) -> Outcome {
+    if !run.arrange_on {
+        let card = run.status(
+            "warning",
+            "app",
+            "Arranging windows is off",
+            Some("Turn it on in Settings > Tools to move and size windows by voice."),
+        );
+        return Outcome {
+            cards: vec![card],
+            speech: Some("Arranging windows is off.".to_string()),
+            ..Outcome::default()
+        };
+    }
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    if slots["action"] == "undo" {
+        return match run.platform.undo_arrange() {
+            Ok(0) => said(run, "neutral", "There is no arrangement to put back"),
+            Ok(_) => done(run, "Put back".to_string(), false),
+            Err(error) => run.failure("put the windows back", &error),
+        };
+    }
+    let request = &slots["request"];
+    let desktop = match run.platform.desktop() {
+        Ok(desktop) => desktop,
+        Err(error) => return run.failure("arrange windows", &error),
+    };
+    let windows = subject(&request["subject"], &desktop);
+    if windows.is_empty() && request["subject"]["kind"] == "this" {
+        return said(run, "warning", "I do not know which window you mean");
+    }
+    let operation = &request["operation"];
+    let moves = match arrange::plan(operation, &windows, &desktop.monitors) {
+        Ok(moves) if moves.is_empty() => return said(run, "neutral", "Already there"),
+        Ok(moves) => moves,
+        Err(failure) => return said(run, "warning", why(failure)),
+    };
+    // Looking took a moment.
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let what = match operation["kind"].as_str() {
+        Some("snap") => "Snapped",
+        Some("monitor") => "Moved",
+        Some("tile") => "Tiled",
+        _ => match operation["state"].as_str() {
+            Some("maximize") => "Maximized",
+            Some("minimize") => "Minimized",
+            _ => "Restored",
+        },
+    };
+    let title = match windows.as_slice() {
+        [one] => format!("{what} {}", one.app),
+        _ => format!("{what} {} windows", moves.len()),
+    };
+    match run.platform.arrange_windows(&moves) {
+        Ok(0) => said(run, "warning", "Windows did not let me move it"),
+        Ok(_) => done(run, title, true),
+        Err(error) => run.failure("arrange windows", &error),
+    }
+}
+
+/// The windows that the request is about, the one on top first.
+fn subject(subject: &Value, desktop: &Desktop) -> Vec<Window> {
+    let noted = desktop
+        .windows
+        .iter()
+        .find(|window| Some(window.id) == desktop.noted);
+    match subject["kind"].as_str() {
+        // The window on top of each program named.
+        Some("apps") => {
+            let running: Vec<RunningProcess> = desktop
+                .windows
+                .iter()
+                .map(|window| RunningProcess {
+                    pid: window.pid,
+                    name: window.app.clone(),
+                    title: String::new(),
+                })
+                .collect();
+            let mut chosen: Vec<Window> = Vec::new();
+            for name in subject["names"].as_array().into_iter().flatten() {
+                let Some(found) = name.as_str().and_then(|n| control::target(n, &running)) else {
+                    continue;
+                };
+                let next = desktop.windows.iter().find(|window| {
+                    window.app == found.name && !chosen.iter().any(|c| c.id == window.id)
+                });
+                chosen.extend(next.cloned());
+            }
+            chosen
+        }
+        // Those on the monitor of the window in front.
+        Some("all") => {
+            let shown = |window: &&Window| window.state != State::Minimized;
+            let front = noted.or_else(|| desktop.windows.iter().find(shown));
+            let home = front
+                .filter(|_| !desktop.monitors.is_empty())
+                .map(|window| arrange::monitor_of(window.frame, &desktop.monitors));
+            desktop
+                .windows
+                .iter()
+                .filter(shown)
+                .filter(|window| {
+                    home.is_none_or(|home| {
+                        arrange::monitor_of(window.frame, &desktop.monitors) == home
+                    })
+                })
+                .take(MOST)
+                .cloned()
+                .collect()
+        }
+        _ => noted.cloned().into_iter().collect(),
+    }
+}
+
+fn why(failure: Failure) -> &'static str {
+    match failure {
+        Failure::NoWindows => "There is no window to arrange",
+        Failure::NoMonitor => "I could not tell where your monitors are",
+        Failure::TooMany => "That is more windows than fit one layout",
+        Failure::OneMonitor => "You have only one monitor",
+        Failure::NoMonitorThatWay => "There is no monitor that way",
+    }
+}
+
+fn said(run: &Run, tone: &str, title: &str) -> Outcome {
+    let card = run.status(tone, "app", title, None);
+    Outcome {
+        cards: vec![card],
+        speech: Some(format!("{title}.")),
+        ..Outcome::default()
+    }
+}
+
+fn done(run: &Run, title: String, undo: bool) -> Outcome {
+    let mut fields = json!({ "tone": "success", "icon": "app", "title": title });
+    if undo {
+        fields["actions"] =
+            json!([{ "type": "command", "label": "Put them back", "text": "put my windows back" }]);
+    }
+    let card = run.card("status", fields);
+    run.reply(card, "Done.", AUTO_CLOSE_MS)
+}

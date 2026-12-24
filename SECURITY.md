@@ -1671,7 +1671,10 @@ architecture is built around "renderers cannot do anything the main process has 
   message reaches a style, and there is no new channel (`theme:changed` and `app:info` carry the look).
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
-  run ("More info" > "Run anyway"). Verify downloads against the release page.
+  run ("More info" > "Run anyway"). Verify downloads against the release page. The Rust app's release build takes its
+  installer from the same releases over HTTPS, checks the size and SHA-256 that GitHub lists (again right before it runs
+  it), keeps it only under its own data folder, and installs it only when you press "Restart to update"; it installs for
+  the user, never elevated.
 - **What Beekeeper can put back is a closed register, and only you ask for the undo (GU-18).** `src/shared/guardian/rollback.ts` lists, as the catalogue of the
   kinds of step is listed, what can be undone and how: a kind that is not there cannot be recorded, so no tool promises an undo that nothing carries out. What it
   takes to put each thing back is a strict schema of numbers, ids and paths (never a word of a person), checked when it is recorded and again when it is read.
@@ -1891,8 +1894,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   camera or the screen. The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded,
   so nothing it records outlives the dictation. The bar's page, once given the microphone, is loaded anew after the bar
   is hidden: at once after Esc or the hotkey, otherwise once a reply that was on its way has been said, at the latest
-  after a minute, which ends any stream it kept. Switching the microphone off hides the bar and loads these pages anew at
-  once, which ends a recording.
+  after a minute, which ends any stream it kept. Only a request that was under way when the bar was hidden, or an answer
+  with something to say, holds this off, and the page's word that it speaks counts only for those. Switching the
+  microphone off hides the bar and loads these pages anew at once, which ends a recording.
 - Where it can, the app hears the bar's requests and a dictation itself instead of their pages, with its own recogniser
   on this PC: only while the bar is shown or the dictation runs. Hiding the bar, ending the dictation or switching the
   microphone off ends it, and the microphone is let go of within a few seconds; the sound stays in memory and is not
@@ -1939,6 +1943,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   the system that no page can press lists every step: on Windows a message box whose Cancel Enter and Esc press. Never
   in a private session; Guardian's rules hold for each step ("never" runs none, "Suggest only" only says them), read-only
   mode, Esc and "stop" end it, and a step that asks on its own (to shut down) still asks.
+- "Snap this window left", "tile my windows" and the like move windows only while Settings > Tools has arranging windows
+  on, never in read-only mode, never Beekeeper's own windows, the desktop or the taskbar, and only the window that was in
+  front, the ones named, or those on its monitor. Where they were is kept in memory for half an hour, to put them back.
 - It starts at sign-in only while `general.startWithWindows` is on (the switch of the settings window or of the tray,
   shared with the Electron app), in a release build, under its own name ("Beekeeper Rust"): in your Run key on Windows,
   in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; off, the entry is removed. No other page can change it.

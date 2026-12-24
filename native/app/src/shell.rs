@@ -2,14 +2,14 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{Platform, Ticket};
 use beekeeper_core::bar::{
-    Bar, HIDE_FALLBACK_MS, HideReason, Rect, accent_hex, assistant_bounds, numbered, pick_screen,
-    theme,
+    Bar, HIDE_FALLBACK_MS, HideReason, Rect, Work, accent_hex, assistant_bounds, numbered,
+    pick_screen, theme,
 };
 use beekeeper_core::dictation::controller::{Cancel, Source};
 use beekeeper_core::hotkeys::{
@@ -50,6 +50,7 @@ use crate::onboarding::{self, ONBOARDING};
 use crate::preferences::{self, SETTINGS};
 use crate::speech::Speech;
 use crate::studio::{self, STUDIO, Studio};
+use crate::updates;
 use crate::voice;
 use crate::wake::Wake;
 use crate::watch;
@@ -83,18 +84,27 @@ pub struct Shell {
     private: AtomicBool,
     /// The Electron app's settings file, where there is a folder for it.
     file: Option<SettingsFile>,
-    /// How many replies of the bar are being made.
-    replying: AtomicUsize,
     /// A reload of the hidden bar's page is being waited for.
     renewing: AtomicBool,
 }
 
-/// A reply of the bar that is being made: its request is answered, or its voice made.
-pub struct Replying<'a>(&'a AtomicUsize);
+/// Work for the bar's page that may end with something for it to say: its request is answered, or its voice made.
+pub struct Replying<'a> {
+    bar: &'a Mutex<Bar>,
+    work: Work,
+    reply: bool,
+}
+
+impl Replying<'_> {
+    /// It made something to say.
+    pub fn made_reply(&mut self) {
+        self.reply = true;
+    }
+}
 
 impl Drop for Replying<'_> {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
+        lock(self.bar).request_ended(self.work, self.reply);
     }
 }
 
@@ -146,7 +156,6 @@ impl Shell {
             aside: AtomicBool::new(false),
             asking: AtomicBool::new(false),
             private: AtomicBool::new(false),
-            replying: AtomicUsize::new(0),
             renewing: AtomicBool::new(false),
         }
     }
@@ -194,11 +203,14 @@ impl Shell {
         lock(&self.bar).gave_microphone();
     }
 
-    /// A reply is being made until what is returned is dropped.
+    /// A reply may be on its way until what is returned is dropped.
     pub fn replying(&self) -> Replying<'_> {
-        lock(&self.bar).reply_started();
-        self.replying.fetch_add(1, Ordering::AcqRel);
-        Replying(&self.replying)
+        let work = lock(&self.bar).request_started();
+        Replying {
+            bar: &self.bar,
+            work,
+            reply: false,
+        }
     }
 
     pub fn set_speaking(&self, speaking: bool) {
@@ -207,7 +219,7 @@ impl Shell {
 
     /// Whether a reply is on its way or being said. It takes the bar's lock.
     fn busy(&self) -> bool {
-        self.replying.load(Ordering::Acquire) > 0 || lock(&self.bar).speaking()
+        lock(&self.bar).busy()
     }
 }
 
@@ -510,7 +522,7 @@ fn renew_bar_page(app: &AppHandle) {
 }
 
 fn reload_bar_page(app: &AppHandle) {
-    app.state::<Shell>().set_speaking(false);
+    lock(&app.state::<Shell>().bar).new_page();
     forget_page(app, ASSISTANT);
     if let Some(window) = assistant(app)
         && let Err(error) = window.reload()
@@ -1211,6 +1223,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(Wake::new(app, &models, electron_data()));
     app.manage(Speech::open(app, &models, electron_data().as_deref()));
     app.manage(Models::open(app, &data, &models));
+    app.manage(updates::Updates::open(app, &data));
+    updates::start(app);
     let asking = app.clone();
     app.state::<SystemPlatform>()
         .models_with(move |settings| asking.state::<Models>().providers(settings));

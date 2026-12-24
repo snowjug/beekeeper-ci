@@ -195,6 +195,12 @@ const NATIVE_USES: readonly NetworkUse[] = [
   )
   .concat(
     {
+      icon: 'refresh',
+      title: 'Update check',
+      short: 'Asks GitHub for a newer version.',
+      text: 'In a release build: Beekeeper asks GitHub whether a newer version exists and downloads its installer, checked against the SHA-256 that GitHub lists; you choose when to restart. Turn off "Update automatically" under Updates to stop background checks.',
+    },
+    {
       icon: 'download',
       title: 'Listening model download',
       short: 'A one-time download.',
