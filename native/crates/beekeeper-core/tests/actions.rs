@@ -914,11 +914,12 @@ fn deliver_new(
         captures,
         asked,
         read_only: &never,
+        ended,
     };
     if settings["capture"]["openStudio"] != false {
         delivery.previewed(&picture, Some("Shot"), || Preview::Shown)
     } else {
-        delivery.unseen(&picture, Some("Shot"), ended)
+        delivery.unseen(&picture, Some("Shot"))
     }
 }
 
@@ -937,6 +938,7 @@ fn deliver_to_preview(
         captures: &captures,
         asked: captures.ask(),
         read_only,
+        ended: &|| false,
     };
     delivery.previewed(&small_picture(), name, up)
 }
@@ -1051,12 +1053,86 @@ fn a_slow_capture_does_not_take_the_clipboard_from_a_newer_one() {
         captures: &captures,
         asked: captures.ask(),
         read_only: &never,
+        ended: &never,
     };
     delivery.previewed(&small_picture(), Some("Long"), || {
         captures.ask();
         Preview::Shown
     });
     assert_eq!(*fake.log.borrow(), ["save Long"]);
+}
+
+#[test]
+fn a_preview_that_never_came_keeps_nothing_once_cancelled() {
+    let fake = Fake::default();
+    let settings = json!({ "capture": { "autoCopy": true } });
+    let captures = Captures::default();
+    let stopped = Cell::new(false);
+    let ended = || stopped.get();
+    let delivery = Delivery {
+        settings: &settings,
+        platform: &fake,
+        captures: &captures,
+        asked: captures.ask(),
+        read_only: &|| false,
+        ended: &ended,
+    };
+    // There is no screen to show it on, and "stop" came meanwhile.
+    let delivered = delivery.previewed(&small_picture(), Some("Shot"), || {
+        stopped.set(true);
+        Preview::Late
+    });
+    assert_eq!(delivered, Delivered::Ended);
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+}
+
+#[test]
+fn a_capture_cancelled_while_it_waits_for_the_clipboard_is_not_copied() {
+    let captures = Captures::default();
+    let cancelled = AtomicBool::new(false);
+    let (held, holding) = std::sync::mpsc::channel();
+    let (cancel, cancelling) = std::sync::mpsc::channel::<()>();
+    let fake = Fake::default();
+    std::thread::scope(|threads| {
+        let (captures, cancelled) = (&captures, &cancelled);
+        // Another copy has the clipboard's turn, and "stop" comes before it lets go.
+        threads.spawn(move || {
+            captures.copy_if(
+                || true,
+                || {
+                    held.send(()).unwrap();
+                    cancelling.recv().unwrap();
+                    cancelled.store(true, Ordering::SeqCst);
+                },
+            );
+        });
+        holding.recv().unwrap();
+        let asks = Cell::new(0);
+        // Asked at the start, after the (unwanted) save, and again once the copy has its turn.
+        let ended = || {
+            asks.set(asks.get() + 1);
+            if asks.get() == 2 {
+                cancel.send(()).unwrap();
+                return false;
+            }
+            cancelled.load(Ordering::SeqCst)
+        };
+        let settings =
+            json!({ "capture": { "autoCopy": true, "autoSave": false, "openStudio": false } });
+        let delivery = Delivery {
+            settings: &settings,
+            platform: &fake,
+            captures,
+            asked: captures.ask(),
+            read_only: &|| false,
+            ended: &ended,
+        };
+        assert_eq!(
+            delivery.unseen(&small_picture(), Some("Shot")),
+            Delivered::Ended
+        );
+    });
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
 }
 
 #[test]

@@ -93,10 +93,11 @@ pub fn toggle(app: &AppHandle) {
 /// Takes the picture and puts the overlay over it.
 fn start(app: &AppHandle) -> Result<(), String> {
     let circle = app.state::<Circle>();
+    // The ticket comes first: an Esc heard while it is registered ends this opening too.
+    let ticket = app.state::<Desk>().stops.confirmed();
+    let asked = circle.asked.fetch_add(1, Ordering::SeqCst) + 1;
     // Esc stops it while there is no overlay of it to close.
     let _escape = escape::Capture::arm(app);
-    let asked = circle.asked.fetch_add(1, Ordering::SeqCst) + 1;
-    let ticket = app.state::<Desk>().stops.confirmed();
     let ended: Ended = {
         let app = app.clone();
         Arc::new(move || {
