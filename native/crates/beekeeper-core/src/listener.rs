@@ -71,9 +71,12 @@ const ROTATE_MS: u64 = 5 * 60_000;
 const COOLDOWN_MS: u64 = 3000;
 /// The phrase is read as soon as the words so far hold it and the speaker is done with it: quiet this long, or saying
 /// more, or the words have stood this long (a room too noisy to go quiet). The end of the utterance comes much later.
-const EARLY_QUIET_MS: f64 = 200.0;
-const EARLY_MORE_MS: u64 = 300;
+/// An early read that does not wake loses nothing, as the recent audio is heard again.
+const EARLY_QUIET_MS: f64 = 100.0;
+const EARLY_MORE_MS: u64 = 100;
 const EARLY_STANDING_MS: u64 = 1000;
+/// How much of what was said is heard again after an early read that did not wake.
+const HEARD_AGAIN_SECONDS: u32 = 4;
 /// The audio kept for the second look: a phrase is over a moment after its final result.
 const KEPT_SECONDS: u32 = 12;
 /// What is heard again around the words of a phrase, and the silence put around that, both as measured.
@@ -259,6 +262,8 @@ pub struct WakeListener<E: Engine> {
     quiet_until: u64,
     /// Since when the words so far of the utterance have held the phrase.
     heard_since: Option<u64>,
+    /// The utterance under way was read early and did not wake: it is not read early again.
+    read_early: bool,
     /// How long before the last wake its phrase ended.
     ago_ms: u32,
 }
@@ -284,6 +289,7 @@ impl<E: Engine> WakeListener<E> {
             session: None,
             quiet_until: 0,
             heard_since: None,
+            read_early: false,
             ago_ms: 0,
         })
     }
@@ -314,6 +320,7 @@ impl<E: Engine> WakeListener<E> {
         }
         let was_open = self.gate.is_open();
         let mut finals = Vec::new();
+        let mut early = false;
         let chunks = self.gate.push(chunk, sample_rate);
         let Some(session) = self.session.as_mut() else {
             return Ok(false);
@@ -325,13 +332,16 @@ impl<E: Engine> WakeListener<E> {
             finals.push(session.recognizer.flush());
         } else if finals.is_empty()
             && self.gate.is_open()
+            && !self.read_early
             && self.phrase_said(now)
             && let Some(session) = self.session.as_mut()
         {
             finals.push(session.recognizer.flush());
+            early = true;
         }
         if !finals.is_empty() {
             self.heard_since = None;
+            self.read_early = early;
         }
         for heard in finals {
             if self.wakes(&heard, now)? {
@@ -340,12 +350,47 @@ impl<E: Engine> WakeListener<E> {
                 return Ok(true);
             }
         }
+        if early {
+            // The early read did not wake: the utterance is heard again, so that its end is read as before.
+            for heard in self.hear_again()? {
+                if self.wakes(&heard, now)? {
+                    self.open(sample_rate, now)?;
+                    return Ok(true);
+                }
+            }
+        }
         Ok(false)
+    }
+
+    /// Gives the recent audio to a new recogniser, and what it made of it on the way.
+    fn hear_again(&mut self) -> Result<Vec<Heard>, E::Error> {
+        let Some(old) = self.session.take() else {
+            return Ok(Vec::new());
+        };
+        let mut session = Session {
+            recognizer: self.engine.recognizer(old.rate, &self.grammar)?,
+            rate: old.rate,
+            opened: old.opened,
+            kept: VecDeque::new(),
+            fed: 0,
+        };
+        let from = old
+            .fed
+            .saturating_sub(u64::from(HEARD_AGAIN_SECONDS * old.rate));
+        let finals = old
+            .kept
+            .into_iter()
+            .filter(|(at, chunk)| at + chunk.len() as u64 > from)
+            .filter_map(|(_, chunk)| session.accept(chunk))
+            .collect();
+        self.session = Some(session);
+        Ok(finals)
     }
 
     fn open(&mut self, rate: u32, now: u64) -> Result<(), E::Error> {
         self.gate.reset();
         self.heard_since = None;
+        self.read_early = false;
         self.session = Some(Session {
             recognizer: self.engine.recognizer(rate, &self.grammar)?,
             rate,
