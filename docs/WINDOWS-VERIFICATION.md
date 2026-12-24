@@ -3895,17 +3895,18 @@ Esc (`native/app/tests/windows_capture.rs`); the rest is by hand.
 4. Circle an e-mail address, a web address, a date with a time and a sum: **Compose** opens the mail app with that address
    alone, the link opens, the reminder is set at that time, the sum is shown and copied.
 5. With no model that reads pictures there is no **Ask about this** section; there is no **Translate here**, and the
-   settings' "Translate the text" opens Bing. Add one in Settings > AI with **Can see pictures** on (or Azure), circle
-   something and press **What is this?**: the answer streams in. Ask your own question; press Esc while it answers: the
-   overlay closes. With a monthly spending limit set and only a cloud model, it says that only a model on this PC can
-   look at pictures.
+   settings' "Translate the text" opens Bing. In Settings > AI, set up OpenAI, Gemini or Claude with a key (or Azure, or an
+   Ollama model that reads pictures, such as llava), circle something and press **What is this?**: the answer streams
+   in. Ask your own question; press Esc while it answers: the overlay closes. With a monthly spending limit set and only a
+   cloud model, it says that only a model on this PC can look at pictures.
 6. Switch on Settings > Guardian > **Observe and answer, never act** and set Circle to Search's action to **Search the
    web**: circle text. No browser opens and nothing is copied; a sum is shown but not copied.
 
 ## The Rust app: voice and dictation
 
 For the Rust preview (`native/`), with a real microphone and the listening model (it comes with a Whisper download or the
-wake word).
+wake word). CI already dictates a sentence of the Windows voice into a text box, from a recording in the microphone's
+place (`native/app/tests/windows_dictation.rs`).
 
 1. Press Ctrl+Shift+Space and say "open notepad": the words show while you speak, and Notepad opens without a long wait
    after you stop. Esc while it listens closes the bar, and Windows' microphone indicator goes off within a few seconds.

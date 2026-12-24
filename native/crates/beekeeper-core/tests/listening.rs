@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::mpsc::Receiver;
 
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::listener::Audio;
@@ -507,6 +508,22 @@ fn audio_longer_than_whisper_takes_is_not_read_again_in_part() {
 }
 
 #[test]
+fn words_that_the_request_would_be_read_as_are_judged_as_that_command() {
+    let habits = Habits::default();
+    let judged = |words: &str| {
+        beekeeper_core::listening::judge(Mode::Command, words, 0, &chrono::Utc, &habits, &[])
+    };
+    for (words, like) in [
+        ("lower the sound", "volume down"),
+        ("music chalu karo", "play music"),
+        ("awaaz badhao", "volume up"),
+    ] {
+        assert_eq!(judged(words), judged(like), "{words}");
+    }
+    assert_eq!(judged("lower the sound"), (Pace::Now, true));
+}
+
+#[test]
 fn a_habit_does_not_hurry_what_more_may_follow() {
     let rows: Vec<Value> = [
         "what time is it",
@@ -579,17 +596,31 @@ fn audio_is_brought_to_16_khz_for_whisper() {
 
 #[test]
 fn a_feed_keeps_at_most_half_a_minute_waiting() {
-    let (page, audio) = page_feed();
+    let (mut page, audio) = page_feed();
     page.push(&vec![0.5; 16_000 * 40]);
-    let chunks: Vec<usize> = audio
+    let chunks = lengths(&audio);
+    assert_eq!(chunks.len(), 1500);
+    assert!(chunks.iter().all(|&length| length == 320));
+}
+
+#[test]
+fn a_feed_gives_whole_pieces_however_its_audio_is_cut() {
+    let (mut page, audio) = page_feed();
+    for piece in [1, 319, 321, 100] {
+        page.push(&vec![0.5; piece]);
+    }
+    // 741 samples: two pieces of 20 ms, and the rest waits for what comes next.
+    assert_eq!(lengths(&audio), [320, 320]);
+}
+
+fn lengths(audio: &Receiver<Audio>) -> Vec<usize> {
+    audio
         .try_iter()
         .map(|heard| match heard {
             Audio::Chunk(chunk) => chunk.len(),
             Audio::Lost(why) => panic!("{why}"),
         })
-        .collect();
-    assert_eq!(chunks.len(), 1500);
-    assert!(chunks.iter().all(|&length| length == 320));
+        .collect()
 }
 
 #[test]

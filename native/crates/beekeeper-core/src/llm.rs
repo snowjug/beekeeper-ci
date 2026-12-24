@@ -45,7 +45,7 @@ pub fn origin(address: &str) -> Option<String> {
 }
 
 /// Ollama answers its cloud models at its address on this PC and sends what it is asked on to its own servers.
-fn passed_on(model: &str) -> bool {
+pub fn passed_on(model: &str) -> bool {
     let model = model.to_ascii_lowercase();
     model.ends_with(":cloud") || model.ends_with("-cloud")
 }
@@ -73,14 +73,35 @@ pub(crate) fn azure_base(endpoint: &str) -> Option<String> {
     Some(url.to_string())
 }
 
-/// Whether the user's questions stay on this PC: "Keep questions on this PC", or the app's own model chosen, which the
-/// setup offers as keeping them here.
+/// Whether the user's questions stay on this PC: "Keep questions on this PC", or a model on this PC chosen (the app's
+/// own, or one of Ollama's that runs here), which the setup offers as keeping them here.
 pub fn stays_here(settings: &Value) -> bool {
     let ai = &settings["ai"];
     let preferred = ai["preferredFast"].as_str().unwrap_or_default().trim();
     ai["localOnly"] == true
         || preferred == "local"
         || (preferred.is_empty() && ai["localModel"] == true)
+        || (preferred == "ollama" && ollama_runs_here(ai))
+}
+
+fn ollama_runs_here(ai: &Value) -> bool {
+    ai["llmProviders"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|entry| {
+            let url = base_url(entry["baseUrl"].as_str().unwrap_or_default())
+                .and_then(|base| Url::parse(&base).ok());
+            entry["id"] == "ollama"
+                && entry["enabled"] != false
+                && !passed_on(entry["model"].as_str().unwrap_or_default().trim())
+                && url.is_some_and(|url| on_this_pc(&url))
+        })
+}
+
+/// The Electron app's monthly limit on models in the cloud, which this app cannot count: while it is set, none is asked.
+pub fn monthly_limit(settings: &Value) -> Option<f64> {
+    settings["ai"]["monthlyLimitUsd"].as_f64()
 }
 
 /// What a model is asked for.
@@ -171,7 +192,8 @@ fn listed(
         });
     }
     found.extend(local);
-    if stays_here(settings) {
+    // Pictures have their own rule (`vision::may_send`), which says why.
+    if stays_here(settings) || (needs == Needs::Tools && monthly_limit(settings).is_some()) {
         found.retain(|provider| provider.local);
     }
     found.sort_by_key(|provider| provider.id != preferred);

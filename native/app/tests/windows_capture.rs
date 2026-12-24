@@ -1,7 +1,8 @@
 //! The capture shortcuts of the built app on real Windows: Alt+Shift+S puts Capture Studio on the screen and
 //! Alt+Shift+C Circle to Search, each is photographed, and Esc takes it away again. Only on a CI machine
-//! (`GITHUB_ACTIONS`): it presses global shortcuts. The pictures and the app's log, with its own stage times (of a debug
-//! build, so not those of the budget), go to `native-result/shots/`.
+//! (`GITHUB_ACTIONS`): it presses global shortcuts. The pictures go to `native-result/shots/`, with the app's log, its
+//! own stage times and the time until each window was up (of a debug build, its PNG encoder optimised); the log is
+//! named as a picture, as CI keeps only pictures from there.
 #![cfg(windows)]
 
 use std::fs::{self, File};
@@ -87,7 +88,9 @@ fn the_shortcuts_put_capture_studio_and_circle_to_search_on_the_screen_and_esc_t
         r#"{"onboarding":{"completed":true}}"#,
     )
     .unwrap();
-    let log = File::create(shots.join("rust-capture-log.txt")).unwrap();
+    let log_path = shots.join("rust-capture-log.txt.png");
+    let log = File::create(&log_path).unwrap();
+    let mut times = Vec::new();
     let mut app = App(Command::new(env!("CARGO_BIN_EXE_beekeeper"))
         .env("BEEKEEPER_USER_DATA", &data)
         .env("BEEKEEPER_LATENCY", "1")
@@ -118,12 +121,10 @@ fn the_shortcuts_put_capture_studio_and_circle_to_search_on_the_screen_and_esc_t
                 Duration::from_secs(10),
                 || !visible(title),
             );
+            let line = format!("{title} {round}: window up after {} ms", took.as_millis());
             // Not captured by the test harness, so that the log of a CI run shows it.
-            let _ = writeln!(
-                std::io::stdout(),
-                "{title} {round}: window up after {} ms",
-                took.as_millis()
-            );
+            let _ = writeln!(std::io::stdout(), "{line}");
+            times.push(line);
             thread::sleep(Duration::from_millis(1500));
         }
     }
@@ -132,5 +133,7 @@ fn the_shortcuts_put_capture_studio_and_circle_to_search_on_the_screen_and_esc_t
         "the app ended"
     );
     drop(app);
+    let mut log = File::options().append(true).open(&log_path).unwrap();
+    writeln!(log, "{}", times.join("\n")).unwrap();
     let _ = fs::remove_dir_all(&folder);
 }

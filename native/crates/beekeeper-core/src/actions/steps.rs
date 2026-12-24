@@ -3,13 +3,13 @@
 
 use serde_json::{Value, json};
 
-use super::{Outcome, Run, answer, answer_text};
-use crate::apps::rank_apps;
+use super::{Outcome, Run, answer, answer_text, changes};
+use crate::apps::{normalize_app_name, rank_apps};
 use crate::commands::normalize::normalize;
 use crate::commands::this_pc::{keeps_said, mask_quotes};
 use crate::commands::web::js::{self, patterns};
 use crate::commands::web::{asks_how, split_step};
-use crate::commands::{self, Context, Intent};
+use crate::commands::{self, Context, Intent, Turn};
 use crate::processes::match_processes;
 
 /// The commands that only search the web, which a step said after them does not belong to.
@@ -45,6 +45,8 @@ patterns! {
     JOINS = r"(?i)\s*(?:,\s*)?\b(?:and then|and also|after that|then|and|aur phir|aur|phir uske baad|uske baad|phir)\b\s*|\s+(?:और फिर|उसके बाद|और|फिर)\s+|\s*;\s*";
     // "pehle mute karo phir lock karo": "first" only says the order.
     FIRST = r"(?i)^(?:first|pehle|pahle|पहले)\s+";
+    // A search and then what to do with what it found ("… and open it").
+    THEN_OPEN = r"(?i)^(.+?)\s*(?:,\s*)?\b(?:and then|and also|after that|then|and)\s+((?:open|show|reveal|launch|start)\s+.+)$";
 }
 
 /// "mute and lock my pc", "close Discord and open Spotify": the commands of a request that no one command reads whole,
@@ -55,7 +57,25 @@ pub(super) fn in_turn(
     context: &Context,
     run: &Run,
 ) -> Option<Vec<(String, Intent)>> {
-    commands_in_turn(text, intent, context, |step| names_an_app(step, run))
+    let steps = commands_in_turn(text, intent, context, |step| names_an_app(step, run))?;
+    // An app's name may hold "and": the button of "Chrome & lock" says "open chrome and lock", which is that app.
+    if intent.is_some_and(|whole| is_an_app(whole, run)) {
+        return None;
+    }
+    Some(steps)
+}
+
+/// The whole request names an installed app, as it stands.
+fn is_an_app(whole: &Intent, run: &Run) -> bool {
+    let Some(query) = whole.slots.get("query").and_then(Value::as_str) else {
+        return false;
+    };
+    let key = normalize_app_name(query);
+    matches!(whole.id, "open-app" | "close-app")
+        && run
+            .platform
+            .installed_apps()
+            .is_ok_and(|apps| apps.iter().any(|app| app.key == key))
 }
 
 /// `in_turn` without running anything; `has_app` says whether an app of this PC has the name that a step only guesses
@@ -98,9 +118,21 @@ pub fn commands_in_turn(
         })
         .collect::<Option<_>>()?;
     // A command that read the whole request is left whole (a note's words). One that read only one of its parts, as a
-    // timer does ("set a timer for 5 minutes and mute"), leaves the rest out: each part is done.
+    // timer does ("set a timer for 5 minutes and mute"), leaves the rest out: each part is done. A search that read the
+    // whole ("search for cats and mute and lock my pc") took the commands after it into its words: each is done too,
+    // unless a quoted title or a how-to makes it one question.
+    let search_first = |whole: &Intent| {
+        SEARCHES_THE_WEB.contains(&whole.id)
+            && steps.first().is_some_and(|(_, first)| first.id == whole.id)
+            && steps[1..]
+                .iter()
+                .all(|(_, step)| !SEARCHES_THE_WEB.contains(&step.id))
+            && mask_quotes(text) == text
+            && !asks_how(&normalize(&steps[0].0).text)
+    };
     let whole_read = intent.is_some_and(|whole| {
         whole.score >= MEANT_STEP
+            && !search_first(whole)
             && !steps
                 .iter()
                 .any(|(_, step)| step.id == whole.id && step.slots == whole.slots)
@@ -111,8 +143,8 @@ pub fn commands_in_turn(
 /// What several commands in turn came to.
 pub(super) struct InTurn {
     pub outcome: Outcome,
-    /// The step whose turn it is: the first that asks something, else the last.
-    pub turn: usize,
+    /// The step whose turn it is: the first that asks something, else the last that ran. None when none did.
+    pub turn: Option<usize>,
     /// What "copy that" means after them: the latest answer of a step.
     pub answer: Option<String>,
 }
@@ -121,7 +153,7 @@ pub(super) struct InTurn {
 pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> InTurn {
     let mut all = Outcome::default();
     let mut speech = Vec::new();
-    let mut turn = steps.len().saturating_sub(1);
+    let mut ran = None;
     let mut question = None;
     let mut said = None;
     let mut last_answer = run.last_answer.clone();
@@ -134,7 +166,12 @@ pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> InTurn {
             last_answer: last_answer.clone(),
             ..*run
         };
+        let refused = (run.read_only)() && changes(intent.id, &intent.slots);
         let done = answer(words, Some(intent), &now);
+        // What a stop cut short, or read-only mode refused, is nothing that a follow-up points at.
+        if !refused && !run.ticket.ended() {
+            ran = Some(at);
+        }
         if done.cards.iter().any(|card| card["sensitive"] == true) {
             (last_answer, said) = (None, None);
         } else if let Some(text) = answer_text(&done.cards) {
@@ -143,17 +180,32 @@ pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> InTurn {
         all.cards.extend(done.cards);
         speech.extend(done.speech);
         all.pin |= done.pin;
+        all.keeps_here |= done.keeps_here;
         all.auto_close_ms = done.auto_close_ms;
         all.close_now = done.close_now;
         if question.is_none() && asks(done.context.as_ref()) {
-            question = Some(done.context.clone());
-            turn = at;
+            question = Some((at, done.context.clone()));
         }
         all.context = done.context;
+        if intent.id == "stop" {
+            // "stop" ends what the steps before it asked, and the bar with them.
+            (question, all.pin) = (None, false);
+        }
+    }
+    // A stop that left some undone says so.
+    let undone = run.ticket.ended()
+        && steps
+            .iter()
+            .skip(ran.map_or(0, |at| at + 1))
+            .any(|(_, step)| step.id != "stop");
+    if undone {
+        let card = run.status("neutral", "stop", "Stopped", Some("The rest was not done."));
+        all.cards.push(card);
     }
     // A question of an earlier step is what the next words answer, and keeps the bar.
-    if let Some(context) = question {
-        all.context = context;
+    let mut turn = ran;
+    if let Some((at, context)) = question {
+        (turn, all.context) = (Some(at), context);
     }
     all.close_now &= !all.pin;
     all.speech = (!speech.is_empty()).then(|| speech.join(" "));
@@ -217,6 +269,17 @@ pub(super) fn search_and_step(
     }
     let split = split_step(text)?;
     if keeps_said(text) {
+        return None;
+    }
+    // More than one command after the search ("… and set a timer and mute"): each is done in turn instead.
+    let tail: Vec<&str> = js::split(&JOINS, split.step)
+        .into_iter()
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    let a_command =
+        |part: &&str| commands::parse(part, context).is_some_and(|one| one.score >= MEANT_STEP);
+    if tail.len() > 1 && tail.iter().all(a_command) {
         return None;
     }
     let search = commands::parse(split.head, context)?;
@@ -292,8 +355,79 @@ pub(super) fn search_then_step(text: &str, compound: &Compound, run: &Run) -> Ou
         auto_close_ms: done.auto_close_ms,
         close_now: done.close_now,
         context: done.context,
-        keeps_here: false,
+        keeps_here: found.keeps_here || done.keeps_here,
     }
+}
+
+/// A file search that goes on to open or show what it finds ("find files named budget and open it"): the search's
+/// words and command, and what follows.
+pub(super) struct SearchOpen<'t> {
+    head: &'t str,
+    search: Intent,
+    follow: &'t str,
+}
+
+pub(super) fn search_and_open<'t>(text: &'t str, context: &Context) -> Option<SearchOpen<'t>> {
+    // An "and open" inside a quoted title is part of the title; the mask keeps every byte's place.
+    let masked = mask_quotes(text);
+    let groups = js::captures(&THEN_OPEN, &masked)?;
+    let (head, follow) = (
+        &text[..groups[1]?.len()],
+        &text[text.len() - groups[2]?.len()..],
+    );
+    let search = commands::parse(head, context).filter(|intent| intent.id == "search-files")?;
+    let listed = json!({ "found": [{ "path": "a", "kind": "file" }] });
+    read_of_list(follow, listed, context)?;
+    Some(SearchOpen {
+        head,
+        search,
+        follow,
+    })
+}
+
+/// `words` read as the next request after a search that showed `listed`; only what opens or shows an entry of it.
+fn read_of_list(words: &str, listed: Value, context: &Context) -> Option<Intent> {
+    let turns = [Turn {
+        command_id: Some("search-files".to_string()),
+        context: listed,
+        at: context.now,
+        ..Turn::default()
+    }];
+    let after = Context {
+        now: context.now,
+        zone: context.zone,
+        heard: context.heard,
+        turns: &turns,
+    };
+    commands::parse(words, &after).filter(|intent| intent.id == "found-file")
+}
+
+/// The search, then what the rest names of what it found; "it" only when it found one. The command whose turn it is.
+pub(super) fn search_then_open(asked: SearchOpen, run: &Run) -> (Outcome, Intent) {
+    let mut found = answer(asked.head, Some(&asked.search), run);
+    if run.ticket.ended() {
+        return (found, asked.search);
+    }
+    let listed = found.context.clone().unwrap_or_default();
+    let count = listed["found"].as_array().map_or(0, Vec::len);
+    let Some(open) = read_of_list(asked.follow, listed, run.context) else {
+        if count > 1 {
+            found.speech = Some(format!(
+                "I found {count} matches. Say \"open 1\", or the number of the one you want."
+            ));
+        }
+        return (found, asked.search);
+    };
+    let then = answer(asked.follow, Some(&open), run);
+    if then.cards.iter().any(|card| card["tone"] == "success") {
+        found.speech = Some("I found it and opened it.".to_string());
+        if open.slots["action"] == "reveal" || open.slots["entry"]["kind"] == "folder" {
+            found.speech = Some("I found it and showed it in its folder.".to_string());
+        }
+    }
+    found.cards.extend(then.cards);
+    found.context = then.context.or(found.context);
+    (found, open)
 }
 
 /// The search, with a card that says the rest of the sentence was not done.

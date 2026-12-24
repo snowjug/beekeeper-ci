@@ -13,7 +13,9 @@ const AUTO_CLOSE_MS: u32 = 3000;
 const MOST: usize = 40;
 
 pub(super) fn arrange(slots: &Value, run: &Run) -> Outcome {
-    if !run.arrange_on {
+    // "show desktop" is done as a key of the keyboard is, whatever Settings > Tools says, and can be put back.
+    let everywhere = slots["action"] == "desktop";
+    if !run.arrange_on && !everywhere && slots["action"] != "undo" {
         let card = run.status(
             "warning",
             "app",
@@ -36,12 +38,16 @@ pub(super) fn arrange(slots: &Value, run: &Run) -> Outcome {
             Err(error) => run.failure("put the windows back", &error),
         };
     }
-    let request = &slots["request"];
+    let all = json!({ "operation": { "kind": "state", "state": "minimize" }, "subject": { "kind": "everything" } });
+    let request = if everywhere { &all } else { &slots["request"] };
     let desktop = match run.platform.desktop() {
         Ok(desktop) => desktop,
         Err(error) => return run.failure("arrange windows", &error),
     };
     let windows = subject(&request["subject"], &desktop);
+    if everywhere && windows.is_empty() {
+        return said(run, "neutral", "The desktop is already showing");
+    }
     if windows.is_empty() && request["subject"]["kind"] == "this" {
         return said(run, "warning", "I do not know which window you mean");
     }
@@ -66,11 +72,13 @@ pub(super) fn arrange(slots: &Value, run: &Run) -> Outcome {
         },
     };
     let title = match windows.as_slice() {
+        _ if everywhere => "Showing the desktop".to_string(),
         [one] => format!("{what} {}", one.app),
         _ => format!("{what} {} windows", moves.len()),
     };
     match run.platform.arrange_windows(&moves) {
         Ok(0) => said(run, "warning", "Windows did not let me move it"),
+        Ok(moved) if moved < moves.len() => partly(run, moved, moves.len()),
         Ok(_) => done(run, title, true),
         Err(error) => run.failure("arrange windows", &error),
     }
@@ -126,6 +134,13 @@ fn subject(subject: &Value, desktop: &Desktop) -> Vec<Window> {
                 .cloned()
                 .collect()
         }
+        // Every window that shows, on every monitor ("show desktop").
+        Some("everything") => desktop
+            .windows
+            .iter()
+            .filter(|window| window.state != State::Minimized)
+            .cloned()
+            .collect(),
         _ => noted.cloned().into_iter().collect(),
     }
 }
@@ -152,9 +167,32 @@ fn said(run: &Run, tone: &str, title: &str) -> Outcome {
 fn done(run: &Run, title: String, undo: bool) -> Outcome {
     let mut fields = json!({ "tone": "success", "icon": "app", "title": title });
     if undo {
-        fields["actions"] =
-            json!([{ "type": "command", "label": "Put them back", "text": "put my windows back" }]);
+        fields["actions"] = put_back();
     }
     let card = run.card("status", fields);
     run.reply(card, "Done.", AUTO_CLOSE_MS)
+}
+
+/// Some windows did not go where they were sent: an administrator's program refuses, and a window can hold to a size.
+fn partly(run: &Run, moved: usize, asked: usize) -> Outcome {
+    let card = run.card(
+        "status",
+        json!({
+            "tone": "warning",
+            "icon": "app",
+            "title": format!("Moved {moved} of {asked} windows"),
+            "detail": "A program run as administrator can't be moved, and some keep a size of their own.",
+            "actions": put_back(),
+        }),
+    );
+    Outcome {
+        cards: vec![card],
+        speech: Some("I could not move all of them.".to_string()),
+        pin: true,
+        ..Outcome::default()
+    }
+}
+
+fn put_back() -> Value {
+    json!([{ "type": "command", "label": "Put them back", "text": "put my windows back" }])
 }

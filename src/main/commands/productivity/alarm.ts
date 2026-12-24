@@ -1,6 +1,6 @@
 import type { CommandResult } from '@shared/cards';
-import { GREETING, NOW } from '../engine';
-import { matchLeadingVerb, normalizeInput, readsExactly } from '../text';
+import { plainRequest } from '../engine';
+import { matchLeadingVerb, readsExactly } from '../text';
 import { findClockTime, formatClock, formatDuration } from '../timeparse';
 import {
   defineCommand,
@@ -186,7 +186,7 @@ function setAlarm(slots: { at: number; repeating?: true }, ctx: RunContext): Com
  * and no search. Null for other words.
  */
 export function answerToRungAlarm(words: string, ctx: RunContext): CommandResult | null {
-  const said = normalizeInput(words).text.replace(GREETING, '').replace(NOW, '');
+  const said = plainRequest(words);
   const quiet = QUIET.exec(said);
   if (quiet === null) return null;
   const snooze = quiet.groups?.['snooze'] !== undefined;

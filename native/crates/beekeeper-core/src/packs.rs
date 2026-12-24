@@ -39,6 +39,10 @@ pub struct Packs {
 struct Download {
     /// While it runs.
     run: Option<Arc<Run>>,
+    /// Asked for while a cancelled run was still ending: it starts anew once that has.
+    again: bool,
+    /// The pack is being removed: nothing starts until it is gone.
+    removing: bool,
     extracting: bool,
     received: u64,
     meter: Meter,
@@ -122,7 +126,13 @@ impl Packs {
         let run = {
             let mut downloads = lock(&self.downloads);
             let download = downloads.entry(id.to_string()).or_default();
+            if download.removing {
+                return None;
+            }
             if let Some(run) = &download.run {
+                if run.cancel.load(Ordering::Acquire) {
+                    download.again = true;
+                }
                 return Some(Arc::clone(run));
             }
             if self.folder(id).is_some() {
@@ -139,7 +149,10 @@ impl Packs {
         let (packs, name) = (Arc::clone(self), id.to_string());
         let started = download::in_background(&run, move |run| {
             let installed = packs.install(&name, &pack, run);
-            packs.ended(&name, installed.err());
+            // Before this run ends, so that who waits for it then finds the renewed one.
+            if packs.ended(&name, installed.err()) {
+                packs.ensure(&name);
+            }
         });
         if !started {
             self.ended(id, Some(Failure::Other));
@@ -148,10 +161,11 @@ impl Packs {
     }
 
     pub fn cancel(&self, id: &str) {
-        if let Some(download) = lock(&self.downloads).get(id)
+        if let Some(download) = lock(&self.downloads).get_mut(id)
             && let Some(run) = &download.run
         {
             run.cancel();
+            download.again = false;
         }
     }
 
@@ -160,19 +174,23 @@ impl Packs {
         if !self.catalog.contains_key(id) {
             return Ok(());
         }
-        let run = lock(&self.downloads)
-            .get(id)
-            .and_then(|download| download.run.clone());
+        let run = {
+            let mut downloads = lock(&self.downloads);
+            let download = downloads.entry(id.to_string()).or_default();
+            download.removing = true;
+            download.again = false;
+            download.run.clone()
+        };
         if let Some(run) = run {
             run.cancel();
             run.wait();
         }
         let own = &self.roots[0];
-        remove_folder(&own.join(id))?;
-        remove_folder(&own.join(WORK).join(id))?;
+        let removed =
+            remove_folder(&own.join(id)).and_then(|()| remove_folder(&own.join(WORK).join(id)));
         lock(&self.downloads).remove(id);
         (self.changed)();
-        Ok(())
+        removed
     }
 
     fn install(&self, id: &str, pack: &Pack, run: &Run) -> Result<(), Failure> {
@@ -281,20 +299,25 @@ impl Packs {
         }
     }
 
-    fn ended(&self, id: &str, failed: Option<Failure>) {
+    /// Whether the pack was asked for again while this run was ending.
+    fn ended(&self, id: &str, failed: Option<Failure>) -> bool {
         // A cancel is no failure: the pack is missing again.
         let failed = failed.filter(|failure| *failure != Failure::Cancelled);
         if let Some(failure) = failed {
             eprintln!("The speech pack {id} could not be installed: {failure:?}");
         }
+        let mut again = false;
         if let Some(download) = lock(&self.downloads).get_mut(id) {
+            again = download.again;
             *download = Download {
+                removing: download.removing,
                 received: download.received,
                 failed,
                 ..Download::default()
             };
         }
         (self.changed)();
+        again
     }
 }
 

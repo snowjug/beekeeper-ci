@@ -71,6 +71,7 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{InstalledApp, merge_apps};
 #[cfg(windows)]
 use beekeeper_core::arrange::{Desktop, Move};
+use beekeeper_core::file_search::{Files, Folder};
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::scroll::engine::Area;
@@ -153,6 +154,8 @@ pub(crate) struct Front {
 
 /// Takes Beekeeper's own windows off the screen while a picture is taken; what it returns brings them back.
 type StepAside = Box<dyn Fn() -> Box<dyn FnOnce()> + Send + Sync>;
+/// The app's answer to whether something is allowed now.
+type Gate = Box<dyn Fn() -> bool + Send + Sync>;
 /// The app's preview of a picture that was taken and saved at the path.
 type Preview = Box<dyn Fn(&Picture, &str) + Send + Sync>;
 /// The app's notification, with a title and a body.
@@ -163,6 +166,8 @@ type OpenSettings = Box<dyn Fn(Ticket) + Send + Sync>;
 type Circle = Box<dyn Fn() + Send + Sync>;
 /// The app's models for the smart path, with their keys and its own server.
 type Models = Box<dyn Fn(&Value) -> Vec<Provider> + Send + Sync>;
+/// Why its own model can't be asked yet, when it is chosen.
+type Pending = Box<dyn Fn(&Value) -> Option<String> + Send + Sync>;
 /// The app's question in a window of the system, with its words and the steps.
 type Ask = Box<dyn Fn(&str, &str) -> bool + Send + Sync>;
 
@@ -183,11 +188,17 @@ pub struct SystemPlatform {
     open_settings: OnceLock<OpenSettings>,
     circle: OnceLock<Circle>,
     models: OnceLock<Models>,
+    pending: OnceLock<Pending>,
     apps: Arc<Mutex<Option<AppList>>>,
     front: Mutex<Option<(Front, Instant)>>,
     /// The Electron app's folder, whose saved workflows run by their voice commands.
     workflows: Option<PathBuf>,
+    /// The user's Documents, Desktop, Downloads and Pictures folders, which a file search looks in.
+    user_folders: Vec<Folder>,
+    /// Whether the files tools may be used, as the settings are now.
+    files_gate: OnceLock<Gate>,
     ask: OnceLock<Ask>,
+    hold: OnceLock<StepAside>,
 }
 
 /// The most that a file of the saved workflows may weigh.
@@ -199,6 +210,18 @@ impl SystemPlatform {
     pub fn with_workflows(mut self, folder: Option<PathBuf>) -> Self {
         self.workflows = folder;
         self
+    }
+
+    /// The folders that a file search looks in, by the names that Windows knows them by.
+    #[must_use]
+    pub fn with_user_folders(mut self, folders: Vec<Folder>) -> Self {
+        self.user_folders = folders;
+        self
+    }
+
+    /// Set once, by the app, which knows the settings as they are now.
+    pub fn files_allowed_while(&self, allowed: impl Fn() -> bool + Send + Sync + 'static) {
+        let _ = self.files_gate.set(Box::new(allowed));
     }
 
     pub fn new(data_dir: PathBuf, pictures: Option<PathBuf>) -> Self {
@@ -215,10 +238,14 @@ impl SystemPlatform {
             open_settings: OnceLock::new(),
             circle: OnceLock::new(),
             models: OnceLock::new(),
+            pending: OnceLock::new(),
             apps: Arc::default(),
             front: Mutex::default(),
             workflows: None,
+            user_folders: Vec::new(),
+            files_gate: OnceLock::new(),
             ask: OnceLock::new(),
+            hold: OnceLock::new(),
         }
     }
 
@@ -294,9 +321,39 @@ impl SystemPlatform {
         let _ = self.models.set(Box::new(models));
     }
 
+    /// Set once, by the app whose own model may still be on its way.
+    pub fn pending_with(&self, pending: impl Fn(&Value) -> Option<String> + Send + Sync + 'static) {
+        let _ = self.pending.set(Box::new(pending));
+    }
+
     /// Set once, by the app that can ask in a window of the system before steps run.
     pub fn asks_with(&self, ask: impl Fn(&str, &str) -> bool + Send + Sync + 'static) {
         let _ = self.ask.set(Box::new(ask));
+    }
+
+    /// Forgets where arranged windows were: a private session ended, or arranging was switched off.
+    pub fn forget_arrangements(&self) {
+        #[cfg(windows)]
+        windows_arrange::forget();
+    }
+
+    /// Set once, by the app whose bar closes as it loses the keys, which arranging windows takes: what `hold` returns
+    /// gives them back.
+    pub fn hold_while_arranging(
+        &self,
+        hold: impl Fn() -> Box<dyn FnOnce()> + Send + Sync + 'static,
+    ) {
+        let _ = self.hold.set(Box::new(hold));
+    }
+
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn holding_the_bar<T>(&self, act: impl FnOnce() -> T) -> T {
+        let release = self.hold.get().map(|hold| hold());
+        let result = act();
+        if let Some(release) = release {
+            release();
+        }
+        result
     }
 
     /// The captures for Capture Studio, whose numbers each picture notes.
@@ -354,12 +411,47 @@ fn is_mail(link: &str) -> bool {
     })
 }
 
+/// Places that a file search never looks into (`main/guardian/protectedPaths.ts`): this app's own data, Windows,
+/// installed programs, application data and the folders where keys are kept.
+fn protected_places(own: Vec<PathBuf>) -> Vec<PathBuf> {
+    const VARIABLES: [&str; 8] = [
+        "SystemRoot",
+        "windir",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramW6432",
+        "ProgramData",
+        "APPDATA",
+        "LOCALAPPDATA",
+    ];
+    const CREDENTIALS: [&str; 7] = [
+        ".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".config",
+    ];
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
+    let mut places = own;
+    places.extend(
+        VARIABLES
+            .iter()
+            .filter_map(std::env::var_os)
+            .map(PathBuf::from),
+    );
+    if let Some(home) = home.map(PathBuf::from) {
+        places.extend(CREDENTIALS.iter().map(|folder| home.join(folder)));
+    }
+    places.retain(|place| place.is_absolute());
+    places
+}
+
 impl Platform for SystemPlatform {
     fn providers(&self, settings: &Value) -> Vec<Provider> {
         match self.models.get() {
             Some(models) => models(settings),
             None => llm::providers(settings, |_, _| None, None),
         }
+    }
+
+    fn model_pending(&self, settings: &Value) -> Option<String> {
+        self.pending.get().and_then(|pending| pending(settings))
     }
 
     fn record_model_step(&self, step: &Value) -> bool {
@@ -513,26 +605,49 @@ impl Platform for SystemPlatform {
 
     #[cfg(windows)]
     fn arrange_windows(&self, moves: &[Move]) -> Result<usize, SystemError> {
-        windows_arrange::arrange(moves)
+        self.holding_the_bar(|| windows_arrange::arrange(moves))
     }
 
     #[cfg(windows)]
     fn undo_arrange(&self) -> Result<usize, SystemError> {
-        windows_arrange::undo()
+        self.holding_the_bar(windows_arrange::undo)
     }
 
     fn saved_workflows(&self) -> Option<(String, String)> {
         let folder = self.workflows.as_ref()?;
-        let read = |name: &str| {
-            let path = folder.join(name);
+        let read = |path: PathBuf| {
             let small = std::fs::metadata(&path).is_ok_and(|file| file.len() <= WORKFLOW_BYTES);
             small.then(|| std::fs::read_to_string(&path).ok()).flatten()
         };
-        Some((read("workflows.json")?, read("workflow-phrases.json")?))
+        // Electron keeps the workflows in a folder of their own, and their phrases beside it.
+        Some((
+            read(folder.join("workflows").join("workflows.json"))?,
+            read(folder.join("workflow-phrases.json"))?,
+        ))
     }
 
     fn ask_to_run(&self, question: &str, steps: &str) -> bool {
         self.ask.get().is_some_and(|ask| ask(question, steps))
+    }
+
+    fn may_use_files(&self) -> bool {
+        self.files_gate.get().is_none_or(|allowed| allowed())
+    }
+
+    fn user_files(&self) -> Files {
+        let own = [Some(&self.data_dir), self.workflows.as_ref()];
+        Files {
+            folders: self.user_folders.clone(),
+            protected: protected_places(own.into_iter().flatten().cloned().collect()),
+        }
+    }
+
+    fn open_found(&self, path: &Path) -> bool {
+        os::open_file(path)
+    }
+
+    fn reveal_found(&self, path: &Path) -> bool {
+        os::reveal(path)
     }
 
     fn selected_text(&self) -> Option<String> {

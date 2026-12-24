@@ -19,6 +19,7 @@ use beekeeper_core::circle::{
 };
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::context::Recent;
+use beekeeper_core::file_search::{Files, Folder};
 use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::scroll::engine::Area;
@@ -26,7 +27,8 @@ use beekeeper_core::scroll::service::{Screen, Shown};
 use beekeeper_core::scroll::target::ScreenWindow;
 use beekeeper_core::studio::{
     Button, Captures, Delivered, Delivery, Dismiss, Press, Preview, SendTo, Session, cancellation,
-    capture_folder, copy_read_text, save_chosen, search_read_text, take_picture, text_found,
+    capture_folder, copy_read_text, lost_notice, save_chosen, search_read_text, take_picture,
+    text_found,
 };
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -69,8 +71,19 @@ struct Fake {
     window_open_ms: u64,
     /// The windows and monitors that can be arranged.
     desktop: Option<Desktop>,
+    /// A window that Windows does not let be moved.
+    refused_window: Option<u64>,
+    /// Apps do not start.
+    launch_fails: bool,
     /// The screen and its windows, as they are told while a picture is taken of it.
     on_screen: Option<(Area, Vec<ScreenWindow>)>,
+    /// The folders that a file search looks in.
+    files: Option<Files>,
+    /// Looking for files is switched off while the files are looked at.
+    switched_off_while_looking: bool,
+    files_off: Cell<bool>,
+    /// One more installed app, by this name.
+    extra_app: Option<&'static str>,
 }
 
 impl Fake {
@@ -92,6 +105,25 @@ impl Fake {
 }
 
 impl Platform for Fake {
+    fn user_files(&self) -> Files {
+        if self.switched_off_while_looking {
+            self.files_off.set(true);
+        }
+        self.files.clone().unwrap_or_default()
+    }
+    fn may_use_files(&self) -> bool {
+        !self.files_off.get()
+    }
+    fn open_found(&self, path: &std::path::Path) -> bool {
+        let name = path.file_name().unwrap().to_string_lossy();
+        self.note(format!("open-found {name}"));
+        true
+    }
+    fn reveal_found(&self, path: &std::path::Path) -> bool {
+        let name = path.file_name().unwrap().to_string_lossy();
+        self.note(format!("reveal-found {name}"));
+        true
+    }
     fn open_url(&self, url: &str) -> bool {
         self.note(format!("open {url}"));
         true
@@ -119,7 +151,10 @@ impl Platform for Fake {
         for Move { id, target } in moves {
             self.note(format!("move {id} {target:?}"));
         }
-        Ok(moves.len())
+        Ok(moves
+            .iter()
+            .filter(|m| Some(m.id) != self.refused_window)
+            .count())
     }
     fn undo_arrange(&self) -> Result<usize, SystemError> {
         self.note("undo".into());
@@ -409,6 +444,9 @@ impl Platform for Fake {
         if self.browser_app {
             apps.push(shortcut("Browser"));
         }
+        if let Some(name) = self.extra_app {
+            apps.push(shortcut(name));
+        }
         if self.long_named_apps {
             apps.push(shortcut("Review Suite Dashboard Enterprise Alpha"));
             apps.push(shortcut("Review Suite Dashboard Enterprise Beta"));
@@ -421,6 +459,9 @@ impl Platform for Fake {
     }
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
         self.note(format!("launch {}", app.target));
+        if self.launch_fails {
+            return Err(SystemError::new(ErrorKind::Failed, "It did not start."));
+        }
         if let Some(stops) = &self.launch_stopped {
             stops.stop();
             return Err(SystemError::new(ErrorKind::Failed, "Stopped."));
@@ -471,6 +512,8 @@ fn ask(
         memory: &Mutex::default(),
         memory_on: false,
         arrange_on: false,
+        files_on: false,
+        files_denied: false,
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -938,6 +981,60 @@ fn my_browser_is_the_one_that_was_said() {
 }
 
 #[test]
+fn in_my_browser_is_the_remembered_one_and_it_is_never_said() {
+    let fake = Fake {
+        browser_app: true,
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let on = json!({ "memory": { "enabled": true } });
+    let unknown = send(&fake, &kept, "search for cats in my browser", &on);
+    assert_eq!(
+        unknown["cards"][0]["title"], "Nothing was opened",
+        "{unknown}"
+    );
+    assert!(fake.log.borrow().is_empty());
+    send(&fake, &kept, "remember that my browser is Edge", &on);
+    fake.log.borrow_mut().clear();
+    let searched = send(&fake, &kept, "search for cats in my browser", &on);
+    let site = send(&fake, &kept, "open youtube in my browser", &on);
+    let log = fake.log.take();
+    assert_eq!(
+        log[0], "open in Edge https://www.bing.com/search?q=cats",
+        "{log:?}"
+    );
+    assert!(
+        log[1].starts_with("open in Edge https://www.youtube.com"),
+        "{log:?}"
+    );
+    for answer in [&searched, &site] {
+        let said = answer["speech"].as_str().unwrap();
+        assert!(!said.contains("Edge"), "{answer}");
+    }
+    // Their cards name it, so neither goes to a model off this PC.
+    let exchanges = kept.recent.lock().unwrap().exchanges();
+    assert!(
+        exchanges[exchanges.len() - 2..]
+            .iter()
+            .all(|exchange| exchange.keeps_here),
+        "{exchanges:?}"
+    );
+
+    let broken = Fake {
+        launch_fails: true,
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    send(&broken, &kept, "remember that my browser is Chrome", &on);
+    let failed = send(&broken, &kept, "open my browser", &on);
+    assert_eq!(
+        failed["speech"], "Sorry, I couldn't open your browser.",
+        "{failed}"
+    );
+    assert!(kept.recent.lock().unwrap().exchanges()[0].keeps_here);
+}
+
+#[test]
 fn what_is_said_to_the_memory_goes_nowhere_else() {
     let fake = Fake::default();
     let kept = Kept::default();
@@ -997,8 +1094,9 @@ fn a_conversation_forgotten_while_a_request_is_read_keeps_none_of_it() {
 fn a_request_holds_one_lock_at_a_time() {
     let fake = Fake::default();
     let kept = Kept::default();
-    // The parser's patterns are compiled by the first request, so that the next one is at its locks at once.
-    send(&fake, &kept, "mute", &json!({}));
+    // A button reaches what a request runs with, without having taken `recent` first as a request does.
+    let asked = send(&fake, &kept, "empty the recycle bin", &json!({}));
+    let id = asked["cards"][0]["confirmId"].as_str().unwrap().to_string();
     let (recent, last_answer) = (&kept.recent, &kept.last_answer);
     let (held, locked) = std::sync::mpsc::channel();
     std::thread::scope(|scope| {
@@ -1010,9 +1108,117 @@ fn a_request_holds_one_lock_at_a_time() {
             last_answer.try_lock().is_ok()
         });
         locked.recv().unwrap();
-        send(&fake, &kept, "mute", &json!({}));
+        yes(&fake, &kept, &id, false);
         assert!(other.join().unwrap(), "both locks were held at once");
     });
+}
+
+#[test]
+fn a_history_cleared_while_a_request_is_read_stays_cleared() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let first = Cell::new(true);
+    with_machine(&fake, &kept, &kept.stops.request(), &|| false, |machine| {
+        // Cleared as the request first asks whether it is kept, before anything is read.
+        let keeps = || {
+            if first.replace(false) {
+                kept.history.lock().unwrap().clear();
+                kept.recent.lock().unwrap().clear();
+            }
+            true
+        };
+        let machine = Machine {
+            keeps_history: &keeps,
+            ..*machine
+        };
+        submit(
+            &json!({ "text": "calculate 9 plus 9", "source": "text" }),
+            &json!({}),
+            &machine,
+        )
+        .unwrap();
+    });
+    assert!(kept.history.lock().unwrap().list(None, None).0.is_empty());
+    assert!(kept.turns.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_repeated_yes_starts_no_second_wait_for_a_countdown() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let (id, _) = shut_down(&fake, &kept);
+    assert_eq!(yes(&fake, &kept, &id, false)["status"], "countdown");
+    let mut confirms = kept.confirms.lock().unwrap();
+    assert!(confirms.claim_countdown(&id).is_some());
+    assert!(confirms.claim_countdown(&id).is_none());
+}
+
+#[test]
+fn a_cancel_after_a_second_yes_stops_the_countdown_that_is_waited_out() {
+    // The button pressed twice, and the second press is the one that waits.
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let (id, _) = shut_down(&fake, &kept);
+    assert_eq!(yes(&fake, &kept, &id, false)["status"], "countdown");
+    let waiting = kept.confirms.lock().unwrap().claim_countdown(&id).unwrap();
+    // Cancelled once the countdown is over, at the last look before the PC would be shut down.
+    let cancel = || {
+        if let Ok(mut confirms) = kept.confirms.try_lock() {
+            confirms.cancel(Some(&id));
+        }
+        false
+    };
+    let answer = with_machine(&fake, &kept, &waiting, &cancel, |machine| {
+        counted_down(&id, machine)
+    });
+    assert_eq!(answer["title"], "Stopped", "{answer}");
+    assert!(
+        !fake.log.take().iter().any(|line| line.starts_with("power")),
+        "the PC was shut down"
+    );
+}
+
+#[test]
+fn a_search_first_request_and_a_replay_lose_none_of_their_commands() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let found = "open https://www.bing.com/search?q=cats";
+    send(
+        &fake,
+        &kept,
+        "search for cats and mute and lock my pc",
+        &json!({}),
+    );
+    assert_eq!(fake.log.take(), [found, "set_muted true", "lock"]);
+    send(
+        &fake,
+        &kept,
+        "search for cats and set a timer for 5 minutes and mute",
+        &json!({}),
+    );
+    assert_eq!(fake.log.take(), [found, "set_muted true"]);
+    assert_eq!(kept.timers.lock().unwrap().list(NOW).len(), 1);
+    // One question stays one question.
+    send(
+        &fake,
+        &kept,
+        "search for how to mute and lock my pc",
+        &json!({}),
+    );
+    assert_eq!(fake.log.take().len(), 1);
+    // "Run again" replays both commands.
+    send_from(&fake, &kept, "chip", "mute and lock my pc", &json!({}));
+    assert_eq!(fake.log.take(), ["set_muted true", "lock"]);
+}
+
+#[test]
+fn a_stop_among_commands_drops_what_was_asked() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let answer = send(&fake, &kept, "set a timer and stop", &json!({}));
+    assert_eq!(answer["closeNow"], true, "{answer}");
+    send(&fake, &kept, "5 minutes", &json!({}));
+    assert!(kept.timers.lock().unwrap().list(NOW).is_empty(), "{answer}");
 }
 
 #[test]
@@ -1700,6 +1906,81 @@ fn a_screenshot_that_would_be_nowhere_is_told_of_and_not_saved_against_the_setti
         "{:?}",
         fake.log.borrow()
     );
+}
+
+#[test]
+fn a_refused_copy_is_told_of_also_when_the_preview_is_late_or_there_is_none() {
+    let never = || false;
+    let refusing = || Fake {
+        no_copy: true,
+        ..Fake::default()
+    };
+    let settings = json!({ "capture": { "autoSave": true, "autoCopy": true } });
+    let late = refusing();
+    deliver_to_preview(&late, &settings, Some("Shot"), &never, || Preview::Late);
+    let unopened =
+        json!({ "capture": { "autoSave": true, "autoCopy": true, "openStudio": false } });
+    let unseen = refusing();
+    deliver_new(&unseen, &unopened, &Captures::default(), &never);
+    for fake in [late, unseen] {
+        let log = fake.log.into_inner();
+        let told: Vec<&String> = log
+            .iter()
+            .filter(|line| line.starts_with("notify"))
+            .collect();
+        assert_eq!(told.len(), 1, "{log:?}");
+        assert!(
+            told[0].starts_with("notify Screenshot not copied"),
+            "{log:?}"
+        );
+    }
+}
+
+#[test]
+fn a_copy_that_read_only_mode_held_back_leaves_nothing_of_the_picture() {
+    let fake = Fake::default();
+    let settings = json!({ "capture": { "autoSave": false, "autoCopy": true } });
+    let read_only = Cell::new(false);
+    let locked = || read_only.get();
+    let lost = deliver_to_preview(&fake, &settings, Some("Shot"), &locked, || {
+        read_only.set(true);
+        Preview::Late
+    });
+    assert_eq!(lost, Delivered::Lost);
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+
+    // Without a preview too.
+    let fake = Fake::default();
+    let captures = Captures::default();
+    let settings =
+        json!({ "capture": { "autoSave": false, "autoCopy": true, "openStudio": false } });
+    let delivery = Delivery {
+        settings: &settings,
+        platform: &fake,
+        captures: &captures,
+        asked: captures.ask(),
+        read_only: &|| true,
+        ended: &|| false,
+    };
+    assert_eq!(
+        delivery.unseen(&small_picture(), Some("Shot")),
+        Delivered::Lost
+    );
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+}
+
+#[test]
+fn a_late_preview_that_came_up_meanwhile_is_told_of_as_there() {
+    // Its own preview, on screen by now or still on its way.
+    let (_, body) = lost_notice(Some(("late", true)), Some("late"));
+    assert!(body.contains("in the preview"), "{body}");
+    let (_, body) = lost_notice(Some(("late", false)), Some("late"));
+    assert!(body.contains("slow to open"), "{body}");
+    // Another capture's preview is no help, nor is none.
+    for open in [Some(("other", true)), None] {
+        let (_, body) = lost_notice(open, Some("late"));
+        assert!(body.contains("no preview is up"), "{open:?}: {body}");
+    }
 }
 
 #[test]
@@ -2492,9 +2773,18 @@ fn a_rung_alarm_and_short_answers_are_understood() {
         "stop the alarm",
         "stop the alarm now",
         "hey, stop the alarm",
+        "Please Beekeeper, stop the alarm",
+        "stop the alarm, now",
+        "stop the alarm please now",
+        "alright, Hey Beekeeper, snooze",
     ] {
         let quiet = send(&fake, &kept, stop, &json!({}));
-        assert_eq!(quiet["cards"][0]["title"], "No alarm is ringing", "{stop}");
+        let title = if stop.ends_with("snooze") {
+            "I can't snooze"
+        } else {
+            "No alarm is ringing"
+        };
+        assert_eq!(quiet["cards"][0]["title"], title, "{stop}");
     }
     for (answer, minutes) in [("five", 5), ("hey, five", 5), ("ten minutes now", 10)] {
         send(&fake, &kept, "set a timer", &json!({}));
@@ -3350,16 +3640,69 @@ fn read_only_switched_on_while_a_change_waits_stops_it() {
     assert_eq!(kept.timers.lock().unwrap().list(NOW).len(), 1);
 }
 
+/// The Electron app's files of one workflow of these steps, run by "morning routine".
+fn saved_morning(steps: Value) -> (String, String) {
+    let records = json!([{ "id": "w1", "workflow": {
+        "name": "Morning", "params": [{ "name": "level", "default": 30 }], "steps": steps } }]);
+    (
+        json!({ "version": 1, "records": records }).to_string(),
+        json!({ "version": 1, "phrases": { "w1": "Morning routine, please" } }).to_string(),
+    )
+}
+
+#[test]
+fn a_workflow_question_says_how_much_and_on_which_day() {
+    let asked = |tool: &str, args: Value| {
+        let step = json!({ "id": tool, "tool": tool, "args": args, "maxRisk": "low" });
+        let fake = Fake {
+            workflows: Some(saved_morning(json!([step]))),
+            ..Fake::default()
+        };
+        let on = json!({ "workflows": { "enabled": true } });
+        send(&fake, &Kept::default(), "morning routine", &on);
+        let log = fake.log.take();
+        log[0]
+            .strip_prefix("ask Run \"Morning\"? ")
+            .unwrap()
+            .to_string()
+    };
+    for (amount, said) in [
+        (1, "1. turn the volume up by 1%"),
+        (100, "1. turn the volume up by 100%"),
+    ] {
+        let question = asked("set_volume", json!({ "action": "up", "amount": amount }));
+        assert_eq!(question, said);
+    }
+    for (at, said) in [
+        (
+            "2026-06-22T11:00:00Z",
+            "1. set an alarm for Mon 22 Jun 11:00",
+        ),
+        (
+            "2026-07-20T11:00:00Z",
+            "1. set an alarm for Mon 20 Jul 11:00",
+        ),
+        (
+            "2027-06-21T11:00:00Z",
+            "1. set an alarm for Mon 21 Jun 2027 11:00",
+        ),
+    ] {
+        assert_eq!(asked("set_alarm", json!({ "at": at })), said);
+    }
+    let repeating = json!({ "at": "2026-06-22T07:00:00Z", "repeating": true });
+    assert_eq!(
+        asked("set_alarm", repeating),
+        "1. set an alarm for Mon 22 Jun 07:00, once only"
+    );
+    assert_eq!(
+        asked("calculate", json!({ "expression": "17 * 23" })),
+        "1. calculate 17 * 23"
+    );
+}
+
 #[test]
 fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
-    let saved = |steps: Value| {
-        let records = json!([{ "id": "w1", "workflow": {
-            "name": "Morning", "params": [{ "name": "level", "default": 30 }], "steps": steps } }]);
-        (
-            json!({ "version": 1, "records": records }).to_string(),
-            json!({ "version": 1, "phrases": { "w1": "Morning routine, please" } }).to_string(),
-        )
-    };
+    let saved = saved_morning;
     let step = |tool: &str, args: Value| json!({ "id": tool, "tool": tool, "args": args, "maxRisk": "low" });
     let volume = step(
         "set_volume",
@@ -3523,6 +3866,26 @@ fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
         "{:?}",
         both.log.borrow()
     );
+
+    // A stop during the first step: the website that never opened is not what "that" means.
+    let kept = Kept::default();
+    let halted = Fake {
+        workflows: Some(saved(json!([
+            step("open_app", json!({ "name": "chrome" })),
+            step("open_website", json!({ "address": "example.com" })),
+        ]))),
+        yes_in_window: true,
+        launch_stopped: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    send(&halted, &kept, "morning routine", &on);
+    send(&halted, &kept, "open that in brave", &json!({}));
+    let log = halted.log.borrow();
+    assert!(
+        log.iter()
+            .all(|line| line.starts_with("ask ") || !line.contains("example.com")),
+        "{log:?}"
+    );
 }
 
 #[test]
@@ -3579,10 +3942,30 @@ fn windows_are_arranged_while_that_is_on() {
         [half(2, 0), half(2, 0), half(1, 960), "undo".to_string()]
     );
 
+    // "show desktop" needs no switch, and can be put back.
+    let shown = send(&fake, &kept, "show desktop", &json!({}));
+    assert_eq!(shown["cards"][0]["title"], "Showing the desktop", "{shown}");
+    let back = shown["cards"][0]["actions"][0]["text"].as_str().unwrap();
+    send_from(&fake, &kept, "chip", back, &json!({}));
+    assert_eq!(
+        fake.log.take(),
+        ["move 1 Minimize", "move 2 Minimize", "undo"]
+    );
+
     let locked = json!({ "tools": { "windows": true }, "guardian": { "readOnly": true } });
     let refused = send(&fake, &kept, "maximize this window", &locked);
     assert_eq!(refused["cards"][0]["title"], "Read-only mode is on");
     assert!(fake.log.borrow().is_empty());
+
+    let elevated = Fake {
+        refused_window: Some(1),
+        ..fake
+    };
+    let partly = send(&elevated, &kept, "put chrome and notepad side by side", &on);
+    assert_eq!(
+        partly["cards"][0]["title"], "Moved 1 of 2 windows",
+        "{partly}"
+    );
 }
 
 #[test]
@@ -3619,4 +4002,228 @@ fn an_unread_request_is_searched_only_when_typed() {
 
     let empty = ask(&fake, "   ", None, false, false);
     assert_eq!(empty.cards[0]["title"], "I didn't catch that");
+}
+
+/// A home with these files in its Documents and Downloads, removed when dropped.
+struct Home(std::path::PathBuf);
+
+impl Home {
+    fn new(tag: &str, files: &[&str]) -> Self {
+        let root = std::env::temp_dir().join(format!("bk-actions-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for folder in ["Documents", "Downloads"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        for file in files {
+            std::fs::write(root.join(file), "x").unwrap();
+        }
+        Home(root)
+    }
+
+    fn files(&self) -> Files {
+        Files {
+            folders: ["Documents", "Downloads"]
+                .map(|name| Folder {
+                    name: name.to_string(),
+                    path: self.0.join(name),
+                })
+                .to_vec(),
+            protected: Vec::new(),
+        }
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn files_switched_off_while_they_are_looked_at_are_neither_shown_nor_opened() {
+    let home = Home::new("withdrawn", &["Documents/Resume.pdf"]);
+    let on = json!({ "tools": { "files": true } });
+    let fake = Fake {
+        files: Some(home.files()),
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    send(&fake, &kept, "find files named resume", &on);
+    let fake = Fake {
+        switched_off_while_looking: true,
+        ..fake
+    };
+    for words in ["open 1", "find files named resume"] {
+        fake.files_off.set(false);
+        let answer = send(&fake, &kept, words, &on);
+        assert_eq!(
+            answer["cards"][0]["title"], "Looking for files is off",
+            "{words}: {answer}"
+        );
+        assert_eq!(answer["cards"].as_array().unwrap().len(), 1);
+    }
+    assert!(fake.log.take().is_empty());
+}
+
+#[test]
+fn a_buttons_app_name_is_never_split_into_commands() {
+    // "Open Chrome & lock", pressed once its question is gone, says the key of the app.
+    let fake = Fake {
+        extra_app: Some("Chrome & lock"),
+        ..Fake::default()
+    };
+    send_from(
+        &fake,
+        &Kept::default(),
+        "chip",
+        "open chrome and lock",
+        &json!({}),
+    );
+    assert_eq!(fake.log.take(), ["launch Chrome & lock.lnk"]);
+}
+
+#[test]
+fn a_search_can_go_on_to_open_what_it_found() {
+    let home = Home::new("then", &["Documents/Resume.pdf", "Documents/budget.csv"]);
+    std::fs::write(home.0.join("Downloads/budget 2.txt"), "x").unwrap();
+    let fake = Fake {
+        files: Some(home.files()),
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let on = json!({ "tools": { "files": true } });
+    let opened = send(&fake, &kept, "find files named resume and open it", &on);
+    assert_eq!(opened["cards"][0]["title"], "Found 1 match", "{opened}");
+    assert_eq!(opened["cards"][2]["title"], "Opened Resume.pdf", "{opened}");
+    assert_eq!(opened["speech"], "I found it and opened it.");
+    assert_eq!(fake.log.take(), ["open-found Resume.pdf"]);
+    // "it" of several is none of them.
+    let asked = send(&fake, &kept, "find files named budget, then open it", &on);
+    assert_eq!(asked["cards"].as_array().unwrap().len(), 2, "{asked}");
+    assert!(fake.log.take().is_empty());
+    assert!(
+        asked["speech"]
+            .as_str()
+            .unwrap()
+            .starts_with("I found 2 matches. Say")
+    );
+    let shown = send(
+        &fake,
+        &kept,
+        "find files named budget and show the first one in explorer",
+        &on,
+    );
+    assert_eq!(
+        shown["speech"], "I found it and showed it in its folder.",
+        "{shown}"
+    );
+    assert_eq!(fake.log.take().len(), 1);
+    // And the list it showed is the one that the next words mean.
+    let next = send(&fake, &kept, "open 2", &on);
+    assert_eq!(
+        next["cards"][0]["title"]
+            .as_str()
+            .unwrap()
+            .split(' ')
+            .next(),
+        Some("Opened"),
+        "{next}"
+    );
+    fake.log.take();
+    // A quoted name keeps its words, and the rest is still done.
+    let quoted = send(&fake, &kept, "find files named \"resume\" and open it", &on);
+    assert_eq!(quoted["speech"], "I found it and opened it.", "{quoted}");
+    assert_eq!(fake.log.take(), ["open-found Resume.pdf"]);
+}
+
+#[test]
+fn files_are_found_and_shown_or_opened_by_their_number() {
+    let home = Home::new(
+        "find",
+        &["Documents/Resume.pdf", "Downloads/resume-setup.exe"],
+    );
+    let fake = Fake {
+        files: Some(home.files()),
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let on = json!({ "tools": { "files": true } });
+    let found = send(&fake, &kept, "find files named resume", &on);
+    assert_eq!(found["cards"][0]["title"], "Found 2 matches", "{found}");
+    assert_eq!(found["cards"][0]["detail"], "Files named \"resume\".");
+    let list = found["cards"][1]["markdown"].as_str().unwrap();
+    assert!(
+        list.starts_with("1. `Resume.pdf` · `Documents` · 1 B · "),
+        "{list}"
+    );
+    assert_eq!(found["cards"][1]["actions"][0]["text"], "open 1");
+    assert!(fake.log.take().is_empty(), "the search opened something");
+
+    let opened = send(&fake, &kept, "open 1", &on);
+    assert_eq!(opened["cards"][0]["title"], "Opened Resume.pdf", "{opened}");
+    // A program is listed and shown, never opened.
+    let refused = send(&fake, &kept, "open 2", &on);
+    assert_eq!(
+        refused["cards"][0]["title"], "I couldn't open resume-setup.exe",
+        "{refused}"
+    );
+    let shown = send(&fake, &kept, "show 2 in explorer", &on);
+    assert_eq!(
+        shown["cards"][0]["title"],
+        "Showing resume-setup.exe in File Explorer"
+    );
+    assert_eq!(
+        fake.log.take(),
+        ["open-found Resume.pdf", "reveal-found resume-setup.exe"]
+    );
+    let none = send(&fake, &kept, "open 3", &on);
+    assert_eq!(
+        none["cards"][0]["title"],
+        "There is no number 3 in that list"
+    );
+    // The history holds the words of the requests and no names of files; no model off this PC is told them.
+    let saved = kept.history.lock().unwrap().list(None, None).0;
+    assert_eq!(saved.len(), 5, "{saved:?}");
+    assert!(
+        !json!(saved).to_string().contains("Resume.pdf"),
+        "{saved:?}"
+    );
+    assert!(
+        !json!(saved).to_string().contains("resume-setup"),
+        "{saved:?}"
+    );
+    let exchanges = kept.recent.lock().unwrap().exchanges();
+    assert!(
+        exchanges.iter().all(|exchange| exchange.keeps_here),
+        "{exchanges:?}"
+    );
+    // As part of a request of several commands too.
+    let kept = Kept::default();
+    send(&fake, &kept, "find files named resume and mute", &on);
+    assert!(kept.recent.lock().unwrap().exchanges()[0].keeps_here);
+}
+
+#[test]
+fn no_file_is_looked_at_while_that_is_off_or_not_allowed() {
+    let home = Home::new("off", &["Documents/Resume.pdf"]);
+    let fake = Fake {
+        files: Some(home.files()),
+        ..Fake::default()
+    };
+    let on = json!({ "tools": { "files": true } });
+    let denied = json!({ "tools": { "files": true }, "guardian": { "fileAccess": "deny" } });
+    for (settings, title) in [
+        (&json!({}), "Looking for files is off"),
+        (&denied, "Reading your files is off"),
+    ] {
+        let answer = send(&fake, &Kept::default(), "find files named resume", settings);
+        assert_eq!(answer["cards"][0]["title"], title);
+        assert_eq!(answer["cards"].as_array().unwrap().len(), 1);
+    }
+    // Switched off after a search: its list is not opened either.
+    let kept = Kept::default();
+    send(&fake, &kept, "find files named resume", &on);
+    let answer = send(&fake, &kept, "open 1", &json!({}));
+    assert_eq!(answer["cards"][0]["title"], "Looking for files is off");
+    assert!(fake.log.take().is_empty());
 }

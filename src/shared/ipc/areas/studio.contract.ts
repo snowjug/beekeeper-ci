@@ -73,6 +73,8 @@ export interface StudioActionResult {
   ok: boolean;
   message?: string;
   path?: string;
+  /** The id of the picture that the action opened (scroll capture). */
+  opened?: string;
 }
 
 export interface PinInfo {

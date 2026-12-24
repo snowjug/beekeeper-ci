@@ -7,12 +7,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::actions::{Platform, Ticket};
+use beekeeper_core::actions::{Platform, Ticket, files_allowed};
 use beekeeper_core::bar::{
     Bar, HIDE_FALLBACK_MS, HideReason, Rect, Work, accent_hex, assistant_bounds, numbered,
-    pick_screen, theme,
+    own_voice, pick_screen, theme,
 };
 use beekeeper_core::dictation::controller::{Cancel, Source};
+use beekeeper_core::file_search::Folder;
 use beekeeper_core::hotkeys::{
     self, Accelerator, SHORTCUTS, opens_bar, opens_circle, shortcut_of, takes_screenshot,
 };
@@ -82,8 +83,6 @@ pub struct Shell {
     looks: AtomicU64,
     /// The bar is off the screen for a picture: losing the keys does not close it.
     aside: AtomicBool,
-    /// A question in a window of the system is open over the bar: losing the keys to it does not close it.
-    asking: AtomicBool,
     /// A private session is on: nothing that is asked is saved in the history.
     private: AtomicBool,
     /// The Electron app's settings file, where there is a folder for it.
@@ -96,19 +95,19 @@ pub struct Shell {
 pub struct Replying<'a> {
     bar: &'a Mutex<Bar>,
     work: Work,
-    reply: bool,
+    made: bool,
 }
 
 impl Replying<'_> {
-    /// It made something to say.
-    pub fn made_reply(&mut self) {
-        self.reply = true;
+    /// It made something to say: an answer with words, or a voice's audio.
+    pub fn made(&mut self) {
+        self.made = true;
     }
 }
 
 impl Drop for Replying<'_> {
     fn drop(&mut self) {
-        lock(self.bar).request_ended(self.work, self.reply);
+        lock(self.bar).request_ended(self.work, self.made);
     }
 }
 
@@ -159,7 +158,6 @@ impl Shell {
             pages: Mutex::new(HashMap::new()),
             looks: AtomicU64::new(1),
             aside: AtomicBool::new(false),
-            asking: AtomicBool::new(false),
             private: AtomicBool::new(false),
             renewing: AtomicBool::new(false),
         }
@@ -224,7 +222,7 @@ impl Shell {
         Replying {
             bar: &self.bar,
             work,
-            reply: false,
+            made: false,
         }
     }
 
@@ -462,10 +460,17 @@ fn show_view(app: &AppHandle, source: &str, view: Option<&str>) {
 
 pub fn hide(app: &AppHandle, reason: HideReason) {
     let shell = app.state::<Shell>();
+    let own_voice = own_voice(&shell.settings()["voice"], app.state::<Speech>().speaks());
+    lock(&shell.bar).set_own_voice(own_voice);
     let busy = shell.busy();
     let Some(turn) = lock(&shell.bar).hide(busy) else {
         return;
     };
+    // The Cancel of a countdown goes with the bar, however it went, so nothing that counts down to a shutdown stays
+    // armed.
+    if let Some(desk) = app.try_state::<Desk>() {
+        desk.disarm_power();
+    }
     send(
         app,
         ASSISTANT,
@@ -555,10 +560,6 @@ pub fn finish_hide(app: &AppHandle) {
 
 pub fn toggle(app: &AppHandle, source: &str) {
     if visible(app) {
-        // The Cancel of a countdown goes with the bar, so nothing that counts down to a shutdown stays armed.
-        if let Some(desk) = app.try_state::<Desk>() {
-            desk.disarm_power();
-        }
         hide(app, HideReason::Hotkey);
     } else {
         show(app, source);
@@ -711,18 +712,34 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if matches!(event, WindowEvent::Focused(false)) {
         let app = window.app_handle();
         let shell = app.state::<Shell>();
-        let away = shell.aside.load(Ordering::SeqCst) || shell.asking.load(Ordering::SeqCst);
-        let hides = !away && lock(&shell.bar).blur_hides(shell.now());
+        let hides = !shell.aside.load(Ordering::SeqCst) && lock(&shell.bar).blur_hides(shell.now());
         if hides {
             hide(app, HideReason::Blur);
         }
     }
 }
 
+/// Keeps the bar up while something of its own takes the keys; what it returns gives them back to it.
+fn keep_bar(app: &AppHandle) -> Box<dyn FnOnce()> {
+    lock(&app.state::<Shell>().bar).hold();
+    let app = app.clone();
+    Box::new(move || {
+        let back = app.clone();
+        // Behind the loss of the keys that was told meanwhile, which is on the main thread's queue first.
+        let _ = app.run_on_main_thread(move || {
+            if let Some(bar) = back.get_webview_window(ASSISTANT)
+                && bar.is_visible().unwrap_or(false)
+            {
+                let _ = bar.set_focus();
+            }
+            lock(&back.state::<Shell>().bar).release();
+        });
+    })
+}
+
 /// Asks in a window of the system, which no page can press, whether to run these steps. The bar stays under it.
 fn ask_in_a_window(app: &AppHandle, question: &str, steps: &str) -> bool {
-    let shell = app.state::<Shell>();
-    shell.asking.store(true, Ordering::SeqCst);
+    let release = keep_bar(app);
     #[cfg(windows)]
     let yes = beekeeper_platform::ask_ok_cancel(
         "Beekeeper",
@@ -740,10 +757,7 @@ fn ask_in_a_window(app: &AppHandle, question: &str, steps: &str) -> bool {
             .blocking_show_with_result();
         pressed == MessageDialogResult::Custom(run)
     };
-    shell.asking.store(false, Ordering::SeqCst);
-    if let Some(bar) = app.get_webview_window(ASSISTANT) {
-        let _ = bar.set_focus();
-    }
+    release();
     yes
 }
 
@@ -1017,7 +1031,8 @@ fn wait_for_the_old_app(app: &AppHandle) {
 }
 
 /// The Electron app is not left to start at sign-in (once this app does, if it is to). One that runs anyway may hold the
-/// shortcuts: the user is asked to quit it, and they are taken then. Looked at again, as it may start after this one.
+/// shortcuts: the user is asked to quit it, and they are taken then. Looked at again every minute, as it may also be
+/// started later by hand, and would then listen for the wake word too.
 #[cfg(windows)]
 fn take_over(app: &AppHandle) {
     if !takes_over() {
@@ -1029,28 +1044,28 @@ fn take_over(app: &AppHandle) {
         if !starts_at_login(&settings) || SignIn(&app).is_on() {
             takeover::remove_electron_login();
         }
-        let mut told = false;
-        for wait in [0, 15, 60] {
+        let waits = [0, 15].into_iter().chain(std::iter::repeat(60));
+        for (look, wait) in waits.enumerate() {
             std::thread::sleep(Duration::from_secs(wait));
             let old = electron_runs();
             if old {
-                if !told {
-                    let why = "The old Beekeeper is still running. Quit it: right-click its icon by the clock, then Quit.";
-                    desk::notify(&app, "Beekeeper", why);
-                    told = true;
-                }
+                let why = "The old Beekeeper is running too. Quit it: right-click its icon by the clock, then Quit.";
+                desk::notify(&app, "Beekeeper", why);
                 while electron_runs() {
                     std::thread::sleep(Duration::from_secs(2));
                 }
             }
-            // Also where it was quit before this looked: it may have held them while this app started (c-cor 081924 F2).
-            on_main(&app, move |app| {
-                register_shortcut(app);
-                // What another app holds is said at the first look, and after the old one that held some is quit.
-                if wait == 0 || old {
-                    tell_taken(app);
-                }
-            });
+            // The first looks register also where it was quit before they looked: it may have held them while this app
+            // started (c-cor 081924 F2).
+            if old || look < 3 {
+                on_main(&app, move |app| {
+                    register_shortcut(app);
+                    // What another app holds is said at the first look, and after the old one that held some is quit.
+                    if look == 0 || old {
+                        tell_taken(app);
+                    }
+                });
+            }
         }
     });
 }
@@ -1082,8 +1097,20 @@ fn open_tour(app: &AppHandle) {
     });
 }
 
+/// Settings > Updates, which shows where a look for a newer version stands.
+fn check_for_updates(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = preferences::open(&app, Some("updates")) {
+            eprintln!("The settings could not be opened: {error}");
+        }
+        updates::check(&app);
+    });
+}
+
 fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
+    let search = MenuItem::with_id(app, "circle", "Circle to Search", true, None::<&str>)?;
     let screenshot = MenuItem::with_id(app, "capture", "Capture screen", true, None::<&str>)?;
     let dictate = MenuItem::with_id(app, "dictate", "Start dictation", true, None::<&str>)?;
     let settings = app.state::<Shell>().settings();
@@ -1111,11 +1138,13 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         starts_at_login(&settings),
         None::<&str>,
     )?;
+    let newer = MenuItem::with_id(app, "updates", "Check for updates", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[
             &open,
+            &search,
             &screenshot,
             &dictate,
             &PredefinedMenuItem::separator(app)?,
@@ -1125,6 +1154,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             &settings_item,
             &tour,
             &at_login,
+            &newer,
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
@@ -1139,6 +1169,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
             "open" => toggle(app, "tray"),
+            "circle" => circle::toggle(app),
             "capture" => capture(app),
             "dictate" => dictation::toggle(app, Source::Tray),
             list @ ("notes" | "timers") => show_view(app, "tray", Some(list)),
@@ -1148,6 +1179,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             }
             "settings" => open_settings(app, None),
             "tour" => open_tour(app),
+            "updates" => check_for_updates(app),
             "autostart" => {
                 let login = &app.state::<TraySwitches>().login;
                 switch_setting(app, login, "general", "startWithWindows");
@@ -1186,6 +1218,9 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     }
     app.state::<SystemPlatform>()
         .set_capture_folder(capture_folder(&settings));
+    if settings["tools"]["windows"] != true {
+        app.state::<SystemPlatform>().forget_arrangements();
+    }
     app.state::<Wake>().apply(app, &settings);
     let ai = old["ai"] != settings["ai"];
     if (ai || old["guardian"]["autonomy"] != settings["guardian"]["autonomy"])
@@ -1231,7 +1266,8 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     }
 }
 
-/// The Electron app's saved keys come over once (PRIVACY.md); after a file that cannot be read, at the next start.
+/// The Electron app's saved keys come over once (PRIVACY.md); after a file that cannot be read or a key that cannot be
+/// opened, at the next start.
 fn import_keys(data: &Path, electron: Option<&Path>, settings: &Value) {
     let marker = data.join("keys-imported");
     let Some(electron) = electron.filter(|_| !marker.exists()) else {
@@ -1246,6 +1282,25 @@ fn import_keys(data: &Path, electron: Option<&Path>, settings: &Value) {
     if let Err(error) = marked {
         eprintln!("The old app's keys are taken at the next start: {error}");
     }
+}
+
+/// The folders that a file search looks in, by the names that Windows knows them by.
+fn user_folders(app: &AppHandle) -> Vec<Folder> {
+    let path = app.path();
+    [
+        ("Documents", path.document_dir()),
+        ("Desktop", path.desktop_dir()),
+        ("Downloads", path.download_dir()),
+        ("Pictures", path.picture_dir()),
+    ]
+    .into_iter()
+    .filter_map(|(name, folder)| {
+        Some(Folder {
+            name: name.to_string(),
+            path: folder.ok()?,
+        })
+    })
+    .collect()
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
@@ -1267,7 +1322,15 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             eprintln!("The old app is waited for again at the next start: {error}");
         }
         let settings = app.state::<Shell>().settings();
-        import_keys(&data, electron.as_deref(), &settings);
+        // The settings name the keys' addresses: while another program holds them, the keys wait for the next start.
+        let stored = app.state::<Shell>().settings_file().and_then(|file| {
+            let mut stored = None;
+            file.read(|read| stored = Some(read));
+            stored
+        });
+        if let Some(stored) = stored {
+            import_keys(&data, electron.as_deref(), &stored);
+        }
         // Once: without a window or a tour, the install would seem to have done nothing.
         if first && let Some(words) = beekeeper_core::setup::welcome(&settings) {
             desk::notify(app, "Beekeeper", words);
@@ -1279,7 +1342,11 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .or_else(|_| app.path().home_dir().map(|home| home.join("Pictures")))
         .map(|folder| folder.join("Beekeeper"))
         .ok();
-    app.manage(SystemPlatform::new(data.clone(), pictures).with_workflows(electron_data()));
+    app.manage(
+        SystemPlatform::new(data.clone(), pictures)
+            .with_workflows(electron_data())
+            .with_user_folders(user_folders(app)),
+    );
     app.manage(desk);
     app.manage(Studio::default());
     app.manage(pins::Pins::default());
@@ -1294,8 +1361,12 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let asking = app.clone();
     app.state::<SystemPlatform>()
         .models_with(move |settings| asking.state::<Models>().providers(&asking, settings));
+    let waiting = app.clone();
+    app.state::<SystemPlatform>()
+        .pending_with(move |settings| waiting.state::<Models>().pending(settings));
     let settings = app.state::<Shell>().settings();
     app.state::<Models>().follow(app, &settings);
+    app.state::<Models>().resume(&settings);
     app.manage(listen::Ears::new(app, &models));
     app.manage(dictation::state(app));
     let dictating = app.clone();
@@ -1320,6 +1391,12 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let asks = app.clone();
     app.state::<SystemPlatform>()
         .asks_with(move |question, steps| ask_in_a_window(&asks, question, steps));
+    let arranging = app.clone();
+    app.state::<SystemPlatform>()
+        .hold_while_arranging(move || keep_bar(&arranging));
+    let files = app.clone();
+    app.state::<SystemPlatform>()
+        .files_allowed_while(move || files_allowed(&files.state::<Shell>().settings()));
     register_shortcut(app);
     // Where the old app may hold them, `take_over` says it instead.
     if !takes_over() {

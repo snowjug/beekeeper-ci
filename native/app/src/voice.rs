@@ -68,6 +68,10 @@ pub fn listen(app: &AppHandle, mode: &str, audio: &Value) -> Result<Value, Strin
     let early = app.state::<Desk>().stops.confirmed();
     let ticket = early.clone();
     let told = move |heard: Heard| {
+        // A listening that comes to nothing needs nothing got ready.
+        if matches!(heard, Heard::Failed(_) | Heard::Nothing) {
+            ticket.cancel();
+        }
         // What the words so far will need is got ready while the rest is said.
         if matches!(mode, Mode::Command)
             && let Heard::Likely(words) = &heard
@@ -87,7 +91,7 @@ pub fn listen(app: &AppHandle, mode: &str, audio: &Value) -> Result<Value, Strin
     };
     let (listening, feed) = match audio.as_array() {
         Some(audio) => {
-            let (listening, feed) = listen::start_fed(app, mode, told);
+            let (listening, mut feed) = listen::start_fed(app, mode, told);
             feed.push(&samples(audio));
             (listening, Some(feed))
         }
@@ -102,8 +106,8 @@ pub fn listen(app: &AppHandle, mode: &str, audio: &Value) -> Result<Value, Strin
 /// `voice:feed`: more of what the page hears, for the listening that it is the microphone of.
 pub fn feed(app: &AppHandle, session: u64, audio: &Value) {
     let voice = app.state::<Voice>();
-    let current = voice.current();
-    if let Some((number, _, _, Some(feed))) = current.as_ref()
+    let mut current = voice.current();
+    if let Some((number, _, _, Some(feed))) = current.as_mut()
         && *number == session
         && let Some(audio) = audio.as_array()
     {

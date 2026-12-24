@@ -7,8 +7,8 @@ use std::thread;
 use flate2::write::DeflateEncoder;
 use flate2::{Compression, Crc};
 
-/// Below this many rows a second thread is not worth its start.
-const ROWS_A_THREAD: usize = 128;
+/// The fewest rows worth a thread of their own: a 1080p screen takes four, as more of them only waited on a busy machine.
+const ROWS_A_THREAD: usize = 270;
 const MOST_THREADS: usize = 8;
 const ADLER: u32 = 65521;
 

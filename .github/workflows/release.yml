@@ -102,7 +102,8 @@ jobs:
           resources=$(for f in "$vosk"/*.dll "$sherpa"/sherpa-onnx-c-api.dll "$sherpa"/onnxruntime*.dll; do printf '"%s":"%s",' "$f" "$(basename "$f")"; done)
           printf '{"productName":"Beekeeper Rust","version":"%s","bundle":{"active":true,"targets":["nsis"],"resources":{%s}}}' "$version" "${resources%,}" > bundle.json
           config=$(cygpath -m "$PWD/bundle.json")
-          (cd native/app && npx --yes @tauri-apps/cli@2 build --config "$config")
+          # The CLI of the lockfile (npm ci), never one fetched now.
+          (cd native/app && npx --no -- tauri build --config "$config")
           cp native/target/release/bundle/nsis/*-setup.exe "Beekeeper-Rust-Setup-$version.exe"
 
       - name: Add it to the release

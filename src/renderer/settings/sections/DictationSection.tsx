@@ -53,7 +53,7 @@ export function DictationSection() {
   const setDictation = useSetter('dictation');
   const speech = useSettingsStore((state) => state.speech);
   const model = useSettingsStore((state) => state.model);
-  const notice = describeDictationNotice(view, resolveFor(view, speech, model));
+  const notice = describeDictationNotice(view, resolveFor(view, speech, model), speech);
 
   return (
     <SectionPage section="dictation">

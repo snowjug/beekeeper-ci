@@ -1891,8 +1891,10 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   so nothing it records outlives the dictation. The bar's page, once given the microphone, is loaded anew after the bar
   is hidden: at once after Esc or the hotkey, otherwise once a reply that was on its way has been said, at the latest
   after a minute, which ends any stream it kept. Only work that was under way when the bar was hidden, or the voice of an
-  answer that was not said yet (made once), holds this off, and the page's word that it speaks counts only for what
-  comes of them. Switching the microphone off hides the bar and loads these pages anew at once, which ends a recording.
+  answer that was not said yet (made once), holds this off, and the page's word that it speaks counts only for what comes
+  of them, and only once: for a voice that the app makes, once it has made it; for the Windows voice, which the page
+  speaks itself, on its word. Switching the microphone off hides the bar and loads these pages anew at once, which ends a
+  recording.
 - Where it can, the app hears the bar's requests and a dictation itself instead of their pages, with its own recogniser
   on this PC: only while the bar is shown or the dictation runs. After a voice cuts a reply, the bar's page stays the
   microphone and passes what it hears to the app. Hiding the bar, ending the dictation or switching the microphone off
@@ -1942,6 +1944,11 @@ the Electron app's (`native/PARITY.md`). Its boundary:
 - "Snap this window left", "tile my windows" and the like move windows only while Settings > Tools has arranging windows
   on, never in read-only mode, never Beekeeper's own windows, the desktop or the taskbar, and only the window that was in
   front, the ones named, or those on its monitor. Where they were is kept in memory for half an hour, to put them back.
+- Finding files looks only while Settings > Tools has it on and Guardian may read files: at names, sizes and dates in
+  your Documents, Desktop, Downloads and Pictures folders, five folders deep, never through a link, a hidden file or
+  Beekeeper's, Windows' or a key folder. Nothing is indexed. "open 2" opens only a document, picture, sound or video of
+  the list shown, looked at again first, never a program, and nothing in read-only mode; a folder is only shown. The
+  names and paths go to no model or search engine off this PC, and the history keeps none.
 - It starts at sign-in only while `general.startWithWindows` is on (the switch of the settings window or of the tray,
   shared with the Electron app), in a release build, under its own name ("Beekeeper Rust"): in your Run key on Windows,
   in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; off, the entry is removed. No other page can change it.
@@ -1993,14 +2000,16 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   countdown) goes on until Esc, "stop" or its Cancel; a newer request does not end it.
 - Words that name a file or ask about your own things are never sent to a search engine: the app's rules (`keepsSaid`,
   held to the same cases by a test), and a request to read a file anywhere on a drive or at the root. With "Keep
-  questions on this PC" on, or the app's own model chosen, a request that no command reads is not sent to a search engine
-  or a model off this PC; with the toggle on a model sends nothing off it, and with the model on this PC, what a model
-  would send is asked about first, with the words in the question (for weather with no place, the saved city, or that the
-  PC is found from its internet address and any saved city used if that fails), in read-only mode too, where the yes is
-  taken: a look-up changes nothing. Under "Suggest only" it is said instead, with no button.
+  questions on this PC" on, or a model on this PC chosen (the app's own, or one of Ollama's that runs here), a request
+  that no command reads is not sent to a search engine or a model off this PC; with the toggle on a model sends nothing
+  off it, and with the model on this PC, what a model would send is asked about first, with the words in the question
+  (for weather with no place, the saved city, or that the PC is found from its internet address and any saved city used
+  if that fails), in read-only mode too, where the yes is taken: a look-up changes nothing. Under "Suggest only" it is
+  said instead, with no button.
 - A request that no command reads goes to a language model when one is set up (`ai.llmProviders`, Azure, or the app's
-  own server on this PC), to one off this PC only with "Keep questions on this PC" off and the app's own model not chosen
-  and, for words about your own things, never. It carries the words, the day and time, the program in front (never a
+  own server on this PC), to one off this PC only with "Keep questions on this PC" off, no model on this PC chosen and no
+  monthly limit set (which the Rust app cannot count; its setup can take it away) and, for words about your own things,
+  never. It carries the words, the day and time, the program in front (never a
   password manager) and up to three earlier exchanges; those that keep to this PC (about your own things, or worked out
   from text of the screen) only to a model on this PC that may not act. A model is given tools, and may act, only while
   Settings > AI > "Plan tasks" (the setup's "Do what you ask") is on; otherwise it answers in words only. What it calls
@@ -2014,7 +2023,7 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   under that level, with a rule that allows the named browser; media keys and screenshots are always asked about. With
   "Keep questions on this PC", or for words about your own things, what it calls sends nothing off
   this PC (no search, video, page, place, weather where you are or word to define; only a known site's own front page
-  opens); with the app's own model chosen, what it would send is asked about first, read-only mode or not. Each step is
+  opens); with a model on this PC chosen, what it would send is asked about first, read-only mode or not. Each step is
   written to `model-steps.jsonl` (when, which command and Guardian's say, never the words) before it is done, and is not
   done when that fails. Only a successful answer of the server is read, and nothing is sent for a request that was
   stopped. When the words point at the screen ("search for this"), a model on this PC is also given the text selected in

@@ -581,6 +581,60 @@ describe('pin, wallpaper and share', () => {
     expect(toastTitles()).toEqual([]);
   });
 
+  it('lets an older scroll capture that answers late change nothing', async () => {
+    const answers = [gate(), gate()];
+    let calls = 0;
+    const harness = createHarness({
+      handlers: {
+        'studio:scroll': async () => {
+          await answers[calls++]!.promise;
+          return { ok: true, opened: 'long', message: 'Not the whole page' };
+        },
+      },
+    });
+    await open(harness, makeSession({ id: 'old' }));
+    let older = Promise.resolve();
+    act(() => {
+      older = harness.controller.scrollCapture();
+    });
+    // Another capture replaces the preview, and that one is scrolled.
+    await act(async () => harness.controller.onSession(makeSession({ id: 'new' })));
+    act(() => {
+      void harness.controller.scrollCapture();
+    });
+    await act(async () => {
+      answers[0]!.open();
+      await older;
+    });
+    expect(harness.store.getState().actions.scroll).toBe('busy');
+    expect(harness.store.getState().note).toBeNull();
+    await act(async () => harness.controller.scrollCapture());
+    expect(harness.inputsOf('studio:scroll')).toHaveLength(2);
+  });
+
+  it('says that the long picture it opened is not the whole page', async () => {
+    const answer = gate();
+    const harness = createHarness({
+      handlers: {
+        'studio:scroll': async () => {
+          await answer.promise;
+          return { ok: true, opened: 'long', message: 'Not the whole page' };
+        },
+      },
+    });
+    await open(harness, makeSession({ id: 'short' }));
+    let scrolling = Promise.resolve();
+    act(() => {
+      scrolling = harness.controller.scrollCapture();
+    });
+    await act(async () => harness.controller.onSession(makeSession({ id: 'long' })));
+    await act(async () => {
+      answer.open();
+      await scrolling;
+    });
+    expect(harness.store.getState().note).toBe('Not the whole page');
+  });
+
   it('tells the user to paste into the e-mail after Email…', async () => {
     const harness = createHarness();
     await open(harness);

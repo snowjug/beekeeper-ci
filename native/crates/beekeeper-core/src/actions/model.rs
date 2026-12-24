@@ -1,6 +1,7 @@
 //! What no command takes is put to the user's model (`crate::smart`), and what it calls is done as the commands do it:
 //! by the same actions, with their confirmations and read-only mode, each as soon as the model has said it.
 
+use chrono::Datelike;
 use serde_json::{Value, json};
 
 use super::steps::asks;
@@ -10,7 +11,7 @@ use crate::commands::Intent;
 use crate::commands::this_pc::keeps_said;
 use crate::commands::web::apps::is_browser_request;
 use crate::context::Snapshot;
-use crate::llm::Provider;
+use crate::llm::{self, Provider};
 use crate::memory::BrowserPreference;
 use crate::processes::match_processes;
 use crate::secret::{holds_secret, holds_value};
@@ -40,6 +41,20 @@ fn done_with(outcome: Outcome, intent: Option<Intent>) -> Answered {
 pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, Option<Intent>) {
     let platform = run.platform;
     let providers = platform.providers(settings);
+    // With questions kept here and the chosen model still on its way, say that rather than that nothing answers.
+    if providers.is_empty()
+        && run.local_only
+        && !run.ticket.ended()
+        && let Some(why) = platform.model_pending(settings)
+    {
+        let card = run.status("neutral", "info", "Your model isn't ready yet", Some(&why));
+        let outcome = Outcome {
+            cards: vec![card],
+            speech: Some("My model isn't ready yet.".into()),
+            ..Outcome::default()
+        };
+        return (outcome, None);
+    }
     // Words about the user's own things, or with a password or key in them, go to no model off this PC.
     let private = keeps_said(text) || holds_value(text);
     let mut failed = false;
@@ -55,16 +70,32 @@ pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, 
         }
     }
     let mut outcome = web::fallback(text, run);
-    if failed && !run.ticket.ended() {
-        let card = run.status(
-            "warning",
-            "warning",
-            "Your model did not answer",
-            Some("Check it in Settings > AI."),
-        );
+    let note = if run.ticket.ended() {
+        None
+    } else if failed {
+        Some(("Your model did not answer", "Check it in Settings > AI."))
+    } else if providers.is_empty() && !run.local_only && kept_off_by_limit(settings, run) {
+        Some((
+            "Your monthly limit keeps the model off",
+            "It can't be counted here. Settings > AI can remove it.",
+        ))
+    } else {
+        None
+    };
+    if let Some((title, detail)) = note {
+        let card = run.status("warning", "warning", title, Some(detail));
         outcome.cards.insert(0, card);
     }
     (outcome, None)
+}
+
+/// Whether only the monthly limit keeps every model in the cloud from being asked.
+fn kept_off_by_limit(settings: &Value, run: &Run) -> bool {
+    llm::monthly_limit(settings).is_some() && {
+        let mut unlimited = settings.clone();
+        unlimited["ai"]["monthlyLimitUsd"] = Value::Null;
+        !run.platform.providers(&unlimited).is_empty()
+    }
 }
 
 /// What the model's calls came to so far.
@@ -391,8 +422,16 @@ pub(super) fn words_of(intent: &Intent, run: &Run) -> String {
             _ => found.to_string(),
         };
     }
+    let this_year = run.context.zone.local(run.context.now).year();
     guard::describe(intent, |at| {
-        run.context.zone.local(at).format("%a %H:%M").to_string()
+        let at = run.context.zone.local(at);
+        // The whole date: a question tells a day next month from one next week.
+        let format = if at.year() == this_year {
+            "%a %-d %b %H:%M"
+        } else {
+            "%a %-d %b %Y %H:%M"
+        };
+        at.format(format).to_string()
     })
 }
 
@@ -429,6 +468,7 @@ fn merged(done: Vec<(Intent, Outcome)>) -> Answered {
         all.cards.extend(outcome.cards);
         speech.extend(outcome.speech);
         all.pin |= outcome.pin;
+        all.keeps_here |= outcome.keeps_here;
         all.auto_close_ms = outcome.auto_close_ms;
         all.close_now = outcome.close_now;
         if question.is_none() && asks(outcome.context.as_ref()) {

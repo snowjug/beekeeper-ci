@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 use super::{Browser, Outcome, Run, scheduled, steps};
 use crate::commands::this_pc;
+use crate::memory::BrowserPreference;
 use crate::secret::holds_value;
 
 /// Keeps the encoded URL well below the 2048 character limit, even for non-Latin text.
@@ -67,9 +68,54 @@ fn searched(card: Value, say: String) -> Outcome {
     }
 }
 
-/// The browser that the request names, when it names one.
-fn browser_of(slots: &Value) -> Option<Browser> {
-    slots["browser"].as_str().and_then(Browser::named)
+/// The browser that a request names, and how it is told. "My browser" is the one that the memory says: it is shown,
+/// never said, as what is remembered stays on this PC.
+struct Named {
+    browser: Option<Browser>,
+    /// " in Brave" on a card, " in your browser" as it is spoken of the user's own.
+    shown: String,
+    said: String,
+    mine: bool,
+}
+
+/// The browser that the request names; the answer to give instead when the memory cannot tell which "my browser" is.
+fn browser_of(slots: &Value, run: &Run) -> Result<Named, Outcome> {
+    if slots["browser"] != "mine" {
+        let browser = slots["browser"].as_str().and_then(Browser::named);
+        let shown = in_named(browser);
+        return Ok(Named {
+            browser,
+            said: shown.clone(),
+            shown,
+            mine: false,
+        });
+    }
+    let why = match super::lock(run.memory).browser(run.memory_on) {
+        BrowserPreference::Known(name) => match Browser::named(&name.to_ascii_lowercase()) {
+            Some(browser) => {
+                return Ok(Named {
+                    browser: Some(browser),
+                    shown: in_named(Some(browser)),
+                    said: " in your browser".to_string(),
+                    mine: true,
+                });
+            }
+            None => "I can open pages only in Brave, Chrome, Edge or Firefox.",
+        },
+        BrowserPreference::Conflict(_) => "I remember more than one browser. Say which one.",
+        BrowserPreference::Off => "Memory is off, so I do not know your browser.",
+        BrowserPreference::Unavailable => "I cannot read my memory, so I do not know your browser.",
+        BrowserPreference::Unknown => {
+            "I do not know your browser yet. Say \"remember that my browser is Edge\"."
+        }
+    };
+    let card = run.status("warning", "web", "Nothing was opened", Some(why));
+    Err(Outcome {
+        cards: vec![card],
+        speech: Some(why.to_string()),
+        pin: true,
+        ..Outcome::default()
+    })
 }
 
 /// " in Brave" after what is said of a request that names a browser.
@@ -85,8 +131,8 @@ fn open(run: &Run, browser: Option<Browser>, url: &str) -> bool {
     }
 }
 
-fn not_opened(run: &Run, browser: Option<Browser>) -> Outcome {
-    let Some(browser) = browser else {
+fn not_opened(run: &Run, named: &Named) -> Outcome {
+    let Some(browser) = named.browser else {
         return run.browser_failure();
     };
     // Switched on while the browser was looked for: it was not started.
@@ -94,9 +140,14 @@ fn not_opened(run: &Run, browser: Option<Browser>) -> Outcome {
         return refused;
     }
     let title = format!("I couldn't open {}", browser.title());
+    let said = if named.mine {
+        "Sorry, I couldn't open your browser.".to_string()
+    } else {
+        format!("Sorry, {title}.")
+    };
     Outcome {
         cards: vec![run.status("error", "web", &title, Some("Is it installed?"))],
-        speech: Some(format!("Sorry, {title}.")),
+        speech: Some(said),
         ..Outcome::default()
     }
 }
@@ -107,17 +158,17 @@ fn search_for(
     engine: &str,
     query: &str,
     url: &str,
-    browser: Option<Browser>,
+    named: &Named,
     say: String,
 ) -> Outcome {
     if let Some(refused) = run.refused_now() {
         return refused;
     }
     let card = search_card(run, engine, query, url, Some(query));
-    if open(run, browser, url) {
+    if open(run, named.browser, url) {
         return searched(card, say);
     }
-    let failure = not_opened(run, browser);
+    let failure = not_opened(run, named);
     let mut cards = vec![card];
     cards.extend(failure.cards);
     Outcome { cards, ..failure }
@@ -130,13 +181,20 @@ pub(super) fn search(slots: &Value, run: &Run) -> Outcome {
         _ => ("bing", "Bing", "https://www.bing.com/search?q="),
     };
     let url = format!("{base}{}", encode_component(query));
-    let browser = browser_of(slots);
-    let say = format!(
-        "Searching {label} for {}{}.",
-        spoken(query),
-        in_named(browser)
-    );
-    search_for(run, engine, query, &url, browser, say)
+    let named = match browser_of(slots, run) {
+        Ok(named) => named,
+        Err(unknown) => return unknown,
+    };
+    let say = format!("Searching {label} for {}{}.", spoken(query), named.said);
+    kept_if_mine(search_for(run, engine, query, &url, &named, say), &named)
+}
+
+/// What the memory says of the browser, which the cards name, stays on this PC.
+fn kept_if_mine(outcome: Outcome, named: &Named) -> Outcome {
+    Outcome {
+        keeps_here: outcome.keeps_here || named.mine,
+        ..outcome
+    }
 }
 
 pub(super) fn youtube(slots: &Value, run: &Run) -> Outcome {
@@ -145,13 +203,12 @@ pub(super) fn youtube(slots: &Value, run: &Run) -> Outcome {
         "https://www.youtube.com/results?search_query={}",
         encode_component(query)
     );
-    let browser = browser_of(slots);
-    let say = format!(
-        "Searching YouTube for {}{}.",
-        spoken(query),
-        in_named(browser)
-    );
-    search_for(run, "youtube", query, &url, browser, say)
+    let named = match browser_of(slots, run) {
+        Ok(named) => named,
+        Err(unknown) => return unknown,
+    };
+    let say = format!("Searching YouTube for {}{}.", spoken(query), named.said);
+    kept_if_mine(search_for(run, "youtube", query, &url, &named, say), &named)
 }
 
 pub(super) fn open_website(slots: &Value, run: &Run) -> Outcome {
@@ -161,11 +218,14 @@ pub(super) fn open_website(slots: &Value, run: &Run) -> Outcome {
     if let Some(refused) = run.refused_now() {
         return refused;
     }
-    let browser = browser_of(slots);
-    if !web || !open(run, browser, url) {
-        return not_opened(run, browser);
+    let named = match browser_of(slots, run) {
+        Ok(named) => named,
+        Err(unknown) => return unknown,
+    };
+    if !web || !open(run, named.browser, url) {
+        return kept_if_mine(not_opened(run, &named), &named);
     }
-    let title = format!("Opening {host}{}", in_named(browser));
+    let title = format!("Opening {host}{}", named.shown);
     let card = run.card(
         "status",
         json!({
@@ -177,12 +237,13 @@ pub(super) fn open_website(slots: &Value, run: &Run) -> Outcome {
             "openUrl": url,
         }),
     );
-    Outcome {
+    let opened = Outcome {
         cards: vec![card],
-        speech: Some(format!("{title}.")),
+        speech: Some(format!("Opening {host}{}.", named.said)),
         auto_close_ms: Some(1500),
         ..Outcome::default()
-    }
+    };
+    kept_if_mine(opened, &named)
 }
 
 /// A card that says why nothing was searched.

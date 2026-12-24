@@ -147,7 +147,8 @@ function AutonomyGroup() {
         >
           {level === 'allow-list' && guardian.autonomy === level && !hasAllowRule ? (
             <InlineNotice tone="warning">
-              No program is allowed yet, so every step still asks. Allow one under Apps below.
+              No program is allowed yet: only small system steps, like the volume, run without
+              asking. Allow one under Apps below.
             </InlineNotice>
           ) : null}
         </ChoiceRow>

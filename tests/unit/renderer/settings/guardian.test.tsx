@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Decision } from '@shared/guardian/policy';
 import { useToastStore } from '@renderer/components/Toast';
 import { applyPatch } from '@renderer/settings/lib/patch';
@@ -76,7 +76,9 @@ describe('Guardian page: autonomy', () => {
     expect(screen.queryByText(/No program is allowed yet/)).toBeNull();
 
     await user.click(screen.getByRole('radio', { name: /Autonomous inside my allow-list/ }));
-    expect(await screen.findByText(/No program is allowed yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/No program is allowed yet/)).toHaveTextContent(
+      'only small system steps, like the volume, run without asking',
+    );
 
     await user.type(screen.getByRole('textbox', { name: 'Program' }), 'notepad');
     await user.selectOptions(
@@ -228,6 +230,20 @@ describe('Guardian page: pictures you take', () => {
     expect(h.inputsOf('settings:update')).toEqual([{ guardian: { coverInCaptures: true } }]);
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
     h.stop();
+  });
+
+  it('says in the Rust app too that they are painted over, scroll captures among them', async () => {
+    vi.stubEnv('VITE_NATIVE', '1');
+    try {
+      const h = await startController({ section: 'guardian' });
+      renderWithController(<GuardianSection />, h.controller);
+      const description = screen.getByText(/paint over the windows of the programs/);
+      expect(description).toHaveTextContent(/scroll captures/);
+      expect(description).toHaveTextContent(/no picture is taken/);
+      h.stop();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

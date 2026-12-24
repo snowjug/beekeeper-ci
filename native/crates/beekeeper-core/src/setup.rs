@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use crate::llm::{azure_base, base_url};
+use crate::llm::{azure_base, base_url, passed_on};
 
 /// A model in the cloud that the setup offers: its address and the model that it starts with.
 pub struct Cloud {
@@ -73,7 +73,8 @@ pub fn choice(input: &Value) -> Option<Choice> {
         "local" => Choice::Local,
         "off" => Choice::Off,
         "ollama" => Choice::Ollama {
-            model: text("model", 100)?,
+            // One of Ollama's cloud models would send the questions on: the card offers those on this PC.
+            model: text("model", 100).filter(|model| !passed_on(model))?,
         },
         "azure" => Choice::Azure {
             endpoint: text("endpoint", 300)?,
@@ -125,6 +126,16 @@ pub fn new_key(choice: &Choice) -> Result<Option<NewKey>, String> {
     })
 }
 
+/// Whether a model of this name reads pictures: the fast ones of the services, and the common families of Ollama's that
+/// do. Another one keeps what the settings say of it.
+fn sees(model: &str) -> bool {
+    let name = model.to_ascii_lowercase();
+    CLOUDS.iter().any(|cloud| cloud.model == model)
+        || ["llava", "vision", "-vl", "vl:", "moondream", "minicpm-v"]
+            .iter()
+            .any(|family| name.contains(family))
+}
+
 /// The providers of the settings with this one in them; one that is there keeps its model unless one is chosen.
 fn with_provider(
     settings: &Value,
@@ -142,15 +153,21 @@ fn with_provider(
         entry["baseUrl"] = base.into();
         entry["enabled"] = true.into();
         entry["tools"] = true.into();
+        let changed = model.is_some_and(|model| entry["model"] != model);
         if let Some(model) = model {
             entry["model"] = model.into();
+        }
+        let reads = sees(entry["model"].as_str().unwrap_or_default());
+        if reads || changed {
+            entry["vision"] = reads.into();
         }
     } else if list.len() >= MOST_PROVIDERS {
         return Err(format!("Remove one of your {MOST_PROVIDERS} models first."));
     } else {
+        let model = model.unwrap_or(default_model);
         list.push(json!({
-            "id": id, "label": label, "baseUrl": base, "model": model.unwrap_or(default_model),
-            "tier": "fast", "tools": true, "vision": false, "price": null, "enabled": true,
+            "id": id, "label": label, "baseUrl": base, "model": model,
+            "tier": "fast", "tools": true, "vision": sees(model), "price": null, "enabled": true,
         }));
     }
     Ok(list.into())
@@ -206,6 +223,11 @@ pub fn act_patch(input: &Value) -> Option<Value> {
             .as_str()
             .filter(|level| ["ask", "ask-risky"].contains(level))?;
         patch["guardian"] = json!({ "autonomy": level });
+    }
+    // The Electron app's monthly limit, which this app can only take away.
+    if let Some(remove) = given("removeLimit") {
+        remove.as_bool().filter(|remove| *remove)?;
+        patch["ai"]["monthlyLimitUsd"] = Value::Null;
     }
     (patch != json!({})).then_some(patch)
 }

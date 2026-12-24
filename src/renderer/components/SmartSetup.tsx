@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from '@renderer/components/Button';
 import { Segmented, SelectField } from '@renderer/components/forms';
 import { Icon } from '@renderer/components/Icon';
@@ -20,6 +20,10 @@ const SERVICES: ReadonlyArray<{ value: Service; label: string; company: string }
 ];
 
 const serviceOf = (id: string | null) => SERVICES.find((service) => service.value === id);
+
+/** An Ollama model that Ollama passes on to its own servers: one saved in the Electron app (`llm::passed_on`). */
+const inOllamasCloud = (status: LlmStatus): boolean =>
+  status.chosen === 'ollama' && /[:-]cloud$/i.test(status.ollamaModel ?? '');
 
 /** The card of the choice in use; null for none, or for a model that was set up elsewhere. */
 function cardOf(chosen: string | null): Card | null {
@@ -182,7 +186,21 @@ function OllamaPanel({ setup, status }: { setup: SmartSetupController; status: L
           onChange={(model) => void setup.use({ kind: 'ollama', model })}
         />
       ) : null}
-      {status.chosen === 'ollama' && !setup.busy ? <Done>Ready.</Done> : null}
+      {status.chosen === 'ollama' && !setup.busy ? (
+        inOllamasCloud(status) ? (
+          <p role="status" className="text-[12.5px] text-warning-text">
+            {status.localOnly
+              ? 'That model runs in Ollama’s cloud, so it isn’t used.'
+              : 'That model runs in Ollama’s cloud: your questions go there.'}
+          </p>
+        ) : configured && status.ollama.includes(configured) ? (
+          <Done>Ready.</Done>
+        ) : (
+          <p role="status" className="text-[12.5px] text-warning-text">
+            {status.ollama.length === 0 ? 'Ollama isn’t running.' : 'That model isn’t on this PC.'}
+          </p>
+        )
+      ) : null}
     </div>
   );
 }
@@ -275,11 +293,33 @@ function LocalOnly({ setup, status }: { setup: SmartSetupController; status: Llm
   );
 }
 
+/** The Electron app's monthly limit, under which this app, which cannot count it, asks no model in the cloud. */
+function Limit({ setup, limit }: { setup: SmartSetupController; limit: number }) {
+  return (
+    <div className="flex items-center gap-3 rounded-card border border-line bg-raised px-3.5 py-3">
+      <p role="status" className="min-w-0 flex-1 text-[12.5px] text-warning-text">
+        Your ${limit} monthly limit can’t be counted here, so cloud models aren’t used.
+      </p>
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={setup.busy}
+        onClick={() => setup.act({ removeLimit: true })}
+      >
+        Remove limit
+      </Button>
+    </div>
+  );
+}
+
 /** The one-click choice of what answers beyond the built-in commands: the app's own model, a key, Ollama or nothing. */
 export function SmartSetup({ setup }: { setup: SmartSetupController }) {
   const { status, error } = setup;
   const group = useId();
   const [open, setOpen] = useState<Card | null>(null);
+  const chosen = status?.chosen;
+  // A card opened here holds only until the choice changes, here or in the other setup window.
+  useEffect(() => setOpen(null), [chosen]);
   const alert = error ? (
     <p role="alert" className="text-[13.5px] text-danger">
       {error}
@@ -290,7 +330,7 @@ export function SmartSetup({ setup }: { setup: SmartSetupController }) {
   const shown = open ?? cardOf(status.chosen);
   const unsupported = status.local.state === 'unsupported';
   const found = status.ollama.length > 0 || status.chosen === 'ollama';
-  const cloud = serviceOf(status.chosen) !== undefined;
+  const cloud = serviceOf(status.chosen) !== undefined || inOllamasCloud(status);
   const select = (card: Card): void => {
     setOpen(card);
     // A choice that could not be made does not stay ticked: the one in use shows again, and it can be tried anew.
@@ -357,6 +397,9 @@ export function SmartSetup({ setup }: { setup: SmartSetupController }) {
       {shown === 'ollama' ? <OllamaPanel setup={setup} status={status} /> : null}
       {status.chosen && status.chosen !== 'off' ? <ActPanel setup={setup} status={status} /> : null}
       {status.localOnly || cloud ? <LocalOnly setup={setup} status={status} /> : null}
+      {cloud && !status.localOnly && typeof status.limit === 'number' ? (
+        <Limit setup={setup} limit={status.limit} />
+      ) : null}
       {alert}
     </div>
   );

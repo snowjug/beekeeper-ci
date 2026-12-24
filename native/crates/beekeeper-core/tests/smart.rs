@@ -52,6 +52,8 @@ struct Fake {
     keyed: bool,
     /// The app's own model server, where it is ready.
     own: Option<Provider>,
+    /// Why the chosen model on this PC can't be asked yet.
+    pending: Option<String>,
     /// The steps written down, as "verdict command".
     records: RefCell<Vec<String>>,
     unwritable: bool,
@@ -89,6 +91,9 @@ impl Platform for Fake {
     fn providers(&self, settings: &Value) -> Vec<Provider> {
         let key = |_: &str, _: &str| self.keyed.then(|| "key".into());
         llm::providers(settings, key, self.own.clone())
+    }
+    fn model_pending(&self, _: &Value) -> Option<String> {
+        self.pending.clone()
     }
     fn front_app(&self) -> Option<String> {
         self.selected.as_ref().map(|_| "chrome".into())
@@ -718,6 +723,34 @@ fn with_keep_questions_here_or_private_words_a_model_sends_nothing_off_this_pc()
 }
 
 #[test]
+fn a_monthly_limit_that_cannot_be_counted_keeps_cloud_models_off_until_taken_away() {
+    let mut settings = cloud();
+    settings["ai"]["monthlyLimitUsd"] = json!(5);
+    let fake = Fake {
+        keyed: true,
+        ..Fake::default()
+    };
+    let answer = say(&fake, "why is the sky blue", &settings);
+    assert!(fake.posts.borrow().is_empty(), "{:?}", fake.posts);
+    assert_eq!(titles(&answer)[0], "Your monthly limit keeps the model off");
+    let patch = setup::act_patch(&json!({ "removeLimit": true })).unwrap();
+    assert_eq!(patch, json!({ "ai": { "monthlyLimitUsd": null } }));
+}
+
+#[test]
+fn a_question_before_the_chosen_model_is_ready_says_so_and_searches_nothing() {
+    let settings =
+        json!({ "ai": { "agentEnabled": true, "localModel": true, "preferredFast": "local" } });
+    let fake = Fake {
+        pending: Some("45% downloaded.".into()),
+        ..Fake::default()
+    };
+    let answer = say(&fake, "why is the sky blue", &settings);
+    assert_eq!(titles(&answer), ["Your model isn't ready yet"]);
+    assert!(fake.done().is_empty(), "{:?}", fake.done());
+}
+
+#[test]
 fn what_must_be_asked_holds_the_changes_after_it_and_small_ones_run_at_once() {
     let fake = Fake::default();
     fake.answers.borrow_mut().push_back(Ok(vec![
@@ -929,6 +962,16 @@ fn a_key_or_password_said_aloud_goes_to_no_model_off_this_pc_and_no_search() {
         format!("mera password {value}{code} hai"),
         format!("my pin is {code}"),
         "my password is correct horse battery staple".to_string(),
+        format!("my password is !{value} and I cannot log in"),
+        format!("my password is ?{value}"),
+        format!("my password is ab!{value}"),
+        format!("set my password to !{value}"),
+        format!("the password for my home wifi is !{value}"),
+        format!("!{value} is my password"),
+        format!("password !{value}{code} hai"),
+        format!("my password is the {value}"),
+        format!("my pin is the number {code}"),
+        format!("my password is now {value}"),
     ] {
         assert!(holds_value(&said), "{said}");
     }
@@ -946,28 +989,41 @@ fn a_key_or_password_said_aloud_goes_to_no_model_off_this_pc_and_no_search() {
         "what is my api key used for",
         "the token is a JWT",
         "how do i change my password to something secure",
+        "help! is my password strong?",
+        "what? is my password safe",
+        "my password is wrong!",
+        "is my password ok?",
+        "my password is the same as before",
+        "my password is still wrong",
+        "my pin is now locked",
+        "i think my password is that!",
     ] {
         assert!(!holds_value(said), "{said}");
     }
-    let spoken = format!("my API key is {value}, why am I getting unauthorized");
-    for (source, settings) in [("voice", cloud()), ("text", cloud()), ("text", json!({}))] {
-        let fake = Fake {
-            keyed: true,
-            ..Fake::default()
-        };
-        with_machine(&fake, &Session::default(), false, |machine| {
-            submit(
-                &json!({ "text": spoken, "source": source }),
-                &settings,
-                machine,
-            )
-        })
-        .unwrap();
-        assert!(
-            fake.posts.borrow().is_empty() && fake.done().is_empty(),
-            "{:?}",
-            fake.done()
-        );
+    for spoken in [
+        format!("my API key is {value}, why am I getting unauthorized"),
+        format!("my password is !{value} and I cannot log in"),
+        format!("my password is ab!{value}"),
+    ] {
+        for (source, settings) in [("voice", cloud()), ("text", cloud()), ("text", json!({}))] {
+            let fake = Fake {
+                keyed: true,
+                ..Fake::default()
+            };
+            with_machine(&fake, &Session::default(), false, |machine| {
+                submit(
+                    &json!({ "text": spoken, "source": source }),
+                    &settings,
+                    machine,
+                )
+            })
+            .unwrap();
+            assert!(
+                fake.posts.borrow().is_empty() && fake.done().is_empty(),
+                "{spoken}: {:?}",
+                fake.done()
+            );
+        }
     }
 }
 
@@ -1087,6 +1143,33 @@ fn the_warm_up_reads_what_every_request_begins_with() {
     assert_eq!(warm["messages"][0], request["messages"][0]);
     assert_eq!(warm["tools"], request["tools"]);
     assert_eq!(warm["max_tokens"], 1);
+}
+
+#[test]
+fn openai_models_that_take_tools_only_without_reasoning_are_asked_without_it() {
+    let effort = |base: &str, model: &str, may_act: bool| {
+        let provider = Provider {
+            id: "m".into(),
+            base_url: base.into(),
+            model: model.into(),
+            key: None,
+            local: false,
+        };
+        let post = smart::request(
+            &provider,
+            "open that",
+            "Monday",
+            &Snapshot::default(),
+            may_act,
+        );
+        serde_json::from_str::<Value>(&post.body).unwrap()["reasoning_effort"].clone()
+    };
+    let openai = "https://api.openai.com/v1";
+    assert_eq!(effort(openai, "gpt-6-luna", true), "none");
+    assert_eq!(effort(openai, "gpt-6-luna", false), Value::Null);
+    assert_eq!(effort(openai, "gpt-4.1-mini", true), Value::Null);
+    let claude = effort("https://api.anthropic.com/v1", "claude-haiku-5-5", true);
+    assert_eq!(claude, Value::Null);
 }
 
 #[test]
