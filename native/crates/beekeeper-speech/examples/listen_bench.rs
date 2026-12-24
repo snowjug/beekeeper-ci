@@ -18,6 +18,7 @@ use beekeeper_core::commands::{self, Context};
 use beekeeper_core::hotwords::hotwords;
 use beekeeper_core::listener::WakeListener;
 use beekeeper_core::listening::{Event, Listening, Mode, judge};
+use beekeeper_core::reflex::Habits;
 use beekeeper_speech::engine::threads;
 use beekeeper_speech::online::Online;
 use beekeeper_speech::vosk::{Model, Vosk};
@@ -206,7 +207,16 @@ fn time(
     }
     let size = (rate / 50) as usize;
     let mut listening = Listening::new(Mode::Command, online.stream(hotwords)?);
-    let judge = |words: &str| judge(Mode::Command, words, Utc::now().timestamp_millis(), &Local);
+    let habits = Habits::default();
+    let judge = |words: &str| {
+        judge(
+            Mode::Command,
+            words,
+            Utc::now().timestamp_millis(),
+            &Local,
+            &habits,
+        )
+    };
     for (at, chunk) in padded[from.min(padded.len())..].chunks(size).enumerate() {
         let arrived = (from + (at + 1) * size) as f64 / f64::from(rate);
         clock = f64::max(clock, arrived);

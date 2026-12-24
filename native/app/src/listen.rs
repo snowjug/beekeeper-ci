@@ -357,13 +357,7 @@ fn run(
     let mut listening = Listening::new(mode, stream);
     let mut said = Recorded::default();
     let habits = habits_of(app);
-    let judge = |words: &str| {
-        let (pace, command) = judge_now(mode, words);
-        match command {
-            true => (habits.pace(words, pace), command),
-            false => (pace, command),
-        }
-    };
+    let judge = |words: &str| judge_now(mode, words, &habits);
     let mut heard_first = false;
     let mut looked = Instant::now();
     let mut levels = 0u32;
@@ -445,8 +439,8 @@ fn run(
 }
 
 /// What the words so far are, for how long their end is waited for.
-fn judge_now(mode: Mode, words: &str) -> (Pace, bool) {
-    judge(mode, words, Utc::now().timestamp_millis(), &Local)
+fn judge_now(mode: Mode, words: &str, habits: &Habits) -> (Pace, bool) {
+    judge(mode, words, Utc::now().timestamp_millis(), &Local, habits)
 }
 
 /// The words of a request: what was streamed, unless it may not be English and is no command, which Whisper reads
@@ -459,7 +453,7 @@ fn settle(
 ) -> (String, String) {
     let settings = app.state::<Shell>().settings();
     if reads_again(&settings, dictating)
-        && !judge_now(Mode::Command, words).1
+        && !judge_now(Mode::Command, words, &Habits::default()).1
         && let Some(audio) = audio
         && let Some(again) = app.state::<Speech>().reread(&audio, &settings)
     {

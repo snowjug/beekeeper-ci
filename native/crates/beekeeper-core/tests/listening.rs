@@ -2,6 +2,8 @@
 
 use beekeeper_core::listening::{Event, Listening, Mode, Recorded, Streaming, to_16k};
 use beekeeper_core::pace::Pace;
+use beekeeper_core::reflex::Habits;
+use serde_json::{Value, json};
 
 const RATE: u32 = 16_000;
 /// 20 ms.
@@ -297,6 +299,27 @@ fn audio_longer_than_whisper_takes_is_not_read_again_in_part() {
         recorded.push(&second, RATE);
     }
     assert_eq!(recorded.take(RATE), None);
+}
+
+#[test]
+fn a_habit_does_not_hurry_what_more_may_follow() {
+    let rows: Vec<Value> = [
+        "what time is it",
+        "take a screenshot",
+        "lock my pc",
+        "open notepad",
+    ]
+    .iter()
+    .flat_map(|text| std::iter::repeat_n(json!({ "commandId": "x", "text": text }), 3))
+    .collect();
+    let habits = Habits::learn(&rows);
+    let paced = |words: &str| {
+        beekeeper_core::listening::judge(Mode::Command, words, 0, &chrono::Utc, &habits).0
+    };
+    for words in ["what time is it", "take a screenshot", "lock my pc"] {
+        assert_eq!(paced(words), Pace::Soon, "{words}");
+    }
+    assert_eq!(paced("open notepad"), Pace::Now);
 }
 
 #[test]
