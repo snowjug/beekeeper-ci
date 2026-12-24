@@ -44,6 +44,7 @@ use beekeeper_core::scroll::stitch::Frame;
 use beekeeper_core::studio::Captures;
 
 pub use clipboard::copy_text;
+pub use http::Https;
 pub use process::stopping;
 #[cfg(windows)]
 pub use windows::{borderless, packaged_apps};

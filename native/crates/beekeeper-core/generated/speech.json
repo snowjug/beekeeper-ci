@@ -1,63 +1,99 @@
 {
   "packs": {
-    "supertonic-3": [
-      {
-        "name": "duration_predictor.int8.onnx",
-        "bytes": 3700147
-      },
-      {
-        "name": "text_encoder.int8.onnx",
-        "bytes": 36416150
-      },
-      {
-        "name": "vector_estimator.int8.onnx",
-        "bytes": 78400833
-      },
-      {
-        "name": "vocoder.int8.onnx",
-        "bytes": 25991073
-      },
-      {
-        "name": "tts.json",
-        "bytes": 8253
-      },
-      {
-        "name": "unicode_indexer.bin",
-        "bytes": 262144
-      },
-      {
-        "name": "voice.bin",
-        "bytes": 517168
+    "supertonic-3": {
+      "id": "supertonic-3",
+      "kind": "tts",
+      "name": "Natural voice",
+      "description": "Ten voices, English and Hindi. Runs on this PC.",
+      "languages": [
+        "en",
+        "hi"
+      ],
+      "license": "Model: OpenRAIL-M, runtime: Apache-2.0",
+      "host": "github.com (k2-fsa/sherpa-onnx releases)",
+      "sizeBytes": 128774318,
+      "archive": {
+        "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
+        "bytes": 128774318,
+        "sha256": "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
+        "format": "tar.bz2",
+        "files": {
+          "duration_predictor.int8.onnx": 3700147,
+          "text_encoder.int8.onnx": 36416150,
+          "vector_estimator.int8.onnx": 78400833,
+          "vocoder.int8.onnx": 25991073,
+          "tts.json": 8253,
+          "unicode_indexer.bin": 262144,
+          "voice.bin": 517168
+        }
       }
-    ],
-    "whisper-small": [
-      {
-        "name": "small-encoder.int8.onnx",
-        "bytes": 112442483
-      },
-      {
-        "name": "small-decoder.int8.onnx",
-        "bytes": 262226114
-      },
-      {
-        "name": "small-tokens.txt",
-        "bytes": 816730
-      }
-    ],
-    "whisper-base": [
-      {
-        "name": "base-encoder.int8.onnx",
-        "bytes": 29120534
-      },
-      {
-        "name": "base-decoder.int8.onnx",
-        "bytes": 130672026
-      },
-      {
-        "name": "base-tokens.txt",
-        "bytes": 816730
-      }
-    ]
+    },
+    "whisper-small": {
+      "id": "whisper-small",
+      "kind": "stt",
+      "name": "Accurate recognition (Whisper small)",
+      "description": "Best for Hindi and accented English.",
+      "languages": [
+        "en",
+        "hi"
+      ],
+      "license": "MIT (OpenAI Whisper), runtime: Apache-2.0",
+      "host": "huggingface.co (csukuangfj/sherpa-onnx-whisper-small)",
+      "sizeBytes": 375485327,
+      "files": [
+        {
+          "name": "small-encoder.int8.onnx",
+          "bytes": 112442483,
+          "sha256": "4cbe7b22fa9026b843b60a68640c747de05bafb1a11b57edc0e66c232d9f33a9",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/8f3c18b358db4d1f2fc1eae49d75cd20989e4309/small-encoder.int8.onnx"
+        },
+        {
+          "name": "small-decoder.int8.onnx",
+          "bytes": 262226114,
+          "sha256": "acad50b5c782696e91b55914cc5ab4f756f1532f76e22aa6fc615f39fb69a8ee",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/8f3c18b358db4d1f2fc1eae49d75cd20989e4309/small-decoder.int8.onnx"
+        },
+        {
+          "name": "small-tokens.txt",
+          "bytes": 816730,
+          "sha256": "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/8f3c18b358db4d1f2fc1eae49d75cd20989e4309/small-tokens.txt"
+        }
+      ]
+    },
+    "whisper-base": {
+      "id": "whisper-base",
+      "kind": "stt",
+      "name": "Fast recognition (Whisper base)",
+      "description": "Smaller and quicker. Weaker in Hindi.",
+      "languages": [
+        "en",
+        "hi"
+      ],
+      "license": "MIT (OpenAI Whisper), runtime: Apache-2.0",
+      "host": "huggingface.co (csukuangfj/sherpa-onnx-whisper-base)",
+      "sizeBytes": 160609290,
+      "files": [
+        {
+          "name": "base-encoder.int8.onnx",
+          "bytes": 29120534,
+          "sha256": "0b8fb1304b6109976038efff5ace81720e00386f3ff6b54ee8c75291ca0a1e11",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/bb53ee204431c90d314c1cc08d28d23e5b7927cc/base-encoder.int8.onnx"
+        },
+        {
+          "name": "base-decoder.int8.onnx",
+          "bytes": 130672026,
+          "sha256": "9759d217388a01b3a4c7c15533201067b48ae819c4daafc8624e64b9409dc02d",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/bb53ee204431c90d314c1cc08d28d23e5b7927cc/base-decoder.int8.onnx"
+        },
+        {
+          "name": "base-tokens.txt",
+          "bytes": 816730,
+          "sha256": "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126",
+          "url": "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/bb53ee204431c90d314c1cc08d28d23e5b7927cc/base-tokens.txt"
+        }
+      ]
+    }
   },
   "voices": [
     {

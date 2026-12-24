@@ -197,10 +197,7 @@ pub(super) fn dictate(run: &Run) -> Outcome {
         return refused;
     }
     if !run.platform.start_dictation() {
-        return Outcome {
-            cards: vec![run.status("neutral", "info", "Not in this version yet", None)],
-            ..Outcome::default()
-        };
+        return run.not_in_this_version();
     }
     Outcome {
         cards: vec![run.status(

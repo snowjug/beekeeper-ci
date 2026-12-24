@@ -82,7 +82,8 @@ impl Platform for Fake {
     fn brightness(&self) -> Result<Option<u8>, SystemError> {
         Ok(None)
     }
-    fn set_brightness(&self, _: u8) -> Result<u8, SystemError> {
+    fn set_brightness(&self, percent: u8) -> Result<u8, SystemError> {
+        self.note(format!("brightness {percent}"));
         Err(SystemError::new(ErrorKind::Unsupported, "no"))
     }
     fn battery(&self) -> Result<Battery, SystemError> {
@@ -164,6 +165,10 @@ impl Platform for Fake {
             "zzqxv" => Err(FetchError::Status(404)),
             _ => Err(FetchError::Timeout),
         }
+    }
+    fn start_dictation(&self) -> bool {
+        self.note("dictate".into());
+        true
     }
     fn empty_bin(&self) -> Result<(), SystemError> {
         self.note("empty bin".into());
@@ -515,6 +520,25 @@ fn shut_down(fake: &Fake, kept: &Kept) -> (String, Value) {
 }
 
 #[test]
+fn help_lists_only_what_this_app_does() {
+    let fake = Fake::default();
+    let help = send(&fake, &Kept::default(), "what can you do", &json!({}));
+    let groups = help["cards"][0]["groups"].as_array().unwrap();
+    let examples: Vec<&str> = groups
+        .iter()
+        .flat_map(|group| group["commands"].as_array().unwrap())
+        .flat_map(|command| command["examples"].as_array().unwrap())
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(examples.len() > 40, "{help}");
+    for example in examples {
+        let answer = send(&Fake::default(), &Kept::default(), example, &json!({}));
+        let title = &answer["cards"][0]["title"];
+        assert_ne!(title, "Not in this version yet", "{example}");
+    }
+}
+
+#[test]
 fn a_word_is_looked_up_in_the_dictionary() {
     let fake = Fake::default();
     let kept = Kept::default();
@@ -834,6 +858,15 @@ fn a_how_to_search_deletes_no_note_and_searches_only_the_question() {
     assert_eq!(searched["cards"][1]["title"], "I only searched");
     let listed = send(&fake, &kept, "show my notes", &json!({}));
     assert!(listed.to_string().contains("buy milk"), "{listed}");
+}
+
+#[test]
+fn a_greeting_does_not_hide_a_said_for_set() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    send(&fake, &kept, "hey, said volume two thirty", &json!({}));
+    send(&fake, &kept, "hi said brightness to forty", &json!({}));
+    assert_eq!(*fake.log.borrow(), ["set 30", "brightness 40"]);
 }
 
 #[test]

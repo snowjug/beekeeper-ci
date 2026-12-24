@@ -946,15 +946,17 @@ export function createVoiceSystem({
       wantsAzure && azure === null && azureWanted(settings)
         ? 'Azure Speech is not reachable, so I used on-device recognition.'
         : null;
+    // The Rust app downloads the small model for its wake word and gives no page a URL to load it from: it cannot hear here.
+    const voskHears = status.state === 'ready' && status.modelUrl !== null;
     const engines = settings
-      ? resolveEngines(settings.voice, availability(status.state === 'ready', azure !== null))
+      ? resolveEngines(settings.voice, availability(voskHears, azure !== null))
       : null;
     const engine: ListeningSession['engine'] | null =
       engines?.stt === 'azure' && azure
         ? 'azure'
         : engines?.stt === 'whisper'
           ? 'whisper'
-          : status.state === 'ready' && status.modelUrl
+          : voskHears
             ? 'offline'
             : null;
 
@@ -968,7 +970,8 @@ export function createVoiceSystem({
             ? { taskId: route.taskId, questionId: route.questionId }
             : null,
       };
-      const offline = settings?.voice.sttEngine === 'offline';
+      // The small model is not offered again once it is there: Whisper is, where the page cannot hear with it.
+      const offline = settings?.voice.sttEngine === 'offline' && status.state !== 'ready';
       store
         .getState()
         .setNotice(offline ? modelNotice(status, restart) : speechNotice(speechState, restart));
