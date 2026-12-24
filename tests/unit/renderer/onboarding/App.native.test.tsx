@@ -9,6 +9,8 @@ stubCanvas();
 
 const SMART: LlmStatus = {
   chosen: null,
+  acts: false,
+  confirm: 'ask',
   localOnly: false,
   local: { state: 'missing', receivedBytes: 0, totalBytes: 1_834_000_000 },
   ollama: [],
