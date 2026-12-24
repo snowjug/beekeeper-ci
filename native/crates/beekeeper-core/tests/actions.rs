@@ -1222,6 +1222,21 @@ fn a_search_first_request_and_a_replay_lose_none_of_their_commands() {
     let again = "search for cats and mute and lock my pc";
     send_from(&fake, &kept, "chip", again, &json!({}));
     assert_eq!(fake.log.take(), [found, "set_muted true", "lock"]);
+    // A quoted term leaves the commands after it, and stays one search whatever words it holds.
+    for (said, searched, done) in [
+        ("search for \"cats\" and mute and lock my pc", "cats", 3),
+        (
+            "search for \"mute and lock my pc\" and mute",
+            "mute%20and%20lock",
+            2,
+        ),
+    ] {
+        send(&fake, &kept, said, &json!({}));
+        let log = fake.log.take();
+        assert_eq!(log.len(), done, "{said}: {log:?}");
+        assert!(log[0].contains(searched), "{said}: {log:?}");
+        assert_eq!(log[1], "set_muted true", "{said}: {log:?}");
+    }
     // A button's own search, never asked before, only searches, however often it is pressed.
     for _ in 0..2 {
         let button = "search for dogs and mute and lock my pc";
