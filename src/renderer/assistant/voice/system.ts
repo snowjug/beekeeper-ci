@@ -221,7 +221,8 @@ interface Monitor {
 interface Chosen {
   engine: ListeningSession['engine'];
   azure: { sdk: SpeechSdk; token: SpeechTokenResult } | null;
-  status: VoiceModelState;
+  /** The page's offline model; the Rust app's listening needs none. */
+  status?: VoiceModelState;
   fallbackNotice: string | null;
   /** The Rust app's listening, which then hears in place of the page. */
   native?: NativeListening;
@@ -1073,15 +1074,20 @@ export function createVoiceSystem({
       return;
     }
     store.getState().setNotice(null);
-    const chosen = await chooseEngine(epoch);
-    if (chosen === null) return;
-
-    let native: NativeListening | null = null;
+    let chosen: Chosen | null;
     let mic: MicSession | null;
     try {
-      // With Whisper chosen, the Rust app hears itself; its pages listen only where it cannot.
-      if (inNativeApp() && chosen.engine === 'whisper') native = await openNative(epoch, source);
-      mic = native?.mic ?? (await openFor(epoch, openPageMic));
+      // The Rust app listens itself wherever it can, whatever engine its page would choose; the page listens only where it
+      // cannot, with the engine chosen for it.
+      const native = inNativeApp() ? await openNative(epoch, source) : null;
+      if (native !== null) {
+        chosen = { engine: 'native', azure: null, fallbackNotice: null, native };
+        mic = native.mic;
+      } else {
+        chosen = await chooseEngine(epoch);
+        if (chosen === null) return;
+        mic = await openFor(epoch, openPageMic);
+      }
     } catch (error) {
       if (loop.epoch !== epoch) return;
       playEarcon('error');
@@ -1099,7 +1105,7 @@ export function createVoiceSystem({
     dispatch({ type: 'micOpened', epoch });
     if (arrived === null) return;
     arrived = null;
-    listenOn(mic, epoch, source, native ? { ...chosen, engine: 'native', native } : chosen, null);
+    listenOn(mic, epoch, source, chosen, null);
   };
 
   /**
@@ -1161,7 +1167,7 @@ export function createVoiceSystem({
           },
         );
       } else {
-        recognition = new RecognitionSession(models, status.modelUrl ?? '', handlers);
+        recognition = new RecognitionSession(models, status?.modelUrl ?? '', handlers);
       }
     } catch (error) {
       // No session will own the microphone: it must not stay open.
