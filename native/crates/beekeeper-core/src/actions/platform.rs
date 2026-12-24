@@ -3,8 +3,10 @@
 
 use crate::actions::Ticket;
 use crate::apps::InstalledApp;
+use crate::llm::Provider;
 use crate::processes::RunningProcess;
 use crate::scroll::service::Shown;
+use crate::smart::Post;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
@@ -110,6 +112,23 @@ impl Browser {
 pub trait Platform {
     /// Opens an http(s) address in the default browser; false when it could not.
     fn open_url(&self, url: &str) -> bool;
+    /// The saved key of a model server ("openai" or "llm:<id>") for its address.
+    fn model_key(&self, _name: &str, _address: &str) -> Option<String> {
+        None
+    }
+    /// The model server that the app runs itself, while it does.
+    fn own_model(&self) -> Option<Provider> {
+        None
+    }
+    /// Posts the request and gives each line of the answer to `line` as it comes, until it says false or the request is
+    /// stopped; the HTTP status.
+    fn post_lines(
+        &self,
+        _post: &Post,
+        _line: &mut dyn FnMut(&str) -> bool,
+    ) -> Result<u16, FetchError> {
+        Err(FetchError::Network)
+    }
     /// Opens a draft in the mail app: `link` is a `mailto:` of an address alone; false when it could not.
     fn open_mail(&self, _link: &str) -> bool {
         false
