@@ -2492,9 +2492,18 @@ fn a_rung_alarm_and_short_answers_are_understood() {
         "stop the alarm",
         "stop the alarm now",
         "hey, stop the alarm",
+        "Please Beekeeper, stop the alarm",
+        "stop the alarm, now",
+        "stop the alarm please now",
+        "alright, Hey Beekeeper, snooze",
     ] {
         let quiet = send(&fake, &kept, stop, &json!({}));
-        assert_eq!(quiet["cards"][0]["title"], "No alarm is ringing", "{stop}");
+        let title = if stop.ends_with("snooze") {
+            "I can't snooze"
+        } else {
+            "No alarm is ringing"
+        };
+        assert_eq!(quiet["cards"][0]["title"], title, "{stop}");
     }
     for (answer, minutes) in [("five", 5), ("hey, five", 5), ("ten minutes now", 10)] {
         send(&fake, &kept, "set a timer", &json!({}));
