@@ -42,6 +42,12 @@ struct App {
     mic_off_after: Cell<Option<usize>>,
     /// After this many characters Esc is pressed.
     esc_after: Cell<Option<usize>>,
+    /// The app hears the dictation itself.
+    hears: Cell<bool>,
+    /// Why it cannot hear.
+    deaf: RefCell<Option<&'static str>>,
+    /// The session that the app was asked to hear.
+    listening: Cell<u64>,
     me: RefCell<Weak<Dictation<App>>>,
 }
 
@@ -131,6 +137,23 @@ impl Ports for App {
     }
     fn renew_pill(&self) {
         self.note("renew pill");
+    }
+    fn hears_itself(&self) -> bool {
+        self.hears.get()
+    }
+    fn listen(&self, session: u64, language: &str) -> Result<(), String> {
+        self.listening.set(session);
+        self.note(format!("listen {language}"));
+        match *self.deaf.borrow() {
+            Some(why) => Err(why.to_string()),
+            None => Ok(()),
+        }
+    }
+    fn finish_listening(&self) {
+        self.note("finish listening");
+    }
+    fn cancel_listening(&self) {
+        self.note("cancel listening");
     }
     fn escape(&self, armed: bool) {
         self.note(format!("esc {armed}"));
@@ -558,5 +581,169 @@ fn a_stuck_phase_is_reset_and_a_late_alarm_does_nothing() {
         dictation
             .ports()
             .has(&format!("status error {}", messages::UNRESPONSIVE))
+    );
+}
+
+/// A dictation that the app hears itself, listening, and the session it was asked to hear.
+fn heard_by_the_app() -> (Rc<Dictation<App>>, u64) {
+    let dictation = app();
+    dictation.ports().hears.set(true);
+    dictation.toggle(Source::Hotkey);
+    assert_eq!(dictation.phase(), Phase::Listening);
+    let session = dictation.ports().listening.get();
+    (dictation, session)
+}
+
+/// What was typed or copied.
+fn written(dictation: &Dictation<App>) -> Vec<String> {
+    dictation
+        .ports()
+        .log
+        .borrow()
+        .iter()
+        .filter(|line| line.starts_with("type ") || line.starts_with("copy "))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn types_each_phrase_as_the_app_hears_it() {
+    let (dictation, heard) = heard_by_the_app();
+    let log = dictation.ports().took();
+    assert!(log.contains(&"listen auto".to_string()), "{log:?}");
+    let start = log
+        .iter()
+        .find(|line| line.starts_with("start "))
+        .expect("a start");
+    assert!(start.contains("\"listens\":true"), "{start}");
+    // Its pill records nothing: a recording of a page is not this dictation's.
+    assert_eq!(
+        dictation.submit(&speech())["message"],
+        "Dictation is not active."
+    );
+
+    dictation.heard_partial(heard, "hello th");
+    assert!(dictation.ports().has("status listening hello th"));
+    dictation.heard_phrase(heard, "hello there");
+    dictation.heard_phrase(heard, "how are you question mark");
+    assert_eq!(
+        written(&dictation),
+        ["type 7 \"Hello there\"", "type 7 \" How are you?\""]
+    );
+    assert_eq!(dictation.phase(), Phase::Listening);
+
+    // Stopped by the user: what was said last still comes.
+    dictation.ports().took();
+    dictation.toggle(Source::Hotkey);
+    assert_eq!(
+        dictation.ports().took(),
+        ["finish listening", "status transcribing "]
+    );
+    dictation.heard_phrase(heard, "bye");
+    dictation.heard_end(heard, Ok(()));
+    let log = dictation.ports().took();
+    for line in [
+        "type 7 \" Bye\"",
+        "mic false",
+        "wake paused false",
+        "status done Hello there How are you? Bye",
+        "esc false",
+    ] {
+        assert!(log.iter().any(|l| l == line), "{line} in {log:?}");
+    }
+    assert!(!log.iter().any(|l| l == "cancel listening"), "{log:?}");
+    // Its pill never had the microphone, so its page stays.
+    dictation.expired(last(&dictation, Timer::Hide).1);
+    assert_eq!(dictation.ports().took(), ["hide pill"]);
+}
+
+#[test]
+fn a_dictation_that_the_app_hears_ends_after_the_silence_of_the_settings() {
+    let (dictation, heard) = heard_by_the_app();
+    assert_eq!(last(&dictation, Timer::Quiet).0, 10_000);
+    dictation.heard_partial(heard, "one");
+    let (ms, quiet) = last(&dictation, Timer::Quiet);
+    assert_eq!(ms, 2000);
+    dictation.ports().now.set(1500);
+    dictation.heard_partial(heard, "one two");
+    dictation.ports().now.set(2000);
+    dictation.expired(quiet);
+    let (ms, quiet) = last(&dictation, Timer::Quiet);
+    assert_eq!(ms, 1500);
+    dictation.ports().took();
+    dictation.ports().now.set(3500);
+    dictation.expired(quiet);
+    assert!(dictation.ports().has("finish listening"));
+
+    // Nothing said at all: after ten seconds, it says so.
+    let (dictation, heard) = heard_by_the_app();
+    let (_, quiet) = last(&dictation, Timer::Quiet);
+    dictation.ports().now.set(10_000);
+    dictation.expired(quiet);
+    assert!(dictation.ports().has("finish listening"));
+    dictation.heard_end(heard, Ok(()));
+    assert!(
+        dictation
+            .ports()
+            .has(&format!("status error {}", messages::NOTHING_HEARD))
+    );
+}
+
+#[test]
+fn an_app_that_never_ends_the_hearing_is_given_up_on_with_what_it_typed() {
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_phrase(heard, "kept");
+    dictation.finish();
+    let (_, stop) = last(&dictation, Timer::Stop);
+    dictation.ports().took();
+    dictation.expired(stop);
+    let log = dictation.ports().took();
+    assert!(log.iter().any(|l| l == "cancel listening"), "{log:?}");
+    assert!(log.iter().any(|l| l == "status done Kept"), "{log:?}");
+}
+
+#[test]
+fn keeps_for_the_clipboard_what_it_may_no_longer_type() {
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_phrase(heard, "one");
+    dictation.ports().front.set(Some(CHAT));
+    dictation.heard_phrase(heard, "two");
+    assert!(dictation.ports().has("finish listening"));
+    dictation.heard_phrase(heard, "three");
+    dictation.heard_end(heard, Ok(()));
+    assert_eq!(
+        written(&dictation),
+        ["type 7 \"One\"", "copy \"Two Three\""]
+    );
+    assert!(
+        dictation
+            .ports()
+            .has(&format!("status done {}", messages::COPIED))
+    );
+}
+
+#[test]
+fn a_stop_or_a_switched_off_microphone_ends_what_the_app_hears() {
+    let (dictation, heard) = heard_by_the_app();
+    dictation.cancel(Cancel::Escape);
+    assert!(dictation.ports().has("cancel listening"));
+    dictation.heard_phrase(heard, "delete everything");
+    dictation.heard_end(heard, Ok(()));
+    assert_eq!(written(&dictation), Vec::<String>::new());
+
+    let (dictation, heard) = heard_by_the_app();
+    dictation.ports().settings.borrow_mut()["voice"]["microphoneAllowed"] = json!(false);
+    dictation.heard_phrase(heard, "too late");
+    assert!(dictation.ports().has("cancel listening"));
+    assert_eq!(written(&dictation), Vec::<String>::new());
+
+    let dictation = app();
+    dictation.ports().hears.set(true);
+    *dictation.ports().deaf.borrow_mut() = Some("The speech model is not installed.");
+    dictation.toggle(Source::Hotkey);
+    assert!(
+        dictation
+            .ports()
+            .has(&format!("status error {}", messages::NO_MODEL))
     );
 }
