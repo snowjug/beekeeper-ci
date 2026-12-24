@@ -146,6 +146,12 @@ no slower than any other. CI times them on real Windows: a synthesized request i
 app, started with `BEEKEEPER_LATENCY=1`, prints when each step was reached (`native/gen/latency.mjs`). Nothing measured
 yet.
 
+A screenshot's preview and Circle to Search are to be on screen within 150 ms of their shortcut. On Linux (a 1920×1080
+X display without a graphics card, on a busy 8-core machine at load 60) they take a median 121 ms and 148 ms, about
+100 ms of it reading the screen; the first after a start took 250 ms and 151 ms. Before, the first screenshot took
+1.2 s: its window was made then. Their windows are now made at start, the preview comes up before the picture is copied
+and saved, and the picture is encoded with a fast PNG filter.
+
 ## What differs per system
 
 | System  | Note                                                                                                |
