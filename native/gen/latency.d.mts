@@ -4,7 +4,7 @@
 export type Request = { source: string } & Record<string, number | string>;
 
 export type Measures = Record<
-  'shown' | 'listening' | 'early' | 'endOfSpeech' | 'recognition' | 'action' | 'speechToAction',
+  'shown' | 'listening' | 'endOfSpeech' | 'recognition' | 'action' | 'speechToAction',
   number | null
 >;
 

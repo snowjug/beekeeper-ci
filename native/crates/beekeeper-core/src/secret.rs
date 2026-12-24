@@ -1,0 +1,330 @@
+//! Whether words are, or hold, a credential: what the memory never keeps (`src/shared/guardian/secret.ts` and
+//! `src/shared/looksSecret.ts`, held to them by generated cases).
+
+use crate::commands::web::js::{self, patterns};
+use crate::text::{as_matched, as_read};
+
+/// How many times a string may have been put into another one (JSON in JSON) for its escapes to be read at each level.
+const MAX_ESCAPE_LEVELS: usize = 3;
+/// How long a value that is not in quotes is at the least to be taken for one.
+const SHORTEST_VALUE: usize = 6;
+
+/// What may stand between the two words of the name of a credential.
+macro_rules! gap {
+    () => {
+        "[^A-Za-z0-9=:]{0,8}"
+    };
+}
+
+patterns! {
+    SECRET_NAME = r"(?i)pass[^a-z0-9]*(word|code|phrase)|secret|(?<![a-z])(pin|cvv|cvc|otp)(?![a-z])|pin[^a-z0-9]*(code|number)|security[^a-z0-9]*code|card[^a-z0-9]*number|api[^a-z0-9]*key|token|recovery[^a-z0-9]*(key|code|phrase)|private[^a-z0-9]*key|seed[^a-z0-9]*(phrase|words?)|mnemonic|backup[^a-z0-9]*(code|key)|one[^a-z0-9]*time[^a-z0-9]*(code|pass)|verification[^a-z0-9]*code|auth(entication)?[^a-z0-9]*(code|key)|credential";
+    CREDENTIAL_KEY = r"(?i)(?:wi[^a-z0-9]*fi|wlan|network|security|encryption|licen[cs]e|product|activation|serial|registration|access|secret|ssh|gpg|pgp|master|session|bitlocker|vpn)[^a-z0-9]*keys?(?![a-z])";
+    BEARER = r"(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}";
+    AUTHORIZATION_HEADER = r#"(?i)\b(?:proxy-)?authorization\b[\s"'\\]*[=:][\s"'\\]*[^\s"'\\]"#;
+    OPENAI_STYLE = r"\bsk-[A-Za-z0-9_-]{16,}\b";
+    // The tokens that services give, secret with no name beside them. Without lookarounds, so that they are read in time
+    // that grows with the text.
+    KNOWN_TOKEN = r"\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{20,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}(?:[^0-9A-Z]|$)|\bxox[abprs]-[A-Za-z0-9-]{10,}|\bAIza[0-9A-Za-z_-]{35}(?:[^0-9A-Za-z_-]|$)|\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.|-{5}BEGIN [A-Z ]{0,30}PRIVATE KEY(?: BLOCK)?-{5}";
+    HEX_KEY = r"(?i)\b[a-f0-9]{32}\b";
+    NAME_WORD = concat!(
+        r"(?i)(?:(?:subscription|api|access|private|secret|signing|encryption|master|auth|account|shared|license|product|client|consumer|backup|recovery)", gap!(), "key|",
+        r"(?:security|verification|backup|recovery|auth(?:entication)?)", gap!(), "code|",
+        "one", gap!(), "time", gap!(), r"(?:code|pass(?:word)?)|(?:recovery|seed)", gap!(), r"(?:phrase|words?)|pin", gap!(), r"(?:code|number)|",
+        "secret|password|passwd|passphrase|passcode|mnemonic|token|credential)"
+    );
+    SHORT_WORD = r"(?i)pin|otp|cvv|cvc";
+    SHORT_VALUE_WORD = concat!(
+        r"(?i)^(?:pin|otp|cvv|cvc|pin", gap!(), r"(?:code|number)|(?:security|verification|backup|recovery|auth(?:entication)?)",
+        gap!(), "code|one", gap!(), "time", gap!(), r"(?:code|pass(?:word)?))$"
+    );
+    PASSWORD_NAME = r"(?i)pass(?:word|wd|phrase|code)";
+    // What a redaction of an earlier time left in the place of a value.
+    HIDDEN_ALREADY = r#"\[redacted\][\]})>,;&"'\\]*(?=\s|$)"#;
+}
+
+/// Whether the words name a secret, name the key of a network, a licence or a machine, or look like one.
+pub fn holds_secret(words: &str) -> bool {
+    // A pattern that gave up: taken for a secret.
+    js::completed(|| {
+        let matched = as_matched(words);
+        js::test(&SECRET_NAME, &matched)
+            || js::test(&SECRET_NAME, &camel_apart(&matched))
+            || js::test(&CREDENTIAL_KEY, &matched)
+            || looks_secret(words)
+    })
+    .unwrap_or(true)
+}
+
+/// The words of a name in camel case written apart: "txtPin" is "txt Pin" and "PINCode" is "PIN Code".
+fn camel_apart(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len() + 8);
+    for (at, &c) in chars.iter().enumerate() {
+        if c.is_ascii_uppercase() && at > 0 {
+            let before = chars[at - 1];
+            let after_small = before.is_ascii_lowercase() || before.is_ascii_digit();
+            let ends_capitals = before.is_ascii_uppercase()
+                && chars.get(at + 1).is_some_and(char::is_ascii_lowercase);
+            if after_small || ends_capitals {
+                out.push(' ');
+            }
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Whether the text, as a person reads it, has a token, a header or a name of a credential with its value.
+fn looks_secret(text: &str) -> bool {
+    let plain = as_read(text);
+    if looks_secret_as_read(&plain) {
+        return true;
+    }
+    // An accent on a letter or a stroke through it ("pássword=...") hides no name.
+    if !plain.is_ascii() && looks_secret_as_read(&as_matched(&plain)) {
+        return true;
+    }
+    // Nor do the escapes of JSON ("\u0070assword").
+    let unescaped = unescaped(&plain);
+    unescaped != plain
+        && (looks_secret_as_read(&unescaped)
+            || (!unescaped.is_ascii() && looks_secret_as_read(&as_matched(&unescaped))))
+}
+
+fn looks_secret_as_read(text: &str) -> bool {
+    [
+        &BEARER,
+        &AUTHORIZATION_HEADER,
+        &OPENAI_STYLE,
+        &KNOWN_TOKEN,
+        &HEX_KEY,
+    ]
+    .iter()
+    .any(|pattern| js::test(pattern, text))
+        || names_a_value(text)
+}
+
+/// The text with its `\uXXXX` escapes written as what they stand for, at every level of a string in a string.
+fn unescaped(input: &str) -> String {
+    let mut units: Vec<u16> = input.encode_utf16().collect();
+    for _ in 0..MAX_ESCAPE_LEVELS {
+        let next = unescaped_once(&units);
+        if next == units {
+            break;
+        }
+        units = next;
+    }
+    String::from_utf16_lossy(&units)
+}
+
+fn unescaped_once(units: &[u16]) -> Vec<u16> {
+    let code = |four: &[u16]| {
+        four.iter().try_fold(0u16, |code, &unit| {
+            let digit = char::from_u32(u32::from(unit))?.to_digit(16)?;
+            Some(code * 16 + u16::try_from(digit).ok()?)
+        })
+    };
+    let mut out = Vec::with_capacity(units.len());
+    let mut at = 0;
+    while at < units.len() {
+        if units[at] == u16::from(b'\\')
+            && units.get(at + 1) == Some(&u16::from(b'u'))
+            && let Some(unit) = units.get(at + 2..at + 6).and_then(code)
+        {
+            out.push(unit);
+            at += 6;
+            continue;
+        }
+        out.push(units[at]);
+        at += 1;
+    }
+    out
+}
+
+/// A name of a credential that something stands after: where its value begins, and whether any value is one.
+struct Found {
+    value_at: usize,
+    short: bool,
+}
+
+/// Whether the name of a credential has a value after it, anywhere in the text.
+fn names_a_value(text: &str) -> bool {
+    let mut names = NameFinder::default();
+    let mut from = 0;
+    while let Some(found) = names.find(text, from) {
+        if has_a_value(text, &found) {
+            return true;
+        }
+        from = found.value_at;
+    }
+    false
+}
+
+/// The next word of one kind: what was found is kept until a place past it is asked about, so that a kind with no word
+/// left is not looked for again and again to the end of the text.
+#[derive(Default)]
+struct WordFinder {
+    looked: Option<(usize, Option<(usize, usize)>)>,
+}
+
+impl WordFinder {
+    fn next(
+        &mut self,
+        from: usize,
+        find: impl FnOnce(usize) -> Option<(usize, usize)>,
+    ) -> Option<(usize, usize)> {
+        if let Some((looked, hit)) = self.looked
+            && looked <= from
+            && hit.is_none_or(|(start, _)| start >= from)
+        {
+            return hit;
+        }
+        let hit = find(from);
+        self.looked = Some((from, hit));
+        hit
+    }
+}
+
+#[derive(Default)]
+struct NameFinder {
+    long: WordFinder,
+    short: WordFinder,
+}
+
+impl NameFinder {
+    /// The first name of a credential at or after `from` that has something between it and a value.
+    fn find(&mut self, text: &str, from: usize) -> Option<Found> {
+        // The rest of the name that was read last, and where its value would begin.
+        let mut read = (usize::MAX, 0);
+        let mut value_at = None;
+        let mut cursor = from;
+        loop {
+            let long = self
+                .long
+                .next(cursor, |at| js::find_from(&NAME_WORD, text, at));
+            let short = self.short.next(cursor, |at| find_short_word(text, at));
+            let (start, end) = match (long, short) {
+                (Some(long), Some(short)) if long.0 > short.0 => short,
+                (Some(long), _) => long,
+                (None, short) => short?,
+            };
+            cursor = end;
+            if end < read.0 || end > read.1 {
+                let rest = text[end..]
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || "_.-".contains(c)))
+                    .map_or(text.len(), |at| end + at);
+                read = (end, rest);
+                value_at = name_end(text, rest);
+            }
+            if let Some(value_at) = value_at {
+                let name = &text[start..read.1];
+                return Some(Found {
+                    value_at,
+                    short: js::test(&PASSWORD_NAME, name)
+                        || js::test(&SHORT_VALUE_WORD, &text[start..end]),
+                });
+            }
+        }
+    }
+}
+
+/// The first `pin`, `otp`, `cvv` or `cvc` at or after `from` that is a word of its own (not in "shipping").
+fn find_short_word(text: &str, from: usize) -> Option<(usize, usize)> {
+    let mut at = from;
+    loop {
+        let (start, end) = js::find_from(&SHORT_WORD, text, at)?;
+        if stands_alone(text, start, end) {
+            return Some((start, end));
+        }
+        at = end;
+    }
+}
+
+fn stands_alone(text: &str, start: usize, end: usize) -> bool {
+    let first = text[start..end].chars().next();
+    let last = text[start..end].chars().next_back();
+    let before = text[..start].chars().next_back();
+    let mut following = text[end..].chars();
+    let (after, next) = (following.next(), following.next());
+    let letter = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphabetic());
+    let upper = |c: Option<char>| c.is_some_and(|c| c.is_ascii_uppercase());
+    let lower = |c: Option<char>| c.is_some_and(|c| c.is_ascii_lowercase());
+    let starts = !letter(before) || (lower(before) && upper(first));
+    let ends = !letter(after) || (upper(after) && (lower(last) || lower(next)));
+    starts && ends
+}
+
+/// Where a value begins after a name that ends at `at`: past its closing quote, the colon or equals sign, and spaces.
+fn name_end(text: &str, at: usize) -> Option<usize> {
+    let rest = &text[at..];
+    let rest = rest
+        .trim_start_matches('\\')
+        .strip_prefix(['"', '\''])
+        .unwrap_or(rest);
+    let rest = rest
+        .trim_start_matches(js::is_space)
+        .strip_prefix(['=', ':'])?;
+    Some(text.len() - rest.trim_start_matches(js::is_space).len())
+}
+
+/// A quoted value is one when it is not empty; another when it is long enough, or anything after a name of what a person
+/// chooses or is sent.
+fn has_a_value(text: &str, found: &Found) -> bool {
+    let rest = text[found.value_at..].trim_start_matches('\\');
+    let at = text.len() - rest.len();
+    let Some(first) = rest.chars().next() else {
+        return false;
+    };
+    if first == '"' || first == '\'' {
+        return match rest[1..].find(first) {
+            // `""x` goes on from the quotes; `""` then the end of a field is no value.
+            Some(0) => !rest[2..]
+                .chars()
+                .next()
+                .is_none_or(|c| js::is_space(c) || ",;&)]}>".contains(c)),
+            Some(_) => true,
+            None => rest[1..]
+                .chars()
+                .next()
+                .is_some_and(|c| c != '\n' && c != '\r'),
+        };
+    }
+    if rest.starts_with("[redacted]")
+        && js::find_from(&HIDDEN_ALREADY, text, at).is_some_and(|(start, _)| start == at)
+    {
+        return false;
+    }
+    if found.short {
+        text[found.value_at..]
+            .chars()
+            .next()
+            .is_some_and(|c| !js::is_space(c))
+    } else {
+        has_a_word_of_a_value(&text[found.value_at..])
+    }
+}
+
+/// Whether enough characters of a value stand at the start: it ends at a space, a quote or what ends a field.
+fn has_a_word_of_a_value(text: &str) -> bool {
+    let mut count = 0;
+    let mut chars = text.chars().peekable();
+    while count < SHORTEST_VALUE {
+        let Some(c) = chars.next() else { break };
+        if c == '\\' {
+            let mut run = 1;
+            while chars.next_if_eq(&'\\').is_some() {
+                run += 1;
+            }
+            if matches!(chars.peek(), Some('"' | '\'')) {
+                break;
+            }
+            count += run;
+            continue;
+        }
+        if js::is_space(c) || "\"',;&".contains(c) {
+            break;
+        }
+        count += c.len_utf16();
+    }
+    count >= SHORTEST_VALUE
+}

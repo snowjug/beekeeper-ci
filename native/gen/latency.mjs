@@ -92,7 +92,6 @@ export function measures(request, speechEndMs) {
   return {
     shown: request.shown ?? null,
     listening: request.listening ?? null,
-    early: minus(request.early, spoken),
     endOfSpeech: minus(request.heard, spoken),
     recognition: minus(request.recognized, request.heard),
     action: minus(request.acted, request.asked),
@@ -103,7 +102,6 @@ export function measures(request, speechEndMs) {
 const ROWS = [
   ['shown', 'bar shown'],
   ['listening', 'listening'],
-  ['early', 'early start, from the last word'],
   ['endOfSpeech', 'silence waited'],
   ['recognition', 'recognition'],
   ['action', 'action'],
@@ -114,16 +112,17 @@ const cell = (value) => (value === null || value === undefined ? '-' : `${value}
 
 const barRequests = (all) => all.filter((request) => !Object.hasOwn(CAPTURES, request.source));
 
-/** The bar's requests of the CI step, in order; then each screenshot and Circle to Search. */
+/** The bar's requests of the CI step in order, spoken ones then typed ones; then each screenshot and Circle to Search. */
 export function tables(all, speechEndMs) {
-  const names = ['first', 'after idle', 'warm'];
+  const names = ['first', 'after idle', 'warm', 'typed', 'typed app'];
   const found = barRequests(all).map((request) => measures(request, speechEndMs));
+  const columns = names.slice(0, Math.max(3, Math.min(names.length, found.length)));
   const lines = [
-    `| ms | ${names.join(' | ')} | budget |`,
-    `|---|${names.map(() => '---|').join('')}---|`,
+    `| ms | ${columns.join(' | ')} | budget |`,
+    `|---|${columns.map(() => '---|').join('')}---|`,
     ...ROWS.map(
       ([key, label]) =>
-        `| ${label} | ${names.map((_, i) => cell(found[i]?.[key])).join(' | ')} | ${cell(TARGETS[key])} |`,
+        `| ${label} | ${columns.map((_, i) => cell(found[i]?.[key])).join(' | ')} | ${cell(TARGETS[key])} |`,
     ),
   ];
   const taken = all.filter((request) => Object.hasOwn(CAPTURES, request.source));

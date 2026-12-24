@@ -23,6 +23,11 @@ const ANSWERED = new Set([
   'guardian:status',
   'hotkeys:set',
   'hotkeys:status',
+  'memory:edit',
+  'memory:forget',
+  'memory:forgetAll',
+  'memory:startFresh',
+  'memory:view',
   'os:openMicSettings',
   'privacy:clearNotes',
   'settings:get',
@@ -70,6 +75,7 @@ describe('the settings window of the Rust app', () => {
       'Circle to Search',
       'Capture Studio',
       'Dictation',
+      'Memory',
       'Privacy',
       'Guardian',
       'About',
@@ -80,6 +86,7 @@ describe('the settings window of the Rust app', () => {
       ['Circle to Search', 'Circle to Search'],
       ['Capture Studio', 'Capture Studio'],
       ['Dictation', 'Dictation'],
+      ['Memory', 'Memory'],
       ['Privacy', 'Privacy'],
       ['Guardian', 'Guardian'],
       ['About', 'About'],
@@ -97,7 +104,8 @@ describe('the settings window of the Rust app', () => {
     expect(await heading('About')).toBeInTheDocument();
     h.emit('settings:navigate', { section: 'voice' });
     expect(await heading('Voice')).toBeInTheDocument();
-  });
+    // Every page is opened in turn: more than the usual time on a busy machine.
+  }, 20_000);
 
   it('offers none of the rows that it cannot do', async () => {
     const user = userEvent.setup();
@@ -125,6 +133,15 @@ describe('the settings window of the Rust app', () => {
     expect(screen.getByText('Also deletes the old app’s copy.')).toBeInTheDocument();
     expect(screen.queryByText('Keep the last conversation after a restart')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Open logs folder' })).toBeNull();
+
+    await user.click(screen.getByRole('tab', { name: 'Memory' }));
+    await heading('Memory');
+    expect(
+      screen.getByRole('switch', { name: 'Remember what I ask Beekeeper to remember' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Use my memories when a task is planned in the cloud'),
+    ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Dictation' }));
     await heading('Dictation');

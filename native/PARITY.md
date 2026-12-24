@@ -18,7 +18,8 @@ can't be read.
 | 5    | Edge glow while the bar listens                 | done               |
 | 5    | Circle to Search                                | partly (see below) |
 | 5    | History and private session                     | done               |
-| 5    | Memory, workflows, bees, guardian               | not yet            |
+| 5    | Memory ("remember that …")                      | partly: Windows    |
+| 5    | Workflows, bees, guardian                       | not yet            |
 | 5    | Focus mode                                      | not yet            |
 | 5    | Start at sign-in (its tray)                     | done               |
 | 5    | Installer, updates                              | not yet            |
@@ -51,13 +52,18 @@ of memory with Whisper small and the voice).
 History keeps the last 200 requests in the app's own `history.json`, copied from the Electron app's on the first start
 while "Save conversation history" is on; after that the two are apart. A private session (the bar's lock) saves none.
 
+"Remember that …", "what do you remember" and "forget …" answer as the Electron app does, with its refusals of secrets,
+on Windows only for now: the memory is the Rust app's own `memory.bin`, sealed with DPAPI, not the Electron app's. It is
+on when Settings > Memory is; the settings page lists, edits and forgets it.
+
 ## Taking over from the Electron app
 
 On Windows a release build closes a running Electron app, after telling it that the session ends so that it saves what
 it holds back, removes its start at sign-in (once this app's is registered, if the setting wants one) and takes its
-shortcuts. The settings file is shared; notes, timers and history are copied once, after the Electron app has saved
-them. The Clear buttons of the history (bar and Settings) and of the notes (Settings) also delete the Electron app's
-copy.
+shortcuts. One that does not answer in time is left running: on the first start the Rust app then says to close it, and
+ends, so that nothing of it is copied before it is saved. The settings file is shared; notes, timers and history are
+copied once, after the Electron app has saved them. The Clear buttons of the history (bar and Settings) and of the notes
+(Settings) also delete the Electron app's copy.
 
 ## Settings
 
@@ -108,6 +114,8 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Play, pause, next, previous, stop                            | done                                  |
 | Switch to an app, close this window                          | done (macOS: switching only)          |
 | Repeat that, copy that, system info, dark mode               | done (Linux dark mode: GNOME)         |
+| "open that in brave" after a search, video or site           | done (not in the Electron app)        |
+| Two or three commands at once ("mute and lock my pc")        | done (not in the Electron app)        |
 | Shut down, restart, sleep                                    | done (asks, then 10 s to cancel)      |
 | Empty the Recycle Bin                                        | done (asks first)                     |
 | Wi-Fi, Bluetooth, display and sound settings pages           | done (Linux: GNOME)                   |

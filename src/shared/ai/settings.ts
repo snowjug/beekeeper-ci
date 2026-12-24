@@ -73,6 +73,8 @@ export const aiModelsShape = {
   preferredDeliberate: z.string().max(40).default(''),
   /** Questions to a language model may not leave this PC. */
   localOnly: z.boolean().default(false),
+  /** The Rust app runs its own small model on this PC for the smart answers; this app has none. */
+  localModel: z.boolean().default(false),
   /** Stops cloud models for the rest of the month once the estimate reaches this many US dollars. */
   monthlyLimitUsd: z.number().min(0).max(100_000).nullable().default(null),
 };
