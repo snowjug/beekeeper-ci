@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { LlmChoice, LlmStatus } from '@shared/ipc/areas/llm.contract';
+import type { LlmAct, LlmChoice, LlmStatus } from '@shared/ipc/areas/llm.contract';
 
 /** The setup of the smart model (`llm:*`), which only the Rust app has. */
 export interface LlmBridge {
   status: () => Promise<LlmStatus>;
   use: (choice: LlmChoice) => Promise<LlmStatus>;
+  act: (act: LlmAct) => Promise<LlmStatus>;
   cancel: () => Promise<LlmStatus>;
   onState: (listener: (status: LlmStatus) => void) => () => void;
 }
@@ -18,6 +19,8 @@ export interface SmartSetupController {
   error: string | null;
   /** Sets the choice up; whether that worked. */
   use: (choice: LlmChoice) => Promise<boolean>;
+  /** Lets the model do what is asked, or not. */
+  act: (act: LlmAct) => void;
   cancel: () => void;
 }
 
@@ -74,6 +77,17 @@ export function useSmartSetup(llm: LlmBridge | null): SmartSetupController {
     [llm],
   );
 
+  const act = useCallback(
+    (change: LlmAct) => {
+      setError(null);
+      llm
+        ?.act(change)
+        .then(setStatus)
+        .catch((failure: unknown) => setError(words(failure, USE_ERROR)));
+    },
+    [llm],
+  );
+
   const cancel = useCallback(() => {
     llm
       ?.cancel()
@@ -81,5 +95,5 @@ export function useSmartSetup(llm: LlmBridge | null): SmartSetupController {
       .catch((failure: unknown) => setError(words(failure, USE_ERROR)));
   }, [llm]);
 
-  return { status, busy, error, use, cancel };
+  return { status, busy, error, use, act, cancel };
 }

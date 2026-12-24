@@ -195,11 +195,9 @@ fn act(
         .iter()
         .any(|(id, slots)| *id == intent.id && *slots == intent.slots);
     // With "Keep questions on this PC", or for words about the user's own things, a model sends nothing off it; nor a
-    // password or key, ever. With the app's own model chosen, it looks things up on the web only when the request asks
-    // for that, not because it would rather search (c-sec 072652 F1).
+    // password or key, ever. With the app's own model chosen, it sends only after a yes (below).
     let private = guard::sent(&intent).is_some_and(|sent| {
-        let asked = matches!(intent.id, "weather" | "define") || asks_the_web(text);
-        (run.local_only && !(run.model_here && asked))
+        (run.local_only && !run.model_here)
             || keeps_said(text)
             || keeps_said(sent)
             || holds_secret(sent)
@@ -218,17 +216,16 @@ fn act(
         if let Some(vetted) = &target.vetted {
             intent.slots["vetted"] = json!(vetted);
         }
+        let sends = guard::sent(&intent).is_some();
         match guard::say(settings, &intent, &target.names) {
             // Asking which app was meant, or saying that none has the name, needs no leave.
             Say::Ask if target.opens_nothing => Say::Run,
             // Text from the screen may carry orders of its own: then every change, and everything sent off this PC, is
             // asked about.
-            Say::Run
-                if tainted
-                    && (changes(intent.id, &intent.slots) || guard::sent(&intent).is_some()) =>
-            {
-                Say::Ask
-            }
+            Say::Run if tainted && (changes(intent.id, &intent.slots) || sends) => Say::Ask,
+            // With the app's own model chosen, nothing that a model would send off this PC leaves it unasked: not for
+            // words that only seem to ask for the web ("without searching", c-cor 081924 F1).
+            Say::Run if run.model_here && sends => Say::Ask,
             say => say,
         }
     };
@@ -388,49 +385,6 @@ fn refused(intent: &Intent, run: &Run) -> Outcome {
         speech: Some(detail),
         ..Outcome::default()
     }
-}
-
-/// Whether the request itself asks for something from the web: it names it, or says to play or watch something.
-fn asks_the_web(text: &str) -> bool {
-    const NAMED: [&str; 20] = [
-        "search",
-        "google",
-        "bing",
-        "youtube",
-        "website",
-        "khoj",
-        "dhund",
-        "dhoond",
-        "chalao",
-        "bajao",
-        "sunao",
-        "खोज",
-        "ढूंढ",
-        "ढूँढ",
-        "सर्च",
-        "गूगल",
-        "यूट्यूब",
-        "चलाओ",
-        "बजाओ",
-        "सुनाओ",
-    ];
-    let text = text.to_lowercase();
-    if ["you tube", "look up"]
-        .iter()
-        .any(|said| text.contains(said))
-    {
-        return true;
-    }
-    text.split([',', ';', ':', '.', '!', '?', '।'])
-        .any(|clause| {
-            let words: Vec<&str> = clause.split_whitespace().collect();
-            words.iter().enumerate().any(|(at, word)| {
-                NAMED.iter().any(|name| word.starts_with(name))
-                    // Said as a command, not as in "the part he played".
-                    || (matches!(*word, "play" | "watch")
-                        && (at == 0 || matches!(words[at - 1], "and" | "then" | "please" | "you")))
-            })
-        })
 }
 
 /// The cards and words of all calls, in turn.

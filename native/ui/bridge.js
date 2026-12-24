@@ -44,6 +44,7 @@
     'onboarding:finish',
     'llm:status',
     'llm:use',
+    'llm:act',
     'llm:cancel',
     // These build a window, which WebView2 can't do while it waits for the answer on its own thread.
     'window:openSettings',

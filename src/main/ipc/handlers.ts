@@ -331,12 +331,15 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   // Only the Rust app sets up the smart model this way; here it is set up in Settings > AI.
   const noLocalModel = (): LlmStatus => ({
     chosen: null,
+    acts: ctx.settings.get().ai.agentEnabled,
+    confirm: ctx.settings.get().guardian.autonomy,
     localOnly: ctx.settings.get().ai.localOnly,
     local: { state: 'unsupported', receivedBytes: 0, totalBytes: 0 },
     ollama: [],
   });
   router.handle('llm:status', noLocalModel);
   router.handle('llm:use', noLocalModel);
+  router.handle('llm:act', noLocalModel);
   router.handle('llm:cancel', noLocalModel);
   router.handle('voice:wakeDetected', ({ phrase }) => {
     // Which phrase was heard: a wake that was heard for a phrase that has been changed since does not open the bar.

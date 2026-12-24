@@ -17,6 +17,10 @@ serde_json.workspace = true
 sha2 = "0.10"
 tar = "0.4"
 
+[target.'cfg(windows)'.dependencies]
+# The short name of a model folder, for libvosk.
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+
 [dev-dependencies]
 # The zone of the command engine in the latency benchmark.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
