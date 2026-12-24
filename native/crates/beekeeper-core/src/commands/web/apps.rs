@@ -155,6 +155,8 @@ patterns! {
     WITH_SUFFIX = r"^(?:(?:open|show(?:\s+me)?|go\s+to|take\s+me\s+to|launch|view|bring\s+up|pull\s+up|check|adjust|manage|configure|access|change|see)\s+)?(?:(?:the|my|windows|system|pc)\s+)*(.+?)\s+(?:settings|setting|options|preferences|page|panel)$";
     BARE = r"^(?:open|show(?:\s+me)?|go\s+to|launch|view)\s+(?:the\s+|my\s+)?(wi-?fi|wi\s+fi|bluetooth)$";
     SPACES = r"\s+";
+    // "shut down in 30 minutes" or "at 10 pm" names a time, not an app ("close in design" is one).
+    A_TIME = r"^(?:(?:in|after)\s+(?:\d+|an?|one|two|three|four|five|ten|fifteen|twenty|thirty|forty|fifty|sixty|half)\b.*\b(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)|at\s+\d{1,2}(?::\d{2})?(?:\s*[ap]\.?\s*m\.?)?)$";
 }
 
 /// Whether the text asks for a Windows settings page ("open wifi settings"), which is no app.
@@ -353,7 +355,11 @@ fn clean_close_query(rest: &str) -> String {
 pub fn close_app(input: &Input, _context: &Context) -> Option<Found> {
     let verb = match_leading_verb(&input.text, &CLOSE_VERBS)?;
     let query = clean_close_query(&verb.rest);
-    if query.is_empty() || query.split(' ').count() > 4 || NOT_TO_CLOSE.contains(&query.as_str()) {
+    if query.is_empty()
+        || query.split(' ').count() > 4
+        || NOT_TO_CLOSE.contains(&query.as_str())
+        || js::test(&A_TIME, &query)
+    {
         return None;
     }
     if verb.verb == "shut down" && COMPUTER_WORDS.contains(&query.as_str()) {

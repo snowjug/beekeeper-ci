@@ -900,6 +900,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 ### Fixed
 
 - **"youtube kholo aur lofi chalao" plays lofi.** It searched YouTube for "kholo aur lofi chalao".
+- **"Shut down in 30 minutes" no longer looks for an app called "in 30 minutes".** Beekeeper cannot shut down later yet;
+  the words go where other questions go.
 - **A link found by Circle to Search opens only web addresses.** A `mailto:` link could open a draft with a subject, copy recipients or a body that nobody had checked; e-mail addresses still open a draft to that address alone.
 - **A reminder from a date that Circle to Search found keeps the time zone and seconds written with it.** "2030-01-02T15:30+05:30" reminded at 15:30 of this PC's time.
 - **A blur no longer shows what it hides.** Cutting a picture through a blurred or pixelated part, or blurring at the edge of a screenshot, could leave the text readable.
