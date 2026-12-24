@@ -50,6 +50,7 @@ struct Api {
     set_words: unsafe extern "C" fn(*mut c_void, c_int),
     accept: unsafe extern "C" fn(*mut c_void, *const i16, c_int) -> c_int,
     result: unsafe extern "C" fn(*mut c_void) -> *const c_char,
+    partial_result: unsafe extern "C" fn(*mut c_void) -> *const c_char,
     final_result: unsafe extern "C" fn(*mut c_void) -> *const c_char,
     recognizer_free: unsafe extern "C" fn(*mut c_void),
     set_log_level: unsafe extern "C" fn(c_int),
@@ -81,6 +82,9 @@ impl Api {
                     .get(b"vosk_recognizer_accept_waveform_s\0")
                     .map_err(symbol)?,
                 result: *library.get(b"vosk_recognizer_result\0").map_err(symbol)?,
+                partial_result: *library
+                    .get(b"vosk_recognizer_partial_result\0")
+                    .map_err(symbol)?,
                 final_result: *library
                     .get(b"vosk_recognizer_final_result\0")
                     .map_err(symbol)?,
@@ -183,6 +187,10 @@ impl Recognize for Recognizer {
     fn flush(&mut self) -> Heard {
         Recognizer::flush(self)
     }
+
+    fn partial(&mut self) -> String {
+        Recognizer::partial(self)
+    }
 }
 
 impl Engine for Model {
@@ -223,5 +231,20 @@ impl Recognizer {
     pub fn flush(&mut self) -> Heard {
         // SAFETY: a live recogniser; its result is a NUL-terminated string.
         unsafe { parse((self.api.final_result)(self.raw)) }
+    }
+
+    /// The words so far of the utterance under way.
+    pub fn partial(&mut self) -> String {
+        // SAFETY: a live recogniser; its result is a NUL-terminated string.
+        let json = unsafe { (self.api.partial_result)(self.raw) };
+        if json.is_null() {
+            return String::new();
+        }
+        // SAFETY: not null, and NUL-terminated until the next call on the recogniser.
+        let text = unsafe { CStr::from_ptr(json) }.to_string_lossy();
+        serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|value| value["partial"].as_str().map(str::to_string))
+            .unwrap_or_default()
     }
 }
