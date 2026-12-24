@@ -92,12 +92,14 @@ export function createCommandEngine(options: CommandEngineOptions): CommandEngin
         if (base.text === '') base = input;
         if (base.text !== input.text) {
           const again = read(base);
-          if (again !== null && (best === null || beats(again, best))) [best, used] = [again, base];
+          // On a tie the words without the greeting are taken: an answer ("hey, buy milk") is saved without it.
+          if (again !== null && (best === null || !beats(best, again)))
+            [best, used] = [again, base];
         }
         // "now" is read off only if that is not enough, and then only to be sure or to answer a question ("five now"): a note keeps its "now".
         const bare = base.text.replace(NOW, '');
         if ((best === null || best.score < SURE_SCORE) && bare !== base.text && bare !== '') {
-          const plain = { raw: base.raw, text: bare, tokens: bare.split(' ') };
+          const plain = { ...normalizeInput(bare), raw: base.raw };
           const again = read(plain);
           const answers = best === null && again?.module === asking(ctx);
           if (again !== null && (again.score >= SURE_SCORE || answers))
