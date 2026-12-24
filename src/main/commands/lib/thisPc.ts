@@ -379,7 +379,7 @@ function partsAsked(clause: string) {
  * google for". The words that name the web first themselves (`WEB_FIRST`) are read by `partsAsked`.
  */
 const SEARCH_LEAD =
-  /^(?:(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(?:google\s+chrome|google|bing|chrome|microsoft\s+edge|edge|firefox|you\s?tube|(?:(?:the|my)\s+)?browser)(?:\s*[,.;]+\s*(?:(?:and|then)\s+)*|\s+(?:and\s+(?:then\s+)?|then\s+)?))*(?=(?:search|google|bing|look\s?up|find|youtube|play|listen|watch|put\s+on|stream|show(?=.*\son\s+youtube\b))\b)/;
+  /^(?:(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(?:google\s+chrome(?:\s+browser)?|google|bing|(?:chrome|microsoft\s+edge|edge|firefox|brave)(?:\s+browser)?|you\s?tube|(?:(?:the|my)\s+)?browser)(?:\s*[,.;]+\s*(?:(?:and|then)\s+)*|\s+(?:and\s+(?:then\s+)?|then\s+)?))*(?=(?:search|google|bing|look\s?up|find|youtube|play|listen|watch|put\s+on|stream|show(?=.*\son\s+youtube\b))\b)/;
 /** The words of such a lead up to what is looked for. */
 const LEAD_VERB =
   /^(?:search|google|bing|look\s?up|find|youtube|play|listen(?:\s+to)?|watch|put\s+on|stream|show(?:\s+me)?)(?:\s+(?:for|about))?\s+/;

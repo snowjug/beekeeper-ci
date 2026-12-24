@@ -1,14 +1,39 @@
 /** Rules for apps and the web: open / close an app or site, web search, YouTube. */
-import { NOISE, type Utterance } from '../utterance';
+import type { Tok } from '../pipeline';
+import { NOISE, Utterance } from '../utterance';
 import { accounted, isStatement, nameOf, type Rule } from './common';
 
 const OBJECT_GLUE = ['KO', 'KA', 'ME', 'MY', 'ON', 'IN', 'FOR', 'NOW', 'THAT', 'PUT'];
+
+/** The browsers that a page or a search may be asked for in ("brave mein youtube kholo"). */
+const BROWSER_APPS: ReadonlySet<string> = new Set(['chrome', 'edge', 'firefox', 'brave']);
+const BROWSER_WORD = /^(?:browser|ब्राउज़र|ब्राउजर)$/;
+
+/** The browser that a word names; "edge" alone is no app of the vocabulary, but before "mein" it is the browser. */
+function browserOf(token: Tok): string | null {
+  if (token.sym === 'APP')
+    return BROWSER_APPS.has(token.payload ?? '') ? (token.payload ?? null) : null;
+  return token.text.toLowerCase() === 'edge' ? 'edge' : null;
+}
+
+/** What `rule` reads of the words without "<browser> mein/par", in that browser; else what it reads of all of them. */
+const inBrowser =
+  (rule: Rule): Rule =>
+  (u) => {
+    const at = u.toks.findIndex((token) => browserOf(token) !== null);
+    const after = BROWSER_WORD.test(u.toks[at + 1]?.text ?? '') ? at + 2 : at + 1;
+    const place = u.toks[after]?.sym;
+    if (at < 0 || (place !== 'IN' && place !== 'ON')) return rule(u);
+    const read = rule(new Utterance([...u.toks.slice(0, at), ...u.toks.slice(after + 1)]));
+    const named = u.toks[at];
+    return read === null || named === undefined ? rule(u) : `${read} in ${browserOf(named) ?? ''}`;
+  };
 
 // ---------------------------------------------------------------------------
 // Open and close: "यूट्यूब खोलो", "ओपन क्रोम", "क्रोम बंद करो", "github.com खोलो"
 // ---------------------------------------------------------------------------
 
-export const openRule: Rule = (u) => {
+const openTarget: Rule = (u) => {
   const goes = u.has('GO') && u.has('ON', 'KO');
   if (u.has('NO', 'PAST') || !(u.has('OPEN', 'START', 'PLAY') || goes)) return null;
   const apps = u.toks.filter((token) => token.sym === 'APP');
@@ -112,7 +137,7 @@ function queryOf(u: Utterance, used: ReadonlySet<number>): string | null {
   return text === '' ? null : text;
 }
 
-export const searchRule: Rule = (u) => {
+const searchWords: Rule = (u) => {
   if (u.has('NO', 'PAST') || u.has('OPEN')) return null;
   const engineAt = u.toks.findIndex(
     (token) => token.sym === 'APP' && ['youtube', 'google', 'bing'].includes(token.payload ?? ''),
@@ -134,3 +159,6 @@ export const searchRule: Rule = (u) => {
   const query = queryOf(u, used);
   return query === null ? null : `search for ${query}`;
 };
+
+export const openRule: Rule = inBrowser(openTarget);
+export const searchRule: Rule = inBrowser(searchWords);

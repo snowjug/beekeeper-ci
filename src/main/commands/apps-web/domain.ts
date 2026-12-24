@@ -58,6 +58,10 @@ const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const TLD = /^(?:[a-z]{2,24}|xn--[a-z0-9-]{2,59})$/;
 const MAX_HOST_LENGTH = 253;
 
+/** "open the website bbc.co.uk", "go to the page example.org". */
+export const DESCRIPTOR =
+  /^(?:(?:the|a)\s+)?(?:web\s?site|site|web\s?page|page|url|link|address)\s+/;
+
 /** A registrable-looking host name: two or more valid labels and a letters-only (or punycode) TLD. */
 export function isValidDomain(host: string): boolean {
   if (host.length === 0 || host.length > MAX_HOST_LENGTH) return false;

@@ -1,4 +1,5 @@
 import { clipboard, shell } from 'electron';
+import type { BrowserId } from '@shared/browsers';
 import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { parseSafeExternalUrl } from '@shared/url';
@@ -25,6 +26,8 @@ export interface UiBridgeDeps {
     display?: number;
   }) => void;
   startDictation: () => void;
+  /** Starts the named browser with the address; false when it is not on this PC or did not start. */
+  openInBrowser: (browser: BrowserId, url: string) => Promise<boolean>;
   logger: Logger;
 }
 
@@ -76,12 +79,13 @@ export function createUiBridge(deps: UiBridgeDeps): UiBridge {
     getLastAnswerText() {
       return deps.getAssistant().getLastAnswerText();
     },
-    async openExternal(url) {
+    async openExternal(url, browser) {
       const safe = parseSafeExternalUrl(url);
       if (!safe) {
         deps.logger.warn('Refused to open a non-http(s) URL');
         return false;
       }
+      if (browser !== undefined) return deps.openInBrowser(browser, safe.href);
       try {
         await shell.openExternal(safe.href);
         return true;

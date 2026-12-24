@@ -66,7 +66,7 @@ function pidsOf(image: string): number[] {
 
 // Filtered, not named: PowerShell fails a command that names a process that is not running.
 const BROWSERS =
-  "Get-Process | Where-Object { 'msedge','chrome','firefox' -contains $_.ProcessName }";
+  "Get-Process | Where-Object { 'msedge','chrome','firefox','brave' -contains $_.ProcessName }";
 
 /** The browsers that show a window. */
 const browserWindows = (): number[] =>
@@ -171,6 +171,55 @@ interface Fired {
   type: string;
   label: string;
 }
+
+/** What the processes of a browser were started with: the address that Beekeeper gave it is among them. */
+const startedWith = (image: string): string =>
+  powershell(
+    `Get-CimInstance Win32_Process -Filter "Name='${image}'" | ForEach-Object { $_.CommandLine }`,
+  );
+
+/** Brave is not on the test machine's image: it is installed there once, from its publisher's package. */
+function braveInstalled(): boolean {
+  const found = () =>
+    ['ProgramFiles', 'LOCALAPPDATA'].some((folder) =>
+      existsSync(
+        join(
+          process.env[folder] ?? '',
+          'BraveSoftware',
+          'Brave-Browser',
+          'Application',
+          'brave.exe',
+        ),
+      ),
+    );
+  if (found() || !process.env['GITHUB_ACTIONS']) return found();
+  try {
+    execFileSync('choco.exe', ['install', 'brave', '-y', '--no-progress'], {
+      timeout: 240_000,
+      windowsHide: true,
+      stdio: 'ignore',
+    });
+  } catch {
+    return false;
+  }
+  return found();
+}
+
+/** Each browser, what is asked of it, and the address that it must be given. */
+const IN_A_BROWSER = [
+  ['open youtube in edge', 'msedge.exe', 'https://www.youtube.com/'],
+  [
+    'play lofi beats on youtube in chrome',
+    'chrome.exe',
+    'https://www.youtube.com/results?search_query=lofi',
+  ],
+  [
+    'search for beekeeper smoke test in firefox',
+    'firefox.exe',
+    'https://www.bing.com/search?q=beekeeper',
+  ],
+  ['open youtube in brave browser', 'brave.exe', 'https://www.youtube.com/'],
+] as const;
 
 async function watchFires(launched: Launched): Promise<() => Promise<Fired[]>> {
   await launched.app.evaluate(() => {
@@ -423,6 +472,24 @@ test.describe('everyday commands, typed', () => {
       }
     });
   }
+
+  for (const [request, image, address] of IN_A_BROWSER) {
+    test(`"${request}" opens it in that browser`, async () => {
+      test.skip(!process.env['CI'], 'Closes the browsers: the test machine only');
+      // Installing Brave takes minutes the first time.
+      if (image === 'brave.exe') test.setTimeout(480_000);
+      test.skip(image === 'brave.exe' && !braveInstalled(), 'Brave could not be installed');
+      closeBrowsers();
+      const launched = await launchApp({ env: { BEEKEEPER_E2E_BROWSER: '1' } });
+      try {
+        await ask(launched, request);
+        await effect(launched, () => startedWith(image).includes(address), 90_000);
+      } finally {
+        closeBrowsers();
+        await launched.close();
+      }
+    });
+  }
 });
 
 test.describe('everyday commands, spoken', () => {
@@ -632,6 +699,30 @@ test.describe('everyday commands, spoken', () => {
         90_000,
       );
     } finally {
+      await launched.close();
+    }
+  });
+
+  // What the owner said, and the browser that it must go to.
+  test('"open youtube in brave browser" opens YouTube in Brave', async () => {
+    test.skip(!process.env['CI'], 'Closes the browsers: the test machine only');
+    test.setTimeout(480_000);
+    test.skip(!braveInstalled(), 'Brave could not be installed');
+    closeBrowsers();
+    const launched = await launchApp({
+      model: true,
+      fakeMic: speechWav('open youtube in brave browser', LEAD_MS),
+      env: { BEEKEEPER_E2E_BROWSER: '1' },
+    });
+    try {
+      await openAssistant(launched.app, { listen: true });
+      await effect(
+        launched,
+        () => startedWith('brave.exe').includes('https://www.youtube.com/'),
+        90_000,
+      );
+    } finally {
+      closeBrowsers();
       await launched.close();
     }
   });

@@ -34,6 +34,7 @@ The test machine has no sound device, no screen that dims and no microphone of a
 1. `set volume to thirty`, `mute`, `unmute`: the volume follows (Settings > System > Sound shows it).
 2. On a laptop, `set brightness to forty`: the screen dims.
 3. `open notepad`, `close notepad`, `what time is it`, `set a timer for one minute`, `take a note water the plants`: each does just that, and nothing is searched on the web.
+4. `open youtube in brave browser` (or `in chrome`, `in edge`, `in firefox`), `play lofi on youtube in brave`, `brave mein youtube kholo`: the page opens in that browser, not the default one.
 
 ## HiveDrive: tasks of the Queen
 
