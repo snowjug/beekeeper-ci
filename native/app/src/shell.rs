@@ -33,6 +33,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use crate::desk::{self, Desk};
 use crate::dictation;
 use crate::glow;
+use crate::latency;
 use crate::microphone;
 use crate::onboarding::{self, ONBOARDING};
 use crate::speech::Speech;
@@ -277,6 +278,7 @@ pub fn show(app: &AppHandle, source: &str) {
 
 /// Shows the bar, on its notes or timers when `view` names one of them; it does not listen then.
 fn show_view(app: &AppHandle, source: &str, view: Option<&str>) {
+    latency::start(source);
     let Some(window) = assistant(app) else {
         return;
     };
@@ -292,6 +294,7 @@ fn show_view(app: &AppHandle, source: &str, view: Option<&str>) {
     if let Err(error) = window.show().and_then(|()| window.set_focus()) {
         eprintln!("The bar could not be shown: {error}");
     }
+    latency::reached("shown");
     // A pack that was installed while Beekeeper runs is heard of before the page listens.
     if let Some(state) = app.state::<Speech>().news_for(ASSISTANT) {
         send(app, ASSISTANT, "speech:state", state);
