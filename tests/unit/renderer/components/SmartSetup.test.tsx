@@ -97,6 +97,31 @@ describe('the setup of the smart answers', () => {
     ]);
   });
 
+  it('follows a choice made in the other window over a card clicked here, which can then be clicked again', async () => {
+    const use = vi.fn(() => Promise.resolve({ ...STATUS, chosen: 'off' }));
+    const { user, emit } = await shown({ chosen: 'openai' }, { use });
+    await user.click(screen.getByRole('radio', { name: /Off/ }));
+    emit({ ...STATUS, chosen: 'local' });
+    expect(screen.getByRole('radio', { name: /On this PC/ })).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: /Off/ }));
+    expect(use).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes away the Electron app’s monthly limit, which keeps the key from being used', async () => {
+    const { llm, user } = await shown({ chosen: 'openai', limit: 5 });
+    expect(
+      screen.getByText('Your $5 monthly limit can’t be counted here, so your key isn’t used.'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Remove limit' }));
+    expect(llm.act).toHaveBeenCalledWith({ removeLimit: true });
+  });
+
+  it('says that Ollama isn’t running rather than "Ready."', async () => {
+    await shown({ chosen: 'ollama', ollama: [], ollamaModel: 'qwen3:1.7b' });
+    expect(screen.getByText('Ollama isn’t running.')).toBeInTheDocument();
+    expect(screen.queryByText('Ready.')).not.toBeInTheDocument();
+  });
+
   it('shows the Ollama model in use, and picks it again when Ollama is chosen', async () => {
     const { llm, user } = await shown({
       chosen: 'off',

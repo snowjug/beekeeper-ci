@@ -261,6 +261,7 @@ fn remove_others(folder: &Path, keep: &str) {
     }
 }
 
+/// In a notification, not in the bar: a toast that waited there covered the buttons of its questions (c-ui 111039 F2).
 fn announce(app: &AppHandle, version: &str) {
     // Focus mode holds back what arrives by itself; Settings still says that the update is ready.
     let desk = app.state::<Desk>();
@@ -272,14 +273,8 @@ fn announce(app: &AppHandle, version: &str) {
     {
         return;
     }
-    let toast = json!({ "title": "Update ready", "message": format!("Beekeeper {version} is downloaded."),
-        "tone": "success", "action": { "label": "Restart", "id": "install-update" } });
-    shell::send(app, ASSISTANT, "toast:show", toast);
-    desk::notify(
-        app,
-        "Update ready",
-        "Open Settings > Updates to install it.",
-    );
+    let words = format!("Beekeeper {version} is downloaded. Install it in Settings > Updates.");
+    desk::notify(app, "Update ready", &words);
 }
 
 /// "Restart to update": the downloaded installer runs and the app ends for it, once all it holds is on the disk.
@@ -326,6 +321,6 @@ pub fn install(app: &AppHandle) {
         inner.ready = None;
         tell(app, &mut inner, failed(said));
     }
-    // In a notification: the bar's Restart is pressed with Settings closed.
+    // In a notification: the Updates page may be closed by now.
     desk::notify(app, "Not updated", said);
 }

@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from '@renderer/components/Button';
 import { Segmented, SelectField } from '@renderer/components/forms';
 import { Icon } from '@renderer/components/Icon';
@@ -182,7 +182,15 @@ function OllamaPanel({ setup, status }: { setup: SmartSetupController; status: L
           onChange={(model) => void setup.use({ kind: 'ollama', model })}
         />
       ) : null}
-      {status.chosen === 'ollama' && !setup.busy ? <Done>Ready.</Done> : null}
+      {status.chosen === 'ollama' && !setup.busy ? (
+        configured && status.ollama.includes(configured) ? (
+          <Done>Ready.</Done>
+        ) : (
+          <p role="status" className="text-[12.5px] text-warning-text">
+            {status.ollama.length === 0 ? 'Ollama isn’t running.' : 'That model isn’t on this PC.'}
+          </p>
+        )
+      ) : null}
     </div>
   );
 }
@@ -275,11 +283,33 @@ function LocalOnly({ setup, status }: { setup: SmartSetupController; status: Llm
   );
 }
 
+/** The Electron app's monthly limit, under which this app, which cannot count it, asks no model in the cloud. */
+function Limit({ setup, limit }: { setup: SmartSetupController; limit: number }) {
+  return (
+    <div className="flex items-center gap-3 rounded-card border border-line bg-raised px-3.5 py-3">
+      <p role="status" className="min-w-0 flex-1 text-[12.5px] text-warning-text">
+        Your ${limit} monthly limit can’t be counted here, so your key isn’t used.
+      </p>
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={setup.busy}
+        onClick={() => setup.act({ removeLimit: true })}
+      >
+        Remove limit
+      </Button>
+    </div>
+  );
+}
+
 /** The one-click choice of what answers beyond the built-in commands: the app's own model, a key, Ollama or nothing. */
 export function SmartSetup({ setup }: { setup: SmartSetupController }) {
   const { status, error } = setup;
   const group = useId();
   const [open, setOpen] = useState<Card | null>(null);
+  const chosen = status?.chosen;
+  // A card opened here holds only until the choice changes, here or in the other setup window.
+  useEffect(() => setOpen(null), [chosen]);
   const alert = error ? (
     <p role="alert" className="text-[13.5px] text-danger">
       {error}
@@ -357,6 +387,9 @@ export function SmartSetup({ setup }: { setup: SmartSetupController }) {
       {shown === 'ollama' ? <OllamaPanel setup={setup} status={status} /> : null}
       {status.chosen && status.chosen !== 'off' ? <ActPanel setup={setup} status={status} /> : null}
       {status.localOnly || cloud ? <LocalOnly setup={setup} status={status} /> : null}
+      {cloud && !status.localOnly && typeof status.limit === 'number' ? (
+        <Limit setup={setup} limit={status.limit} />
+      ) : null}
       {alert}
     </div>
   );

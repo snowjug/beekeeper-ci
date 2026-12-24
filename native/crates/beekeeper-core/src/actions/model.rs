@@ -56,19 +56,10 @@ pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, 
     }
     // Words about the user's own things, or with a password or key in them, go to no model off this PC.
     let private = keeps_said(text) || holds_value(text);
-    let may_ask: Vec<&Provider> = providers
+    let mut failed = false;
+    for provider in providers
         .iter()
         .filter(|provider| provider.local || !private)
-        .collect();
-    // Only the spending limit keeps them all out: that is said.
-    let over_limit = !may_ask.is_empty()
-        && !may_ask
-            .iter()
-            .any(|provider| llm::within_limit(provider, settings));
-    let mut failed = false;
-    for provider in may_ask
-        .into_iter()
-        .filter(|provider| llm::within_limit(provider, settings))
         .take(2)
     {
         match ask(provider, text, settings, run) {
@@ -78,21 +69,32 @@ pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, 
         }
     }
     let mut outcome = web::fallback(text, run);
-    let note = if failed {
+    let note = if run.ticket.ended() {
+        None
+    } else if failed {
         Some(("Your model did not answer", "Check it in Settings > AI."))
-    } else if over_limit {
+    } else if providers.is_empty() && !run.local_only && kept_off_by_limit(settings, run) {
         Some((
-            "No model in the cloud was asked",
-            "With a monthly spending limit, which is not counted here yet, only a model on this PC can answer. You can change it in Settings > AI.",
+            "Your monthly limit keeps the model off",
+            "It can't be counted here. Settings > AI can remove it.",
         ))
     } else {
         None
     };
-    if let Some((title, detail)) = note.filter(|_| !run.ticket.ended()) {
+    if let Some((title, detail)) = note {
         let card = run.status("warning", "warning", title, Some(detail));
         outcome.cards.insert(0, card);
     }
     (outcome, None)
+}
+
+/// Whether only the monthly limit keeps every model in the cloud from being asked.
+fn kept_off_by_limit(settings: &Value, run: &Run) -> bool {
+    llm::monthly_limit(settings).is_some() && {
+        let mut unlimited = settings.clone();
+        unlimited["ai"]["monthlyLimitUsd"] = Value::Null;
+        !run.platform.providers(&unlimited).is_empty()
+    }
 }
 
 /// What the model's calls came to so far.

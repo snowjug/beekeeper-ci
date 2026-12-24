@@ -93,6 +93,22 @@ fn the_models_are_asked_in_order_each_with_its_own_key() {
 }
 
 #[test]
+fn choosing_ollama_on_this_pc_keeps_the_questions_here_and_its_cloud_models_do_not() {
+    let keys = |_: &str, _: &str| Some("k".to_string());
+    let asked = |model: &str| -> Vec<String> {
+        let ai = json!({ "preferredFast": "ollama", "useAzureOpenAi": true,
+            "openAiEndpoint": "https://mine.openai.azure.com", "openAiDeployment": "d",
+            "llmProviders": [entry("ollama", "http://localhost:11434/v1", model)] });
+        providers(&settings(ai), keys, None)
+            .into_iter()
+            .map(|p| p.id)
+            .collect()
+    };
+    assert_eq!(asked("llama3.2"), ["ollama"]);
+    assert_eq!(asked("gpt-oss:120b-cloud"), ["ollama", "azure"]);
+}
+
+#[test]
 fn the_local_model_is_the_servers_archive_and_the_model_of_each_system() {
     for (os, arch, archive, server) in [
         ("windows", "x86_64", "runtime.zip", "llama-server.exe"),

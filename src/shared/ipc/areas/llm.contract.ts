@@ -31,6 +31,8 @@ export const llmActSchema = z.object({
   confirm: z.enum(['ask', 'ask-risky']).optional(),
   /** "Keep questions on this PC" (`ai.localOnly`), switched from the setup. */
   localOnly: z.boolean().optional(),
+  /** Takes away the Electron app's monthly limit (`ai.monthlyLimitUsd`), which the Rust app cannot count. */
+  removeLimit: z.literal(true).optional(),
 });
 
 export type LlmAct = z.infer<typeof llmActSchema>;
@@ -44,6 +46,8 @@ export interface LlmStatus {
   confirm: AutonomyLevel;
   /** "Keep questions on this PC": a model in the cloud is not asked. */
   localOnly: boolean;
+  /** The monthly limit on models in the cloud, in dollars, under which none is asked here; null without one. */
+  limit?: number | null;
   local: {
     state: 'unsupported' | 'missing' | 'downloading' | 'starting' | 'ready' | 'error';
     receivedBytes: number;

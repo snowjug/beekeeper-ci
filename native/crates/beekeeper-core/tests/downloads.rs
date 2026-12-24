@@ -278,6 +278,32 @@ fn a_cancel_leaves_the_pack_missing_and_its_part_for_the_next_time() {
 }
 
 #[test]
+fn asked_for_again_while_a_cancel_ends_it_a_download_goes_on_after_it() {
+    let encoder = data(3000);
+    let dir = folder("cancel-again");
+    let server = Arc::new(Server::with(&[("encoder.onnx", &encoder)]));
+    let meet = Arc::new(Barrier::new(2));
+    server.fail(Fault::Pause(1000, meet.clone()));
+    let pack = files_pack(&[("encoder.onnx", &encoder)]);
+    let packs = packs(&[("whisper-base", pack)], &[&dir], &server);
+
+    let run = packs.ensure("whisper-base").expect("a download");
+    meet.wait();
+    packs.cancel("whisper-base");
+    packs.ensure("whisper-base");
+    meet.wait();
+    run.wait();
+
+    // Without another ask it goes on from its part.
+    while state(&packs, "whisper-base").0 == "downloading" {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(state(&packs, "whisper-base").0, "ready");
+    assert_eq!(server.asked(), [0, 1000]);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_cancel_during_the_last_read_publishes_nothing() {
     let encoder = data(3000);
     let dir = folder("cancel-last");

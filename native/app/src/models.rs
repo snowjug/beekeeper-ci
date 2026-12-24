@@ -218,6 +218,7 @@ impl Models {
             "acts": guard::may_act(settings),
             "confirm": settings["guardian"]["autonomy"],
             "localOnly": settings["ai"]["localOnly"] == true,
+            "limit": llm::monthly_limit(settings),
             "local": self.local_state(),
             "ollama": lock(&self.ollama).clone(),
             "ollamaModel": setup::ollama_model(settings),
@@ -233,7 +234,9 @@ impl Models {
 
     /// Looks for an Ollama on this PC, then `llm:status`.
     pub fn look(&self, settings: &Value) -> Value {
-        let found = ollama_models(setup::OLLAMA);
+        let mut found = ollama_models(setup::OLLAMA);
+        // The card says "Already on this PC": Ollama's cloud models are not.
+        found.retain(|model| !llm::passed_on(model));
         *lock(&self.ollama) = found;
         self.status(settings)
     }
@@ -252,16 +255,19 @@ impl Models {
         }
         let patch = setup::patch(&app.state::<Shell>().settings(), &choice)?;
         let settings = shell::change_settings(app, SETTINGS, &patch)?;
-        if choice == Choice::Local
-            && let Some(local) = &self.local
-        {
-            lock(&local.server).failed = false;
-            if let Err(error) = fs::remove_file(&self.cancelled)
-                && error.kind() != io::ErrorKind::NotFound
-            {
-                eprintln!("The next start won't resume the download: {error}");
+        if let Some(local) = &self.local {
+            if choice == Choice::Local {
+                lock(&local.server).failed = false;
+                if let Err(error) = fs::remove_file(&self.cancelled)
+                    && error.kind() != io::ErrorKind::NotFound
+                {
+                    eprintln!("The next start won't resume the download: {error}");
+                }
+                local.packs.ensure(PACK);
+            } else {
+                // Its download ends too; chosen again, it goes on from there.
+                local.packs.cancel(PACK);
             }
-            local.packs.ensure(PACK);
         }
         // The settings apply on the main thread a moment later, and a retry changes none: the server follows the choice
         // here too (c-adv 065009 F3, F4).

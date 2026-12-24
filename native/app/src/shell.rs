@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use beekeeper_core::actions::{Platform, Ticket};
 use beekeeper_core::bar::{
     Bar, HIDE_FALLBACK_MS, HideReason, Rect, Work, accent_hex, assistant_bounds, numbered,
-    pick_screen, theme,
+    own_voice, pick_screen, theme,
 };
 use beekeeper_core::dictation::controller::{Cancel, Source};
 use beekeeper_core::hotkeys::{
@@ -97,19 +97,19 @@ pub struct Shell {
 pub struct Replying<'a> {
     bar: &'a Mutex<Bar>,
     work: Work,
-    reply: bool,
+    made: bool,
 }
 
 impl Replying<'_> {
-    /// It made something to say.
-    pub fn made_reply(&mut self) {
-        self.reply = true;
+    /// It made something to say: an answer with words, or a voice's audio.
+    pub fn made(&mut self) {
+        self.made = true;
     }
 }
 
 impl Drop for Replying<'_> {
     fn drop(&mut self) {
-        lock(self.bar).request_ended(self.work, self.reply);
+        lock(self.bar).request_ended(self.work, self.made);
     }
 }
 
@@ -225,7 +225,7 @@ impl Shell {
         Replying {
             bar: &self.bar,
             work,
-            reply: false,
+            made: false,
         }
     }
 
@@ -461,19 +461,9 @@ fn show_view(app: &AppHandle, source: &str, view: Option<&str>) {
     }
 }
 
-/// Whether the bar's page would say a reply in a voice of its own: Windows', Azure's, or Windows' while the natural
-/// voice is not there.
-fn own_voice(app: &AppHandle) -> bool {
-    let settings = app.state::<Shell>().settings();
-    let voice = &settings["voice"];
-    voice["ttsEnabled"] != false
-        && (matches!(voice["ttsEngine"].as_str(), Some("system" | "azure"))
-            || !app.state::<Speech>().speaks())
-}
-
 pub fn hide(app: &AppHandle, reason: HideReason) {
     let shell = app.state::<Shell>();
-    let own_voice = own_voice(app);
+    let own_voice = own_voice(&shell.settings()["voice"], app.state::<Speech>().speaks());
     lock(&shell.bar).set_own_voice(own_voice);
     let busy = shell.busy();
     let Some(turn) = lock(&shell.bar).hide(busy) else {
@@ -1262,7 +1252,8 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     }
 }
 
-/// The Electron app's saved keys come over once (PRIVACY.md); after a file that cannot be read, at the next start.
+/// The Electron app's saved keys come over once (PRIVACY.md); after a file that cannot be read or a key that cannot be
+/// opened, at the next start.
 fn import_keys(data: &Path, electron: Option<&Path>, settings: &Value) {
     let marker = data.join("keys-imported");
     let Some(electron) = electron.filter(|_| !marker.exists()) else {
@@ -1298,7 +1289,15 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             eprintln!("The old app is waited for again at the next start: {error}");
         }
         let settings = app.state::<Shell>().settings();
-        import_keys(&data, electron.as_deref(), &settings);
+        // The settings name the keys' addresses: while another program holds them, the keys wait for the next start.
+        let stored = app.state::<Shell>().settings_file().and_then(|file| {
+            let mut stored = None;
+            file.read(|read| stored = Some(read));
+            stored
+        });
+        if let Some(stored) = stored {
+            import_keys(&data, electron.as_deref(), &stored);
+        }
         // Once: without a window or a tour, the install would seem to have done nothing.
         if first && let Some(words) = beekeeper_core::setup::welcome(&settings) {
             desk::notify(app, "Beekeeper", words);

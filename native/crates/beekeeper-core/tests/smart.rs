@@ -857,6 +857,21 @@ fn with_keep_questions_here_or_private_words_a_model_sends_nothing_off_this_pc()
 }
 
 #[test]
+fn a_monthly_limit_that_cannot_be_counted_keeps_cloud_models_off_until_taken_away() {
+    let mut settings = cloud();
+    settings["ai"]["monthlyLimitUsd"] = json!(5);
+    let fake = Fake {
+        keyed: true,
+        ..Fake::default()
+    };
+    let answer = say(&fake, "why is the sky blue", &settings);
+    assert!(fake.posts.borrow().is_empty(), "{:?}", fake.posts);
+    assert_eq!(titles(&answer)[0], "Your monthly limit keeps the model off");
+    let patch = setup::act_patch(&json!({ "removeLimit": true })).unwrap();
+    assert_eq!(patch, json!({ "ai": { "monthlyLimitUsd": null } }));
+}
+
+#[test]
 fn a_question_before_the_chosen_model_is_ready_says_so_and_searches_nothing() {
     let settings =
         json!({ "ai": { "agentEnabled": true, "localModel": true, "preferredFast": "local" } });
@@ -983,7 +998,7 @@ fn with_a_monthly_spending_limit_only_a_model_on_this_pc_is_asked() {
         };
         let answer = say(&fake, question, &settings);
         assert!(fake.posts.borrow().is_empty(), "{:?}", fake.log.borrow());
-        assert_eq!(titles(&answer)[0], "No model in the cloud was asked");
+        assert_eq!(titles(&answer)[0], "Your monthly limit keeps the model off");
     }
     // A model on this PC is free.
     settings["ai"]["llmProviders"]
@@ -1370,6 +1385,33 @@ fn the_warm_up_reads_what_every_request_begins_with() {
     assert_eq!(warm["messages"][0], request["messages"][0]);
     assert_eq!(warm["tools"], request["tools"]);
     assert_eq!(warm["max_tokens"], 1);
+}
+
+#[test]
+fn openai_models_that_take_tools_only_without_reasoning_are_asked_without_it() {
+    let effort = |base: &str, model: &str, may_act: bool| {
+        let provider = Provider {
+            id: "m".into(),
+            base_url: base.into(),
+            model: model.into(),
+            key: None,
+            local: false,
+        };
+        let post = smart::request(
+            &provider,
+            "open that",
+            "Monday",
+            &Snapshot::default(),
+            may_act,
+        );
+        serde_json::from_str::<Value>(&post.body).unwrap()["reasoning_effort"].clone()
+    };
+    let openai = "https://api.openai.com/v1";
+    assert_eq!(effort(openai, "gpt-6-luna", true), "none");
+    assert_eq!(effort(openai, "gpt-6-luna", false), Value::Null);
+    assert_eq!(effort(openai, "gpt-4.1-mini", true), Value::Null);
+    let claude = effort("https://api.anthropic.com/v1", "claude-haiku-5-5", true);
+    assert_eq!(claude, Value::Null);
 }
 
 #[test]
