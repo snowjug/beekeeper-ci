@@ -112,15 +112,13 @@ impl Vosk {
 
     pub fn model(&self, folder: &Path) -> Result<Model, VoskError> {
         let missing = || VoskError::Model(folder.to_path_buf());
-        let path = narrow(folder)
-            .to_str()
-            .and_then(|p| CString::new(p).ok())
-            .ok_or_else(missing)?;
-        // SAFETY: a NUL-terminated path.
-        let raw = unsafe { (self.api.model_new)(path.as_ptr()) };
-        if raw.is_null() {
-            return Err(missing());
-        }
+        let raw = open_model(folder, |path| {
+            let path = path.to_str().and_then(|p| CString::new(p).ok())?;
+            // SAFETY: a NUL-terminated path.
+            Some(unsafe { (self.api.model_new)(path.as_ptr()) })
+        })
+        .filter(|raw| !raw.is_null())
+        .ok_or_else(missing)?;
         Ok(Model {
             api: Arc::clone(&self.api),
             raw,
@@ -128,46 +126,58 @@ impl Vosk {
     }
 }
 
-/// The folder as libvosk's C runtime takes it. Its file calls may read a path in the system's code page whatever the
-/// app's manifest says, so on Windows a folder with other letters is given by its short (8.3) name, which is ASCII.
+/// What libvosk is given for a model folder, and the folder it is relative to. Its C runtime may read a path in the
+/// system's code page whatever the app's manifest says, so a folder with other letters is given by its short (8.3) name,
+/// which is ASCII; where the volume keeps none, by its own name, with its parent made the current folder.
+#[cfg(any(windows, test))]
+fn reachable(folder: &Path, short: Option<PathBuf>) -> (Option<&Path>, PathBuf) {
+    let ascii = |path: &Path| path.to_str().is_some_and(str::is_ascii);
+    if ascii(folder) {
+        return (None, folder.to_path_buf());
+    }
+    if let Some(short) = short.filter(|short| ascii(short)) {
+        return (None, short);
+    }
+    match (folder.parent(), folder.file_name()) {
+        (Some(parent), Some(name)) if ascii(Path::new(name)) => (Some(parent), name.into()),
+        _ => (None, folder.to_path_buf()),
+    }
+}
+
+/// Opens the model in `folder` with `open`, which is given the path as `reachable` says.
 #[cfg(windows)]
-fn narrow(folder: &Path) -> PathBuf {
+fn open_model<T>(folder: &Path, open: impl FnOnce(&Path) -> T) -> T {
+    let (within, path) = reachable(folder, short_name(folder));
+    // The current folder is the whole process's: the app gives no other path relative to it.
+    let back = within.and_then(|parent| {
+        let back = std::env::current_dir().ok()?;
+        std::env::set_current_dir(parent).ok()?;
+        Some(back)
+    });
+    let opened = open(&path);
+    if let Some(back) = back {
+        let _ = std::env::set_current_dir(back);
+    }
+    opened
+}
+
+#[cfg(not(windows))]
+fn open_model<T>(folder: &Path, open: impl FnOnce(&Path) -> T) -> T {
+    open(folder)
+}
+
+#[cfg(windows)]
+fn short_name(folder: &Path) -> Option<PathBuf> {
     use std::ffi::OsString;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
 
     use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
 
-    if folder.to_str().is_some_and(str::is_ascii) {
-        return folder.to_path_buf();
-    }
     let wide: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
     let mut short = vec![0; 32_768];
     // SAFETY: a NUL-terminated path, and a buffer of the length that is given.
     let length = unsafe { GetShortPathNameW(wide.as_ptr(), short.as_mut_ptr(), 32_768) } as usize;
-    if length == 0 || length >= short.len() {
-        return folder.to_path_buf();
-    }
-    PathBuf::from(OsString::from_wide(&short[..length]))
-}
-
-#[cfg(not(windows))]
-fn narrow(folder: &Path) -> PathBuf {
-    folder.to_path_buf()
-}
-
-#[cfg(all(test, windows))]
-mod tests {
-    #[test]
-    fn a_folder_with_other_letters_is_given_by_its_short_name() {
-        let folder = std::env::temp_dir().join(format!("beekeeper-\u{915}-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).expect("a folder");
-        let given = super::narrow(&folder);
-        std::fs::remove_dir(&folder).expect("removed");
-        // A volume may keep no short names: then there is none to give.
-        if given != folder {
-            assert!(given.to_str().is_some_and(str::is_ascii), "{given:?}");
-        }
-    }
+    (length > 0 && length < short.len()).then(|| OsString::from_wide(&short[..length]).into())
 }
 
 pub struct Model {
@@ -288,5 +298,41 @@ impl Recognizer {
             .ok()
             .and_then(|value| value["partial"].as_str().map(str::to_string))
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::reachable;
+
+    #[test]
+    fn libvosk_is_only_given_an_ascii_path() {
+        let folder = Path::new("/users/\u{915}/models/vosk-model-small-en-us-0.15");
+        let short = PathBuf::from("/users/U~1/models/VOSK-M~1.15");
+        assert_eq!(
+            reachable(folder, Some(short.clone())),
+            (None, short.clone())
+        );
+        // A volume that keeps no short names gives the long one back.
+        assert_eq!(
+            reachable(folder, Some(folder.into())),
+            (folder.parent(), "vosk-model-small-en-us-0.15".into())
+        );
+        let plain = Path::new("/users/me/models/vosk");
+        assert_eq!(reachable(plain, Some(short)), (None, plain.into()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_with_other_letters_has_an_ascii_short_name_where_the_volume_keeps_them() {
+        let folder = std::env::temp_dir().join(format!("beekeeper-\u{915}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let given = super::short_name(&folder);
+        std::fs::remove_dir(&folder).expect("removed");
+        if let Some(given) = given.filter(|given| *given != folder) {
+            assert!(given.to_str().is_some_and(str::is_ascii), "{given:?}");
+        }
     }
 }
