@@ -1,8 +1,9 @@
 //! The capture shortcuts of the built app on real Windows: Alt+Shift+S puts Capture Studio on the screen and
-//! Alt+Shift+C Circle to Search, each is photographed, and Esc takes it away again. Only on a CI machine
-//! (`GITHUB_ACTIONS`): it presses global shortcuts. The pictures go to `native-result/shots/`, with the app's log, its
-//! own stage times and the time until each window was up (of a debug build, its PNG encoder optimised); the log is
-//! named as a picture, as CI keeps only pictures from there.
+//! Alt+Shift+C Circle to Search, each is photographed, and Esc takes it away again. The first time, a region is also
+//! circled, for Windows to read its text. Only on a CI machine (`GITHUB_ACTIONS`): it presses global shortcuts and the
+//! mouse. The pictures go to `native-result/shots/`, with the app's log, its own stage times and the time until each
+//! window was up (of a debug build, its PNG encoder optimised); the log is named as a picture, as CI keeps only
+//! pictures from there.
 #![cfg(windows)]
 
 use std::fs::{self, File};
@@ -16,9 +17,12 @@ use beekeeper_core::actions::Platform;
 use beekeeper_platform::SystemPlatform;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    KEYEVENTF_KEYUP, VK_ESCAPE, VK_MENU, VK_SHIFT, keybd_event,
+    KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_ESCAPE, VK_MENU, VK_SHIFT,
+    keybd_event, mouse_event,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, IsWindowVisible};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    FindWindowW, GetSystemMetrics, IsWindowVisible, SM_CXSCREEN, SM_CYSCREEN, SetCursorPos,
+};
 
 /// Name, window title and the key of its Alt+Shift shortcut.
 const OVERLAYS: [(&str, &str, u8); 2] = [
@@ -69,6 +73,25 @@ fn press(keys: &[u8]) {
     }
 }
 
+/// The left button dragged over the middle of the screen, in steps that a page sees as one stroke.
+fn drag() {
+    // SAFETY: questions about the screen, then the pointer moved and its button pressed and let go.
+    unsafe {
+        let (width, height) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        let (from_x, from_y) = (width / 16, height / 5);
+        let (across, down) = (width * 5 / 8, height * 7 / 20);
+        SetCursorPos(from_x, from_y);
+        thread::sleep(Duration::from_millis(50));
+        mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+        for step in 1..=20 {
+            thread::sleep(Duration::from_millis(16));
+            SetCursorPos(from_x + across * step / 20, from_y + down * step / 20);
+        }
+        thread::sleep(Duration::from_millis(50));
+        mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+    }
+}
+
 #[test]
 fn the_shortcuts_put_capture_studio_and_circle_to_search_on_the_screen_and_esc_takes_them_away() {
     if std::env::var_os("GITHUB_ACTIONS").is_none() {
@@ -114,6 +137,13 @@ fn the_shortcuts_put_capture_studio_and_circle_to_search_on_the_screen_and_esc_t
             thread::sleep(Duration::from_millis(1500));
             let picture = platform.capture_screen().expect("a screenshot");
             fs::write(shots.join(format!("rust-{name}-{round}.png")), picture.png).unwrap();
+            if name == "circle" && round == 1 {
+                drag();
+                // For Windows to read the text, and the page to show what it read.
+                thread::sleep(Duration::from_secs(3));
+                let picture = platform.capture_screen().expect("a screenshot");
+                fs::write(shots.join("rust-circle-read.png"), picture.png).unwrap();
+            }
             assert!(visible(title), "{title} did not stay");
             press(&[VK_ESCAPE as u8]);
             wait(
