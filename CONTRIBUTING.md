@@ -58,6 +58,25 @@ src/shared      Types, zod IPC contracts and pure helpers used by both sides
 - **Animations** use transforms and opacity, springs from `src/renderer/motion/tokens.ts`, and must
   respect `prefers-reduced-motion`.
 
+The **Rust app** in `native/` (what it does so far: `native/PARITY.md`):
+
+```
+native/crates/beekeeper-core      commands, actions, context, memory, the model's tools; the PC through Platform
+native/crates/beekeeper-platform  the system behind the Platform trait: windows, apps, sound, capture, sealed files
+native/crates/beekeeper-speech    the wake word, live and whole-utterance recognition, the natural voice
+native/app                        the Tauri shell (windows, tray, shortcuts, IPC); its pages are src/renderer's
+```
+
+- A request: the wake word or a shortcut, live recognition whose end `core::pace` decides (a whole command, or one that
+  is often said as it stands, at once), `core::commands` (rules, no network), then `core::actions` on `Platform`. Only
+  what no command takes goes to a model (`core::smart`), which acts through the same actions, confirmations and Guardian.
+- **Speed:** nothing that a request waits for is made on its path. The parser's patterns, the app list and the speech
+  models are warmed at start, no shell is started to run a command, and a slow list is served as known while it is read
+  again. The budgets and their CI checks are in `native/PARITY.md`, "Speed".
+- A new command: its words in `core/src/commands`, what it does in `core/src/actions`, anything of the system behind
+  `Platform` with a "not here yet" default. Where the Electron app does the same, its cases are generated into the Rust
+  tests (`node native/gen/phrases.mjs && node native/gen/generate.mjs`).
+
 ## Pull requests
 
 - Keep changes focused; use conventional commits (`feat(circle): ...`, `fix(voice): ...`).
