@@ -1671,7 +1671,10 @@ architecture is built around "renderers cannot do anything the main process has 
   message reaches a style, and there is no new channel (`theme:changed` and `app:info` carry the look).
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
-  run ("More info" > "Run anyway"). Verify downloads against the release page.
+  run ("More info" > "Run anyway"). Verify downloads against the release page. The Rust app's release build takes its
+  installer from the same releases over HTTPS, checks the size and SHA-256 that GitHub lists (again right before it runs
+  it), keeps it only under its own data folder, and installs it only when you press "Restart to update"; it installs for
+  the user, never elevated.
 - **What Beekeeper can put back is a closed register, and only you ask for the undo (GU-18).** `src/shared/guardian/rollback.ts` lists, as the catalogue of the
   kinds of step is listed, what can be undone and how: a kind that is not there cannot be recorded, so no tool promises an undo that nothing carries out. What it
   takes to put each thing back is a strict schema of numbers, ids and paths (never a word of a person), checked when it is recorded and again when it is read.

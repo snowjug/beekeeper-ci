@@ -43,6 +43,9 @@ const ANSWERED = new Set([
   'speech:removePack',
   'speech:status',
   'speech:synthesize',
+  'updates:check',
+  'updates:install',
+  'updates:state',
   'voice:modelCancel',
   'voice:modelEnsure',
   'voice:modelRemove',
@@ -95,6 +98,7 @@ describe('the settings window of the Rust app', () => {
       'Memory',
       'Privacy',
       'Guardian',
+      'Updates',
       'About',
     ]);
     for (const [page, title] of [
@@ -107,6 +111,7 @@ describe('the settings window of the Rust app', () => {
       ['Memory', 'Memory'],
       ['Privacy', 'Privacy'],
       ['Guardian', 'Guardian'],
+      ['Updates', 'Updates'],
       ['About', 'About'],
     ] as const) {
       await user.click(screen.getByRole('tab', { name: page }));

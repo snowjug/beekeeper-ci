@@ -23,7 +23,7 @@ can't be read.
 | 5    | Bees, guardian                                  | not yet            |
 | 5    | Focus mode                                      | not yet            |
 | 5    | Start at sign-in (its tray)                     | done               |
-| 5    | Installer, updates                              | not yet            |
+| 5    | Installer, updates                              | done (see below)   |
 
 The wake word wakes as often as the Electron app's on the same audio (98% of synthesized sayings; 5.5% of near-phrases;
 none in 1.5 hours of read speech or an hour of noise), about as the phrase ends (on the synthesized recordings, within
@@ -74,6 +74,16 @@ private session: a window of the system lists every step, and OK runs them, as G
 asked for, or a tool that only the Electron app has, runs nothing. Keeping, editing, offering and timing workflows stay
 in the Electron app.
 
+## Installing and updating
+
+A release adds `Beekeeper-Rust-Setup-<version>.exe` (Windows, x64) to the Electron app's GitHub release
+(`.github/workflows/release.yml`). It installs for you alone, without elevation, as "Beekeeper Rust" beside the Electron
+app; it is unsigned, so SmartScreen warns on its first run. A release build updates itself as the Electron app does: it
+asks GitHub shortly after starting and every six hours (Settings > Updates, "Update automatically") or when you press
+"Check for updates", downloads a newer installer, checks its size and SHA-256 against what GitHub lists, and runs it when
+you press "Restart to update". Unlike the Electron app it installs nothing by itself when you quit. The CI's "Rust
+Preview" and development builds don't update themselves.
+
 ## Taking over from the Electron app
 
 On Windows a release build never ends a running Electron app, as what it holds back is saved for sure only when it is
@@ -88,7 +98,7 @@ history (bar and Settings) and of the notes (Settings) also delete the Electron 
 
 The tray's **Settings**, "open settings" and the bar's **Settings** open the Electron app's settings window with the pages
 of what the Rust app does: General, Voice, Hotkeys, Circle to Search, Capture Studio, Dictation, AI, Memory, Privacy,
-Guardian and About. A change is written to the settings file at once, and applies to the Rust app from then on. What
+Guardian, Updates and About. A change is written to the settings file at once, and applies to the Rust app from then on. What
 restricts Beekeeper (the microphone, wake word or dictation turned off, Guardian, privacy, "Keep questions on this PC")
 also applies when the file cannot be written, for as long as the app runs. Rows for what the Rust app lacks are not
 shown.
