@@ -81,8 +81,8 @@ A release adds `Beekeeper-Rust-Setup-<version>.exe` (Windows, x64) to the Electr
 app; it is unsigned, so SmartScreen warns on its first run. A release build updates itself as the Electron app does: it
 asks GitHub shortly after starting and every six hours (Settings > Updates, "Update automatically") or when you press
 "Check for updates", downloads a newer installer, checks its size and SHA-256 against what GitHub lists, and runs it when
-you press "Restart to update". Unlike the Electron app it installs nothing by itself when you quit. The CI's "Rust
-Preview" and development builds don't update themselves.
+you press "Restart to update", once your notes, timers and history are saved. Unlike the Electron app it installs
+nothing by itself when you quit. The CI's "Rust Preview" and development builds don't update themselves.
 
 ## Taking over from the Electron app
 

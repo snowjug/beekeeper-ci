@@ -1995,7 +1995,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   questions on this PC" on, or the app's own model chosen, a request that no command reads is not sent to a search engine
   or a model off this PC; with the toggle on a model sends nothing off it, and with the model on this PC, what a model
   would send is asked about first, with the words in the question (for weather with no place, the saved city, or that the
-  PC is found from its internet address), in read-only mode too, where the yes is taken: a look-up changes nothing.
+  PC is found from its internet address and any saved city used if that fails), in read-only mode too, where the yes is
+  taken: a look-up changes nothing. Under "Suggest only" it is said instead, with no button.
 - A request that no command reads goes to a language model when one is set up (`ai.llmProviders`, Azure, or the app's
   own server on this PC), to one off this PC only with "Keep questions on this PC" off and the app's own model not chosen
   and, for words about your own things, never. It carries the words, the day and time, the program in front (never a
