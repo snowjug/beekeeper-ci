@@ -274,17 +274,13 @@ fn same_words(a: &str, b: &str) -> bool {
     words_of(a) == words_of(b)
 }
 
-/// Whether `new` says all that `old` does, and maybe more: its words as they were ("the" aside, which a recogniser takes
+/// Whether `new` says all that `old` does, and maybe more: its words as they were (articles aside, which a recogniser takes
 /// back and adds as it hears on), or, where it has more of them, in their order but for one word of three or more (one in
-/// five of long ones) that was only heard better: an article, or a word that begins the same ("fifty", "fifteen"). What
-/// cannot be taken back, such as closing, only ever goes on.
+/// five of long ones) that was only heard better, beginning the same ("fifty", "fifteen"). What cannot be taken back, such
+/// as closing, only ever goes on.
 fn goes_on_from(old: &str, new: &str) -> bool {
     let (heard, again) = (words_of(old), words_of(new));
-    let bare = |words: &[String]| {
-        let words = words.iter().filter(|word| *word != "the");
-        words.cloned().collect::<Vec<_>>()
-    };
-    let (old, new) = (bare(&heard), bare(&again));
+    let (old, new) = (without_articles(&heard), without_articles(&again));
     if old.is_empty() {
         return again.starts_with(&heard);
     }
@@ -295,27 +291,38 @@ fn goes_on_from(old: &str, new: &str) -> bool {
         return false;
     }
     let kept = kept_in_order(&old, &new);
-    let lost: Vec<usize> = (0..old.len()).filter(|&at| !kept[at]).collect();
-    lost.len() <= (old.len() / 5).max(1) && lost.iter().all(|&at| heard_better(&old, at, &new))
+    let lost: Vec<&String> = (0..old.len())
+        .filter(|&at| !kept[at])
+        .map(|at| &old[at])
+        .collect();
+    lost.len() <= (old.len() / 5).max(1) && lost.iter().all(|word| heard_better(word, &new))
 }
 
 /// Commands that act on what they name, at once and for good.
 const ONLY_GOES_ON: &[&str] = &["close", "delete", "exit", "kill", "quit", "remove"];
-/// Words after which "a" or "an" is a quantity or a time of day, not an article.
+/// Words before which "a" or "an" is a quantity or a time of day, not an article.
 #[rustfmt::skip]
 const COUNTED: &[&str] = &[
     "day", "days", "hour", "hours", "m", "min", "mins", "minute", "minutes", "percent", "sec", "secs", "second",
     "seconds", "week", "weeks",
 ];
 
-/// Whether the word of `old` at `at`, gone from `new`, is an article or was heard better there.
-fn heard_better(old: &[String], at: usize, new: &[String]) -> bool {
-    let word = &old[at];
-    if word == "a" || word == "an" {
-        return old
+fn without_articles(words: &[String]) -> Vec<String> {
+    let article = |at: usize| match words[at].as_str() {
+        "the" => true,
+        "a" | "an" => words
             .get(at + 1)
-            .is_none_or(|next| !COUNTED.contains(&next.as_str()));
-    }
+            .is_none_or(|next| !COUNTED.contains(&next.as_str())),
+        _ => false,
+    };
+    (0..words.len())
+        .filter(|&at| !article(at))
+        .map(|at| words[at].clone())
+        .collect()
+}
+
+/// Whether a word gone from `new` was only heard better there: one of its words begins the same.
+fn heard_better(word: &str, new: &[String]) -> bool {
     let start = |word: &str| word.chars().take(3).collect::<String>();
     word.chars().count() >= 4
         && new
