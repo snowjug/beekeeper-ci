@@ -19,12 +19,12 @@ use beekeeper_platform::SystemPlatform;
 use beekeeper_platform::documents;
 use chrono::Utc;
 use serde_json::{Value, json};
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::NewWindowResponse;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Theme, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, Window, WindowEvent,
+    WebviewWindowBuilder, Window, WindowEvent, Wry,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
@@ -394,12 +394,13 @@ fn other_pages(app: &AppHandle) -> impl Iterator<Item = &'static str> {
         .filter(|page| app.get_webview_window(page).is_some())
 }
 
-/// `settings:update`: written into the settings file and applied at once; the settings as the window of `role` sees them.
+/// `settings:update`, also for the tray's wake-word switch: written into the settings file and applied at once; the
+/// settings as the window of `role` sees them.
 pub fn change_settings(app: &AppHandle, role: &str, patch: &Value) -> Result<Value, String> {
     let file = settings_file().ok_or("There is no folder for the settings.")?;
     let (next, written) = documents::change_settings(&file, patch, Utc::now().timestamp_millis())?;
-    // Turned on in the first-run screen, the wake word gets its model, which it can't listen without.
-    if role == ONBOARDING && patch["voice"]["wakeWord"] == true {
+    // Turned on, the wake word gets its model, which it can't listen without.
+    if patch["voice"]["wakeWord"] == true {
         app.state::<Wake>().ensure_model(app);
     }
     let applied = next.clone();
@@ -557,10 +558,62 @@ fn unregister_shortcuts(app: &AppHandle, settings: &Value) {
     }
 }
 
+/// The tray's switch of the wake word, kept in step with the settings.
+struct WakeSwitch(CheckMenuItem<Wry>);
+
+fn wake_word_on(settings: &Value) -> bool {
+    settings["voice"]["wakeWord"] == true
+}
+
+fn show_wake_switch(app: &AppHandle, settings: &Value) {
+    if let Some(switch) = app.try_state::<WakeSwitch>()
+        && let Err(error) = switch.0.set_checked(wake_word_on(settings))
+    {
+        eprintln!("The tray could not show the wake word: {error}");
+    }
+}
+
+/// The menu has ticked or cleared the box already: the choice is written as the first-run screen writes it.
+fn switch_wake_word(app: &AppHandle) {
+    let on = app.state::<WakeSwitch>().0.is_checked().unwrap_or(false);
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let patch = json!({ "voice": { "wakeWord": on } });
+        if let Err(why) = change_settings(&app, ASSISTANT, &patch) {
+            desk::notify(&app, "Beekeeper", &why);
+        }
+        // Queued after the change is applied: the box shows what holds.
+        on_main(&app, |app| {
+            show_wake_switch(app, &app.state::<Shell>().settings())
+        });
+    });
+}
+
+/// The first-run screen again, the only settings that this app has a window for. It is not built inside an event
+/// handler, where WebView2 deadlocks.
+fn open_tour(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = onboarding::open(&app) {
+            eprintln!("The first-run screen could not be opened: {error}");
+        }
+    });
+}
+
 fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
     let screenshot = MenuItem::with_id(app, "capture", "Capture screen", true, None::<&str>)?;
     let dictate = MenuItem::with_id(app, "dictate", "Start dictation", true, None::<&str>)?;
+    let on = wake_word_on(&app.state::<Shell>().settings());
+    let wake = CheckMenuItem::with_id(
+        app,
+        "wake",
+        "Listen for the wake word",
+        true,
+        on,
+        None::<&str>,
+    )?;
+    let tour = MenuItem::with_id(app, "tour", "Welcome tour", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -569,9 +622,13 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             &screenshot,
             &dictate,
             &PredefinedMenuItem::separator(app)?,
+            &wake,
+            &tour,
+            &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
     )?;
+    app.manage(WakeSwitch(wake));
     let mut tray = TrayIconBuilder::new()
         .tooltip("Beekeeper")
         .menu(&menu)
@@ -580,6 +637,8 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             "open" => toggle(app, "tray"),
             "capture" => capture(app),
             "dictate" => dictation::toggle(app, Source::Tray),
+            "wake" => switch_wake_word(app),
+            "tour" => open_tour(app),
             "quit" => desk::quit(app),
             _ => {}
         })
@@ -613,6 +672,7 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
         register_shortcut(app);
     }
     app.state::<Wake>().apply(app, &settings);
+    show_wake_switch(app, &settings);
     if old["voice"]["microphoneAllowed"] != false && settings["voice"]["microphoneAllowed"] == false
     {
         revoke_microphone(app);

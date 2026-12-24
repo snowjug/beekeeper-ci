@@ -1843,14 +1843,14 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   (a debug build can show it with the bar, `BEEKEEPER_GLOW_DEMO`). Clicks pass through it, it never takes the keyboard,
   and only its light is drawn: everywhere else it is transparent. It may only hear its state.
 - It reads the Electron app's settings file and the speech models that it downloaded. It writes the settings file only
-  for its first-run screen (`settings:update` and `onboarding:finish`, which of its windows only that screen has), with
-  the app's checks of each value, the whole file replaced at once: never while another program holds it (a file that is
-  not JSON is put aside first), and never the models. It reads the settings again within a second of a change; while
-  another program holds the file, what was read before stands, and at start the locked settings (microphone off) stand
-  for it.
-- It downloads a speech model only when a page asks for one (the Download buttons of the bar and of the first-run screen,
-  and that screen's wake-word switch), into its own data folder, never the Electron app's: the Whisper packs from
-  huggingface.co (redirected to its CDN), the natural voice from the releases of `k2-fsa/sherpa-onnx` on github.com
+  for its first-run screen (`settings:update` and `onboarding:finish`, which of its windows only that screen has) and its
+  tray's wake-word switch, with the app's checks of each value, the whole file replaced at once: never while another
+  program holds it (a file that is not JSON is put aside first), and never the models. It reads the settings again within
+  a second of a change; while another program holds the file, what was read before stands, and at start the locked
+  settings (microphone off) stand for it.
+- It downloads a speech model only when asked (the Download buttons of the bar and of the first-run screen, and the
+  wake-word switches of that screen and the tray), into its own data folder, never the Electron app's: the Whisper packs
+  from huggingface.co (redirected to its CDN), the natural voice from the releases of `k2-fsa/sherpa-onnx` on github.com
   (redirected to githubusercontent.com), and the wake word's model from ccoreilly.github.io or raw.githubusercontent.com.
   Over https only, redirects too, with the system's certificates. A file takes its name only when its size and SHA-256
   are the ones pinned in the source (a part is kept to resume; a whole file that does not match is deleted). The voice's

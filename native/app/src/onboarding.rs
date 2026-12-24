@@ -12,6 +12,8 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(ONBOARDING) {
         return window.set_focus();
     }
+    // A window closed with its own button leaves its page marked as listening.
+    shell::forget_page(app, ONBOARDING);
     let page = WebviewUrl::App("onboarding/index.html".into());
     let window = WebviewWindowBuilder::new(app, ONBOARDING, page)
         .title("Welcome to Beekeeper")

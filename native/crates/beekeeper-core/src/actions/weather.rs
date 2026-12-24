@@ -633,6 +633,43 @@ fn failed(error: WeatherError, slots: &Value, run: &Run) -> Outcome {
     }
 }
 
+/// The city of a place's label ("Pune, India").
+fn city_of(place: &str) -> &str {
+    place
+        .split(',')
+        .next()
+        .map(str::trim)
+        .filter(|city| !city.is_empty())
+        .unwrap_or(place)
+}
+
+/// Today's weather where this PC is, for the daily briefing (its card's line and what is said); none without it.
+pub(super) fn today(run: &Run) -> Option<(String, String)> {
+    let forecast = forecast(run, None).ok()?;
+    let day = forecast.days.first()?;
+    let city = city_of(&forecast.place);
+    let unit = if forecast.units == "imperial" {
+        "F"
+    } else {
+        "C"
+    };
+    let (temp, high, low) = (forecast.current.temp, day.temp_max, day.temp_min);
+    let summary = forecast.current.summary.to_lowercase();
+    let chance = day.precip_chance;
+    let (rain, rain_said) = if chance >= 50 {
+        (
+            format!(", {chance}% chance of rain"),
+            format!(", with a {chance} percent chance of rain"),
+        )
+    } else {
+        Default::default()
+    };
+    Some((
+        format!("**{city}** — {temp}°{unit}, {summary} (high {high}°, low {low}°{rain})"),
+        format!("In {city} it's {temp} degrees and {summary}, with a high of {high}{rain_said}."),
+    ))
+}
+
 pub(super) fn weather(slots: &Value, run: &Run) -> Outcome {
     let forecast = match forecast(run, slots["place"].as_str()) {
         Ok(forecast) => forecast,
@@ -643,11 +680,7 @@ pub(super) fn weather(slots: &Value, run: &Run) -> Outcome {
     else {
         return failed(WeatherError::BadResponse, slots, run);
     };
-    let city = forecast
-        .place
-        .split(',')
-        .next()
-        .map_or(forecast.place.as_str(), str::trim);
+    let city = city_of(&forecast.place);
     let question = slots["question"].as_str().unwrap_or("general");
     // Named by the calendar (the label), not by its place in the list: a day without values leaves a gap there.
     let ahead = match day.label.as_str() {

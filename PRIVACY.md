@@ -206,11 +206,12 @@ service keeps is its own matter, and it bills you for it (Beekeeper does not cou
 spending limit is set for cloud models).
 
 The **Rust app** in `native/` (not in the installer yet) reads the settings file of the app and the speech models that
-it downloaded. It writes the settings file only to keep what its first-run screen is told (your choices of language,
-voice, microphone and wake word, and that the tour is done), and never changes the app's models. A model that neither app
-has is downloaded into the Rust app's own data folder, only when you ask (with the Download button of its bar or of that
-screen, or by turning the wake word on there): a plain file download from the hosts of the table below (Whisper from
-Hugging Face, the natural voice from GitHub Releases, the small model from its mirrors), checked against a pinned SHA-256.
+it downloaded. It writes the settings file only to keep what its first-run screen or its tray menu is told (your choices
+of language, voice, microphone and wake word, and that the tour is done), and never changes the app's models. A model
+that neither app has is downloaded into the Rust app's own data folder, only when you ask (with the Download button of
+its bar or of that screen, or by turning the wake word on there or in its tray): a plain file download from the hosts of
+the table below (Whisper from Hugging Face, the natural voice from GitHub Releases, the small model from its mirrors),
+checked against a pinned SHA-256.
 With the wake word on and the microphone allowed, it listens on this PC for the phrase and keeps none of the sound;
 turning either off in Settings stops it within a second or two. What you say to the bar is turned into text on this PC by
 Whisper, and its replies are spoken by the natural voice on this PC: recognizing and speaking send neither sound nor text

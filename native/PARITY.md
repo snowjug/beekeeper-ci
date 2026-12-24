@@ -2,7 +2,7 @@
 
 The Electron app stays the one to install until every row here says **done**. The Rust app reads the Electron app's
 settings file (`BEEKEEPER_USER_DATA` moves its folder, as there); a change of the file takes effect within a second or
-two. It writes the file only to keep what its first-run screen is told, never while the file can't be read.
+two. It writes the file only to keep what its first-run screen or its tray is told, never while the file can't be read.
 
 | Step | Part                                            | State              |
 | ---- | ----------------------------------------------- | ------------------ |
@@ -35,7 +35,9 @@ nothing and copies instead. ElevenLabs and Azure are not there yet.
 ## The first-run screen
 
 It opens at the start until the settings say that it was finished or skipped, and shows the Electron app's screens
-without what the Rust app lacks: no Circle to Search, no "Light" voice and no mention of a settings window.
+without what the Rust app lacks: no Circle to Search, no "Light" voice and no mention of a settings window. The tray's
+**Welcome tour** and the bar's **Settings** open it again, and the tray's **Listen for the wake word** switches the wake
+word; turned on, its model is downloaded.
 
 ## Speech models
 
@@ -74,7 +76,8 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Empty the Recycle Bin                                        | done (asks first)                     |
 | Wi-Fi, Bluetooth, display and sound settings pages           | done (Linux: GNOME)                   |
 | Help ("what can you do")                                     | done (lists what works)               |
-| Daily briefing, task status, routines, focus mode            | read, answered "Not in this version"  |
+| Daily briefing ("good morning", "brief me")                  | done                                  |
+| Task status, routines, focus mode                            | read, answered "Not in this version"  |
 | Find, organise, rename and undo files; duplicates            | read, answered "Not in this version"  |
 | Clipboard history, writing and pasting; arranging windows    | read, answered "Not in this version"  |
 | Workspaces, document summaries, Circle to Search, settings   | read, answered "Not in this version"  |

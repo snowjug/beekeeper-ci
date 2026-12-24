@@ -12,9 +12,8 @@ const MAX_SPOKEN_CHARS: usize = 3000;
 const PREVIEW_CHARS: usize = 100;
 
 /// Commands that are read but not run yet: help leaves them out, and settings-and-help, which opens what is not here.
-const NOT_LISTED: [&str; 20] = [
+const NOT_LISTED: [&str; 19] = [
     "arrange-windows",
-    "briefing",
     "circle-to-search",
     "clipboard-history",
     "clipboard-writing",
