@@ -97,6 +97,16 @@ pub fn request(
     }
 }
 
+/// What a server on this PC reads ahead once it is loaded, so that the first request is not slower than the others: the
+/// instructions and tools that every request begins with, answered with one token.
+pub fn warm_up(provider: &Provider, may_act: bool) -> Post {
+    let mut post = request(provider, ".", "", &Snapshot::default(), may_act);
+    let mut body: Value = serde_json::from_str(&post.body).unwrap_or_default();
+    body["max_tokens"] = json!(1);
+    post.body = body.to_string();
+    post
+}
+
 /// The longest answer that is read; more is a model that runs away.
 const MAX_REPLY: usize = 64 * 1024;
 

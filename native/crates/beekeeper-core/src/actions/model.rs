@@ -8,7 +8,7 @@ use crate::apps::{Decision, decide_launch, rank_apps};
 use crate::commands::Intent;
 use crate::commands::this_pc::keeps_said;
 use crate::context::Snapshot;
-use crate::llm::{self, Provider};
+use crate::llm::Provider;
 use crate::smart::guard::{self, Say};
 use crate::smart::{self, Reply, tools};
 
@@ -38,11 +38,7 @@ fn done_with(outcome: Outcome, intent: Option<Intent>) -> Answered {
 /// is no model or it had nothing for it.
 pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, Option<Intent>) {
     let platform = run.platform;
-    let providers = llm::providers(
-        settings,
-        |name, address| platform.model_key(name, address),
-        platform.own_model(),
-    );
+    let providers = platform.providers(settings);
     // Words about the user's own things go to no model off this PC.
     let private = keeps_said(text);
     let mut failed = false;

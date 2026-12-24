@@ -12,7 +12,7 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::Context;
 use beekeeper_core::context::{ActiveApp, Exchange, Recent, Snapshot};
-use beekeeper_core::llm::Provider;
+use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::smart::{self, Post, Reply, tools};
 use chrono::Utc;
@@ -64,8 +64,8 @@ impl Platform for Fake {
         self.note(format!("open {url}"));
         true
     }
-    fn model_key(&self, _: &str, _: &str) -> Option<String> {
-        self.keyed.then(|| "key".into())
+    fn providers(&self, settings: &Value) -> Vec<Provider> {
+        llm::providers(settings, |_, _| self.keyed.then(|| "key".into()), None)
     }
     fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
         Ok(vec![InstalledApp::new(
@@ -502,6 +502,30 @@ fn a_call_that_does_not_check_out_is_dropped() {
         .0,
         "convert"
     );
+}
+
+#[test]
+fn the_warm_up_reads_what_every_request_begins_with() {
+    let provider = Provider {
+        id: "local".into(),
+        base_url: "http://127.0.0.1:8080/v1".into(),
+        model: "small".into(),
+        key: None,
+        local: true,
+    };
+    let body = |post: Post| serde_json::from_str::<Value>(&post.body).unwrap();
+    let warm = body(smart::warm_up(&provider, true));
+    let snapshot = Snapshot::default();
+    let request = body(smart::request(
+        &provider,
+        "open that",
+        "Monday",
+        &snapshot,
+        true,
+    ));
+    assert_eq!(warm["messages"][0], request["messages"][0]);
+    assert_eq!(warm["tools"], request["tools"]);
+    assert_eq!(warm["max_tokens"], 1);
 }
 
 #[test]
