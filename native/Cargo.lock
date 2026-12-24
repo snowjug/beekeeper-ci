@@ -338,6 +338,7 @@ version = "0.1.0"
 dependencies = [
  "arboard",
  "beekeeper-core",
+ "chrono",
  "core-graphics",
  "png",
  "serde_json",

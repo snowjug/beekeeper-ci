@@ -78,6 +78,10 @@ const PHRASES: readonly Phrase[] = [
   exact('Try saying or typing it again', 'क्या आप दोबारा कह सकते हैं?'),
   pattern(/^Searching the web for (.+)$/, (query) => `वेब पर "${query}" खोज रहा हूँ`),
   pattern(
+    /^Searching (Google|Bing|YouTube) for (.+) in your browser$/,
+    (engine, query) => `आपके ब्राउज़र में ${engine} पर "${query}" खोज रहा हूँ`,
+  ),
+  pattern(
     /^Searching (Google|Bing|YouTube) for (.+)$/,
     (engine, query) => `${engine} पर "${query}" खोज रहा हूँ`,
   ),
@@ -96,6 +100,7 @@ const PHRASES: readonly Phrase[] = [
   ),
   exact('Opening settings', 'सेटिंग्स खोल रहा हूँ'),
   exact('Opening your dashboard', 'आपका डैशबोर्ड खोल रहा हूँ'),
+  pattern(/^Opening (.+) in your browser$/, (name) => `आपके ब्राउज़र में ${name} खोल रहा हूँ`),
   pattern(/^Opening (.+)$/, (name) => `${name} खोल रहा हूँ`),
   pattern(/^Closed (.+)$/, (name) => `${name} बंद कर दिया`),
   pattern(

@@ -1,6 +1,5 @@
-//! The operating system behind `beekeeper_core::actions::Platform`. Windows runs the Electron app's own PowerShell
-//! helpers for volume and brightness (so they behave the same) and calls Win32 for the rest; macOS and Linux use the
-//! tools of the system.
+//! The operating system behind `beekeeper_core::actions::Platform`. Windows calls Win32, COM and WinRT itself, with no
+//! program to start on the way of a command; macOS and Linux use the tools of the system.
 
 pub mod apps;
 mod browsers;
@@ -9,11 +8,11 @@ pub mod documents;
 mod http;
 pub mod ocr;
 pub mod parse;
-pub mod powershell;
 mod process;
 pub mod screen;
 pub mod shortcut;
 mod system_info;
+pub mod takeover;
 pub mod typing;
 mod wallpaper;
 
@@ -24,7 +23,19 @@ mod macos;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
+mod windows_audio;
+#[cfg(windows)]
+mod windows_brightness;
+#[cfg(windows)]
+mod windows_com;
+#[cfg(windows)]
+mod windows_media;
+#[cfg(windows)]
 mod windows_scroll;
+#[cfg(windows)]
+mod windows_shell;
+#[cfg(windows)]
+mod windows_theme;
 #[cfg(windows)]
 mod windows_typing;
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -127,7 +138,7 @@ type OpenSettings = Box<dyn Fn(Ticket) + Send + Sync>;
 type Circle = Box<dyn Fn() + Send + Sync>;
 
 pub struct SystemPlatform {
-    /// Where the Windows helpers are written and compiled.
+    /// The app's own data folder.
     data_dir: PathBuf,
     /// Pictures/Beekeeper.
     pictures: Option<PathBuf>,

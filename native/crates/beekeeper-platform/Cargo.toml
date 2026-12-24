@@ -20,6 +20,9 @@ trash = "5"
 # The system's TLS and certificates, with no C to compile.
 ureq = { version = "3.6", default-features = false, features = ["json", "native-tls-no-default"] }
 
+[dev-dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 # The X protocol in Rust, for the screenshot.
 x11rb = { version = "0.13", features = ["randr", "res", "xtest"] }
@@ -28,14 +31,27 @@ x11rb = { version = "0.13", features = ["randr", "res", "xtest"] }
 core-graphics = "0.25"
 
 [target.'cfg(windows)'.dependencies]
-# WinRT, for the OCR of Circle to Search (tauri already builds the crate).
+# WinRT and COM, which windows-sys has no interfaces for (tauri already builds the crate): Core Audio, WMI and the
+# shell's apps folder, the media session, and the OCR of Circle to Search.
 windows = { version = "0.62", features = [
   "Foundation",
   "Globalization",
   "Graphics_Imaging",
+  "Media_Control",
   "Media_Ocr",
   "Security_Cryptography",
   "Storage_Streams",
+  "Win32_Foundation",
+  "Win32_Media_Audio",
+  "Win32_Media_Audio_Endpoints",
+  "Win32_Security",
+  "Win32_System_Com",
+  "Win32_System_Ole",
+  "Win32_System_Rpc",
+  "Win32_System_Variant",
+  "Win32_System_Wmi",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
 ] }
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",

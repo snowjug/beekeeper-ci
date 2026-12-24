@@ -6,11 +6,12 @@ use beekeeper_core::hotkeys::{
 use beekeeper_core::settings;
 use serde_json::{Value, json};
 
-/// The system's shortcuts, faked: those in `others` belong to another app.
+/// The system's shortcuts, faked: those in `others` belong to another app, and those in `stuck` cannot be let go.
 #[derive(Default)]
 struct Keys {
     held: Vec<String>,
     others: Vec<&'static str>,
+    stuck: Vec<&'static str>,
 }
 
 impl hotkeys::Registry for Keys {
@@ -26,8 +27,12 @@ impl hotkeys::Registry for Keys {
         free
     }
 
-    fn unregister(&mut self, accelerator: &Accelerator) {
+    fn unregister(&mut self, accelerator: &Accelerator) -> bool {
+        if self.stuck.contains(&accelerator.shown().as_str()) {
+            return false;
+        }
         self.held.retain(|held| *held != accelerator.shown());
+        true
     }
 }
 
@@ -81,6 +86,24 @@ fn a_shortcut_that_cannot_be_had_leaves_the_old_one_and_offers_a_free_one() {
     assert_eq!(saved, None);
     assert_eq!(keys.held.len(), 4);
     assert!(keys.held.contains(&"Ctrl+Shift+Space".to_string()));
+}
+
+#[test]
+fn a_shortcut_tried_to_see_whether_it_is_free_opens_nothing_and_a_stuck_one_is_not_offered() {
+    let mut keys = registered();
+    keys.others = vec!["Ctrl+Alt+J", "Ctrl+Alt+Space"];
+    keys.stuck = vec!["Ctrl+Shift+B"];
+    let (answer, _) = set("assistant", "Ctrl+Alt+J", &mut keys);
+    let offered = answer["suggestion"].as_str().unwrap();
+    assert_ne!(offered, "Ctrl+Shift+B");
+    assert!(!keys.held.contains(&offered.to_string()));
+
+    let settings = settings::defaults();
+    let opens = |pressed: &str| hotkeys::opens_bar(&settings, |a| a == pressed);
+    assert!(opens("Control+Shift+Space"));
+    for probe in ["Control+Shift+B", "Control+Alt+Space", "Alt+Shift+S"] {
+        assert!(!opens(probe), "{probe}");
+    }
 }
 
 #[test]

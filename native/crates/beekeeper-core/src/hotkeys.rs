@@ -58,6 +58,12 @@ pub fn shortcut_of(settings: &Value, name: &str) -> Option<Accelerator> {
         .and_then(Accelerator::parse)
 }
 
+/// Whether a pressed shortcut is the assistant's, which opens the bar. Others that the system sends, such as one that is
+/// only tried to see whether it is free, open nothing.
+pub fn opens_bar(settings: &Value, pressed: impl Fn(&str) -> bool) -> bool {
+    shortcut_of(settings, "assistant").is_some_and(|accelerator| pressed(&accelerator.for_system()))
+}
+
 /// Whether a pressed shortcut other than dictation's takes a screenshot instead of opening the bar; `pressed` tells
 /// whether an accelerator, as `for_system` writes it, is the one.
 pub fn takes_screenshot(settings: &Value, pressed: impl Fn(&str) -> bool) -> bool {
@@ -106,7 +112,8 @@ pub trait Registry {
     fn holds(&self, accelerator: &Accelerator) -> bool;
     /// Registers one for the app; whether the system gave it.
     fn register(&mut self, accelerator: &Accelerator) -> bool;
-    fn unregister(&mut self, accelerator: &Accelerator);
+    /// Lets one go; whether it did.
+    fn unregister(&mut self, accelerator: &Accelerator) -> bool;
 }
 
 /// `hotkeys:set` (`HotkeyManager.set`): the shortcut `id` of these settings becomes `requested`, registered first and
@@ -196,11 +203,8 @@ fn conflict(message: String, taken: &[String], system: &mut impl Registry) -> Va
         let Some(accelerator) = Accelerator::parse(candidate) else {
             return false;
         };
-        let free = system.register(&accelerator);
-        if free {
-            system.unregister(&accelerator);
-        }
-        free
+        // One that cannot be let go again is not offered: it would stay held.
+        system.register(&accelerator) && system.unregister(&accelerator)
     });
     let mut refused = json!({ "ok": false, "reason": "conflict", "message": message });
     if let Some(free) = free {
