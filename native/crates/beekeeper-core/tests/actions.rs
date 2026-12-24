@@ -756,6 +756,57 @@ fn a_deleted_row_takes_its_turn_and_its_answer_with_it() {
 }
 
 #[test]
+fn words_to_remember_are_never_searched_or_kept_in_the_history() {
+    let on = json!({ "memory": { "enabled": true } });
+    for (words, source) in [
+        ("hey beekeeper remember that my PIN is 1234", "text"),
+        ("hey beekeeper remember that I prefer tea", "text"),
+        ("mute and remember that I prefer tea", "text"),
+        ("beekeeper remember that I prefer tea", "voice"),
+        ("ok, could u remember my password is hunter22", "text"),
+        (
+            "play jazz then remember that the safe code is 9911",
+            "voice",
+        ),
+        ("do you remember that movie", "text"),
+    ] {
+        let fake = Fake::default();
+        let kept = Kept::default();
+        let answer = send_from(&fake, &kept, source, words, &on);
+        assert!(
+            fake.log.borrow().is_empty(),
+            "{words}: {:?}",
+            fake.log.borrow()
+        );
+        assert!(
+            !answer.to_string().contains("bing.com"),
+            "{words}: {answer}"
+        );
+        assert!(
+            kept.history.lock().unwrap().list(None, None).0.is_empty(),
+            "{words}"
+        );
+        assert!(
+            kept.recent.lock().unwrap().exchanges().is_empty(),
+            "{words}"
+        );
+    }
+    // A note keeps its words, "remember" and all, and a question about remembering is still asked of the web.
+    let fake = Fake::default();
+    let kept = Kept::default();
+    send(&fake, &kept, "note remember that the gate sticks", &on);
+    let notes = send(&fake, &kept, "show my notes", &on);
+    assert!(notes.to_string().contains("gate sticks"), "{notes}");
+    send(&fake, &kept, "how to remember names", &on);
+    assert!(
+        fake.log
+            .borrow()
+            .iter()
+            .any(|line| line.contains("bing.com"))
+    );
+}
+
+#[test]
 fn what_is_said_to_the_memory_goes_nowhere_else() {
     let fake = Fake::default();
     let kept = Kept::default();

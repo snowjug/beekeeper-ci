@@ -14,7 +14,7 @@ use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
 use serde_json::{Value, json};
 
 pub use book::{Book, Item, Keep, Kind, Refusal, Stored};
-pub use grammar::{NotUnderstood, Request, forget_exact_words, parse};
+pub use grammar::{NotUnderstood, Request, forget_exact_words, missed, parse};
 use typed::{BROWSER_KEY, canonical_browser, typed_of};
 
 /// How long a list that was shown is what "forget that" and the numbers are about.

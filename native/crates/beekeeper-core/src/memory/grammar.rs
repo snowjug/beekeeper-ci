@@ -1,9 +1,10 @@
 //! What the user says to the memory, in the few words that it understands (`src/main/memory/grammar.ts`). Read before
 //! anything else of a request, so that what is remembered or forgotten goes nowhere but the memory.
 
+use crate::commands::normalize::after_wake;
 use crate::commands::web::js::{self, patterns};
 use crate::secret::holds_secret;
-use crate::text::{as_shown, js_trim};
+use crate::text::{as_read, as_shown, js_trim};
 
 /// Why words that begin like a request to remember are not kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +65,11 @@ patterns! {
     FORGET_ALL = concat!(r"(?i)^", polite!(), r"forget\s+(?:everything|all)(?:\s+of\s+it|\s+(?:that\s+)?you\s+(?:know|remember))?(?:\s+about\s+me)?[\s.!]*$");
     FORGET_EXACT = r"(?i)^forget\s+memory\s+([A-Za-z0-9_-]{8,64})\s+version\s+([1-9]\d{0,6})$";
     SHOW = concat!(r"(?i)^", polite!(), r"(?:what\s+do\s+you\s+(?:remember|know)\s+about\s+me|what\s+do\s+you\s+remember|(?:show|list|tell)\s+(?:me\s+)?(?:what\s+you\s+remember|(?:my|the)\s+memor(?:y|ies)|everything\s+you\s+remember))[\s.!?]*$");
+    // "remember" asking for something: first, or after "and", "then" or a comma.
+    IMPERATIVE = r"(?i)(?:^|(?:\b(?:and|then|also)\b|[,;.!?])\s*)(?:(?:hey|ok|okay|yo|please|pls|kindly)[\s,]+)*(?:(?:can|could|would|will)\s+(?:you|u|ya)(?:\s+please)?\s+)?(?:i\s+(?:want|need)(?:\s+you)?\s+to\s+)?remember\b";
+    REMEMBER_THAT = r"(?i)\bremember\s*(?:that(?![\w'’])|:)";
+    JOINED = r"(?i)(?:\b(?:and|then|also)\b|[,;.!?])\s*(?:(?:please|pls|kindly)\s+)?(?:(?:can|could|would|will)\s+(?:you|u|ya)\s+)?remember\b";
+    A_REMEMBER = r"(?i)\bremember\b";
 }
 
 /// The words of a button that forgets this memory.
@@ -71,10 +77,11 @@ pub fn forget_exact_words(id: &str, version: u32) -> String {
     format!("forget memory {id} version {version}")
 }
 
-/// What the memory is asked to do by these words, or None when they are no request to it.
+/// What the memory is asked to do by these words, or None when they are no request to it. A wake phrase and fillers
+/// before it are passed over.
 pub fn parse(text: &str) -> Option<Request> {
     let shown = js::replace_all(&BLANKS, &as_shown(text), " ");
-    let shown = js_trim(&shown);
+    let shown = after_wake(js_trim(&shown));
     if shown.is_empty() {
         return None;
     }
@@ -86,6 +93,21 @@ pub fn parse(text: &str) -> Option<Request> {
         return Some(remember(found[1].is_some(), rest, kept));
     }
     forget(&read).or_else(|| js::test(&SHOW, &read).then_some(Request::Show))
+}
+
+/// Words that ask for something to be remembered in a way that `parse` does not take ("mute and remember that …"), or
+/// that hold a secret next to "remember": none of them is to be searched, kept in the history or given to a model.
+pub fn missed(text: &str) -> Option<NotUnderstood> {
+    let read = as_read(after_wake(&as_shown(text)));
+    let secret = js::test(&A_REMEMBER, &read) && holds_secret(&read);
+    if !(secret || js::test(&IMPERATIVE, &read) || js::test(&REMEMBER_THAT, &read)) {
+        return None;
+    }
+    Some(if js::test(&JOINED, &read) {
+        NotUnderstood::Compound
+    } else {
+        NotUnderstood::Unsupported
+    })
 }
 
 /// The end of `text` that is `count` characters long.
