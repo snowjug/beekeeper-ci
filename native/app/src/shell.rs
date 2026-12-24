@@ -45,7 +45,7 @@ use crate::glow;
 use crate::latency;
 use crate::listen;
 use crate::microphone;
-use crate::models::Models;
+use crate::models::{self, Models};
 use crate::onboarding::{self, ONBOARDING};
 use crate::preferences::{self, SETTINGS};
 use crate::speech::Speech;
@@ -121,9 +121,10 @@ fn electron_data() -> Option<PathBuf> {
     settings::electron_data(std::env::var_os("BEEKEEPER_USER_DATA"), dirs::config_dir())
 }
 
-/// The folder of the settings, and of what else the Electron app keeps, as About shows it.
-pub fn data_folder() -> String {
-    electron_data()
+/// This app's data folder (notes, timers, history, memory and models), as About shows it.
+pub fn data_folder(app: &AppHandle) -> String {
+    app.path()
+        .app_data_dir()
         .map(|folder| folder.display().to_string())
         .unwrap_or_default()
 }
@@ -1003,17 +1004,17 @@ fn take_over(app: &AppHandle) {
         let mut told = false;
         for wait in [0, 15, 60] {
             std::thread::sleep(Duration::from_secs(wait));
-            if !electron_runs() {
-                continue;
+            if electron_runs() {
+                if !told {
+                    let why = "The old Beekeeper is still running. Quit it: right-click its icon by the clock, then Quit.";
+                    desk::notify(&app, "Beekeeper", why);
+                    told = true;
+                }
+                while electron_runs() {
+                    std::thread::sleep(Duration::from_secs(2));
+                }
             }
-            if !told {
-                let why = "The old Beekeeper is still running. Quit it: right-click its icon by the clock, then Quit.";
-                desk::notify(&app, "Beekeeper", why);
-                told = true;
-            }
-            while electron_runs() {
-                std::thread::sleep(Duration::from_secs(2));
-            }
+            // Also where it was quit before this looked: it may have held them while this app started (c-cor 081924 F2).
             on_main(&app, register_shortcut);
         }
     });
@@ -1151,10 +1152,15 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     app.state::<SystemPlatform>()
         .set_capture_folder(capture_folder(&settings));
     app.state::<Wake>().apply(app, &settings);
-    if old["ai"] != settings["ai"]
+    let ai = old["ai"] != settings["ai"];
+    if (ai || old["guardian"]["autonomy"] != settings["guardian"]["autonomy"])
         && let Some(models) = app.try_state::<Models>()
     {
-        models.follow(app, &settings);
+        if ai {
+            models.follow(app, &settings);
+        }
+        // The setup's switches follow the settings, whichever window changed them (c-wire 085402 F3).
+        models::tell(app);
     }
     if old["memory"]["enabled"] != settings["memory"]["enabled"]
         && let Some(desk) = app.try_state::<Desk>()

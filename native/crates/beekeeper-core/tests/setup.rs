@@ -1,6 +1,6 @@
 use beekeeper_core::llm::providers;
 use beekeeper_core::settings::{defaults, patched};
-use beekeeper_core::setup::{Choice, act_patch, choice, chosen, new_key, patch};
+use beekeeper_core::setup::{Choice, act_patch, choice, chosen, new_key, ollama_model, patch};
 use serde_json::{Value, json};
 
 /// The settings after the choice of `input`, with what was kept of it before, and the providers then asked.
@@ -70,6 +70,8 @@ fn a_provider_that_was_set_up_keeps_its_model_and_off_asks_none() {
         asked[0],
         ("ollama".to_string(), "qwen3:1.7b".to_string(), None)
     );
+    assert_eq!(ollama_model(&next).as_deref(), Some("qwen3:1.7b"));
+    assert_eq!(ollama_model(&mine), None);
     let (off, asked) = set_up(&next, json!({ "kind": "off" }));
     assert!(asked.is_empty());
     assert_eq!(chosen(&off).as_deref(), Some("off"));
@@ -87,11 +89,17 @@ fn letting_the_model_act_writes_the_switch_and_only_the_confirming_that_was_pick
     let next = patched(&defaults(), &fast).unwrap();
     assert_eq!(next["ai"]["agentEnabled"], true);
     assert_eq!(next["guardian"]["autonomy"], "ask-risky");
+    let open = act_patch(&json!({ "on": false, "localOnly": false })).unwrap();
+    assert_eq!(
+        open,
+        json!({ "ai": { "agentEnabled": false, "localOnly": false } })
+    );
     // The setup offers no level that runs more.
     for input in [
         json!({}),
         json!({ "on": "yes" }),
         json!({ "on": true, "confirm": "allow-list" }),
+        json!({ "on": true, "localOnly": "no" }),
     ] {
         assert_eq!(act_patch(&input), None, "{input}");
     }

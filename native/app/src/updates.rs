@@ -272,6 +272,12 @@ fn announce(app: &AppHandle, version: &str) {
 pub fn install(app: &AppHandle) {
     let updates = app.state::<Updates>();
     let Some(installer) = lock(&updates.inner).ready.clone() else {
+        // A newer one may be on its way, which cleared the one that was ready.
+        desk::notify(
+            app,
+            "Not updated",
+            "The update is not ready yet. Settings > Updates shows how far it is.",
+        );
         return;
     };
     let target = updates.folder.join(installer.file_name());
