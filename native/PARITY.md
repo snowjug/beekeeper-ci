@@ -132,7 +132,9 @@ asked while the app's own model downloads or starts says so. While a model on th
 With the toggle on, a model's call sends nothing off the PC; with the model on this PC, what a model would send (a
 search, a video, a place, a page) is asked about first, with the words in the question; a weather question with no place
 names the saved city, or says that it finds the PC from its internet address. The setup's **Do what you ask**
-(`ai.agentEnabled`) lets the model act through Guardian, asking about each step or only the risky ones.
+(`ai.agentEnabled`) lets the model act through Guardian, asking about each step or only the risky ones. While the
+Electron app's monthly limit on cloud models is set, none is asked, as this app can't count spending; Settings > AI can
+take the limit away.
 
 ## Speech models
 

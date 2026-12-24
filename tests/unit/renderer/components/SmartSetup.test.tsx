@@ -107,6 +107,15 @@ describe('the setup of the smart answers', () => {
     expect(use).toHaveBeenCalledTimes(2);
   });
 
+  it('takes away the Electron app’s monthly limit, which keeps the key from being used', async () => {
+    const { llm, user } = await shown({ chosen: 'openai', limit: 5 });
+    expect(
+      screen.getByText('Your $5 monthly limit can’t be counted here, so your key isn’t used.'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Remove limit' }));
+    expect(llm.act).toHaveBeenCalledWith({ removeLimit: true });
+  });
+
   it('says that Ollama isn’t running rather than "Ready."', async () => {
     await shown({ chosen: 'ollama', ollama: [], ollamaModel: 'qwen3:1.7b' });
     expect(screen.getByText('Ollama isn’t running.')).toBeInTheDocument();

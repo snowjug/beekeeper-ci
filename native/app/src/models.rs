@@ -218,6 +218,7 @@ impl Models {
             "acts": guard::may_act(settings),
             "confirm": settings["guardian"]["autonomy"],
             "localOnly": settings["ai"]["localOnly"] == true,
+            "limit": llm::monthly_limit(settings),
             "local": self.local_state(),
             "ollama": lock(&self.ollama).clone(),
             "ollamaModel": setup::ollama_model(settings),

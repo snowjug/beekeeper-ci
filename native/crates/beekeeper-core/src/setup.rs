@@ -224,6 +224,11 @@ pub fn act_patch(input: &Value) -> Option<Value> {
             .filter(|level| ["ask", "ask-risky"].contains(level))?;
         patch["guardian"] = json!({ "autonomy": level });
     }
+    // The Electron app's monthly limit, which this app can only take away.
+    if let Some(remove) = given("removeLimit") {
+        remove.as_bool().filter(|remove| *remove)?;
+        patch["ai"]["monthlyLimitUsd"] = Value::Null;
+    }
     (patch != json!({})).then_some(patch)
 }
 
