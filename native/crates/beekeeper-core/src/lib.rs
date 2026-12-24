@@ -39,6 +39,7 @@ pub mod speech;
 pub mod studio;
 pub mod text;
 pub mod update;
+pub mod vision;
 pub mod wake;
 pub mod wake_model;
 pub mod workflows;
