@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
 /** The owner's budgets, in milliseconds. */
-const TARGETS = { shown: 100, listening: 300, speechToAction: 700 };
+const TARGETS = { shown: 100, listening: 300, speechToAction: 150 };
 /** What CI fails over: tighten as the app gets faster, never loosen. Unset until the first measured runs. */
 const LIMITS = {};
 
@@ -69,24 +69,25 @@ export function padded(said) {
   return { wav: wavOf(all), speechEndMs: Math.round(((lead + last) * 1000) / RATE) };
 }
 
-/** One entry per request: the first time of each stage after the bar was asked for. */
+/** One entry per request ("latency: start <source>"): the first time of each stage after it, 0 ms included. */
 export function requests(log) {
   const all = [];
-  for (const [, stage, ms] of log.matchAll(/^latency: ([\w-]+) (\d+)\s*$/gm)) {
-    const time = Number(ms);
-    if (time === 0) all.push({ source: stage });
-    else if (all.length > 0 && !(stage in all.at(-1))) all.at(-1)[stage] = time;
+  const lines = /^latency: (?:start ([\w-]+)|([\w-]+) (\d+))\s*$/gm;
+  for (const [, source, stage, ms] of log.matchAll(lines)) {
+    if (source !== undefined) all.push({ source });
+    else if (all.length > 0 && !(stage in all.at(-1))) all.at(-1)[stage] = Number(ms);
   }
   return all;
 }
 
-/** The budgets' measures of one request; null where a stage was not reached. */
+/** The budgets' measures of one request; null where a stage was not reached. Below zero: before the last word. */
 export function measures(request, speechEndMs) {
   const spoken = request.listening === undefined ? undefined : request.listening + speechEndMs;
   const minus = (a, b) => (a === undefined || b === undefined ? null : a - b);
   return {
     shown: request.shown ?? null,
     listening: request.listening ?? null,
+    early: minus(request.early, spoken),
     endOfSpeech: minus(request.heard, spoken),
     recognition: minus(request.recognized, request.heard),
     action: minus(request.acted, request.asked),
@@ -97,10 +98,11 @@ export function measures(request, speechEndMs) {
 const ROWS = [
   ['shown', 'bar shown'],
   ['listening', 'listening'],
+  ['early', 'early start, from the last word'],
   ['endOfSpeech', 'silence waited'],
   ['recognition', 'recognition'],
   ['action', 'action'],
-  ['speechToAction', 'end of speech to action'],
+  ['speechToAction', 'last word to action'],
 ];
 
 function report(log, speechEndMs) {
