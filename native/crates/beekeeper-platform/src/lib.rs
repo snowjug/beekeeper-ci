@@ -66,7 +66,8 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{InstalledApp, merge_apps};
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::processes::RunningProcess;
-use beekeeper_core::scroll::service::{ScrollSystem, picture_shown};
+use beekeeper_core::scroll::engine::Area;
+use beekeeper_core::scroll::service::{Screen, ScrollSystem, picture_shown};
 use beekeeper_core::scroll::stitch::Frame;
 use beekeeper_core::smart::Post;
 use beekeeper_core::studio::Captures;
@@ -76,7 +77,7 @@ pub use clipboard::copy_text;
 pub use http::{Https, KeyCheck, check_key, ollama_models};
 pub use process::{guarded, holding, stopping};
 #[cfg(windows)]
-pub use windows::{borderless, composed, elevated, packaged_apps};
+pub use windows::{ask_ok_cancel, borderless, composed, elevated, packaged_apps};
 
 #[cfg(all(unix, not(target_os = "macos")))]
 use linux as os;
@@ -155,6 +156,8 @@ type OpenSettings = Box<dyn Fn(Ticket) + Send + Sync>;
 type Circle = Box<dyn Fn() + Send + Sync>;
 /// The app's models for the smart path, with their keys and its own server.
 type Models = Box<dyn Fn(&Value) -> Vec<Provider> + Send + Sync>;
+/// The app's question in a window of the system, with its words and the steps.
+type Ask = Box<dyn Fn(&str, &str) -> bool + Send + Sync>;
 
 pub struct SystemPlatform {
     /// The app's own data folder.
@@ -175,9 +178,22 @@ pub struct SystemPlatform {
     models: OnceLock<Models>,
     apps: Arc<Mutex<Option<AppList>>>,
     front: Mutex<Option<(Front, Instant)>>,
+    /// The Electron app's folder, whose saved workflows run by their voice commands.
+    workflows: Option<PathBuf>,
+    ask: OnceLock<Ask>,
 }
 
+/// The most that a file of the saved workflows may weigh.
+const WORKFLOW_BYTES: u64 = 4 * 1024 * 1024;
+
 impl SystemPlatform {
+    /// Reads the saved workflows of the Electron app from its folder.
+    #[must_use]
+    pub fn with_workflows(mut self, folder: Option<PathBuf>) -> Self {
+        self.workflows = folder;
+        self
+    }
+
     pub fn new(data_dir: PathBuf, pictures: Option<PathBuf>) -> Self {
         Self {
             data_dir,
@@ -194,6 +210,8 @@ impl SystemPlatform {
             models: OnceLock::new(),
             apps: Arc::default(),
             front: Mutex::default(),
+            workflows: None,
+            ask: OnceLock::new(),
         }
     }
 
@@ -267,6 +285,11 @@ impl SystemPlatform {
     /// Set once, by the app that keeps the model keys and runs its own model.
     pub fn models_with(&self, models: impl Fn(&Value) -> Vec<Provider> + Send + Sync + 'static) {
         let _ = self.models.set(Box::new(models));
+    }
+
+    /// Set once, by the app that can ask in a window of the system before steps run.
+    pub fn asks_with(&self, ask: impl Fn(&str, &str) -> bool + Send + Sync + 'static) {
+        let _ = self.ask.set(Box::new(ask));
     }
 
     /// The captures for Capture Studio, whose numbers each picture notes.
@@ -470,6 +493,20 @@ impl Platform for SystemPlatform {
             .map(|(front, _)| front.name.trim_end_matches(".exe").to_string())
     }
 
+    fn saved_workflows(&self) -> Option<(String, String)> {
+        let folder = self.workflows.as_ref()?;
+        let read = |name: &str| {
+            let path = folder.join(name);
+            let small = std::fs::metadata(&path).is_ok_and(|file| file.len() <= WORKFLOW_BYTES);
+            small.then(|| std::fs::read_to_string(&path).ok()).flatten()
+        };
+        Some((read("workflows.json")?, read("workflow-phrases.json")?))
+    }
+
+    fn ask_to_run(&self, question: &str, steps: &str) -> bool {
+        self.ask.get().is_some_and(|ask| ask(question, steps))
+    }
+
     fn selected_text(&self) -> Option<String> {
         let (window, focus) = {
             let front = self.front.lock().unwrap_or_else(PoisonError::into_inner);
@@ -551,6 +588,16 @@ impl Platform for SystemPlatform {
             back();
         }
         picture
+    }
+
+    fn visible_windows(&self) -> Option<Screen> {
+        self.scroll_system().ok()?.screen().ok()
+    }
+
+    fn black_out(&self, png: &[u8], boxes: &[Area]) -> Result<Vec<u8>, SystemError> {
+        screen::black_out(png, boxes).ok_or_else(|| {
+            screen::failed("Could not black out sensitive programs, so nothing was taken.")
+        })
     }
 
     fn save_picture(&self, stem: &str, png: &[u8]) -> Result<String, SystemError> {

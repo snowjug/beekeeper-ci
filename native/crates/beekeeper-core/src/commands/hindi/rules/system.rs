@@ -101,6 +101,46 @@ pub fn brightness(u: &Utterance) -> Option<String> {
     level(u, "brightness")
 }
 
+// Media: "गाना रोको", "agla gaana lagao", "पिछला गाना", "gaana pause karo". Plain "गाना चलाओ" (which song?) and
+// "गाना बंद करो" stay out.
+
+const MEDIA_ALLOWED: &[&str] = &[
+    "SONG", "NEXTW", "LAST", "PAUSEW", "STOPW", "PLAY", "START", "SET", "PUT", "KA", "KO", "ME",
+    "MY", "NOW", "THAT", "ON", "GO",
+];
+
+pub fn media(u: &Utterance) -> Option<String> {
+    if u.has(&["NO", "PAST"]) || !accounted(u, MEDIA_ALLOWED, &[]) || is_statement(u) {
+        return None;
+    }
+    let song = u.has(&["SONG"]);
+    // "पिछला गाना" goes back; "latest gaane" (also LAST) asks for new songs, not the one before.
+    let previous = u.toks.iter().any(|token| {
+        matches!(
+            token.text.to_lowercase().as_str(),
+            "पिछला" | "पिछली" | "पिछले" | "pichla" | "pichhla" | "pichli" | "previous"
+        )
+    });
+    if u.has(&["LAST"]) && !previous {
+        return None;
+    }
+    if u.has(&["NEXTW"]) || previous {
+        if !song && !u.has(&["PLAY", "START", "SET"]) {
+            return None;
+        }
+        return said(if previous {
+            "previous song"
+        } else {
+            "next song"
+        });
+    }
+    if u.has(&["PAUSEW"]) || (song && u.has(&["STOPW"])) {
+        said("pause")
+    } else {
+        None
+    }
+}
+
 // Dark mode: "डार्क मोड चालू करो", "लाइट थीम लगाओ", "डार्क मोड बदलो"
 
 pub fn dark_mode(u: &Utterance) -> Option<String> {

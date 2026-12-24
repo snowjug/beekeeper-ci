@@ -49,14 +49,18 @@ pub fn say(settings: &Value, intent: &Intent, app: &[String]) -> Say {
     }
     // A small step that is undone at once, in an app's window or not; None for the rest.
     let small = match intent.id {
-        "volume" | "brightness" | "dark-mode" | "media" | "timer" | "alarm" | "reminder" => {
-            Some(false)
-        }
-        "screenshot" => Some(false),
+        "volume" | "brightness" | "dark-mode" | "timer" | "alarm" | "reminder" => Some(false),
         "notes" if intent.slots["action"] == "add" => Some(false),
-        "open-app" | "window-control" | "open-website" | "web-search" | "youtube"
-        | "settings-pages" => Some(true),
-        // Closing an app, locking the PC and anything else.
+        "open-app" | "window-control" | "settings-pages" => Some(true),
+        // A known site's front page is as opening an app; a search, video or page that a model wrote cannot be taken
+        // back, and only a rule that allows the browser runs it.
+        "open-website" if sent(intent).is_none() => Some(true),
+        "open-website" | "web-search" | "youtube"
+            if level == "allow-list" && access == Some(Access::Allow) =>
+        {
+            Some(true)
+        }
+        // A media key, a screenshot, closing an app, locking the PC and anything else.
         _ => None,
     };
     let runs = match (level, small) {
@@ -68,12 +72,13 @@ pub fn say(settings: &Value, intent: &Intent, app: &[String]) -> Say {
 }
 
 /// The words that a call sends off this PC: a search, a video, a page that is not a known site's own, a place or a word.
+/// Weather with no place still sends one, the saved city or where the internet address of this PC is, and counts too.
 pub fn sent(intent: &Intent) -> Option<&str> {
     let slot = |name: &str| intent.slots[name].as_str();
     match intent.id {
         "web-search" | "youtube" => slot("query"),
         "open-website" => slot("url").filter(|url| !is_known_address(url)),
-        "weather" => slot("place"),
+        "weather" => Some(slot("place").unwrap_or_default()),
         "define" => slot("word"),
         _ => None,
     }

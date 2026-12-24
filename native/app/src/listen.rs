@@ -19,7 +19,7 @@ use beekeeper_core::listening::{Event, Listening, Recorded, from_16k, judge};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::packs::Packs;
 use beekeeper_core::reflex::Habits;
-use beekeeper_core::speech::{LISTENING_PACK, listening_catalog};
+use beekeeper_core::speech::{Companions, LISTENING_PACK, listening_catalog};
 use beekeeper_platform::{Https, SystemPlatform};
 use beekeeper_speech::engine::threads;
 use beekeeper_speech::hub::{Device, Hub, Recording, Tap};
@@ -102,8 +102,8 @@ pub struct Ears {
     woke: Mutex<Option<(Instant, u32)>>,
     /// The names in past requests, as read from the saved history.
     past: Mutex<PastNames>,
-    /// A Whisper download asked for the listening model with it.
-    for_download: AtomicBool,
+    /// The Whisper downloads that asked for the listening model with them.
+    companions: Mutex<Companions>,
 }
 
 impl Ears {
@@ -131,7 +131,7 @@ impl Ears {
             loading: Arc::default(),
             woke: Mutex::default(),
             past: Mutex::default(),
-            for_download: AtomicBool::new(false),
+            companions: Mutex::default(),
         }
     }
 
@@ -227,29 +227,34 @@ impl Ears {
     }
 }
 
-/// Whether the pages asked about a recogniser (the live listening comes with one).
-fn a_recogniser(input: &Value) -> bool {
+/// The recogniser pack that the pages asked about (the live listening comes with one).
+fn recogniser_pack(input: &Value) -> Option<&str> {
     input["pack"]
         .as_str()
-        .is_some_and(|pack| pack.starts_with("whisper-"))
+        .filter(|pack| pack.starts_with("whisper-"))
 }
 
 /// A recogniser that the person asked to download brings the live listening with it. Only after the request was found
 /// valid.
 pub fn asked(app: &AppHandle, input: &Value) {
-    if a_recogniser(input) {
+    if let Some(pack) = recogniser_pack(input) {
         let ears = app.state::<Ears>();
-        ears.for_download.store(true, Ordering::Release);
+        lock(&ears.companions).asked(pack);
         ears.packs.ensure(LISTENING_PACK);
     }
 }
 
-/// A paused recogniser download pauses the live listening's too, unless the wake word wants it.
+/// A paused (or removed) recogniser download pauses the live listening's too, once no other download and not the wake
+/// word wants it.
 pub fn paused(app: &AppHandle, input: &Value) {
-    if a_recogniser(input) {
+    if let Some(pack) = recogniser_pack(input) {
         let ears = app.state::<Ears>();
-        ears.for_download.store(false, Ordering::Release);
-        if app.state::<Shell>().settings()["voice"]["wakeWord"] != true {
+        let wanted = {
+            let mut companions = lock(&ears.companions);
+            companions.withdrawn(pack);
+            companions.wanted()
+        };
+        if !wanted && app.state::<Shell>().settings()["voice"]["wakeWord"] != true {
             ears.packs.cancel(LISTENING_PACK);
         }
     }
@@ -282,7 +287,7 @@ pub fn warm(app: &AppHandle) {
         if let Err(error) = spawned {
             eprintln!("The first request may be slow: {error}");
         }
-    } else if checked || voice["wakeWord"] == true || ears.for_download.load(Ordering::Acquire) {
+    } else if checked || voice["wakeWord"] == true || lock(&ears.companions).wanted() {
         ears.packs.ensure(LISTENING_PACK);
     } else {
         ears.packs.cancel(LISTENING_PACK);
@@ -374,13 +379,7 @@ fn run(
     let mut listening = Listening::new(mode, stream);
     let mut said = Recorded::default();
     let habits = habits_of(app);
-    let judge = |words: &str| {
-        let (pace, command) = judge_now(mode, words);
-        match command {
-            true => (habits.pace(words, pace), command),
-            false => (pace, command),
-        }
-    };
+    let judge = |words: &str| judge_now(mode, words, &habits);
     let mut heard_first = false;
     let mut looked = Instant::now();
     let mut levels = 0u32;
@@ -468,8 +467,8 @@ fn run(
 }
 
 /// What the words so far are, for how long their end is waited for.
-fn judge_now(mode: Mode, words: &str) -> (Pace, bool) {
-    judge(mode, words, Utc::now().timestamp_millis(), &Local)
+fn judge_now(mode: Mode, words: &str, habits: &Habits) -> (Pace, bool) {
+    judge(mode, words, Utc::now().timestamp_millis(), &Local, habits)
 }
 
 /// The words of a request: what was streamed, unless it may not be English and is no command, which Whisper reads
@@ -482,7 +481,7 @@ fn settle(
 ) -> (String, String) {
     let settings = app.state::<Shell>().settings();
     if reads_again(&settings, dictating)
-        && !judge_now(Mode::Command, words).1
+        && !judge_now(Mode::Command, words, &Habits::default()).1
         && let Some(audio) = audio
         && let Some(again) = app.state::<Speech>().reread(&audio, &settings)
     {

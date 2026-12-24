@@ -31,6 +31,9 @@ pub(crate) fn play_or_pause(play: bool) -> Result<MediaOutcome, SystemError> {
     // `AsyncStatus::Started` is 0; the windows crate does not re-export the type.
     wait_for(deadline, || {
         !request.Status().is_ok_and(|status| status.0 == 0)
+    })
+    .inspect_err(|_| {
+        let _ = request.Cancel();
     })?;
     let sessions = request.GetResults().map_err(refused)?;
     // No session: the call gives none, which the binding reads as an error.
@@ -62,6 +65,9 @@ pub(crate) fn play_or_pause(play: bool) -> Result<MediaOutcome, SystemError> {
     let answered = Instant::now() + TIMEOUT;
     wait_for(answered, || {
         !done.Status().is_ok_and(|status| status.0 == 0)
+    })
+    .inspect_err(|_| {
+        let _ = done.Cancel();
     })?;
     Ok(if done.GetResults().map_err(refused)? {
         MediaOutcome::Done

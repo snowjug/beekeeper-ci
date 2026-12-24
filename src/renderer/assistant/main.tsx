@@ -16,6 +16,7 @@ import { ControllerContext } from './context';
 import { AssistantController } from './controller';
 import { createLiveLoop, type LiveLoop, type LiveLoopHandlers } from './live/loop';
 import { createLivePlayer } from './live/player';
+import { Usable } from './Usable';
 import { createBargeSupport } from './voice/bargeSupport';
 import { PlayedReference } from './voice/playedReference';
 import { createVoiceSystem } from './voice/system';
@@ -70,7 +71,8 @@ const voice = createVoiceSystem({
   live: liveConversation,
 });
 const controller: AssistantController = new AssistantController(bridge, voice.hooks);
-void controller.start();
+const started = controller.start();
+const usable = (): void => bridge.usable?.();
 window.addEventListener('beforeunload', () => voice.dispose());
 
 const container = document.getElementById('root');
@@ -86,6 +88,7 @@ createRoot(container).render(
             onToggleConversation={voice.toggleConversation}
           />
           <ToastHost className="fixed bottom-[112px] left-1/2 z-50 flex -translate-x-1/2 flex-col items-center gap-2" />
+          <Usable started={started} say={usable} />
         </ControllerContext.Provider>
       </MotionConfig>
     </ErrorBoundary>

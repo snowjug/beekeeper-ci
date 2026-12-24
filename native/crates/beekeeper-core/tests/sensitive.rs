@@ -4,7 +4,8 @@
 use beekeeper_core::bar::Rect;
 use beekeeper_core::circle::{Line, Word};
 use beekeeper_core::sensitive;
-use serde_json::Value;
+use beekeeper_core::studio::sensitive_found;
+use serde_json::{Value, json};
 
 const CASES: &str = include_str!("../generated/sensitive-cases.json");
 
@@ -36,6 +37,28 @@ fn line(pieces: &Value, y: f64) -> Line {
         })
         .collect();
     Line { words }
+}
+
+#[test]
+fn a_box_of_an_enlarged_reading_lands_on_the_picture() {
+    // Read enlarged twice: the address is at 20..160 × 40..80 there.
+    let address = Word {
+        text: "anna@example.com".to_string(),
+        bbox: Rect {
+            x: 20.0,
+            y: 40.0,
+            width: 140.0,
+            height: 40.0,
+        },
+    };
+    let lines = vec![Line {
+        words: vec![address],
+    }];
+    let found = sensitive_found(lines, 2.0, (1920, 1080));
+    assert_eq!(
+        found["regions"][0]["rect"],
+        json!({ "x": 6, "y": 16, "width": 78, "height": 28 })
+    );
 }
 
 #[test]

@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use crate::commands::{self, Context, Zone};
 use crate::pace::{Pace, pace};
+use crate::reflex::Habits;
 
 /// A recogniser that takes audio as it comes.
 pub trait Streaming {
@@ -56,6 +57,8 @@ const FLUSH_MS: u32 = 2000;
 const RESUMED_MS: u32 = 40;
 /// Sound after a flush that is louder than this may be a soft word, half what counts as speech.
 const SOFT_RMS: f32 = LEAST_THRESHOLD / 2.0;
+/// This much of it: a click is shorter.
+const SOFT_LEAST_MS: u32 = 40;
 /// Words that stand this long are stable enough to get ready for.
 const STABLE_MS: u32 = 200;
 /// After this much speech a pause may be a breath in a long sentence.
@@ -122,8 +125,8 @@ impl Voice {
 }
 
 /// What the words so far are, as the command engine reads them now: how long their end is waited for, and whether they
-/// make a command. `zone` is the user's time zone.
-pub fn judge(mode: Mode, words: &str, now: i64, zone: &dyn Zone) -> (Pace, bool) {
+/// make a command. `zone` is the user's time zone; a command that is a habit (`habits`) ends at once.
+pub fn judge(mode: Mode, words: &str, now: i64, zone: &dyn Zone, habits: &Habits) -> (Pace, bool) {
     if mode == Mode::Answer {
         // Whatever answers is short: it waits as a command that may go on.
         return match pace(words, None, &Value::Null) {
@@ -138,7 +141,14 @@ pub fn judge(mode: Mode, words: &str, now: i64, zone: &dyn Zone) -> (Pace, bool)
         turns: &[],
     };
     match commands::parse(words, &context) {
-        Some(intent) => (pace(words, Some(intent.id), &intent.slots), true),
+        Some(intent) => {
+            let pace = pace(words, Some(intent.id), &intent.slots);
+            // "… in London", "… of this window", "lock …": no habit says that no more comes.
+            match intent.id {
+                "datetime" | "screenshot" | "lock" => (pace, true),
+                _ => (habits.pace(words, pace), true),
+            }
+        }
         None => (pace(words, None, &Value::Null), false),
     }
 }
@@ -230,18 +240,24 @@ fn rms(samples: &[f32]) -> f32 {
 
 /// Whether two readings have the same words, whatever their case and punctuation.
 fn same_words(a: &str, b: &str) -> bool {
-    let letters = |text: &str| -> Vec<String> {
-        text.split_whitespace()
-            .map(|word| {
-                word.chars()
-                    .filter(|c| c.is_alphanumeric())
-                    .flat_map(char::to_lowercase)
-                    .collect::<String>()
-            })
-            .filter(|word| !word.is_empty())
-            .collect()
-    };
-    letters(a) == letters(b)
+    words_of(a) == words_of(b)
+}
+
+/// Whether `new` says all that `old` does, and maybe more.
+fn goes_on_from(old: &str, new: &str) -> bool {
+    words_of(new).starts_with(&words_of(old))
+}
+
+fn words_of(text: &str) -> Vec<String> {
+    text.split_whitespace()
+        .map(|word| {
+            word.chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(char::to_lowercase)
+                .collect::<String>()
+        })
+        .filter(|word| !word.is_empty())
+        .collect()
 }
 
 pub struct Listening<R> {
@@ -255,8 +271,8 @@ pub struct Listening<R> {
     audio: Vec<f32>,
     /// The recogniser was given silence: it takes no more audio unless the speech goes on.
     flushed: bool,
-    /// Sound came after the flush that the recogniser has not read.
-    unread: bool,
+    /// Sound that came after the flush, too soft or short to count as speech, which the recogniser has not read.
+    soft_ms: u32,
     stable_ms: u32,
     /// The standing words that a flush has already looked behind.
     checked: String,
@@ -277,7 +293,7 @@ impl<R: Streaming> Listening<R> {
             told: String::new(),
             audio: Vec::new(),
             flushed: false,
-            unread: false,
+            soft_ms: 0,
             stable_ms: 0,
             checked: String::new(),
             likely: String::new(),
@@ -311,7 +327,9 @@ impl<R: Streaming> Listening<R> {
             self.reread(rate, &mut events);
         } else {
             // Too soft or too short to be taken as going on, but maybe a word: it is read before the end.
-            self.unread |= level > SOFT_RMS.max(self.voice.floor * 2.0);
+            if level > SOFT_RMS.max(self.voice.floor * 2.0) {
+                self.soft_ms = self.soft_ms.saturating_add(ms);
+            }
             self.stable_ms = self.stable_ms.saturating_add(ms);
         }
 
@@ -368,19 +386,27 @@ impl<R: Streaming> Listening<R> {
 
     fn flush(&mut self, rate: u32) -> String {
         self.flushed = true;
-        self.unread = false;
+        self.soft_ms = 0;
         let silence = vec![0.0; (u64::from(rate) * u64::from(FLUSH_MS) / 1000) as usize];
         self.recognizer.accept(&silence, rate)
     }
 
-    /// Has every word said so far: what came after the last flush is read with the rest, and flushed out.
+    /// Has every word said so far: a soft word after the last flush is read with the rest, and flushed out. A click or a
+    /// breath there does not change the words.
     fn read_all(&mut self, rate: u32, events: &mut Vec<Event>) {
-        if self.flushed && self.unread {
+        let soft = self.flushed && self.soft_ms >= SOFT_LEAST_MS;
+        let flushed = soft.then(|| self.words.clone());
+        if soft {
             self.reread(rate, events);
         }
         if !self.flushed {
             let words = self.flush(rate);
             self.heard(words, 0, events);
+        }
+        if let Some(flushed) = flushed
+            && !goes_on_from(&flushed, &self.words)
+        {
+            self.words = flushed;
         }
     }
 
@@ -410,6 +436,22 @@ impl<R: Streaming> Listening<R> {
         }
         self.reread(rate, events);
         false
+    }
+
+    /// Reads the soft sound since the flush before the end is taken. When it adds words the request goes on, and the
+    /// quiet that ends it is waited for anew.
+    fn goes_on_softly(&mut self, rate: u32, events: &mut Vec<Event>) -> bool {
+        if self.soft_ms < SOFT_LEAST_MS {
+            return false;
+        }
+        let before = self.words.clone();
+        self.read_all(rate, events);
+        if same_words(&before, &self.words) {
+            return false;
+        }
+        self.voice.quiet_ms = 0;
+        self.stable_ms = 0;
+        true
     }
 
     /// Ends it with the words, all of them read.
@@ -460,7 +502,9 @@ impl<R: Streaming> Listening<R> {
                     && quiet > 0
                     && self.elapsed_ms >= NO_SPEECH_MS;
                 if said && (quiet_enough || self.stands(pace, rate, events)) {
-                    self.end(rate, events);
+                    if !self.goes_on_softly(rate, events) {
+                        self.end(rate, events);
+                    }
                 } else if unheard || (self.elapsed_ms >= LONGEST_MS && !self.voice.spoke) {
                     self.over = true;
                     events.push(Event::Nothing);

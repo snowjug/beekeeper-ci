@@ -90,6 +90,45 @@ export const brightnessRule: Rule = (u) => {
 };
 
 // ---------------------------------------------------------------------------
+// Media: "गाना रोको", "agla gaana lagao", "पिछला गाना", "gaana pause karo". Plain "गाना चलाओ" (which song?) and
+// "गाना बंद करो" stay out.
+// ---------------------------------------------------------------------------
+
+const MEDIA_ALLOWED = [
+  'SONG',
+  'NEXTW',
+  'LAST',
+  'PAUSEW',
+  'STOPW',
+  'PLAY',
+  'START',
+  'SET',
+  'PUT',
+  'KA',
+  'KO',
+  'ME',
+  'MY',
+  'NOW',
+  'THAT',
+  'ON',
+  'GO',
+];
+/** "पिछला गाना" goes back; "latest gaane" (also LAST) asks for new songs, not the one before. */
+const PREVIOUS = new Set(['पिछला', 'पिछली', 'पिछले', 'pichla', 'pichhla', 'pichli', 'previous']);
+
+export const mediaRule: Rule = (u) => {
+  if (u.has('NO', 'PAST') || !accounted(u, MEDIA_ALLOWED) || isStatement(u)) return null;
+  const song = u.has('SONG');
+  const previous = u.toks.some((token) => PREVIOUS.has(token.text.toLowerCase()));
+  if (u.has('LAST') && !previous) return null;
+  if (u.has('NEXTW') || previous) {
+    if (!song && !u.has('PLAY', 'START', 'SET')) return null;
+    return previous ? 'previous song' : 'next song';
+  }
+  return u.has('PAUSEW') || (song && u.has('STOPW')) ? 'pause' : null;
+};
+
+// ---------------------------------------------------------------------------
 // Dark mode: "डार्क मोड चालू करो", "लाइट थीम लगाओ", "डार्क मोड बदलो"
 // ---------------------------------------------------------------------------
 

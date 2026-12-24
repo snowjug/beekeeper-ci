@@ -19,6 +19,9 @@ use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::context::Recent;
 use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::scroll::engine::Area;
+use beekeeper_core::scroll::service::{Screen, Shown};
+use beekeeper_core::scroll::target::ScreenWindow;
 use beekeeper_core::studio::{
     Button, Captures, Delivered, Delivery, Dismiss, Press, Preview, SendTo, Session, cancellation,
     capture_folder, copy_read_text, save_chosen, search_read_text, take_picture, text_found,
@@ -56,6 +59,12 @@ struct Fake {
     read_only_while_writing: Option<Arc<AtomicBool>>,
     /// Esc is pressed while an app is started, which then does not start.
     launch_stopped: Option<Stops>,
+    /// The saved workflows and their phrases, as the Electron app's files say them.
+    workflows: Option<(String, String)>,
+    /// The yes in the window of the system that asks before steps run.
+    yes_in_window: bool,
+    /// The screen and its windows, as they are told while a picture is taken of it.
+    on_screen: Option<(Area, Vec<ScreenWindow>)>,
 }
 
 impl Fake {
@@ -88,6 +97,13 @@ impl Platform for Fake {
     fn open_mail_draft(&self) -> bool {
         self.note("mail draft".into());
         true
+    }
+    fn saved_workflows(&self) -> Option<(String, String)> {
+        self.workflows.clone()
+    }
+    fn ask_to_run(&self, question: &str, steps: &str) -> bool {
+        self.note(format!("ask {question} {steps}"));
+        self.yes_in_window
     }
     fn copy_file(&self, path: &str) -> bool {
         self.note(format!("copy file {path}"));
@@ -293,9 +309,28 @@ impl Platform for Fake {
             png: vec![1],
             width: 1920,
             height: 1080,
-            shows: None,
+            shows: self.on_screen.as_ref().map(|(screen, _)| Shown {
+                screen: *screen,
+                target: None,
+            }),
             asked: 0,
         })
+    }
+    fn visible_windows(&self) -> Option<Screen> {
+        self.on_screen.as_ref().map(|(screen, windows)| Screen {
+            monitor: *screen,
+            work: *screen,
+            windows: windows.clone(),
+            front: None,
+        })
+    }
+    fn black_out(&self, png: &[u8], boxes: &[Area]) -> Result<Vec<u8>, SystemError> {
+        let boxes: Vec<String> = boxes
+            .iter()
+            .map(|a| format!("{},{} {}x{}", a.x, a.y, a.width, a.height))
+            .collect();
+        self.note(format!("black out {}", boxes.join(" ")));
+        Ok(png.to_vec())
     }
     fn save_picture(&self, stem: &str, _png: &[u8]) -> Result<String, SystemError> {
         self.note(format!("save {stem}"));
@@ -401,7 +436,7 @@ fn ask(
         read_only: &move || read_only,
         local_only: false,
         model_here: false,
-        cover_captures: false,
+        cover_captures: None,
         platform: fake,
         new_id: &|| "1".to_string(),
         general: &general,
@@ -1060,6 +1095,161 @@ fn hindi_and_hinglish_requests_of_several_steps_and_follow_ups_are_done() {
     );
 }
 
+/// The fast path on natural follow-ups and requests of several steps, in English, Hindi and Hinglish (the owner's item 3):
+/// every one does what was meant. Prints how many and how long each took (`--release --nocapture` for real times).
+#[test]
+fn natural_follow_ups_and_several_steps_do_what_was_meant() {
+    type Case = (
+        &'static [&'static str],
+        &'static str,
+        &'static [&'static str],
+    );
+    // As the app does at start.
+    beekeeper_core::commands::warm_up();
+    let cases: &[Case] = &[
+        (&[], "mute and lock my pc", &["set_muted true", "lock"]),
+        (
+            &[],
+            "turn up the volume, then open visual studio installer",
+            &["adjust 10", "launch Visual Studio Installer"],
+        ),
+        (
+            &[],
+            "close chrome then mute",
+            &["close chrome", "set_muted true"],
+        ),
+        (
+            &[],
+            "set volume to 20 and set brightness to 50",
+            &["set 20", "brightness 50"],
+        ),
+        (
+            &[],
+            "take a screenshot and copy it",
+            &["capture", "save Screenshot", "copy text"],
+        ),
+        (
+            &[],
+            "open google chrome and take a screenshot",
+            &["launch Google Chrome", "capture", "save Screenshot"],
+        ),
+        (
+            &[],
+            "pause the music and lock my pc",
+            &["media Pause", "lock"],
+        ),
+        (&[], "what time is it and mute", &["set_muted true"]),
+        (
+            &[],
+            "mute, then dark mode on",
+            &["set_muted true", "dark Some(true)"],
+        ),
+        (
+            &[],
+            "awaaz band karo aur pc lock karo",
+            &["set_muted true", "lock"],
+        ),
+        (
+            &[],
+            "pehle mute karo phir lock karo",
+            &["set_muted true", "lock"],
+        ),
+        (&[], "म्यूट करो और लॉक करो", &["set_muted true", "lock"]),
+        (
+            &[],
+            "chrome kholo aur screenshot lo",
+            &["launch Google Chrome", "capture", "save Screenshot"],
+        ),
+        (
+            &[],
+            "dark mode on karo aur volume 30 karo",
+            &["dark Some(true)", "set 30"],
+        ),
+        (
+            &["search for lofi beats"],
+            "open that in brave",
+            &["open in Brave https://www.bing.com/search?q=lofi%20beats"],
+        ),
+        (
+            &["search for lofi beats"],
+            "play that on youtube",
+            &["open https://www.youtube.com/results?search_query=lofi%20beats"],
+        ),
+        (
+            &["search for lofi beats"],
+            "isko brave mein kholo",
+            &["open in Brave https://www.bing.com/search?q=lofi%20beats"],
+        ),
+        (
+            &["search for lofi beats"],
+            "इसे क्रोम में खोलो",
+            &["open in Chrome https://www.bing.com/search?q=lofi%20beats"],
+        ),
+        (
+            &["search for lofi beats"],
+            "wahi youtube pe chalao",
+            &["open https://www.youtube.com/results?search_query=lofi%20beats"],
+        ),
+        (
+            &["search for lofi beats", "what time is it"],
+            "do the same in edge",
+            &["open in Edge https://www.bing.com/search?q=lofi%20beats"],
+        ),
+        (
+            &["play despacito on youtube"],
+            "open that in chrome",
+            &["open in Chrome https://www.youtube.com/results?search_query=despacito"],
+        ),
+        (
+            &["open github.com"],
+            "open that in edge",
+            &["open in Edge https://github.com/"],
+        ),
+        (
+            &["open gmail"],
+            "open it in brave",
+            &["open in Brave https://mail.google.com"],
+        ),
+        (&["volume down"], "a bit more", &["adjust -10"]),
+        (&["volume up"], "even quieter", &["adjust -10"]),
+        (&["volume kam karo"], "thoda aur", &["adjust -10"]),
+        (&["volume down"], "थोड़ा और बढ़ाओ", &["adjust 10"]),
+        (&["what is 6 times 7"], "copy that", &["copy text 42"]),
+        (&["search for lofi beats"], "open notepad", &[]),
+    ];
+    let mut wrong = Vec::new();
+    let mut times = Vec::new();
+    for (before, words, expected) in cases {
+        let fake = Fake::default();
+        let kept = Kept::default();
+        for earlier in *before {
+            send(&fake, &kept, earlier, &json!({}));
+        }
+        fake.log.borrow_mut().clear();
+        let started = std::time::Instant::now();
+        send(&fake, &kept, words, &json!({}));
+        times.push(started.elapsed());
+        let log = fake.log.borrow();
+        let right = log.len() == expected.len()
+            && log
+                .iter()
+                .zip(*expected)
+                .all(|(did, meant)| did.starts_with(meant));
+        if !right {
+            wrong.push(format!("{before:?} {words}: {log:?}"));
+        }
+    }
+    times.sort();
+    println!(
+        "{} of {} right; median {:?}, slowest tenth from {:?}",
+        cases.len() - wrong.len(),
+        cases.len(),
+        times[times.len() / 2],
+        times[times.len() * 9 / 10]
+    );
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[test]
 fn what_is_forgotten_while_a_request_runs_does_not_come_back() {
     let fake = Fake::default();
@@ -1302,12 +1492,63 @@ fn a_stop_while_an_app_is_started_tells_no_failure() {
 }
 
 #[test]
-fn no_screenshot_is_taken_while_sensitive_programs_are_to_be_covered() {
-    let fake = Fake::default();
+fn a_screenshot_blacks_out_the_programs_that_are_never_touched() {
     let covered = json!({ "guardian": { "coverInCaptures": true } });
+    // Nothing is taken where the windows cannot be told.
+    let fake = Fake::default();
     let result = send(&fake, &Kept::default(), "take a screenshot", &covered);
-    assert_eq!(result["cards"][0]["title"], "No screenshot was taken");
+    assert_eq!(result["cards"][0]["title"], "I couldn't take a screenshot");
     assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+    // A password manager over a browser is painted over; the browser is not. The screen is left of the main one.
+    let screen = Area {
+        x: -1920,
+        y: 0,
+        width: 1920,
+        height: 1080,
+    };
+    let window = |app: &str, bounds| ScreenWindow {
+        id: 1,
+        pid: 1,
+        app: app.to_string(),
+        title: "Vault".to_string(),
+        title_cut: false,
+        bounds,
+        own: false,
+        click_through: false,
+        topmost: false,
+        shell: false,
+    };
+    let area = |x, y, width, height| Area {
+        x,
+        y,
+        width,
+        height,
+    };
+    let fake = Fake {
+        on_screen: Some((
+            screen,
+            vec![
+                window("KeePass", area(-2000, 100, 300, 200)),
+                window("", area(-100, 1000, 500, 500)),
+                window("msedge", area(-1920, 0, 1920, 1080)),
+                // A desktop that cannot be named is no program's.
+                ScreenWindow {
+                    shell: true,
+                    ..window("", area(-1920, 0, 1920, 1080))
+                },
+            ],
+        )),
+        ..Fake::default()
+    };
+    let result = send(&fake, &Kept::default(), "take a screenshot", &covered);
+    assert_eq!(result["speech"], "Screenshot saved.");
+    let box_of = |x, y, width, height| format!("{x},{y} {width}x{height}");
+    // Before and after the picture, both as they were.
+    let boxes = [box_of(0, 100, 220, 200), box_of(1820, 1000, 100, 80)].join(" ");
+    let log = fake.log.borrow();
+    assert_eq!(log[0], "capture");
+    assert_eq!(log[1], format!("black out {boxes} {boxes}"));
+    assert!(log[2].starts_with("save Screenshot"), "{log:?}");
 }
 
 #[test]
@@ -3032,6 +3273,100 @@ fn read_only_switched_on_while_a_change_waits_stops_it() {
     let notes = kept.notes.lock().unwrap().list(None, 10);
     assert_eq!((notes.0[0].text.as_str(), notes.1), ("buy milk", 1));
     assert_eq!(kept.timers.lock().unwrap().list(NOW).len(), 1);
+}
+
+#[test]
+fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
+    let saved = |steps: Value| {
+        let records = json!([{ "id": "w1", "workflow": {
+            "name": "Morning", "params": [{ "name": "level", "default": 30 }], "steps": steps } }]);
+        (
+            json!({ "version": 1, "records": records }).to_string(),
+            json!({ "version": 1, "phrases": { "w1": "Morning routine, please" } }).to_string(),
+        )
+    };
+    let step = |tool: &str, args: Value| json!({ "id": tool, "tool": tool, "args": args, "maxRisk": "low" });
+    let volume = step(
+        "set_volume",
+        json!({ "action": "set", "percent": { "param": "level" } }),
+    );
+    let morning = |yes_in_window| Fake {
+        workflows: Some(saved(json!([
+            step("open_app", json!({ "name": "chrome" })),
+            volume.clone(),
+        ]))),
+        yes_in_window,
+        ..Fake::default()
+    };
+    let fake = morning(true);
+    let kept = Kept::default();
+    let on = json!({ "workflows": { "enabled": true } });
+
+    let off = send(&fake, &kept, "morning routine", &json!({}));
+    assert_eq!(off["cards"][0]["confirmId"], Value::Null, "{off}");
+    fake.log.borrow_mut().clear();
+
+    // Asked in a window of the system, not by a card that a page could press.
+    let done = send(&fake, &kept, "morning routine", &on);
+    assert_eq!(done["cards"][0]["title"], "Done", "{done}");
+    let log = fake.log.take();
+    assert!(log[0].starts_with("ask Run \"Morning\"? "), "{log:?}");
+    assert_eq!(log[1..], ["launch Google Chrome.lnk", "set 30"]);
+
+    let no = morning(false);
+    let cancelled = send(&no, &kept, "morning routine", &on);
+    assert_eq!(cancelled["cards"][0]["title"], "Cancelled", "{cancelled}");
+    assert_eq!(no.log.borrow().len(), 1);
+
+    // Guardian's "never" holds for every step: none is asked about or done.
+    let never = json!({ "workflows": { "enabled": true },
+        "guardian": { "appRules": [{ "app": "Google Chrome", "access": "never" }] } });
+    let refused = send(&fake, &kept, "morning routine", &never);
+    assert_eq!(
+        refused["cards"][0]["title"], "I did not run \"Morning\"",
+        "{refused}"
+    );
+
+    // Read-only mode: nothing is asked.
+    let locked = json!({ "workflows": { "enabled": true }, "guardian": { "readOnly": true } });
+    let read_only = send(&fake, &kept, "morning routine", &locked);
+    assert_eq!(read_only["cards"][0]["title"], "Read-only mode is on");
+
+    // A private session runs none.
+    let private = Kept {
+        private: true,
+        ..Kept::default()
+    };
+    let hidden = send(&fake, &private, "morning routine", &on);
+    assert_eq!(
+        hidden["cards"][0]["title"], "I did not run \"Morning\"",
+        "{hidden}"
+    );
+    assert!(fake.log.borrow().is_empty());
+
+    // A tool that only the Electron app has.
+    let other = Fake {
+        workflows: Some(saved(json!([volume, step("run_command", json!({}))]))),
+        yes_in_window: true,
+        ..Fake::default()
+    };
+    let elsewhere = send(&other, &kept, "morning routine", &on);
+    assert_eq!(
+        elsewhere["cards"][0]["title"], "I did not run \"Morning\"",
+        "{elsewhere}"
+    );
+    assert!(other.log.borrow().is_empty());
+
+    // A step that was approved to look only changes nothing.
+    let mut looking = volume;
+    looking["maxRisk"] = "observe".into();
+    let watcher = Fake {
+        workflows: Some(saved(json!([looking]))),
+        yes_in_window: true,
+        ..Fake::default()
+    };
+    send(&watcher, &kept, "morning routine", &on);
+    assert!(watcher.log.borrow().is_empty());
 }
 
 #[test]

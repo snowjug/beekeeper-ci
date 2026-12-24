@@ -32,6 +32,8 @@ use tauri::{
     WebviewWindowBuilder, Window, WindowEvent, Wry,
 };
 use tauri_plugin_autostart::ManagerExt as _;
+#[cfg(not(windows))]
+use tauri_plugin_dialog::MessageDialogResult;
 use tauri_plugin_dialog::{DialogExt as _, MessageDialogButtons};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
@@ -75,6 +77,8 @@ pub struct Shell {
     looks: AtomicU64,
     /// The bar is off the screen for a picture: losing the keys does not close it.
     aside: AtomicBool,
+    /// A question in a window of the system is open over the bar: losing the keys to it does not close it.
+    asking: AtomicBool,
     /// A private session is on: nothing that is asked is saved in the history.
     private: AtomicBool,
     /// The Electron app's settings file, where there is a folder for it.
@@ -149,6 +153,7 @@ impl Shell {
             pages: Mutex::new(HashMap::new()),
             looks: AtomicU64::new(1),
             aside: AtomicBool::new(false),
+            asking: AtomicBool::new(false),
             private: AtomicBool::new(false),
             renewing: AtomicBool::new(false),
         }
@@ -260,6 +265,15 @@ pub fn page_ready(app: &AppHandle, label: &str) {
     // A screen that is opened again learns how the wake word is, which it was not there to hear.
     if label == ONBOARDING || label == SETTINGS {
         app.state::<Wake>().tell(app, label);
+    }
+}
+
+/// The page is drawn and its start is done.
+pub fn page_usable(app: &AppHandle, label: &str) {
+    if label == ASSISTANT {
+        latency::started("ready");
+        // Made now, so that the start does not wait for it.
+        glow::create_once(app);
     }
 }
 
@@ -659,11 +673,40 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if matches!(event, WindowEvent::Focused(false)) {
         let app = window.app_handle();
         let shell = app.state::<Shell>();
-        let hides = !shell.aside.load(Ordering::SeqCst) && lock(&shell.bar).blur_hides(shell.now());
+        let away = shell.aside.load(Ordering::SeqCst) || shell.asking.load(Ordering::SeqCst);
+        let hides = !away && lock(&shell.bar).blur_hides(shell.now());
         if hides {
             hide(app, HideReason::Blur);
         }
     }
+}
+
+/// Asks in a window of the system, which no page can press, whether to run these steps. The bar stays under it.
+fn ask_in_a_window(app: &AppHandle, question: &str, steps: &str) -> bool {
+    let shell = app.state::<Shell>();
+    shell.asking.store(true, Ordering::SeqCst);
+    #[cfg(windows)]
+    let yes = beekeeper_platform::ask_ok_cancel(
+        "Beekeeper",
+        &format!("{question}\n\n{steps}\n\nOK runs these steps."),
+    );
+    #[cfg(not(windows))]
+    let yes = {
+        let run = "Run".to_string();
+        let buttons = MessageDialogButtons::OkCancelCustom(run.clone(), "Cancel".to_string());
+        let pressed = app
+            .dialog()
+            .message(format!("{question}\n\n{steps}"))
+            .title("Beekeeper")
+            .buttons(buttons)
+            .blocking_show_with_result();
+        pressed == MessageDialogResult::Custom(run)
+    };
+    shell.asking.store(false, Ordering::SeqCst);
+    if let Some(bar) = app.get_webview_window(ASSISTANT) {
+        let _ = bar.set_focus();
+    }
+    yes
 }
 
 /// Takes Beekeeper's own windows out of a picture of the screen; what it returns brings them back. Windows and macOS
@@ -1156,7 +1199,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .or_else(|_| app.path().home_dir().map(|home| home.join("Pictures")))
         .map(|folder| folder.join("Beekeeper"))
         .ok();
-    app.manage(SystemPlatform::new(data.clone(), pictures));
+    app.manage(SystemPlatform::new(data.clone(), pictures).with_workflows(electron_data()));
     app.manage(desk);
     app.manage(Studio::default());
     app.manage(circle::Circle::default());
@@ -1182,9 +1225,6 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.state::<SystemPlatform>()
         .circle_with(move || circle::toggle(&circling));
     create_assistant(app)?;
-    if let Err(error) = glow::create(app) {
-        eprintln!("There is no listening glow: {error}");
-    }
     let windows = app.clone();
     app.state::<SystemPlatform>()
         .step_aside_for_pictures(move || step_aside(&windows));
@@ -1194,6 +1234,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let notices = app.clone();
     app.state::<SystemPlatform>()
         .notify_with(move |title, body| desk::notify(&notices, title, body));
+    let asks = app.clone();
+    app.state::<SystemPlatform>()
+        .asks_with(move |question, steps| ask_in_a_window(&asks, question, steps));
     register_shortcut(app);
     create_tray(app)?;
     follow_login(app, &app.state::<Shell>().settings());
@@ -1220,6 +1263,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             studio::prepare(&overlays);
             circle::prepare(&overlays);
             dictation::warm(&overlays);
+            // Also here, should the bar's page never say that it can be used.
+            glow::create_once(&overlays);
         });
     if let Err(error) = prepare {
         eprintln!("The first screenshot may be slow: {error}");
@@ -1243,5 +1288,6 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     if let Some(file) = file {
         watch::run(app.clone(), file);
     }
+    latency::started("setup");
     Ok(())
 }

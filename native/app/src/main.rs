@@ -26,6 +26,7 @@ mod watch;
 use tauri::Manager;
 
 fn main() {
+    latency::launched();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             shell::on_main(app, |app| shell::show(app, "second-instance"));
@@ -47,7 +48,8 @@ fn main() {
             bridge::speech_synthesize,
             bridge::speech_transcribe,
             bridge::dictation_submit,
-            bridge::bridge_ready
+            bridge::bridge_ready,
+            bridge::page_usable
         ])
         .setup(|app| {
             shell::setup(app.handle())?;

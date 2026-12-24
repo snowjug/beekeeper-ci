@@ -364,6 +364,15 @@ impl Memory {
         };
         let pair = typed.as_ref().map(|(key, value)| (*key, value.as_str()));
         let mode = (asked.enabled, asked.private);
+        // Read first: a stop that came while it was read writes nothing. What follows is only the save.
+        if asked.enabled
+            && let Err(reason) = self.book.items()
+        {
+            return say(asked, &refused(reason));
+        }
+        if (asked.ended)() {
+            return Answer::default();
+        }
         match self.book.remember(text, kind, pair, id, asked.now, mode) {
             Ok(item) => {
                 said.subject = Some(Some(self.shown(vec![(item.id.clone(), 1)], asked)));
@@ -534,7 +543,12 @@ impl Memory {
     }
 
     fn forget(&mut self, id: &str, version: u32, asked: &Asked, said: &mut Said) -> Answer {
-        let result = self.book.forget(id, version, asked.private);
+        // Read first, as for keeping one: a stop that came meanwhile deletes nothing.
+        let read = self.book.items().map(|_| ());
+        if (asked.ended)() {
+            return Answer::default();
+        }
+        let result = read.and_then(|()| self.book.forget(id, version, asked.private));
         // What was shown is not what the numbers or "that" mean any more.
         said.listed = Some(None);
         said.subject = Some(None);
