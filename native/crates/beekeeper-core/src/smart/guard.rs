@@ -68,12 +68,13 @@ pub fn say(settings: &Value, intent: &Intent, app: &[String]) -> Say {
 }
 
 /// The words that a call sends off this PC: a search, a video, a page that is not a known site's own, a place or a word.
+/// Weather with no place still sends one, the saved city or where the internet address of this PC is, and counts too.
 pub fn sent(intent: &Intent) -> Option<&str> {
     let slot = |name: &str| intent.slots[name].as_str();
     match intent.id {
         "web-search" | "youtube" => slot("query"),
         "open-website" => slot("url").filter(|url| !is_known_address(url)),
-        "weather" => slot("place"),
+        "weather" => Some(slot("place").unwrap_or_default()),
         "define" => slot("word"),
         _ => None,
     }
