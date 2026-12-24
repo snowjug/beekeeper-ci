@@ -1082,9 +1082,15 @@ fn open_settings(app: &AppHandle, ticket: Option<Ticket>) {
             return;
         }
         if let Err(error) = preferences::open(&app, None) {
-            eprintln!("The settings could not be opened: {error}");
+            not_opened(&app, "The settings", &error);
         }
     });
+}
+
+/// Said, as the user was told it is opening, or clicked in the tray and nothing came.
+fn not_opened(app: &AppHandle, what: &str, error: &tauri::Error) {
+    eprintln!("{what} could not be opened: {error}");
+    desk::notify(app, "Beekeeper", &format!("{what} could not be opened."));
 }
 
 /// The first-run screen again, from the tray or the settings.
@@ -1092,7 +1098,7 @@ fn open_tour(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(error) = onboarding::open(&app) {
-            eprintln!("The first-run screen could not be opened: {error}");
+            not_opened(&app, "The welcome tour", &error);
         }
     });
 }
@@ -1102,7 +1108,7 @@ fn check_for_updates(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(error) = preferences::open(&app, Some("updates")) {
-            eprintln!("The settings could not be opened: {error}");
+            not_opened(&app, "The settings", &error);
         }
         updates::check(&app);
     });
