@@ -208,12 +208,11 @@ service keeps is its own matter, and it bills you for it (Beekeeper does not cou
 spending limit is set for cloud models).
 
 The **Rust app** in `native/` (not in the installer yet) reads the settings file of the app and the speech models that
-it downloaded. It writes the settings file only to keep what its first-run screen or its tray menu is told (your choices
-of language, voice, microphone and wake word, and that the tour is done), and never changes the app's models. A model
-that neither app has is downloaded into the Rust app's own data folder, only when you ask (with the Download button of
-its bar or of that screen, or by turning the wake word on there or in its tray): a plain file download from the hosts of
-the table below (Whisper from Hugging Face, the natural voice from GitHub Releases, the small model from its mirrors),
-checked against a pinned SHA-256.
+it downloaded. It writes the settings file only to keep what its settings window, its first-run screen or its tray menu
+are told, and never changes the app's models. A model that neither app has is downloaded into the Rust app's own data
+folder, only when you ask (with a Download button of its bar, its settings or that screen, or by turning the wake word
+on there or in its tray): a plain file download from the hosts of the table below (Whisper from Hugging Face, the natural
+voice from GitHub Releases, the small model from its mirrors), checked against a pinned SHA-256.
 With the wake word on and the microphone allowed, it listens on this PC for the phrase and keeps none of the sound;
 turning either off in Settings stops it within a second or two. What you say to the bar is turned into text on this PC by
 Whisper, and its replies are spoken by the natural voice on this PC: recognizing and speaking send neither sound nor text
@@ -225,8 +224,11 @@ where you were. “Set as wallpaper” keeps the picture in its own data folder 
 system keeps reading it. It writes no log file; of a failure that its window reports, it prints to its console only the
 listed kind, never a message. Started with `BEEKEEPER_LATENCY=1`, to measure its speed, it also prints how long each
 step of a request took, never its words. It keeps its own notes, timers and history (the last 200 requests) in its data
-folder, copied from the app's on its first start (history only while "Save conversation history" is on); deleting in one
-of the two apps deletes nothing in the other. A private session (the bar's lock) saves nothing of what you ask.
+folder (`%APPDATA%\com.atharv.beekeeper.native` on Windows), copied from the app's on its first start (history only while
+"Save conversation history" is on). On Windows a release build takes the app's place: it asks a running Beekeeper to
+save and closes it, and removes that app's start at sign-in. The Clear buttons of the history (in the bar and in Settings
+\> Privacy) and of the notes (Settings > Privacy) also delete the app's copy; otherwise deleting in one of the two deletes
+nothing in the other. A private session (the bar's lock) saves nothing of what you ask.
 
 ## What can use the network
 

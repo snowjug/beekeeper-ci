@@ -39,15 +39,32 @@ Wayland; its paste method types too. Into a window of an elevated program (on X1
 nothing and copies instead, unless on Windows Beekeeper itself runs as administrator. Esc stops it also while it types
 (the Electron app finishes typing). ElevenLabs and Azure are not there yet.
 
+While the bar listens, the app itself hears (`app/src/listen.rs`) once the streaming recogniser is there, instead of the
+page: the microphone is shared with the wake word, so words said in the same breath as "Hey Beekeeper" are kept; words
+appear as they are said; and the request ends by what was said (at once for a step such as "volume up", after 0.3 s for
+"open youtube", 0.7 s for a search or anything destructive). Whisper reads again only what is no command (where the
+language is not set to English: questions, Hindi). It needs Kroko's English streaming model (57 MB, CC-BY-SA, Banafo),
+downloaded at the start where the wake word is on or a Whisper pack is there; without it, or with Hindi or Azure set, the
+page records as before. The speech models stay loaded while the wake word is on or the PC is on mains power (about 700 MB
+of memory with Whisper small and the voice).
+
 History keeps the last 200 requests in the app's own `history.json`, copied from the Electron app's on the first start
 while "Save conversation history" is on; after that the two are apart. A private session (the bar's lock) saves none.
+
+## Taking over from the Electron app
+
+On Windows a release build closes a running Electron app, after telling it that the session ends so that it saves what
+it holds back, removes its start at sign-in (once this app's is registered, if the setting wants one) and takes its
+shortcuts. The settings file is shared; notes, timers and history are copied once. The Clear buttons of the history (bar
+and Settings) and of the notes (Settings) also delete the Electron app's copy.
 
 ## Settings
 
 The tray's **Settings**, "open settings" and the bar's **Settings** open the Electron app's settings window with the pages
 of what the Rust app does: General, Voice, Hotkeys, Capture Studio, Dictation, Privacy, Guardian and About. A change is
-written to the settings file at once, and applies to the Rust app from then on; turning something off also applies
-when the file cannot be written, for as long as the app runs. Rows for what the Rust app lacks are not shown.
+written to the settings file at once, and applies to the Rust app from then on. What restricts Beekeeper (the
+microphone, wake word or dictation turned off, Guardian, privacy, "Keep questions on this PC") also applies when the
+file cannot be written, for as long as the app runs. Rows for what the Rust app lacks are not shown.
 
 ## The first-run screen
 
@@ -55,7 +72,8 @@ It opens at the start until the settings say that it was finished or skipped, an
 without what the Rust app lacks: no Circle to Search, no "Light" voice and no claim of Hindi commands (dictation hears
 Hindi). The tray's **Welcome tour** and the settings' **Replay** open it again, and the tray's **Listen for the wake
 word** switches the wake word; turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login"
-elsewhere) registers this app with the system; the Electron app's setting of that name starts only the Electron app.
+elsewhere) and the settings' switch are one setting, `general.startWithWindows`, shared with the Electron app: a release
+build registers itself with the system to match it.
 
 ## Speech models
 

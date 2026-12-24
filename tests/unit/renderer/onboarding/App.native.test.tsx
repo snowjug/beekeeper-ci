@@ -13,12 +13,12 @@ describe('the first-run screens of the Rust app', () => {
     vi.unstubAllEnvs();
   });
 
-  it('offer nothing that it cannot do: no Circle to Search, no small-model recognition, no settings window', async () => {
+  it('offer nothing that it cannot do: no small-model recognition, no settings window', async () => {
     const { user } = renderApp();
     await heading('Meet Beekeeper');
     expect(screen.getByText('Voice & text commands')).toBeInTheDocument();
     expect(screen.getByText('English commands, Hindi dictation')).toBeInTheDocument();
-    expect(screen.queryByText('Circle to Search')).not.toBeInTheDocument();
+    expect(screen.getByText('Circle to Search')).toBeInTheDocument();
 
     await goTo(user, 'language');
     expect(
@@ -31,7 +31,7 @@ describe('the first-run screens of the Rust app', () => {
     await heading(/try your microphone/i);
     await user.click(screen.getByRole('button', { name: 'Skip for now' }));
     await heading(/anywhere/i);
-    expect(screen.queryByText('Circle to Search')).not.toBeInTheDocument();
+    expect(screen.getByText('Circle to Search')).toBeInTheDocument();
     expect(
       screen.getByText('Turning it on downloads the small offline model.'),
     ).toBeInTheDocument();
@@ -39,7 +39,7 @@ describe('the first-run screens of the Rust app', () => {
 
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await heading(/all set/i);
-    expect(screen.queryByText('Circle to Search')).not.toBeInTheDocument();
+    expect(screen.getByText('Circle to Search')).toBeInTheDocument();
     expect(screen.getByText('Say “help” to see what you can ask.')).toBeInTheDocument();
   });
 

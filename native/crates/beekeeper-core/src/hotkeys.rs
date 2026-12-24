@@ -49,13 +49,19 @@ pub struct Accelerator {
 
 /// The shortcuts of `settings.hotkeys` that the app registers, in this order: of two with one accelerator, the first
 /// keeps it.
-pub const SHORTCUTS: [&str; 3] = ["assistant", "dictation", "capture"];
+pub const SHORTCUTS: [&str; 4] = ["assistant", "dictation", "capture", "circle"];
 
 /// The accelerator of the shortcut `name` in these settings.
 pub fn shortcut_of(settings: &Value, name: &str) -> Option<Accelerator> {
     settings["hotkeys"][name]
         .as_str()
         .and_then(Accelerator::parse)
+}
+
+/// Whether a pressed shortcut is the assistant's, which opens the bar. Others that the system sends, such as one that is
+/// only tried to see whether it is free, open nothing.
+pub fn opens_bar(settings: &Value, pressed: impl Fn(&str) -> bool) -> bool {
+    shortcut_of(settings, "assistant").is_some_and(|accelerator| pressed(&accelerator.for_system()))
 }
 
 /// Whether a pressed shortcut other than dictation's takes a screenshot instead of opening the bar; `pressed` tells
@@ -67,26 +73,29 @@ pub fn takes_screenshot(settings: &Value, pressed: impl Fn(&str) -> bool) -> boo
     is("capture") && !is("assistant")
 }
 
+/// Whether a pressed shortcut other than dictation's opens Circle to Search.
+pub fn opens_circle(settings: &Value, pressed: impl Fn(&str) -> bool) -> bool {
+    let is = |name| {
+        shortcut_of(settings, name).is_some_and(|accelerator| pressed(&accelerator.for_system()))
+    };
+    is("circle") && !is("assistant") && !is("capture")
+}
+
 /// `hotkeys:status`: each shortcut of the settings and whether it is registered (`registered` is given an accelerator as
 /// `for_system` writes it).
 pub fn status(settings: &Value, registered: impl Fn(&str) -> bool) -> Value {
     let entries = ["assistant", "circle", "capture", "dictation"].map(|name| {
-        let held = SHORTCUTS.contains(&name)
-            && shortcut_of(settings, name)
-                .is_some_and(|accelerator| registered(&accelerator.for_system()));
+        let held = shortcut_of(settings, name)
+            .is_some_and(|accelerator| registered(&accelerator.for_system()));
         let accelerator = settings["hotkeys"][name].as_str().unwrap_or_default();
         let mut entry = json!({ "accelerator": accelerator, "registered": held });
-        if name == "circle" {
-            entry["error"] = NOT_HERE.into();
-        } else if !held {
+        if !held {
             entry["error"] = "Already in use by another application.".into();
         }
         (name.to_string(), entry)
     });
     Value::Object(entries.into_iter().collect())
 }
-
-const NOT_HERE: &str = "Circle to Search is not in this version yet.";
 
 /// The combinations offered when the chosen one is taken (`suggestAlternative`, src/shared/hotkeys.ts).
 const ALTERNATIVES: [&str; 6] = [
@@ -103,7 +112,8 @@ pub trait Registry {
     fn holds(&self, accelerator: &Accelerator) -> bool;
     /// Registers one for the app; whether the system gave it.
     fn register(&mut self, accelerator: &Accelerator) -> bool;
-    fn unregister(&mut self, accelerator: &Accelerator);
+    /// Lets one go; whether it did.
+    fn unregister(&mut self, accelerator: &Accelerator) -> bool;
 }
 
 /// `hotkeys:set` (`HotkeyManager.set`): the shortcut `id` of these settings becomes `requested`, registered first and
@@ -120,7 +130,7 @@ pub fn change(
         Ok(json!({ "ok": false, "reason": reason, "message": message }))
     };
     if !SHORTCUTS.contains(&id) {
-        return refused("invalid", NOT_HERE);
+        return refused("invalid", "Beekeeper has no such shortcut.");
     }
     let Some(chosen) = Accelerator::parse(requested) else {
         return refused(
@@ -193,11 +203,8 @@ fn conflict(message: String, taken: &[String], system: &mut impl Registry) -> Va
         let Some(accelerator) = Accelerator::parse(candidate) else {
             return false;
         };
-        let free = system.register(&accelerator);
-        if free {
-            system.unregister(&accelerator);
-        }
-        free
+        // One that cannot be let go again is not offered: it would stay held.
+        system.register(&accelerator) && system.unregister(&accelerator)
     });
     let mut refused = json!({ "ok": false, "reason": "conflict", "message": message });
     if let Some(free) = free {

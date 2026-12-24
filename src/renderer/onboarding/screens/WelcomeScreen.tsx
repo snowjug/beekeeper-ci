@@ -21,10 +21,11 @@ const FEATURES: ReadonlyArray<{ icon: IconName; label: string }> = [
   { icon: 'shield', label: 'Private by default, works offline' },
 ];
 
-/** The Rust app reads its commands in English only so far (dictation hears Hindi too), and has no Circle to Search. */
+/** The Rust app reads its commands in English only so far (dictation hears Hindi too). */
 const NATIVE_FEATURES: typeof FEATURES = [
   { icon: 'mic', label: 'Voice & text commands' },
   { icon: 'translate', label: 'English commands, Hindi dictation' },
+  { icon: 'circle', label: 'Circle to Search' },
   { icon: 'shield', label: 'Private by default, works offline' },
 ];
 

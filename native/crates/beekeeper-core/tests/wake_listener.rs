@@ -312,7 +312,7 @@ fn listening_ends_as_soon_as_the_settings_no_longer_allow_it() {
         )
         .unwrap();
     // The rest of the audio is not heard, the microphone is let go and not opened again.
-    assert_eq!(told, [Listening::Woke]);
+    assert_eq!(told, [Listening::Woke(0)]);
     assert_eq!((opened, released.get()), (1, 1));
 
     // Turned off while the microphone is being waited for: none is opened.

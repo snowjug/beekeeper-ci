@@ -58,16 +58,14 @@ export function HotkeysScreen({
             accelerator={status?.assistant.accelerator ?? hotkeys.assistant}
             status={status?.assistant}
           />
-          {inNativeApp() ? null : (
-            <HotkeyCard
-              index={2}
-              icon="circle"
-              title="Circle to Search"
-              description="Draw around anything on your screen."
-              accelerator={status?.circle.accelerator ?? hotkeys.circle}
-              status={status?.circle}
-            />
-          )}
+          <HotkeyCard
+            index={2}
+            icon="circle"
+            title="Circle to Search"
+            description="Draw around anything on your screen."
+            accelerator={status?.circle.accelerator ?? hotkeys.circle}
+            status={status?.circle}
+          />
           <p className="px-1 text-[13px] leading-snug text-fg-muted">
             Also: <span className="font-semibold text-fg">{hotkeys.capture}</span> takes a
             screenshot and <span className="font-semibold text-fg">{hotkeys.dictation}</span> types

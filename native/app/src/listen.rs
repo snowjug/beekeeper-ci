@@ -1,0 +1,392 @@
+//! What is said to the bar, heard by the app itself: the microphone that the wake word shares, a streaming recogniser
+//! with hot words, and an end of speech that depends on what was said (`beekeeper_core::listening`). The glue of the bar
+//! (voice.rs) and of dictation ask for a listening and are told its words as they come.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use beekeeper_core::actions::Platform;
+use beekeeper_core::apps::site_names;
+use beekeeper_core::commands::{self, Context};
+use beekeeper_core::hotwords::hotwords;
+use beekeeper_core::listener::Audio;
+use beekeeper_core::listening::{Event, Listening, to_16k};
+use beekeeper_core::pace::{Pace, pace};
+use beekeeper_core::packs::Packs;
+use beekeeper_core::speech::{LISTENING_PACK, listening_catalog};
+use beekeeper_platform::{Https, SystemPlatform};
+use beekeeper_speech::engine::threads;
+use beekeeper_speech::hub::{Device, Hub, Recording, Tap};
+use beekeeper_speech::online::Online;
+use chrono::{Local, Utc};
+use serde_json::Value;
+use tauri::{AppHandle, Manager};
+
+pub use beekeeper_core::listening::Mode;
+
+use crate::latency;
+use crate::shell::{self, Shell};
+use crate::speech::{Speech, sherpa_library};
+
+/// The audio of one listening, in chunks of this many milliseconds.
+const CHUNK_MS: u32 = 20;
+/// The audio from before a shortcut's listening that is heard too: a word may start as the key is pressed.
+const BEFORE_MS: u32 = 200;
+/// A wake this recent is the start of the listening that follows it.
+const WAKE_WAITS: Duration = Duration::from_secs(3);
+/// The longest recording that is read again (Whisper takes 30 s).
+const LONGEST_REREAD: usize = 30 * 16_000;
+
+/// What a listening says of itself. It ends with one `Final`, `Nothing` or `Failed`; a dictation gives a `Final` for each
+/// phrase until it is finished or cancelled.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Heard {
+    /// The loudness, 0..1.
+    Level(f32),
+    /// All the words of the utterance so far.
+    Partial(String),
+    /// Words that already make a command: what can do no harm may be got ready.
+    Likely(String),
+    Final {
+        text: String,
+        lang: String,
+    },
+    Nothing,
+    Failed(String),
+}
+
+const RUN: u8 = 0;
+const FINISH: u8 = 1;
+const CANCEL: u8 = 2;
+
+/// A listening under way; dropping it cancels it.
+pub struct Session(Arc<AtomicU8>);
+
+impl Session {
+    /// Ends it now (push-to-talk let go, the microphone button): what was said is still read.
+    pub fn finish(&self) {
+        let _ = self
+            .0
+            .compare_exchange(RUN, FINISH, Ordering::AcqRel, Ordering::Acquire);
+    }
+
+    /// Ends it: nothing more is told.
+    pub fn cancel(&self) {
+        self.0.store(CANCEL, Ordering::Release);
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The microphone and the recogniser, kept for every listening.
+pub struct Ears {
+    hub: Option<Hub>,
+    library: PathBuf,
+    packs: Arc<Packs>,
+    recogniser: Arc<Mutex<Option<Online>>>,
+    loading: Arc<AtomicBool>,
+    /// The last wake: when, and how long before it the phrase had ended.
+    woke: Mutex<Option<(Instant, u32)>>,
+}
+
+impl Ears {
+    /// `models` is the app's models folder, where the recogniser's pack is downloaded.
+    pub fn new(app: &AppHandle, models: &Path) -> Self {
+        // A recording takes the microphone's place where there is none (the latency check of CI).
+        let hub = match std::env::var_os("BEEKEEPER_MIC_WAV") {
+            Some(path) => Hub::new(Recording(path.into())),
+            None => Hub::new(Device),
+        };
+        let pages = app.clone();
+        let packs = Arc::new(Packs::new(
+            listening_catalog(),
+            vec![models.join("speech")],
+            Arc::new(Https::new()),
+            move || shell::on_main(&pages, |app| app.state::<Ears>().load()),
+        ));
+        Ears {
+            hub: hub
+                .inspect_err(|error| eprintln!("The app cannot listen: {error}"))
+                .ok(),
+            library: sherpa_library(),
+            packs,
+            recogniser: Arc::default(),
+            loading: Arc::default(),
+            woke: Mutex::default(),
+        }
+    }
+
+    /// The microphone for a listener, from `back_ms` ago.
+    pub fn tap(&self, chunk_ms: u32, back_ms: u32) -> Result<Tap, String> {
+        self.hub
+            .as_ref()
+            .ok_or("The microphone is not there.")?
+            .listen(chunk_ms, back_ms)
+    }
+
+    /// The wake word woke, its phrase having ended `ago_ms` before.
+    pub fn woke(&self, ago_ms: u32) {
+        *lock(&self.woke) = Some((Instant::now(), ago_ms));
+    }
+
+    /// How far back the listening that starts now begins: from the end of a wake phrase just said.
+    fn back(&self) -> u32 {
+        match lock(&self.woke).take() {
+            Some((at, ago)) if at.elapsed() < WAKE_WAITS => {
+                ago.saturating_add(u32::try_from(at.elapsed().as_millis()).unwrap_or(0))
+            }
+            _ => BEFORE_MS,
+        }
+    }
+
+    fn recogniser(&self) -> Option<Online> {
+        lock(&self.recogniser).clone()
+    }
+
+    /// Loads the recogniser once its pack is there, off the main thread, and decodes a moment of silence so that the
+    /// first words are not slower than the next.
+    fn load(&self) {
+        let Some(folder) = self.packs.folder(LISTENING_PACK) else {
+            return;
+        };
+        if self.recogniser().is_some() || self.loading.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (library, slot, loading) = (
+            self.library.clone(),
+            Arc::clone(&self.recogniser),
+            Arc::clone(&self.loading),
+        );
+        let spawned = thread::Builder::new()
+            .name("listening-load".into())
+            .spawn(move || {
+                match Online::load(&library, &folder, threads()) {
+                    Ok(online) => {
+                        if let Ok(mut stream) = online.stream("") {
+                            beekeeper_core::listening::Streaming::accept(
+                                &mut stream,
+                                &[0.0; 16_000],
+                                16_000,
+                            );
+                        }
+                        *lock(&slot) = Some(online);
+                    }
+                    Err(error) => eprintln!("The app cannot listen itself yet: {error}"),
+                }
+                loading.store(false, Ordering::Release);
+            });
+        if let Err(error) = spawned {
+            eprintln!("The app cannot listen itself: {error}");
+            self.loading.store(false, Ordering::Release);
+        }
+    }
+}
+
+/// At the start: the recogniser is loaded, or downloaded where there is something to hear (the wake word, or a model to
+/// read with), and kept.
+pub fn warm(app: &AppHandle) {
+    let settings = app.state::<Shell>().settings();
+    let voice = &settings["voice"];
+    if voice["microphoneAllowed"] == false || !sherpa_library().is_file() {
+        return;
+    }
+    let ears = app.state::<Ears>();
+    // A recording in place of the microphone is a latency check: it measures listening, so the recogniser is got.
+    let checked = std::env::var_os("BEEKEEPER_MIC_WAV").is_some();
+    if ears.packs.folder(LISTENING_PACK).is_some() {
+        ears.load();
+    } else if checked || voice["wakeWord"] == true || app.state::<Speech>().hears() {
+        ears.packs.ensure(LISTENING_PACK);
+    }
+}
+
+/// Whether the app can listen itself under these settings; where it can't, the page records and Whisper reads.
+pub fn available(app: &AppHandle) -> bool {
+    let settings = app.state::<Shell>().settings();
+    let voice = &settings["voice"];
+    voice["microphoneAllowed"] != false
+        && voice["language"] != "hi"
+        && voice["sttEngine"].as_str().is_none_or(|e| e != "azure")
+        && app.state::<Ears>().recogniser().is_some()
+}
+
+/// Listens, and tells `heard` of it on its own thread, which must not be kept waiting.
+pub fn start(app: &AppHandle, mode: Mode, heard: impl Fn(Heard) + Send + 'static) -> Session {
+    let control = Arc::new(AtomicU8::new(RUN));
+    let session = Session(Arc::clone(&control));
+    let app = app.clone();
+    let heard: Arc<dyn Fn(Heard) + Send + Sync> = {
+        let heard = Mutex::new(heard);
+        Arc::new(move |told| (lock(&heard))(told))
+    };
+    let tell = Arc::clone(&heard);
+    let spawned = thread::Builder::new()
+        .name("listening".into())
+        .spawn(move || {
+            if let Err(why) = run(&app, mode, &control, &*tell) {
+                tell(Heard::Failed(why));
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("There is no listening: {error}");
+        heard(Heard::Failed("Listening could not start.".to_string()));
+    }
+    session
+}
+
+fn microphone_off(app: &AppHandle) -> bool {
+    app.state::<Shell>().settings()["voice"]["microphoneAllowed"] == false
+}
+
+const MICROPHONE_OFF: &str = "The microphone is off in Settings > Guardian.";
+
+fn run(
+    app: &AppHandle,
+    mode: Mode,
+    control: &AtomicU8,
+    heard: &(dyn Fn(Heard) + Send + Sync),
+) -> Result<(), String> {
+    if microphone_off(app) {
+        return Err(MICROPHONE_OFF.to_string());
+    }
+    let ears = app.state::<Ears>();
+    let recogniser = ears.recogniser().ok_or("The speech model is not ready.")?;
+    let stream = recogniser
+        .stream(&hotwords_of(app))
+        .map_err(|error| error.to_string())?;
+    let back = if mode == Mode::Command {
+        ears.back()
+    } else {
+        BEFORE_MS
+    };
+    let (audio, rate, _guard) = ears.tap(CHUNK_MS, back)?.split();
+    let mut listening = Listening::new(mode, stream);
+    let mut said = Vec::new();
+    let judge = |words: &str| judge(mode, words);
+    let mut heard_first = false;
+    let mut looked = Instant::now();
+    let mut levels = 0u32;
+    loop {
+        let events = match control.load(Ordering::Acquire) {
+            CANCEL => return Ok(()),
+            // What was said before the key was let go is still on its way.
+            FINISH => {
+                let mut events = Vec::new();
+                while !listening.is_over()
+                    && let Ok(Audio::Chunk(chunk)) = audio.try_recv()
+                {
+                    said.extend_from_slice(&chunk);
+                    events.extend(listening.push(&chunk, rate, &judge));
+                }
+                events.extend(listening.finish(rate));
+                events
+            }
+            _ => match audio.recv_timeout(Duration::from_millis(100)) {
+                Ok(Audio::Chunk(chunk)) => {
+                    if !std::mem::replace(&mut heard_first, true) {
+                        latency::reached("listening");
+                    }
+                    if said.len() < LONGEST_REREAD * rate as usize / 16_000 {
+                        said.extend_from_slice(&chunk);
+                    }
+                    listening.push(&chunk, rate, &judge)
+                }
+                Ok(Audio::Lost(why)) => return Err(format!("The microphone stopped: {why}")),
+                Err(RecvTimeoutError::Timeout) => Vec::new(),
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err("The microphone stopped.".to_string());
+                }
+            },
+        };
+        if looked.elapsed() >= Duration::from_millis(500) {
+            looked = Instant::now();
+            if microphone_off(app) {
+                return Err(MICROPHONE_OFF.to_string());
+            }
+        }
+        for event in events {
+            if control.load(Ordering::Acquire) == CANCEL {
+                return Ok(());
+            }
+            match event {
+                Event::Level(level) => {
+                    levels += 1;
+                    if levels.is_multiple_of(2) {
+                        heard(Heard::Level(level));
+                    }
+                }
+                Event::Quiet => latency::reached("heard"),
+                Event::Partial(words) => heard(Heard::Partial(words)),
+                Event::Likely(words) => heard(Heard::Likely(words)),
+                Event::Final(words) => {
+                    let (text, lang) = settle(app, &words, &to_16k(&said, rate));
+                    said.clear();
+                    latency::reached("recognized");
+                    heard(Heard::Final { text, lang });
+                }
+                Event::Nothing => heard(Heard::Nothing),
+            }
+        }
+        if listening.is_over() {
+            return Ok(());
+        }
+    }
+}
+
+/// What the words so far are, for how long their end is waited for.
+fn judge(mode: Mode, words: &str) -> (Pace, bool) {
+    if mode == Mode::Answer {
+        // Whatever answers is short: it waits as a command that may go on.
+        return match pace(words, None, &Value::Null) {
+            Pace::Unfinished => (Pace::Unfinished, false),
+            _ => (Pace::Soon, false),
+        };
+    }
+    let context = Context {
+        now: Utc::now().timestamp_millis(),
+        zone: &Local,
+        heard: true,
+        turns: &[],
+    };
+    match commands::parse(words, &context) {
+        Some(intent) => (pace(words, Some(intent.id), &intent.slots), true),
+        None => (pace(words, None, &Value::Null), false),
+    }
+}
+
+/// The words of a request: what was streamed, unless it may not be English and is no command, which Whisper reads
+/// again (a question, Hindi).
+fn settle(app: &AppHandle, words: &str, audio: &[f32]) -> (String, String) {
+    let settings = app.state::<Shell>().settings();
+    if settings["voice"]["language"] != "en"
+        && !judge(Mode::Command, words).1
+        && let Some(again) = app.state::<Speech>().reread(audio, &settings)
+    {
+        return again;
+    }
+    (words.to_string(), "en".to_string())
+}
+
+/// The names that the recogniser is biased to: the apps of this PC, known sites and browsers.
+fn hotwords_of(app: &AppHandle) -> String {
+    let apps = app
+        .state::<SystemPlatform>()
+        .installed_apps()
+        .unwrap_or_default();
+    let mut names: Vec<&str> = vec!["Brave", "Chrome", "Edge", "Firefox", "YouTube", "WhatsApp"];
+    names.extend(apps.iter().map(|app| app.name.as_str()));
+    names.extend(site_names().map(|name| name as &str));
+    hotwords(names)
+}

@@ -71,7 +71,11 @@ const hoisted = vi.hoisted(() => {
       } = { onText: () => undefined, onError: () => undefined },
       _speechSeconds?: unknown,
       /** What the runner says of the capture that this recognizer hears. */
-      readonly options: { answering?: boolean } = {},
+      readonly options: {
+        answering?: boolean;
+        known?: () => Promise<unknown>;
+        threshold?: () => number;
+      } = {},
     ) {
       if (FakeRecognition.failWith) throw FakeRecognition.failWith;
       FakeRecognition.made.push(this);
@@ -5303,15 +5307,40 @@ describe('the voice system: the answer to the question of a task', () => {
     expect(bed.submit).toHaveBeenCalledWith('Subscribe', expect.any(Function));
   });
 
+  it('tells the recognizer whether a command asked only once main has said, not before', async () => {
+    let reply: (asks: boolean) => void = () => undefined;
+    const bed = await boot({
+      handlers: {
+        'assistant:awaitsAnswer': () =>
+          new Promise<boolean>((resolve) => {
+            reply = resolve;
+          }),
+      },
+    });
+    const mic = await bed.listen();
+    bed.utter(mic);
+    await settle();
+    let known = false;
+    void recognition(0)
+      .options.known?.()
+      .then(() => (known = true));
+    await settle();
+    expect(known).toBe(false);
+    reply(true);
+    await settle();
+    expect(known).toBe(true);
+    expect(recognition(0).options.answering).toBe(true);
+  });
+
   it('makes the recognizer of the capture for a question one that keeps a short answer, and the recognizer of a request one that does not (c-cor 062026 F5)', async () => {
     const bed = await boot();
     const mic = await answerByVoice(bed);
     await say(bed, mic, 0, 'okay');
-    expect(recognition(0).options).toEqual({ answering: true });
+    expect(recognition(0).options).toMatchObject({ answering: true });
 
     const request = await bed.listen();
     await say(bed, request, 1, 'open notepad');
-    expect(recognition(1).options).toEqual({ answering: false });
+    expect(recognition(1).options).toMatchObject({ answering: false });
   });
 
   it.each(DOWNLOADS)(

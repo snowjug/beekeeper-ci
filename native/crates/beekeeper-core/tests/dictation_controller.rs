@@ -611,6 +611,7 @@ fn types_each_phrase_as_the_app_hears_it() {
     let (dictation, heard) = heard_by_the_app();
     let log = dictation.ports().took();
     assert!(log.contains(&"listen auto".to_string()), "{log:?}");
+    assert!(!log.iter().any(|l| l.starts_with("mic ")), "{log:?}");
     let start = log
         .iter()
         .find(|line| line.starts_with("start "))
@@ -644,7 +645,6 @@ fn types_each_phrase_as_the_app_hears_it() {
     let log = dictation.ports().took();
     for line in [
         "type 7 \" Bye\"",
-        "mic false",
         "wake paused false",
         "status done Hello there How are you? Bye",
         "esc false",
@@ -652,7 +652,8 @@ fn types_each_phrase_as_the_app_hears_it() {
         assert!(log.iter().any(|l| l == line), "{line} in {log:?}");
     }
     assert!(!log.iter().any(|l| l == "cancel listening"), "{log:?}");
-    // Its pill never had the microphone, so its page stays.
+    // Its pill never had the microphone, so its page stays and none was given to it (c-sec 042621 F2).
+    assert!(!log.iter().any(|l| l.starts_with("mic ")), "{log:?}");
     dictation.expired(last(&dictation, Timer::Hide).1);
     assert_eq!(dictation.ports().took(), ["hide pill"]);
 }

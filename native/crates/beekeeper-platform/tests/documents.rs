@@ -144,10 +144,16 @@ fn a_restriction_that_cannot_be_written_holds_until_a_change_is() {
     // A later change does not bring the microphone back (c-cor 043514 F1).
     let (_, after) = change(json!({ "guardian": { "readOnly": true } }));
     assert_eq!(after, Some((json!(false), json!(true))));
-    // One that turns something on and cannot be written is not taken.
+    // One that turns something on and cannot be written is not taken, nor one that only turns a convenience off.
     let (why, loosened) = change(json!({ "voice": { "microphoneAllowed": true } }));
     assert!(why.starts_with("Your change couldn't be saved"), "{why}");
     assert_eq!(loosened, None);
+    for ordinary in [
+        json!({ "voice": { "ttsEnabled": false } }),
+        json!({ "capture": { "autoSave": false } }),
+    ] {
+        assert_eq!(change(ordinary.clone()).1, None, "{ordinary}");
+    }
     // Nor does a read of the file, which still allows it, bring it back.
     let mut read = None;
     assert!(settings.read(|next| read = Some(held(&next))));
@@ -188,6 +194,29 @@ fn a_restriction_holds_while_another_program_holds_the_file() {
     assert_eq!(kept["general"]["theme"], "dark");
     assert!(!settings.read(|_| panic!("the file is held")));
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn clearing_removes_only_that_file_of_the_electron_app() {
+    let (ours, electron) = (folder("clear-ours"), folder("clear-electron"));
+    fs::write(ours.join("notes.json"), "native").unwrap();
+    for name in ["notes.json", "history.json", "settings.json"] {
+        fs::write(electron.join(name), "electron").unwrap();
+    }
+    documents::remove_copy(&electron, "notes.json").unwrap();
+    // Once it is gone, there is nothing to remove.
+    documents::remove_copy(&electron, "notes.json").unwrap();
+    let left: Vec<bool> = ["notes.json", "history.json", "settings.json"]
+        .iter()
+        .map(|name| electron.join(name).exists())
+        .collect();
+    assert_eq!(left, [false, true, true]);
+    assert_eq!(
+        fs::read_to_string(ours.join("notes.json")).unwrap(),
+        "native"
+    );
+    fs::remove_dir_all(ours).unwrap();
+    fs::remove_dir_all(electron).unwrap();
 }
 
 #[test]

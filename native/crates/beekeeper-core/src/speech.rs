@@ -102,6 +102,31 @@ pub fn catalog() -> &'static BTreeMap<String, Pack> {
     &DATA.packs
 }
 
+/// The pack of the streaming recogniser that the Rust app listens with: Kroko's English zipformer (CC-BY-SA, Banafo),
+/// as k2-fsa publishes it for sherpa-onnx.
+pub const LISTENING_PACK: &str = "kroko-en";
+
+/// The packs of the Rust app's listening, kept apart from those that the pages know.
+pub fn listening_catalog() -> BTreeMap<String, Pack> {
+    let files = [
+        ("encoder.onnx", 70_092_599),
+        ("decoder.onnx", 617_488),
+        ("joiner.onnx", 336_817),
+        ("tokens.txt", 6310),
+    ];
+    let pack = Pack {
+        size_bytes: 57_267_600,
+        files: Vec::new(),
+        archive: Some(Archive {
+            url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06.tar.bz2".to_string(),
+            bytes: 57_267_600,
+            sha256: "c8676e5ff9ac2a85296e53ee0fd4d5fb1db6770e7a7647166eeafe349ade6834".to_string(),
+            files: files.map(|(name, bytes)| (name.to_string(), bytes)).into(),
+        }),
+    };
+    BTreeMap::from([(LISTENING_PACK.to_string(), pack)])
+}
+
 /// The pack that a page names, as the contract takes it.
 pub fn pack_asked(input: &Value) -> Option<&str> {
     input["pack"]

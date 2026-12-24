@@ -1,8 +1,12 @@
 use std::fs::{self, File};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use beekeeper_core::wake_model::{WAKE_MODEL, WakeModel};
-use beekeeper_speech::model::{ModelError, unpacked};
+use beekeeper_core::download::Transport;
+use beekeeper_core::wake_model::{ModelDownload, WAKE_MODEL, WakeModel};
+use beekeeper_speech::model::{ModelError, unpacked, unpacked_or_fetched};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use sha2::{Digest, Sha256};
@@ -23,6 +27,55 @@ fn archive(dir: &Path) -> (PathBuf, String) {
     tar.into_inner().unwrap().finish().unwrap();
     let sum = Sha256::digest(fs::read(&path).unwrap());
     (path, sum.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+struct Serves(Vec<u8>);
+
+impl Transport for Serves {
+    fn get(&self, _url: &str, from: u64) -> io::Result<(u16, Box<dyn Read>)> {
+        let rest = self.0[from as usize..].to_vec();
+        Ok((
+            if from > 0 { 206 } else { 200 },
+            Box::new(io::Cursor::new(rest)),
+        ))
+    }
+}
+
+#[test]
+fn corrupt_archives_of_both_apps_are_downloaded_again() {
+    let dir = std::env::temp_dir().join(format!("bk-model-again-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let (path, sha256) = archive(&dir);
+    let good = fs::read(&path).unwrap();
+    let model = WakeModel {
+        file_name: "model.tar.gz".into(),
+        archive_root: "vosk-x".into(),
+        sha256,
+        size_bytes: good.len() as u64,
+        urls: vec!["https://models.test/model".into()],
+        ..WAKE_MODEL.clone()
+    };
+    let (own, electron) = (dir.join("own"), dir.join("electron"));
+    for folder in [&own, &electron] {
+        fs::create_dir_all(folder).unwrap();
+        fs::write(folder.join("model.tar.gz"), vec![0; good.len()]).unwrap();
+    }
+    let download = Arc::new(ModelDownload::new(
+        model.clone(),
+        own.clone(),
+        Some(electron),
+        Arc::new(Serves(good)),
+        || {},
+    ));
+    assert!(unpacked_or_fetched(&model, &download).is_err());
+    let started = Instant::now();
+    while download.status()["state"] != "ready" && started.elapsed() < Duration::from_secs(20) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let folder = unpacked_or_fetched(&model, &download).unwrap();
+    assert_eq!(folder, own.join("vosk-x"));
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

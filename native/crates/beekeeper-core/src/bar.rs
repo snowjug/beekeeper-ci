@@ -151,6 +151,8 @@ pub struct Bar {
     shown_at: u64,
     /// Counts shows and hides, so that the fallback of an earlier hide does nothing after them.
     turn: u64,
+    /// The page of the bar was given the microphone since it was loaded.
+    recorded: bool,
 }
 
 impl Bar {
@@ -189,5 +191,21 @@ impl Bar {
 
     pub fn set_pinned(&mut self, pinned: bool) {
         self.pinned = pinned;
+    }
+
+    /// The window did not come up after all.
+    pub fn not_shown(&mut self) {
+        self.visible = false;
+        self.turn += 1;
+    }
+
+    /// The page was given the microphone (GU-01).
+    pub fn gave_microphone(&mut self) {
+        self.recorded = true;
+    }
+
+    /// Once the window is hidden: whether its page must be loaded anew, so that no stream it keeps goes on unseen.
+    pub fn renew_once_hidden(&mut self) -> bool {
+        std::mem::take(&mut self.recorded)
     }
 }
