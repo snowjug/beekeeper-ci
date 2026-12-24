@@ -81,7 +81,17 @@ fn an_elevated_beekeeper_does_not_start_programs_itself() {
     };
     let before = prompts(&listed());
     let prompt = InstalledApp::new("Command Prompt", AppKind::Builtin, "cmd.exe");
-    timed("launch", || platform().launch_app(&prompt)).unwrap();
+    if let Err(error) = timed("launch", || platform().launch_app(&prompt)) {
+        // No desktop to ask: nothing is started, by Beekeeper or by an Explorer of its own.
+        println!("refused: {}", error.message);
+        std::thread::sleep(Duration::from_secs(2));
+        let started = prompts(&listed());
+        assert!(
+            started.iter().all(|pid| before.contains(pid)),
+            "started anyway"
+        );
+        return;
+    }
     let asked = Instant::now();
     loop {
         let now = listed();

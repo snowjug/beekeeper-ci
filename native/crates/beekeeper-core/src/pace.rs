@@ -65,7 +65,12 @@ const LATER: &[&str] = &[
 /// The pace of `text`, which the command `id` reads with `slots` (None: no command does).
 pub fn pace(text: &str, id: Option<&str>, slots: &serde_json::Value) -> Pace {
     let lower = text.to_lowercase();
-    let words: Vec<&str> = lower.split_whitespace().collect();
+    // The recogniser punctuates: "What time is it?" ends in "it".
+    let words: Vec<&str> = lower
+        .split_whitespace()
+        .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+        .filter(|word| !word.is_empty())
+        .collect();
     let Some(last) = words.last() else {
         return Pace::Unfinished;
     };
@@ -82,7 +87,7 @@ pub fn pace(text: &str, id: Option<&str>, slots: &serde_json::Value) -> Pace {
         id if NOW.contains(&id) => Pace::Now,
         // A step or mute is complete; a level may go on ("fifty … five").
         "volume" | "brightness" if action != "set" => Pace::Now,
-        _ if closed(id, slots, last) => Pace::Now,
+        _ if closed(id, slots, &words) => Pace::Now,
         "window-control" if action == "close" => Pace::Later,
         // "on youtube", "in brave": where a search goes is said last.
         "youtube" if ends_with_place(&words) => Pace::Soon,
@@ -92,8 +97,12 @@ pub fn pace(text: &str, id: Option<&str>, slots: &serde_json::Value) -> Pace {
     }
 }
 
-/// Whether the last word closes the request: nothing more would make it another.
-fn closed(id: &str, slots: &serde_json::Value, last: &str) -> bool {
+/// Browsers that may be named at the end.
+const BROWSERS: &[&str] = &["brave", "chrome", "edge", "firefox"];
+
+/// Whether the last words close the request: nothing more would make it another.
+fn closed(id: &str, slots: &serde_json::Value, words: &[&str]) -> bool {
+    let last = words.last().copied().unwrap_or_default();
     match id {
         "datetime" => {
             slots.get("place").is_none()
@@ -102,17 +111,18 @@ fn closed(id: &str, slots: &serde_json::Value, last: &str) -> bool {
         "battery" => matches!(last, "battery" | "charge" | "left" | "level" | "percentage"),
         "screenshot" => slots["part"] != true && matches!(last, "screen" | "screenshot"),
         "lock" => matches!(last, "computer" | "laptop" | "lock" | "pc" | "screen"),
+        // "… in Brave", "… in Chrome browser": the browser is said last.
+        "open-app" | "open-website" | "youtube" => {
+            matches!(words, [.., "in", browser] | [.., browser, "browser"] if BROWSERS.contains(browser))
+        }
         _ => false,
     }
 }
 
 fn ends_with_place(words: &[&str]) -> bool {
-    matches!(
-        words,
-        [
-            ..,
-            "on" | "in",
-            "youtube" | "chrome" | "brave" | "edge" | "firefox"
-        ]
-    )
+    match words {
+        [.., "on" | "in", "youtube"] => true,
+        [.., "on" | "in", browser] => BROWSERS.contains(browser),
+        _ => false,
+    }
 }

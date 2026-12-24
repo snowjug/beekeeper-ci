@@ -29,6 +29,7 @@ pub mod secret;
 pub mod security;
 pub mod settings;
 pub mod setup;
+pub mod smart;
 pub mod speech;
 pub mod studio;
 pub mod text;

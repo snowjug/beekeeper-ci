@@ -1870,6 +1870,11 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   that it or the Electron app downloaded and checked. A page's recording is taken only while the microphone is allowed,
   at most a minute of it, and is not kept or written anywhere.
 - A page is given the microphone only while it is allowed and you see it listen: the bar while it is shown, the
+  dictation pill while a dictation records, and the first-run screen's microphone test; never a camera or the screen.
+  The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded, so nothing it records
+  outlives the dictation. The bar's page, once given the microphone, is loaded anew after the bar is hidden and its
+  reply has been said, at the latest after a minute, which ends any stream it kept. Switching the microphone off hides
+  the bar and loads these pages anew at once, which ends a recording.
   dictation pill while a dictation records, and the microphone tests of the first-run screen and the settings; never a
   camera or the screen. The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded,
   so nothing it records outlives the dictation. Switching the microphone off hides the bar and loads these pages anew,
@@ -1885,7 +1890,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   of its list of known sites by name, or the http(s) address that a request names ("open example.com"), in the default
   browser or the one that the request names, whose own program is started with the address. While it runs as
   administrator, the desktop's Explorer, which runs as the user, is asked to open apps (built-in programs too),
-  addresses, files and the named browser, so that they do not run as administrator.
+  addresses, files and the named browser, so that they do not run as administrator; where it cannot be asked, nothing
+  is opened.
 - On Windows it calls the system itself: Core Audio for the volume, WMI for the brightness, the registry for the theme,
   the media session, the windows and the Start menu. No script or program is started to carry out a command, except
   `shutdown.exe` to shut down or restart.

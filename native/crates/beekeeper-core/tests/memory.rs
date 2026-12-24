@@ -100,6 +100,42 @@ fn asked(memory: &mut Memory, words: &str, now: i64) -> Option<String> {
 }
 
 #[test]
+fn a_model_is_given_the_memories_that_share_words_with_a_request() {
+    let file = Held::default();
+    let mut memory = Memory::new(Box::new(file));
+    asked(
+        &mut memory,
+        "remember that my sister Maya likes <b>tea</b>",
+        1,
+    );
+    asked(&mut memory, "remember that I park on level B2", 2);
+    let on = json!({ "memory": { "enabled": true } });
+    let given = memory.for_model("order tea for Maya", &on, true);
+    assert_eq!(given, ["my sister Maya likes &lt;b&gt;tea&lt;/b&gt;"]);
+    assert!(
+        memory
+            .for_model("what is the weather", &on, true)
+            .is_empty()
+    );
+    // A model off this PC only when the user allowed it, and none while the memory is off.
+    assert!(
+        memory
+            .for_model("order tea for Maya", &on, false)
+            .is_empty()
+    );
+    let cloud = json!({ "memory": { "enabled": true, "useWithCloud": true } });
+    assert_eq!(
+        memory.for_model("order tea for Maya", &cloud, false).len(),
+        1
+    );
+    assert!(
+        memory
+            .for_model("order tea for Maya", &json!({}), true)
+            .is_empty()
+    );
+}
+
+#[test]
 fn a_request_stopped_while_it_waited_changes_and_shows_nothing() {
     let file = Held::default();
     let mut memory = Memory::new(Box::new(file.clone()));

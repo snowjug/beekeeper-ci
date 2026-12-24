@@ -388,6 +388,8 @@ fn ask(
         last_answer: None,
         recent: &Mutex::default(),
         conversation: 0,
+        memory: &Mutex::default(),
+        memory_on: false,
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -760,6 +762,91 @@ fn a_deleted_row_takes_its_turn_and_its_answer_with_it() {
     assert!(kept.recent.lock().unwrap().exchanges().is_empty());
     let copied = send(&fake, &kept, "copy that", &json!({}));
     assert_eq!(copied["cards"][0]["title"], "Nothing to copy yet");
+}
+
+#[test]
+fn words_to_remember_are_never_searched_or_kept_in_the_history() {
+    let on = json!({ "memory": { "enabled": true } });
+    for (words, source) in [
+        ("hey beekeeper remember that my PIN is 1234", "text"),
+        ("hey beekeeper remember that I prefer tea", "text"),
+        ("mute and remember that I prefer tea", "text"),
+        ("beekeeper remember that I prefer tea", "voice"),
+        ("ok, could u remember my password is hunter22", "text"),
+        (
+            "play jazz then remember that the safe code is 9911",
+            "voice",
+        ),
+        ("do you remember that movie", "text"),
+    ] {
+        let fake = Fake::default();
+        let kept = Kept::default();
+        let answer = send_from(&fake, &kept, source, words, &on);
+        assert!(
+            fake.log.borrow().is_empty(),
+            "{words}: {:?}",
+            fake.log.borrow()
+        );
+        assert!(
+            !answer.to_string().contains("bing.com"),
+            "{words}: {answer}"
+        );
+        assert!(
+            kept.history.lock().unwrap().list(None, None).0.is_empty(),
+            "{words}"
+        );
+        assert!(
+            kept.recent.lock().unwrap().exchanges().is_empty(),
+            "{words}"
+        );
+    }
+    // A note keeps its words, "remember" and all, and a question about remembering is still asked of the web.
+    let fake = Fake::default();
+    let kept = Kept::default();
+    send(&fake, &kept, "note remember that the gate sticks", &on);
+    let notes = send(&fake, &kept, "show my notes", &on);
+    assert!(notes.to_string().contains("gate sticks"), "{notes}");
+    send(&fake, &kept, "how to remember names", &on);
+    assert!(
+        fake.log
+            .borrow()
+            .iter()
+            .any(|line| line.contains("bing.com"))
+    );
+}
+
+#[test]
+fn my_browser_is_the_one_that_was_said() {
+    let fake = Fake {
+        browser_app: true,
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let on = json!({ "memory": { "enabled": true } });
+    let unknown = send(&fake, &kept, "open my browser", &on);
+    assert_eq!(
+        unknown["cards"][0]["title"],
+        "I do not know your browser yet"
+    );
+    send(&fake, &kept, "remember that my browser is Chrome", &on);
+    fake.log.borrow_mut().clear();
+    let opened = send(&fake, &kept, "open my browser", &on);
+    assert_eq!(
+        opened["cards"][0]["title"], "Opening Google Chrome",
+        "{opened}"
+    );
+    assert_eq!(opened["speech"], "Opening your browser.");
+    assert!(
+        fake.log
+            .borrow()
+            .iter()
+            .any(|line| line.contains("Google Chrome")),
+        "{:?}",
+        fake.log.borrow()
+    );
+    // Off: nothing of the memory is read.
+    let off = send(&fake, &kept, "open my browser", &json!({}));
+    assert_eq!(off["cards"][0]["title"], "I do not know your browser yet");
 }
 
 #[test]

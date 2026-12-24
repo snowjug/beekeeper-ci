@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -52,6 +52,8 @@ use crate::wake::Wake;
 use crate::watch;
 
 pub const ASSISTANT: &str = "assistant";
+/// How often a hidden bar is asked whether its page is loaded anew yet.
+const RENEW_LOOK: Duration = Duration::from_millis(500);
 
 /// How long after the start the windows that are made ahead of their first use are made.
 const PREPARE_AFTER: Duration = Duration::from_secs(2);
@@ -76,6 +78,18 @@ pub struct Shell {
     private: AtomicBool,
     /// The Electron app's settings file, where there is a folder for it.
     file: Option<SettingsFile>,
+    /// How many replies of the bar are being made, and whether one is being said.
+    replying: AtomicUsize,
+    speaking: AtomicBool,
+}
+
+/// A reply of the bar that is being made: its request is answered, or its voice made.
+pub struct Replying<'a>(&'a AtomicUsize);
+
+impl Drop for Replying<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 /// A lock that a panic elsewhere cannot make unusable.
@@ -125,6 +139,8 @@ impl Shell {
             looks: AtomicU64::new(1),
             aside: AtomicBool::new(false),
             private: AtomicBool::new(false),
+            replying: AtomicUsize::new(0),
+            speaking: AtomicBool::new(false),
         }
     }
 
@@ -169,6 +185,21 @@ impl Shell {
     /// The bar's page was given the microphone.
     pub fn gave_microphone(&self) {
         lock(&self.bar).gave_microphone();
+    }
+
+    /// A reply is being made until what is returned is dropped.
+    pub fn replying(&self) -> Replying<'_> {
+        self.replying.fetch_add(1, Ordering::AcqRel);
+        Replying(&self.replying)
+    }
+
+    pub fn set_speaking(&self, speaking: bool) {
+        self.speaking.store(speaking, Ordering::Release);
+    }
+
+    /// Whether a reply is on its way or being said.
+    fn busy(&self) -> bool {
+        self.replying.load(Ordering::Acquire) > 0 || self.speaking.load(Ordering::Acquire)
     }
 }
 
@@ -262,9 +293,9 @@ fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 /// GU-01: a page that records keeps its stream whatever it is told, so it is hidden and loaded anew, which ends it.
 fn revoke_microphone(app: &AppHandle) {
     hide(app, HideReason::Api);
-    // Loaded anew, whether or not it was given the microphone since it was last loaded.
-    app.state::<Shell>().gave_microphone();
     hide_window(app);
+    // At once, whatever it was saying or was given.
+    reload_bar_page(app);
     for page in [ONBOARDING, SETTINGS] {
         if let Some(window) = app.get_webview_window(page) {
             forget_page(app, page);
@@ -423,12 +454,34 @@ fn hide_window(app: &AppHandle) {
     if let Err(error) = window.hide() {
         eprintln!("The bar could not be hidden: {error}");
     }
-    // GU-01: a page keeps a stream that it holds, hidden or not: loaded anew, it ends.
-    if lock(&app.state::<Shell>().bar).renew_once_hidden() {
-        forget_page(app, ASSISTANT);
-        if let Err(error) = window.reload() {
-            eprintln!("The page that may record could not be loaded anew: {error}");
+    renew_bar_page(app);
+}
+
+/// GU-01: a page keeps a stream that it holds, hidden or not. One that recorded is loaded anew once its replies are
+/// done (`Bar::renewal`), which ends it.
+fn renew_bar_page(app: &AppHandle) {
+    let shell = app.state::<Shell>();
+    let renewal = lock(&shell.bar).renewal(shell.now(), shell.busy());
+    match renewal {
+        None => {}
+        Some(true) => reload_bar_page(app),
+        Some(false) => {
+            let app = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(RENEW_LOOK);
+                on_main(&app, renew_bar_page);
+            });
         }
+    }
+}
+
+fn reload_bar_page(app: &AppHandle) {
+    app.state::<Shell>().set_speaking(false);
+    forget_page(app, ASSISTANT);
+    if let Some(window) = assistant(app)
+        && let Err(error) = window.reload()
+    {
+        eprintln!("The page that may record could not be loaded anew: {error}");
     }
 }
 
@@ -1097,7 +1150,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         eprintln!("The first request may be slow: {error}");
     }
     // After the start, which they would slow: the overlays' windows, so that the first screenshot or Circle to Search
-    // does not wait for them.
+    // does not wait for them, and the dictation pill, so that the first dictation does not.
     let overlays = app.clone();
     let prepare = std::thread::Builder::new()
         .name("prepare-overlays".into())
@@ -1105,6 +1158,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             std::thread::sleep(PREPARE_AFTER);
             studio::prepare(&overlays);
             circle::prepare(&overlays);
+            dictation::warm(&overlays);
         });
     if let Err(error) = prepare {
         eprintln!("The first screenshot may be slow: {error}");
@@ -1113,7 +1167,6 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .set_capture_folder(capture_folder(&app.state::<Shell>().settings()));
     app.state::<Wake>()
         .apply(app, &app.state::<Shell>().settings());
-    dictation::warm(app);
     // Hot at sign-in: the recogniser and what reads again are loaded before they are asked for.
     listen::warm(app);
     app.state::<Speech>().warm(app);

@@ -1,5 +1,6 @@
 //! The one memory that code reads: the user's browser (`src/main/memory/typed.ts`), from a plain statement of it.
 
+use super::Item;
 use crate::commands::web::js::{self, patterns};
 use crate::text::{as_read, js_trim};
 
@@ -52,6 +53,42 @@ pub fn canonical_browser(called: &str) -> Option<&'static str> {
 
 fn plain(words: &str) -> String {
     js_trim(&js::single_spaces(&as_read(words))).to_lowercase()
+}
+
+/// What the memory says of the browser of the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BrowserPreference {
+    Known(&'static str),
+    Unknown,
+    /// The memory is off: nothing of it is read.
+    Off,
+    /// Two or more were said: none is taken, and the user is asked.
+    Conflict(Vec<&'static str>),
+    Unavailable,
+}
+
+/// The browser that the memories say (`preferredBrowser`).
+pub fn preferred(items: &[Item]) -> BrowserPreference {
+    let mut browsers: Vec<&str> = items
+        .iter()
+        .filter(|item| item.key.as_deref() == Some(BROWSER_KEY))
+        .filter_map(|item| item.value.as_deref().and_then(canonical_browser))
+        .collect();
+    browsers.sort_unstable();
+    browsers.dedup();
+    match browsers[..] {
+        [] => BrowserPreference::Unknown,
+        [only] => BrowserPreference::Known(only),
+        _ => BrowserPreference::Conflict(browsers),
+    }
+}
+
+/// The browser that a program is, as it is listed: some shortcuts say "Browser" after the name.
+pub fn browser_called(program: &str) -> Option<&'static str> {
+    canonical_browser(program).or_else(|| {
+        let program = program.to_lowercase();
+        program.strip_suffix(" browser").and_then(canonical_browser)
+    })
 }
 
 /// The key and value that a statement gives, or None: it is kept as words and no code reads it.
