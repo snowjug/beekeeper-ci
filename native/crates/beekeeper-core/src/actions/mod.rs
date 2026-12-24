@@ -484,7 +484,7 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     // A button of a question that is gone ("open" and an app's key) is never searched for.
     let expired = source == "chip" && intent.is_none() && text.starts_with("open ");
     // Several commands in turn: whose turn it is, and what "copy that" means after them.
-    let (mut turn_step, mut steps_said) = (0, None);
+    let (mut turn_step, mut steps_said) = (None, None);
     let mut chosen = None;
     let mut outcome = match (&two, &several) {
         (Some(compound), _) => steps::search_then_step(read, compound, &run),
@@ -516,7 +516,9 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     if let Some(compound) = two {
         intent = Some(compound.step);
     } else if let Some(steps) = several {
-        intent = steps.into_iter().nth(turn_step).map(|(_, step)| step);
+        intent = turn_step
+            .and_then(|at| steps.into_iter().nth(at))
+            .map(|(_, step)| step);
     }
     if !machine.keep(before) {
         outcome = run.not_saved(outcome);

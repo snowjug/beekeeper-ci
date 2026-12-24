@@ -171,7 +171,10 @@ fn ran(words: &str, steps: Vec<(&'static str, Value)>, run: &Run) -> Ran {
     outcome.close_now &= !outcome.pin;
     Ran {
         outcome,
-        step: steps.into_iter().nth(done.turn).map(|(_, step)| step),
+        step: done
+            .turn
+            .and_then(|at| steps.into_iter().nth(at))
+            .map(|(_, step)| step),
         answer: done.answer,
     }
 }

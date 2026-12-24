@@ -3574,6 +3574,26 @@ fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
         "{:?}",
         both.log.borrow()
     );
+
+    // A stop during the first step: the website that never opened is not what "that" means.
+    let kept = Kept::default();
+    let halted = Fake {
+        workflows: Some(saved(json!([
+            step("open_app", json!({ "name": "chrome" })),
+            step("open_website", json!({ "address": "example.com" })),
+        ]))),
+        yes_in_window: true,
+        launch_stopped: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    send(&halted, &kept, "morning routine", &on);
+    send(&halted, &kept, "open that in brave", &json!({}));
+    let log = halted.log.borrow();
+    assert!(
+        log.iter()
+            .all(|line| line.starts_with("ask ") || !line.contains("example.com")),
+        "{log:?}"
+    );
 }
 
 #[test]

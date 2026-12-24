@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Outcome, Run, answer, answer_text};
+use super::{Outcome, Run, answer, answer_text, changes};
 use crate::apps::rank_apps;
 use crate::commands::normalize::normalize;
 use crate::commands::this_pc::{keeps_said, mask_quotes};
@@ -100,8 +100,8 @@ pub(super) fn in_turn(
 /// What several commands in turn came to.
 pub(super) struct InTurn {
     pub outcome: Outcome,
-    /// The step whose turn it is: the first that asks something, else the last.
-    pub turn: usize,
+    /// The step whose turn it is: the first that asks something, else the last that ran. None when none did.
+    pub turn: Option<usize>,
     /// What "copy that" means after them: the latest answer of a step.
     pub answer: Option<String>,
 }
@@ -110,7 +110,7 @@ pub(super) struct InTurn {
 pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> InTurn {
     let mut all = Outcome::default();
     let mut speech = Vec::new();
-    let mut turn = steps.len().saturating_sub(1);
+    let mut ran = None;
     let mut question = None;
     let mut said = None;
     let mut last_answer = run.last_answer.clone();
@@ -123,7 +123,12 @@ pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> InTurn {
             last_answer: last_answer.clone(),
             ..*run
         };
+        let refused = (run.read_only)() && changes(intent.id, &intent.slots);
         let done = answer(words, Some(intent), &now);
+        // What a stop cut short, or read-only mode refused, is nothing that a follow-up points at.
+        if !refused && !run.ticket.ended() {
+            ran = Some(at);
+        }
         if done.cards.iter().any(|card| card["sensitive"] == true) {
             (last_answer, said) = (None, None);
         } else if let Some(text) = answer_text(&done.cards) {
@@ -135,14 +140,14 @@ pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> InTurn {
         all.auto_close_ms = done.auto_close_ms;
         all.close_now = done.close_now;
         if question.is_none() && asks(done.context.as_ref()) {
-            question = Some(done.context.clone());
-            turn = at;
+            question = Some((at, done.context.clone()));
         }
         all.context = done.context;
     }
     // A question of an earlier step is what the next words answer, and keeps the bar.
-    if let Some(context) = question {
-        all.context = context;
+    let mut turn = ran;
+    if let Some((at, context)) = question {
+        (turn, all.context) = (Some(at), context);
     }
     all.close_now &= !all.pin;
     all.speech = (!speech.is_empty()).then(|| speech.join(" "));
