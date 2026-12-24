@@ -26,6 +26,7 @@ mod watch;
 use tauri::Manager;
 
 fn main() {
+    latency::launched();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             shell::on_main(app, |app| shell::show(app, "second-instance"));

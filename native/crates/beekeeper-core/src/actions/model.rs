@@ -197,11 +197,14 @@ fn act(
         .any(|(id, slots)| *id == intent.id && *slots == intent.slots);
     // With "Keep questions on this PC", a model sends nothing off it; nor words about the user's own things, a password
     // or a key, ever. With the app's own model chosen, it sends only after a yes (below).
-    let sends = guard::reaches_out(&intent);
-    let private = sends
-        && (run.local_only && !run.model_here
+    let sent = guard::sent(&intent);
+    let sends = sent.is_some();
+    let private = sent.is_some_and(|sent| {
+        (run.local_only && !run.model_here)
             || keeps_said(text)
-            || guard::sent(&intent).is_some_and(|sent| keeps_said(sent) || holds_secret(sent)));
+            || keeps_said(sent)
+            || holds_secret(sent)
+    });
     if again || private {
         return;
     }
@@ -359,6 +362,16 @@ fn opened(query: &str, run: &Run) -> Target {
 }
 
 fn words_of(intent: &Intent, run: &Run) -> String {
+    // Weather with no place goes to the saved city, or to where the internet address of this PC is: say which.
+    if intent.id == "weather" && intent.slots["place"].as_str().is_none() {
+        let location = &run.general["weatherLocation"];
+        let city = location["city"].as_str().unwrap_or_default().trim();
+        return if location["mode"] == "manual" && !city.is_empty() {
+            format!("check the weather in {city}")
+        } else {
+            "find where you are from your internet address and check the weather".to_string()
+        };
+    }
     guard::describe(intent, |at| {
         run.context.zone.local(at).format("%a %H:%M").to_string()
     })

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use beekeeper_core::actions::{Battery, ErrorKind, Platform, SystemError, Volume};
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::speech::{
-    Told, catalog, detect_language, hearable, language, open_mic_settings, recording,
+    Companions, Told, catalog, detect_language, hearable, language, open_mic_settings, recording,
     speak_request, split_for_whisper, transcribe, trim_silence, voice_sid, whisper_size,
 };
 use serde::Deserialize;
@@ -314,4 +314,15 @@ fn picks_the_model_and_the_voice() {
     assert_eq!(voice_sid("meera"), 3);
     assert_eq!(voice_sid("nobody"), 0);
     assert!(!hearable(1599) && hearable(1600) && hearable(960_000) && !hearable(960_001));
+}
+
+#[test]
+fn the_listening_model_is_wanted_while_one_whisper_download_is() {
+    let mut companions = Companions::default();
+    companions.asked("whisper-small");
+    companions.asked("whisper-base");
+    companions.withdrawn("whisper-base");
+    assert!(companions.wanted());
+    companions.withdrawn("whisper-small");
+    assert!(!companions.wanted());
 }
