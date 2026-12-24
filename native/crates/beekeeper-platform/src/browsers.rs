@@ -28,13 +28,13 @@ mod os {
     };
 
     use super::{Browser, windows_program};
-    use crate::process::spawn;
+    use crate::windows::run_program;
 
     /// Where Windows lists programs by their names, those installed in folders of their own included.
     const APP_PATHS: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths";
 
     pub fn open(browser: Browser, url: &str) -> bool {
-        find(browser).is_some_and(|program| spawn(&program.to_string_lossy(), &[url]))
+        find(browser).is_some_and(|program| run_program(&program, url))
     }
 
     pub(super) fn find(browser: Browser) -> Option<PathBuf> {

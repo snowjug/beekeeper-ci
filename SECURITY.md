@@ -1877,7 +1877,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - It opens only an app of its own list (the Start menu and Store apps, Mac applications or desktop entries), a website
   of its list of known sites by name, or the http(s) address that a request names ("open example.com"), in the default
   browser or the one that the request names, whose own program is started with the address. While it runs as
-  administrator, Explorer opens apps, so that they do not run so.
+  administrator, the desktop's Explorer, which runs as the user, is asked to open apps (built-in programs too),
+  addresses, files and the named browser, so that they do not run as administrator.
 - On Windows it calls the system itself: Core Audio for the volume, WMI for the brightness, the registry for the theme,
   the media session, the windows and the Start menu. No script or program is started to carry out a command, except
   `shutdown.exe` to shut down or restart.
