@@ -202,8 +202,11 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
             // The yes to a question: only a stop ends it.
             let ticket = app.state::<Desk>().stops.confirmed();
             let answer = with_machine(app, &ticket, |machine| actions::confirm(id, machine));
-            if answer["status"] == "countdown" {
-                count_down(app, id.to_string(), &answer["card"], ticket);
+            // One wait for each countdown, on the ticket of the yes that began it, which Cancel ends.
+            if answer["status"] == "countdown"
+                && let Some(counting) = app.state::<Desk>().claim_countdown(id)
+            {
+                count_down(app, id.to_string(), &answer["card"], counting);
             }
             answer
         }

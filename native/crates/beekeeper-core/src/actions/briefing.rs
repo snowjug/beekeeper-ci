@@ -67,11 +67,14 @@ fn agenda(run: &Run) -> Option<Section> {
     let zone = run.context.zone;
     let tomorrow = zone.local(run.context.now).date().succ_opt()?;
     let midnight = zone.epoch_ms(tomorrow.and_hms_opt(0, 0, 0)?) as f64;
-    let mut due = run
-        .timers
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .list(run.context.now);
+    let mut book = run.timers.lock().unwrap_or_else(PoisonError::into_inner);
+    // A file that cannot be read says nothing of the day: it is not a clear one.
+    if !book.readable() {
+        let said = "I couldn't read your timers and reminders.";
+        return Some((format!("**Today** — {said}"), said.to_string()));
+    }
+    let mut due = book.list(run.context.now);
+    drop(book);
     due.retain(|record| record.ends_at <= midnight);
     if due.is_empty() {
         return None;

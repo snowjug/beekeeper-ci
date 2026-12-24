@@ -179,7 +179,8 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Daily briefing ("good morning", "brief me")              | done                                  |
 | "What are you doing?"                                    | done (no task runs here yet)          |
 | Routines, focus mode                                     | read, answered "Not in this version"  |
-| Find, organise, rename and undo files; duplicates        | read, answered "Not in this version"  |
+| Find files and folders, then "open 2" or "show 1"        | done (off until on)                   |
+| Organise, rename and undo files; duplicates              | read, answered "Not in this version"  |
 | Arranging windows (snap, maximize, tile, put back)       | done on Windows (off until on)        |
 | Clipboard history, writing and pasting                   | read, answered "Not in this version"  |
 | Workspaces, document summaries, dashboard                | read, answered "Not in this version"  |

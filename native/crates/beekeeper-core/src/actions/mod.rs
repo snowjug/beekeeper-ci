@@ -9,6 +9,7 @@ mod close;
 mod confirm;
 mod control;
 mod define;
+mod files;
 mod history;
 mod info;
 mod model;
@@ -138,6 +139,10 @@ pub struct Run<'a> {
     pub memory_on: bool,
     /// Settings > Tools: arranging windows.
     pub arrange_on: bool,
+    /// Settings > Tools: looking for files and folders.
+    pub files_on: bool,
+    /// Guardian's permission to read files is taken away.
+    pub files_denied: bool,
 }
 
 impl Run<'_> {
@@ -407,6 +412,8 @@ impl Machine<'_> {
             memory: self.memory,
             memory_on: settings["memory"]["enabled"] == true,
             arrange_on: settings["tools"]["windows"] == true,
+            files_on: settings["tools"]["files"] == true,
+            files_denied: settings["guardian"]["fileAccess"] == "deny",
         }
     }
 
@@ -431,15 +438,16 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     {
         return Err("Invalid input for assistant:submit".to_string());
     }
-    // Taken first: forgetting while this runs, even while its words are read, leaves nothing of it.
+    // Taken first: forgetting or clearing while this runs, even while its words are read, leaves nothing of it. The
+    // history's generation before the conversation's, and both before whether it is kept is asked.
+    let cleared = lock(machine.history).cleared();
     let conversation = lock(machine.recent).cleared();
+    // Kept only when saving was on as the request began and is on as it ends, and nothing was cleared meanwhile.
+    let kept_at_start = (machine.keeps_history)();
     let turns = lock(machine.turns).clone();
     // "open that in brave" is the earlier command again: what it was about stays data, never words to be read.
     let pointed = context::refer_back(asked, &turns, machine.now);
     let text = asked;
-    // Kept only when saving was on as the request began and is on as it ends, and nothing was cleared meanwhile.
-    let kept_at_start = (machine.keeps_history)();
-    let cleared = lock(machine.history).cleared();
     let context = Context {
         now: machine.now,
         zone: machine.zone,
@@ -451,15 +459,19 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     if let Some(answer) = remembered(asked, settings, &context, &read_only, machine) {
         return Ok(answer);
     }
-    // A button does one thing and a follow-up points at one command: what they name is never split into more, as a search
-    // may hold "then delete last note".
-    let single = pointed.is_some() || matches!(source, "chip" | "circle");
     // Hindi and Hinglish are read in their English rewriting (`english`), and words that nothing reads are put another
     // way; the model and the search get the words as said.
+    let followed = pointed.is_some();
     let (mut intent, english) = match pointed {
         Some(intent) => (Some(intent), None),
         None => commands::natural::understand_naturally(text, &context),
     };
+    // A follow-up points at one command, and a button that searches does one thing: what they name is never split into
+    // more, as a search may hold "then delete last note". "Run again" replays a request as it was, split as it was.
+    let searches = |intent: &Intent| matches!(intent.id, "web-search" | "youtube");
+    let single = followed
+        || source == "circle"
+        || (source == "chip" && intent.as_ref().is_some_and(searches));
     let read = english.as_deref().unwrap_or(text);
     let run = Run {
         conversation,
@@ -468,49 +480,62 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     let rewritten_private = english.is_some() && commands::this_pc::keeps_said(text);
     // Taken before anything runs: what a workflow's steps change is saved before it is said to be done.
     let before = machine.revisions();
-    // A saved workflow's phrase (LE-06) gives way to every command, as to the memory above: it is looked for only where
-    // words said or typed are none.
-    let mut saved = (!single && intent.is_none())
+    // A saved workflow's phrase (LE-06) gives way to every command, as to the memory above, but not to a looser reading
+    // of words that none reads.
+    let mut saved = (matches!(source, "voice" | "text") && !followed)
         .then(|| workflow::asked(text, settings, machine.private_now, &run))
         .flatten();
+    if saved.is_some() {
+        intent = None;
+    }
+    // "find files named budget and open it" searches, and then opens what it found.
+    let opens = (!single && saved.is_none() && !rewritten_private)
+        .then(|| steps::search_and_open(read, &context))
+        .flatten();
     // "search for cats and close Discord" does both. A rewriting may drop words that keep it all to this PC.
-    let two = (!single && saved.is_none() && !rewritten_private)
+    let two = (!single && saved.is_none() && opens.is_none() && !rewritten_private)
         .then(|| steps::search_and_step(read, intent.as_ref(), &context))
         .flatten()
         .filter(|compound| compound.is_meant(&run));
     // "mute and lock my pc" does both too: the parts are split from the words as said, each read as it is.
     let several = match two {
         Some(_) => None,
-        None if single || saved.is_some() => None,
+        None if single || saved.is_some() || opens.is_some() => None,
         None => steps::in_turn(text, intent.as_ref(), &context, &run),
     };
     // A button of a question that is gone ("open" and an app's key) is never searched for.
     let expired = source == "chip" && intent.is_none() && text.starts_with("open ");
     // Several commands in turn: whose turn it is, and what "copy that" means after them.
-    let (mut turn_step, mut steps_said) = (0, None);
+    let (mut turn_step, mut steps_said) = (None, None);
     let mut chosen = None;
-    let mut outcome = match (&two, &several) {
-        (Some(compound), _) => steps::search_then_step(read, compound, &run),
-        (None, Some(steps)) => {
-            let done = steps::one_by_one(steps, &run);
-            (turn_step, steps_said) = (done.turn, done.answer);
-            done.outcome
+    let mut outcome = if let Some(asked) = opens {
+        let (outcome, turn) = steps::search_then_open(asked, &run);
+        chosen = Some(turn);
+        outcome
+    } else {
+        match (&two, &several) {
+            (Some(compound), _) => steps::search_then_step(read, compound, &run),
+            (None, Some(steps)) => {
+                let done = steps::one_by_one(steps, &run);
+                (turn_step, steps_said) = (done.turn, done.answer);
+                done.outcome
+            }
+            (None, None) if expired => open::expired_choice(&run),
+            (None, None) if saved.is_some() => {
+                let ran = saved.take().unwrap_or_default();
+                (chosen, steps_said) = (ran.step, ran.answer);
+                ran.outcome
+            }
+            // No command: a ringing alarm's "stop", else the user's model, else a search.
+            (None, None) if intent.is_none() => {
+                scheduled::rung_alarm(read, &run).unwrap_or_else(|| {
+                    let (outcome, done) = model::or_fallback(text, settings, &run);
+                    chosen = done;
+                    outcome
+                })
+            }
+            (None, None) => answer(read, intent.as_ref(), &run),
         }
-        (None, None) if expired => open::expired_choice(&run),
-        (None, None) if saved.is_some() => {
-            let ran = saved.take().unwrap_or_default();
-            (chosen, steps_said) = (ran.step, ran.answer);
-            ran.outcome
-        }
-        // No command: a ringing alarm's "stop", else the user's model, else a search.
-        (None, None) if intent.is_none() => {
-            scheduled::rung_alarm(read, &run).unwrap_or_else(|| {
-                let (outcome, done) = model::or_fallback(text, settings, &run);
-                chosen = done;
-                outcome
-            })
-        }
-        (None, None) => answer(read, intent.as_ref(), &run),
     };
     if chosen.is_some() {
         intent = chosen;
@@ -519,7 +544,9 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     if let Some(compound) = two {
         intent = Some(compound.step);
     } else if let Some(steps) = several {
-        intent = steps.into_iter().nth(turn_step).map(|(_, step)| step);
+        intent = turn_step
+            .and_then(|at| steps.into_iter().nth(at))
+            .map(|(_, step)| step);
     }
     if !machine.keep(before) {
         outcome = run.not_saved(outcome);
@@ -752,6 +779,8 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "circle-to-search" => screenshot::circle(run),
         "window-control" => control::window_control(slots, run),
         "arrange-windows" => arrange::arrange(slots, run),
+        "search-files" => files::search(slots, run),
+        "found-file" => files::found_file(slots, run),
         "youtube" => web::youtube(slots, run),
         "open-website" => web::open_website(slots, run),
         "timer" => scheduled::timer(slots, run),

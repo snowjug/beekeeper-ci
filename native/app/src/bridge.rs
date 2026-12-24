@@ -322,6 +322,7 @@ pub fn ipc(
             let was = shell.set_private(on);
             if was && !on {
                 app.state::<Desk>().forget_conversation();
+                app.state::<SystemPlatform>().forget_arrangements();
             }
             if was != on {
                 app.state::<Desk>().forget_shown_memories();
@@ -443,10 +444,6 @@ pub fn ipc(
             // Esc is the user's "stop": it ends whatever still runs for them.
             if reason == HideReason::Escape {
                 app.state::<Desk>().stop();
-            }
-            // A click beside the bar puts its Cancel away, so a countdown to a shutdown is off.
-            if input["reason"] == "backdrop" {
-                app.state::<Desk>().disarm_power();
             }
             shell::hide(app.app_handle(), reason);
             Value::Null
