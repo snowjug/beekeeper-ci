@@ -45,7 +45,8 @@ While the bar listens, the app itself hears (`app/src/listen.rs`) once the strea
 page: the microphone is shared with the wake word, so words said in the same breath as "Hey Beekeeper" are kept. The
 recogniser (Kroko's English streaming model) reads 1.3 s of audio at a time, so words appear as each stretch is read; at a
 pause the app hands it 2 s of silence ahead of time, so that the last words come at once, and reads the sentence again
-if the speaker goes on. The request ends by what was said: after 0.1 s of quiet for a step such as "volume up" or
+if the speaker goes on; a soft sound that is going on when the end is due is waited for, up to 1 s, so that a quiet "in
+Brave" is not cut off. The request ends by what was said: after 0.1 s of quiet for a step such as "volume up" or
 "mute", and for opening an app that no other app's name goes on from; 0.3 s for "open youtube", "open visual studio" or
 "what time is it", 0.7 s for a search or anything destructive. It is biased to the names of this PC's apps, known sites
 and browsers, and of past requests (from the saved history only, so a private session and "Clear history" forget them).
