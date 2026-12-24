@@ -19,6 +19,12 @@ fn id(say: &str) -> Option<&'static str> {
 }
 
 #[test]
+fn an_app_that_is_needed_is_opened() {
+    assert_eq!(id("i need notepad"), Some("open-app"));
+    assert_eq!(id("i need a break"), None);
+}
+
+#[test]
 fn a_polite_request_is_read_as_the_plain_one() {
     for (say, wanted) in [
         ("could you bring up the word window", "window-control"),
