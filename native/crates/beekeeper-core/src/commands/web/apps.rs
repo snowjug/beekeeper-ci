@@ -42,7 +42,7 @@ const ADDRESS_WORDS: [&str; 10] = [
 /// How long a question that offered a few apps is waited on.
 const QUESTION_WINDOW_MS: i64 = 10 * 60_000;
 
-const CLOSE_VERBS: [&str; 9] = [
+pub(crate) const CLOSE_VERBS: [&str; 9] = [
     "close",
     "quit",
     "exit",

@@ -62,7 +62,7 @@ pub(super) const REMINDER: Noun = Noun {
     ],
 };
 
-pub(super) const CANCEL_VERBS: &[&str] = &[
+pub(crate) const CANCEL_VERBS: &[&str] = &[
     "cancel",
     "stop",
     "delete",
