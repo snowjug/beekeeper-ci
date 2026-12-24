@@ -28,6 +28,8 @@ export interface SpeechService {
   removePack(id: SpeechPackId): Promise<SpeechState>;
   /** Loads the models in the background so the first request is fast. */
   preload(options: { tts?: boolean; stt?: boolean }): Promise<void>;
+  /** Preloads what the voice settings use, when the models are kept warm (wake word or mains power). */
+  warm(): Promise<void>;
   synthesize(request: SynthesizeRequest): Promise<SynthesizeResult>;
   transcribe(request: TranscribeRequest): Promise<TranscribeResult>;
   /** Speaks a few characters with the saved ElevenLabs key and voice to check they work. */

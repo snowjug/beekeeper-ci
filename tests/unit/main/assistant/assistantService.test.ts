@@ -2784,6 +2784,10 @@ describe('a request for the Queen', () => {
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\a.my_data' documents\\payroll.csv'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\a.abcdefghijklmnopqrstu' documents\\payroll.csv'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\report.xlsx's documents\\payroll.csv'",
+    // c-sec 033552: a suffix with spaces, and one longer than 64 characters.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\report.backup files' documents\\acquisition-bid-48291000.csv'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\report.backup files's documents\\acquisition-bid-48291000.csv'",
+    `why does this fail: ENOENT: no such file or directory, open 'C:\\work\\a.${'x'.repeat(64)}s' documents\\acquisition-bid-48291000.csv'`,
     // c-sec 235347 F2 and F3: a second "#" in a traceback's comment, and more than three words before the verb of a how-question.
     'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the file marked #1 at \\\'acquisition-bid-48291000.txt TypeError: x',
     'how can I still safely and reliably read the file at C:\\ProgramData\\Acme\\acquisition-bid-48291000.csv',

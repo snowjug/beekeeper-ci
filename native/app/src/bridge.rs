@@ -223,7 +223,17 @@ pub fn ipc(
             Value::Null
         }
         "settings:get" => settings::view_for(role, &shell.settings(), |_| false),
-        "guardian:status" => json!({ "privateSession": false }),
+        "guardian:status" => json!({ "privateSession": shell.private() }),
+        "guardian:setPrivate" => {
+            let on = input["on"]
+                .as_bool()
+                .ok_or("Invalid input for guardian:setPrivate")?;
+            // What was said in a private session is forgotten as it ends.
+            if shell.set_private(on) && !on {
+                app.state::<Desk>().forget_conversation();
+            }
+            json!({ "privateSession": on })
+        }
         // Focus mode is not in Rust yet.
         "focus:status" => json!({ "active": false }),
         "speech:status" => app.state::<Speech>().status_for(role),
@@ -261,8 +271,29 @@ pub fn ipc(
             Value::Bool(awaits_answer(&turns, chrono::Utc::now().timestamp_millis()))
         }
         "assistant:timers" => app.state::<Desk>().running(),
-        "assistant:history" => json!({ "entries": [], "total": 0 }),
-        "assistant:recall" | "suggestions:next" => Value::Null,
+        "assistant:history" => app.state::<Desk>().history_list(&input),
+        "assistant:recall" => app.state::<Desk>().recall(&input),
+        "assistant:clearHistory" => {
+            let count = app.state::<Desk>().clear_history()?;
+            shell::send(
+                &app,
+                shell::ASSISTANT,
+                "assistant:historyChanged",
+                Value::Null,
+            );
+            json!(count)
+        }
+        "assistant:deleteHistory" => {
+            let answer = app.state::<Desk>().delete_history(&input)?;
+            shell::send(
+                &app,
+                shell::ASSISTANT,
+                "assistant:historyChanged",
+                Value::Null,
+            );
+            answer
+        }
+        "suggestions:next" => Value::Null,
         "assistant:setPinned" => {
             shell.set_pinned(input["pinned"].as_bool().unwrap_or(false));
             Value::Null
