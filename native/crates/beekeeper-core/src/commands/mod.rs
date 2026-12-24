@@ -193,6 +193,14 @@ pub fn warm_up() {
     for text in ["volume badha do", "नोटपैड खोलो"] {
         understand(text, &context);
     }
+    // Words that were heard are read exactly, and words that nothing reads are put another way.
+    let heard = Context {
+        heard: true,
+        ..context
+    };
+    for text in ["what time is it", "shut chrome down"] {
+        natural::understand_naturally(text, &heard);
+    }
 }
 
 /// How long a question of a command waits for its answer.

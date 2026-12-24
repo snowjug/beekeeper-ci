@@ -14,16 +14,22 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
 use crate::desk::{self, Desk};
+use crate::latency;
 use crate::preferences;
 use crate::shell::{self, ASSISTANT, Shell};
 
 /// Answers with the app's machine; `ticket` ends what runs, its helpers too.
 fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machine) -> T) -> T {
     let zone_name = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
+    latency::reached("zone");
     let platform = app.state::<SystemPlatform>();
     let desk = app.state::<Desk>();
     let new_id = || desk.new_id();
-    let save = || desk.save();
+    let save = || {
+        let saved = desk.save();
+        latency::reached("saved");
+        saved
+    };
     let shell = app.state::<Shell>();
     let read_only_now = || shell.read_only();
     let keeps_history = || shell.keeps_history();
