@@ -163,11 +163,12 @@ pub async fn ipc_slow(
                 let mut replying = shell.replying();
                 let answered = ask::answer(&app, &channel, &input);
                 // Only an answer with something to say lets the page claim to say it.
-                if answered
-                    .as_ref()
-                    .is_ok_and(|result| result["speech"].as_str().is_some_and(|s| !s.is_empty()))
-                {
-                    replying.made_reply();
+                if answered.as_ref().is_ok_and(|result| {
+                    result["speech"]
+                        .as_str()
+                        .is_some_and(|s| !s.trim().is_empty())
+                }) {
+                    replying.made();
                 }
                 latency::reached("acted");
                 answered
@@ -205,9 +206,14 @@ pub async fn speech_synthesize(
     let bar = window.label() == shell::ASSISTANT;
     let audio = tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
-        // A voice being made grants nothing, as any text can be asked for: only an answer made for the page does.
-        let _voicing = bar.then(|| shell.voicing());
-        speech::synthesize(&app, &request)
+        // A voice asked for grants nothing by itself, as any text can be asked for: only the audio of an answer's voice
+        // does, once it is made.
+        let mut voicing = bar.then(|| shell.voicing());
+        let spoken = speech::synthesize(&app, &request);
+        if let (Some(voicing), Ok((_, true))) = (voicing.as_mut(), &spoken) {
+            voicing.made();
+        }
+        spoken.map(|(answer, _)| answer)
     })
     .await
     .map_err(|_| "The request did not finish".to_string())??;

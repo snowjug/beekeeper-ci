@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Deserialize;
+use serde_json::Value;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -147,12 +148,21 @@ impl HideReason {
     }
 }
 
+/// Whether the page may say a reply in a voice of its own, of which only its word tells: the system's, chosen or in
+/// place of a natural voice that is not there, as it picks one (`resolveEngines`). This app has no key of Azure's or
+/// ElevenLabs', so a saved choice of either is said in the natural voice.
+pub fn own_voice(voice: &Value, natural: bool) -> bool {
+    voice["ttsEnabled"] != false && (voice["ttsEngine"] == "system" || !natural)
+}
+
 /// A request or a synthesis being worked on for the page, as `Bar::request_started` or `synthesis_started` gives it to
 /// `Bar::request_ended`.
 #[derive(Debug, Clone, Copy)]
 pub struct Work {
     page: u64,
     turn: u64,
+    /// The replies made before it began: a voice begun before the latest one was made is not that one's.
+    replies: u64,
     /// A synthesis, which may be a reply's voice.
     voice: bool,
     /// A voice that was waited for after the bar went: it counts as begun before.
@@ -193,6 +203,8 @@ pub struct Bar {
     in_flight: u32,
     owed: u32,
     hid_at: u64,
+    /// The replies made so far.
+    replies: u64,
     /// A reply was made for the page and not yet said to its end, its voice was made, and whether the page says one.
     reply_unsaid: bool,
     voiced: bool,
@@ -265,6 +277,7 @@ impl Bar {
         Work {
             page: self.page,
             turn: self.turn,
+            replies: self.replies,
             voice: false,
             awaited: false,
         }
@@ -283,8 +296,9 @@ impl Bar {
         work
     }
 
-    /// It ended; `reply` when it made something for the page to say (a rejected or a silent one makes nothing).
-    pub fn request_ended(&mut self, work: Work, reply: bool) {
+    /// It ended; `made` when it made something for the page to say, an answer with words or the audio of a voice: one
+    /// that was rejected, silent or failed makes nothing.
+    pub fn request_ended(&mut self, work: Work, made: bool) {
         if work.page != self.page {
             return;
         }
@@ -293,11 +307,13 @@ impl Bar {
         if owed {
             self.owed = self.owed.saturating_sub(1);
         }
+        let reply = made && !work.voice;
         if reply {
+            self.replies += 1;
             self.reply_unsaid = true;
             self.voiced = false;
         }
-        let voice = work.voice && self.reply_unsaid;
+        let voice = made && work.voice && self.reply_unsaid && work.replies == self.replies;
         self.voiced |= voice;
         // Only what was under way when the bar went gives a hidden page something to say.
         if !self.visible && owed && !self.speaking {

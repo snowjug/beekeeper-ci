@@ -285,6 +285,7 @@ fn takes_only_what_the_contract_does() {
     for wrong in [
         json!({}),
         json!({ "text": "" }),
+        json!({ "text": " \n\t " }),
         json!({ "text": "a".repeat(4001) }),
         json!({ "text": "Hi", "lang": "fr" }),
         json!({ "text": "Hi", "voice": "nobody" }),

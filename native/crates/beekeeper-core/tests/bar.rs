@@ -4,9 +4,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use beekeeper_core::bar::{
     BLUR_GRACE_MS, Bar, RENEW_AT_MOST_MS, REPLY_SETTLE_MS, Rect, accent_hex, assistant_bounds,
-    numbered, pick_screen, sizes, theme,
+    numbered, own_voice, pick_screen, sizes, theme,
 };
 use beekeeper_core::security::may_record;
+use serde_json::json;
 
 #[test]
 fn a_look_that_changed_while_it_was_read_is_read_again() {
@@ -272,7 +273,7 @@ fn a_reply_made_just_before_the_bar_went_is_waited_for() {
     assert_eq!(bar.renewal(100, bar.busy()), Some(false));
     let voice = bar.synthesis_started();
     assert_eq!(bar.renewal(100 + REPLY_SETTLE_MS, bar.busy()), Some(false));
-    bar.request_ended(voice, false);
+    bar.request_ended(voice, true);
     bar.set_speaking(true);
     assert!(bar.speaking(), "its voice is played");
 }
@@ -320,7 +321,7 @@ fn a_voice_that_has_ended_authorizes_no_more() {
     // And with the natural voice: no other voice of it is waited for.
     let mut bar = answered();
     let voice = bar.synthesis_started();
-    bar.request_ended(voice, false);
+    bar.request_ended(voice, true);
     bar.set_speaking(true);
     bar.hide(bar.busy());
     assert_eq!(bar.renewal(100, bar.busy()), Some(false));
@@ -353,11 +354,78 @@ fn a_voice_made_just_before_the_bar_went_is_not_cut_when_it_arrives() {
     let asked = bar.request_started();
     bar.request_ended(asked, true);
     let voice = bar.synthesis_started();
-    bar.request_ended(voice, false);
+    bar.request_ended(voice, true);
     bar.hide(bar.busy());
     assert_eq!(bar.renewal(100, bar.busy()), Some(false));
     bar.set_speaking(true);
     assert_eq!(bar.renewal(100 + REPLY_SETTLE_MS, bar.busy()), Some(false));
+}
+
+#[test]
+fn a_voice_that_failed_lets_no_hidden_page_claim_to_speak() {
+    // Failed (of whitespace, say) or made, before the bar went or after.
+    for (made, before) in [(false, true), (false, false), (true, true), (true, false)] {
+        let mut bar = Bar::default();
+        bar.show(0);
+        bar.gave_microphone();
+        let asked = bar.request_started();
+        bar.request_ended(asked, true);
+        let synthesize = |bar: &mut Bar| {
+            let voice = bar.synthesis_started();
+            bar.request_ended(voice, made);
+        };
+        if before {
+            synthesize(&mut bar);
+        }
+        bar.hide(bar.busy());
+        if !before {
+            synthesize(&mut bar);
+        }
+        assert_eq!(bar.renewal(0, bar.busy()), Some(false));
+        bar.set_speaking(true);
+        assert_eq!(bar.speaking(), made, "made {made}, before {before}");
+        let renewed = bar.renewal(REPLY_SETTLE_MS, bar.busy());
+        assert_eq!(renewed, Some(!made), "made {made}, before {before}");
+    }
+}
+
+#[test]
+fn an_earlier_answers_voice_is_not_the_latest_ones() {
+    let mut bar = Bar::default();
+    bar.show(0);
+    bar.gave_microphone();
+    let first = bar.request_started();
+    bar.request_ended(first, true);
+    let old = bar.synthesis_started();
+    let second = bar.request_started();
+    bar.hide(bar.busy());
+    bar.request_ended(second, true);
+    bar.request_ended(old, true);
+    bar.set_speaking(true);
+    assert!(!bar.speaking());
+    // The latest answer's voice is still waited for, however long it takes.
+    let voice = bar.synthesis_started();
+    assert_eq!(bar.renewal(0, bar.busy()), Some(false));
+    assert_eq!(bar.renewal(10 * REPLY_SETTLE_MS, bar.busy()), Some(false));
+    bar.request_ended(voice, true);
+    bar.set_speaking(true);
+    assert!(bar.speaking());
+}
+
+#[test]
+fn only_the_systems_voice_is_the_pages_own() {
+    // A saved Azure or ElevenLabs choice is said in the natural voice: the app has no key of either.
+    for engine in ["natural", "azure", "elevenlabs"] {
+        let voice = json!({ "ttsEnabled": true, "ttsEngine": engine });
+        assert!(!own_voice(&voice, true), "{engine}");
+        assert!(
+            own_voice(&voice, false),
+            "{engine}, with no natural voice there"
+        );
+    }
+    assert!(own_voice(&json!({ "ttsEngine": "system" }), true));
+    let muted = json!({ "ttsEnabled": false, "ttsEngine": "system" });
+    assert!(!own_voice(&muted, false));
 }
 
 #[test]
@@ -391,9 +459,9 @@ fn a_reply_made_for_a_hidden_page_is_waited_for_while_its_voice_is_made() {
     let later = 10 * REPLY_SETTLE_MS;
     assert_eq!(bar.renewal(later, bar.busy()), Some(false));
     let another = bar.synthesis_started();
-    bar.request_ended(voice, false);
+    bar.request_ended(voice, true);
     assert!(!bar.busy());
-    bar.request_ended(another, false);
+    bar.request_ended(another, true);
     bar.set_speaking(true);
     assert_eq!(
         bar.renewal(2 * later, bar.busy()),
