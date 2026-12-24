@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use super::{Outcome, Run};
 use crate::apps::{AppMatch, Decision, InstalledApp, Site, decide_launch, rank_apps};
 use crate::commands::web::apps::{is_browser_request, offer_of};
+use crate::memory::{BrowserPreference, browser_called};
 
 /// How many apps are looked for: what decides is the best and the runner-up, and a few more are offered.
 const LOOKUP: usize = 5;
@@ -17,7 +18,7 @@ pub(super) fn open_app(slots: &Value, run: &Run) -> Outcome {
         return chosen(pick, run);
     }
     if is_browser_request(query) {
-        return unknown_browser(run);
+        return my_browser(run);
     }
     let (matches, failed) = match run.platform.installed_apps() {
         // An app that could not be listed is not called absent.
@@ -28,7 +29,7 @@ pub(super) fn open_app(slots: &Value, run: &Run) -> Outcome {
         Err(error) => (Vec::new(), Some(error)),
     };
     match decide_launch(query, &matches) {
-        Decision::Launch(found) => launch(&found.app, run),
+        Decision::Launch(found) => launch(&found.app, None, run),
         Decision::Site(site) => open_site(site, run),
         Decision::Choose(choices) => which(query, choices, run),
         Decision::Nothing => match failed {
@@ -38,7 +39,7 @@ pub(super) fn open_app(slots: &Value, run: &Run) -> Outcome {
     }
 }
 
-fn launch(app: &InstalledApp, run: &Run) -> Outcome {
+fn launch(app: &InstalledApp, spoken: Option<&str>, run: &Run) -> Outcome {
     // Looking through the apps takes a while.
     if let Some(refused) = run.refused_now() {
         return refused;
@@ -48,7 +49,8 @@ fn launch(app: &InstalledApp, run: &Run) -> Outcome {
     }
     let title = format!("Opening {}", app.name);
     let card = run.status("success", "app", &title, None);
-    run.reply(card, format!("{title}."), 1500)
+    let spoken = spoken.map_or_else(|| format!("{title}."), str::to_string);
+    run.reply(card, spoken, 1500)
 }
 
 fn open_site(site: &Site, run: &Run) -> Outcome {
@@ -117,7 +119,7 @@ fn chosen(pick: &str, run: &Run) -> Outcome {
         .unwrap_or_default();
     let named: Vec<&InstalledApp> = offered.iter().filter(|app| app.key == pick).collect();
     if let [only] = named.as_slice() {
-        return launch(only, run);
+        return launch(only, None, run);
     }
     let (title, detail) = if named.is_empty() {
         return expired_choice(run);
@@ -163,21 +165,98 @@ fn not_found(query: &str, run: &Run) -> Outcome {
     }
 }
 
-/// "open my browser": which one that is, is not known here, so nothing opens unless the button is pressed.
-fn unknown_browser(run: &Run) -> Outcome {
+/// "open my browser": the one that the memory says, or what is true and a button for the default one (`openBrowser`).
+/// What is spoken names no browser: a voice may be a service in the cloud.
+fn my_browser(run: &Run) -> Outcome {
+    let preference = super::lock(run.memory).browser(run.memory_on);
+    let why = match preference {
+        BrowserPreference::Known(browser) => return remembered(browser, run),
+        BrowserPreference::Conflict(browsers) => return which_browser(&browsers, run),
+        BrowserPreference::Off => {
+            "Memory is off, so I do not know your browser. Turn it on in Settings > Memory and say \"remember that my browser is Edge\"."
+        }
+        BrowserPreference::Unavailable => {
+            "I cannot read my memory right now, so I do not know your browser."
+        }
+        BrowserPreference::Unknown => {
+            "I do not know your browser yet. Say \"remember that my browser is Edge\", and I will open it next time."
+        }
+    };
     let card = run.card(
         "status",
         json!({
             "tone": "warning",
             "icon": "web",
-            "title": "I don't know your browser",
-            "detail": "The button opens your default browser on bing.com.",
+            "title": "I do not know your browser yet",
+            "detail": format!("{why} Nothing was opened. The button opens your default browser on bing.com."),
             "actions": [{ "type": "url", "label": "Open default browser", "url": "https://www.bing.com/" }],
         }),
     );
     Outcome {
         cards: vec![card],
-        speech: Some("I don't know your browser yet.".into()),
+        speech: Some("I do not know your browser yet, so I have not opened anything.".into()),
+        pin: true,
+        ..Outcome::default()
+    }
+}
+
+/// The browser that the memory says, and no app that only comes close to its name.
+fn remembered(browser: &str, run: &Run) -> Outcome {
+    let apps = match run.platform.installed_apps() {
+        Ok(apps) => apps,
+        Err(error) => return run.failure("look through your apps", &error),
+    };
+    let matches: Vec<AppMatch> = rank_apps(browser, &apps, LOOKUP)
+        .into_iter()
+        .filter(|found| browser_called(&found.app.name) == Some(browser))
+        .collect();
+    match decide_launch(browser, &matches) {
+        Decision::Launch(found) => launch(&found.app, Some("Opening your browser."), run),
+        Decision::Choose(choices) => which(browser, choices, run),
+        _ => Outcome {
+            cards: vec![run.status(
+                "warning",
+                "app",
+                &format!("I couldn't find {browser}"),
+                Some(
+                    "You told me that it is your browser, and it does not look installed on this PC. To change it, say \"what do you remember\", forget that one and tell me another.",
+                ),
+            )],
+            speech: Some("I couldn't find your browser.".into()),
+            ..Outcome::default()
+        },
+    }
+}
+
+/// Two or more browsers are remembered: which is wanted is the user's to say.
+fn which_browser(browsers: &[&str], run: &Run) -> Outcome {
+    let actions: Vec<Value> = browsers
+        .iter()
+        .map(|name| {
+            json!({
+                "type": "command",
+                "label": format!("Open {name}"),
+                "text": format!("open {}", name.to_lowercase()),
+            })
+        })
+        .collect();
+    let detail = format!(
+        "I remember {} as your browser. Say \"what do you remember\" and forget the one that is wrong.",
+        browsers.join(" and ")
+    );
+    let card = run.card(
+        "status",
+        json!({
+            "tone": "warning",
+            "icon": "app",
+            "title": "Which browser?",
+            "detail": detail,
+            "actions": actions,
+        }),
+    );
+    Outcome {
+        cards: vec![card],
+        speech: Some("Which browser? I remember more than one.".into()),
         pin: true,
         ..Outcome::default()
     }

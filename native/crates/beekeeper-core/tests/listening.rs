@@ -1,32 +1,58 @@
 //! When a listening ends, with a recogniser that says what a test tells it to.
 
-use beekeeper_core::listening::{Event, Listening, Mode, Streaming, to_16k};
+use beekeeper_core::listening::{Event, Listening, Mode, Recorded, Streaming, to_16k};
 use beekeeper_core::pace::Pace;
 
 const RATE: u32 = 16_000;
 /// 20 ms.
 const CHUNK: usize = 320;
 
-/// Says the words whose time has come, counted in audio heard (the padding of exact zeros left out).
+/// Says the words whose time has come in the speech heard, `lag_ms` of audio late, as a recogniser that decodes in chunks
+/// does. Speech after silence given ahead of time (a flush) garbles it, unless it was read again.
+#[derive(Default)]
 struct Script {
     words: Vec<(u32, &'static str)>,
-    heard_ms: u32,
+    lag_ms: u32,
+    fed_ms: u32,
+    speech_ms: u32,
+    /// For each word whose speech has come, how much audio had been fed then.
+    reached: Vec<u32>,
+    silenced: bool,
+    garbled: bool,
 }
 
 impl Streaming for Script {
     fn accept(&mut self, samples: &[f32], rate: u32) -> String {
-        if samples.iter().any(|&s| s != 0.0) {
-            self.heard_ms += samples.len() as u32 * 1000 / rate;
+        for chunk in samples.chunks(CHUNK) {
+            self.fed_ms += chunk.len() as u32 * 1000 / rate;
+            if chunk.iter().all(|&s| s == 0.0) {
+                self.silenced = true;
+            } else if chunk[0].abs() > 0.05 {
+                self.garbled |= self.silenced;
+                self.speech_ms += chunk.len() as u32 * 1000 / rate;
+            }
+            while let Some(&(at, _)) = self.words.get(self.reached.len()) {
+                if at > self.speech_ms {
+                    break;
+                }
+                self.reached.push(self.fed_ms);
+            }
         }
-        self.words
-            .iter()
+        if self.garbled {
+            return "garbled".to_string();
+        }
+        (0..self.reached.len())
             .rev()
-            .find(|(at, _)| *at <= self.heard_ms)
-            .map_or_else(String::new, |(_, words)| (*words).to_string())
+            .find(|&i| self.reached[i] + self.lag_ms <= self.fed_ms)
+            .map_or_else(String::new, |i| self.words[i].1.to_string())
     }
 
     fn reset(&mut self) {
-        self.words.clear();
+        *self = Script {
+            words: std::mem::take(&mut self.words),
+            lag_ms: self.lag_ms,
+            ..Script::default()
+        };
     }
 }
 
@@ -63,18 +89,26 @@ fn feed(
 }
 
 fn listening(mode: Mode, words: &[(u32, &'static str)]) -> Listening<Script> {
+    lagging(mode, words, 0)
+}
+
+fn lagging(mode: Mode, words: &[(u32, &'static str)], lag_ms: u32) -> Listening<Script> {
     Listening::new(
         mode,
         Script {
             words: words.to_vec(),
-            heard_ms: 0,
+            lag_ms,
+            ..Script::default()
         },
     )
 }
 
 /// How long after `said` ms of speech the request ended, and with what.
 fn ended_after(words: &[(u32, &'static str)], said: u32) -> (u32, Event) {
-    let mut listening = listening(Mode::Command, words);
+    end_of(listening(Mode::Command, words), said)
+}
+
+fn end_of(mut listening: Listening<Script>, said: u32) -> (u32, Event) {
     let mut clock = 0;
     feed(&mut listening, true, said, &mut clock);
     let events = feed(&mut listening, false, 3000, &mut clock);
@@ -83,6 +117,33 @@ fn ended_after(words: &[(u32, &'static str)], said: u32) -> (u32, Event) {
         .find(|(_, event)| matches!(event, Event::Final(_) | Event::Nothing))
         .expect("an end");
     (at - said, event)
+}
+
+#[test]
+fn words_the_recogniser_holds_back_are_flushed_out_before_the_end() {
+    assert_eq!(
+        end_of(lagging(Mode::Command, &[(200, "volume up")], 1200), 600),
+        (100, Event::Final("volume up".into()))
+    );
+}
+
+#[test]
+fn words_that_stand_only_until_the_next_chunk_do_not_end_it() {
+    let words = [(100, "volume up"), (1500, "volume up please")];
+    let mut listening = lagging(Mode::Command, &words, 1000);
+    let mut clock = 0;
+    let speaking = feed(&mut listening, true, 2600, &mut clock);
+    assert!(
+        speaking
+            .iter()
+            .all(|(_, event)| !matches!(event, Event::Final(_))),
+        "{speaking:?}"
+    );
+    let quiet = feed(&mut listening, false, 3000, &mut clock);
+    assert_eq!(
+        quiet.last().map(|(_, event)| event.clone()),
+        Some(Event::Final("volume up please".into()))
+    );
 }
 
 #[test]
@@ -147,6 +208,28 @@ fn nobody_speaking_is_told_after_eight_seconds() {
 }
 
 #[test]
+fn words_without_speech_are_nothing_after_eight_seconds() {
+    // What a recogniser makes of a quiet room is not acted on.
+    let mut listening = listening(Mode::Command, &[(0, "the")]);
+    let mut clock = 0;
+    let events = feed(&mut listening, false, 9000, &mut clock);
+    assert_eq!(events.last(), Some(&(8000, Event::Nothing)), "{events:?}");
+}
+
+#[test]
+fn a_room_that_never_goes_quiet_still_ends_the_listening() {
+    let mut listening = listening(Mode::Command, &[]);
+    let mut events = Vec::new();
+    for at in 0..800 {
+        // Ever louder, so that the noise floor never catches up with it.
+        let amplitude = 0.015 * (at as f32 * 0.005).exp();
+        events.extend(listening.push(&[amplitude; CHUNK], RATE, &judge));
+    }
+    assert!(listening.is_over());
+    assert_eq!(events.last(), Some(&Event::Nothing));
+}
+
+#[test]
 fn push_to_talk_ends_only_when_the_key_is_let_go() {
     let mut listening = listening(Mode::Held, &[(200, "volume up")]);
     let mut clock = 0;
@@ -171,6 +254,29 @@ fn words_that_stand_end_the_request_in_a_room_that_is_never_quiet() {
         events.contains(&(900, Event::Final("volume up".into()))),
         "{events:?}"
     );
+}
+
+#[test]
+fn audio_longer_than_whisper_takes_is_not_read_again_in_part() {
+    let second = vec![0.1; RATE as usize];
+    let mut recorded = Recorded::default();
+    // A long quiet before the first words is not counted against them.
+    for _ in 0..40 {
+        recorded.push(&second, RATE);
+    }
+    recorded.worded();
+    for _ in 0..20 {
+        recorded.push(&second, RATE);
+    }
+    assert_eq!(
+        recorded.take(RATE).map(|a| a.len()),
+        Some(23 * RATE as usize)
+    );
+    recorded.worded();
+    for _ in 0..45 {
+        recorded.push(&second, RATE);
+    }
+    assert_eq!(recorded.take(RATE), None);
 }
 
 #[test]

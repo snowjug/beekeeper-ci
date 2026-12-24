@@ -123,6 +123,10 @@ pub fn pick_screen(screens: &[Rect], x: f64, y: f64) -> Option<usize> {
 pub const BLUR_GRACE_MS: u64 = 350;
 /// How long the page has to play its leaving before the window is hidden anyway.
 pub const HIDE_FALLBACK_MS: u64 = 700;
+/// How long after its last reply a hidden page is still given to start saying it.
+pub const REPLY_SETTLE_MS: u64 = 1500;
+/// The longest that a reply keeps a hidden page, which may still hold the microphone, from being loaded anew.
+pub const RENEW_AT_MOST_MS: u64 = 60_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HideReason {
@@ -153,6 +157,9 @@ pub struct Bar {
     turn: u64,
     /// The page of the bar was given the microphone since it was loaded.
     recorded: bool,
+    /// While such a page is hidden: since when, and since when no reply keeps it.
+    hidden_since: Option<u64>,
+    idle_since: Option<u64>,
 }
 
 impl Bar {
@@ -165,6 +172,8 @@ impl Bar {
         self.pinned = false;
         self.shown_at = now;
         self.turn += 1;
+        self.hidden_since = None;
+        self.idle_since = None;
     }
 
     /// Some when it was up: the page is then told, and the window hidden once it says so, or when the fallback passes and
@@ -204,8 +213,24 @@ impl Bar {
         self.recorded = true;
     }
 
-    /// Once the window is hidden: whether its page must be loaded anew, so that no stream it keeps goes on unseen.
-    pub fn renew_once_hidden(&mut self) -> bool {
-        std::mem::take(&mut self.recorded)
+    /// Asked while the window is hidden: whether its page is loaded anew now (`Some(true)`), asked again a moment later
+    /// (`Some(false)`), or not at all. A page that recorded is loaded anew, so that no stream it keeps goes on unseen,
+    /// once no reply of it is on its way or being said (`busy`), and at the latest after `RENEW_AT_MOST_MS`.
+    pub fn renewal(&mut self, now: u64, busy: bool) -> Option<bool> {
+        if self.visible || !self.recorded {
+            return None;
+        }
+        let hidden = *self.hidden_since.get_or_insert(now);
+        self.idle_since = (!busy).then(|| self.idle_since.unwrap_or(now));
+        let settled = self
+            .idle_since
+            .is_some_and(|since| now.saturating_sub(since) >= REPLY_SETTLE_MS);
+        if !settled && now.saturating_sub(hidden) < RENEW_AT_MOST_MS {
+            return Some(false);
+        }
+        self.recorded = false;
+        self.hidden_since = None;
+        self.idle_since = None;
+        Some(true)
     }
 }

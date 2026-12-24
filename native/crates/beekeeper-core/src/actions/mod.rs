@@ -111,6 +111,9 @@ pub struct Run<'a> {
     pub recent: &'a Mutex<Recent>,
     /// How often the conversation had been forgotten when this request began: nothing of it is kept once it is again.
     pub conversation: u64,
+    pub memory: &'a Mutex<Memory>,
+    /// Settings > Memory.
+    pub memory_on: bool,
 }
 
 impl Run<'_> {
@@ -373,6 +376,8 @@ impl Machine<'_> {
                 .map(|(_, text)| text.clone()),
             recent: self.recent,
             conversation: lock(self.recent).cleared(),
+            memory: self.memory,
+            memory_on: settings["memory"]["enabled"] == true,
         }
     }
 
@@ -518,7 +523,21 @@ fn remembered(
     read_only: &dyn Fn() -> bool,
     machine: &Machine,
 ) -> Option<Value> {
-    let request = memory::parse(asked)?;
+    let request = match memory::parse(asked) {
+        Some(request) => request,
+        // Words that ask to remember something and are not understood stay here all the same; a note or a reminder
+        // keeps them here too.
+        None => {
+            let why = memory::missed(asked)?;
+            let kept_by_a_command = commands::parse(asked, context).is_some_and(|intent| {
+                matches!(intent.id, "notes" | "reminder") && intent.score >= 0.7
+            });
+            if kept_by_a_command {
+                return None;
+            }
+            memory::Request::NotUnderstood(why)
+        }
+    };
     if lock(machine.confirms).waiting(machine.now)
         && commands::parse(asked, context).is_some_and(|intent| intent.id == "stop")
     {

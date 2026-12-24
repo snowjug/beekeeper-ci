@@ -410,6 +410,31 @@ describe('SpeechEngine lifecycle', () => {
     expect(workers.map((worker) => worker.requests[0]?.type)).toEqual(['loadStt']);
   });
 
+  it('does not swap a model that is reading, and warms the new one once it is done', async () => {
+    let finishReading = () => {};
+    const { engine, workers, settings } = setup({
+      ready: ['whisper-small', 'whisper-base'],
+      voice: { ttsEngine: 'system' },
+      keepWarm: () => true,
+      handler: (body) =>
+        body.type === 'transcribe'
+          ? new Promise<WorkerResult>((resolve) => {
+              finishReading = () => resolve(defaultHandler(body));
+            })
+          : defaultHandler(body),
+    });
+    const reading = engine.transcribe({ samples: new Float32Array(speech) });
+    await vi.advanceTimersByTimeAsync(0);
+    settings.voice.whisperModel = 'base';
+    await engine.warm();
+    expect(workers[0]?.alive).toBe(true);
+    finishReading();
+    await expect(reading).resolves.toMatchObject({ text: 'hello world' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(workers[0]?.alive).toBe(false);
+    expect(workers[1]?.requests[0]).toMatchObject({ type: 'loadStt', size: 'base' });
+  });
+
   it('preloads only what is installed', async () => {
     const { engine, workers } = setup({ ready: ['whisper-small'] });
     await engine.preload({ tts: true, stt: true });
