@@ -485,8 +485,10 @@ fn still_open(app: &AppHandle, id: &str) -> bool {
 }
 
 /// "Ask about this": a model that can look at pictures is asked about the selection, and its answer goes to the overlay
-/// as it comes, until it is stopped, another question is asked or the overlay goes.
-fn ask_ai(app: &AppHandle, about: Option<&str>, input: &Value) -> Result<(), String> {
+/// as it comes, until it is stopped, another question is asked or the overlay goes. Its turn is taken as it is asked, so
+/// that a stop while the selection is cut out ends it too.
+pub fn ask_ai(app: &AppHandle, input: &Value) -> Result<Value, String> {
+    let asked = app.state::<Circle>().asking.fetch_add(1, Ordering::SeqCst) + 1;
     let stream = input["streamId"]
         .as_str()
         .filter(|id| !id.is_empty() && id.len() <= 120)
@@ -497,9 +499,9 @@ fn ask_ai(app: &AppHandle, about: Option<&str>, input: &Value) -> Result<(), Str
         .map(str::trim)
         .filter(|words| words.encode_utf16().count() <= 1000)
         .map(str::to_string);
-    let png = cut(app, input)?;
-    let (id, stop) = overlay(app, about, input)?;
-    let asked = app.state::<Circle>().asking.fetch_add(1, Ordering::SeqCst) + 1;
+    let (picture, geometry, _) = session(app, input)?;
+    let crop = crop_of(geometry, &input["rect"])?;
+    let (id, stop) = overlay(app, open_id(app).as_deref(), input)?;
     let app = app.clone();
     thread::spawn(move || {
         let ended = {
@@ -510,15 +512,6 @@ fn ask_ai(app: &AppHandle, about: Option<&str>, input: &Value) -> Result<(), Str
                     || !still_open(&app, &id)
             }
         };
-        let settings = app.state::<Shell>().settings();
-        let providers = app.state::<Models>().vision_providers(&settings);
-        let image = format!("data:image/png;base64,{}", STANDARD.encode(&png));
-        let question = Question {
-            image: &image,
-            words: words.as_deref(),
-            settings: &settings,
-        };
-        let platform = app.state::<SystemPlatform>();
         let mut tell = |told: Told| {
             let mut chunk = match told {
                 Told::Delta(delta) => json!({ "delta": delta }),
@@ -529,21 +522,45 @@ fn ask_ai(app: &AppHandle, about: Option<&str>, input: &Value) -> Result<(), Str
             chunk["streamId"] = stream.clone().into();
             shell::send(&app, CIRCLE, "circle:aiChunk", chunk);
         };
-        guarded(
-            ended.clone(),
-            || false,
-            || {
-                vision::ask(
-                    providers,
-                    &question,
-                    |post, line| platform.post_lines(post, line),
-                    &ended,
-                    &mut tell,
-                )
+        let png = match ocr::cut(&picture.png, crop) {
+            Ok(png) if !ended() => png,
+            Ok(_) => return,
+            Err(error) => return tell(Told::Error(error.message)),
+        };
+        let settings = app.state::<Shell>().settings();
+        let image = format!("data:image/png;base64,{}", STANDARD.encode(&png));
+        let question = Question {
+            image: &image,
+            words: words.as_deref(),
+            settings: &settings,
+        };
+        let platform = app.state::<SystemPlatform>();
+        vision::ask(
+            app.state::<Models>().vision_providers(&settings),
+            &question,
+            // Asked again before each model: the settings may have changed while one before it was asked.
+            &|provider| {
+                let now = app.state::<Shell>().settings();
+                app.state::<Models>()
+                    .vision_providers(&now)
+                    .contains(provider)
+                    && vision::may_send(provider, &now)
             },
+            |provider, post, line| {
+                // Also while the picture is sent: a setting that keeps it here ends the request.
+                let stopped = {
+                    let (app, provider, ended) = (app.clone(), provider.clone(), ended.clone());
+                    move || {
+                        ended() || !vision::may_send(&provider, &app.state::<Shell>().settings())
+                    }
+                };
+                guarded(stopped, || false, || platform.post_lines(post, line))
+            },
+            &ended,
+            &mut tell,
         );
     });
-    Ok(())
+    Ok(Value::Null)
 }
 
 /// Runs `act` with the gate of the overlay `about` that the request was about when it arrived, the one that `input`
@@ -669,10 +686,6 @@ pub fn answer(
         "circle:smartAction" => smart(app, about, input)?,
         "circle:translate" => {
             json!({ "ok": false, "message": "Translate here is not in this version yet." })
-        }
-        "circle:askAi" => {
-            ask_ai(app, about, input)?;
-            Value::Null
         }
         _ => return Err(format!("Not in the Rust app yet: {channel}")),
     })

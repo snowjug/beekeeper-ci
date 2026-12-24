@@ -206,7 +206,7 @@ pub async fn speech_synthesize(
     let audio = tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
         // A voice being made grants nothing, as any text can be asked for: only an answer made for the page does.
-        let _replying = bar.then(|| shell.replying());
+        let _voicing = bar.then(|| shell.voicing());
         speech::synthesize(&app, &request)
     })
     .await
@@ -456,6 +456,8 @@ pub fn ipc(
         | "circle:stopTranslate" => {
             circle::quick(app.app_handle(), &channel, &input).unwrap_or(Value::Null)
         }
+        // Here, so that its turn is taken in the order it came: a stop or a later question ends it.
+        "circle:askAi" => circle::ask_ai(app.app_handle(), &input)?,
         "dictation:ready" => {
             dictation::ready(app.app_handle());
             Value::Null

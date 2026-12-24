@@ -4,7 +4,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use beekeeper_core::apps::{AppKind, InstalledApp};
-use beekeeper_core::listening::{Event, Listening, Mode, Recorded, Streaming, to_16k};
+use beekeeper_core::listener::Audio;
+use beekeeper_core::listening::{
+    Event, Listening, Mode, Recorded, Streaming, feed as page_feed, to_16k,
+};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::reflex::Habits;
 use serde_json::{Value, json};
@@ -283,6 +286,10 @@ fn a_word_taken_back_when_more_is_heard_keeps_what_follows() {
             "set the timer for five minutes and ten seconds",
         ),
         ("open the visual studio", "open visual studio code"),
+        (
+            "set the volume to fifty",
+            "set the volume to fifteen percent",
+        ),
     ] {
         let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
         let mut clock = 0;
@@ -490,6 +497,21 @@ fn audio_is_brought_to_16_khz_for_whisper() {
     assert_eq!(out.len(), 16);
     assert!(out.iter().all(|&s| (s - 1.0).abs() < 1e-6), "{out:?}");
     assert_eq!(to_16k(&[0.5; 441], 44_100).len(), 160);
+}
+
+#[test]
+fn a_feed_keeps_at_most_half_a_minute_waiting() {
+    let (page, audio) = page_feed();
+    page.push(&vec![0.5; 16_000 * 40]);
+    let chunks: Vec<usize> = audio
+        .try_iter()
+        .map(|heard| match heard {
+            Audio::Chunk(chunk) => chunk.len(),
+            Audio::Lost(why) => panic!("{why}"),
+        })
+        .collect();
+    assert_eq!(chunks.len(), 1500);
+    assert!(chunks.iter().all(|&length| length == 320));
 }
 
 #[test]
