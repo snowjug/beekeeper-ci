@@ -338,12 +338,14 @@ version = "0.1.0"
 dependencies = [
  "arboard",
  "beekeeper-core",
+ "chrono",
  "core-graphics",
  "png",
  "serde_json",
  "sysinfo",
  "trash",
  "ureq",
+ "windows",
  "windows-sys 0.61.2",
  "x11rb",
 ]

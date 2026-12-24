@@ -1,4 +1,3 @@
-import { BROWSER_TITLES } from '@shared/browsers';
 import type { SearchCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { matchLeadingVerb } from '../text';
@@ -9,6 +8,7 @@ import {
   openIn,
   resolveBrowser,
   searchBrowser,
+  spokenWhere,
   type BrowserAsked,
 } from './browsers';
 import { browserFailure, goesOn, OPEN_BROWSER, spoken, tidyQuery } from './cards';
@@ -196,13 +196,12 @@ export const webSearchCommand = defineCommand<WebSearchSlots>({
       copyText: query,
     };
     if (!opened) {
-      const failure = browserFailure(ctx, browser);
+      const failure = browserFailure(ctx, browser, asked);
       return { cards: [card, ...failure.cards], speech: failure.speech, failed: true };
     }
-    const where = browser === undefined ? '' : ` in ${BROWSER_TITLES[browser]}`;
     return {
       cards: [card],
-      speech: `Searching ${label} for ${spoken(query)}${where}.`,
+      speech: `Searching ${label} for ${spoken(query)}${spokenWhere(asked, browser)}.`,
       autoCloseMs: 3000,
     };
   },

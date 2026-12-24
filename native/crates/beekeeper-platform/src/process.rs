@@ -62,6 +62,8 @@ pub(crate) fn empty_counted(
 
 pub(crate) struct Ran {
     pub success: bool,
+    /// Windows reads no program's output: it calls the system itself.
+    #[cfg_attr(windows, allow(dead_code))]
     pub stdout: String,
 }
 

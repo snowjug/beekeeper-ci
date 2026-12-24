@@ -293,10 +293,10 @@ fn a_window_is_listed_and_closed_as_its_close_button_closes_it() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// The helper that lists the Store's apps runs on this Windows.
+/// The Store's apps are listed on this Windows.
 #[cfg(windows)]
 #[test]
 fn windows_lists_its_packaged_apps() {
-    let apps = beekeeper_platform::packaged_apps(&folder("uwp")).unwrap();
+    let apps = beekeeper_platform::packaged_apps().unwrap();
     assert!(!apps.is_empty());
 }

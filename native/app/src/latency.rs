@@ -15,7 +15,7 @@ fn on() -> bool {
 pub fn start(source: &str) {
     if on() {
         *STARTED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
-        eprintln!("latency: {source} 0");
+        eprintln!("latency: start {source}");
     }
 }
 
