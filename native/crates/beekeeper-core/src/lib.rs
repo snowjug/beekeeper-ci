@@ -4,6 +4,7 @@ pub mod actions;
 pub mod apps;
 pub mod bar;
 pub mod commands;
+pub mod context;
 pub mod dictation;
 pub mod download;
 pub mod failure;

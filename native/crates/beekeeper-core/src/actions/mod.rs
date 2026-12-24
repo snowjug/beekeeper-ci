@@ -41,6 +41,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use serde_json::{Map, Value, json};
 
 use crate::commands::{self, Context, Intent, Turn, Zone};
+use crate::context::{self, Recent};
 use crate::text::js_trim;
 
 /// The app's `CommandResult`, as far as the bar reads it.
@@ -104,6 +105,9 @@ pub struct Run<'a> {
     pub ticket: &'a Ticket,
     /// The text of the last answer that had one, which "repeat that" and "copy that" mean.
     pub last_answer: Option<String>,
+    pub recent: &'a Mutex<Recent>,
+    /// How often the conversation had been forgotten when this request began: nothing of it is kept once it is again.
+    pub conversation: u64,
 }
 
 impl Run<'_> {
@@ -246,9 +250,10 @@ impl Run<'_> {
         let card = self.card("confirm", card);
         {
             let mut confirms = lock(self.confirms);
-            // Esc, "stop" or a newer request may have ended this one while it ran: no question is left waiting then.
-            // Asked under the lock, so that a stop after it finds the question and drops it.
-            if self.ticket.ended() {
+            // Esc, "stop" or a newer request may have ended this one while it ran, or the conversation may have been
+            // forgotten: no question is left waiting then. Asked under the lock, so that either of them after it finds
+            // the question and drops it.
+            if self.ticket.ended() || lock(self.recent).cleared() != self.conversation {
                 return Outcome::default();
             }
             confirms.ask(confirm_id, self.context.now, pending);
@@ -305,6 +310,8 @@ pub struct Machine<'a> {
     pub turns: &'a Mutex<Vec<Turn>>,
     /// The text of the last answer that had one, with the number of its request.
     pub last_answer: &'a Mutex<Option<(u64, String)>>,
+    /// What was asked and answered lately, for a model (`context`); also the count of the times it was forgotten.
+    pub recent: &'a Mutex<Recent>,
     /// Writes what changed of the timers and notes; false when some of it is not on the disk.
     pub save: &'a dyn Fn() -> bool,
     /// Read-only mode as the settings are now: it may be switched on while a request waits.
@@ -342,6 +349,8 @@ impl Machine<'_> {
             last_answer: lock(self.last_answer)
                 .as_ref()
                 .map(|(_, text)| text.clone()),
+            recent: self.recent,
+            conversation: lock(self.recent).cleared(),
         }
     }
 
@@ -358,15 +367,18 @@ impl Machine<'_> {
 
 /// `assistant:submit`: the bar's request, answered as the settings of the moment say.
 pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Value, String> {
-    let text = input["text"].as_str().map(js_trim).unwrap_or_default();
+    let asked = input["text"].as_str().map(js_trim).unwrap_or_default();
     let source = input["source"].as_str().unwrap_or_default();
-    if text.is_empty()
-        || text.encode_utf16().count() > 2000
+    if asked.is_empty()
+        || asked.encode_utf16().count() > 2000
         || !["text", "voice", "chip", "circle"].contains(&source)
     {
         return Err("Invalid input for assistant:submit".to_string());
     }
     let turns = lock(machine.turns).clone();
+    // "open that in brave" is answered with what "that" was written out; the history keeps the words that were asked.
+    let written = context::refer_back(asked, &turns);
+    let text = written.as_deref().unwrap_or(asked);
     // Kept only when saving was on as the request began and is on as it ends, and nothing was cleared meanwhile.
     let kept_at_start = (machine.keeps_history)();
     let cleared = lock(machine.history).cleared();
@@ -401,41 +413,46 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     // What "repeat that" and "copy that" mean from now on: an answer that holds something private leaves nothing.
     let private = outcome.cards.iter().any(|card| card["sensitive"] == true);
     let said = answer_text(&outcome.cards);
-    if private || said.is_some() {
-        let request = machine.ticket.number();
-        let mut last = lock(machine.last_answer);
-        // A slow answer that ends after a later request's does not become the last.
-        if last.as_ref().is_none_or(|(earlier, _)| *earlier <= request) {
-            *last = Some((request, said.filter(|_| !private).unwrap_or_default()));
-        }
-    }
     let command_id = intent.as_ref().map(|intent| intent.id.to_string());
-    let turn = Turn {
-        command_id: command_id.clone(),
-        slots: intent.map_or(Value::Null, |intent| intent.slots),
-        context: outcome.context.clone().unwrap_or_default(),
-        at: machine.now,
-        request: machine.ticket.number(),
-    };
-    let mut kept = lock(machine.turns);
-    // In the order they were asked: a slow answer that ends after a later one does not become the latest.
-    let place = kept.partition_point(|earlier| earlier.request <= turn.request);
-    kept.insert(place, turn);
-    let extra = kept.len().saturating_sub(MAX_TURNS);
-    kept.drain(..extra);
-    drop(kept);
+    let request = machine.ticket.number();
+    let mut recent = lock(machine.recent);
+    // A private session that ended, or a history that was cleared, while this ran: nothing of it comes back.
+    if recent.cleared() == run.conversation {
+        if private || said.is_some() {
+            let mut last = lock(machine.last_answer);
+            // A slow answer that ends after a later request's does not become the last.
+            if last.as_ref().is_none_or(|(earlier, _)| *earlier <= request) {
+                *last = Some((request, said.filter(|_| !private).unwrap_or_default()));
+            }
+        }
+        recent.push(request, asked, &outcome.cards);
+        let turn = Turn {
+            command_id: command_id.clone(),
+            slots: intent.map_or(Value::Null, |intent| intent.slots),
+            context: outcome.context.clone().unwrap_or_default(),
+            at: machine.now,
+            request,
+        };
+        let mut kept = lock(machine.turns);
+        // In the order they were asked: a slow answer that ends after a later one does not become the latest.
+        let place = kept.partition_point(|earlier| earlier.request <= turn.request);
+        kept.insert(place, turn);
+        let extra = kept.len().saturating_sub(MAX_TURNS);
+        kept.drain(..extra);
+    }
+    drop(recent);
     if kept_at_start && (machine.keeps_history)() {
         let mut history = lock(machine.history);
         if history.cleared() == cleared {
             let row = history::Row {
                 id: (machine.new_id)(),
                 at: machine.now,
-                text,
+                text: asked,
                 source,
                 command_id,
                 cards: &outcome.cards,
             };
-            history.add(machine.ticket.number(), row);
+            history.add(request, row);
         }
     }
     Ok(outcome.into_submit_result(&(machine.new_id)()))
@@ -445,8 +462,10 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
 pub fn forget(
     turns: &Mutex<Vec<Turn>>,
     last_answer: &Mutex<Option<(u64, String)>>,
+    recent: &Mutex<Recent>,
     requests: &HashSet<u64>,
 ) {
+    lock(recent).forget(requests);
     lock(turns).retain(|turn| !requests.contains(&turn.request));
     let mut last = lock(last_answer);
     if last

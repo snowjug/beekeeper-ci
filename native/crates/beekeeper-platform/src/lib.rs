@@ -369,6 +369,14 @@ impl Platform for SystemPlatform {
         *self.front.lock().unwrap_or_else(PoisonError::into_inner) = noted;
     }
 
+    fn front_app(&self) -> Option<String> {
+        let front = self.front.lock().unwrap_or_else(PoisonError::into_inner);
+        front
+            .as_ref()
+            .filter(|(_, noted)| noted.elapsed() < NOTE_LIFETIME)
+            .map(|(front, _)| front.name.trim_end_matches(".exe").to_string())
+    }
+
     fn close_noted(&self) -> Result<String, SystemError> {
         if cfg!(target_os = "macos") {
             return Err(unsupported("Closing this window isn't here on macOS yet."));

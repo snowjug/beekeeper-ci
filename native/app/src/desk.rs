@@ -11,6 +11,7 @@ use beekeeper_core::actions::{
     Confirmations, Fired, HistoryBook, NoteBook, Stops, TimerBook, TimerKind, WeatherCache, forget,
 };
 use beekeeper_core::commands::Turn;
+use beekeeper_core::context::Recent;
 use beekeeper_platform::documents;
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -31,6 +32,7 @@ pub struct Desk {
     pub history: Mutex<HistoryBook>,
     pub turns: Mutex<Vec<Turn>>,
     pub last_answer: Mutex<Option<(u64, String)>>,
+    pub recent: Mutex<Recent>,
     pub confirms: Mutex<Confirmations>,
     /// The user's stops and requests.
     pub stops: Stops,
@@ -107,6 +109,7 @@ impl Desk {
             history: Mutex::new(load_history(&history_file, earlier_history.as_deref())),
             turns: Mutex::default(),
             last_answer: Mutex::default(),
+            recent: Mutex::default(),
             confirms: Mutex::default(),
             stops: Stops::default(),
             timers_file,
@@ -246,14 +249,16 @@ impl Desk {
         let (removed, requests) = lock(&self.history)
             .remove(&ids)
             .ok_or("The history could not be read.")?;
-        forget(&self.turns, &self.last_answer, &requests);
+        forget(&self.turns, &self.last_answer, &self.recent, &requests);
         lock(&self.confirms).cancel(None);
         Ok(json!({ "removed": removed, "saved": self.changed() }))
     }
 
-    /// The turns, the last answer and a question that waits are dropped: a cleared history or an ended private session
-    /// leaves nothing for a follow-up.
+    /// The turns, the last answer, the recent exchanges and a question that waits are dropped: a cleared history or an
+    /// ended private session leaves nothing for a follow-up.
     pub fn forget_conversation(&self) {
+        // First: a request that still runs keeps nothing of itself from now on.
+        lock(&self.recent).clear();
         lock(&self.turns).clear();
         *lock(&self.last_answer) = None;
         lock(&self.confirms).cancel(None);

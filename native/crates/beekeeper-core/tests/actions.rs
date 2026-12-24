@@ -12,6 +12,7 @@ use beekeeper_core::actions::{
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
+use beekeeper_core::context::Recent;
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::studio::{
     Captures, Dismiss, Session, Taken, capture_folder, hand_over, keep_long, new_capture,
@@ -347,6 +348,8 @@ fn ask(
         confirms: &Mutex::default(),
         ticket: &Stops::default().request(),
         last_answer: None,
+        recent: &Mutex::default(),
+        conversation: 0,
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -483,6 +486,9 @@ struct Kept {
     meanwhile: Cell<Option<Meanwhile>>,
     turns: Mutex<Vec<Turn>>,
     last_answer: Mutex<Option<(u64, String)>>,
+    recent: Mutex<Recent>,
+    /// A private session ends while the next request is answered.
+    forgotten_during: Cell<bool>,
     confirms: Arc<Mutex<Confirmations>>,
     stops: Stops,
     ids: Cell<u32>,
@@ -510,6 +516,13 @@ fn with_machine<T>(
         zone_name: "UTC",
         platform: fake,
         new_id: &|| {
+            // The cards of an answer take their ids while it is made: the conversation is forgotten right then.
+            if kept.forgotten_during.replace(false) {
+                kept.recent.lock().unwrap().clear();
+                kept.turns.lock().unwrap().clear();
+                *kept.last_answer.lock().unwrap() = None;
+                kept.confirms.lock().unwrap().cancel(None);
+            }
             kept.ids.set(kept.ids.get() + 1);
             kept.ids.get().to_string()
         },
@@ -533,6 +546,7 @@ fn with_machine<T>(
         },
         turns: &kept.turns,
         last_answer: &kept.last_answer,
+        recent: &kept.recent,
         save: &|| !kept.full_disk && !kept.held_once.replace(false),
         read_only_now,
         confirms: &kept.confirms,
@@ -664,10 +678,38 @@ fn a_deleted_row_takes_its_turn_and_its_answer_with_it() {
         .remove(&[row.as_str().unwrap()])
         .unwrap();
     assert_eq!(count, 1);
-    forget(&kept.turns, &kept.last_answer, &requests);
+    forget(&kept.turns, &kept.last_answer, &kept.recent, &requests);
     assert!(kept.turns.lock().unwrap().is_empty());
+    assert!(kept.recent.lock().unwrap().exchanges().is_empty());
     let copied = send(&fake, &kept, "copy that", &json!({}));
     assert_eq!(copied["cards"][0]["title"], "Nothing to copy yet");
+}
+
+#[test]
+fn what_is_forgotten_while_a_request_runs_does_not_come_back() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    send(&fake, &kept, "what is 6 times 7", &json!({}));
+    for words in ["what is 8 times 8", "shut down"] {
+        kept.forgotten_during.set(true);
+        let answer = send(&fake, &kept, words, &json!({}));
+        assert!(kept.turns.lock().unwrap().is_empty(), "{words}");
+        assert!(
+            kept.recent.lock().unwrap().exchanges().is_empty(),
+            "{words}"
+        );
+        let copied = send(&fake, &kept, "copy that", &json!({}));
+        assert_eq!(
+            copied["cards"][0]["title"], "Nothing to copy yet",
+            "{words}"
+        );
+        // The question of a shutdown that was asked for before is not left waiting for a yes.
+        for card in answer["cards"].as_array().unwrap() {
+            if let Some(id) = card["confirmId"].as_str() {
+                assert_eq!(yes(&fake, &kept, id, false)["status"], "unknown");
+            }
+        }
+    }
 }
 
 #[test]
