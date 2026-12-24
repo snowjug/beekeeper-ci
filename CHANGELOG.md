@@ -16,8 +16,8 @@ All notable changes to Beekeeper are documented here. The format follows
   push-to-talk, dictation, and the first commands (time, weather, the daily briefing, definitions, calculations, unit
   conversions, volume, brightness, media keys, screenshots with Capture Studio (Share and Pin to screen; on Windows also
   Extract text and Hide sensitive info), also from its shortcut and the tray, and its scroll capture (Windows and Linux),
-  Circle to Search
-  (Windows reads its text), timers, alarms, reminders, notes, opening, closing and switching apps, websites, system info,
+  Circle to Search (with Ask about this; Windows reads its text), timers, alarms, reminders, notes, opening, closing and
+  switching apps, websites, system info,
   dark mode, shutting down, restarting and sleep, the Recycle Bin, settings pages, "what can you do", "repeat that" and
   "copy that"), the history with private sessions, saved workflows by their voice command, and arranging windows
   (Windows, while it is on). It understands Hindi and Hinglish requests ("गाना रोको", "volume badha do",
