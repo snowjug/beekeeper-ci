@@ -2016,6 +2016,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   is written to `model-steps.jsonl` (when, which command and Guardian's say, never the words) before it is done, and is
   not done when that fails. Only a successful answer of the server is read, and nothing is sent for a request that was
   stopped.
+- A follow-up ("open that in brave", "wahi youtube pe chalao") repeats the earlier command with its own values, which
+  are never read as words again, and never points at a step that a model only proposed. What a button names is never
+  split into several commands.
 
 ## Dependencies
 

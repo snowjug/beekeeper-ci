@@ -1060,6 +1060,161 @@ fn hindi_and_hinglish_requests_of_several_steps_and_follow_ups_are_done() {
     );
 }
 
+/// The fast path on natural follow-ups and requests of several steps, in English, Hindi and Hinglish (the owner's item 3):
+/// every one does what was meant. Prints how many and how long each took (`--release --nocapture` for real times).
+#[test]
+fn natural_follow_ups_and_several_steps_do_what_was_meant() {
+    type Case = (
+        &'static [&'static str],
+        &'static str,
+        &'static [&'static str],
+    );
+    // As the app does at start.
+    beekeeper_core::commands::warm_up();
+    let cases: &[Case] = &[
+        (&[], "mute and lock my pc", &["set_muted true", "lock"]),
+        (
+            &[],
+            "turn up the volume, then open visual studio installer",
+            &["adjust 10", "launch Visual Studio Installer"],
+        ),
+        (
+            &[],
+            "close chrome then mute",
+            &["close chrome", "set_muted true"],
+        ),
+        (
+            &[],
+            "set volume to 20 and set brightness to 50",
+            &["set 20", "brightness 50"],
+        ),
+        (
+            &[],
+            "take a screenshot and copy it",
+            &["capture", "save Screenshot", "copy text"],
+        ),
+        (
+            &[],
+            "open google chrome and take a screenshot",
+            &["launch Google Chrome", "capture", "save Screenshot"],
+        ),
+        (
+            &[],
+            "pause the music and lock my pc",
+            &["media Pause", "lock"],
+        ),
+        (&[], "what time is it and mute", &["set_muted true"]),
+        (
+            &[],
+            "mute, then dark mode on",
+            &["set_muted true", "dark Some(true)"],
+        ),
+        (
+            &[],
+            "awaaz band karo aur pc lock karo",
+            &["set_muted true", "lock"],
+        ),
+        (
+            &[],
+            "pehle mute karo phir lock karo",
+            &["set_muted true", "lock"],
+        ),
+        (&[], "म्यूट करो और लॉक करो", &["set_muted true", "lock"]),
+        (
+            &[],
+            "chrome kholo aur screenshot lo",
+            &["launch Google Chrome", "capture", "save Screenshot"],
+        ),
+        (
+            &[],
+            "dark mode on karo aur volume 30 karo",
+            &["dark Some(true)", "set 30"],
+        ),
+        (
+            &["search for lofi beats"],
+            "open that in brave",
+            &["open in Brave https://www.bing.com/search?q=lofi%20beats"],
+        ),
+        (
+            &["search for lofi beats"],
+            "play that on youtube",
+            &["open https://www.youtube.com/results?search_query=lofi%20beats"],
+        ),
+        (
+            &["search for lofi beats"],
+            "isko brave mein kholo",
+            &["open in Brave https://www.bing.com/search?q=lofi%20beats"],
+        ),
+        (
+            &["search for lofi beats"],
+            "इसे क्रोम में खोलो",
+            &["open in Chrome https://www.bing.com/search?q=lofi%20beats"],
+        ),
+        (
+            &["search for lofi beats"],
+            "wahi youtube pe chalao",
+            &["open https://www.youtube.com/results?search_query=lofi%20beats"],
+        ),
+        (
+            &["search for lofi beats", "what time is it"],
+            "do the same in edge",
+            &["open in Edge https://www.bing.com/search?q=lofi%20beats"],
+        ),
+        (
+            &["play despacito on youtube"],
+            "open that in chrome",
+            &["open in Chrome https://www.youtube.com/results?search_query=despacito"],
+        ),
+        (
+            &["open github.com"],
+            "open that in edge",
+            &["open in Edge https://github.com/"],
+        ),
+        (
+            &["open gmail"],
+            "open it in brave",
+            &["open in Brave https://mail.google.com"],
+        ),
+        (&["volume down"], "a bit more", &["adjust -10"]),
+        (&["volume up"], "even quieter", &["adjust -10"]),
+        (&["volume kam karo"], "thoda aur", &["adjust -10"]),
+        (&["volume down"], "थोड़ा और बढ़ाओ", &["adjust 10"]),
+        (&["what is 6 times 7"], "copy that", &["copy text 42"]),
+        (&["search for lofi beats"], "open notepad", &[]),
+    ];
+    let mut wrong = Vec::new();
+    let mut times = Vec::new();
+    for (before, words, expected) in cases {
+        let fake = Fake::default();
+        let kept = Kept::default();
+        for earlier in *before {
+            send(&fake, &kept, earlier, &json!({}));
+        }
+        fake.log.borrow_mut().clear();
+        let started = std::time::Instant::now();
+        send(&fake, &kept, words, &json!({}));
+        times.push(started.elapsed());
+        let log = fake.log.borrow();
+        let right = log.len() == expected.len()
+            && log
+                .iter()
+                .zip(*expected)
+                .all(|(did, meant)| did.starts_with(meant));
+        if !right {
+            wrong.push(format!("{before:?} {words}: {log:?}"));
+        }
+    }
+    times.sort();
+    println!(
+        "{} of {} right; median {:?}, slowest tenth from {:?}",
+        cases.len() - wrong.len(),
+        cases.len(),
+        times[times.len() / 2],
+        times[times.len() * 9 / 10]
+    );
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[test]
 fn what_is_forgotten_while_a_request_runs_does_not_come_back() {
     let fake = Fake::default();
