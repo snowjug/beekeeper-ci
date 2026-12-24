@@ -296,6 +296,10 @@ fn a_word_taken_back_when_more_is_heard_keeps_what_follows() {
         ("forget that", "do not forget that"),
         ("close No Man's Sky", "do not close No Man's Sky"),
         ("close notepad", "you shouldn't close notepad"),
+        // Also after the words that a polite request opens with.
+        ("please close notepad", "please do not close notepad"),
+        ("could you close notepad", "could you not close notepad"),
+        ("please lock my pc", "please do not lock my pc"),
         (
             "set a timer for a minute",
             "set a timer for one minute and ten seconds",
@@ -369,6 +373,19 @@ fn a_reading_that_is_no_longer_reading_leaves_the_words() {
         ("clock notepad please", "close notepad please thanks"),
         ("local my pc please", "lock my pc please thanks"),
         ("store the timer please", "stop the timer please thanks"),
+        // Whatever verb cancels, and however it is split.
+        (
+            "abort timer for fifteen minutes",
+            "abort timer for fifty minutes please",
+        ),
+        (
+            "turn the fifteen minute timer off",
+            "turn the fifty minute timer off please",
+        ),
+        (
+            "discuss my running timer",
+            "discard my running timer please",
+        ),
     ] {
         let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
         let mut clock = 0;
@@ -383,6 +400,29 @@ fn a_reading_that_is_no_longer_reading_leaves_the_words() {
             Some(Event::Final(before.into()))
         );
     }
+}
+
+#[test]
+fn a_dictation_keeps_what_is_heard_better_though_it_holds_a_command_word() {
+    // A dictation only types the words: "sleep" holds nothing back.
+    let after = "I like to sleep earlier every day";
+    let mut listening = listening(
+        Mode::Dictation,
+        &[(120, "I like to sleep early"), (700, after)],
+    );
+    let mut clock = 0;
+    feed(&mut listening, true, 600, &mut clock);
+    feed(&mut listening, false, 400, &mut clock);
+    let mut events = Vec::new();
+    for _ in 0..8 {
+        events.extend(listening.push(&[0.01; CHUNK], RATE, &judge));
+    }
+    events.extend(
+        feed(&mut listening, false, 1000, &mut clock)
+            .into_iter()
+            .map(|(_, event)| event),
+    );
+    assert!(events.contains(&Event::Final(after.into())), "{events:?}");
 }
 
 #[test]

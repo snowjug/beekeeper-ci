@@ -169,7 +169,7 @@ fn stop(input: &Input, _: &Context) -> Option<Found> {
     Some(found(0.98, slots))
 }
 
-const EMPTY_VERBS: [&str; 8] = [
+pub(crate) const EMPTY_VERBS: [&str; 8] = [
     "empty",
     "clear",
     "clean out",

@@ -19,7 +19,7 @@ const LIST_VERBS: &[&str] = &[
     "show", "list", "view", "read", "see", "display", "check", "get", "fetch", "find", "search",
     "look up", "look for",
 ];
-const DELETE_VERBS: &[&str] = &[
+pub(crate) const DELETE_VERBS: &[&str] = &[
     "delete", "remove", "erase", "discard", "trash", "drop", "undo", "scratch", "forget", "clear",
     "wipe", "empty", "purge",
 ];
