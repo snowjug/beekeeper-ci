@@ -287,7 +287,10 @@ fn goes_on_from(old: &str, new: &str) -> bool {
     if new.starts_with(&old) {
         return true;
     }
-    if new.len() <= old.len() || old.len() < 3 || ONLY_GOES_ON.contains(&old[0].as_str()) {
+    if new.len() <= old.len()
+        || old.len() < 3
+        || old.iter().any(|word| ONLY_GOES_ON.contains(&word.as_str()))
+    {
         return false;
     }
     let kept = kept_in_order(&old, &new);
@@ -298,8 +301,11 @@ fn goes_on_from(old: &str, new: &str) -> bool {
     lost.len() <= (old.len() / 5).max(1) && lost.iter().all(|word| heard_better(word, &new))
 }
 
-/// Commands that act on what they name, at once and for good.
-const ONLY_GOES_ON: &[&str] = &["close", "delete", "exit", "kill", "quit", "remove"];
+/// Words of commands that act on what they name, at once or for good.
+#[rustfmt::skip]
+const ONLY_GOES_ON: &[&str] = &[
+    "cancel", "clear", "close", "delete", "empty", "end", "exit", "kill", "quit", "remove", "shut",
+];
 /// Words before which "a" or "an" is a quantity or a time of day, not an article.
 #[rustfmt::skip]
 const COUNTED: &[&str] = &[
