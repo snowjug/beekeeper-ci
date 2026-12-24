@@ -33,6 +33,12 @@ const CANCEL_MS: u64 = 250;
 const CONTINUE_MS: u64 = 30_000;
 /// A dictation that the app hears ends after this long with nothing said, as the pill's recording does.
 const NO_SPEECH_MS: u64 = 10_000;
+/// A phrase being read is waited for this much past the silence at most: Whisper takes a while to read it again.
+const READ_MS: u64 = 5000;
+/// What was said while a phrase was read is heard within this.
+const CATCH_UP_MS: u64 = 800;
+/// The app reads the last of it within this after a stop.
+const HEARD_STOP_MS: u64 = 15_000;
 
 /// The window that the words go to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,6 +181,10 @@ struct Session {
     heard_at: Option<u64>,
     /// The silence of the settings that ends it.
     silence_ms: u64,
+    /// Words were heard that no phrase has given yet: they are still being read.
+    unread: bool,
+    /// The silence does not end it before this.
+    not_before: u64,
     /// What the app heard, as it was heard, and as it is written: the next phrase is formatted on from these.
     raw: String,
     written: String,
@@ -343,6 +353,8 @@ impl<P: Ports> Dictation<P> {
                 started_at: 0,
                 heard_at: None,
                 silence_ms: 0,
+                unread: false,
+                not_before: 0,
                 raw: String::new(),
                 written: String::new(),
                 typed: String::new(),
@@ -491,15 +503,18 @@ impl<P: Ports> Dictation<P> {
         };
         session.stop_requested = true;
         let id = session.id;
-        if session.hearing {
+        let wait = if session.hearing {
             session.quiet_timer = None;
             self.ports.finish_listening();
             self.ports.pill_status(json!({ "phase": "transcribing" }));
+            HEARD_STOP_MS
         } else {
             self.ports.pill_stop(true);
-        }
-        // The pill, or the app's recogniser, normally answers within a few hundred milliseconds.
-        self.arm(&mut state, id, Timer::Stop, STOP_MS);
+            STOP_MS
+        };
+        // The pill normally answers within a few hundred milliseconds; the app's recogniser may read the last of it
+        // again first.
+        self.arm(&mut state, id, Timer::Stop, wait);
     }
 
     /// The pill's microphone button, where the app hears the dictation itself.
@@ -524,6 +539,9 @@ impl<P: Ports> Dictation<P> {
         let mut state = self.lock();
         if !text.trim().is_empty() {
             self.note_speech(&mut state, id);
+            if let Some(session) = state.live(id) {
+                session.unread = true;
+            }
         }
         if state
             .live(id)
@@ -547,11 +565,28 @@ impl<P: Ports> Dictation<P> {
         }
     }
 
+    /// A phrase has landed. Its words were said before it was read, which takes a while, and what was said meanwhile is
+    /// heard in a moment: the silence is not counted from now, but does not end it at once either.
+    fn note_phrase(&self, state: &mut State, id: u64) {
+        let now = self.ports.now();
+        let Some(session) = state.live(id).filter(|s| s.hearing) else {
+            return;
+        };
+        if !std::mem::take(&mut session.unread) {
+            return self.note_speech(state, id);
+        }
+        session.not_before = now + CATCH_UP_MS;
+        if !session.stop_requested {
+            let due = quiet_due(session);
+            self.arm(state, id, Timer::Quiet, due.saturating_sub(now));
+        }
+    }
+
     /// A phrase that the app heard: typed at once, while it goes on hearing.
     pub fn heard_phrase(&self, id: u64, heard: &str) {
         {
             let mut state = self.lock();
-            self.note_speech(&mut state, id);
+            self.note_phrase(&mut state, id);
             if !state.live(id).is_some_and(|s| s.hearing) {
                 return;
             }
@@ -931,12 +966,7 @@ impl<P: Ports> Dictation<P> {
                 if !listening || session.stop_requested {
                     return;
                 }
-                let quiet = session
-                    .heard_at
-                    .map_or(session.started_at + NO_SPEECH_MS, |at| {
-                        at + session.silence_ms
-                    });
-                let due = quiet.min(session.started_at + u64::from(MAX_SECONDS) * 1000);
+                let due = quiet_due(session);
                 let now = self.ports.now();
                 if now < due {
                     return self.arm(&mut state, id, Timer::Quiet, due - now);
@@ -957,6 +987,17 @@ impl<P: Ports> Dictation<P> {
             }
         }
     }
+}
+
+/// When the silence ends what the app hears.
+fn quiet_due(session: &Session) -> u64 {
+    let due = match session.heard_at {
+        // A phrase still being read ends nothing until it lands, or plainly never will.
+        Some(at) if session.unread => at + session.silence_ms + READ_MS,
+        Some(at) => (at + session.silence_ms).max(session.not_before),
+        None => session.started_at + NO_SPEECH_MS,
+    };
+    due.min(session.started_at + u64::from(MAX_SECONDS) * 1000)
 }
 
 /// Adds what comes next of a dictation to what is there: as it is when it goes on from it, else as a phrase of its own.

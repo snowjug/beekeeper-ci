@@ -678,6 +678,7 @@ fn a_dictation_that_the_app_hears_ends_after_the_silence_of_the_settings() {
     dictation.ports().now.set(1500);
     dictation.heard_partial(heard, "one two");
     dictation.ports().now.set(2000);
+    dictation.heard_phrase(heard, "one two");
     dictation.expired(quiet);
     let (ms, quiet) = last(&dictation, Timer::Quiet);
     assert_eq!(ms, 1500);
@@ -698,6 +699,42 @@ fn a_dictation_that_the_app_hears_ends_after_the_silence_of_the_settings() {
             .ports()
             .has(&format!("status error {}", messages::NOTHING_HEARD))
     );
+}
+
+#[test]
+fn a_phrase_that_takes_a_while_to_read_does_not_end_the_dictation() {
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_partial(heard, "one");
+    let (_, quiet) = last(&dictation, Timer::Quiet);
+    // The silence of the settings passes while the phrase is still being read.
+    dictation.ports().now.set(2000);
+    dictation.expired(quiet);
+    assert!(!dictation.ports().has("finish listening"));
+    // It lands: what was said meanwhile is heard in a moment, before the silence ends it.
+    dictation.ports().now.set(2600);
+    dictation.heard_phrase(heard, "one");
+    assert_eq!(last(&dictation, Timer::Quiet).0, 800);
+    dictation.ports().now.set(3000);
+    dictation.heard_partial(heard, "two");
+    let (_, quiet) = last(&dictation, Timer::Quiet);
+    dictation.ports().now.set(3400);
+    dictation.expired(quiet);
+    assert!(!dictation.ports().has("finish listening"));
+    // Read soon: the silence is counted from the words, not from when they landed.
+    dictation.heard_phrase(heard, "two");
+    let (ms, quiet) = last(&dictation, Timer::Quiet);
+    assert_eq!(ms, 1600);
+    dictation.ports().now.set(5000);
+    dictation.expired(quiet);
+    assert!(dictation.ports().has("finish listening"));
+
+    // A phrase that never lands does not keep it listening.
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_partial(heard, "one");
+    let (_, quiet) = last(&dictation, Timer::Quiet);
+    dictation.ports().now.set(7000);
+    dictation.expired(quiet);
+    assert!(dictation.ports().has("finish listening"));
 }
 
 #[test]
