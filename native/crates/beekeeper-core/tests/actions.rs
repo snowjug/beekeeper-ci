@@ -69,6 +69,8 @@ struct Fake {
     window_open_ms: u64,
     /// The windows and monitors that can be arranged.
     desktop: Option<Desktop>,
+    /// A window that Windows does not let be moved.
+    refused_window: Option<u64>,
     /// The screen and its windows, as they are told while a picture is taken of it.
     on_screen: Option<(Area, Vec<ScreenWindow>)>,
 }
@@ -119,7 +121,10 @@ impl Platform for Fake {
         for Move { id, target } in moves {
             self.note(format!("move {id} {target:?}"));
         }
-        Ok(moves.len())
+        Ok(moves
+            .iter()
+            .filter(|m| Some(m.id) != self.refused_window)
+            .count())
     }
     fn undo_arrange(&self) -> Result<usize, SystemError> {
         self.note("undo".into());
@@ -3588,6 +3593,16 @@ fn windows_are_arranged_while_that_is_on() {
     let refused = send(&fake, &kept, "maximize this window", &locked);
     assert_eq!(refused["cards"][0]["title"], "Read-only mode is on");
     assert!(fake.log.borrow().is_empty());
+
+    let elevated = Fake {
+        refused_window: Some(1),
+        ..fake
+    };
+    let partly = send(&elevated, &kept, "put chrome and notepad side by side", &on);
+    assert_eq!(
+        partly["cards"][0]["title"], "Moved 1 of 2 windows",
+        "{partly}"
+    );
 }
 
 #[test]
