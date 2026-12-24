@@ -200,12 +200,6 @@ pub fn to_16k(samples: &[f32], rate: u32) -> Vec<f32> {
         .collect()
 }
 
-/// How far behind the live audio a listening is, for the latency log: `since_ms` after it started it has taken
-/// `heard_ms` of audio, of which `before_ms` was already there when it started.
-pub fn lag_ms(since_ms: u64, heard_ms: u32, before_ms: u32) -> i64 {
-    i64::try_from(since_ms).unwrap_or(i64::MAX) + i64::from(before_ms) - i64::from(heard_ms)
-}
-
 /// The rate of the audio that a listening is fed (`Feed`).
 pub const FEED_RATE: u32 = 16_000;
 /// The pieces it comes in, as from the microphone: 20 ms.
@@ -388,11 +382,6 @@ impl<R: Streaming> Listening<R> {
     /// How the end of the words so far is waited for.
     pub fn pace(&self) -> Pace {
         self.judged.1
-    }
-
-    /// How much audio it has taken, in milliseconds.
-    pub fn heard_ms(&self) -> u32 {
-        self.elapsed_ms
     }
 
     /// Takes a chunk of audio, a few tens of milliseconds long.
