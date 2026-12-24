@@ -1980,7 +1980,9 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   to Windows' own "Open with" (never while Beekeeper runs as administrator), or onto the clipboard with a new e-mail
   that holds nothing but the subject. "Extract text" reads the picture on this PC; its "Search web" opens Bing with that
   text. "Pin to screen" keeps a copy of the picture in memory until that window closes; its page can only ask about
-  and act on the pin of its own window, and its copy and save are refused in read-only mode.
+  and act on the pin of its own window, and its copy and save are refused in read-only mode. While a pin of the Rust app
+  lets clicks through, the app looks where the pointer is several times a second, only so that the pin's lock can be
+  clicked; nothing of it is kept.
 - Circle to Search reads the picture of the screen on this PC. Its actions, the automatic one of the settings too, copy,
   save (into Pictures/Beekeeper), open Bing or a link, and set a reminder only as long as the overlay is open and no Esc
   or "stop" came since it was asked for; in read-only mode none of them does (a sum is still shown, not copied). A link

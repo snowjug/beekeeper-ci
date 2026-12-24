@@ -201,15 +201,18 @@ yet), "Extract text" reads the picture with Windows' own text recognition and "H
 addresses, phone, card and ID numbers, keys and passwords that it reads there (both Windows only), "Share" copies it as a
 file, shows it in its folder, opens it with another app (Windows only) or starts an e-mail with it on the clipboard, and
 "Set as wallpaper" sets it (on Linux, GNOME's). "Pin to screen" keeps it on top in its own window that is dragged,
-zoomed with the wheel, made see-through, copied, saved and closed; it cannot let clicks through to what is behind it.
+zoomed with the wheel, made see-through, copied, saved and closed, and can let clicks through to what is behind it (but
+for the lock in its corner).
 
 Circle to Search (its shortcut, "circle to search") freezes the screen under the pointer for a circle, scribble, box or
 tap. Windows' own text recognition reads it, on Windows only. It copies, searches or translates (in the browser) the
 text, copies, saves (into Pictures/Beekeeper) or searches the picture, reads aloud, and opens links, e-mail drafts, phone
 numbers, dates (as reminders) and sums found in the text. **Ask about this** asks your model that reads pictures (Settings
 \> AI), and **Translate here** draws your model's translation over the text; with a monthly spending limit, which is not
-counted here yet, both use only a model on this PC. A piece with a password, a key or a card number is never translated.
-Stop, closing it or read-only mode hold back what it would copy, save, open or set.
+counted here yet, both use only a model on this PC. A piece in which a password, a key or a card number is detected is
+not sent and keeps its original. The detection is a heuristic, as in the Electron app: a secret that nothing marks as
+one, such as a password without its label, is sent with the other words. Stop, closing it or read-only mode hold back
+what it would copy, save, open or set.
 
 ## Speed
 
@@ -246,7 +249,8 @@ Before, the first screenshot took 1.2 s: its window was made then. Their windows
 up before the picture is copied and saved, and the picture is encoded on several threads (the PNG of a 4K Windows screen
 in 25–62 ms instead of 82–120 ms at load 33, and a third of the size). A 4K screen is over the budget on that X display:
 240–690 ms at load 48, reading it 190–390 ms. CI presses both shortcuts in the running app on real Windows, photographs
-what came up and closes it with Esc (`native/app/tests/windows_capture.rs`). On real Windows (CI, 2026-12-24, a debug
+what came up and closes it with Esc (`native/app/tests/windows_capture.rs`), and fails when either is up after more than
+a second, or the better of its two times after more than 300 ms (a debug build). On real Windows (CI, 2026-12-24, a debug
 build with its PNG encoder optimised) the preview was on screen 143 ms after the first press and 103 ms after the
 second, Circle to Search after 87 and 82 ms, reading the screen 34–53 ms of it.
 

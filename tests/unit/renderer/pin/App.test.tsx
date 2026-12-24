@@ -64,7 +64,7 @@ describe('the pinned picture', () => {
     expect(slider).toHaveAttribute('aria-valuetext', '60%');
   });
 
-  it('is see-through itself in the Rust app, keeps its picture and cannot pass clicks', async () => {
+  it('is see-through itself in the Rust app and keeps its picture', async () => {
     vi.stubEnv('VITE_NATIVE', '1');
     const harness = await renderPin();
     // The Rust app sends the picture once: an update has no address.
@@ -74,8 +74,7 @@ describe('the pinned picture', () => {
       'beekeeper://app/capture/pin-1.png',
     );
     expect(root()).toHaveStyle({ opacity: '0.6' });
-    expect(screen.queryByRole('button', { name: 'Let clicks pass through' })).toBeNull();
-    expect(button('Close pin')).toBeInTheDocument();
+    expect(button('Let clicks pass through')).toBeInTheDocument();
   });
 });
 
