@@ -74,7 +74,7 @@ use serde_json::Value;
 
 pub use clipboard::copy_text;
 pub use http::{Https, KeyCheck, check_key, ollama_models};
-pub use process::{holding, stopping};
+pub use process::{guarded, holding, stopping};
 #[cfg(windows)]
 pub use windows::{borderless, composed, elevated, packaged_apps};
 
@@ -342,6 +342,20 @@ impl Platform for SystemPlatform {
 
     fn open_mail(&self, link: &str) -> bool {
         is_mail(link) && os::open_url(link)
+    }
+
+    fn open_mail_draft(&self) -> bool {
+        os::open_url("mailto:?subject=Screenshot")
+    }
+
+    fn copy_file(&self, path: &str) -> bool {
+        let path = Path::new(path);
+        self.holding(path).is_some() && clipboard::copy_files(vec![path.to_path_buf()])
+    }
+
+    fn open_with(&self, path: &str) -> bool {
+        let path = Path::new(path);
+        self.holding(path).is_some() && os::open_with(path)
     }
 
     fn open_in(&self, browser: Browser, url: &str) -> bool {

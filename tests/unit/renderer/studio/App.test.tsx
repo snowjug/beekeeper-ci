@@ -65,7 +65,7 @@ describe('the preview', () => {
     ).toEqual(['Edit', 'Copy', 'Share', 'Save']);
     await user.click(within(toolbar).getByRole('button', { name: 'Share' }));
     expect(screen.getByRole('menuitem', { name: 'Show in folder' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Email…' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Email…' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'More options' }));
     expect(screen.getByRole('menuitem', { name: 'Capture again' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Save as…' })).toBeInTheDocument();

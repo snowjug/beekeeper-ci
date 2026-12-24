@@ -43,6 +43,16 @@ pub fn holding<T>(
     result
 }
 
+/// Runs `act`, which writes for a request: nothing once `stopped` says so, nor once `read_only` says that read-only mode
+/// is on. The clipboard's own thread asks both again right before it writes.
+pub fn guarded<T>(
+    stopped: impl Fn() -> bool + Send + Sync + 'static,
+    read_only: impl Fn() -> bool + Send + Sync + 'static,
+    act: impl FnOnce() -> T,
+) -> T {
+    stopping(stopped, || holding(read_only, act))
+}
+
 /// What a change asks right before it is made: nothing once the request was stopped, read-only mode was switched on or
 /// its waiter gave up. It can go with work to another thread.
 #[derive(Clone)]
