@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::actions::Platform;
+use beekeeper_core::actions::{Platform, Ticket};
 use beekeeper_core::bar::{
     Bar, HIDE_FALLBACK_MS, HideReason, Rect, accent_hex, assistant_bounds, numbered, pick_screen,
     theme,
@@ -681,11 +681,15 @@ fn switch_autostart(app: &AppHandle, switch: &CheckMenuItem<Wry>) {
     }
 }
 
-/// The settings window at `section`. It is not built inside an event handler, where WebView2 deadlocks.
-fn open_settings(app: &AppHandle, section: Option<&'static str>) {
+/// The settings window, unless the request that asked for it has ended. It is not built inside an event handler, where
+/// WebView2 deadlocks.
+fn open_settings(app: &AppHandle, ticket: Option<Ticket>) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if let Err(error) = preferences::open(&app, section) {
+        if ticket.is_some_and(|ticket| ticket.ended()) {
+            return;
+        }
+        if let Err(error) = preferences::open(&app, None) {
             eprintln!("The settings could not be opened: {error}");
         }
     });
@@ -836,7 +840,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .dictate_with(move || dictation::toggle(&dictating, Source::Voice));
     let preferences = app.clone();
     app.state::<SystemPlatform>()
-        .settings_with(move || open_settings(&preferences, None));
+        .settings_with(move |ticket| open_settings(&preferences, Some(ticket)));
     create_assistant(app)?;
     if let Err(error) = glow::create(app) {
         eprintln!("There is no listening glow: {error}");

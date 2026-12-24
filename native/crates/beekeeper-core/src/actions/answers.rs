@@ -37,7 +37,9 @@ const NOT_LISTED: [&str; 19] = [
 /// "open settings" opens the app's settings window; the dashboard is not here yet, and help shows what the app does.
 pub(super) fn help(slots: &Value, run: &Run) -> Outcome {
     match slots["action"].as_str() {
-        Some("settings") if run.platform.open_app_settings() => Outcome {
+        // Stopped, or overtaken by a newer request: nothing opens.
+        Some("settings") if run.ticket.ended() => Outcome::default(),
+        Some("settings") if run.platform.open_app_settings(run.ticket.clone()) => Outcome {
             cards: vec![run.status("neutral", "settings", "Opening settings", None)],
             speech: Some("Opening settings.".to_string()),
             auto_close_ms: Some(1200),

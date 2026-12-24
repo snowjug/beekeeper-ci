@@ -36,7 +36,7 @@ use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{
     Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, PowerAction,
-    SettingsPage, SystemError, SystemInfo, Volume,
+    SettingsPage, SystemError, SystemInfo, Ticket, Volume,
 };
 use beekeeper_core::apps::{InstalledApp, merge_apps};
 use beekeeper_core::processes::RunningProcess;
@@ -120,7 +120,7 @@ type Preview = Box<dyn Fn(&Picture, &str) + Send + Sync>;
 type Notice = Box<dyn Fn(&str, &str) + Send + Sync>;
 /// The app's dictation, and its settings window.
 type Dictate = Box<dyn Fn() + Send + Sync>;
-type OpenSettings = Box<dyn Fn() + Send + Sync>;
+type OpenSettings = Box<dyn Fn(Ticket) + Send + Sync>;
 
 pub struct SystemPlatform {
     /// Where the Windows helpers are written and compiled.
@@ -216,8 +216,8 @@ impl SystemPlatform {
         let _ = self.dictate.set(Box::new(dictate));
     }
 
-    /// Set once, by the app that has a settings window.
-    pub fn settings_with(&self, open: impl Fn() + Send + Sync + 'static) {
+    /// Set once, by the app that has a settings window, which opens it unless the ticket has ended meanwhile.
+    pub fn settings_with(&self, open: impl Fn(Ticket) + Send + Sync + 'static) {
         let _ = self.open_settings.set(Box::new(open));
     }
 
@@ -499,8 +499,8 @@ impl Platform for SystemPlatform {
         self.dictate.get().map(|dictate| dictate()).is_some()
     }
 
-    fn open_app_settings(&self) -> bool {
-        self.open_settings.get().map(|open| open()).is_some()
+    fn open_app_settings(&self, ticket: Ticket) -> bool {
+        self.open_settings.get().map(|open| open(ticket)).is_some()
     }
 
     fn remove_picture(&self, path: &str) -> Result<(), SystemError> {

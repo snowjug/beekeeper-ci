@@ -1,6 +1,7 @@
 //! The operating system as the commands need it (`SystemApi` of the app). `beekeeper-platform` is the real one; the
 //! tests give their own.
 
+use crate::actions::Ticket;
 use crate::apps::InstalledApp;
 use crate::processes::RunningProcess;
 use crate::scroll::service::Shown;
@@ -221,8 +222,9 @@ pub trait Platform {
     }
     /// Tells the user outside the bar, which may have dropped the request: a notification of the system.
     fn notify(&self, _title: &str, _body: &str) {}
-    /// Opens the app's settings window ("open settings"); false where the app has none.
-    fn open_app_settings(&self) -> bool {
+    /// Opens the app's settings window ("open settings") unless `ticket` has ended by the time it does; false where the
+    /// app has none.
+    fn open_app_settings(&self, _ticket: Ticket) -> bool {
         false
     }
     /// Starts a dictation ("start dictation"); false where the app has none.
