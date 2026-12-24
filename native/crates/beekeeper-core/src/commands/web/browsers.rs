@@ -7,7 +7,7 @@ use crate::commands::words::match_leading_verb;
 /// The browser (or search site) that is opened for what follows; the first group is its name.
 macro_rules! open_browser {
     () => {
-        r"(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(google\s+chrome(?:\s+browser)?|google|bing|(?:chrome|microsoft\s+edge|edge|firefox|brave)(?:\s+browser)?|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)"
+        r"(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(google\s+chrome(?:\s+browser)?|google|bing|(?:chrome|microsoft\s+edge|edge|mozilla\s+firefox|firefox|fire\s+fox|brave)(?:\s+browser)?|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)"
     };
 }
 pub(super) use open_browser;
@@ -34,8 +34,9 @@ patterns! {
     );
     // "on edge" as a state of mind, not a browser: "why am i on edge".
     ON_EDGE = r"\b(?:feel(?:s|ing)?|felt|am|i'm|is|are|was|be|being|get(?:ting)?|so|very|bit|me|us)\s+on\s+edge$";
-    // Words that make a browser the topic of a search, not where it is made.
-    ABOUT_A_BROWSER = r"\bhow\s+(?:to|do|can|should|would)\b|\b(?:clear(?:ing)?\s+(?:the\s+)?(?:cache|cookies|history)|extensions?|add-?ons?|bookmarks?|incognito|private\s+(?:window|mode|browsing)|pop-?ups?|saved\s+passwords?|default\s+search|not\s+working|crash\w*)\b";
+    // What a browser does or has, which makes it the topic of a search and not where it is made ("how to clear cache in
+    // chrome"); hair and file extensions are no browser's.
+    BROWSER_HELP = r"\b(?:cache|cookies|(?:browsing|search)\s+history|(?:clear(?:ing)?|delet(?:e|ing))\s+(?:(?:the|my)\s+)?history|(?<!\b(?:hair|lash|eyelash|nail|file|tape[\s-]in|clip[\s-]in)\s)extensions?|add-?ons?|bookmarks?|incognito|private\s+(?:window|mode|browsing)|pop-?ups?|passwords?|default\s+(?:search|browser)|home\s?page|notifications?|settings|tabs?|autofill|javascript|dev(?:eloper)?\s?tools|view\s+source|keeps?\s+crashing|not\s+(?:working|loading|opening))\b";
     // A place that is searched, after which a browser is where it is searched ("… on youtube in chrome").
     AT_A_SITE = r"\s(?:on|in)\s+(?:the\s+)?(?:you\s?tube|google|bing|web|internet)$";
     // "open brave and go to …", after `open_browser!`.
@@ -83,6 +84,8 @@ pub(super) fn browser_named(name: &str) -> Asked {
 pub(super) struct InBrowser {
     pub rest: String,
     pub browser: Asked,
+    /// The words say "browser": it is where, whatever the words are about.
+    explicit: bool,
 }
 
 /// The browser that the words end with: "open youtube in brave browser".
@@ -92,22 +95,29 @@ fn split_browser(text: &str) -> Option<InBrowser> {
     let article = found[2];
     if found[5].is_some() {
         let browser = (article == Some("my")).then_some("mine");
-        return Some(InBrowser { rest, browser });
+        return Some(InBrowser {
+            rest,
+            browser,
+            explicit: true,
+        });
     }
     let name = found[3].unwrap_or_default();
-    // "on the edge", "with the brave": words of their own, unless they say "browser".
+    // "on the edge", "with the brave": words of their own, unless they say "browser" or "my".
     let idiom = found[4].is_none()
-        && ((article.is_some() && matches!(name, "edge" | "brave")) || js::test(&ON_EDGE, text));
+        && ((matches!(article, Some("the" | "a")) && matches!(name, "edge" | "brave"))
+            || js::test(&ON_EDGE, text));
     (!idiom).then(|| InBrowser {
         rest,
         browser: browser_named(name),
+        explicit: found[4].is_some(),
     })
 }
 
 /// The browser that a search is asked for in; none where the words ask about a browser.
 pub(super) fn search_browser(text: &str) -> Option<InBrowser> {
     let split = split_browser(text)?;
-    (js::test(&AT_A_SITE, &split.rest) || !js::test(&ABOUT_A_BROWSER, &split.rest)).then_some(split)
+    (split.explicit || js::test(&AT_A_SITE, &split.rest) || !js::test(&BROWSER_HELP, &split.rest))
+        .then_some(split)
 }
 
 /// "open youtube in brave and search for cats": the words as "open youtube and search for cats", and the browser.
@@ -117,6 +127,7 @@ pub(super) fn youtube_in_browser(text: &str) -> Option<InBrowser> {
     Some(InBrowser {
         rest: format!("{}{}", found[1].unwrap_or_default(), &text[whole.len()..]),
         browser: browser_named(found[2].unwrap_or_default()),
+        explicit: false,
     })
 }
 
@@ -131,11 +142,17 @@ pub(super) struct Opened {
 /// matches "open <browser> and …" with the browser as its first group.
 pub(super) fn opened_in_browser(text: &str, browser_first: &js::Regex) -> Option<Opened> {
     if let Some(first) = js::captures(browser_first, text) {
+        let name = first[1].unwrap_or_default();
+        let browser = browser_named(name);
+        // "open google and go to …": a search site, not a browser to open it in.
+        if browser.is_none() && !name.ends_with("browser") {
+            return None;
+        }
         let after = &text[first[0].unwrap_or_default().len()..];
         let target = js::captures(&THEN_GO, after)?[1]?.to_string();
         return Some(Opened {
             target,
-            browser: browser_named(first[1].unwrap_or_default()),
+            browser,
             exact: true,
         });
     }

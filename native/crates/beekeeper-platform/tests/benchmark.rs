@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use beekeeper_core::commands::{self, Context};
 use chrono::Utc;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const REQUESTS: &str = include_str!("../../../benchmark/requests.json");
 /// 2026-06-15 10:30 UTC, a Monday.
@@ -52,10 +52,24 @@ fn is_action(expected: &(String, Value), id: &str, slots: &Value) -> bool {
                 })
             } else if value.is_number() {
                 slots[key].as_f64() == value.as_f64()
-            } else {
+            } else if value.is_string() {
                 text(&slots[key]) == text(value)
+            } else {
+                slots[key] == *value
             }
         })
+}
+
+#[test]
+fn a_switch_that_is_expected_must_be_there() {
+    let expected = ("stop".to_string(), json!({ "dismissal": true }));
+    assert!(is_action(&expected, "stop", &json!({ "dismissal": true })));
+    assert!(!is_action(
+        &expected,
+        "stop",
+        &json!({ "dismissal": false })
+    ));
+    assert!(!is_action(&expected, "stop", &json!({})));
 }
 
 fn read(say: &str) -> Vec<(String, Value)> {

@@ -25,26 +25,33 @@ fn browser_of(token: &Tok) -> Option<&str> {
 
 /// What `rule` reads of the words without "<browser> mein/par", in that browser; else what it reads of all of them.
 fn in_browser(u: &Utterance, rule: fn(&Utterance) -> Option<String>) -> Option<String> {
-    let Some((at, browser)) = u
-        .toks
-        .iter()
-        .enumerate()
-        .find_map(|(at, token)| Some((at, browser_of(token)?)))
-    else {
+    let after = |at: usize| {
+        let word = u.toks.get(at + 1).map_or("", |token| token.text.as_str());
+        let named = matches!(word, "browser" | "ब्राउज़र" | "ब्राउजर");
+        at + if named { 2 } else { 1 }
+    };
+    // The first browser that a place follows: "firefox ke features chrome mein …" is Chrome.
+    let Some((at, browser)) = u.toks.iter().enumerate().find_map(|(at, token)| {
+        let browser = browser_of(token)?;
+        matches!(u.sym(after(at)), "IN" | "ON").then_some((at, browser))
+    }) else {
         return rule(u);
     };
-    let word = u.toks.get(at + 1).map_or("", |token| token.text.as_str());
-    let named = matches!(word, "browser" | "ब्राउज़र" | "ब्राउजर");
-    let after = at + if named { 2 } else { 1 };
-    if !matches!(u.sym(after), "IN" | "ON") {
-        return rule(u);
-    }
-    let toks = u.toks[..at].iter().chain(&u.toks[after + 1..]);
+    let toks = u.toks[..at].iter().chain(&u.toks[after(at) + 1..]);
     let rest = Utterance {
         toks: toks.cloned().collect(),
     };
     match rule(&rest) {
         Some(read) => Some(format!("{read} in {browser}")),
+        // The browser alone ("chrome mein kholo") is what is opened. With something else said, the browser is not read
+        // as it: "brave mein youtube search karo" searches for no "brave".
+        None if rest
+            .toks
+            .iter()
+            .any(|token| matches!(token.sym, "APP" | "W" | "DOMAIN" | "SEARCH")) =>
+        {
+            None
+        }
         None => rule(u),
     }
 }

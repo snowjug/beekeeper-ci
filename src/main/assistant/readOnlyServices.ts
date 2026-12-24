@@ -258,8 +258,9 @@ function guarded<T extends object>(
         }
         mode.passed();
         // Whether the call had changed something before its own look said no: then it is a refusal, and not a call that
-        // changed nothing.
+        // changed nothing. A call that its look stopped before that changed nothing, whatever a signal of the mode did.
         let changedFirst = false;
+        let lookRefused = false;
         // The signals that the mode ends while a helper is under way, and are let go of when the call is over.
         const holds: Hold[] = [];
         const hold: HoldSignal = (callers) => {
@@ -279,6 +280,7 @@ function guarded<T extends object>(
               : putsLookIn(held, (changedAlready) => {
                   if (!mode.isReadOnly()) return;
                   changedFirst = changedAlready;
+                  lookRefused = true;
                   throw new ReadOnlyError();
                 });
           answer = Reflect.apply(call, target, given);
@@ -302,7 +304,7 @@ function guarded<T extends object>(
             // A call that its own last look stopped before it changed anything has changed nothing, and is a refusal as
             // one at its start is; one whose helper was ended by the mode may have changed something.
             if (error instanceof ReadOnlyError || flipped) {
-              if (changedFirst || flipped) mode.refused();
+              if (changedFirst || (flipped && !lookRefused)) mode.refused();
               else mode.vetoed();
             }
             throw error;

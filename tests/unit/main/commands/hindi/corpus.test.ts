@@ -120,9 +120,19 @@ describe('a browser named in Hindi and Hinglish', () => {
     ['क्रोम पर गिटहब खोलो', 'open-website', { host: 'github.com', browser: 'chrome' }],
     ['edge mein youtube par lofi chalao', 'youtube', { query: 'lofi', browser: 'edge' }],
     ['firefox mein cats search karo', 'web-search', { query: 'cats', browser: 'firefox' }],
+    [
+      'firefox ke features chrome mein search karo',
+      'web-search',
+      { query: 'firefox ke features', browser: 'chrome' },
+    ],
     // A browser on its own is opened, whatever the words around it say.
     ['chrome mein kholo', 'open-app', { query: 'chrome' }],
   ]);
+  it('does not search for the browser when there is nothing to search', () => {
+    expect(normalizeUtterance('brave mein youtube search karo').text).not.toBe(
+      'search youtube for brave',
+    );
+  });
 });
 
 describe('time and date', () => {
