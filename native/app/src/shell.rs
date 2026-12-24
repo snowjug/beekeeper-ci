@@ -14,6 +14,7 @@ use beekeeper_core::bar::{
 use beekeeper_core::dictation::controller::{Cancel, Source};
 use beekeeper_core::hotkeys::{self, SHORTCUTS, shortcut_of, takes_screenshot};
 use beekeeper_core::security::own_page;
+use beekeeper_core::studio::capture_folder;
 use beekeeper_core::{commands, ipc, settings};
 use beekeeper_platform::SystemPlatform;
 use beekeeper_platform::documents;
@@ -709,6 +710,8 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
         unregister_shortcuts(app, &old);
         register_shortcut(app);
     }
+    app.state::<SystemPlatform>()
+        .set_capture_folder(capture_folder(&settings));
     app.state::<Wake>().apply(app, &settings);
     show_wake_switch(app, &settings);
     if old["voice"]["microphoneAllowed"] != false && settings["voice"]["microphoneAllowed"] == false
@@ -780,6 +783,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     if let Err(error) = warm_up {
         eprintln!("The first request may be slow: {error}");
     }
+    app.state::<SystemPlatform>()
+        .set_capture_folder(capture_folder(&app.state::<Shell>().settings()));
     app.state::<Wake>()
         .apply(app, &app.state::<Shell>().settings());
     if app.state::<Shell>().settings()["onboarding"]["completed"] != true

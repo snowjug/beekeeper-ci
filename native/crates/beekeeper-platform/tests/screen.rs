@@ -3,6 +3,8 @@
 use std::fs;
 use std::path::PathBuf;
 
+use beekeeper_core::actions::Platform;
+use beekeeper_platform::SystemPlatform;
 use beekeeper_platform::screen::{from_bgrx, inside, overwrite, png_size, rgba, save};
 
 fn folder(name: &str) -> PathBuf {
@@ -39,6 +41,26 @@ fn a_picture_is_a_new_file_and_is_opened_only_from_its_folder() {
     assert_eq!(fs::read(&first).unwrap(), b"three");
     assert!(overwrite(&pictures, &outside, b"y").is_err());
     assert_eq!(fs::read(&outside).unwrap(), b"x");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn capture_studio_saves_into_the_set_folder_and_else_into_pictures() {
+    let root = folder("capture");
+    let pictures = root.join("Beekeeper");
+    let shots = root.join("Shots");
+    let platform = SystemPlatform::new(root.join("data"), Some(pictures.clone()));
+    platform.set_capture_folder(Some(shots.clone()));
+    let path = platform.save_capture("Beekeeper", b"one").unwrap();
+    assert_eq!(path, shots.join("Beekeeper.png").to_string_lossy());
+    platform.overwrite_picture(&path, b"two").unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"two");
+    // A folder that can't be made: Pictures/Beekeeper takes the picture, and the other is no longer written to.
+    fs::write(root.join("file"), b"x").unwrap();
+    platform.set_capture_folder(Some(root.join("file").join("no")));
+    let kept = platform.save_capture("Beekeeper", b"three").unwrap();
+    assert_eq!(kept, pictures.join("Beekeeper.png").to_string_lossy());
+    assert!(platform.overwrite_picture(&path, b"four").is_err());
     let _ = fs::remove_dir_all(&root);
 }
 

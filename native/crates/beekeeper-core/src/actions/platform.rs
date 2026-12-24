@@ -137,6 +137,10 @@ pub trait Platform {
     fn apps_unlisted(&self) -> Option<SystemError> {
         None
     }
+    /// Saves a picture of Capture Studio as `save_picture` does, but into the folder set for screenshots when it can.
+    fn save_capture(&self, stem: &str, png: &[u8]) -> Result<String, SystemError> {
+        self.save_picture(stem, png)
+    }
     /// Writes a file that the user chose in the system's own "Save as" dialog, over one that is there.
     fn save_picture_at(&self, _path: &str, _png: &[u8]) -> Result<(), SystemError> {
         Err(SystemError::new(

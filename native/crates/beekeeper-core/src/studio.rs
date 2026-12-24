@@ -1,6 +1,7 @@
 //! Capture Studio (`src/main/studio`): the open picture and what its page's buttons do with it. The page draws and
 //! edits; what touches the disk or the clipboard is done here, for the open picture only.
 
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::{Value, json};
@@ -57,7 +58,7 @@ pub fn new_capture(
     // Without a preview, a picture that is neither saved nor copied would be lost.
     let save = capture["autoSave"] != false
         || (capture["openStudio"] == false && capture["autoCopy"] != true);
-    let (saved, unsaved) = match save.then(|| platform.save_picture(stem, &picture.png)) {
+    let (saved, unsaved) = match save.then(|| platform.save_capture(stem, &picture.png)) {
         None => (None, false),
         Some(Ok(path)) => (Some(path), false),
         Some(Err(_)) => (None, true),
@@ -206,7 +207,7 @@ pub fn keep_long(
 ) -> Long {
     let capture = &settings["capture"];
     let save = capture["autoSave"] != false && !read_only();
-    let (saved, unsaved) = match save.then(|| platform.save_picture(stem, &picture.png)) {
+    let (saved, unsaved) = match save.then(|| platform.save_capture(stem, &picture.png)) {
         None => (None, false),
         Some(Ok(path)) => (Some(path), false),
         Some(Err(_)) => (None, true),
@@ -361,7 +362,7 @@ impl Session {
                 return Ok(path.clone());
             }
             let path = platform
-                .save_picture(stem, &self.picture.png)
+                .save_capture(stem, &self.picture.png)
                 .map_err(failed)?;
             self.saved = Some(path.clone());
             return Ok(path);
@@ -373,7 +374,7 @@ impl Session {
             platform.overwrite_picture(path, png).map_err(failed)?;
             return Ok(path.clone());
         }
-        let path = platform.save_picture(stem, png).map_err(failed)?;
+        let path = platform.save_capture(stem, png).map_err(failed)?;
         self.edited = Some(path.clone());
         Ok(path)
     }
@@ -420,6 +421,26 @@ pub fn save_chosen(png: &[u8], path: &str, platform: &dyn Platform) -> Value {
         Ok(()) => json!({ "ok": true, "path": path, "message": "Saved" }),
         Err(error) => result(false, &error.message),
     }
+}
+
+/// The folder set for screenshots in Settings (`capture.saveFolder`), when it is a usable absolute path.
+pub fn capture_folder(settings: &Value) -> Option<PathBuf> {
+    let folder = settings["capture"]["saveFolder"].as_str()?.trim();
+    if folder.chars().any(char::is_control) || !Path::new(folder).is_absolute() {
+        return None;
+    }
+    // As Node's `normalize` does: "." and ".." are worked out, and a trailing separator is dropped.
+    let mut clean = PathBuf::new();
+    for part in Path::new(folder).components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                clean.pop();
+            }
+            part => clean.push(part),
+        }
+    }
+    Some(clean)
 }
 
 fn unusable() -> Value {

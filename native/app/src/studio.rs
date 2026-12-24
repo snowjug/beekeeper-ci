@@ -402,6 +402,13 @@ fn edit(input: &Value) -> Option<Vec<u8>> {
     )
 }
 
+/// Capture Studio's file names, as the Electron app's ("Beekeeper 2026-12-24 15.30.00").
+fn stem() -> String {
+    Local::now()
+        .format("Beekeeper %Y-%m-%d %H.%M.%S")
+        .to_string()
+}
+
 /// "Save as": the system's dialog, on top of the preview, which does not close meanwhile. The Studio is not locked while
 /// it is open.
 fn save_as(app: &AppHandle, input: &Value) -> Value {
@@ -423,11 +430,8 @@ fn save_as(app: &AppHandle, input: &Value) -> Value {
     };
     let _held = Held::new(app);
     let suggested = written.or_else(|| {
-        let name = Local::now()
-            .format("Beekeeper %Y-%m-%d %H.%M.%S.png")
-            .to_string();
-        let platform = app.state::<SystemPlatform>();
-        Some(platform.pictures_folder()?.join(name))
+        let folders = app.state::<SystemPlatform>().capture_folders();
+        Some(folders.first()?.join(format!("{}.png", stem())))
     });
     let mut dialog = app
         .dialog()
@@ -477,9 +481,7 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
                 return Ok(result(false, "That screenshot is closed."));
             };
             let edit = edit(input);
-            let stem = Local::now()
-                .format("Beekeeper %Y-%m-%d %H.%M.%S")
-                .to_string();
+            let stem = stem();
             match channel {
                 "studio:copy" => open.session.copy(edit.as_deref(), platform.inner()),
                 "studio:save" => open.session.save(edit.as_deref(), &stem, platform.inner()),
@@ -605,9 +607,7 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
 
 /// The long picture of a scroll capture, saved and copied as the settings say.
 fn open_long(app: &AppHandle, picture: &Picture, settings: &Value, ended: &dyn Fn() -> bool) {
-    let stem = Local::now()
-        .format("Screenshot %Y-%m-%d %H-%M-%S")
-        .to_string();
+    let stem = stem();
     let platform = app.state::<SystemPlatform>();
     let kept = keep_long(settings, platform.inner(), &stem, picture, &|| {
         app.state::<Shell>().read_only()
@@ -636,9 +636,7 @@ fn take(app: &AppHandle) -> Result<(), String> {
     };
     let shell = app.state::<Shell>();
     let settings = shell.settings();
-    let stem = Local::now()
-        .format("Screenshot %Y-%m-%d %H-%M-%S")
-        .to_string();
+    let stem = stem();
     let taken = stopping(ended.clone(), || {
         new_capture(
             &settings,

@@ -127,6 +127,8 @@ pub struct SystemPlatform {
     data_dir: PathBuf,
     /// Pictures/Beekeeper.
     pictures: Option<PathBuf>,
+    /// The folder set for screenshots in Settings.
+    capture_folder: Mutex<Option<PathBuf>>,
     aside: OnceLock<StepAside>,
     /// One picture at a time: the windows are back only when the last one that asked for them gone is done.
     capturing: Mutex<()>,
@@ -144,6 +146,7 @@ impl SystemPlatform {
         Self {
             data_dir,
             pictures,
+            capture_folder: Mutex::default(),
             aside: OnceLock::new(),
             capturing: Mutex::default(),
             captures: Captures::default(),
@@ -154,6 +157,40 @@ impl SystemPlatform {
             apps: Arc::default(),
             front: Mutex::default(),
         }
+    }
+
+    /// The folder set for screenshots in Settings, which Capture Studio saves into before Pictures/Beekeeper.
+    pub fn set_capture_folder(&self, folder: Option<PathBuf>) {
+        *self
+            .capture_folder
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = folder;
+    }
+
+    /// Where Capture Studio saves, best first: the folder set for it, then Pictures/Beekeeper.
+    pub fn capture_folders(&self) -> Vec<PathBuf> {
+        let configured = self
+            .capture_folder
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        configured
+            .into_iter()
+            .chain(self.pictures.clone())
+            .collect()
+    }
+
+    /// The folder that `path`, a picture file, is in, if it is one that screenshots are saved into.
+    fn holding(&self, path: &Path) -> Option<PathBuf> {
+        let png = path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("png"));
+        png.then(|| {
+            self.capture_folders()
+                .into_iter()
+                .find(|folder| screen::inside(folder, path))
+        })
+        .flatten()
     }
 
     /// Set once, by the app that has windows to take off the screen.
@@ -201,14 +238,9 @@ impl SystemPlatform {
 
     /// Opens the folder of the pictures, made if it is not there yet.
     pub fn open_pictures(&self) -> bool {
-        self.pictures
-            .as_deref()
-            .is_some_and(|folder| std::fs::create_dir_all(folder).is_ok() && os::open_file(folder))
-    }
-
-    /// Where screenshots are saved, when there is a Pictures folder.
-    pub fn pictures_folder(&self) -> Option<&Path> {
-        self.pictures.as_deref()
+        self.capture_folders()
+            .iter()
+            .any(|folder| std::fs::create_dir_all(folder).is_ok() && os::open_file(folder))
     }
 
     fn pictures(&self) -> Result<&Path, SystemError> {
@@ -391,13 +423,28 @@ impl Platform for SystemPlatform {
         screen::save(self.pictures()?, stem, png).map(|path| path.to_string_lossy().into_owned())
     }
 
+    fn save_capture(&self, stem: &str, png: &[u8]) -> Result<String, SystemError> {
+        let mut failed = unsupported("There is no Pictures folder.");
+        for folder in self.capture_folders() {
+            match screen::save(&folder, stem, png) {
+                Ok(path) => return Ok(path.to_string_lossy().into_owned()),
+                Err(error) => failed = error,
+            }
+        }
+        Err(failed)
+    }
+
     fn save_picture_at(&self, path: &str, png: &[u8]) -> Result<(), SystemError> {
         std::fs::write(path, png)
             .map_err(|_| screen::failed("The picture could not be saved there."))
     }
 
     fn overwrite_picture(&self, path: &str, png: &[u8]) -> Result<(), SystemError> {
-        screen::overwrite(self.pictures()?, Path::new(path), png)
+        let path = Path::new(path);
+        let folder = self
+            .holding(path)
+            .ok_or_else(|| screen::failed("Could not save the screenshot."))?;
+        screen::overwrite(&folder, path, png)
     }
 
     fn trash_picture(&self, path: &str) -> Result<(), SystemError> {
@@ -405,8 +452,7 @@ impl Platform for SystemPlatform {
         if !path.exists() {
             return Ok(());
         }
-        let ours = screen::inside(self.pictures()?, path);
-        if ours && trash::delete(path).is_ok() {
+        if self.holding(path).is_some() && trash::delete(path).is_ok() {
             Ok(())
         } else {
             Err(screen::failed("Could not move the screenshot to the bin."))
@@ -415,15 +461,12 @@ impl Platform for SystemPlatform {
 
     fn show_picture(&self, path: &str, reveal: bool) -> bool {
         let path = Path::new(path);
-        let ours = self
-            .pictures
-            .as_deref()
-            .is_some_and(|folder| screen::inside(folder, path));
-        ours && if reveal {
-            os::reveal(path)
-        } else {
-            os::open_file(path)
-        }
+        self.holding(path).is_some()
+            && if reveal {
+                os::reveal(path)
+            } else {
+                os::open_file(path)
+            }
     }
 
     fn copy_image(&self, png: &[u8]) -> Result<(), SystemError> {
