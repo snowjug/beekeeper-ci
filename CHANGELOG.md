@@ -20,15 +20,12 @@ All notable changes to Beekeeper are documented here. The format follows
   switching apps, websites, system info,
   dark mode, shutting down, restarting and sleep, the Recycle Bin, settings pages, "what can you do", "repeat that" and
   "copy that"), the history with private sessions, saved workflows by their voice command, arranging windows (Windows,
-  while it is on), focus mode and meetings with "wrap up my day" (each while it is on). It understands Hindi and
-  Hinglish requests ("गाना रोको", "volume badha do", "5 मिनट का टाइमर"), replying in English for now. Its tour and its
-  bar can download the models it hears and speaks with (checked against pinned checksums), and it uses the Electron
-  app's where that has them. A command that no rule reads
-  "copy that"), the history with private sessions, saved workflows by their voice command, finding files and folders
-  by name, kind, date and size (while it is on; then "open 2", or "find files named budget and open it"), and
-  arranging windows (Windows, while it is on). It understands Hindi and Hinglish requests ("गाना रोको", "volume badha
-  do", "5 मिनट का टाइमर"), replying in English for now. Its tour and its bar can download the models it hears and speaks
-  with (checked against pinned checksums), and it uses the Electron app's where that has them. A command that no rule reads
+  while it is on), focus mode and meetings with "wrap up my day" (each while it is on), finding files and folders by
+  name, kind, date and size (while it is on; then "open 2", or "find files named budget and open it"). It understands
+  Hindi and Hinglish requests ("गाना रोको", "volume badha do", "5 मिनट का टाइमर"), also to find a file and open it
+  ("meri budget wali file dhundo", "pehli wali kholo"), replying in English for now. Its tour and its bar can download
+  the models it hears and speaks with (checked against pinned checksums), and it uses the Electron app's where that has
+  them. A command that no rule reads
   can go to a model (your own key, kept in the system's key store, Ollama, or a small one on your PC), chosen in its
   first-run screen or Settings > AI, which acts only while "Plan tasks" is on and as Guardian allows. A command you often
   say as it stands runs as soon as you stop (read from your saved history, so private sessions and Clear forget it). A
@@ -907,6 +904,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **"Meri budget wali file dhundo" finds the file.** Hindi and Hinglish requests to find files ("downloads mein pdf files
+  dhundho", "kal ki photos dhundo") search this PC with the right words instead of the web or a search for "wali", and
+  "pehli wali kholo", "doosri file kholo" or "number do kholo" open one of what was found.
 - **A PIN or password said aloud stays on this PC (Rust app)** also after "the,", "um" or "actually just the number".
 - **App names inside a Hinglish search or video stay search words.** "Youtube kholo aur chrome tutorial chalao" plays
   it instead of opening Chrome, "brave kholo aur firefox ke features search karo" searches in Brave, a request to

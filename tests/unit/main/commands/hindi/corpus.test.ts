@@ -634,6 +634,50 @@ describe('Hinglish as people type and say it', () => {
   ]);
 });
 
+describe('files on this PC', () => {
+  check([
+    ['meri budget wali file dhundo', 'search-files', { request: 'my budget file' }],
+    ['budget naam ki file khojo', 'search-files', { request: 'files named budget' }],
+    ['downloads mein pdf files dhundho', 'search-files', { request: 'pdf files in downloads' }],
+    ['downloads me se resume dhundo', 'search-files', { request: 'resume in downloads' }],
+    ['desktop pe budget file dhundo', 'search-files', { request: 'budget file on desktop' }],
+    ['kal ki photos dhundo', 'search-files', { request: 'photos from yesterday' }],
+    ['pichle hafte ki pdf files dhundho', 'search-files'],
+    ['budget ki files dikhao', 'search-files', { request: 'budget files' }],
+    ['बजट वाली फाइल ढूंढो', 'search-files', { request: 'budget file' }],
+    ['डाउनलोड्स में पीडीएफ फाइलें ढूंढो', 'search-files', { request: 'pdf files in downloads' }],
+    ['मेरी रिज्यूमे फाइल खोजो', 'search-files', { request: 'my resume file' }],
+    // What is not about the files of this PC is still for the web.
+    ['billi ki photo dhundo', 'web-search'],
+    ['file sharing apps search karo', 'web-search', { query: 'file sharing apps' }],
+    ['google pe budget file dhundo', 'web-search', { query: 'budget file' }],
+    ['phone dhundo', 'web-search', { query: 'phone' }],
+  ]);
+
+  // Read as the English words for a pick of what a search showed.
+  it.each([
+    ['pehli wali kholo', 'open the first one'],
+    ['doosri file kholo', 'open the second file'],
+    ['पहली वाली खोलो', 'open the first one'],
+    ['दूसरी फाइल खोलो', 'open the second file'],
+    ['number do kholo', 'open number 2'],
+    ['2 number wali kholo', 'open number 2'],
+    ['teesri wali explorer mein dikhao', 'show the third one in explorer'],
+    ['wo wali file kholo', 'open that file'],
+    ['usko explorer mein dikhao', 'show it in explorer'],
+    ['budget file dhundo aur kholo', 'find budget file and open it'],
+  ])('%s', (phrase, english) => {
+    expect(normalizeUtterance(phrase).text).toBe(english);
+  });
+
+  it.each(['pehle chrome kholo', 'pehle kholo', 'file explorer dikhao'])(
+    '%s is no pick',
+    (phrase) => {
+      expect(normalizeUtterance(phrase).text).toBe(phrase);
+    },
+  );
+});
+
 /** Typical Whisper-small spelling slips: each one changes the letters but not the word. */
 const SLIPS: ReadonlyArray<readonly [name: string, slip: (text: string) => string]> = [
   [

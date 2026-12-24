@@ -63,6 +63,9 @@ function searchRequest(text: string): { request: string; score: number } | null 
   return plain !== undefined && KIND_WORD.test(request) ? { request, score: 0.9 } : null;
 }
 
+/** "… and open it": what is opened is picked from what is found ("open 1"), so it is no word of a name. */
+const THEN_OPEN = /\s+(?:and\s+then|and|then)\s+open\s+(?:it|that|them)$/;
+
 export const searchFilesCommand = defineCommand<{ request: string }>({
   id: 'search-files',
   number: 50,
@@ -83,7 +86,7 @@ export const searchFilesCommand = defineCommand<{ request: string }>({
   async run({ request }, ctx) {
     const files = ctx.services.tools?.files;
     if (files === undefined) return { cards: [refusalCard(ctx, 'off')] };
-    const query = parseFileQuery(request, ctx.now);
+    const query = parseFileQuery(request.replace(THEN_OPEN, ''), ctx.now);
     if (isEmptyFileQuery(query)) {
       return {
         cards: [
