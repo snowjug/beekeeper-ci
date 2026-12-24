@@ -3908,7 +3908,8 @@ Esc (`native/app/tests/windows_capture.rs`); the rest is by hand.
 ## The Rust app: voice and dictation
 
 For the Rust preview (`native/`), with a real microphone and the listening model (it comes with a Whisper download or the
-wake word).
+wake word). CI already dictates a sentence of the Windows voice into a text box, from a recording in the microphone's
+place (`native/app/tests/windows_dictation.rs`).
 
 1. Press Ctrl+Shift+Space and say "open notepad": the words show while you speak, and Notepad opens without a long wait
    after you stop. Esc while it listens closes the bar, and Windows' microphone indicator goes off within a few seconds.

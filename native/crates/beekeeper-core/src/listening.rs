@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use serde_json::Value;
 
 use crate::apps::InstalledApp;
+use crate::commands::time::unit_ms;
 use crate::commands::{self, Context, Zone};
 use crate::listener::Audio;
 use crate::pace::{Pace, names_one_app, pace};
@@ -208,20 +209,30 @@ const FEED_CHUNK: usize = 320;
 const FEED_WAITING: usize = 1500;
 
 /// Audio that a listening is given, as by the bar's page, rather than takes from the microphone.
-pub struct Feed(SyncSender<Audio>);
+pub struct Feed {
+    to: SyncSender<Audio>,
+    /// What does not yet make a whole piece.
+    rest: Vec<f32>,
+}
 
 /// A feed, and what the listening reads of it.
 pub fn feed() -> (Feed, Receiver<Audio>) {
     let (to, audio) = sync_channel(FEED_WAITING);
-    (Feed(to), audio)
+    let rest = Vec::with_capacity(FEED_CHUNK);
+    (Feed { to, rest }, audio)
 }
 
 impl Feed {
-    /// More of it, at `FEED_RATE`. What one far ahead of the recogniser gives beyond what may wait is lost.
-    pub fn push(&self, samples: &[f32]) {
-        for chunk in samples.chunks(FEED_CHUNK) {
-            let _ = self.0.try_send(Audio::Chunk(chunk.to_vec()));
+    /// More of it, at `FEED_RATE`, however it is cut: it goes on in whole pieces, as the listening counts time by them.
+    /// What one far ahead of the recogniser gives beyond what may wait is lost.
+    pub fn push(&mut self, samples: &[f32]) {
+        self.rest.extend_from_slice(samples);
+        let (pieces, left) = self.rest.as_chunks::<FEED_CHUNK>();
+        let whole = self.rest.len() - left.len();
+        for piece in pieces {
+            let _ = self.to.try_send(Audio::Chunk(piece.to_vec()));
         }
+        self.rest.drain(..whole);
     }
 }
 
@@ -275,43 +286,108 @@ fn same_words(a: &str, b: &str) -> bool {
     words_of(a) == words_of(b)
 }
 
-/// Whether `new` says all that `old` does, and maybe more: its words as they were, or, where it has more of them, in their
-/// order but for one of three or more (one in five of long ones). "the" aside, which a recogniser takes back and adds as it
-/// hears on ("a" and "an" count: they are a quantity and a time of day too).
-fn goes_on_from(old: &str, new: &str) -> bool {
+/// Whether `new` says all that `old` does, and maybe more: the words as they were (see `compared`), or, where it has more of
+/// them, in their order but for one word of three or more (one in five of long ones) that was only heard better in its
+/// place, beginning the same ("fifty", "fifteen"). With `only_goes_on`, or a word of a command that closes or cancels,
+/// there is no such word.
+fn goes_on_from(old: &str, new: &str, only_goes_on: bool) -> bool {
     let (heard, again) = (words_of(old), words_of(new));
-    let bare = |words: &[String]| {
-        let words = words.iter().filter(|word| *word != "the");
-        words.cloned().collect::<Vec<_>>()
-    };
-    let (old, new) = (bare(&heard), bare(&again));
+    let (old, new) = (compared(&heard), compared(&again));
     if old.is_empty() {
         return again.starts_with(&heard);
     }
-    let taken_back = match old.len() {
-        ..3 => 0,
-        length => (length / 5).max(1),
+    if new.starts_with(&old) {
+        return true;
+    }
+    // A negation heard only now is never given up for the words without it ("do not forget that").
+    let negations = |words: &[String]| {
+        let negated = words
+            .iter()
+            .filter(|word| NEGATIONS.contains(&word.as_str()));
+        negated.count()
     };
-    new.starts_with(&old)
-        || (new.len() > old.len() && in_order(&old, &new) + taken_back >= old.len())
+    let places = places_in(&old, &new);
+    if negations(&new) > negations(&old) {
+        return places.iter().flatten().count() * 2 >= old.len();
+    }
+    if only_goes_on
+        || new.len() <= old.len()
+        || old.len() < 3
+        || old.iter().any(|word| ONLY_GOES_ON.contains(&word.as_str()))
+    {
+        return false;
+    }
+    // A lost word is only one that was heard better where it stood: by the new word in its place.
+    let mut next = 0;
+    let mut lost = 0;
+    for (word, place) in old.iter().zip(&places) {
+        if let Some(at) = place {
+            next = at + 1;
+            continue;
+        }
+        if places.contains(&Some(next)) || !new.get(next).is_some_and(|other| alike(word, other)) {
+            return false;
+        }
+        (lost, next) = (lost + 1, next + 1);
+    }
+    lost <= (old.len() / 5).max(1)
 }
 
-/// How many words of `old` stand in `new` in the same order.
-fn in_order(old: &[String], new: &[String]) -> usize {
-    let mut row = vec![0; new.len() + 1];
-    for word in old {
-        let mut before = 0;
-        for (at, other) in new.iter().enumerate() {
-            let kept = row[at + 1];
-            row[at + 1] = if word == other {
-                before + 1
+const NEGATIONS: &[&str] = &["cannot", "cant", "dont", "never", "no", "not"];
+
+/// Words of commands that act on what they name, at once or for good.
+#[rustfmt::skip]
+const ONLY_GOES_ON: &[&str] = &[
+    "cancel", "clear", "close", "delete", "empty", "end", "exit", "kill", "quit", "remove", "shut", "stop", "terminate",
+];
+
+/// The words that two readings are compared by: without articles, but with "one" for an "a" or "an" that counts a unit
+/// ("a minute", "7 a m").
+fn compared(words: &[String]) -> Vec<String> {
+    let counts = |at: usize| {
+        words
+            .get(at + 1)
+            .is_some_and(|next| next == "percent" || unit_ms(next).is_some())
+    };
+    let word = |(at, word): (usize, &String)| match word.as_str() {
+        "the" => None,
+        "a" | "an" => counts(at).then(|| "one".to_string()),
+        _ => Some(word.clone()),
+    };
+    words.iter().enumerate().filter_map(word).collect()
+}
+
+/// Whether `other` may be `word` heard better: they begin the same.
+fn alike(word: &str, other: &str) -> bool {
+    let long = |word: &str| word.chars().count() >= 4;
+    long(word) && long(other) && word.chars().take(3).eq(other.chars().take(3))
+}
+
+/// Where each word of `old` stands in `new`, for the most of them that stand there in the same order.
+fn places_in(old: &[String], new: &[String]) -> Vec<Option<usize>> {
+    let mut most = vec![vec![0; new.len() + 1]; old.len() + 1];
+    for i in (0..old.len()).rev() {
+        for j in (0..new.len()).rev() {
+            most[i][j] = if old[i] == new[j] {
+                most[i + 1][j + 1] + 1
             } else {
-                kept.max(row[at])
+                most[i + 1][j].max(most[i][j + 1])
             };
-            before = kept;
         }
     }
-    row[new.len()]
+    let mut places = vec![None; old.len()];
+    let (mut i, mut j) = (0, 0);
+    while i < old.len() && j < new.len() {
+        if old[i] == new[j] {
+            places[i] = Some(j);
+            (i, j) = (i + 1, j + 1);
+        } else if most[i + 1][j] >= most[i][j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    places
 }
 
 fn words_of(text: &str) -> Vec<String> {
@@ -481,6 +557,9 @@ impl<R: Streaming> Listening<R> {
     fn read_all(&mut self, rate: u32, events: &mut Vec<Event>) {
         let soft = self.flushed && self.soft_ms >= SOFT_LEAST_MS;
         let flushed = soft.then(|| self.words.clone());
+        // A command that cannot be taken back, or takes open text, only ever goes on.
+        let (judged, pace, command) = &self.judged;
+        let only_goes_on = *command && *pace == Pace::Later && *judged == self.words;
         if soft {
             self.reread(rate, events);
         }
@@ -489,7 +568,7 @@ impl<R: Streaming> Listening<R> {
             self.heard(words, 0, events);
         }
         if let Some(flushed) = flushed
-            && !goes_on_from(&flushed, &self.words)
+            && !goes_on_from(&flushed, &self.words, only_goes_on)
         {
             self.words = flushed;
         }

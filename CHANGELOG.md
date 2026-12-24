@@ -19,10 +19,11 @@ All notable changes to Beekeeper are documented here. The format follows
   Circle to Search (with Ask about this and Translate here; Windows reads its text), timers, alarms, reminders, notes, opening, closing and
   switching apps, websites, system info,
   dark mode, shutting down, restarting and sleep, the Recycle Bin, settings pages, "what can you do", "repeat that" and
-  "copy that"), the history with private sessions, saved workflows by their voice command, and arranging windows
-  (Windows, while it is on). It understands Hindi and Hinglish requests ("गाना रोको", "volume badha do",
-  "5 मिनट का टाइमर"), replying in English for now. Its tour and its bar can download the models it hears and speaks with
-  (checked against pinned checksums), and it uses the Electron app's where that has them. A command that no rule reads
+  "copy that"), the history with private sessions, saved workflows by their voice command, finding files and folders
+  by name, kind, date and size (while it is on; then "open 2", or "find files named budget and open it"), and
+  arranging windows (Windows, while it is on). It understands Hindi and Hinglish requests ("गाना रोको", "volume badha
+  do", "5 मिनट का टाइमर"), replying in English for now. Its tour and its bar can download the models it hears and speaks
+  with (checked against pinned checksums), and it uses the Electron app's where that has them. A command that no rule reads
   can go to a model (your own key, kept in the system's key store, Ollama, or a small one on your PC), chosen in its
   first-run screen or Settings > AI, which acts only while "Plan tasks" is on and as Guardian allows. A command you often
   say as it stands runs as soon as you stop (read from your saved history, so private sessions and Clear forget it). A

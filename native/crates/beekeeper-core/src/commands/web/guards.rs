@@ -742,6 +742,23 @@ macro_rules! second_step {
     };
 }
 
+/// An entry of a list by its number.
+macro_rules! which {
+    () => {
+        r"(\d{1,2}|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|1st|2nd|3rd|[4-9]th|10th)"
+    };
+}
+macro_rules! list_noun {
+    () => {
+        r"(?:(?:file|folder|result|match|number|no\.?|item)\s+)?(?:#\s*)?"
+    };
+}
+macro_rules! list_trailer {
+    () => {
+        r"(?:\s+(?:one|file|folder|result|match))?"
+    };
+}
+
 patterns! {
     SUMMARIZE_ASKED = r"^(?:summari[sz]e|sum\s+up|tl\s*;?\s*dr(?:\s+of)?|(?:(?:give|show|get|make|find|write|pull\s+up)(?:\s+me)?\s+)?(?:(?:a|the)\s+)?(?:(?:short|quick|brief)\s+)?summary\s+of)\s*:?\s+(.+)$";
     DOCUMENT_IN_FOLDER = concat!(r"^(.*?)\s+(?:in|from|inside)\s+(?:my\s+|the\s+)?", folder!(), r"(?:\s+folder)?$");
@@ -754,8 +771,12 @@ patterns! {
     SECOND_STEP = second_step!();
     MY_OR_THE = r"^(?:my|the)\s+";
     QUOTED_NAME = r#"^(["'])(.+)\1$"#;
-    NUMBERED = r"^(?:summari[sz]e|sum\s+up)\s+(?:the\s+)?(?:(?:number|file|document|result)\s+)?(?:#\s*)?(\d{1,2}|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|1st|2nd|3rd|[4-9]th|10th)(?:\s+(?:one|file|document|result))?$";
+    NUMBERED = concat!(r"^(?:summari[sz]e|sum\s+up)\s+(?:the\s+)?(?:(?:number|file|document|result)\s+)?(?:#\s*)?", which!(), r"(?:\s+(?:one|file|document|result))?$");
     THAT_ONE = r"^(?:summari[sz]e|sum\s+up)\s+(?:it|that|that one|that file|the file|the result|the document)$";
+    OPEN_WHICH = concat!(r"^(?:open|launch|start)\s+(?:(?:the|that)\s+)?", list_noun!(), which!(), list_trailer!(), "$");
+    SHOW_WHICH = concat!(r"^(?:show|reveal|locate|find|display)\s+(?:(?:the|that)\s+)?", list_noun!(), which!(), list_trailer!(), r"\s+(?:in|on|with)\s+(?:file\s+)?explorer$");
+    OPEN_IT = r"^(?:open|launch|start)\s+(?:it|that|that one|that file|the file|the result)$";
+    SHOW_IT = r"^(?:show|reveal|locate|find|display)\s+(?:it|that|that one|that file|the file|the result)\s+(?:in|on|with)\s+(?:file\s+)?explorer$";
 }
 
 /// The slots of the document that the words after the verb name, or None when they name no file.
@@ -836,6 +857,30 @@ fn which_of(word: &str) -> Option<u32> {
         .map(|at| at as u32 + 1)
         .or_else(|| word.parse().ok())
         .filter(|&number| number > 0)
+}
+
+/// "open 2" or "show 3 in explorer": an entry of the list that the last answer showed.
+pub fn found_file(input: &Input, context: &Context) -> Option<Found> {
+    let listed = last_listed(context)?;
+    let numbered = |pattern| js::captures(pattern, &input.text).map(|found| found[1]);
+    let one = listed.len() == 1;
+    let (action, number) = if let Some(open) = numbered(&OPEN_WHICH) {
+        ("open", open.and_then(which_of))
+    } else if let Some(show) = numbered(&SHOW_WHICH) {
+        ("reveal", show.and_then(which_of))
+    } else if one && js::test(&OPEN_IT, &input.text) {
+        ("open", Some(1))
+    } else if one && js::test(&SHOW_IT, &input.text) {
+        ("reveal", Some(1))
+    } else {
+        return None;
+    };
+    let number = number?;
+    let entry = listed.get(number as usize - 1).cloned();
+    found(
+        0.97,
+        json!({ "action": action, "number": number, "entry": entry, "listed": listed }),
+    )
 }
 
 pub fn summarize_document(input: &Input, context: &Context) -> Option<Found> {

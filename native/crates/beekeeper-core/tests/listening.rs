@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::mpsc::Receiver;
 
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::listener::Audio;
@@ -291,6 +292,17 @@ fn a_word_taken_back_when_more_is_heard_keeps_what_follows() {
             "set the volume to fifteen percent",
         ),
         ("set volume to fifty", "set volume to fifteen percent"),
+        ("open a windows terminal", "open windows terminal preview"),
+        ("forget that", "do not forget that"),
+        ("close No Man's Sky", "do not close No Man's Sky"),
+        (
+            "set a timer for a minute",
+            "set a timer for one minute and ten seconds",
+        ),
+        (
+            "set a timer for an hour",
+            "set a timer for one hour and ten minutes",
+        ),
     ] {
         let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
         let mut clock = 0;
@@ -314,6 +326,41 @@ fn a_reading_that_is_no_longer_reading_leaves_the_words() {
         ("set a timer for a minute", "set a timer for five minute"),
         ("set an alarm at 7 a m", "set an alarm at 7 p m"),
         ("the", "open chrome"),
+        // A longer re-reading does not change a quantity, a time of day or what is closed.
+        (
+            "set a timer for a minute",
+            "set a timer for five minute please",
+        ),
+        ("set an alarm at 7 a m", "set an alarm at 7 p m please"),
+        ("close notepad now", "close chrome now please"),
+        ("close notepad now", "close notes now please"),
+        // Noise that holds a "no" is still noise.
+        ("turn it up", "no pan you too"),
+        (
+            "set a timer for fifty minutes",
+            "set a timer for five minutes and fifteen seconds please",
+        ),
+        ("please close notepad now", "please close notes now please"),
+        ("shut down notepad now", "shut down notes now please"),
+        ("please terminate notepad", "please terminate notion please"),
+        (
+            "please terminate chrome",
+            "please terminate chromium thanks",
+        ),
+        (
+            "stop timer for fifteen minutes",
+            "stop timer for fifty minutes please",
+        ),
+        (
+            "set a timer for fifteen minutes",
+            "set a timer for minutes and fifty seconds",
+        ),
+        ("set a timer for an h", "set a timer for five h please"),
+        ("set a timer for an hr", "set a timer for five hr please"),
+        ("set a timer for an hrs", "set a timer for five hrs please"),
+        ("set a timer for a s", "set a timer for five s please"),
+        // Open text and what cannot be taken back only go on.
+        ("search for cats", "search for catalogs please"),
     ] {
         let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
         let mut clock = 0;
@@ -541,17 +588,31 @@ fn audio_is_brought_to_16_khz_for_whisper() {
 
 #[test]
 fn a_feed_keeps_at_most_half_a_minute_waiting() {
-    let (page, audio) = page_feed();
+    let (mut page, audio) = page_feed();
     page.push(&vec![0.5; 16_000 * 40]);
-    let chunks: Vec<usize> = audio
+    let chunks = lengths(&audio);
+    assert_eq!(chunks.len(), 1500);
+    assert!(chunks.iter().all(|&length| length == 320));
+}
+
+#[test]
+fn a_feed_gives_whole_pieces_however_its_audio_is_cut() {
+    let (mut page, audio) = page_feed();
+    for piece in [1, 319, 321, 100] {
+        page.push(&vec![0.5; piece]);
+    }
+    // 741 samples: two pieces of 20 ms, and the rest waits for what comes next.
+    assert_eq!(lengths(&audio), [320, 320]);
+}
+
+fn lengths(audio: &Receiver<Audio>) -> Vec<usize> {
+    audio
         .try_iter()
         .map(|heard| match heard {
             Audio::Chunk(chunk) => chunk.len(),
             Audio::Lost(why) => panic!("{why}"),
         })
-        .collect();
-    assert_eq!(chunks.len(), 1500);
-    assert!(chunks.iter().all(|&length| length == 320));
+        .collect()
 }
 
 #[test]

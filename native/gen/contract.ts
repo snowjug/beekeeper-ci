@@ -48,6 +48,7 @@ import { visionCases } from './vision-cases';
 import { memoryCases } from './memory-cases';
 import { maskCases } from './mask-cases';
 import { translationCases } from './translation-cases';
+import { fileCases } from './file-cases';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, keepsBacklog } from '../../src/shared/ipc/channels';
 import { ACCENT_PRESETS } from '../../src/shared/appearance/accent';
 import { HTTP_STATUSES, WINDOW_CODES, WINDOW_NAMES, WINDOW_WORDS } from '../../src/shared/failure';
@@ -766,6 +767,7 @@ export default {
   'memory-cases': memoryCases(),
   'mask-cases': maskCases(),
   'translation-cases': translationCases(),
+  'file-cases': fileCases(),
   'command-registry': allCommands.map(
     ({ id, number, priority = 0, sendsWords = false, group, title, icon, examples }) => ({
       id,

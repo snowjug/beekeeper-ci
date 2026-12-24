@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Deserialize;
+use serde_json::Value;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -147,16 +148,36 @@ impl HideReason {
     }
 }
 
+/// Whether the page may say a reply in a voice of its own, of which only its word tells: the system's, chosen or in
+/// place of a natural voice that is not there, as it picks one (`resolveEngines`). This app has no key of Azure's or
+/// ElevenLabs', so a saved choice of either is said in the natural voice.
+pub fn own_voice(voice: &Value, natural: bool) -> bool {
+    voice["ttsEnabled"] != false && (voice["ttsEngine"] == "system" || !natural)
+}
+
 /// A request or a synthesis being worked on for the page, as `Bar::request_started` or `synthesis_started` gives it to
 /// `Bar::request_ended`.
 #[derive(Debug, Clone, Copy)]
 pub struct Work {
     page: u64,
     turn: u64,
+    /// The replies made before it began: a voice begun before the latest one was made is not that one's.
+    replies: u64,
     /// A synthesis, which may be a reply's voice.
     voice: bool,
     /// A voice that was waited for after the bar went: it counts as begun before.
     awaited: bool,
+}
+
+/// What may yet be said, while the bar is hidden, of a reply that had not begun to be said when it went.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Unseen {
+    #[default]
+    Nothing,
+    /// Its voice is not made: one synthesis may make it, or the page's own voice say it.
+    Due,
+    /// Its voice was made: the page may say it.
+    Voiced,
 }
 
 /// Whether the bar is up. Hiding is in two steps: the page is told, plays its leaving and says that it is done.
@@ -182,13 +203,15 @@ pub struct Bar {
     in_flight: u32,
     owed: u32,
     hid_at: u64,
-    /// A reply was made for the page and not yet said to its end, and whether the page says one.
+    /// The replies made so far.
+    replies: u64,
+    /// A reply was made for the page and not yet said to its end, its voice was made, and whether the page says one.
     reply_unsaid: bool,
+    voiced: bool,
     speaking: bool,
-    /// While the bar is hidden: whether one voice may yet be made for a reply of before it went, and whether the page may
-    /// say one, as work from before it made a reply or its voice.
-    awaits_voice: bool,
-    may_say: bool,
+    /// How many of its own doings hold it up while they take the keys.
+    held: u32,
+    unseen: Unseen,
     /// The page may say a reply in a voice of its own (Windows', say), of which only its word tells.
     own_voice: bool,
 }
@@ -221,8 +244,12 @@ impl Bar {
         self.turn += 1;
         self.hid_at = self.turn;
         self.owed = self.in_flight;
-        self.awaits_voice = self.reply_unsaid;
-        self.may_say = false;
+        // A reply that is being said goes on; one that is not yet may be said once.
+        self.unseen = match (!self.speaking && self.reply_unsaid, self.voiced) {
+            (false, _) => Unseen::Nothing,
+            (true, false) => Unseen::Due,
+            (true, true) => Unseen::Voiced,
+        };
         Some(self.turn)
     }
 
@@ -231,9 +258,22 @@ impl Bar {
         !self.visible && self.turn == hide
     }
 
-    /// Whether a loss of focus hides it: not while it is pinned, nor right after it was shown.
+    /// Whether a loss of focus hides it: not while it is pinned or held, nor right after it was shown.
     pub fn blur_hides(&self, now: u64) -> bool {
-        self.visible && !self.pinned && now.saturating_sub(self.shown_at) >= BLUR_GRACE_MS
+        self.visible
+            && !self.pinned
+            && self.held == 0
+            && now.saturating_sub(self.shown_at) >= BLUR_GRACE_MS
+    }
+
+    /// Something that it did takes the keys (arranged windows, a question of the system): losing them does not hide it
+    /// until each hold is released.
+    pub fn hold(&mut self) {
+        self.held += 1;
+    }
+
+    pub fn release(&mut self) {
+        self.held = self.held.saturating_sub(1);
     }
 
     pub fn set_pinned(&mut self, pinned: bool) {
@@ -252,35 +292,50 @@ impl Bar {
         Work {
             page: self.page,
             turn: self.turn,
+            replies: self.replies,
             voice: false,
             awaited: false,
         }
     }
 
-    /// A synthesis of the page began. While the bar is hidden, the first one for a reply that was not said when it went
-    /// is that reply's voice, waited for as what began before.
+    /// A synthesis of the page began. While the bar is hidden, the first one for a reply whose voice is due is that
+    /// voice, waited for as what began before.
     pub fn synthesis_started(&mut self) -> Work {
         let mut work = self.request_started();
         work.voice = true;
-        if !self.visible && std::mem::take(&mut self.awaits_voice) {
+        if !self.visible && self.unseen == Unseen::Due {
+            self.unseen = Unseen::Nothing;
             work.awaited = true;
             self.owed += 1;
         }
         work
     }
 
-    /// It ended; `reply` when it made something for the page to say (a rejected or a silent one makes nothing).
-    pub fn request_ended(&mut self, work: Work, reply: bool) {
+    /// It ended; `made` when it made something for the page to say, an answer with words or the audio of a voice: one
+    /// that was rejected, silent or failed makes nothing.
+    pub fn request_ended(&mut self, work: Work, made: bool) {
         if work.page != self.page {
             return;
         }
         self.in_flight = self.in_flight.saturating_sub(1);
-        self.reply_unsaid |= reply;
-        if work.awaited || work.turn < self.hid_at {
+        let owed = work.awaited || work.turn < self.hid_at;
+        if owed {
             self.owed = self.owed.saturating_sub(1);
-            if !self.visible && (reply || (work.voice && self.reply_unsaid)) {
-                self.may_say = true;
-                self.awaits_voice |= reply;
+        }
+        let reply = made && !work.voice;
+        if reply {
+            self.replies += 1;
+            self.reply_unsaid = true;
+            self.voiced = false;
+        }
+        let voice = made && work.voice && self.reply_unsaid && work.replies == self.replies;
+        self.voiced |= voice;
+        // Only what was under way when the bar went gives a hidden page something to say.
+        if !self.visible && owed && !self.speaking {
+            if reply {
+                self.unseen = Unseen::Due;
+            } else if voice {
+                self.unseen = Unseen::Voiced;
             }
         }
         self.speaking &= self.reply_unsaid || self.under_way();
@@ -295,22 +350,24 @@ impl Bar {
         }
     }
 
-    /// Whether the page says a reply now (`assistant:setSpeaking`). Its word counts only while work is under way for it,
-    /// or for a reply that was made and not yet said to its end; while the bar is hidden, only for one that came of work
-    /// from before it went, or said once in the page's own voice. So no page keeps a hidden bar's microphone by saying
-    /// that it speaks.
+    /// Whether the page says a reply now (`assistant:setSpeaking`). Its word counts while the bar is shown, while work is
+    /// under way or for a reply not yet said to its end; while it is hidden, only to say once a reply whose voice was
+    /// made, or one that the page's own voice says. So no page keeps a hidden bar's microphone by saying that it speaks.
     pub fn set_speaking(&mut self, speaking: bool) {
         if self.speaking && !speaking {
             self.reply_unsaid = false;
-            self.may_say = false;
-        }
-        if speaking && !self.visible && self.own_voice {
-            self.may_say |= std::mem::take(&mut self.awaits_voice);
+            self.voiced = false;
+            self.unseen = Unseen::Nothing;
         }
         let may = match self.visible {
             true => self.reply_unsaid || self.in_flight > 0,
-            false => self.may_say || self.owed > 0,
+            false => {
+                self.unseen == Unseen::Voiced || (self.own_voice && self.unseen == Unseen::Due)
+            }
         };
+        if speaking && !self.speaking && may {
+            self.unseen = Unseen::Nothing;
+        }
         self.speaking = speaking && (self.speaking || may);
     }
 
@@ -334,9 +391,9 @@ impl Bar {
         self.in_flight = 0;
         self.owed = 0;
         self.reply_unsaid = false;
+        self.voiced = false;
         self.speaking = false;
-        self.awaits_voice = false;
-        self.may_say = false;
+        self.unseen = Unseen::Nothing;
     }
 
     /// The page was given the microphone (GU-01).

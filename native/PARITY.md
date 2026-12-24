@@ -126,13 +126,15 @@ the system to match it.
 
 What no command reads goes to the model chosen in the first-run screen or Settings > AI: the app's own model on this PC
 (downloaded once, about 1.7 GB; a quit or restart that cuts the download off is made up at the next start, a Cancel is
-not), your key for OpenAI, Gemini, Claude or Azure, an Ollama on this PC, or none. A question asked while the model on
-this PC downloads or starts says so. While the model on this PC is chosen, or "Keep questions on this PC" is on, no model
-off this PC is asked and no search is opened for words that nothing read. With the toggle on, a model's call sends
-nothing off the PC; with the model on this PC, what a model would send (a search, a video, a place, a page) is asked
-about first, with the words in the question; a weather question with no place names the saved city, or says that it finds
-the PC from its internet address. The setup's **Do what you ask** (`ai.agentEnabled`) lets the model act through
-Guardian, asking about each step or only the risky ones.
+not), your key for OpenAI, Gemini, Claude or Azure, an Ollama on this PC (not its cloud models), or none. A question
+asked while the app's own model downloads or starts says so. While a model on this PC is chosen (its own or Ollama's), or
+"Keep questions on this PC" is on, no model off this PC is asked and no search is opened for words that nothing read.
+With the toggle on, a model's call sends nothing off the PC; with the model on this PC, what a model would send (a
+search, a video, a place, a page) is asked about first, with the words in the question; a weather question with no place
+names the saved city, or says that it finds the PC from its internet address. The setup's **Do what you ask**
+(`ai.agentEnabled`) lets the model act through Guardian, asking about each step or only the risky ones. While the
+Electron app's monthly limit on cloud models is set, none is asked, as this app can't count spending; Settings > AI can
+take the limit away.
 
 ## Speech models
 
@@ -177,7 +179,8 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Daily briefing ("good morning", "brief me")              | done                                  |
 | "What are you doing?"                                    | done (no task runs here yet)          |
 | Routines, focus mode                                     | read, answered "Not in this version"  |
-| Find, organise, rename and undo files; duplicates        | read, answered "Not in this version"  |
+| Find files and folders, then "open 2" or "show 1"        | done (off until on)                   |
+| Organise, rename and undo files; duplicates              | read, answered "Not in this version"  |
 | Arranging windows (snap, maximize, tile, put back)       | done on Windows (off until on)        |
 | Clipboard history, writing and pasting                   | read, answered "Not in this version"  |
 | Workspaces, document summaries, dashboard                | read, answered "Not in this version"  |
@@ -230,8 +233,8 @@ acts 47 ms after Enter for a command and 82 ms for starting an app. With synthes
 after the phrase (budget 300), and from the last word to the decision took 310 ms, all of it silence waited (budget 150).
 The next run (hive-all `0c9e7e1`) heard from 48 to 107 ms after the shortcut (budget 300), the first time the slowest,
 and acted 291 to 338 ms after the last word, 650 ms for the first request. The cold start, from the launch to a bar that
-can be used, took 506 ms, of which the setup 372 (hive-all `108efc1`; the report's limit fails CI over 1 s when
-`BEEKEEPER_LATENCY_LIMITS=1`). The voice path is timed by itself, stage by
+can be used, took 506 ms, of which the setup 372 (hive-all `108efc1`; the report fails over 1 s unless
+`BEEKEEPER_LATENCY_LIMITS=0`). The voice path is timed by itself, stage by
 stage (`beekeeper-speech`'s `listen_bench`: wake, first words, last word to the decision), in CI with a budget of 700 ms
 for the median. On the Linux build machine (31 spoken requests, processors shared with other builds) the last word to the
 decision took 432 ms in the median and 1.2 s for the slowest tenth, about 0.3 s of it waiting for silence.

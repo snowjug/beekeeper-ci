@@ -168,6 +168,7 @@ fn what_the_setup_cannot_take_is_refused() {
         json!({ "kind": "openai", "key": "  " }),
         json!({ "kind": "cohere", "key": "k" }),
         json!({ "kind": "ollama", "model": "x".repeat(101) }),
+        json!({ "kind": "ollama", "model": "gpt-oss:120b-cloud" }),
         json!({}),
     ] {
         assert_eq!(choice(&input), None, "{input}");

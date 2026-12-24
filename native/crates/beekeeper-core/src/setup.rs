@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use crate::llm::{azure_base, base_url};
+use crate::llm::{azure_base, base_url, passed_on};
 
 /// A model in the cloud that the setup offers: its address and the model that it starts with.
 pub struct Cloud {
@@ -73,7 +73,8 @@ pub fn choice(input: &Value) -> Option<Choice> {
         "local" => Choice::Local,
         "off" => Choice::Off,
         "ollama" => Choice::Ollama {
-            model: text("model", 100)?,
+            // One of Ollama's cloud models would send the questions on: the card offers those on this PC.
+            model: text("model", 100).filter(|model| !passed_on(model))?,
         },
         "azure" => Choice::Azure {
             endpoint: text("endpoint", 300)?,
@@ -222,6 +223,11 @@ pub fn act_patch(input: &Value) -> Option<Value> {
             .as_str()
             .filter(|level| ["ask", "ask-risky"].contains(level))?;
         patch["guardian"] = json!({ "autonomy": level });
+    }
+    // The Electron app's monthly limit, which this app can only take away.
+    if let Some(remove) = given("removeLimit") {
+        remove.as_bool().filter(|remove| *remove)?;
+        patch["ai"]["monthlyLimitUsd"] = Value::Null;
     }
     (patch != json!({})).then_some(patch)
 }

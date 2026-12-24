@@ -1561,7 +1561,16 @@ describe('a level that the recognizer heard with "said"', () => {
 });
 
 describe('an alarm that has rung', () => {
-  it.each(['stop the alarm', 'snooze', 'stop the alarm now', 'hey, stop the alarm'])(
+  it.each([
+    'stop the alarm',
+    'snooze',
+    'stop the alarm now',
+    'hey, stop the alarm',
+    'Please Beekeeper, stop the alarm',
+    'stop the alarm, now',
+    'stop the alarm please now',
+    'alright, Hey Beekeeper, snooze',
+  ])(
     'answers "%s" itself: nothing goes to a search or to a model, and no alarm is cancelled',
     async (text) => {
       const stream = vi.fn(() => Promise.resolve());
@@ -1572,7 +1581,7 @@ describe('an alarm that has rung', () => {
       const result = await service.submit(text, 'voice');
       expect(result.cards[0]).toMatchObject({
         kind: 'status',
-        title: text === 'snooze' ? "I can't snooze" : 'No alarm is ringing',
+        title: text.endsWith('snooze') ? "I can't snooze" : 'No alarm is ringing',
       });
       expect(stream).not.toHaveBeenCalled();
       expect(services.ui.openExternal).not.toHaveBeenCalled();

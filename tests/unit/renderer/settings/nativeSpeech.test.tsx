@@ -38,6 +38,13 @@ describe('speech recognition in the Rust app', () => {
     h.stop();
   });
 
+  it('counts the listening model, which reads English dictation without Whisper', async () => {
+    const h = await startController({ speech: { ...makeSpeech(), listening: true } });
+    renderWithController(<DictationSection />, h.controller);
+    expect(screen.queryByText(/none is ready yet/)).not.toBeInTheDocument();
+    h.stop();
+  });
+
   it('keeps the choice that was saved, and takes the stand-in when it is picked', async () => {
     const user = userEvent.setup();
     const h = await startController({
