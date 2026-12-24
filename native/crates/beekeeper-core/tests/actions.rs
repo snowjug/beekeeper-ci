@@ -65,6 +65,8 @@ struct Fake {
     workflows: Option<(String, String)>,
     /// The yes in the window of the system that asks before steps run.
     yes_in_window: bool,
+    /// How long that window stays open before it is answered.
+    window_open_ms: u64,
     /// The windows and monitors that can be arranged.
     desktop: Option<Desktop>,
     /// The screen and its windows, as they are told while a picture is taken of it.
@@ -107,6 +109,7 @@ impl Platform for Fake {
     }
     fn ask_to_run(&self, question: &str, steps: &str) -> bool {
         self.note(format!("ask {question} {steps}"));
+        std::thread::sleep(std::time::Duration::from_millis(self.window_open_ms));
         self.yes_in_window
     }
     fn desktop(&self) -> Result<Desktop, SystemError> {
@@ -3459,6 +3462,35 @@ fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
         assert_eq!(answer["cards"][0]["title"], "I did not run \"Morning\"");
         assert!(hiding.log.borrow().is_empty(), "{query:?}");
     }
+
+    // A timer starts at the yes, not at the question, and what a step keeps is saved before it is said to be done.
+    let timed = Fake {
+        workflows: Some(saved(json!([
+            step("start_timer", json!({ "seconds": 60 })),
+            step("add_note", json!({ "text": "tea" })),
+        ]))),
+        yes_in_window: true,
+        window_open_ms: 40,
+        ..Fake::default()
+    };
+    let slow = Kept {
+        full_disk: true,
+        ..Kept::default()
+    };
+    let answer = send(&timed, &slow, "morning routine", &on);
+    let timer = &slow.timers.lock().unwrap().list(NOW)[0];
+    assert!(
+        timer.started_at >= (NOW + 40) as f64,
+        "{}",
+        timer.started_at
+    );
+    let titles: Vec<&str> = answer["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|card| card["title"].as_str())
+        .collect();
+    assert!(titles.contains(&"Not saved yet"), "{answer}");
 }
 
 #[test]

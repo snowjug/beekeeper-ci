@@ -462,6 +462,8 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         ..machine.run(&context, &read_only, settings)
     };
     let rewritten_private = english.is_some() && commands::this_pc::keeps_said(text);
+    // Taken before anything runs: what a workflow's steps change is saved before it is said to be done.
+    let before = machine.revisions();
     // A saved workflow's phrase (LE-06) gives way to every command, as to the memory above: it is looked for only where
     // words said or typed are none.
     let mut saved = (!single && intent.is_none())
@@ -478,7 +480,6 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         None if single || saved.is_some() => None,
         None => steps::in_turn(text, intent.as_ref(), &context, &run),
     };
-    let before = machine.revisions();
     // A button of a question that is gone ("open" and an app's key) is never searched for.
     let expired = source == "chip" && intent.is_none() && text.starts_with("open ");
     // Several commands in turn: whose turn it is, and what "copy that" means after them.

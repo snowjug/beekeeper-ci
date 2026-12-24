@@ -1,12 +1,14 @@
 //! A saved workflow's phrase (`crate::workflows`): its steps are listed and asked about once in a window of the system,
 //! which no page can press (as in the Electron app), and the yes runs them in turn.
 
+use std::time::Instant;
+
 use serde_json::{Value, json};
 
 use super::confirm::{self, Done};
 use super::{Outcome, Run, changes, model};
-use crate::commands::Intent;
 use crate::commands::normalize::normalize;
+use crate::commands::{Context, Intent};
 use crate::smart::guard::{self, Say};
 use crate::text::is_hidden;
 use crate::workflows;
@@ -96,6 +98,7 @@ pub(super) fn asked(
         .zip(&list)
         .map(|(at, line)| format!("{at}. {line}"))
         .collect();
+    let asked_at = Instant::now();
     if !run
         .platform
         .ask_to_run(&format!("Run \"{name}\"?"), &lines.join("\n"))
@@ -110,7 +113,24 @@ pub(super) fn asked(
     if private() {
         return Some(told(&refused, PRIVATE, run));
     }
-    Some(ran(words, &vetted, run))
+    // What the steps start starts now, and a time that they name must still be ahead.
+    let waited = i64::try_from(asked_at.elapsed().as_millis()).unwrap_or(i64::MAX);
+    let later = Context {
+        now: run.context.now.saturating_add(waited),
+        ..*run.context
+    };
+    if vetted
+        .iter()
+        .any(|(_, slots)| slots["at"].as_i64().is_some_and(|at| at <= later.now))
+    {
+        return Some(told(&refused, "A time that it names has passed.", run));
+    }
+    let run = Run {
+        context: &later,
+        last_answer: run.last_answer.clone(),
+        ..*run
+    };
+    Some(ran(words, &vetted, &run))
 }
 
 /// The steps that the window's yes was for, done in turn.
