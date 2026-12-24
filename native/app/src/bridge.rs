@@ -245,7 +245,12 @@ pub fn ipc(
             if shell.set_private(on) && !on {
                 app.state::<Desk>().forget_conversation();
             }
-            json!({ "privateSession": on })
+            // The bar's lock and the settings' switch agree.
+            let state = json!({ "privateSession": on });
+            for page in [shell::ASSISTANT, SETTINGS] {
+                shell::send(&app, page, "guardian:state", state.clone());
+            }
+            state
         }
         // Focus mode is not in Rust yet.
         "focus:status" => json!({ "active": false }),

@@ -2,7 +2,13 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@renderer/settings/App';
-import { clearToasts, renderWithController, startController, toastTitles } from './support';
+import {
+  clearToasts,
+  type Handlers,
+  renderWithController,
+  startController,
+  toastTitles,
+} from './support';
 
 /** What the Rust app answers to the settings window (native/app/src/bridge.rs and ask.rs). */
 const ANSWERED = new Set([
@@ -10,7 +16,11 @@ const ANSWERED = new Set([
   'app:info',
   'app:log',
   'app:openExternal',
+  'assistant:clearHistory',
+  'assistant:history',
   'capture:start',
+  'guardian:setPrivate',
+  'guardian:status',
   'hotkeys:set',
   'hotkeys:status',
   'os:openMicSettings',
@@ -33,6 +43,12 @@ const ANSWERED = new Set([
 const heading = (name: string) => screen.findByRole('heading', { level: 1, name });
 const tabNames = () => screen.getAllByRole('tab').map((tab) => tab.textContent);
 
+/** The Rust app's answers that the default fake of the pages does not give. */
+const RUST: Handlers = {
+  'assistant:history': () => ({ entries: [], total: 3 }),
+  'guardian:status': () => ({ privateSession: false }),
+};
+
 describe('the settings window of the Rust app', () => {
   beforeEach(() => {
     vi.stubEnv('VITE_NATIVE', '1');
@@ -44,7 +60,7 @@ describe('the settings window of the Rust app', () => {
 
   it('has the pages of what it does, and asks only what it answers on each of them', async () => {
     const user = userEvent.setup();
-    const h = await startController();
+    const h = await startController({ handlers: RUST });
     renderWithController(<App />, h.controller);
     await heading('General');
     expect(tabNames()).toEqual([
@@ -83,7 +99,7 @@ describe('the settings window of the Rust app', () => {
 
   it('offers none of the rows that it cannot do', async () => {
     const user = userEvent.setup();
-    const h = await startController({ section: 'voice' });
+    const h = await startController({ section: 'voice', handlers: RUST });
     renderWithController(<App />, h.controller);
     await heading('Voice');
     expect(screen.queryByText('Live conversation')).not.toBeInTheDocument();
@@ -98,11 +114,23 @@ describe('the settings window of the Rust app', () => {
     await user.click(screen.getByRole('tab', { name: 'Privacy' }));
     await heading('Privacy');
     expect(screen.getByRole('button', { name: 'Clear notes' })).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText(/Clear history/)).not.toBeInTheDocument());
+    expect(screen.getByRole('switch', { name: 'Save conversation history' })).toBeInTheDocument();
+    expect(
+      await screen.findByText('Deletes 3 saved conversations from this PC.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Keep the last conversation after a restart')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open logs folder' })).toBeNull();
+
+    await user.click(screen.getByRole('tab', { name: 'Dictation' }));
+    await heading('Dictation');
+    expect(screen.queryByText('How the text is entered')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Guardian' }));
     await heading('Guardian');
     expect(screen.getByRole('switch', { name: 'Allow the microphone' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: 'Don’t save what I ask' })).toBeEnabled(),
+    );
     expect(screen.queryByText('What agents may look at')).not.toBeInTheDocument();
   });
 });

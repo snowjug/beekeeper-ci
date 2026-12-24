@@ -23,6 +23,36 @@ function hiveWords(records: number, held: number): string {
   return '';
 }
 
+/** Deletes every saved conversation, after a second click; `more` names what else it takes away. */
+function ClearHistoryRow({
+  count,
+  more = '',
+  onConfirm,
+}: {
+  count: number | null;
+  more?: string;
+  onConfirm: () => Promise<void>;
+}) {
+  return (
+    <SettingRow
+      label="Clear history"
+      description={
+        count === null
+          ? 'Deletes every saved conversation on this PC.'
+          : `Deletes ${pluralize(count, 'saved conversation')} from this PC${more}.`
+      }
+    >
+      {/* On when nothing is counted too: a clear also takes away a copy of the file that an earlier one had to leave. */}
+      <ConfirmButton
+        label="Clear history"
+        confirmLabel="Yes, clear it"
+        icon="trash-can"
+        onConfirm={onConfirm}
+      />
+    </SettingRow>
+  );
+}
+
 /** Deletes every saved note, after a second click. */
 function ClearNotesRow() {
   const controller = useController();
@@ -67,12 +97,46 @@ export function PrivacySection() {
   return inNativeApp() ? <NativePrivacy /> : <AllPrivacy />;
 }
 
-/** The Rust app keeps no history of requests and no log files, so it offers its notes alone. */
+/** The Rust app keeps the history of requests and the notes, and no log files or conversation for a model. */
 function NativePrivacy() {
+  const controller = useController();
+  const { privacy } = useView();
+  const setPrivacy = useSetter('privacy');
+  const [historyCount, setHistoryCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    controller.bridge
+      .invoke('assistant:history', { limit: 1 })
+      .then((list) => {
+        if (alive) setHistoryCount(list.total);
+      })
+      .catch((error: unknown) => controller.report('assistant:history', error));
+    return () => {
+      alive = false;
+    };
+  }, [controller]);
+
+  const clearHistory = async (): Promise<void> => {
+    const cleared = await controller.run('Could not finish clearing the history', (bridge) =>
+      bridge.invoke('assistant:clearHistory'),
+    );
+    if (cleared === undefined) return;
+    setHistoryCount(0);
+    showToast({ title: `Cleared ${pluralize(cleared, 'item')}`, tone: 'success' });
+  };
+
   return (
     <SectionPage section="privacy">
       <NothingCollected />
       <SettingsGroup title="Your data">
+        <ToggleRow
+          label="Save conversation history"
+          description="Your last 200 requests, on this PC."
+          checked={privacy.saveHistory}
+          onChange={(on) => setPrivacy('saveHistory', on)}
+        />
+        <ClearHistoryRow count={historyCount} onConfirm={clearHistory} />
         <ClearNotesRow />
       </SettingsGroup>
       <NetworkList />
@@ -192,25 +256,11 @@ function AllPrivacy() {
             ) : undefined
           }
         />
-        <SettingRow
-          label="Clear history"
-          description={
-            historyCount === null
-              ? 'Deletes every saved conversation on this PC.'
-              : `Deletes ${pluralize(historyCount, 'saved conversation')} from this PC${hiveWords(
-                  recordsKept ?? 0,
-                  tasksHeld ?? 0,
-                )}.`
-          }
-        >
-          {/* On when nothing is counted too: a clear also takes away a copy of the file that an earlier one had to leave. */}
-          <ConfirmButton
-            label="Clear history"
-            confirmLabel="Yes, clear it"
-            icon="trash-can"
-            onConfirm={clearHistory}
-          />
-        </SettingRow>
+        <ClearHistoryRow
+          count={historyCount}
+          more={hiveWords(recordsKept ?? 0, tasksHeld ?? 0)}
+          onConfirm={clearHistory}
+        />
         <ClearNotesRow />
         <SettingRow label="Logs" description="Keys and tokens are never written to them.">
           <Button

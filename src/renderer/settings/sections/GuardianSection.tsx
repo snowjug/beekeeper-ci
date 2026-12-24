@@ -125,6 +125,7 @@ export function GuardianSection() {
       <ReadOnlyGroup />
       <MicrophoneSwitchGroup />
       <CoverGroup />
+      <PrivateGroup />
     </SectionPage>
   );
 }
