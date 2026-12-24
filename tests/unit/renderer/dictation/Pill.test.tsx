@@ -181,6 +181,21 @@ describe('Pill', () => {
     expect(screen.getByTestId('pill-language')).toBeInTheDocument();
   });
 
+  it('keeps the newest of the words that the app hears in sight', () => {
+    // jsdom lays nothing out: the line is said to be wider than its box.
+    Object.defineProperty(Element.prototype, 'scrollWidth', { configurable: true, get: () => 640 });
+    try {
+      const { controller } = fakeController();
+      render(<Pill controller={controller} />);
+      show({ phase: 'listening', speaking: true, text: 'installation instructions changed today' });
+      const title = screen.getByTestId('pill-title');
+      expect(title.scrollLeft).toBe(640);
+      expect(title).not.toHaveClass('truncate');
+    } finally {
+      delete (Element.prototype as { scrollWidth?: number }).scrollWidth;
+    }
+  });
+
   it('shows that it is transcribing and still lets the user cancel', () => {
     const { controller } = fakeController();
     render(<Pill controller={controller} />);

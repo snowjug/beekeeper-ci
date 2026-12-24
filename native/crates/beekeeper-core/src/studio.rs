@@ -3,6 +3,7 @@
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
 
@@ -10,34 +11,14 @@ use crate::actions::{Picture, Platform, SystemError};
 
 const PNG_START: &[u8] = b"\x89PNG\r\n\x1a\n";
 
-/// What "New capture" took.
-#[derive(Debug)]
-pub struct Capture {
-    pub picture: Picture,
-    /// Its file, when the settings say to save it.
-    pub saved: Option<String>,
-    /// Saving it failed.
-    pub unsaved: bool,
-}
-
-#[derive(Debug)]
-pub enum Taken {
-    Picture(Capture),
-    /// Ended meanwhile: nothing of it was kept.
-    Ended,
-    /// Ended meanwhile, but its file could not be taken away again.
-    LeftBehind(String),
-}
-
-/// "New capture": a picture of the screen under the pointer, saved when the settings say so (`capture.autoSave`).
-/// `ended` says that Esc, "stop", the Studio's closing or a newer capture ended it.
-pub fn new_capture(
+/// "New capture": a picture of the screen under the pointer, with nothing of it written yet; none once `ended` says that
+/// Esc, "stop", the Studio's closing or a newer capture ended it.
+pub fn take_picture(
     settings: &Value,
     platform: &dyn Platform,
-    stem: &str,
     read_only: &dyn Fn() -> bool,
     ended: &dyn Fn() -> bool,
-) -> Result<Taken, String> {
+) -> Result<Option<Picture>, String> {
     let read_only_refusal = || "Read-only mode is on".to_string();
     if read_only() {
         return Err(read_only_refusal());
@@ -46,34 +27,23 @@ pub fn new_capture(
     if settings["guardian"]["coverInCaptures"] == true {
         return Err("Sensitive programs cannot be covered yet".to_string());
     }
-    let picture = platform.capture_screen().map_err(|error| error.message)?;
-    // Ended or read-only while the screen was taken: nothing is written.
     if ended() {
-        return Ok(Taken::Ended);
+        return Ok(None);
+    }
+    let picture = match platform.capture_screen() {
+        Ok(picture) => picture,
+        // The platform stops too once the capture is ended.
+        Err(_) if ended() => return Ok(None),
+        Err(error) => return Err(error.message),
+    };
+    // Ended or read-only while the screen was taken: nothing is kept.
+    if ended() {
+        return Ok(None);
     }
     if read_only() {
         return Err(read_only_refusal());
     }
-    let capture = &settings["capture"];
-    // Without a preview, a picture that is neither saved nor copied would be lost.
-    let save = capture["autoSave"] != false
-        || (capture["openStudio"] == false && capture["autoCopy"] != true);
-    let (saved, unsaved) = match save.then(|| platform.save_capture(stem, &picture.png)) {
-        None => (None, false),
-        Some(Ok(path)) => (Some(path), false),
-        Some(Err(_)) => (None, true),
-    };
-    if ended() {
-        return Ok(match saved {
-            Some(path) if platform.remove_picture(&path).is_err() => Taken::LeftBehind(path),
-            _ => Taken::Ended,
-        });
-    }
-    Ok(Taken::Picture(Capture {
-        picture,
-        saved,
-        unsaved,
-    }))
+    Ok(Some(picture))
 }
 
 /// The captures for Capture Studio, numbered as they are asked for: a later one ends what the earlier would show.
@@ -84,6 +54,8 @@ pub struct Captures {
     /// The number of the scroll capture under way, and of the one that "New capture" ended; 0 for none.
     scrolling: AtomicU64,
     finishing: AtomicU64,
+    /// Copies of captures take turns.
+    copying: Mutex<()>,
 }
 
 /// A capture that was asked for.
@@ -162,65 +134,125 @@ impl Captures {
                 .closed
                 .is_some_and(|closed| self.closed.load(Ordering::SeqCst) != closed)
     }
+
+    /// Copies a capture's picture with `copy` unless a capture was asked for after it: a slow one must not take the
+    /// newer one's place on the clipboard.
+    fn copy_latest<T>(&self, asked: Asked, copy: impl FnOnce() -> T) -> Option<T> {
+        let _turn = self.copying.lock().unwrap_or_else(PoisonError::into_inner);
+        (self.latest() == asked.number).then(copy)
+    }
 }
 
-/// A picture that was taken is copied as the settings say (`capture.autoCopy`); then whether Capture Studio opens with
-/// it (`capture.openStudio`). `ended` says that Esc, "stop", the Studio's closing or a later capture ended it, which
-/// may come while it is copied: nothing more is done with it then.
-pub fn hand_over(
-    settings: &Value,
-    platform: &dyn Platform,
-    picture: &Picture,
-    read_only: &dyn Fn() -> bool,
-    ended: &dyn Fn() -> bool,
-) -> bool {
-    if ended() {
-        return false;
-    }
-    let capture = &settings["capture"];
-    if capture["autoCopy"] == true
-        && !read_only()
-        && let Err(error) = platform.copy_image(&picture.png)
-    {
-        eprintln!("The screenshot could not be copied: {}", error.message);
-    }
-    capture["openStudio"] != false && !ended()
+/// Whether a capture's preview came on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Preview {
+    Shown,
+    /// Not after waiting for it: the picture is kept all the same.
+    Late,
+    /// The capture ended (Esc, "stop", the Studio's closing or a later capture) before the preview was on screen.
+    Dropped,
 }
 
-/// A scroll capture's long picture, as it was kept.
-#[derive(Debug)]
-pub struct Long {
-    /// Its file, when it was saved.
-    pub saved: Option<String>,
-    /// Saving it failed.
-    pub unsaved: bool,
+/// What became of a capture's picture.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Delivered {
+    /// Its file, when it was saved now, and whether saving it failed.
+    Kept {
+        saved: Option<String>,
+        unsaved: bool,
+    },
+    /// Ended: nothing of it was kept.
+    Ended,
+    /// Ended, but its file could not be taken away again.
+    LeftBehind(String),
 }
 
-/// Saves and copies a scroll capture's long picture as the settings say (`capture.autoSave`, `capture.autoCopy`). In
-/// read-only mode, which may have come on while it scrolled, neither is done: the picture is only shown.
-pub fn keep_long(
-    settings: &Value,
-    platform: &dyn Platform,
-    stem: &str,
-    picture: &Picture,
-    read_only: &dyn Fn() -> bool,
-) -> Long {
-    let capture = &settings["capture"];
-    let save = capture["autoSave"] != false && !read_only();
-    let (saved, unsaved) = match save.then(|| platform.save_capture(stem, &picture.png)) {
-        None => (None, false),
-        Some(Ok(path)) => (Some(path), false),
-        Some(Err(_)) => (None, true),
-    };
-    if capture["autoCopy"] == true
-        && !read_only()
-        && let Err(error) = platform.copy_image(&picture.png)
-    {
-        eprintln!("The long picture could not be copied: {}", error.message);
-        // The clipboard still holds what was there before.
-        platform.notify("Screenshot not copied", "Use Copy in the preview.");
+/// A capture whose picture is there, on its way to the preview, the clipboard and a file as the settings say
+/// (`capture.autoCopy`, `capture.autoSave`). In read-only mode, which may come on at any time, nothing is written.
+pub struct Delivery<'a> {
+    pub settings: &'a Value,
+    pub platform: &'a dyn Platform,
+    pub captures: &'a Captures,
+    pub asked: Asked,
+    pub read_only: &'a dyn Fn() -> bool,
+}
+
+impl Delivery<'_> {
+    /// Puts the preview up with `preview`, then copies and saves the picture, so that the preview waits for neither the
+    /// clipboard nor the disk. It is copied first: what the user copies from the preview is not overwritten by it.
+    /// `name` names its new file; none for a picture that a command has saved already.
+    pub fn previewed(
+        &self,
+        picture: &Picture,
+        name: Option<&str>,
+        preview: impl FnOnce() -> Preview,
+    ) -> Delivered {
+        if preview() == Preview::Dropped {
+            return Delivered::Ended;
+        }
+        if !self.copy(picture) {
+            // The clipboard still holds what was there before.
+            self.platform
+                .notify("Screenshot not copied", "Use Copy in the preview.");
+        }
+        let save = self.settings["capture"]["autoSave"] != false;
+        let (saved, unsaved) = self.save(picture, name.filter(|_| save));
+        Delivered::Kept { saved, unsaved }
     }
-    Long { saved, unsaved }
+
+    /// Without a preview: saved and copied at once. A capture that ended meanwhile keeps nothing: its file is taken
+    /// away again.
+    pub fn unseen(
+        &self,
+        picture: &Picture,
+        name: Option<&str>,
+        ended: &dyn Fn() -> bool,
+    ) -> Delivered {
+        if ended() {
+            return Delivered::Ended;
+        }
+        let capture = &self.settings["capture"];
+        // A picture that is neither saved nor copied would be lost.
+        let save = capture["autoSave"] != false || capture["autoCopy"] != true;
+        let (saved, unsaved) = self.save(picture, name.filter(|_| save));
+        if ended() {
+            return match saved {
+                Some(path) if self.platform.remove_picture(&path).is_err() => {
+                    Delivered::LeftBehind(path)
+                }
+                _ => Delivered::Ended,
+            };
+        }
+        self.copy(picture);
+        Delivered::Kept { saved, unsaved }
+    }
+
+    /// Whether the clipboard is as it should be: false when the copy failed.
+    fn copy(&self, picture: &Picture) -> bool {
+        if self.settings["capture"]["autoCopy"] != true || (self.read_only)() {
+            return true;
+        }
+        let copied = self
+            .captures
+            .copy_latest(self.asked, || self.platform.copy_image(&picture.png));
+        match copied {
+            Some(Err(error)) => {
+                eprintln!("The screenshot could not be copied: {}", error.message);
+                false
+            }
+            _ => true,
+        }
+    }
+
+    /// The file of the picture saved as `name`, and whether saving it failed.
+    fn save(&self, picture: &Picture, name: Option<&str>) -> (Option<String>, bool) {
+        let name = name.filter(|_| !(self.read_only)());
+        match name.map(|name| self.platform.save_capture(name, &picture.png)) {
+            None => (None, false),
+            Some(Ok(path)) => (Some(path), false),
+            Some(Err(_)) => (None, true),
+        }
+    }
 }
 
 /// Capture Studio closes an idle preview after `capture.dismissAfterSeconds` (0: never), as the app does: the time
@@ -291,7 +323,7 @@ impl Dismiss {
 #[derive(Debug, Clone)]
 pub struct Session {
     pub id: String,
-    pub picture: Picture,
+    pub picture: Arc<Picture>,
     /// When it was opened, in milliseconds since the epoch.
     pub created_at: i64,
     /// The file of the picture as it was taken.
@@ -306,10 +338,15 @@ pub fn result(ok: bool, message: &str) -> Value {
 }
 
 impl Session {
-    pub fn new(id: String, picture: Picture, saved: Option<String>, created_at: i64) -> Self {
+    pub fn new(
+        id: String,
+        picture: impl Into<Arc<Picture>>,
+        saved: Option<String>,
+        created_at: i64,
+    ) -> Self {
         Session {
             id,
-            picture,
+            picture: picture.into(),
             created_at,
             saved,
             edited: None,

@@ -5,6 +5,8 @@ import { translateFailure, translatePhrase } from '@main/commands/hindi/localize
 const SENTENCES: ReadonlyArray<readonly [english: string, hindi: string]> = [
   ['Searching the web for ताजमहल', 'वेब पर "ताजमहल" खोज रहा हूँ'],
   ['Searching Bing for weather', 'Bing पर "weather" खोज रहा हूँ'],
+  ['Searching YouTube for lofi in your browser', 'आपके ब्राउज़र में YouTube पर "lofi" खोज रहा हूँ'],
+  ['Opening github.com in your browser', 'आपके ब्राउज़र में github.com खोल रहा हूँ'],
   ['Opening Display settings', 'डिस्प्ले सेटिंग्स खोल रहा हूँ'],
   ['Opening Sound settings', 'साउंड सेटिंग्स खोल रहा हूँ'],
   ['Opening Notepad', 'Notepad खोल रहा हूँ'],

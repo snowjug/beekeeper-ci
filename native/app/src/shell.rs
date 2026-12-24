@@ -162,6 +162,11 @@ impl Shell {
     pub fn set_pinned(&self, pinned: bool) {
         lock(&self.bar).set_pinned(pinned);
     }
+
+    /// The bar's page was given the microphone.
+    pub fn gave_microphone(&self) {
+        lock(&self.bar).gave_microphone();
+    }
 }
 
 /// The window's script before its page: the role, the events it may receive, and `window.beekeeper`.
@@ -254,13 +259,9 @@ fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 /// GU-01: a page that records keeps its stream whatever it is told, so it is hidden and loaded anew, which ends it.
 fn revoke_microphone(app: &AppHandle) {
     hide(app, HideReason::Api);
+    // Loaded anew, whether or not it was given the microphone since it was last loaded.
+    app.state::<Shell>().gave_microphone();
     hide_window(app);
-    forget_page(app, ASSISTANT);
-    if let Some(window) = assistant(app)
-        && let Err(error) = window.reload()
-    {
-        eprintln!("The page that may record could not be loaded anew: {error}");
-    }
     for page in [ONBOARDING, SETTINGS] {
         if let Some(window) = app.get_webview_window(page) {
             forget_page(app, page);
@@ -352,8 +353,14 @@ fn show_view(app: &AppHandle, source: &str, view: Option<&str>) {
         eprintln!("The bar could not be placed: {error}");
     }
     lock(&shell.bar).show(shell.now());
-    if let Err(error) = window.show().and_then(|()| window.set_focus()) {
+    if let Err(error) = window.show() {
+        // Nothing is told to listen, or may record, where nothing shows.
         eprintln!("The bar could not be shown: {error}");
+        lock(&shell.bar).not_shown();
+        return;
+    }
+    if let Err(error) = window.set_focus() {
+        eprintln!("The bar could not take the keyboard: {error}");
     }
     latency::reached("shown");
     // A pack that was installed while Beekeeper runs is heard of before the page listens.
@@ -407,10 +414,18 @@ pub fn hide_now(app: &AppHandle) {
 }
 
 fn hide_window(app: &AppHandle) {
-    if let Some(window) = assistant(app)
-        && let Err(error) = window.hide()
-    {
+    let Some(window) = assistant(app) else {
+        return;
+    };
+    if let Err(error) = window.hide() {
         eprintln!("The bar could not be hidden: {error}");
+    }
+    // GU-01: a page keeps a stream that it holds, hidden or not: loaded anew, it ends.
+    if lock(&app.state::<Shell>().bar).renew_once_hidden() {
+        forget_page(app, ASSISTANT);
+        if let Err(error) = window.reload() {
+            eprintln!("The page that may record could not be loaded anew: {error}");
+        }
     }
 }
 
@@ -585,6 +600,15 @@ fn step_aside(app: &AppHandle) -> Box<dyn FnOnce()> {
         }
     }
     // The screen is drawn without them a moment later.
+    #[cfg(windows)]
+    {
+        // The main thread changes them: once it has answered a question asked after, they are changed.
+        if let Some(window) = shown.last() {
+            let _ = window.is_visible();
+        }
+        beekeeper_platform::composed();
+    }
+    #[cfg(not(windows))]
     std::thread::sleep(Duration::from_millis(if in_place { 100 } else { 250 }));
     let app = app.clone();
     Box::new(move || {
@@ -649,10 +673,11 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 /// The capture shortcut and the tray's "Capture screen": Capture Studio's "New capture", without the bar.
 fn capture(app: &AppHandle) {
+    let asked_at = Instant::now();
     let app = app.clone();
     // Off the main thread: taking the picture waits for it to move the windows out of the way.
     tauri::async_runtime::spawn_blocking(move || {
-        if let Err(why) = studio::answer(&app, "capture:start", &Value::Null) {
+        if let Err(why) = studio::take(&app, asked_at) {
             desk::notify(&app, "Screenshot not taken", &why);
         }
     });

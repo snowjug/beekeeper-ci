@@ -1,6 +1,5 @@
-//! The operating system behind `beekeeper_core::actions::Platform`. Windows runs the Electron app's own PowerShell
-//! helpers for volume and brightness (so they behave the same) and calls Win32 for the rest; macOS and Linux use the
-//! tools of the system.
+//! The operating system behind `beekeeper_core::actions::Platform`. Windows calls Win32, COM and WinRT itself, with no
+//! program to start on the way of a command; macOS and Linux use the tools of the system.
 
 pub mod apps;
 mod browsers;
@@ -8,7 +7,6 @@ mod clipboard;
 pub mod documents;
 mod http;
 pub mod parse;
-pub mod powershell;
 mod process;
 pub mod screen;
 pub mod shortcut;
@@ -24,7 +22,19 @@ mod macos;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
+mod windows_audio;
+#[cfg(windows)]
+mod windows_brightness;
+#[cfg(windows)]
+mod windows_com;
+#[cfg(windows)]
+mod windows_media;
+#[cfg(windows)]
 mod windows_scroll;
+#[cfg(windows)]
+mod windows_shell;
+#[cfg(windows)]
+mod windows_theme;
 #[cfg(windows)]
 mod windows_typing;
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -49,9 +59,9 @@ use beekeeper_core::studio::Captures;
 
 pub use clipboard::copy_text;
 pub use http::Https;
-pub use process::stopping;
+pub use process::{holding, stopping};
 #[cfg(windows)]
-pub use windows::{borderless, packaged_apps};
+pub use windows::{borderless, composed, packaged_apps};
 
 #[cfg(all(unix, not(target_os = "macos")))]
 use linux as os;
@@ -126,7 +136,7 @@ type Dictate = Box<dyn Fn() + Send + Sync>;
 type OpenSettings = Box<dyn Fn(Ticket) + Send + Sync>;
 
 pub struct SystemPlatform {
-    /// Where the Windows helpers are written and compiled.
+    /// The app's own data folder.
     data_dir: PathBuf,
     /// Pictures/Beekeeper.
     pictures: Option<PathBuf>,
@@ -429,8 +439,13 @@ impl Platform for SystemPlatform {
         // Read before the pixels: a capture asked for while they are taken is the later one.
         let asked = self.captures.latest();
         let mut system = os::scroll_system().ok();
-        let picture = picture_shown(system.as_deref_mut(), os::capture)
-            .map(|picture| Picture { asked, ..picture });
+        // Stopped while the windows stepped aside, or while another capture ran: the screen is not read.
+        let picture = if process::stopped() {
+            Err(screen::failed("Stopped."))
+        } else {
+            picture_shown(system.as_deref_mut(), os::capture)
+                .map(|picture| Picture { asked, ..picture })
+        };
         if let Some(back) = back {
             back();
         }

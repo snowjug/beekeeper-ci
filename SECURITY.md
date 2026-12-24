@@ -1882,7 +1882,12 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   that `sudo` started inside your own terminal is not told apart. Esc ends it at any point, also while it types; the
   pill's button ends it while it listens or recognizes.
 - It opens only an app of its own list (the Start menu and Store apps, Mac applications or desktop entries), a website
-  of its list of known sites by name, or the http(s) address that a request names ("open example.com").
+  of its list of known sites by name, or the http(s) address that a request names ("open example.com"), in the default
+  browser or the one that the request names, whose own program is started with the address. While it runs as
+  administrator, Explorer opens apps, so that they do not run so.
+- On Windows it calls the system itself: Core Audio for the volume, WMI for the brightness, the registry for the theme,
+  the media session, the windows and the Start menu. No script or program is started to carry out a command, except
+  `shutdown.exe` to shut down or restart.
 - It closes an app only when a request names it, by asking its windows to close as their close button does, and never a
   program of the system. One that stays open is ended only after a yes within two minutes, and never in read-only mode.
   "Close this window" asks only the window that was in front when the bar was opened (kept for ten minutes), never the

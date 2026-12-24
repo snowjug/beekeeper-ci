@@ -1,0 +1,206 @@
+//! Rules for apps and the web: open or close an app or site, web search and YouTube (`rules/apps.ts`).
+
+use super::super::pipeline::Tok;
+use super::super::script::RawKind;
+use super::super::utterance::{NOISE, Utterance};
+use super::common::{accounted, is_statement, name_of, words_of};
+use crate::commands::web::js;
+
+/// Words that may stand beside an app, a site or what is searched for.
+const OBJECT_GLUE: [&str; 10] = [
+    "KO", "KA", "ME", "MY", "ON", "IN", "FOR", "NOW", "THAT", "PUT",
+];
+
+/// The browser that a word names ("brave mein youtube kholo"); "edge" alone is no app of the vocabulary, but before
+/// "mein" it is the browser.
+fn browser_of(token: &Tok) -> Option<&str> {
+    if token.sym == "APP" {
+        return token
+            .payload
+            .as_deref()
+            .filter(|app| matches!(*app, "chrome" | "edge" | "firefox" | "brave"));
+    }
+    (token.text.to_lowercase() == "edge").then_some("edge")
+}
+
+/// What `rule` reads of the words without "<browser> mein/par", in that browser; else what it reads of all of them.
+fn in_browser(u: &Utterance, rule: fn(&Utterance) -> Option<String>) -> Option<String> {
+    let Some((at, browser)) = u
+        .toks
+        .iter()
+        .enumerate()
+        .find_map(|(at, token)| Some((at, browser_of(token)?)))
+    else {
+        return rule(u);
+    };
+    let word = u.toks.get(at + 1).map_or("", |token| token.text.as_str());
+    let named = matches!(word, "browser" | "ब्राउज़र" | "ब्राउजर");
+    let after = at + if named { 2 } else { 1 };
+    if !matches!(u.sym(after), "IN" | "ON") {
+        return rule(u);
+    }
+    let toks = u.toks[..at].iter().chain(&u.toks[after + 1..]);
+    let rest = Utterance {
+        toks: toks.cloned().collect(),
+    };
+    match rule(&rest) {
+        Some(read) => Some(format!("{read} in {browser}")),
+        None => rule(u),
+    }
+}
+
+// Open and close: "यूट्यूब खोलो", "ओपन क्रोम", "क्रोम बंद करो", "github.com खोलो"
+
+fn of_sym<'a>(u: &'a Utterance, sym: &str) -> Vec<&'a Tok> {
+    u.toks.iter().filter(|token| token.sym == sym).collect()
+}
+
+fn open_target(u: &Utterance) -> Option<String> {
+    let goes = u.has(&["GO"]) && u.has(&["ON", "KO"]);
+    if u.has(&["NO", "PAST"]) || !(u.has(&["OPEN", "START", "PLAY"]) || goes) {
+        return None;
+    }
+    let apps = of_sym(u, "APP");
+    let words = of_sym(u, "W");
+    let allowed = [
+        &[
+            "OPEN", "START", "PLAY", "GO", "APP", "APPW", "W", "DOMAIN", "DOT", "PHOTO",
+        ],
+        &OBJECT_GLUE[..],
+    ]
+    .concat();
+    if !accounted(u, &allowed, &[]) {
+        return None;
+    }
+
+    if let Some(domain) = u.find("DOMAIN") {
+        return Some(format!(
+            "open {}",
+            domain.payload.as_ref().unwrap_or(&domain.text)
+        ));
+    }
+    if let Some(dot) = u.find("DOT") {
+        let name: String = u
+            .toks
+            .iter()
+            .filter(|token| matches!(token.sym, "APP" | "W"))
+            .map(name_of)
+            .collect();
+        let name: String = name.chars().filter(|&c| !js::is_space(c)).collect();
+        let ending = dot.payload.as_deref().unwrap_or("");
+        return (!name.is_empty()).then(|| format!("open {name}{ending}"));
+    }
+    if let [app] = apps.as_slice()
+        && words.is_empty()
+    {
+        return Some(format!("open {}", app.payload.as_deref().unwrap_or("")));
+    }
+    if apps.is_empty() && u.has(&["PHOTO"]) && words.is_empty() {
+        return Some("open photos".to_string());
+    }
+    if u.has(&["OPEN"]) && apps.is_empty() && (1..=3).contains(&words.len()) {
+        let names: Vec<String> = words.into_iter().map(name_of).collect();
+        return Some(format!("open {}", names.join(" ")));
+    }
+    None
+}
+
+pub fn close(u: &Utterance) -> Option<String> {
+    if u.has(&["NO", "PAST"]) || is_statement(u) || !u.has(&["OFF"]) {
+        return None;
+    }
+    let apps = of_sym(u, "APP");
+    let words = of_sym(u, "W");
+    let allowed = [&["OFF", "APP", "APPW", "W"], &OBJECT_GLUE[..]].concat();
+    if !accounted(u, &allowed, &[]) {
+        return None;
+    }
+    if let [app] = apps.as_slice()
+        && words.is_empty()
+    {
+        return Some(format!("close {}", app.payload.as_deref().unwrap_or("")));
+    }
+    // An unknown Devanagari word could be anything ("दरवाज़ा"): only Latin names are closed.
+    let latin =
+        (1..=2).contains(&words.len()) && words.iter().all(|word| word.kind == RawKind::Lat);
+    (apps.is_empty() && latin).then(|| {
+        let names: Vec<String> = words.iter().map(|word| word.text.to_lowercase()).collect();
+        format!("close {}", names.join(" "))
+    })
+}
+
+// Search: "गूगल पर X सर्च करो", "यूट्यूब पर X चलाओ", "X सर्च करो"
+
+/// Sentence frame words that never belong to what is searched for, besides the noise words except "to be".
+const QUERY_FRAME: &[&str] = &[
+    "ME", "MY", "ON", "KO", "KA", "IN", "FOR", "SEARCH", "PLAY", "SET", "START", "AND", "THAT",
+    "NOW", "ABOUT", "TELL", "GO",
+];
+
+fn is_query_edge(sym: &str) -> bool {
+    (!matches!(sym, "BE" | "HOTA") && NOISE.contains(&sym)) || QUERY_FRAME.contains(&sym)
+}
+
+/// The words searched for: all but `used` and the frame words at both ends. Searching notes, reminders or the screen is
+/// a job for other commands.
+fn query_of(u: &Utterance, used: Option<usize>) -> Option<String> {
+    let mut kept: Vec<&Tok> = u
+        .toks
+        .iter()
+        .enumerate()
+        .filter(|&(index, _)| Some(index) != used)
+        .map(|(_, token)| token)
+        .skip_while(|token| is_query_edge(token.sym))
+        .collect();
+    while kept.last().is_some_and(|token| is_query_edge(token.sym)) {
+        kept.pop();
+    }
+    if kept.iter().any(|token| {
+        matches!(
+            token.sym,
+            "NOTE" | "NOTES" | "TIMER" | "ALARM" | "REMINDER" | "REMIND" | "SCREEN" | "CIRCLE"
+        )
+    }) {
+        return None;
+    }
+    let text = words_of(kept);
+    let text = text.trim_matches(js::is_space);
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+fn search_words(u: &Utterance) -> Option<String> {
+    if u.has(&["NO", "PAST"]) || u.has(&["OPEN"]) {
+        return None;
+    }
+    let engine = u.toks.iter().enumerate().find_map(|(at, token)| {
+        let app = token.payload.as_deref().filter(|_| token.sym == "APP")?;
+        matches!(app, "youtube" | "google" | "bing").then_some((at, app))
+    });
+    let query = query_of(u, engine.map(|(at, _)| at));
+
+    match engine {
+        Some((_, "youtube")) => {
+            let query = query?;
+            Some(if u.has(&["SEARCH"]) {
+                format!("search youtube for {query}")
+            } else if u.has(&["PLAY", "SET", "START"]) {
+                format!("play {query} on youtube")
+            } else {
+                format!("youtube {query}")
+            })
+        }
+        Some((_, engine)) => query
+            .filter(|_| u.has(&["SEARCH", "ON"]))
+            .map(|query| format!("{engine} {query}")),
+        None if u.has(&["SEARCH"]) => query.map(|query| format!("search for {query}")),
+        None => None,
+    }
+}
+
+pub fn open(u: &Utterance) -> Option<String> {
+    in_browser(u, open_target)
+}
+
+pub fn search(u: &Utterance) -> Option<String> {
+    in_browser(u, search_words)
+}

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use beekeeper_core::actions::{self, Machine, Platform, Ticket};
 use beekeeper_core::security::safe_url;
-use beekeeper_platform::{SystemPlatform, copy_text, stopping};
+use beekeeper_platform::{SystemPlatform, copy_text, holding, stopping};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
@@ -43,7 +43,17 @@ fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machin
     };
     desk.reread();
     let running = ticket.clone();
-    let result = stopping(move || running.ended(), || answer(&machine));
+    let asked = app.clone();
+    // A change that had to be looked for first is not made once the request ended, or read-only mode was switched on.
+    let result = stopping(
+        move || running.ended(),
+        || {
+            holding(
+                move || asked.state::<Shell>().read_only(),
+                || answer(&machine),
+            )
+        },
+    );
     // The answer saved what it says it saved; the clock looks at the new times.
     desk.wake_clock();
     result

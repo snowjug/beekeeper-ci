@@ -1,5 +1,5 @@
-use beekeeper_core::actions::{Battery, ErrorKind, Volume};
-use beekeeper_platform::{parse, powershell, step};
+use beekeeper_core::actions::{Battery, Volume};
+use beekeeper_platform::{parse, step};
 
 #[test]
 fn volume_tools() {
@@ -141,21 +141,4 @@ fn mac_battery() {
     );
     assert!(full.on_ac && !full.charging && full.minutes_remaining.is_none());
     assert!(!parse::pmset("Now drawing from 'AC Power'\n").has_battery);
-}
-
-#[test]
-fn helper_replies() {
-    let data = powershell::reply(
-        "audio",
-        "compiling...\r\n{\"ok\":true,\"data\":{\"percent\":5}}\r\n",
-    );
-    assert_eq!(data.unwrap()["percent"], 5);
-    let failure = powershell::reply(
-        "brightness",
-        "{\"ok\":false,\"code\":\"unsupported\",\"message\":\"No panel.\"}",
-    )
-    .unwrap_err();
-    assert_eq!(failure.kind, ErrorKind::Unsupported);
-    assert_eq!(failure.message, "No panel.");
-    assert!(powershell::reply("audio", "Access denied").is_err());
 }
