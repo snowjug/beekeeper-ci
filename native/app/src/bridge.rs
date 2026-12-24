@@ -89,6 +89,10 @@ pub async fn ipc_slow(
             "speech:removePack" => app.state::<Speech>().remove_pack(window.label(), &input),
             "voice:modelRemove" => app.state::<Wake>().remove_model(&app),
             "settings:update" => shell::change_settings(&app, window.label(), &input),
+            // This app has no settings window: the first-run screen has what it can change.
+            "window:openSettings" => onboarding::open(&app)
+                .map(|()| Value::Null)
+                .map_err(|error| error.to_string()),
             "onboarding:finish" => {
                 let done = json!({ "onboarding": { "completed": true } });
                 shell::change_settings(&app, window.label(), &done)?;
