@@ -18,7 +18,11 @@ pub(super) fn open_app(slots: &Value, run: &Run) -> Outcome {
         return chosen(pick, slots, run);
     }
     if is_browser_request(query) {
-        return my_browser(slots, run);
+        // What the memory says of the browser, which its cards name, stays on this PC.
+        return Outcome {
+            keeps_here: true,
+            ..my_browser(slots, run)
+        };
     }
     let (matches, failed) = match run.platform.installed_apps() {
         // An app that could not be listed is not called absent.
@@ -147,7 +151,9 @@ fn chosen(pick: &str, slots: &Value, run: &Run) -> Outcome {
     let named: Vec<&InstalledApp> = offered.iter().filter(|app| app.key == pick).collect();
     if let [only] = named.as_slice() {
         let spoken = remembered.then_some("Opening your browser.");
-        return launch(only, spoken, slots, run);
+        let mut outcome = launch(only, spoken, slots, run);
+        outcome.keeps_here |= remembered;
+        return outcome;
     }
     let (title, detail) = if named.is_empty() {
         return expired_choice(run);

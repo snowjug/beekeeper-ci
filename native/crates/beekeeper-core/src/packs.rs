@@ -41,6 +41,8 @@ struct Download {
     run: Option<Arc<Run>>,
     /// Asked for while a cancelled run was still ending: it starts anew once that has.
     again: bool,
+    /// The pack is being removed: nothing starts until it is gone.
+    removing: bool,
     extracting: bool,
     received: u64,
     meter: Meter,
@@ -124,6 +126,9 @@ impl Packs {
         let run = {
             let mut downloads = lock(&self.downloads);
             let download = downloads.entry(id.to_string()).or_default();
+            if download.removing {
+                return None;
+            }
             if let Some(run) = &download.run {
                 if run.cancel.load(Ordering::Acquire) {
                     download.again = true;
@@ -169,19 +174,23 @@ impl Packs {
         if !self.catalog.contains_key(id) {
             return Ok(());
         }
-        self.cancel(id);
-        let run = lock(&self.downloads)
-            .get(id)
-            .and_then(|download| download.run.clone());
+        let run = {
+            let mut downloads = lock(&self.downloads);
+            let download = downloads.entry(id.to_string()).or_default();
+            download.removing = true;
+            download.again = false;
+            download.run.clone()
+        };
         if let Some(run) = run {
+            run.cancel();
             run.wait();
         }
         let own = &self.roots[0];
-        remove_folder(&own.join(id))?;
-        remove_folder(&own.join(WORK).join(id))?;
+        let removed =
+            remove_folder(&own.join(id)).and_then(|()| remove_folder(&own.join(WORK).join(id)));
         lock(&self.downloads).remove(id);
         (self.changed)();
-        Ok(())
+        removed
     }
 
     fn install(&self, id: &str, pack: &Pack, run: &Run) -> Result<(), Failure> {
@@ -301,6 +310,7 @@ impl Packs {
         if let Some(download) = lock(&self.downloads).get_mut(id) {
             again = download.again;
             *download = Download {
+                removing: download.removing,
                 received: download.received,
                 failed,
                 ..Download::default()

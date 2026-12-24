@@ -313,6 +313,10 @@ pub trait Platform {
     fn user_files(&self) -> Files {
         Files::default()
     }
+    /// Whether the files tools may be used as the settings are now: asked again before a file is handed on.
+    fn may_use_files(&self) -> bool {
+        true
+    }
     /// Opens a file that a search found, as a double-click does; false when it could not.
     fn open_found(&self, _path: &Path) -> bool {
         false

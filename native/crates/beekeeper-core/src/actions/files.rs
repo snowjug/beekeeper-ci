@@ -16,6 +16,14 @@ use crate::text::{js_trim, strip_hidden};
 const LISTED: usize = 10;
 const TRUNCATED: &str =
     " I looked at a part of your folders only: say more about what you want to be sure.";
+const UNREAD: &str = " Some folders could not be read.";
+
+/// What the search could not see, said after what it found.
+fn missed(walked: &Walked) -> String {
+    let truncated = if walked.truncated { TRUNCATED } else { "" };
+    let unread = if walked.unread { UNREAD } else { "" };
+    format!("{truncated}{unread}")
+}
 
 /// Off in Settings > Tools, or Guardian's permission to read files is taken away.
 fn unavailable(run: &Run) -> Option<Outcome> {
@@ -44,6 +52,26 @@ fn unavailable(run: &Run) -> Option<Outcome> {
     })
 }
 
+/// Whether the files tools may be used: Settings > Tools has finding files on, and Guardian may read files.
+pub fn files_allowed(settings: &Value) -> bool {
+    settings["tools"]["files"] == true && settings["guardian"]["fileAccess"] != "deny"
+}
+
+/// Switched off, or the permission taken away, while the files were looked at.
+fn withdrawn(run: &Run) -> Option<Outcome> {
+    (!run.platform.may_use_files()).then(|| Outcome {
+        cards: vec![run.status(
+            "warning",
+            "lock",
+            "Looking for files is off",
+            Some("It was switched off meanwhile, so nothing was shown or opened."),
+        )],
+        speech: Some("Looking for files is off.".to_string()),
+        keeps_here: true,
+        ..Outcome::default()
+    })
+}
+
 pub(super) fn search(slots: &Value, run: &Run) -> Outcome {
     if let Some(refused) = unavailable(run) {
         return refused;
@@ -63,6 +91,9 @@ pub(super) fn search(slots: &Value, run: &Run) -> Outcome {
     let walked = files.search(&query, LISTED, Limits::default(), &|| run.ticket.ended());
     if run.ticket.ended() {
         return Outcome::default();
+    }
+    if let Some(refused) = withdrawn(run) {
+        return refused;
     }
     let places: Vec<&str> = files
         .folders
@@ -105,7 +136,7 @@ pub(super) fn search(slots: &Value, run: &Run) -> Outcome {
             .map(|first| first.to_uppercase().to_string())
             .unwrap_or_default(),
         letters.as_str(),
-        if walked.truncated { TRUNCATED } else { "" },
+        missed(&walked),
     );
     let mut actions = Vec::new();
     if walked
@@ -153,18 +184,23 @@ fn nothing_found(query: &Query, walked: &Walked, places: &[&str], zone: &dyn Zon
             None => format!(" in {}", walked.searched.join(", ")),
             Some(_) => String::new(),
         };
-        let truncated = if walked.truncated { TRUNCATED } else { "" };
-        return format!("I looked for {description}{looked} and found nothing.{truncated}");
+        return format!(
+            "I looked for {description}{looked} and found nothing.{}",
+            missed(walked)
+        );
     }
     let all = places.join(", ");
     let why = match &query.root {
         _ if places.is_empty() => "There is no folder set up to look in.".to_string(),
         None => format!(
-            "None of the folders that I look in ({all}) could be looked in: they are out of sight, or not there."
+            "None of the folders that I look in ({all}) could be looked in: they are out of sight, not there or \
+             not readable."
         ),
         Some(root) => match places.iter().find(|place| place.to_lowercase() == *root) {
             Some(place) => {
-                format!("I could not look in {place}: it is out of sight, or not there.")
+                format!(
+                    "I could not look in {place}: it is out of sight, not there or not readable."
+                )
             }
             None => format!("That is not one of the folders that I look in ({all})."),
         },
@@ -250,8 +286,8 @@ pub(super) fn found_file(slots: &Value, run: &Run) -> Outcome {
     } else {
         files.may_open(path)
     };
-    // Looking at it took a moment: Esc or read-only mode may have come.
-    if let Some(refused) = run.refused_now() {
+    // Looking at it took a moment: Esc, read-only mode or a change of the settings may have come.
+    if let Some(refused) = run.refused_now().or_else(|| withdrawn(run)) {
         return refused;
     }
     let done = target.is_some_and(|target| {
