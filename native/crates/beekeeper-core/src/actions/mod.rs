@@ -44,6 +44,7 @@ use serde_json::{Map, Value, json};
 
 use crate::commands::{self, Context, Intent, Turn, Zone};
 use crate::context::{self, Recent};
+use crate::cover;
 use crate::llm;
 use crate::memory::{self, Memory};
 use crate::text::js_trim;
@@ -106,8 +107,9 @@ pub struct Run<'a> {
     pub local_only: bool,
     /// They stay because the app's own model is chosen, with "Keep questions on this PC" off.
     pub model_here: bool,
-    /// Guardian's "Black out sensitive programs": pictures of the screen would have to be covered.
-    pub cover_captures: bool,
+    /// Guardian's settings while "Black out sensitive programs" is on: what it covers is painted black in the pictures of
+    /// the screen.
+    pub cover_captures: Option<&'a Value>,
     pub platform: &'a dyn Platform,
     /// Ids of cards, timers and notes. Timers and notes are saved, so theirs must not repeat after a restart.
     pub new_id: &'a dyn Fn() -> String,
@@ -382,7 +384,7 @@ impl Machine<'_> {
             read_only,
             local_only: llm::stays_here(settings),
             model_here: llm::stays_here(settings) && settings["ai"]["localOnly"] != true,
-            cover_captures: settings["guardian"]["coverInCaptures"] == true,
+            cover_captures: cover::on(settings).then_some(settings),
             platform: self.platform,
             new_id: self.new_id,
             general: &settings["general"],

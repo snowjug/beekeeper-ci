@@ -157,12 +157,13 @@ Volume needs `wpctl` or `pactl` on Linux; brightness needs `brightnessctl` there
 and switching need `wmctrl` on Linux (X11), "close this window" also `xprop`, and the media keys `playerctl`. macOS
 asks once for permission to control other apps; its media keys reach Spotify and Music only. A screenshot is of the
 screen under the pointer, without the bar, and its shortcut and the tray take one too; Linux needs X11 (not Wayland),
-and macOS asks for Screen Recording. Capture Studio edits, copies, saves (also with "Save as") and deletes, scroll
-capture makes one long picture of the window under the screenshot on Windows and Linux (not on macOS yet), "Extract
-text" reads the picture with Windows' own text recognition and "Hide sensitive info" blurs the e-mail addresses, phone,
-card and ID numbers, keys and passwords that it reads there (both Windows only), "Share" copies it as a file, shows it
-in its folder, opens it with another app (Windows only) or starts an e-mail with it on the clipboard, and "Set as
-wallpaper" sets it (on Linux, GNOME's); pinning is not there yet, and its Studio does not offer it.
+and macOS asks for Screen Recording. With "Black out sensitive programs" on, the windows of programs that are never
+touched are painted black (on macOS no picture is taken then). Capture Studio edits, copies, saves (also with "Save as")
+and deletes, scroll capture makes one long picture of the window under the screenshot on Windows and Linux (not on macOS
+yet), "Extract text" reads the picture with Windows' own text recognition and "Hide sensitive info" blurs the e-mail
+addresses, phone, card and ID numbers, keys and passwords that it reads there (both Windows only), "Share" copies it as a
+file, shows it in its folder, opens it with another app (Windows only) or starts an e-mail with it on the clipboard, and
+"Set as wallpaper" sets it (on Linux, GNOME's); pinning is not there yet, and its Studio does not offer it.
 
 Circle to Search (its shortcut, "circle to search") freezes the screen under the pointer for a circle, scribble, box or
 tap. Windows' own text recognition reads it, on Windows only. It copies, searches or translates (in the browser) the

@@ -19,6 +19,9 @@ use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::context::Recent;
 use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::scroll::engine::Area;
+use beekeeper_core::scroll::service::{Screen, Shown};
+use beekeeper_core::scroll::target::ScreenWindow;
 use beekeeper_core::studio::{
     Button, Captures, Delivered, Delivery, Dismiss, Press, Preview, SendTo, Session, cancellation,
     capture_folder, copy_read_text, save_chosen, search_read_text, take_picture, text_found,
@@ -56,6 +59,8 @@ struct Fake {
     read_only_while_writing: Option<Arc<AtomicBool>>,
     /// Esc is pressed while an app is started, which then does not start.
     launch_stopped: Option<Stops>,
+    /// The screen and its windows, as they are told while a picture is taken of it.
+    on_screen: Option<(Area, Vec<ScreenWindow>)>,
 }
 
 impl Fake {
@@ -293,9 +298,28 @@ impl Platform for Fake {
             png: vec![1],
             width: 1920,
             height: 1080,
-            shows: None,
+            shows: self.on_screen.as_ref().map(|(screen, _)| Shown {
+                screen: *screen,
+                target: None,
+            }),
             asked: 0,
         })
+    }
+    fn visible_windows(&self) -> Option<Screen> {
+        self.on_screen.as_ref().map(|(screen, windows)| Screen {
+            monitor: *screen,
+            work: *screen,
+            windows: windows.clone(),
+            front: None,
+        })
+    }
+    fn black_out(&self, png: &[u8], boxes: &[Area]) -> Result<Vec<u8>, SystemError> {
+        let boxes: Vec<String> = boxes
+            .iter()
+            .map(|a| format!("{},{} {}x{}", a.x, a.y, a.width, a.height))
+            .collect();
+        self.note(format!("black out {}", boxes.join(" ")));
+        Ok(png.to_vec())
     }
     fn save_picture(&self, stem: &str, _png: &[u8]) -> Result<String, SystemError> {
         self.note(format!("save {stem}"));
@@ -401,7 +425,7 @@ fn ask(
         read_only: &move || read_only,
         local_only: false,
         model_here: false,
-        cover_captures: false,
+        cover_captures: None,
         platform: fake,
         new_id: &|| "1".to_string(),
         general: &general,
@@ -1457,12 +1481,63 @@ fn a_stop_while_an_app_is_started_tells_no_failure() {
 }
 
 #[test]
-fn no_screenshot_is_taken_while_sensitive_programs_are_to_be_covered() {
-    let fake = Fake::default();
+fn a_screenshot_blacks_out_the_programs_that_are_never_touched() {
     let covered = json!({ "guardian": { "coverInCaptures": true } });
+    // Nothing is taken where the windows cannot be told.
+    let fake = Fake::default();
     let result = send(&fake, &Kept::default(), "take a screenshot", &covered);
-    assert_eq!(result["cards"][0]["title"], "No screenshot was taken");
+    assert_eq!(result["cards"][0]["title"], "I couldn't take a screenshot");
     assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+    // A password manager over a browser is painted over; the browser is not. The screen is left of the main one.
+    let screen = Area {
+        x: -1920,
+        y: 0,
+        width: 1920,
+        height: 1080,
+    };
+    let window = |app: &str, bounds| ScreenWindow {
+        id: 1,
+        pid: 1,
+        app: app.to_string(),
+        title: "Vault".to_string(),
+        title_cut: false,
+        bounds,
+        own: false,
+        click_through: false,
+        topmost: false,
+        shell: false,
+    };
+    let area = |x, y, width, height| Area {
+        x,
+        y,
+        width,
+        height,
+    };
+    let fake = Fake {
+        on_screen: Some((
+            screen,
+            vec![
+                window("KeePass", area(-2000, 100, 300, 200)),
+                window("", area(-100, 1000, 500, 500)),
+                window("msedge", area(-1920, 0, 1920, 1080)),
+                // A desktop that cannot be named is no program's.
+                ScreenWindow {
+                    shell: true,
+                    ..window("", area(-1920, 0, 1920, 1080))
+                },
+            ],
+        )),
+        ..Fake::default()
+    };
+    let result = send(&fake, &Kept::default(), "take a screenshot", &covered);
+    assert_eq!(result["speech"], "Screenshot saved.");
+    let box_of = |x, y, width, height| format!("{x},{y} {width}x{height}");
+    // Before and after the picture, both as they were.
+    let boxes = [box_of(0, 100, 220, 200), box_of(1820, 1000, 100, 80)].join(" ");
+    let log = fake.log.borrow();
+    assert_eq!(log[0], "capture");
+    assert_eq!(log[1], format!("black out {boxes} {boxes}"));
+    assert!(log[2].starts_with("save Screenshot"), "{log:?}");
 }
 
 #[test]
