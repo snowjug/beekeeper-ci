@@ -691,6 +691,10 @@
           "default": false,
           "type": "boolean"
         },
+        "localModel": {
+          "default": false,
+          "type": "boolean"
+        },
         "monthlyLimitUsd": {
           "default": null,
           "anyOf": [

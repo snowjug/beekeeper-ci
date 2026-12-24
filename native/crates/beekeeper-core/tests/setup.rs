@@ -1,0 +1,100 @@
+use beekeeper_core::llm::providers;
+use beekeeper_core::settings::{defaults, patched};
+use beekeeper_core::setup::{Choice, choice, chosen, new_key, patch};
+use serde_json::{Value, json};
+
+/// The settings after the choice of `input`, with what was kept of it before, and the providers then asked.
+fn set_up(settings: &Value, input: Value) -> (Value, Vec<(String, String, Option<String>)>) {
+    let choice = choice(&input).unwrap();
+    let key = new_key(&choice).unwrap();
+    let next = patched(settings, &patch(settings, &choice).unwrap()).unwrap();
+    let keys = move |name: &str, address: &str| {
+        key.as_ref()
+            .filter(|kept| kept.name == name && kept.address == address)
+            .map(|kept| kept.key.clone())
+    };
+    let asked = providers(&next, keys, None)
+        .into_iter()
+        .map(|p| (p.id, p.model, p.key))
+        .collect();
+    (next, asked)
+}
+
+#[test]
+fn a_key_of_a_service_is_asked_first_with_its_fast_model() {
+    for (input, id, model) in [
+        (
+            json!({ "kind": "openai", "key": " sk-1 " }),
+            "openai",
+            "gpt-6-luna",
+        ),
+        (
+            json!({ "kind": "gemini", "key": "sk-1" }),
+            "gemini",
+            "gemini-helium",
+        ),
+        (
+            json!({ "kind": "anthropic", "key": "sk-1" }),
+            "anthropic",
+            "claude-haiku-5-5",
+        ),
+        (
+            json!({ "kind": "azure", "endpoint": "https://v1", "deployment": "mini", "key": "sk-1" }),
+            "azure",
+            "mini",
+        ),
+    ] {
+        let (next, asked) = set_up(&defaults(), input.clone());
+        assert_eq!(
+            asked,
+            [(id.to_string(), model.to_string(), Some("sk-1".to_string()))],
+            "{input}"
+        );
+        assert_eq!(chosen(&next).as_deref(), Some(id));
+    }
+}
+
+#[test]
+fn a_provider_that_was_set_up_keeps_its_model_and_off_asks_none() {
+    let mine = patched(
+        &defaults(),
+        &json!({ "ai": { "llmProviders": [
+            { "id": "openai", "label": "Mine", "baseUrl": "https://api.openai.com/v1", "model": "my-model" },
+        ] } }),
+    )
+    .unwrap();
+    let (next, asked) = set_up(&mine, json!({ "kind": "openai", "key": "sk-2" }));
+    assert_eq!(asked[0].1, "my-model");
+    let (next, asked) = set_up(&next, json!({ "kind": "ollama", "model": "qwen3:1.7b" }));
+    assert_eq!(
+        asked[0],
+        ("ollama".to_string(), "qwen3:1.7b".to_string(), None)
+    );
+    let (off, asked) = set_up(&next, json!({ "kind": "off" }));
+    assert!(asked.is_empty());
+    assert_eq!(chosen(&off).as_deref(), Some("off"));
+    let (local, _) = set_up(&off, json!({ "kind": "local" }));
+    assert_eq!(local["ai"]["localModel"], true);
+    assert_eq!(chosen(&local).as_deref(), Some("local"));
+    assert_eq!(chosen(&defaults()), None);
+}
+
+#[test]
+fn what_the_setup_cannot_take_is_refused() {
+    for input in [
+        json!({ "kind": "openai" }),
+        json!({ "kind": "openai", "key": "  " }),
+        json!({ "kind": "cohere", "key": "k" }),
+        json!({ "kind": "ollama", "model": "x".repeat(101) }),
+        json!({}),
+    ] {
+        assert_eq!(choice(&input), None, "{input}");
+    }
+    let plain = Choice::Azure {
+        endpoint: "http://mine.openai.azure.com".into(),
+        deployment: "mini".into(),
+        key: "k".into(),
+    };
+    assert!(new_key(&plain).is_err());
+    assert!(patch(&defaults(), &plain).is_err());
+}

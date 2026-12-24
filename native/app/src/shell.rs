@@ -42,6 +42,7 @@ use crate::glow;
 use crate::latency;
 use crate::listen;
 use crate::microphone;
+use crate::models::Models;
 use crate::onboarding::{self, ONBOARDING};
 use crate::preferences::{self, SETTINGS};
 use crate::speech::Speech;
@@ -975,6 +976,11 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     app.state::<SystemPlatform>()
         .set_capture_folder(capture_folder(&settings));
     app.state::<Wake>().apply(app, &settings);
+    if old["ai"] != settings["ai"]
+        && let Some(models) = app.try_state::<Models>()
+    {
+        models.follow(app, &settings);
+    }
     if starts_at_login(&old) != starts_at_login(&settings) {
         follow_login(app, &settings);
     }
@@ -1024,13 +1030,16 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .or_else(|_| app.path().home_dir().map(|home| home.join("Pictures")))
         .map(|folder| folder.join("Beekeeper"))
         .ok();
-    app.manage(SystemPlatform::new(data, pictures));
+    app.manage(SystemPlatform::new(data.clone(), pictures));
     app.manage(desk);
     app.manage(Studio::default());
     app.manage(circle::Circle::default());
     app.manage(escape::Escape::default());
     app.manage(Wake::new(app, &models, electron_data()));
     app.manage(Speech::open(app, &models, electron_data().as_deref()));
+    app.manage(Models::open(app, &data, &models));
+    let settings = app.state::<Shell>().settings();
+    app.state::<Models>().follow(app, &settings);
     app.manage(listen::Ears::new(app, &models));
     app.manage(dictation::state(app));
     let dictating = app.clone();

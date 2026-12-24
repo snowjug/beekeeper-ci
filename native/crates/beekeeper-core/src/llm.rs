@@ -50,15 +50,33 @@ fn passed_on(model: &str) -> bool {
     model.ends_with(":cloud") || model.ends_with("-cloud")
 }
 
-/// Azure's OpenAI-compatible address of a resource's endpoint.
-fn azure_base(endpoint: &str) -> String {
-    let resource = endpoint.trim_end_matches("/v1").trim_end_matches("/openai");
-    format!("{resource}/openai/v1")
+/// Azure's OpenAI-compatible address of a resource's endpoint, on the same host.
+pub(crate) fn azure_base(endpoint: &str) -> Option<String> {
+    let mut url = Url::parse(endpoint).ok()?;
+    let path = {
+        let parts: Vec<&str> = url
+            .path()
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .collect();
+        let mut kept = parts.as_slice();
+        for given in ["v1", "openai"] {
+            if let Some((last, rest)) = kept.split_last()
+                && *last == given
+            {
+                kept = rest;
+            }
+        }
+        [kept, &["openai", "v1"]].concat().join("/")
+    };
+    url.set_path(&path);
+    Some(url.to_string())
 }
 
 /// The models to ask, in the order to try them: the preferred one, Azure, the others as they are listed and `local` (the
 /// app's own model server) last. A model in the cloud is left out without its key, and every one of them with "keep
-/// questions on this PC". `key` is the saved key of a name (`openai` for Azure, else `llm:<id>`) for an address.
+/// questions on this PC"; all are with the preference "off" (the setup's "no smart answers"). `key` is the saved key of a
+/// name (`openai` for Azure, else `llm:<id>`) for an address.
 pub fn providers(
     settings: &Value,
     key: impl Fn(&str, &str) -> Option<String>,
@@ -66,14 +84,18 @@ pub fn providers(
 ) -> Vec<Provider> {
     let ai = &settings["ai"];
     let text = |value: &Value| value.as_str().unwrap_or_default().trim().to_string();
+    let preferred = text(&ai["preferredFast"]);
+    if preferred == "off" {
+        return Vec::new();
+    }
     let saved = |name: &str, base: &str| key(name, base).filter(|key| !key.is_empty());
     let mut found = Vec::new();
     if ai["useAzureOpenAi"] == true
         && let Some(endpoint) = base_url(&text(&ai["openAiEndpoint"]))
         && endpoint.starts_with("https://")
+        && let Some(base) = azure_base(&endpoint)
     {
         let model = text(&ai["openAiDeployment"]);
-        let base = azure_base(&endpoint);
         if let Some(key) = saved("openai", &base)
             && !model.is_empty()
         {
@@ -112,7 +134,6 @@ pub fn providers(
     if ai["localOnly"] == true {
         found.retain(|provider| provider.local);
     }
-    let preferred = text(&ai["preferredFast"]);
     found.sort_by_key(|provider| provider.id != preferred);
     found
 }
