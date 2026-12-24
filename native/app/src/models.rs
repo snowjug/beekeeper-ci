@@ -172,6 +172,8 @@ impl Models {
         {
             lock(&local.server).failed = false;
             local.packs.ensure(PACK);
+            // A retry may change no setting: the server is started here too (c-adv 065009 F3).
+            self.follow(app, &settings);
         }
         Ok(self.status(&settings))
     }

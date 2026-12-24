@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@renderer/settings/App';
+import type { LlmStatus } from '@shared/ipc/areas/llm.contract';
 import {
   clearToasts,
   type Handlers,
@@ -23,6 +24,9 @@ const ANSWERED = new Set([
   'guardian:status',
   'hotkeys:set',
   'hotkeys:status',
+  'llm:cancel',
+  'llm:status',
+  'llm:use',
   'os:openMicSettings',
   'privacy:clearNotes',
   'settings:get',
@@ -43,10 +47,19 @@ const ANSWERED = new Set([
 const heading = (name: string) => screen.findByRole('heading', { level: 1, name });
 const tabNames = () => screen.getAllByRole('tab').map((tab) => tab.textContent);
 
+/** The setup of the smart model before anything is chosen (native/app/src/models.rs). */
+const SMART: LlmStatus = {
+  chosen: null,
+  localOnly: false,
+  local: { state: 'missing', receivedBytes: 0, totalBytes: 1_834_000_000 },
+  ollama: [],
+};
+
 /** The Rust app's answers that the default fake of the pages does not give. */
 const RUST: Handlers = {
   'assistant:history': () => ({ entries: [], total: 3 }),
   'guardian:status': () => ({ privateSession: false }),
+  'llm:status': () => SMART,
 };
 
 describe('the settings window of the Rust app', () => {
@@ -70,6 +83,7 @@ describe('the settings window of the Rust app', () => {
       'Circle to Search',
       'Capture Studio',
       'Dictation',
+      'AI',
       'Privacy',
       'Guardian',
       'About',
@@ -80,6 +94,7 @@ describe('the settings window of the Rust app', () => {
       ['Circle to Search', 'Circle to Search'],
       ['Capture Studio', 'Capture Studio'],
       ['Dictation', 'Dictation'],
+      ['AI', 'AI (optional)'],
       ['Privacy', 'Privacy'],
       ['Guardian', 'Guardian'],
       ['About', 'About'],
@@ -97,6 +112,52 @@ describe('the settings window of the Rust app', () => {
     expect(await heading('About')).toBeInTheDocument();
     h.emit('settings:navigate', { section: 'voice' });
     expect(await heading('Voice')).toBeInTheDocument();
+  });
+
+  it('sets up the smart answers in one step: the model on this PC, or a key', async () => {
+    const user = userEvent.setup();
+    const h = await startController({
+      section: 'ai',
+      handlers: {
+        ...RUST,
+        'llm:use': (choice) => {
+          if (choice.kind === 'openai' && choice.key === 'wrong') {
+            throw new Error('That key didn’t work.');
+          }
+          return {
+            ...SMART,
+            chosen: choice.kind,
+            local: choice.kind === 'local' ? { ...SMART.local, state: 'downloading' } : SMART.local,
+          };
+        },
+        'llm:cancel': () => ({ ...SMART, chosen: 'local' }),
+      },
+    });
+    renderWithController(<App />, h.controller);
+    await heading('AI (optional)');
+
+    await user.click(await screen.findByRole('radio', { name: 'On this PC' }));
+    expect(h.calls).toContainEqual({ channel: 'llm:use', input: { kind: 'local' } });
+    h.emit('llm:state', {
+      ...SMART,
+      chosen: 'local',
+      local: { state: 'downloading', receivedBytes: 917_000_000, totalBytes: 1_834_000_000 },
+    });
+    expect(
+      await screen.findByRole('progressbar', { name: 'Downloading the model' }),
+    ).toHaveAttribute('aria-valuenow', '50');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('button', { name: 'Download' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: 'My key' }));
+    await user.type(screen.getByLabelText('Key'), 'wrong');
+    await user.click(screen.getByRole('button', { name: 'Use key' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('That key didn’t work.');
+    await user.clear(screen.getByLabelText('Key'));
+    await user.type(screen.getByLabelText('Key'), 'sk-good{Enter}');
+    expect(await screen.findByText('Using OpenAI.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Key')).toHaveValue('');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('offers none of the rows that it cannot do', async () => {
