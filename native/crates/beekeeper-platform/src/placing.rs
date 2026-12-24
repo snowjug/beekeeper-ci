@@ -7,6 +7,32 @@ use beekeeper_core::scroll::engine::Area;
 
 use crate::process::check_change;
 
+/// How far a window may be from where it was put and still be there, in pixels.
+const TOLERANCE: i32 = 4;
+
+/// Where a window is: how it is shown, and its rectangle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Spot {
+    pub minimized: bool,
+    pub maximized: bool,
+    pub rect: Area,
+}
+
+pub(crate) fn near(a: Area, b: Area) -> bool {
+    [a.x - b.x, a.y - b.y, a.width - b.width, a.height - b.height]
+        .iter()
+        .all(|off| off.abs() <= TOLERANCE)
+}
+
+/// Whether a window is still as it was left: one that was moved since stays where it is.
+pub(crate) fn untouched(left: Spot, now: Option<Spot>) -> bool {
+    now.is_some_and(|now| {
+        now.minimized == left.minimized
+            && now.maximized == left.maximized
+            && (left.minimized || near(left.rect, now.rect))
+    })
+}
+
 /// One window, as Windows changes it: each says whether it took.
 pub(crate) trait Placing {
     /// Minimized or maximized.
@@ -88,5 +114,28 @@ mod tests {
         );
         assert!(done.is_err());
         assert_eq!(*window.done.borrow(), ["restore"]);
+    }
+
+    #[test]
+    fn a_window_moved_since_it_was_arranged_is_left_where_it_is() {
+        let left = Spot {
+            minimized: false,
+            maximized: false,
+            rect: Area {
+                x: 0,
+                y: 0,
+                width: 960,
+                height: 1040,
+            },
+        };
+        let shifted = |x, maximized| Spot {
+            maximized,
+            rect: Area { x, ..left.rect },
+            ..left
+        };
+        assert!(untouched(left, Some(shifted(3, false))));
+        assert!(!untouched(left, Some(shifted(40, false))));
+        assert!(!untouched(left, Some(shifted(0, true))));
+        assert!(!untouched(left, None));
     }
 }
