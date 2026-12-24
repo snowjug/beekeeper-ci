@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use beekeeper_core::actions::{Platform, Ticket};
 use beekeeper_core::bar::{
     Bar, HIDE_FALLBACK_MS, HideReason, Rect, Work, accent_hex, assistant_bounds, numbered,
-    pick_screen, theme,
+    own_voice, pick_screen, theme,
 };
 use beekeeper_core::dictation::controller::{Cancel, Source};
 use beekeeper_core::hotkeys::{
@@ -460,19 +460,9 @@ fn show_view(app: &AppHandle, source: &str, view: Option<&str>) {
     }
 }
 
-/// Whether the bar's page would say a reply in a voice of its own: Windows', Azure's, or Windows' while the natural
-/// voice is not there.
-fn own_voice(app: &AppHandle) -> bool {
-    let settings = app.state::<Shell>().settings();
-    let voice = &settings["voice"];
-    voice["ttsEnabled"] != false
-        && (matches!(voice["ttsEngine"].as_str(), Some("system" | "azure"))
-            || !app.state::<Speech>().speaks())
-}
-
 pub fn hide(app: &AppHandle, reason: HideReason) {
     let shell = app.state::<Shell>();
-    let own_voice = own_voice(app);
+    let own_voice = own_voice(&shell.settings()["voice"], app.state::<Speech>().speaks());
     lock(&shell.bar).set_own_voice(own_voice);
     let busy = shell.busy();
     let Some(turn) = lock(&shell.bar).hide(busy) else {

@@ -4,9 +4,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use beekeeper_core::bar::{
     BLUR_GRACE_MS, Bar, RENEW_AT_MOST_MS, REPLY_SETTLE_MS, Rect, accent_hex, assistant_bounds,
-    numbered, pick_screen, sizes, theme,
+    numbered, own_voice, pick_screen, sizes, theme,
 };
 use beekeeper_core::security::may_record;
+use serde_json::json;
 
 #[test]
 fn a_look_that_changed_while_it_was_read_is_read_again() {
@@ -386,6 +387,45 @@ fn a_voice_that_failed_lets_no_hidden_page_claim_to_speak() {
         let renewed = bar.renewal(REPLY_SETTLE_MS, bar.busy());
         assert_eq!(renewed, Some(!made), "made {made}, before {before}");
     }
+}
+
+#[test]
+fn an_earlier_answers_voice_is_not_the_latest_ones() {
+    let mut bar = Bar::default();
+    bar.show(0);
+    bar.gave_microphone();
+    let first = bar.request_started();
+    bar.request_ended(first, true);
+    let old = bar.synthesis_started();
+    let second = bar.request_started();
+    bar.hide(bar.busy());
+    bar.request_ended(second, true);
+    bar.request_ended(old, true);
+    bar.set_speaking(true);
+    assert!(!bar.speaking());
+    // The latest answer's voice is still waited for, however long it takes.
+    let voice = bar.synthesis_started();
+    assert_eq!(bar.renewal(0, bar.busy()), Some(false));
+    assert_eq!(bar.renewal(10 * REPLY_SETTLE_MS, bar.busy()), Some(false));
+    bar.request_ended(voice, true);
+    bar.set_speaking(true);
+    assert!(bar.speaking());
+}
+
+#[test]
+fn only_the_systems_voice_is_the_pages_own() {
+    // A saved Azure or ElevenLabs choice is said in the natural voice: the app has no key of either.
+    for engine in ["natural", "azure", "elevenlabs"] {
+        let voice = json!({ "ttsEnabled": true, "ttsEngine": engine });
+        assert!(!own_voice(&voice, true), "{engine}");
+        assert!(
+            own_voice(&voice, false),
+            "{engine}, with no natural voice there"
+        );
+    }
+    assert!(own_voice(&json!({ "ttsEngine": "system" }), true));
+    let muted = json!({ "ttsEnabled": false, "ttsEngine": "system" });
+    assert!(!own_voice(&muted, false));
 }
 
 #[test]
