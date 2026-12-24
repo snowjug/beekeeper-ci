@@ -64,29 +64,39 @@ was said ("remember that my browser is Brave").
 
 ## Taking over from the Electron app
 
-On Windows a release build closes a running Electron app, after telling it that the session ends so that it saves what
-it holds back, removes its start at sign-in (once this app's is registered, if the setting wants one) and takes its
-shortcuts. One that does not answer in time is left running: on the first start the Rust app then says to close it, and
-ends, so that nothing of it is copied before it is saved. The settings file is shared; notes, timers and history are
-copied once, after the Electron app has saved them. The Clear buttons of the history (bar and Settings) and of the notes
-(Settings) also delete the Electron app's copy.
+On Windows a release build never ends a running Electron app, as what it holds back is saved for sure only when it is
+quit (the released 1.1.1 saves nothing when told that the session ends). On its first start, while the Electron app
+runs, it copies nothing, asks you to quit it (right-click its tray icon, then Quit) and starts by itself once it is
+gone. It then removes the Electron app's start at sign-in (once this app's is registered, if the setting wants one); an
+Electron app that runs anyway is named in a notice, and the shortcuts are taken once it is quit. The settings file is
+shared; notes, timers and history are copied once, from the files the Electron app left. The Clear buttons of the
+history (bar and Settings) and of the notes (Settings) also delete the Electron app's copy.
 
 ## Settings
 
 The tray's **Settings**, "open settings" and the bar's **Settings** open the Electron app's settings window with the pages
-of what the Rust app does: General, Voice, Hotkeys, Capture Studio, Dictation, Privacy, Guardian and About. A change is
-written to the settings file at once, and applies to the Rust app from then on. What restricts Beekeeper (the
-microphone, wake word or dictation turned off, Guardian, privacy, "Keep questions on this PC") also applies when the
-file cannot be written, for as long as the app runs. Rows for what the Rust app lacks are not shown.
+of what the Rust app does: General, Voice, Hotkeys, Circle to Search, Capture Studio, Dictation, AI, Memory, Privacy,
+Guardian and About. A change is written to the settings file at once, and applies to the Rust app from then on. What
+restricts Beekeeper (the microphone, wake word or dictation turned off, Guardian, privacy, "Keep questions on this PC")
+also applies when the file cannot be written, for as long as the app runs. Rows for what the Rust app lacks are not
+shown.
 
 ## The first-run screen
 
 It opens at the start until the settings say that it was finished or skipped, and shows the Electron app's screens
-without what the Rust app lacks: no "Light" voice and no claim of Hindi commands (dictation hears Hindi). The tray's
-**Welcome tour** and the settings' **Replay** open it again, and the tray's **Listen for the wake word** switches the
-wake word; turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login" elsewhere) and the
-settings' switch are one setting, `general.startWithWindows`, shared with the Electron app: a release build registers
-itself with the system to match it.
+without what the Rust app lacks: no "Light" voice and no claim of Hindi commands (dictation hears Hindi), and one screen
+more, **Smart answers**. The tray's **Welcome tour** and the settings' **Replay** open it again, and the tray's **Listen
+for the wake word** switches the wake word; turned on, its model is downloaded. The tray's **Start with Windows**
+("Start at login" elsewhere) and the settings' switch are one setting, `general.startWithWindows`, shared with the
+Electron app: a release build registers itself with the system to match it.
+
+## Smart answers
+
+What no command reads goes to the model chosen in the first-run screen or Settings > AI: the app's own model on this PC
+(downloaded once, about 1.9 GB), your key for OpenAI, Gemini, Claude or Azure, an Ollama on this PC, or none. While the
+model on this PC is chosen, or "Keep questions on this PC" is on, no model off this PC is asked and no search is opened
+for words that nothing read. With the toggle on, a model's call sends nothing off the PC; with the model on this PC, a
+search or a video is done only when the request asks for it (search, Google, YouTube, "play …").
 
 ## Speech models
 
