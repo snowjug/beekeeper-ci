@@ -13,6 +13,7 @@ pub mod screen;
 pub mod shortcut;
 mod system_info;
 pub mod typing;
+mod wallpaper;
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod linux;
@@ -266,6 +267,15 @@ impl Platform for SystemPlatform {
 
     fn lock(&self) -> Result<(), SystemError> {
         os::lock()
+    }
+
+    fn set_wallpaper(&self, png: &[u8], stamp: &str) -> Result<(), SystemError> {
+        wallpaper::set(
+            &self.data_dir.join("wallpaper"),
+            stamp,
+            png,
+            os::set_wallpaper,
+        )
     }
 
     fn empty_bin(&self, go_on: &dyn Fn() -> bool) -> Result<(), SystemError> {

@@ -1,3 +1,4 @@
+use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -40,7 +41,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetCursorPos,
     GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW,
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW, SC_CLOSE,
-    SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow, WM_SYSCOMMAND,
+    SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SW_RESTORE, SW_SHOWNORMAL,
+    SetForegroundWindow, ShowWindow, SystemParametersInfoW, WM_SYSCOMMAND,
 };
 
 use crate::process::{empty_counted, run, spawn, stopped};
@@ -80,6 +82,25 @@ pub fn borderless(window: isize) {
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
+}
+
+pub(crate) fn set_wallpaper(path: &Path) -> Result<(), SystemError> {
+    let file: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: the path ends with a zero and lives through the call, which reads it only.
+    let done = unsafe {
+        SystemParametersInfoW(
+            SPI_SETDESKWALLPAPER,
+            0,
+            file.as_ptr().cast_mut().cast(),
+            SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
+        )
+    };
+    if done == 0 {
+        return Err(failed(
+            "Windows did not let Beekeeper change the wallpaper.",
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn scroll_system() -> Result<Box<dyn ScrollSystem>, SystemError> {

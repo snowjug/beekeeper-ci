@@ -335,6 +335,30 @@ pub(crate) fn activate(_: &SystemPlatform, program: &RunningProcess) -> Result<(
     .map(|_| ())
 }
 
+pub(crate) fn set_wallpaper(path: &Path) -> Result<(), SystemError> {
+    // The path goes in as an argument, so that nothing in it is read as AppleScript.
+    let set = run(
+        "/usr/bin/osascript",
+        &[
+            "-e",
+            "on run argv",
+            "-e",
+            "tell application \"System Events\" to tell every desktop to set picture to (item 1 of argv)",
+            "-e",
+            "end run",
+            &path.to_string_lossy(),
+        ],
+        TIMEOUT,
+    )?;
+    if set.success {
+        Ok(())
+    } else {
+        Err(unsupported(
+            "macOS did not let Beekeeper change the wallpaper.",
+        ))
+    }
+}
+
 // Nothing comes between the yes's checks and the command that could take a while.
 pub(crate) fn empty_bin(_: &dyn Fn() -> bool) -> Result<(), SystemError> {
     tell(

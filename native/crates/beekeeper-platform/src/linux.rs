@@ -1,3 +1,4 @@
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -32,6 +33,36 @@ pub(crate) fn open_file(path: &Path) -> bool {
 /// Shows the folder of the file: there is no common way to mark the file in it.
 pub(crate) fn reveal(path: &Path) -> bool {
     path.parent().is_some_and(open_file)
+}
+
+/// GNOME's background; the dark style has a picture of its own, which an older GNOME has not.
+pub(crate) fn set_wallpaper(path: &Path) -> Result<(), SystemError> {
+    let uri = file_uri(path);
+    let set = |key| {
+        run(
+            "gsettings",
+            &["set", "org.gnome.desktop.background", key, &uri],
+            TIMEOUT,
+        )
+    };
+    if !set("picture-uri")?.success {
+        return Err(unsupported("The wallpaper can't be set on this desktop."));
+    }
+    let _ = set("picture-uri-dark");
+    Ok(())
+}
+
+fn file_uri(path: &Path) -> String {
+    let mut uri = String::from("file://");
+    for &byte in path.as_os_str().as_bytes() {
+        match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
+                uri.push(char::from(byte))
+            }
+            _ => uri.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    uri
 }
 
 pub(crate) fn scroll_system() -> Result<Box<dyn ScrollSystem>, SystemError> {

@@ -324,6 +324,18 @@ impl Session {
         }
     }
 
+    /// "Set as wallpaper": the picture as the page shows it.
+    pub fn wallpaper(&self, edit: Option<&[u8]>, stamp: &str, platform: &dyn Platform) -> Value {
+        let png = edit.unwrap_or(&self.picture.png);
+        if !png.starts_with(PNG_START) {
+            return unusable();
+        }
+        match platform.set_wallpaper(png, stamp) {
+            Ok(()) => result(true, "Wallpaper updated"),
+            Err(error) => result(false, &error.message),
+        }
+    }
+
     /// The file of the picture, written once per version: an edit goes into a file of its own, so that the picture as
     /// it was taken is never written over. `stem` names a new file.
     fn persist(

@@ -169,6 +169,13 @@ impl Platform for Fake {
             _ => Err(FetchError::Timeout),
         }
     }
+    fn set_wallpaper(&self, png: &[u8], stamp: &str) -> Result<(), SystemError> {
+        self.note(format!(
+            "wallpaper {stamp} {}",
+            png.last().copied().unwrap_or(0)
+        ));
+        Ok(())
+    }
     fn open_setup(&self) -> bool {
         self.note("setup".into());
         true
@@ -1169,6 +1176,13 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
             "trash /pictures/Beekeeper.png",
         ]
     );
+    // "Set as wallpaper" takes the picture as the page shows it, and nothing that is none.
+    assert_eq!(session.wallpaper(Some(&png(3)), "now", &fake)["ok"], true);
+    assert_eq!(
+        session.wallpaper(Some(b"GIF89a"), "then", &fake)["ok"],
+        false
+    );
+    assert_eq!(fake.log.borrow()[4..], ["wallpaper now 3"]);
 }
 
 #[test]

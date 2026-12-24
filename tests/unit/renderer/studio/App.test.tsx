@@ -53,7 +53,7 @@ describe('the preview', () => {
     vi.stubEnv('VITE_NATIVE', '1');
     const { user } = await renderStudio();
     expect(screen.queryByRole('button', { name: 'Photo assist' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Set as wallpaper' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Set as wallpaper' })).toBeInTheDocument();
     const toolbar = screen.getByRole('toolbar', { name: 'Screenshot actions' });
     expect(
       within(toolbar)
