@@ -427,13 +427,8 @@ pub enum Smart {
 
 pub fn smart_action<Z: TimeZone>(kind: &str, value: &str, now: i64, zone: &Z) -> Smart {
     match kind {
-        "url" => match value
-            .get(..7)
-            .is_some_and(|start| start.eq_ignore_ascii_case("mailto:"))
-            .then(|| value.to_string())
-            .filter(|link| !link.chars().any(char::is_whitespace))
-            .or_else(|| safe_url(value))
-        {
+        // Web addresses only: a mailto: here would carry headers that nobody validated (see "email").
+        "url" => match safe_url(value) {
             Some(link) => Smart::Open(link),
             None => Smart::Refused("That link cannot be opened."),
         },
