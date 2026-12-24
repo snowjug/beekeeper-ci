@@ -54,12 +54,17 @@ export function TopBar() {
       icon: 'screenshot',
       onSelect: () => void controller.recapture(),
     },
-    {
-      id: 'settings',
-      label: 'Settings',
-      icon: 'settings',
-      onSelect: () => void controller.openSettings(),
-    },
+    // The Rust app has no settings window: its welcome tour has nothing about captures, and it would close the shot.
+    ...(native
+      ? []
+      : [
+          {
+            id: 'settings',
+            label: 'Settings',
+            icon: 'settings' as const,
+            onSelect: () => void controller.openSettings(),
+          },
+        ]),
   ];
 
   return (
