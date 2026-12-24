@@ -89,7 +89,18 @@ pub async fn ipc_slow(
         match channel.as_str() {
             "speech:removePack" => app.state::<Speech>().remove_pack(window.label(), &input),
             "voice:modelRemove" => app.state::<Wake>().remove_model(&app),
-            "settings:update" => shell::change_settings(&app, window.label(), &input),
+            "settings:update" => {
+                let refused = settings::refused_fields(window.label(), &input);
+                if !refused.is_empty() {
+                    eprintln!(
+                        "Refused to let {} change {}",
+                        window.label(),
+                        refused.join(", ")
+                    );
+                    return Err("Forbidden".to_string());
+                }
+                shell::change_settings(&app, window.label(), &input)
+            }
             // This app has no settings window: the first-run screen has what it can change.
             "window:openSettings" => onboarding::open(&app)
                 .map(|()| Value::Null)

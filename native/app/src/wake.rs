@@ -39,6 +39,8 @@ struct Listener {
 pub struct Wake {
     current: Mutex<Option<Listener>>,
     model: Arc<ModelDownload>,
+    /// The last that was said of the listener, for a page that opens after.
+    said: Mutex<Option<Value>>,
 }
 
 /// The pages hear how the download of the model goes; once it is there, a listener that gave up for want of it starts.
@@ -67,11 +69,23 @@ impl Wake {
         Self {
             current: Mutex::new(None),
             model: Arc::new(model),
+            said: Mutex::new(None),
         }
     }
 
     fn current(&self) -> MutexGuard<'_, Option<Listener>> {
         self.current.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn said(&self) -> MutexGuard<'_, Option<Value>> {
+        self.said.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Tells a page that has just come how the listener is (`voice:wakeStatus`).
+    pub fn tell(&self, app: &AppHandle, page: &str) {
+        if let Some(status) = self.said().clone() {
+            shell::send(app, page, "voice:wakeStatus", status);
+        }
     }
 
     /// Listens as these settings say (GU-01): starts, stops, or starts again with another phrase.
@@ -170,14 +184,14 @@ fn tell_off(app: &AppHandle, problem: WakeProblem) {
 
 /// What the first-run screen shows of the listener (`voice:wakeStatus`, the app's `WorkerStatus`).
 fn report_status(app: &AppHandle, state: &str, message: Option<&str>) {
-    if app.get_webview_window(ONBOARDING).is_none() {
-        return;
-    }
     let mut status = json!({ "state": state });
     if let Some(message) = message {
         status["message"] = message.into();
     }
-    shell::send(app, ONBOARDING, "voice:wakeStatus", status);
+    *app.state::<Wake>().said() = Some(status.clone());
+    if app.get_webview_window(ONBOARDING).is_some() {
+        shell::send(app, ONBOARDING, "voice:wakeStatus", status);
+    }
 }
 
 /// libvosk (beside the program, or BEEKEEPER_VOSK_LIB) and the model (BEEKEEPER_VOSK_MODEL, or the app's or the
@@ -241,6 +255,7 @@ fn listen(app: &AppHandle, phrase: &str, stop: &Arc<AtomicBool>) {
                     }
                 });
             }
+            WakeReport::Paused => report_status(app, "paused", None),
             WakeReport::Off(problem) => tell_off(app, problem),
             WakeReport::Trouble(why) => eprintln!("The wake word: {why}"),
         },

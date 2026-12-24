@@ -45,6 +45,13 @@ import { ACCENT_PRESETS } from '../../src/shared/appearance/accent';
 import { HTTP_STATUSES, WINDOW_CODES, WINDOW_NAMES, WINDOW_WORDS } from '../../src/shared/failure';
 import { parseStoredSettings, SettingsSchema } from '../../src/shared/settings';
 import { KEYS_SAVED, SETTINGS_FIELDS } from '../../src/shared/settingsViews';
+import {
+  MAIN_ONLY_VALUES,
+  refusedFields,
+  SETTINGS_VALUES,
+  SETTINGS_WRITES,
+} from '../../src/shared/settingsWrites';
+import type { WindowRole } from '../../src/shared/windows';
 import { MAX_TRANSCRIBE_SECONDS } from '../../src/shared/ipc/areas/speech.contract';
 import { SPEECH_PACKS } from '../../src/shared/speech/packs';
 import { detectLanguage } from '../../src/shared/speech/text';
@@ -56,6 +63,22 @@ import {
   ASSISTANT_WINDOW_PADDING,
 } from '../../src/shared/windows';
 import { STORED_SETTINGS } from './stored-settings';
+
+/** Changes as a page, or a message made by hand, may send them. */
+const REFUSED_CASES: [WindowRole, Record<string, unknown>][] = [
+  ['onboarding', { guardian: { readOnly: false } }],
+  ['onboarding', { ai: { localOnly: false } }],
+  ['onboarding', { voice: { sttEngine: 'azure' } }],
+  ['onboarding', { voice: { ttsEngine: 'elevenlabs', wakeWord: true } }],
+  ['onboarding', { voice: { sttEngine: 'whisper', pushToTalk: true, wakePhrase: 'hi' } }],
+  ['onboarding', { onboarding: { completed: true }, voice: { ttsEnabled: false } }],
+  ['onboarding', { voice: null }],
+  ['onboarding', { voice: ['wakeWord'] }],
+  ['assistant', { voice: { wakeWord: true } }],
+  ['settings', { guardian: { readOnly: true }, voice: { sttEngine: 'azure' } }],
+  ['settings', { ai: { developerFolder: 'C:\\Projects\\app' } }],
+  ['settings', { ai: { developerFolder: '' } }],
+];
 
 /**
  * The settings' schema, with what JSON Schema leaves out of zod: trims (made before the other checks), `/i`, `.catch`,
@@ -360,6 +383,13 @@ export default {
     ),
   },
   'settings-views': { fields: SETTINGS_FIELDS, keysSaved: KEYS_SAVED },
+  // What each window may change of the settings (settingsWrites.ts), with what it refuses of some changes.
+  'settings-writes': {
+    writes: SETTINGS_WRITES,
+    values: SETTINGS_VALUES,
+    mainOnly: MAIN_ONLY_VALUES,
+    cases: REFUSED_CASES.map(([role, change]) => [role, change, refusedFields(role, change)]),
+  },
   'settings-defaults': SettingsSchema.parse({}),
   // What stands for a settings file that another program holds.
   'settings-locked': lockedSettings(),
