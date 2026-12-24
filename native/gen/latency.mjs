@@ -2,8 +2,8 @@
 // lines (BEEKEEPER_LATENCY=1) back into a table.
 //
 //   node native/gen/latency.mjs wav <said.wav> <mic.wav>   pads a 16 kHz mono 16-bit recording; prints where speech ends
-//   node native/gen/latency.mjs report <log> <speechEndMs>  prints the table; with BEEKEEPER_LATENCY_LIMITS=1 it fails
-//                                                            when a warm request is over the limits below
+//   node native/gen/latency.mjs report <log> <speechEndMs>  prints the table, and fails when something is over the limits
+//                                                            below (BEEKEEPER_LATENCY_LIMITS=0: only says so)
 import { readFileSync, writeFileSync } from 'node:fs';
 
 /** The owner's budgets, in milliseconds. */
@@ -164,7 +164,7 @@ function report(log, speechEndMs) {
   console.log([coldStart(log), '', ...tables(requests(log), speechEndMs)].join('\n'));
   const over = overLimits(log, speechEndMs);
   for (const line of over) console.log(line);
-  return over.length === 0 || process.env.BEEKEEPER_LATENCY_LIMITS !== '1' ? 0 : 1;
+  return over.length === 0 || process.env.BEEKEEPER_LATENCY_LIMITS === '0' ? 0 : 1;
 }
 
 const [command, ...args] = process.argv.slice(2);

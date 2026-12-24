@@ -26,7 +26,8 @@ use beekeeper_core::scroll::service::{Screen, Shown};
 use beekeeper_core::scroll::target::ScreenWindow;
 use beekeeper_core::studio::{
     Button, Captures, Delivered, Delivery, Dismiss, Press, Preview, SendTo, Session, cancellation,
-    capture_folder, copy_read_text, save_chosen, search_read_text, take_picture, text_found,
+    capture_folder, copy_read_text, lost_notice, save_chosen, search_read_text, take_picture,
+    text_found,
 };
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -1703,6 +1704,81 @@ fn a_screenshot_that_would_be_nowhere_is_told_of_and_not_saved_against_the_setti
 }
 
 #[test]
+fn a_refused_copy_is_told_of_also_when_the_preview_is_late_or_there_is_none() {
+    let never = || false;
+    let refusing = || Fake {
+        no_copy: true,
+        ..Fake::default()
+    };
+    let settings = json!({ "capture": { "autoSave": true, "autoCopy": true } });
+    let late = refusing();
+    deliver_to_preview(&late, &settings, Some("Shot"), &never, || Preview::Late);
+    let unopened =
+        json!({ "capture": { "autoSave": true, "autoCopy": true, "openStudio": false } });
+    let unseen = refusing();
+    deliver_new(&unseen, &unopened, &Captures::default(), &never);
+    for fake in [late, unseen] {
+        let log = fake.log.into_inner();
+        let told: Vec<&String> = log
+            .iter()
+            .filter(|line| line.starts_with("notify"))
+            .collect();
+        assert_eq!(told.len(), 1, "{log:?}");
+        assert!(
+            told[0].starts_with("notify Screenshot not copied"),
+            "{log:?}"
+        );
+    }
+}
+
+#[test]
+fn a_copy_that_read_only_mode_held_back_leaves_nothing_of_the_picture() {
+    let fake = Fake::default();
+    let settings = json!({ "capture": { "autoSave": false, "autoCopy": true } });
+    let read_only = Cell::new(false);
+    let locked = || read_only.get();
+    let lost = deliver_to_preview(&fake, &settings, Some("Shot"), &locked, || {
+        read_only.set(true);
+        Preview::Late
+    });
+    assert_eq!(lost, Delivered::Lost);
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+
+    // Without a preview too.
+    let fake = Fake::default();
+    let captures = Captures::default();
+    let settings =
+        json!({ "capture": { "autoSave": false, "autoCopy": true, "openStudio": false } });
+    let delivery = Delivery {
+        settings: &settings,
+        platform: &fake,
+        captures: &captures,
+        asked: captures.ask(),
+        read_only: &|| true,
+        ended: &|| false,
+    };
+    assert_eq!(
+        delivery.unseen(&small_picture(), Some("Shot")),
+        Delivered::Lost
+    );
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+}
+
+#[test]
+fn a_late_preview_that_came_up_meanwhile_is_told_of_as_there() {
+    // Its own preview, on screen by now or still on its way.
+    let (_, body) = lost_notice(Some(("late", true)), Some("late"));
+    assert!(body.contains("in the preview"), "{body}");
+    let (_, body) = lost_notice(Some(("late", false)), Some("late"));
+    assert!(body.contains("slow to open"), "{body}");
+    // Another capture's preview is no help, nor is none.
+    for open in [Some(("other", true)), None] {
+        let (_, body) = lost_notice(open, Some("late"));
+        assert!(body.contains("no preview is up"), "{open:?}: {body}");
+    }
+}
+
+#[test]
 fn new_capture_writes_nothing_once_ended_or_read_only() {
     let never = || false;
     // Ended before the screen is read: it is not read.
@@ -2492,9 +2568,18 @@ fn a_rung_alarm_and_short_answers_are_understood() {
         "stop the alarm",
         "stop the alarm now",
         "hey, stop the alarm",
+        "Please Beekeeper, stop the alarm",
+        "stop the alarm, now",
+        "stop the alarm please now",
+        "alright, Hey Beekeeper, snooze",
     ] {
         let quiet = send(&fake, &kept, stop, &json!({}));
-        assert_eq!(quiet["cards"][0]["title"], "No alarm is ringing", "{stop}");
+        let title = if stop.ends_with("snooze") {
+            "I can't snooze"
+        } else {
+            "No alarm is ringing"
+        };
+        assert_eq!(quiet["cards"][0]["title"], title, "{stop}");
     }
     for (answer, minutes) in [("five", 5), ("hey, five", 5), ("ten minutes now", 10)] {
         send(&fake, &kept, "set a timer", &json!({}));
@@ -3577,6 +3662,16 @@ fn windows_are_arranged_while_that_is_on() {
     assert_eq!(
         fake.log.take(),
         [half(2, 0), half(2, 0), half(1, 960), "undo".to_string()]
+    );
+
+    // "show desktop" needs no switch, and can be put back.
+    let shown = send(&fake, &kept, "show desktop", &json!({}));
+    assert_eq!(shown["cards"][0]["title"], "Showing the desktop", "{shown}");
+    let back = shown["cards"][0]["actions"][0]["text"].as_str().unwrap();
+    send_from(&fake, &kept, "chip", back, &json!({}));
+    assert_eq!(
+        fake.log.take(),
+        ["move 1 Minimize", "move 2 Minimize", "undo"]
     );
 
     let locked = json!({ "tools": { "windows": true }, "guardian": { "readOnly": true } });

@@ -1,6 +1,8 @@
 //! The smart model: the choice of the setup (`llm:*`), the app's own model (downloaded as a pack, its server run and
 //! kept warm while it is chosen) and the providers that the smart path asks.
 
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -44,6 +46,8 @@ struct Local {
 
 pub struct Models {
     local: Option<Arc<Local>>,
+    /// Kept while the download of the app's own model is cancelled, so that a start doesn't begin it again.
+    cancelled: PathBuf,
     keys: KeyStore,
     ollama: Mutex<Vec<String>>,
 }
@@ -146,9 +150,39 @@ impl Models {
         });
         Models {
             local,
+            cancelled: data.join("local-model-cancelled"),
             keys: KeyStore::new(data.to_path_buf()),
             ollama: Mutex::default(),
         }
+    }
+
+    /// At the start: a download that a quit or a restart cut off goes on, unless it was cancelled.
+    pub fn resume(&self, settings: &Value) {
+        if let Some(local) = &self.local
+            && wanted(settings)
+            && !self.cancelled.exists()
+        {
+            local.packs.ensure(PACK);
+        }
+    }
+
+    /// Why the app's own model, when the settings ask for it, can't be asked yet.
+    pub fn pending(&self, settings: &Value) -> Option<String> {
+        if !wanted(settings) {
+            return None;
+        }
+        let status = self.local_state();
+        let bytes = |name: &str| status[name].as_u64().unwrap_or_default();
+        Some(match status["state"].as_str()? {
+            "downloading" => format!(
+                "{}% downloaded.",
+                bytes("receivedBytes") * 100 / bytes("totalBytes").max(1)
+            ),
+            "starting" => "It is starting.".to_string(),
+            "missing" => "Download it in Settings > AI.".to_string(),
+            "error" => "It didn't start. Check Settings > AI.".to_string(),
+            _ => return None,
+        })
     }
 
     fn local_state(&self) -> Value {
@@ -222,6 +256,11 @@ impl Models {
             && let Some(local) = &self.local
         {
             lock(&local.server).failed = false;
+            if let Err(error) = fs::remove_file(&self.cancelled)
+                && error.kind() != io::ErrorKind::NotFound
+            {
+                eprintln!("The next start won't resume the download: {error}");
+            }
             local.packs.ensure(PACK);
         }
         // The settings apply on the main thread a moment later, and a retry changes none: the server follows the choice
@@ -234,6 +273,9 @@ impl Models {
     pub fn cancel(&self, settings: &Value) -> Value {
         if let Some(local) = &self.local {
             local.packs.cancel(PACK);
+            if let Err(error) = fs::write(&self.cancelled, "") {
+                eprintln!("The next start resumes the download: {error}");
+            }
         }
         self.status(settings)
     }

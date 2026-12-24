@@ -205,6 +205,46 @@ impl Line {
     }
 }
 
+/// Lines that stand on one row next to each other, as one: Windows' reader splits text set in columns, as in Notepad or
+/// a code editor, into a line a word. Words more than two letters' height apart stay apart, as a page's columns do.
+pub fn joined(lines: Vec<Line>) -> Vec<Line> {
+    fn root(group: &mut [usize], mut at: usize) -> usize {
+        while group[at] != at {
+            group[at] = group[group[at]];
+            at = group[at];
+        }
+        at
+    }
+    let boxes: Vec<Rect> = lines.iter().map(Line::bbox).collect();
+    let mut group: Vec<usize> = (0..lines.len()).collect();
+    for (one, a) in boxes.iter().enumerate() {
+        for (other, b) in boxes.iter().enumerate().skip(one + 1) {
+            let height = a.height.min(b.height);
+            let level = ((a.y + a.height / 2.0) - (b.y + b.height / 2.0)).abs() <= height / 2.0;
+            let gap = (b.x - (a.x + a.width)).max(a.x - (b.x + b.width));
+            if level && gap <= 2.0 * height {
+                let (one, other) = (root(&mut group, one), root(&mut group, other));
+                group[one.max(other)] = one.min(other);
+            }
+        }
+    }
+    // In the order of the first line of each, its words from left to right.
+    let mut rows: Vec<(usize, Vec<Word>)> = Vec::new();
+    for (at, line) in lines.into_iter().enumerate() {
+        let first = root(&mut group, at);
+        match rows.iter_mut().find(|(of, _)| *of == first) {
+            Some((_, words)) => words.extend(line.words),
+            None => rows.push((first, line.words)),
+        }
+    }
+    rows.into_iter()
+        .map(|(_, mut words)| {
+            words.sort_by(|a, b| a.bbox.x.total_cmp(&b.bbox.x));
+            Line { words }
+        })
+        .collect()
+}
+
 /// What was read in `crop` enlarged `factor` times, placed in the overlay.
 pub fn placed(lines: Vec<Line>, crop: Crop, factor: f64, geometry: Geometry) -> Vec<Line> {
     let (sx, sy) = geometry.scale();

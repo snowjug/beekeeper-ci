@@ -97,6 +97,23 @@ pub fn status(settings: &Value, registered: impl Fn(&str) -> bool) -> Value {
     Value::Object(entries.into_iter().collect())
 }
 
+/// What is said about the shortcuts that `status` shows as not registered (`takenNotice`, src/main/hotkeys.ts): without a
+/// word, their keys would just do nothing.
+pub fn taken_notice(status: &Value) -> Option<String> {
+    let taken: Vec<&str> = SHORTCUTS
+        .iter()
+        .filter(|name| status[**name]["registered"] != true)
+        .filter_map(|name| status[*name]["accelerator"].as_str())
+        .filter(|accelerator| !accelerator.is_empty())
+        .collect();
+    (!taken.is_empty()).then(|| {
+        format!(
+            "Another app uses {}. Change it in Settings > Hotkeys.",
+            taken.join(", ")
+        )
+    })
+}
+
 /// The combinations offered when the chosen one is taken (`suggestAlternative`, src/shared/hotkeys.ts).
 const ALTERNATIVES: [&str; 6] = [
     "Ctrl+Alt+Space",

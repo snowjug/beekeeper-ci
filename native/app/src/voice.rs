@@ -68,6 +68,10 @@ pub fn listen(app: &AppHandle, mode: &str, audio: &Value) -> Result<Value, Strin
     let early = app.state::<Desk>().stops.confirmed();
     let ticket = early.clone();
     let told = move |heard: Heard| {
+        // A listening that comes to nothing needs nothing got ready.
+        if matches!(heard, Heard::Failed(_) | Heard::Nothing) {
+            ticket.cancel();
+        }
         // What the words so far will need is got ready while the rest is said.
         if matches!(mode, Mode::Command)
             && let Heard::Likely(words) = &heard

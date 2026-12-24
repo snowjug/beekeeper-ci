@@ -48,6 +48,7 @@ describe('the first-run screens of the Rust app', () => {
     await user.click(await screen.findByRole('radio', { name: 'Off' }));
     await user.click(await screen.findByRole('button', { name: 'Continue' }));
     await heading(/try your microphone/i);
+    expect(screen.getByText('Your audio never leaves this PC.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Skip for now' }));
     await heading(/anywhere/i);
     expect(screen.getByText('Circle to Search')).toBeInTheDocument();

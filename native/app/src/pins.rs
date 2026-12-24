@@ -20,6 +20,7 @@ use tauri::menu::{
 use tauri::{AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewWindow, Wry};
 
 use crate::desk::{self, Desk};
+use crate::glow;
 use crate::shell::{self, Shell};
 use crate::studio;
 
@@ -105,8 +106,17 @@ fn place(window: &WebviewWindow, bounds: Rect, factor: f64) -> tauri::Result<()>
     Ok(())
 }
 
-/// Pins `png` on `monitor`: at most 40 % of it, in its middle, each a little down and right of the one before.
-pub fn create(app: &AppHandle, png: Vec<u8>, monitor: &Monitor) -> Result<(), String> {
+/// Pins `png` on `monitor`: at most 40 % of it, in its middle, each a little down and right of the one before, without
+/// taking the keyboard. None is shown once `wanted` says no (Stop, or its preview closed or replaced meanwhile).
+pub fn create(
+    app: &AppHandle,
+    png: Vec<u8>,
+    monitor: &Monitor,
+    wanted: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    if !wanted() {
+        return Err("Stopped.".to_string());
+    }
     let (width, height) = png_size(&png).ok_or("That image could not be used.")?;
     let pins = app.state::<Pins>();
     let factor = monitor.scale_factor();
@@ -136,12 +146,21 @@ pub fn create(app: &AppHandle, png: Vec<u8>, monitor: &Monitor) -> Result<(), St
         );
         bounds
     };
-    let shown =
-        studio::overlay(app, &label, "pin/index.html", "Beekeeper pin").and_then(|window| {
-            place(&window, bounds, factor)?;
-            window.show()
-        });
-    if let Err(error) = shown {
+    let window = studio::overlay(app, &label, "pin/index.html", "Beekeeper pin")
+        .and_then(|window| place(&window, bounds, factor).map(|()| window));
+    let window = match window {
+        Ok(window) => window,
+        Err(error) => {
+            close(app, &label);
+            return Err(error.to_string());
+        }
+    };
+    // Stop, or the preview's closing, may have come while the window was made.
+    if !wanted() {
+        close(app, &label);
+        return Err("Stopped.".to_string());
+    }
+    if let Err(error) = glow::show_inactive(&window) {
         close(app, &label);
         return Err(error.to_string());
     }

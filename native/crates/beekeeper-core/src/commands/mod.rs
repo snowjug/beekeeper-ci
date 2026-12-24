@@ -438,9 +438,19 @@ fn ungreeted(input: &Input) -> Option<Input> {
     Some(Input { raw, text, tokens })
 }
 
-/// `text` without a greeting before it and a "now" after it.
-pub(crate) fn without_greeting_and_now(text: &str) -> String {
-    js::replace_first(&NOW_AFTER, &js::replace_first(&GREETING, text, ""), "")
+/// The words without greetings before them and "now" after them, however one hides another ("alright, hey beekeeper,
+/// stop it, now").
+pub(crate) fn plain_request(words: &str) -> String {
+    let mut text = normalize::normalize(&js::replace_first(&GREETING, words, "")).text;
+    for _ in 0..3 {
+        let bare = js::replace_first(&NOW_AFTER, &js::replace_first(&GREETING, &text, ""), "");
+        let next = normalize::normalize(&bare).text;
+        if next == text {
+            break;
+        }
+        text = next;
+    }
+    text
 }
 
 patterns! {

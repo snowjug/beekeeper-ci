@@ -40,6 +40,20 @@ fn done_with(outcome: Outcome, intent: Option<Intent>) -> Answered {
 pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, Option<Intent>) {
     let platform = run.platform;
     let providers = platform.providers(settings);
+    // With questions kept here and the chosen model still on its way, say that rather than that nothing answers.
+    if providers.is_empty()
+        && run.local_only
+        && !run.ticket.ended()
+        && let Some(why) = platform.model_pending(settings)
+    {
+        let card = run.status("neutral", "info", "Your model isn't ready yet", Some(&why));
+        let outcome = Outcome {
+            cards: vec![card],
+            speech: Some("My model isn't ready yet.".into()),
+            ..Outcome::default()
+        };
+        return (outcome, None);
+    }
     // Words about the user's own things, or with a password or key in them, go to no model off this PC.
     let private = keeps_said(text) || holds_value(text);
     let mut failed = false;

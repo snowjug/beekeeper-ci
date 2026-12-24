@@ -291,6 +291,8 @@ fn a_word_taken_back_when_more_is_heard_keeps_what_follows() {
             "set the volume to fifty",
             "set the volume to fifteen percent",
         ),
+        ("set volume to fifty", "set volume to fifteen percent"),
+        ("open a windows terminal", "open windows terminal preview"),
     ] {
         let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
         let mut clock = 0;
@@ -303,6 +305,37 @@ fn a_word_taken_back_when_more_is_heard_keeps_what_follows() {
         assert_eq!(
             end.last().map(|(_, event)| event.clone()),
             Some(Event::Final(after.into()))
+        );
+    }
+}
+
+#[test]
+fn a_reading_that_is_no_longer_reading_leaves_the_words() {
+    // "a" is one minute and "a m" the morning; an article alone says nothing to go on from.
+    for (before, after) in [
+        ("set a timer for a minute", "set a timer for five minute"),
+        ("set an alarm at 7 a m", "set an alarm at 7 p m"),
+        ("the", "open chrome"),
+        // A longer re-reading does not change a quantity, a time of day or what is closed.
+        (
+            "set a timer for a minute",
+            "set a timer for five minute please",
+        ),
+        ("set an alarm at 7 a m", "set an alarm at 7 p m please"),
+        ("close notepad now", "close chrome now please"),
+        ("close notepad now", "close notes now please"),
+    ] {
+        let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
+        let mut clock = 0;
+        feed(&mut listening, true, 600, &mut clock);
+        feed(&mut listening, false, 100, &mut clock);
+        for _ in 0..8 {
+            listening.push(&[0.01; CHUNK], RATE, &judge);
+        }
+        let end = feed(&mut listening, false, 3000, &mut clock);
+        assert_eq!(
+            end.last().map(|(_, event)| event.clone()),
+            Some(Event::Final(before.into()))
         );
     }
 }
@@ -427,6 +460,22 @@ fn audio_longer_than_whisper_takes_is_not_read_again_in_part() {
         recorded.push(&second, RATE);
     }
     assert_eq!(recorded.take(RATE), None);
+}
+
+#[test]
+fn words_that_the_request_would_be_read_as_are_judged_as_that_command() {
+    let habits = Habits::default();
+    let judged = |words: &str| {
+        beekeeper_core::listening::judge(Mode::Command, words, 0, &chrono::Utc, &habits, &[])
+    };
+    for (words, like) in [
+        ("lower the sound", "volume down"),
+        ("music chalu karo", "play music"),
+        ("awaaz badhao", "volume up"),
+    ] {
+        assert_eq!(judged(words), judged(like), "{words}");
+    }
+    assert_eq!(judged("lower the sound"), (Pace::Now, true));
 }
 
 #[test]

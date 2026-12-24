@@ -265,7 +265,11 @@ fn announce(app: &AppHandle, version: &str) {
     let toast = json!({ "title": "Update ready", "message": format!("Beekeeper {version} is downloaded."),
         "tone": "success", "action": { "label": "Restart", "id": "install-update" } });
     shell::send(app, ASSISTANT, "toast:show", toast);
-    desk::notify(app, "Update ready", "Restart Beekeeper to install it.");
+    desk::notify(
+        app,
+        "Update ready",
+        "Open Settings > Updates to install it.",
+    );
 }
 
 /// "Restart to update": the downloaded installer runs and the app ends for it, once all it holds is on the disk.
