@@ -40,6 +40,7 @@ import { APP_CASE_APPS, APP_CASE_NAMES, APP_CASE_QUERIES } from './app-cases';
 import { PROCESS_CASE_QUERIES, PROCESS_CASE_WINDOWS } from './process-cases';
 import { CALC_SENTENCES, CALC_SOURCES, CONVERSIONS } from './calc-cases';
 import { DICTATION_SENTENCES } from './dictation-cases';
+import { secretCases } from './secret-cases';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, keepsBacklog } from '../../src/shared/ipc/channels';
 import { ACCENT_PRESETS } from '../../src/shared/appearance/accent';
 import { HTTP_STATUSES, WINDOW_CODES, WINDOW_NAMES, WINDOW_WORDS } from '../../src/shared/failure';
@@ -416,6 +417,7 @@ export default {
   // The letters that are matched as the letters they are forms of (asMatched), and the "never" rules' cases.
   'letter-forms': LETTER_FORMS,
   'guardian-cases': guardianCases(),
+  'secret-cases': secretCases(),
   'command-registry': allCommands.map(
     ({ id, number, priority = 0, sendsWords = false, group, title, icon, examples }) => ({
       id,

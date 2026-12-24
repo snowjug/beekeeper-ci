@@ -17,6 +17,7 @@ pub mod packs;
 pub mod processes;
 pub mod schema;
 pub mod scroll;
+pub mod secret;
 pub mod security;
 pub mod settings;
 pub mod speech;
