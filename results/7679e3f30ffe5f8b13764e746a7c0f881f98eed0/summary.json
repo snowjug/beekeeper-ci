@@ -1,0 +1,81 @@
+{
+  "source": "5ba35c7677a26dd6bc4dae28e189d95079bbbe5a",
+  "mode": "full",
+  "ok": false,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "success",
+    "windows": "success",
+    "installer": "success",
+    "e2e": "failure"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51517789678",
+  "failures": [
+    {
+      "step": "e2e",
+      "file": "tests/e2e/basics.spec.ts",
+      "count": 1,
+      "tests": [
+        "\"open youtube in brave browser\" opens YouTube in Brave: Error: The effect did not come. The bar showed:"
+      ]
+    },
+    {
+      "step": "e2e",
+      "file": "tests/e2e/basics.spec.ts",
+      "count": 1,
+      "tests": [
+        "\"search the web for cats\" opens the browser: Error: The effect did not come. The bar showed:"
+      ]
+    },
+    {
+      "step": "e2e",
+      "file": "tests/e2e/basics.spec.ts",
+      "count": 1,
+      "tests": [
+        "\"play jazz music on youtube\" opens the browser: Error: The effect did not come. The bar showed:"
+      ]
+    },
+    {
+      "step": "e2e",
+      "file": "tests/e2e/scroll-capture.spec.ts",
+      "count": 1,
+      "tests": [
+        "takes the whole of a web page with a sticky header and a fixed footer: Error: expect(received).toBe(expected) // Object.is equality | Expected: 2 | Received: 1 | Call Log: | - Timeout 150000ms exceeded while waiting on the predicate"
+      ]
+    },
+    {
+      "step": "e2e",
+      "file": "tests/e2e/scroll-capture.spec.ts",
+      "count": 1,
+      "tests": [
+        "takes the whole of a text file in Notepad: Error: expect(received).toBe(expected) // Object.is equality | Expected: 2 | Received: 1 | Call Log: | - Timeout 150000ms exceeded while waiting on the predicate"
+      ]
+    }
+  ],
+  "e2e": {
+    "startTime": "2026-12-24T05:41:59.216Z",
+    "duration": 2359715.918,
+    "expected": 143,
+    "skipped": 9,
+    "unexpected": 5,
+    "flaky": 0
+  },
+  "skipped": [
+    "basics.spec.ts: sets, raises, mutes and unmutes the volume (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: sets the brightness (This screen has no software brightness)",
+    "basics.spec.ts: \"set volume to thirty\" sets it (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: \"set brightness to forty\" sets it (This screen has no software brightness)",
+    "dictation.spec.ts: types the transcript into the app that has the focus and hides the pill (Windows did not give the test window the keyboard focus (locked session?))",
+    "dictation.spec.ts: Esc cancels a running dictation and nothing is recognised or typed (real key press) (Windows did not give the test window the keyboard focus (locked session?))",
+    "dictation.spec.ts: paste mode types through the clipboard and then gives the old clipboard back (Windows did not give the test window the keyboard focus (locked session?))",
+    "dictation.spec.ts: does not type into another app when the focus moved: the text goes to the clipboard (Windows did not give the test window the keyboard focus (locked session?))",
+    "dictation.spec.ts: Alt+Shift+D starts a dictation and the second press finishes it (real key presses) (Windows did not give the test window the keyboard focus (locked session?))"
+  ],
+  "native": [
+    "| ms | first | after idle | warm | budget |\r\n|---|---|---|---|---|\r\n| bar shown | 31 | 31 | - | 100 |\r\n| listening | - | - | - | 300 |\r\n| early start, from the last word | - | - | - | - |\r\n| silence waited | - | - | - | - |\r\n| recognition | - | - | - | - |\r\n| action | - | - | - | - |\r\n| last word to action | - | - | - | 150 |",
+    "- Linux: present=yes pages=success contract=success clippy=success test=success build=success photo=skipped vosk=success sherpa=success bundle=skipped latency=skipped",
+    "- macOS: present=yes pages=success contract=skipped clippy=success test=success build=success photo=success vosk=success sherpa=success bundle=skipped latency=skipped",
+    "- Windows: present=yes pages=success contract=skipped clippy=success test=success build=success photo=success vosk=success sherpa=success bundle=success latency=success\n    | ms | first | after idle | warm | budget |\n    |---|---|---|---|---|\n    | bar shown | 31 | 31 | - | 100 |\n    | listening | - | - | - | 300 |\n    | early start, from the last word | - | - | - | - |\n    | silence waited | - | - | - | - |\n    | recognition | - | - | - | - |\n    | action | - | - | - | - |\n    | last word to action | - | - | - | 150 |\n    latency: start hotkey\n    latency: shown 31\n    latency: start hotkey\n    latency: shown 31\n    app: Not in the Rust app yet: voice:listen"
+  ]
+}
