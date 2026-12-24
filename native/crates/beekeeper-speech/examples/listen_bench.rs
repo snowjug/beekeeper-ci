@@ -5,8 +5,9 @@
 //!
 //! usage: cargo run --release --example listen_bench -- <sherpa library> <Kroko folder> [<libvosk> <Vosk model>] < list
 //!
-//! `list`: one 16-bit mono WAV file per line. BEEKEEPER_LATENCY_BUDGET_MS: fail when the median from the last word to
-//! the decision is more, over the requests that are commands.
+//! `list`: one 16-bit mono WAV file per line; with libvosk and its model, each must say the wake phrase first, and a
+//! missed one fails the run. BEEKEEPER_LATENCY_BUDGET_MS: fail when the median from the last word to the decision is
+//! more, over the requests that are commands.
 
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
@@ -20,11 +21,10 @@ use beekeeper_core::listening::{Event, Listening, Mode, judge};
 use beekeeper_speech::engine::threads;
 use beekeeper_speech::online::Online;
 use beekeeper_speech::vosk::{Model, Vosk};
-use chrono::Utc;
+use chrono::{Local, Utc};
 
 /// The audio the app keeps and the chunks it listens in.
 const CHUNK: f64 = 0.02;
-const NOW: i64 = 1_766_566_800_000;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -48,11 +48,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut ends = Vec::new();
     let mut waits = Vec::new();
     let mut decodes = Vec::new();
+    let mut missed = 0;
     println!("wake_ms\tpartial_ms\tlikely_ms\tend_ms\twait_ms\tdecode_ms\tcommand\twords\tfile");
     for line in std::io::stdin().lock().lines() {
         let file = PathBuf::from(line?);
         let (audio, rate) = read(&file)?;
         let timed = time(&audio, rate, &online, wake.as_ref(), &hotwords)?;
+        missed += usize::from(wake.is_some() && timed.wake.is_none());
         let id = command(&timed.words);
         if let (Some(_), Some(end), Some(wait)) = (id, timed.end, timed.wait) {
             ends.push(end);
@@ -80,13 +82,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ends_count = ends.len();
     let [end, wait, decode] = [ends, waits, decodes].map(|mut times| {
         times.sort_unstable();
-        (times[times.len() / 2], times[times.len() * 9 / 10])
+        (
+            times[times.len() / 2],
+            times[(times.len() * 9).div_ceil(10) - 1],
+        )
     });
     println!(
         "{} commands, median and p90: last word to decision {} and {} ms; of it, silence waited for {} and {} ms; longest \
          decode {} and {} ms",
         ends_count, end.0, end.1, wait.0, wait.1, decode.0, decode.1
     );
+    if missed > 0 {
+        eprintln!("the wake word was missed {missed} times");
+        std::process::exit(1);
+    }
     if let Some(budget) = std::env::var("BEEKEEPER_LATENCY_BUDGET_MS")
         .ok()
         .and_then(|b| b.parse::<i64>().ok())
@@ -100,8 +109,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 fn command(words: &str) -> Option<&'static str> {
     let context = Context {
-        now: NOW,
-        zone: &Utc,
+        now: Utc::now().timestamp_millis(),
+        zone: &Local,
         heard: true,
         turns: &[],
     };
@@ -190,14 +199,14 @@ fn time(
                 break;
             }
         }
+        // The app would never start listening.
         if timed.wake.is_none() {
-            from = 0;
-            clock = 0.0;
+            return Ok(timed);
         }
     }
     let size = (rate / 50) as usize;
     let mut listening = Listening::new(Mode::Command, online.stream(hotwords)?);
-    let judge = |words: &str| judge(Mode::Command, words, NOW, &Utc);
+    let judge = |words: &str| judge(Mode::Command, words, Utc::now().timestamp_millis(), &Local);
     for (at, chunk) in padded[from.min(padded.len())..].chunks(size).enumerate() {
         let arrived = (from + (at + 1) * size) as f64 / f64::from(rate);
         clock = f64::max(clock, arrived);

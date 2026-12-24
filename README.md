@@ -70,7 +70,7 @@ It is also the foundation of something bigger. **The Hive** is the plan to grow 
 
 |                    | A typical cloud assistant             | **Beekeeper**                                                                                                      |
 | ------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| **Your voice**     | Streamed to a server to be understood | Recognised and spoken on your PC; the models stay loaded on mains power and are released when idle on battery      |
+| **Your voice**     | Streamed to a server to be understood | Recognised and spoken on your PC; models stay loaded on mains or with the wake word on, else are freed when idle   |
 | **Hindi**          | Added later, often English first      | Hindi, Hinglish and mixed sentences work in every command, and replies come back in Hindi                          |
 | **Your screen**    | Uploaded to be read                   | Circle to Search and Capture Studio read it with offline OCR; screenshots stay in memory until you save them       |
 | **Privacy**        | An account and telemetry              | No account, no telemetry; every network call is listed in [PRIVACY.md](PRIVACY.md)                                 |
@@ -634,7 +634,8 @@ flowchart LR
 - A command is a small module (`defineCommand`) with a scoring matcher and a `run` that returns UI cards; all services are
   injected, so the commands are unit-tested without Electron. Hindi and Hinglish are normalised into those English
   forms first, and replies are localised afterwards.
-- The speech models live in **worker threads** that the main process starts when you talk and terminates after idle, which
+- The speech models live in **worker threads**. They stay loaded while the wake word is on or the PC is on mains power
+  (microphone allowed); on battery without the wake word the main process terminates them after three idle minutes, which
   returns all of their memory (about 1 GB) to Windows.
 
 <img src="docs/assets/divider.svg" alt="" width="100%">

@@ -1858,14 +1858,16 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   (microphone off) stand for it.
 - It downloads a speech model only when asked (the Download buttons of the bar, of the settings and of the first-run
   screen, and the wake-word switches of those and the tray), into its own data folder, never the Electron app's: the
-  Whisper packs from huggingface.co (redirected to its CDN), the natural voice from the releases of `k2-fsa/sherpa-onnx`
-  on github.com (redirected to githubusercontent.com), and the wake word's model from ccoreilly.github.io or
-  raw.githubusercontent.com. Over https only, redirects too, with the system's certificates. A file takes its name only
-  when its size and SHA-256 are the ones pinned in the source (a part is kept to resume; a whole file that does not match
-  is deleted). The voice's archive is unpacked keeping only its listed files: an entry that points outside refuses the
-  archive, and no link is made. A wake word's archive is checked again before it is unpacked.
-- It opens the microphone only while the wake word is on and the microphone is allowed, and lets it go within a second
-  or two of either being turned off; the sound stays in memory, is heard on this PC, and is not kept.
+  Whisper packs from huggingface.co (redirected to its CDN), the natural voice and the live listening model (Kroko's
+  `sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06`, about 57 MB, which comes with a Whisper download or the wake
+  word) from the releases of `k2-fsa/sherpa-onnx` on github.com (redirected to githubusercontent.com), and the wake
+  word's model from ccoreilly.github.io or raw.githubusercontent.com. Over https only, redirects too, with the system's
+  certificates. A file takes its name only when its size and SHA-256 are the ones pinned in the source (a part is kept to
+  resume; a whole file that does not match is deleted). The voice's and the listening model's archives are unpacked
+  keeping only their listed files: an entry that points outside refuses the archive, and no link is made. A wake word's
+  archive is checked again before it is unpacked.
+- It opens the microphone only while the microphone is allowed and the wake word is on, the bar listens or a dictation
+  runs, and lets it go a couple of seconds after; the sound stays in memory, is heard on this PC, and is not kept.
 - Speech runs on this PC: sherpa-onnx (2.0.1, loaded from beside the program or `BEEKEEPER_SHERPA_LIB`) with the packs
   that it or the Electron app downloaded and checked. A page's recording is taken only while the microphone is allowed,
   at most a minute of it, and is not kept or written anywhere.

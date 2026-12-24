@@ -435,6 +435,52 @@ describe('SpeechEngine lifecycle', () => {
     expect(workers[1]?.requests[0]).toMatchObject({ type: 'loadStt', size: 'base' });
   });
 
+  it('does not swap a model that a transcription waits to load', async () => {
+    let finishLoading = () => {};
+    const { engine, workers, settings } = setup({
+      ready: ['whisper-small', 'whisper-base'],
+      voice: { ttsEngine: 'system' },
+      keepWarm: () => true,
+      handler: (body) =>
+        body.type === 'loadStt' && body.size === 'small'
+          ? new Promise<WorkerResult>((resolve) => {
+              finishLoading = () => resolve(defaultHandler(body));
+            })
+          : defaultHandler(body),
+    });
+    const reading = engine.transcribe({ samples: new Float32Array(speech) });
+    await vi.advanceTimersByTimeAsync(0);
+    settings.voice.whisperModel = 'base';
+    await engine.warm();
+    expect(workers[0]?.alive).toBe(true);
+    finishLoading();
+    await expect(reading).resolves.toMatchObject({ text: 'hello world' });
+  });
+
+  it('creates no worker once disposed', async () => {
+    let failReading = () => {};
+    const { engine, workers, settings } = setup({
+      ready: ['whisper-small', 'whisper-base'],
+      voice: { ttsEngine: 'system' },
+      keepWarm: () => true,
+      handler: (body) =>
+        body.type === 'transcribe'
+          ? new Promise<WorkerResult>((_, reject) => {
+              failReading = () => reject(new Error('worker is gone'));
+            })
+          : defaultHandler(body),
+    });
+    const reading = engine.transcribe({ samples: new Float32Array(speech) });
+    await vi.advanceTimersByTimeAsync(0);
+    settings.voice.whisperModel = 'base';
+    await engine.warm();
+    await engine.dispose();
+    failReading();
+    await expect(reading).rejects.toThrow('worker is gone');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(workers).toHaveLength(1);
+  });
+
   it('preloads only what is installed', async () => {
     const { engine, workers } = setup({ ready: ['whisper-small'] });
     await engine.preload({ tts: true, stt: true });
