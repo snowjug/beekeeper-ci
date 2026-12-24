@@ -17,7 +17,8 @@ two. It writes the file only to keep what its first-run screen or its tray is to
 | 5    | Edge glow while the bar listens                 | done               |
 | 5    | Circle to Search                                | not yet            |
 | 5    | Memory, workflows, bees, guardian, focus mode   | not yet            |
-| 5    | Installer, updates, autostart                   | not yet            |
+| 5    | Start at sign-in (its tray)                     | done               |
+| 5    | Installer, updates                              | not yet            |
 
 The wake word wakes as often as the Electron app's on the same audio (97% of sayings; 7.5% of near-phrases; none in an
 hour of noise). It opens the bar listening, and is paused while the bar is open. It needs the small speech model (see
@@ -38,7 +39,8 @@ nothing and copies instead, unless on Windows Beekeeper itself runs as administr
 It opens at the start until the settings say that it was finished or skipped, and shows the Electron app's screens
 without what the Rust app lacks: no Circle to Search, no "Light" voice and no mention of a settings window. The tray's
 **Welcome tour** and the bar's **Settings** open it again, and the tray's **Listen for the wake word** switches the wake
-word; turned on, its model is downloaded.
+word; turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login" elsewhere) registers this
+app with the system; the Electron app's setting of that name starts only the Electron app.
 
 ## Speech models
 

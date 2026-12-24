@@ -26,6 +26,7 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Theme, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Window, WindowEvent, Wry,
 };
+use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::desk::{self, Desk};
@@ -589,6 +590,27 @@ fn switch_wake_word(app: &AppHandle) {
     });
 }
 
+/// The menu has ticked or cleared the box already: the program is made to start at sign-in, or not, to match.
+fn switch_autostart(app: &AppHandle, switch: &CheckMenuItem<Wry>) {
+    let on = switch.is_checked().unwrap_or(false);
+    let autostart = app.autolaunch();
+    let done = if on {
+        autostart.enable()
+    } else {
+        autostart.disable()
+    };
+    if let Err(error) = done {
+        desk::notify(
+            app,
+            "Beekeeper",
+            &format!("It couldn't be changed: {error}"),
+        );
+        if let Err(error) = switch.set_checked(!on) {
+            eprintln!("The tray could not show the start at sign-in: {error}");
+        }
+    }
+}
+
 /// The first-run screen again, the only settings that this app has a window for. It is not built inside an event
 /// handler, where WebView2 deadlocks.
 fn open_tour(app: &AppHandle) {
@@ -614,6 +636,20 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         None::<&str>,
     )?;
     let tour = MenuItem::with_id(app, "tour", "Welcome tour", true, None::<&str>)?;
+    // The system's own registration is what it shows: the Electron app's setting starts that app, not this one.
+    let at_login = CheckMenuItem::with_id(
+        app,
+        "autostart",
+        if cfg!(windows) {
+            "Start with Windows"
+        } else {
+            "Start at login"
+        },
+        true,
+        app.autolaunch().is_enabled().unwrap_or(false),
+        None::<&str>,
+    )?;
+    let login_switch = at_login.clone();
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -624,6 +660,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             &PredefinedMenuItem::separator(app)?,
             &wake,
             &tour,
+            &at_login,
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
@@ -633,12 +670,13 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         .tooltip("Beekeeper")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id().as_ref() {
+        .on_menu_event(move |app, event| match event.id().as_ref() {
             "open" => toggle(app, "tray"),
             "capture" => capture(app),
             "dictate" => dictation::toggle(app, Source::Tray),
             "wake" => switch_wake_word(app),
             "tour" => open_tour(app),
+            "autostart" => switch_autostart(app, &login_switch),
             "quit" => desk::quit(app),
             _ => {}
         })

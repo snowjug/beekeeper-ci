@@ -1881,6 +1881,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - It shuts down, restarts or puts the PC to sleep only after a yes within two minutes, and then ten seconds later, so
   that the card's Cancel, Esc or "stop" can still end it. The Recycle Bin is emptied only after such a yes. Neither is
   done in read-only mode.
+- It starts at sign-in only when you tick that in its tray, under its own name ("Beekeeper Rust"): in your Run key on
+  Windows, in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; unticked, the entry is removed. No page can ask
+  for it.
 - A screenshot is taken only when a request or the Studio's "New capture" asks for one, of the screen under the pointer,
   with Beekeeper's own windows left out, and saved as a new file in Pictures/Beekeeper (never over another); nothing is
   sent anywhere. "New capture" keeps the picture in memory alone when "Save automatically" is off, unless "Open
