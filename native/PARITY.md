@@ -44,15 +44,15 @@ While the bar listens, the app itself hears (`app/src/listen.rs`) once the strea
 page: the microphone is shared with the wake word, so words said in the same breath as "Hey Beekeeper" are kept. The
 recogniser (Kroko's English streaming model) reads 1.3 s of audio at a time, so words appear as each stretch is read; at a
 pause the app hands it 2 s of silence ahead of time, so that the last words come at once, and reads the sentence again
-if the speaker goes on. The request ends by what was said: after 0.1 s of quiet for a step such as "volume up" or "what
-time is it", 0.3 s for "open youtube", 0.7 s for a search or anything destructive. It is biased to the names of this PC's
+if the speaker goes on. The request ends by what was said: after 0.1 s of quiet for a step such as "volume up" or
+"mute", 0.3 s for "open youtube" or "what time is it", 0.7 s for a search or anything destructive. It is biased to the names of this PC's
 apps, known sites and browsers, and of past requests (from the saved history only, so a private session and "Clear
 history" forget them). Whisper reads again only what is no command (where the language is not set to English: questions,
 Hindi). The model (57 MB, CC-BY-SA, Banafo) comes with a Whisper download or when the wake word is turned on; without it,
 or with Hindi or Azure set, the page records as before. It runs on the CPU (the sherpa-onnx builds have no DirectML, only
 CUDA, and it needs a small part of real time), stays loaded (about 200 MB), and Whisper and the voice stay loaded while
-the wake word is on or the PC is on mains power (about 700 MB with Whisper small). `examples/listen_bench.rs` times the
-whole path on recordings.
+the wake word is on or the PC is on mains power (about 1.2 GB with Whisper small, as the Electron app's README
+measures). `examples/listen_bench.rs` times the whole path on recordings.
 
 History keeps the last 200 requests in the app's own `history.json`, copied from the Electron app's on the first start
 while "Save conversation history" is on; after that the two are apart. A private session (the bar's lock) saves none.
@@ -174,10 +174,10 @@ Measured: the bar is shown 26–54 ms after the shortcut (Windows CI runner, 202
 bar of the Rust app does not listen itself until its voice part lands.
 
 A screenshot's preview and Circle to Search are to be on screen within 150 ms of their shortcut. On Linux (a 1920×1080
-X display without a graphics card, on a busy 8-core machine at load 60) they take a median 121 ms and 148 ms, about
-100 ms of it reading the screen; the first after a start took 250 ms and 151 ms. Before, the first screenshot took
-1.2 s: its window was made then. Their windows are now made at start, the preview comes up before the picture is copied
-and saved, and the picture is encoded with a fast PNG filter.
+X display without a graphics card, on a busy 8-core machine at load 30) they take a median 75 ms and 88 ms, most of it
+reading the screen; the first after a start took 241 ms and 156 ms. Before, the first screenshot took 1.2 s: its window
+was made then. Their windows are now made at start, the preview comes up before the picture is copied and saved, and the
+picture is encoded with a fast PNG filter.
 
 ## What differs per system
 

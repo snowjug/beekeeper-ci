@@ -293,10 +293,15 @@ pub fn ipc(
         "focus:status" => json!({ "active": false }),
         "speech:status" => app.state::<Speech>().status_for(role),
         "speech:ensurePack" => {
+            let state = app.state::<Speech>().ensure_pack(role, &input)?;
             listen::asked(&app, &input);
-            app.state::<Speech>().ensure_pack(role, &input)?
+            state
         }
-        "speech:cancelPack" => app.state::<Speech>().cancel_pack(role, &input)?,
+        "speech:cancelPack" => {
+            let state = app.state::<Speech>().cancel_pack(role, &input)?;
+            listen::paused(&app, &input);
+            state
+        }
         "os:openMicSettings" => {
             let app = app.clone();
             // Off the main thread: opening them can take a few seconds.
