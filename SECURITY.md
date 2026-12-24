@@ -1977,7 +1977,10 @@ the Electron app's (`native/PARITY.md`). Its boundary:
 - Circle to Search reads the picture of the screen on this PC. Its actions, the automatic one of the settings too, copy,
   save (into Pictures/Beekeeper), open Bing or a link, and set a reminder only as long as the overlay is open and no Esc
   or "stop" came since it was asked for; in read-only mode none of them does (a sum is still shown, not copied). A link
-  in the text opens only as a web address, an e-mail address only as a draft to that address alone.
+  in the text opens only as a web address, an e-mail address only as a draft to that address alone. **Ask about this**
+  sends the circled part and the question, with your standing instructions, to your model that can see pictures, only to
+  one on this PC while "Keep questions on this PC" is on or a monthly spending limit is set; the answer is only shown,
+  and Stop, closing the overlay or another question end it.
 - "Scroll capture" turns the mouse wheel only over the window of the picture, brought to the front, and takes only that
   window's part of the screen. It never scrolls a program of the built-in list (password managers, shells, the registry
   editor) or one that a rule says "never" (its title words matched as the Electron app matches them, and held to be
@@ -2017,12 +2020,12 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   stopped. When the words point at the screen ("search for this"), a model on this PC is also given the text selected in
   the program in front (never a password field or a password manager); then every change it calls, and anything it would
   send off this PC, is asked about first, and what comes of that request, or of a later one that is told about it, goes
-  to no cloud model. A password or key in the words or in an earlier exchange (a token, or one given with its name) goes
-  to no model off this PC and into no search of a request that no command reads, and a model's call for such words sends
-  nothing off. One with neither a shape nor a name beside it is not told from other words, and "search for …" searches
-  what it says. Rules are judged on the window's program or the
-  remembered browser that a name comes to, and a step acts only on what was judged, also after a yes (an app by its
-  name, kind, file and what its shortcut starts).
+  to no cloud model. A password or key in the words or in an earlier exchange (a token, or one given with its name, also
+  as said: "my password is …") goes to no model off this PC and into no search of a request that no command reads, and a
+  model's call for such words sends nothing off. One with neither a shape nor a name beside it is not told from other
+  words, and "search for …" searches what it says. Rules are judged on the window's program or the remembered browser
+  that a name comes to, and a step acts only on what was judged, also after a yes (an app by its name, kind, file and
+  what its shortcut starts).
 - A follow-up ("open that in brave", "wahi youtube pe chalao") repeats the earlier command with its own values, which
   are never read as words again, and never points at a step that a model only proposed. What a button names is never
   split into several commands.

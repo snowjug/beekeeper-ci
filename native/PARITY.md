@@ -72,10 +72,10 @@ on Windows only for now: the memory is the Rust app's own `memory.bin`, sealed w
 on when Settings > Memory is; the settings page lists, edits and forgets it. "Open my browser" opens the browser that
 was said ("remember that my browser is Brave").
 
-A workflow saved by the Electron app runs by its voice command, said or typed, while workflows are on, never in a
-private session: a window of the system lists every step, and OK runs them, as Guardian lets each. A value that would be
-asked for, or a tool that only the Electron app has, runs nothing. Keeping, editing, offering and timing workflows stay
-in the Electron app.
+A workflow saved by the Electron app runs by its voice command, said or typed, while workflows are on (Settings >
+Tools), never in a private session: a window of the system lists every step, and OK runs them, as Guardian lets each. A
+value that would be asked for, or a tool that only the Electron app has, runs nothing. Keeping, editing, offering and
+timing workflows stay in the Electron app.
 
 ## Installing and updating
 
@@ -96,26 +96,29 @@ gone. It then removes the Electron app's start at sign-in (once this app's is re
 Electron app that runs anyway is named in a notice, and the shortcuts are taken once it is quit. The settings file is
 shared; notes, timers and history are copied once, from the files the Electron app left. So are the saved keys of your
 models (Azure and the ones you added): Windows opens them for you, and they go into the Credential Manager, each for the
-address it was saved for (a key added to the Electron app later isn't copied). The Clear buttons of the
+address it was saved for (a key added to the Electron app later isn't copied). A notification then says that it is
+running, and, where no model is set up yet, that one is chosen in Settings > AI. The Clear buttons of the
 history (bar and Settings) and of the notes (Settings) also delete the Electron app's copy.
 
 ## Settings
 
 The tray's **Settings**, "open settings" and the bar's **Settings** open the Electron app's settings window with the pages
-of what the Rust app does: General, Voice, Hotkeys, Circle to Search, Capture Studio, Dictation, AI, Memory, Privacy,
-Guardian, Updates and About. A change is written to the settings file at once, and applies to the Rust app from then on. What
+of what the Rust app does: General, Voice, Hotkeys, Circle to Search, Capture Studio, Dictation, Tools (arranging
+windows by voice, on Windows, and running saved workflows), AI, Memory, Privacy, Guardian (how much a model may do on
+its own, rules for apps, read-only mode, the microphone, covering sensitive programs in pictures, private sessions),
+Updates and About. A change is written to the settings file at once, and applies to the Rust app from then on. What
 restricts Beekeeper (the microphone, wake word or dictation turned off, Guardian, privacy, "Keep questions on this PC")
 also applies when the file cannot be written, for as long as the app runs. Rows for what the Rust app lacks are not
 shown.
 
 ## The first-run screen
 
-It opens at the start until the settings say that it was finished or skipped, and shows the Electron app's screens
-without what the Rust app lacks: no "Light" voice and, for now, no mention of Hindi commands, and one screen
-more, **Smart answers**. The tray's **Welcome tour** and the settings' **Replay** open it again, and the tray's **Listen
-for the wake word** switches the wake word; turned on, its model is downloaded. The tray's **Start with Windows**
-("Start at login" elsewhere) and the settings' switch are one setting, `general.startWithWindows`, shared with the
-Electron app: a release build registers itself with the system to match it.
+It opens at the start until the settings say that it was finished or skipped, and shows the Electron app's screens,
+without the "Light" voice (the Rust app has none) and with one screen more, **Smart answers**. The tray's **Welcome
+tour** and the settings' **Replay** open it again, and the tray's **Listen for the wake word** switches the wake word;
+turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login" elsewhere) and the settings'
+switch are one setting, `general.startWithWindows`, shared with the Electron app: a release build registers itself with
+the system to match it.
 
 ## Smart answers
 
@@ -161,6 +164,7 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Switch to an app, close this window                      | done (macOS: switching only)          |
 | Repeat that, copy that, system info, dark mode           | done (Linux dark mode: GNOME)         |
 | "open that in brave" after a search, video or site       | done (not in the Electron app)        |
+| "no, in brave", "brave mein" right after one             | done (not in the Electron app)        |
 | Two or three commands at once ("mute and lock my pc")    | done (not in the Electron app)        |
 | Shut down, restart, sleep                                | done (asks, then 10 s to cancel)      |
 | Empty the Recycle Bin                                    | done (asks first)                     |
@@ -196,7 +200,8 @@ zoomed with the wheel, made see-through, copied, saved and closed; it cannot let
 Circle to Search (its shortcut, "circle to search") freezes the screen under the pointer for a circle, scribble, box or
 tap. Windows' own text recognition reads it, on Windows only. It copies, searches or translates (in the browser) the
 text, copies, saves (into Pictures/Beekeeper) or searches the picture, reads aloud, and opens links, e-mail drafts, phone
-numbers, dates (as reminders) and sums found in the text. Asking AI about the picture and translating in place are not
+numbers, dates (as reminders) and sums found in the text. **Ask about this** asks your model that reads pictures (Settings
+\> AI); with a monthly spending limit, which is not counted here yet, only one on this PC. Translating in place is not
 there yet. Stop, closing it or read-only mode hold back what it would copy, save, open or set.
 
 ## Speed

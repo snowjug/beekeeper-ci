@@ -394,7 +394,7 @@ fn run(
     let mut said = Recorded::default();
     let habits = habits_of(app);
     let judge = |words: &str| judge_now(mode, words, &habits, &apps);
-    let mut heard_first = false;
+    let mut first_chunk = None;
     let mut looked = Instant::now();
     let mut levels = 0u32;
     loop {
@@ -416,7 +416,8 @@ fn run(
             }
             _ => match audio.recv_timeout(Duration::from_millis(100)) {
                 Ok(Audio::Chunk(chunk)) => {
-                    if !std::mem::replace(&mut heard_first, true) {
+                    if first_chunk.is_none() {
+                        first_chunk = Some(Instant::now());
                         latency::reached("listening");
                     }
                     said.push(&chunk, rate);
@@ -453,6 +454,7 @@ fn run(
                 }
                 Event::Likely(words) => heard(Heard::Likely(words)),
                 Event::Final(words) => {
+                    latency::reached("decoded");
                     let dictating = mode == Mode::Dictation;
                     let (text, lang) = settle(app, dictating, &words, said.take(rate));
                     // Reading it again takes a while: it may be unwanted by now.
@@ -462,6 +464,11 @@ fn run(
                     if microphone_off(app) {
                         return Err(MICROPHONE_OFF.to_string());
                     }
+                    // For the latency log: what was waited for, and how far behind the audio this thread is.
+                    let behind = first_chunk.map_or(0, |first| {
+                        first.elapsed().as_millis() as i64 - i64::from(listening.heard_ms())
+                    });
+                    latency::reached(&format!("ended-{:?}-behind{behind}", listening.pace()));
                     latency::reached("recognized");
                     heard(Heard::Final { text, lang });
                 }
@@ -500,6 +507,7 @@ fn settle(
         && let Some(audio) = audio
         && let Some(again) = app.state::<Speech>().reread(&audio, &settings)
     {
+        latency::reached("reread");
         return again;
     }
     (words.to_string(), "en".to_string())

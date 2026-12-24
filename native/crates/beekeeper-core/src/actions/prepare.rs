@@ -4,25 +4,36 @@
 use serde_json::Value;
 
 use super::{Machine, weather};
-use crate::commands::{Context, natural::understand_naturally};
+use crate::commands::{Context, Intent, Zone, natural::understand_naturally};
 
 /// Below this a reading of half-said words is a guess.
 const SURE: f64 = 0.9;
 
+/// What words that are still being said will need (`actions::prepare`), if anything does, so that nothing else is set up
+/// for them.
+pub fn to_prepare(words: &str, now: i64, zone: &dyn Zone) -> Option<Intent> {
+    let context = Context {
+        now,
+        zone,
+        heard: true,
+        turns: &[],
+    };
+    let (intent, _) = understand_naturally(words, &context);
+    // The forecast is what takes a moment; a briefing reads it too.
+    intent.filter(|intent| matches!(intent.id, "weather" | "briefing") && intent.score >= SURE)
+}
+
 /// Gets ready what these words so far will need. Safe to call again and again as more is heard.
 pub fn prepare(words: &str, settings: &Value, machine: &Machine) {
+    let Some(intent) = to_prepare(words, machine.now, machine.zone) else {
+        return;
+    };
     let context = Context {
         now: machine.now,
         zone: machine.zone,
         heard: true,
         turns: &[],
     };
-    let Some(intent) = understand_naturally(words, &context).0 else {
-        return;
-    };
-    // The forecast is what takes a moment; a briefing reads it too.
-    if matches!(intent.id, "weather" | "briefing") && intent.score >= SURE {
-        let run = machine.run(&context, machine.read_only_now, settings);
-        weather::prefetch(&run, &intent.slots);
-    }
+    let run = machine.run(&context, machine.read_only_now, settings);
+    weather::prefetch(&run, &intent.slots);
 }

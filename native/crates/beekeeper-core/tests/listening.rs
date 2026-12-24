@@ -280,20 +280,30 @@ fn a_quiet_word_begun_just_before_the_end_is_heard_out() {
 
 #[test]
 fn a_word_taken_back_when_more_is_heard_keeps_what_follows() {
-    let before = "set a timer for five minutes";
-    let after = "set the timer for five minutes and ten seconds";
-    let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
-    let mut clock = 0;
-    feed(&mut listening, true, 600, &mut clock);
-    feed(&mut listening, false, 100, &mut clock);
-    for _ in 0..8 {
-        listening.push(&[0.01; CHUNK], RATE, &judge);
+    for (before, after) in [
+        (
+            "set a timer for five minutes",
+            "set the timer for five minutes and ten seconds",
+        ),
+        ("open the visual studio", "open visual studio code"),
+        (
+            "set the volume to fifty",
+            "set the volume to fifteen percent",
+        ),
+    ] {
+        let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
+        let mut clock = 0;
+        feed(&mut listening, true, 600, &mut clock);
+        feed(&mut listening, false, 100, &mut clock);
+        for _ in 0..8 {
+            listening.push(&[0.01; CHUNK], RATE, &judge);
+        }
+        let end = feed(&mut listening, false, 3000, &mut clock);
+        assert_eq!(
+            end.last().map(|(_, event)| event.clone()),
+            Some(Event::Final(after.into()))
+        );
     }
-    let end = feed(&mut listening, false, 3000, &mut clock);
-    assert_eq!(
-        end.last().map(|(_, event)| event.clone()),
-        Some(Event::Final(after.into()))
-    );
 }
 
 #[test]
