@@ -1,6 +1,6 @@
 /** The speed check's reading of the Rust app's stage lines (`native/gen/latency.mjs`). */
 import { describe, expect, it } from 'vitest';
-import { measures, requests } from '../../../../native/gen/latency.mjs';
+import { measures, requests, tables } from '../../../../native/gen/latency.mjs';
 
 describe('the latency check', () => {
   it('reads each request from its start line, stages of 0 ms too, and times below zero', () => {
@@ -21,5 +21,21 @@ describe('the latency check', () => {
     // Speech that ends 1400 ms into the recording: the end was taken and acted on before the last word.
     expect(measures(found[0]!, 1400)).toMatchObject({ endOfSpeech: -210, speechToAction: -110 });
     expect(measures(found[1]!, 1400).speechToAction).toBeNull();
+  });
+
+  it('reports screenshots and Circle to Search apart, leaving the columns of the bar alone', () => {
+    const log = [
+      'latency: start capture',
+      'latency: screen-read 40',
+      'latency: studio-shown 120',
+      'latency: start hotkey',
+      'latency: shown 20',
+      'latency: start circle',
+      'latency: circle-shown 90',
+    ].join('\n');
+    const lines = tables(requests(log), 1000);
+    expect(lines).toContain('| bar shown | 20 | - | - | 100 |');
+    expect(lines).toContain('| screenshot | 40 | 120 | 150 |');
+    expect(lines).toContain('| Circle to Search | - | 90 | 150 |');
   });
 });

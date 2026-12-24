@@ -28,6 +28,33 @@ fn each_window_may_call_and_receive_only_its_own_channels() {
 }
 
 #[test]
+fn every_kept_page_that_may_hear_the_settings_or_the_look_is_told() {
+    // The bar is told first; the glow's window is made anew each time; this version has no pin or worker window yet.
+    let elsewhere = ["assistant", "edgeGlow", "pin", "worker"];
+    let roles = [
+        "assistant",
+        "circle",
+        "studio",
+        "onboarding",
+        "settings",
+        "dictation",
+        "edgeGlow",
+        "pin",
+        "worker",
+    ];
+    for event in ["settings:changed", "theme:changed"] {
+        for role in roles {
+            assert!(
+                !ipc::can_receive(role, event)
+                    || elsewhere.contains(&role)
+                    || ipc::KEPT_PAGES.contains(&role),
+                "{role} misses {event}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_window_is_given_only_the_settings_that_its_page_reads() {
     let all = settings::defaults();
     let view = settings::view_for("assistant", &all, |key| key == "speechKey");
