@@ -2,6 +2,7 @@
 //! (`src/main/commands`, `assistantService.submit`). The operating system is behind `Platform`.
 
 mod answers;
+mod briefing;
 mod calc;
 mod close;
 mod confirm;
@@ -491,6 +492,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
     }
     match intent.id {
         "datetime" => info::datetime(slots, run),
+        "briefing" => briefing::briefing(run),
         "battery" => info::battery(slots, run),
         "system-info" => info::system_info(slots, run),
         "define" => define::define(slots, run),
