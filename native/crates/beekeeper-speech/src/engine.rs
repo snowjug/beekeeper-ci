@@ -163,6 +163,11 @@ impl Engine {
         self.library.is_file() && self.size("small").is_some()
     }
 
+    /// Whether the natural voice is there to speak with, and the library to run it.
+    pub fn can_speak(&self) -> bool {
+        self.library.is_file() && self.ready(VOICE_PACK)
+    }
+
     /// The `SpeechState` of the app's pages. A pack is ready only where its library is there to run it.
     pub fn status(&self) -> Value {
         let packs = self.packs.status(self.library.is_file());

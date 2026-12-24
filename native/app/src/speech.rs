@@ -154,6 +154,11 @@ impl Speech {
         self.engine.can_hear()
     }
 
+    /// Whether the natural voice can say a reply.
+    pub fn speaks(&self) -> bool {
+        self.engine.can_speak()
+    }
+
     /// What Whisper makes of a recording at 16 kHz, in the language of the settings: the text and its language.
     pub fn reread(&self, samples: &[f32], settings: &Value) -> Option<(String, String)> {
         if !self.engine.can_hear() {

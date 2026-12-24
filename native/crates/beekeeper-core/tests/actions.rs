@@ -26,7 +26,8 @@ use beekeeper_core::scroll::service::{Screen, Shown};
 use beekeeper_core::scroll::target::ScreenWindow;
 use beekeeper_core::studio::{
     Button, Captures, Delivered, Delivery, Dismiss, Press, Preview, SendTo, Session, cancellation,
-    capture_folder, copy_read_text, save_chosen, search_read_text, take_picture, text_found,
+    capture_folder, copy_read_text, lost_notice, save_chosen, search_read_text, take_picture,
+    text_found,
 };
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -1764,6 +1765,20 @@ fn a_copy_that_read_only_mode_held_back_leaves_nothing_of_the_picture() {
 }
 
 #[test]
+fn a_late_preview_that_came_up_meanwhile_is_told_of_as_there() {
+    // Its own preview, on screen by now or still on its way.
+    let (_, body) = lost_notice(Some(("late", true)), Some("late"));
+    assert!(body.contains("in the preview"), "{body}");
+    let (_, body) = lost_notice(Some(("late", false)), Some("late"));
+    assert!(body.contains("slow to open"), "{body}");
+    // Another capture's preview is no help, nor is none.
+    for open in [Some(("other", true)), None] {
+        let (_, body) = lost_notice(open, Some("late"));
+        assert!(body.contains("no preview is up"), "{open:?}: {body}");
+    }
+}
+
+#[test]
 fn new_capture_writes_nothing_once_ended_or_read_only() {
     let never = || false;
     // Ended before the screen is read: it is not read.
@@ -2553,9 +2568,18 @@ fn a_rung_alarm_and_short_answers_are_understood() {
         "stop the alarm",
         "stop the alarm now",
         "hey, stop the alarm",
+        "Please Beekeeper, stop the alarm",
+        "stop the alarm, now",
+        "stop the alarm please now",
+        "alright, Hey Beekeeper, snooze",
     ] {
         let quiet = send(&fake, &kept, stop, &json!({}));
-        assert_eq!(quiet["cards"][0]["title"], "No alarm is ringing", "{stop}");
+        let title = if stop.ends_with("snooze") {
+            "I can't snooze"
+        } else {
+            "No alarm is ringing"
+        };
+        assert_eq!(quiet["cards"][0]["title"], title, "{stop}");
     }
     for (answer, minutes) in [("five", 5), ("hey, five", 5), ("ten minutes now", 10)] {
         send(&fake, &kept, "set a timer", &json!({}));
@@ -3638,6 +3662,16 @@ fn windows_are_arranged_while_that_is_on() {
     assert_eq!(
         fake.log.take(),
         [half(2, 0), half(2, 0), half(1, 960), "undo".to_string()]
+    );
+
+    // "show desktop" needs no switch, and can be put back.
+    let shown = send(&fake, &kept, "show desktop", &json!({}));
+    assert_eq!(shown["cards"][0]["title"], "Showing the desktop", "{shown}");
+    let back = shown["cards"][0]["actions"][0]["text"].as_str().unwrap();
+    send_from(&fake, &kept, "chip", back, &json!({}));
+    assert_eq!(
+        fake.log.take(),
+        ["move 1 Minimize", "move 2 Minimize", "undo"]
     );
 
     let locked = json!({ "tools": { "windows": true }, "guardian": { "readOnly": true } });

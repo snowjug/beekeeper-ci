@@ -194,6 +194,28 @@ pub enum Delivered {
     Lost,
 }
 
+/// What is told of a picture that was neither saved nor copied (`Delivered::Lost`), from the preview that is up now (its
+/// id and whether it is on screen) and the capture's own: a late one may have come up meanwhile.
+pub fn lost_notice(
+    open: Option<(&str, bool)>,
+    preview: Option<&str>,
+) -> (&'static str, &'static str) {
+    match open.filter(|(id, _)| Some(*id) == preview) {
+        Some((_, true)) => (
+            "Screenshot not saved",
+            "It was not copied either: use Save or Copy in the preview.",
+        ),
+        Some((_, false)) => (
+            "Screenshot not saved",
+            "Its preview is slow to open, and it was not copied either.",
+        ),
+        None => (
+            "Screenshot not kept",
+            "It was not saved or copied, and no preview is up. Take it again.",
+        ),
+    }
+}
+
 /// What came of the clipboard.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Clipboard {

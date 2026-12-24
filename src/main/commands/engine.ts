@@ -23,8 +23,19 @@ const SCORE_EPSILON = 1e-9;
 /** A score from which a command is sure of the words. */
 const SURE_SCORE = 0.9;
 /** Greetings before a request ("hey there, open chrome"), and "now" after it ("take a screenshot now"): read without them when no command is sure with them. */
-export const GREETING = /^\s*(?:(?:hey|hi|hello|yo|alright|all right)(?:\s+there)?[\s,]+)+/i;
-export const NOW = /\s+now$/;
+const GREETING = /^\s*(?:(?:hey|hi|hello|yo|alright|all right)(?:\s+there)?[\s,]+)+/i;
+const NOW = /\s+now$/;
+
+/** The words without greetings before them and "now" after them, however one hides another ("alright, hey beekeeper, stop it, now"). */
+export function plainRequest(words: string): string {
+  let text = normalizeInput(words.replace(GREETING, '')).text;
+  for (let pass = 0; pass < 3; pass += 1) {
+    const next = normalizeInput(text.replace(GREETING, '').replace(NOW, '')).text;
+    if (next === text) break;
+    text = next;
+  }
+  return text;
+}
 
 /** The words without the greetings before them, as read and as written ("Hey Beekeeper, alright, Rename my files" as "Rename my files"); `input` itself when nothing is taken off. */
 function ungreeted(input: NormalizedInput): NormalizedInput {

@@ -298,6 +298,24 @@ fn a_reply_not_said_lets_a_hidden_page_neither_claim_to_speak_nor_ask_for_more()
 }
 
 #[test]
+fn a_reply_said_in_the_pages_own_voice_is_waited_for() {
+    let mut bar = Bar::default();
+    bar.show(0);
+    bar.gave_microphone();
+    let asked = bar.request_started();
+    bar.request_ended(asked, true);
+    bar.set_own_voice(true);
+    bar.hide(bar.busy());
+    assert_eq!(bar.renewal(100, bar.busy()), Some(false));
+    // The Windows voice: no synthesis tells of it.
+    bar.set_speaking(true);
+    assert_eq!(bar.renewal(100 + REPLY_SETTLE_MS, bar.busy()), Some(false));
+    bar.set_speaking(false);
+    bar.set_speaking(true);
+    assert!(!bar.speaking(), "said once");
+}
+
+#[test]
 fn a_reply_made_for_a_hidden_page_is_waited_for_while_its_voice_is_made() {
     let mut bar = Bar::default();
     bar.show(0);

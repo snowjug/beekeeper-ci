@@ -147,7 +147,12 @@ describe('adding time to a timer', () => {
     for (const words of ['add 5 minutes to the timer', 'add 2 minutes to the tea timer']) {
       expect(timerCommand.match(normalizeInput(words), h.parseContext([])), words).toBeNull();
     }
-    for (const words of ['add a 5 minute timer', 'add a 5 minute timer to make tea']) {
+    for (const words of [
+      'add a 5 minute timer',
+      'add a 5 minute timer to make tea',
+      'add a timer for 5 minutes to make tea',
+      'add 5 minutes to a timer called tea',
+    ]) {
       expect(timerCommand.match(normalizeInput(words), h.parseContext([])), words).not.toBeNull();
     }
   });

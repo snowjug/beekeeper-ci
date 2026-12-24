@@ -189,6 +189,8 @@ pub struct Bar {
     /// say one, as work from before it made a reply or its voice.
     awaits_voice: bool,
     may_say: bool,
+    /// The page may say a reply in a voice of its own (Windows', say), of which only its word tells.
+    own_voice: bool,
 }
 
 impl Bar {
@@ -295,17 +297,26 @@ impl Bar {
 
     /// Whether the page says a reply now (`assistant:setSpeaking`). Its word counts only while work is under way for it,
     /// or for a reply that was made and not yet said to its end; while the bar is hidden, only for one that came of work
-    /// from before it went. So no page keeps a hidden bar's microphone by saying that it speaks.
+    /// from before it went, or said once in the page's own voice. So no page keeps a hidden bar's microphone by saying
+    /// that it speaks.
     pub fn set_speaking(&mut self, speaking: bool) {
         if self.speaking && !speaking {
             self.reply_unsaid = false;
             self.may_say = false;
+        }
+        if speaking && !self.visible && self.own_voice {
+            self.may_say |= std::mem::take(&mut self.awaits_voice);
         }
         let may = match self.visible {
             true => self.reply_unsaid || self.in_flight > 0,
             false => self.may_say || self.owed > 0,
         };
         self.speaking = speaking && (self.speaking || may);
+    }
+
+    /// Whether the page may say a reply in a voice of its own, as the settings have it now.
+    pub fn set_own_voice(&mut self, own_voice: bool) {
+        self.own_voice = own_voice;
     }
 
     pub fn speaking(&self) -> bool {

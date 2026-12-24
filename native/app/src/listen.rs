@@ -14,7 +14,7 @@ use beekeeper_core::apps::{InstalledApp, site_names};
 use beekeeper_core::dictation::reads_again;
 use beekeeper_core::hotwords::{PastNames, hotwords};
 use beekeeper_core::listener::Audio;
-use beekeeper_core::listening::{Event, FEED_RATE, Feed, Listening, Recorded, feed, judge, lag_ms};
+use beekeeper_core::listening::{Event, FEED_RATE, Feed, Listening, Recorded, feed, judge};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::packs::Packs;
 use beekeeper_core::reflex::Habits;
@@ -365,8 +365,8 @@ fn run(
     }
     let ears = app.state::<Ears>();
     // The microphone first: what is said while the recogniser still loads is kept.
-    let (audio, rate, _guard, back) = match fed {
-        Some(audio) => (audio, FEED_RATE, None, 0),
+    let (audio, rate, _guard) = match fed {
+        Some(audio) => (audio, FEED_RATE, None),
         None => {
             let back = if mode == Mode::Command {
                 ears.back()
@@ -374,7 +374,7 @@ fn run(
                 BEFORE_MS
             };
             let (audio, rate, guard) = ears.tap(CHUNK_MS, back)?.split();
-            (audio, rate, Some(guard), back)
+            (audio, rate, Some(guard))
         }
     };
     let Some(recogniser) = ears.loaded(control) else {
@@ -394,7 +394,7 @@ fn run(
     let mut said = Recorded::default();
     let habits = habits_of(app);
     let judge = |words: &str| judge_now(mode, words, &habits, &apps);
-    let mut first_chunk = None;
+    let mut heard_first = false;
     let mut looked = Instant::now();
     let mut levels = 0u32;
     loop {
@@ -416,8 +416,7 @@ fn run(
             }
             _ => match audio.recv_timeout(Duration::from_millis(100)) {
                 Ok(Audio::Chunk(chunk)) => {
-                    if first_chunk.is_none() {
-                        first_chunk = Some(Instant::now());
+                    if !std::mem::replace(&mut heard_first, true) {
                         latency::reached("listening");
                     }
                     said.push(&chunk, rate);
@@ -436,11 +435,13 @@ fn run(
                 return Err(MICROPHONE_OFF.to_string());
             }
         }
-        // For the latency log: how far behind the audio this thread was, before any second reading.
-        let behind = first_chunk.map_or(0, |first| {
-            let since = u64::try_from(first.elapsed().as_millis()).unwrap_or(u64::MAX);
-            lag_ms(since, listening.heard_ms(), back)
-        });
+        // For the latency log: how far behind the audio this thread is when the end comes, before any second reading:
+        // what waits to be read, which is nothing when it keeps up.
+        let behind = if listening.is_over() {
+            audio.try_iter().count() as u64 * u64::from(CHUNK_MS)
+        } else {
+            0
+        };
         for event in events {
             if control.load(Ordering::Acquire) == CANCEL {
                 return Ok(());
