@@ -586,6 +586,8 @@ impl Platform for SystemPlatform {
         if !path.exists() {
             return Ok(());
         }
+        // Asked again right before it: read-only mode may be switched on between two files.
+        process::check_change()?;
         if self.holding(path).is_some() && trash::delete(path).is_ok() {
             Ok(())
         } else {
