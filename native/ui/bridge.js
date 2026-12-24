@@ -135,6 +135,9 @@
         if (early.length > 0) queueMicrotask(flush);
         return () => set.delete(listener);
       },
+      usable() {
+        tauri.core.invoke('page_usable');
+      },
     }),
   });
 })();

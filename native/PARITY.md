@@ -177,7 +177,7 @@ for everyday commands (below zero when the app starts before the last word), and
 no slower than any other. CI times them on real Windows: a synthesized request is played into a fake microphone, two
 more are typed, and the app, started with `BEEKEEPER_LATENCY=1`, prints when each step was reached
 (`native/gen/latency.mjs`), and when its setup was done and the bar could be used (`setup`, `ready`: the cold start,
-under 1 s on the owner's budget).
+under 1 s on the owner's budget; `ready` once the bar's page has its settings and is drawn).
 
 | What made the Electron app slow (measured)                 | The Rust app                                           |
 | ---------------------------------------------------------- | ------------------------------------------------------ |
