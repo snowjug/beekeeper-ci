@@ -15,13 +15,14 @@ export interface CircleActionDeps {
 }
 
 const DEFAULT_REMINDER_HOUR = 9;
+/** A whole ISO date or date-time, as smart actions write it: a zone that cannot be one makes it no date. */
 const ISO_DATE =
-  /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?/;
+  /^(\d{4})-(\d{2})-(\d{2})(?:T([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(?:\.\d+)?)?([Zz]|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?$/;
 const OPENABLE = /^(https?:\/\/[^\s]+|mailto:[^\s]+)$/i;
 
 /** The minutes east of UTC that "Z", "+05:30" or "-0800" names. */
 function zoneOffset(zone: string): number {
-  if (zone === 'Z') return 0;
+  if (zone.toUpperCase() === 'Z') return 0;
   const minutes = Number(zone.slice(1, 3)) * 60 + Number(zone.slice(-2));
   return zone.startsWith('-') ? -minutes : minutes;
 }

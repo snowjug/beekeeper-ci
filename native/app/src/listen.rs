@@ -16,6 +16,7 @@ use beekeeper_core::listener::Audio;
 use beekeeper_core::listening::{Event, Listening, Recorded, judge};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::packs::Packs;
+use beekeeper_core::reflex::Habits;
 use beekeeper_core::speech::{LISTENING_PACK, listening_catalog};
 use beekeeper_platform::{Https, SystemPlatform};
 use beekeeper_speech::engine::threads;
@@ -357,7 +358,14 @@ fn run(
         .map_err(|error| error.to_string())?;
     let mut listening = Listening::new(mode, stream);
     let mut said = Recorded::default();
-    let judge = |words: &str| judge_now(mode, words);
+    let habits = habits_of(app);
+    let judge = |words: &str| {
+        let (pace, command) = judge_now(mode, words);
+        match command {
+            true => (habits.pace(words, pace), command),
+            false => (pace, command),
+        }
+    };
     let mut heard_first = false;
     let mut looked = Instant::now();
     let mut levels = 0u32;
@@ -454,6 +462,19 @@ fn settle(app: &AppHandle, words: &str, audio: Option<Vec<f32>>) -> (String, Str
         return again;
     }
     (words.to_string(), "en".to_string())
+}
+
+/// What he habitually asks for, so that it ends without a wait for more; nothing in a private session or without a
+/// saved history.
+fn habits_of(app: &AppHandle) -> Habits {
+    let Some(desk) = app.try_state::<Desk>() else {
+        return Habits::default();
+    };
+    if !app.state::<Shell>().keeps_history() {
+        return Habits::default();
+    }
+    let (rows, _) = lock(&desk.history).list(None, None);
+    Habits::learn(&rows)
 }
 
 /// The names that the recogniser is biased to: those of past requests (none in a private session, or with no saved

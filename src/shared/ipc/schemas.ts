@@ -318,6 +318,7 @@ export const invokeSchemas = {
     output: out<CircleTranslateResult>(),
   },
   'circle:stopTranslate': { input: z.void(), output: z.void() },
+  'circle:closing': { input: z.object({ sessionId: identifier }), output: z.void() },
   'circle:close': { input: z.void(), output: z.void() },
 
   'privacy:clearNotes': { input: z.void(), output: out<number>() },

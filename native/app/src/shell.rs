@@ -734,10 +734,12 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 /// The capture shortcut and the tray's "Capture screen": Capture Studio's "New capture", without the bar.
 fn capture(app: &AppHandle) {
     latency::start("capture");
+    // Taken now: a "stop" while it waits for a worker ends it too.
+    let pressed = app.state::<Desk>().stops.confirmed();
     let app = app.clone();
     // Off the main thread: taking the picture waits for it to move the windows out of the way.
     tauri::async_runtime::spawn_blocking(move || {
-        if let Err(why) = studio::take(&app) {
+        if let Err(why) = studio::take(&app, pressed) {
             desk::notify(&app, "Screenshot not taken", &why);
         }
     });
@@ -1105,6 +1107,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(Wake::new(app, &models, electron_data()));
     app.manage(Speech::open(app, &models, electron_data().as_deref()));
     app.manage(Models::open(app, &data, &models));
+    let asking = app.clone();
+    app.state::<SystemPlatform>()
+        .models_with(move |settings| asking.state::<Models>().providers(settings));
     let settings = app.state::<Shell>().settings();
     app.state::<Models>().follow(app, &settings);
     app.manage(listen::Ears::new(app, &models));

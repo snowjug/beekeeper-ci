@@ -5,13 +5,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use beekeeper_core::actions::Platform as _;
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::local_model::{LocalModel, PACK, local_model};
 use beekeeper_core::packs::Packs;
 use beekeeper_core::setup::{self, Choice};
+use beekeeper_core::smart::{self, guard};
 use beekeeper_platform::keys::KeyStore;
 use beekeeper_platform::llm_server::{LlmServer, unpack};
-use beekeeper_platform::{Https, KeyCheck, check_key, ollama_models};
+use beekeeper_platform::{Https, KeyCheck, SystemPlatform, check_key, ollama_models};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
@@ -65,6 +67,17 @@ fn wanted(settings: &Value) -> bool {
 impl Local {
     fn folder(&self) -> Option<PathBuf> {
         self.packs.folder(PACK)
+    }
+
+    /// The app's own model as the smart path asks it.
+    fn provider(&self, server: &LlmServer) -> Provider {
+        Provider {
+            id: "local".to_string(),
+            base_url: server.base_url(),
+            model: self.model.name.clone(),
+            key: Some(server.key().to_string()),
+            local: true,
+        }
     }
 
     /// Unpacks the server and starts it, then waits until the model is loaded.
@@ -216,8 +229,13 @@ impl Models {
                 let settings = app.state::<Shell>().settings();
                 let mut server = lock(&local.server);
                 server.starting = false;
+                let mut warm = None;
                 match started {
-                    Ok(running) if wanted(&settings) => server.running = Some(running),
+                    Ok(running) if wanted(&settings) => {
+                        let may_act = guard::may_act(&settings);
+                        warm = Some(smart::warm_up(&local.provider(&running), may_act));
+                        server.running = Some(running);
+                    }
                     Ok(_) => {}
                     Err(why) => {
                         eprintln!("The model server: {why}");
@@ -226,6 +244,11 @@ impl Models {
                 }
                 drop(server);
                 shell::on_main(&app, tell);
+                // Read ahead, so that the first request is as quick as the next.
+                if let Some(post) = warm {
+                    let platform = app.state::<SystemPlatform>();
+                    let _ = platform.post_lines(&post, &mut |_| true);
+                }
             });
         if let Err(error) = started {
             eprintln!("The model server cannot be started: {error}");
@@ -233,18 +256,11 @@ impl Models {
     }
 
     /// The models that the smart path asks, best first (`llm::providers`): the app's own where its server is ready.
-    #[allow(dead_code)] // The smart path asks it.
     pub fn providers(&self, settings: &Value) -> Vec<Provider> {
         let own = self.local.as_ref().and_then(|local| {
             let mut server = lock(&local.server);
             let running = server.running.as_mut()?;
-            running.running().then(|| Provider {
-                id: "local".to_string(),
-                base_url: running.base_url(),
-                model: local.model.name.clone(),
-                key: Some(running.key().to_string()),
-                local: true,
-            })
+            running.running().then(|| local.provider(running))
         });
         llm::providers(settings, |name, address| self.keys.get(name, address), own)
     }
