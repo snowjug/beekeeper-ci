@@ -2,10 +2,10 @@
 //! there, and what the results' buttons open. The overlay works in its own logical pixels (DIPs), the picture in the
 //! screen's.
 
-use chrono::{NaiveDate, TimeZone};
+use chrono::{NaiveDate, NaiveDateTime, TimeZone};
 use serde_json::{Value, json};
 
-use crate::actions::encode_component;
+use crate::actions::{Platform, SystemError, encode_component};
 use crate::bar::Rect;
 use crate::commands::info::math::{self, Read};
 use crate::commands::words::format_number;
@@ -398,6 +398,16 @@ fn reminder_time<Z: TimeZone>(iso: &str, now: i64, zone: &Z) -> Option<i64> {
         .earliest()?
         .timestamp_millis();
     (at > now).then_some(at)
+}
+
+/// "Save image": into Pictures/Beekeeper, as the overlay and PRIVACY.md say, not into the folder set for screenshots.
+/// The path it was saved at.
+pub fn save_image(
+    platform: &dyn Platform,
+    png: &[u8],
+    now: NaiveDateTime,
+) -> Result<String, SystemError> {
+    platform.save_picture(&format!("Circle-{}", now.format("%Y-%m-%d-%H-%M-%S")), png)
 }
 
 /// What one of the smart actions found in the text does.

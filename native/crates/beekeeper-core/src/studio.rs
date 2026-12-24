@@ -2,12 +2,12 @@
 //! edits; what touches the disk or the clipboard is done here, for the open picture only.
 
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
 
-use crate::actions::{Picture, Platform, SystemError};
+use crate::actions::{Picture, Platform, SystemError, Ticket};
 
 const PNG_START: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -44,6 +44,17 @@ pub fn take_picture(
         return Err(read_only_refusal());
     }
     Ok(Some(picture))
+}
+
+/// Whether what is still to be written of a capture with a preview is cancelled. Esc or "stop" (`stop`) cancels it at
+/// any time; whatever else ends it (`ended`: the Studio's closing or a later capture) only while its preview has not
+/// been on screen (`shown`), since closing a preview keeps what it showed.
+pub fn cancellation<'a>(
+    stop: &'a Ticket,
+    shown: &'a AtomicBool,
+    ended: &'a dyn Fn() -> bool,
+) -> impl Fn() -> bool + 'a {
+    move || stop.ended() || (!shown.load(Ordering::SeqCst) && ended())
 }
 
 /// The captures for Capture Studio, numbered as they are asked for: a later one ends what the earlier would show.
