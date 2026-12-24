@@ -10,11 +10,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
 };
 
+use crate::process::check_change;
+
 const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
 /// Sets dark (`Some(true)`) or light colours, or toggles; true when they are dark now.
 pub(crate) fn set(dark: Option<bool>) -> Result<bool, SystemError> {
     let dark = dark.unwrap_or_else(|| read("AppsUseLightTheme") != Some(0));
+    check_change()?;
     for name in ["AppsUseLightTheme", "SystemUsesLightTheme"] {
         write(name, u32::from(!dark))?;
     }

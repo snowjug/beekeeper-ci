@@ -11,6 +11,7 @@ mod process;
 pub mod screen;
 pub mod shortcut;
 mod system_info;
+pub mod takeover;
 pub mod typing;
 mod wallpaper;
 
@@ -58,7 +59,7 @@ use beekeeper_core::studio::Captures;
 
 pub use clipboard::copy_text;
 pub use http::Https;
-pub use process::stopping;
+pub use process::{holding, stopping};
 #[cfg(windows)]
 pub use windows::{borderless, composed, packaged_apps};
 

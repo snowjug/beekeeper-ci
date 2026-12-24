@@ -12,7 +12,7 @@ use core_graphics::display::{CGDisplay, CGRect};
 use core_graphics::event::CGEvent;
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 
-use crate::process::{run, start};
+use crate::process::{check_change, run, start};
 use crate::typing::TypingSystem;
 use crate::{Front, SystemPlatform, apps, parse, screen, step, unsupported};
 
@@ -136,6 +136,7 @@ pub(crate) fn set_dark_mode(_: &SystemPlatform, dark: Option<bool>) -> Result<bo
         Some(false) => "false",
         None => "not dark mode",
     };
+    check_change()?;
     let now = about_programs(&format!(
         "tell application \"System Events\" to tell appearance preferences\n\
          set dark mode to {to}\n\
@@ -178,6 +179,7 @@ pub(crate) fn close_windows(
     programs: &[RunningProcess],
 ) -> Result<Vec<u32>, SystemError> {
     for program in programs {
+        check_change()?;
         about_programs(&format!(
             "tell application \"System Events\" to set found to bundle identifier of (first process whose unix id \
              is {})\n\
@@ -215,6 +217,7 @@ pub(crate) fn end_process(program: &RunningProcess) -> Result<(), SystemError> {
     if still.trim() != program.name {
         return Ok(());
     }
+    check_change()?;
     let killed = run("/bin/kill", &["-KILL", &program.pid.to_string()], TIMEOUT)?;
     if killed.success {
         Ok(())
@@ -252,6 +255,7 @@ pub(crate) fn set_volume(platform: &SystemPlatform, percent: u8) -> Result<Volum
     } else {
         ""
     };
+    check_change()?;
     script(&format!("set volume output volume {percent}{unmute}"))?;
     volume(platform)
 }
@@ -259,12 +263,14 @@ pub(crate) fn set_volume(platform: &SystemPlatform, percent: u8) -> Result<Volum
 pub(crate) fn adjust_volume(platform: &SystemPlatform, delta: i16) -> Result<Volume, SystemError> {
     let (percent, unmute) = step(volume(platform)?, delta);
     let unmute = if unmute { " without output muted" } else { "" };
+    check_change()?;
     script(&format!("set volume output volume {percent}{unmute}"))?;
     volume(platform)
 }
 
 pub(crate) fn set_muted(platform: &SystemPlatform, muted: bool) -> Result<Volume, SystemError> {
     let with = if muted { "with" } else { "without" };
+    check_change()?;
     script(&format!("set volume {with} output muted"))?;
     volume(platform)
 }
@@ -311,6 +317,7 @@ pub(crate) fn control_media(
         (MediaAction::Next, _) => "next track",
         (MediaAction::Previous, _) => "previous track",
     };
+    check_change()?;
     Ok(if tell(player, command)?.success {
         MediaOutcome::Done
     } else {
@@ -328,6 +335,7 @@ pub(crate) fn close_front(_: &Front) -> Result<(), SystemError> {
 }
 
 pub(crate) fn activate(_: &SystemPlatform, program: &RunningProcess) -> Result<(), SystemError> {
+    check_change()?;
     about_programs(&format!(
         "tell application \"System Events\" to set frontmost of (first process whose unix id is {}) to true",
         program.pid

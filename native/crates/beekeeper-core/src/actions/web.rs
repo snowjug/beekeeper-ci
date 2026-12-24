@@ -88,6 +88,10 @@ fn not_opened(run: &Run, browser: Option<Browser>) -> Outcome {
     let Some(browser) = browser else {
         return run.browser_failure();
     };
+    // Switched on while the browser was looked for: it was not started.
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
     let title = format!("I couldn't open {}", browser.title());
     Outcome {
         cards: vec![run.status("error", "web", &title, Some("Is it installed?"))],

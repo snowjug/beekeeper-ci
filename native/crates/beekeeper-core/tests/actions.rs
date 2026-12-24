@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use beekeeper_core::actions::{
-    Battery, Confirmations, ErrorKind, FetchError, HistoryBook, Machine, MediaAction, MediaOutcome,
-    NoteBook, Outcome, Pending, Picture, Platform, PowerAction, Run, SettingsPage, Stops,
-    SystemError, SystemInfo, Ticket, TimerBook, Volume, WeatherCache, answer, confirm,
+    Battery, Browser, Confirmations, ErrorKind, FetchError, HistoryBook, Machine, MediaAction,
+    MediaOutcome, NoteBook, Outcome, Pending, Picture, Platform, PowerAction, Run, SettingsPage,
+    Stops, SystemError, SystemInfo, Ticket, TimerBook, Volume, WeatherCache, answer, confirm,
     counted_down, forget, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
@@ -44,6 +44,8 @@ struct Fake {
     no_copy: bool,
     /// Read-only mode is switched on while the bin is counted.
     read_only_while_counting: Option<Arc<AtomicBool>>,
+    /// Read-only mode is switched on while the browser or the screen is looked for, which then is not changed.
+    read_only_while_looking: Option<Arc<AtomicBool>>,
     /// Esc is pressed while an app is started, which then does not start.
     launch_stopped: Option<Stops>,
 }
@@ -92,8 +94,23 @@ impl Platform for Fake {
         Ok(None)
     }
     fn set_brightness(&self, percent: u8) -> Result<u8, SystemError> {
+        if let Some(read_only) = &self.read_only_while_looking {
+            read_only.store(true, Ordering::SeqCst);
+            return Err(SystemError::new(
+                ErrorKind::ReadOnly,
+                "Read-only mode is on.",
+            ));
+        }
         self.note(format!("brightness {percent}"));
         Err(SystemError::new(ErrorKind::Unsupported, "no"))
+    }
+    fn open_in(&self, browser: Browser, url: &str) -> bool {
+        if let Some(read_only) = &self.read_only_while_looking {
+            read_only.store(true, Ordering::SeqCst);
+            return false;
+        }
+        self.note(format!("open in {} {url}", browser.title()));
+        true
     }
     fn battery(&self) -> Result<Battery, SystemError> {
         Ok(Battery {
@@ -1963,6 +1980,39 @@ fn a_late_answer_does_not_become_the_latest_question() {
     }
     let answered = send(&fake, &kept, "buy milk", &json!({}));
     assert_eq!(answered["cards"][0]["title"], "Note saved");
+}
+
+#[test]
+fn read_only_switched_on_while_a_change_is_looked_for_is_what_is_told() {
+    for text in [
+        "set brightness to 30",
+        "open youtube in brave",
+        "search for cats in firefox",
+    ] {
+        let read_only = Arc::new(AtomicBool::new(false));
+        let fake = Fake {
+            read_only_while_looking: Some(Arc::clone(&read_only)),
+            ..Fake::default()
+        };
+        let kept = Kept::default();
+        let now = || read_only.load(Ordering::SeqCst);
+        let result = with_machine(&fake, &kept, &kept.stops.request(), &now, |machine| {
+            submit(
+                &json!({ "text": text, "source": "text" }),
+                &json!({}),
+                machine,
+            )
+        })
+        .unwrap();
+        let titles: Vec<&str> = result["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|card| card["title"].as_str())
+            .collect();
+        assert_eq!(titles, ["Read-only mode is on"], "{text}");
+        assert!(fake.log.borrow().is_empty(), "{text}");
+    }
 }
 
 #[test]

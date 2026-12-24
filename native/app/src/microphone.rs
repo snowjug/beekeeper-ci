@@ -19,7 +19,12 @@ pub fn permission(app: &AppHandle, role: &str, kind: PermissionKind) -> Permissi
             )
     };
     match kind {
-        PermissionKind::Microphone if allowed() => PermissionResponse::Allow,
+        PermissionKind::Microphone if allowed() => {
+            if role == shell::ASSISTANT {
+                app.state::<Shell>().gave_microphone();
+            }
+            PermissionResponse::Allow
+        }
         PermissionKind::Microphone | PermissionKind::Camera | PermissionKind::DisplayCapture => {
             PermissionResponse::Deny
         }

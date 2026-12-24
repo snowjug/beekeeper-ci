@@ -98,6 +98,7 @@ pub trait Ports {
     fn sleep(&self, ms: u64);
     fn stop_assistant_listening(&self);
     fn pause_wake(&self, paused: bool);
+    /// Whether the pill's page records now, which is what gives it the microphone: not while the app hears itself.
     fn mic_active(&self, active: bool);
     /// Shows the pill near `target` without the keyboard; false when its page does not come up.
     fn show_pill(&self, target: Option<&Target>) -> bool;
@@ -397,11 +398,13 @@ impl<P: Ports> Dictation<P> {
                 drop(state);
                 return self.give_back_escape();
             };
-            session.mic_on = true;
+            session.mic_on = !hears;
             session.hearing = hears;
             session.started_at = self.ports.now();
             session.silence_ms = silence_ms;
-            self.ports.mic_active(true);
+            if !hears {
+                self.ports.mic_active(true);
+            }
             state.phase = Phase::Listening;
             // A pill that only shows what the app hears takes no microphone.
             state.recorded |= !hears;

@@ -15,6 +15,7 @@ pub mod ipc;
 pub mod listener;
 pub mod listening;
 pub mod llm;
+pub mod login;
 pub mod pace;
 pub mod packs;
 pub mod processes;
