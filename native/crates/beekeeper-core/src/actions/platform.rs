@@ -115,6 +115,10 @@ impl Browser {
 pub trait Platform {
     /// Opens an http(s) address in the default browser; false when it could not.
     fn open_url(&self, url: &str) -> bool;
+    /// The program that `open_url` starts for this address, as the system says ("msedge"); None when it cannot be told.
+    fn default_browser(&self, _url: &str) -> Option<String> {
+        None
+    }
     /// The models to ask, best first (`llm::providers`), with the keys that the system keeps and the app's own model
     /// server while it runs; without either, only a server on this PC that asks for no key.
     fn providers(&self, settings: &Value) -> Vec<Provider> {

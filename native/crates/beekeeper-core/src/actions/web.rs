@@ -2,7 +2,8 @@
 
 use serde_json::{Value, json};
 
-use super::{Browser, Outcome, Run, scheduled, steps};
+use super::open::unvetted;
+use super::{Browser, Outcome, Run, scheduled, steps, vetted};
 use crate::commands::this_pc;
 use crate::secret::holds_value;
 
@@ -77,6 +78,21 @@ fn in_named(browser: Option<Browser>) -> String {
     browser.map_or_else(String::new, |browser| format!(" in {}", browser.title()))
 }
 
+/// The default browser as a model's step is held to it: its program, or that none could be told.
+pub(super) fn browser_identity(program: Option<&str>) -> String {
+    format!("browser:{}", program.unwrap_or_default())
+}
+
+/// Whether the default browser, which opens `url`, is still the one that a model's step was judged by; the user's own
+/// words may open any.
+pub(super) fn same_default(slots: &Value, url: &str, run: &Run) -> bool {
+    slots.get("vetted").is_none()
+        || vetted(
+            slots,
+            &browser_identity(run.platform.default_browser(url).as_deref()),
+        )
+}
+
 /// Opens the address in the browser that was named, or in the default one.
 fn open(run: &Run, browser: Option<Browser>, url: &str) -> bool {
     match browser {
@@ -104,14 +120,18 @@ fn not_opened(run: &Run, browser: Option<Browser>) -> Outcome {
 /// Opens the results, or shows what would have been searched and that the browser did not start.
 fn search_for(
     run: &Run,
+    slots: &Value,
     engine: &str,
     query: &str,
     url: &str,
-    browser: Option<Browser>,
     say: String,
 ) -> Outcome {
     if let Some(refused) = run.refused_now() {
         return refused;
+    }
+    let browser = browser_of(slots);
+    if browser.is_none() && !same_default(slots, url, run) {
+        return unvetted(run);
     }
     let card = search_card(run, engine, query, url, Some(query));
     if open(run, browser, url) {
@@ -130,13 +150,12 @@ pub(super) fn search(slots: &Value, run: &Run) -> Outcome {
         _ => ("bing", "Bing", "https://www.bing.com/search?q="),
     };
     let url = format!("{base}{}", encode_component(query));
-    let browser = browser_of(slots);
     let say = format!(
         "Searching {label} for {}{}.",
         spoken(query),
-        in_named(browser)
+        in_named(browser_of(slots))
     );
-    search_for(run, engine, query, &url, browser, say)
+    search_for(run, slots, engine, query, &url, say)
 }
 
 pub(super) fn youtube(slots: &Value, run: &Run) -> Outcome {
@@ -145,13 +164,12 @@ pub(super) fn youtube(slots: &Value, run: &Run) -> Outcome {
         "https://www.youtube.com/results?search_query={}",
         encode_component(query)
     );
-    let browser = browser_of(slots);
     let say = format!(
         "Searching YouTube for {}{}.",
         spoken(query),
-        in_named(browser)
+        in_named(browser_of(slots))
     );
-    search_for(run, "youtube", query, &url, browser, say)
+    search_for(run, slots, "youtube", query, &url, say)
 }
 
 pub(super) fn open_website(slots: &Value, run: &Run) -> Outcome {
@@ -162,6 +180,9 @@ pub(super) fn open_website(slots: &Value, run: &Run) -> Outcome {
         return refused;
     }
     let browser = browser_of(slots);
+    if browser.is_none() && web && !same_default(slots, url, run) {
+        return unvetted(run);
+    }
     if !web || !open(run, browser, url) {
         return not_opened(run, browser);
     }

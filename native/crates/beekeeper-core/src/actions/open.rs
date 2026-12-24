@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Outcome, Run, vetted};
+use super::{Outcome, Run, vetted, web};
 use crate::apps::{AppMatch, Decision, InstalledApp, Site, decide_launch, rank_apps};
 use crate::commands::web::apps::{is_browser_request, offer_of};
 use crate::memory::{BrowserPreference, browser_called};
@@ -30,7 +30,7 @@ pub(super) fn open_app(slots: &Value, run: &Run) -> Outcome {
     };
     match decide_launch(query, &matches) {
         Decision::Launch(found) => launch(&found.app, None, slots, run),
-        Decision::Site(site) => open_site(site, run),
+        Decision::Site(site) => open_site(site, slots, run),
         Decision::Choose(choices) => which(query, choices, run),
         Decision::Nothing => match failed {
             Some(error) => run.failure("look through your apps", &error),
@@ -61,9 +61,12 @@ fn launch(app: &InstalledApp, spoken: Option<&str>, slots: &Value, run: &Run) ->
     run.reply(card, spoken, 1500)
 }
 
-fn open_site(site: &Site, run: &Run) -> Outcome {
+fn open_site(site: &Site, slots: &Value, run: &Run) -> Outcome {
     if let Some(refused) = run.refused_now() {
         return refused;
+    }
+    if !web::same_default(slots, &site.url, run) {
+        return unvetted(run);
     }
     if !run.platform.open_url(&site.url) {
         return run.browser_failure();

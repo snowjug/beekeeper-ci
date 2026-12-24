@@ -370,6 +370,10 @@ impl Platform for SystemPlatform {
         is_web(url) && os::open_url(url)
     }
 
+    fn default_browser(&self, url: &str) -> Option<String> {
+        browsers::default_program(url)
+    }
+
     fn open_mail(&self, link: &str) -> bool {
         is_mail(link) && os::open_url(link)
     }

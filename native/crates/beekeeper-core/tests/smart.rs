@@ -66,6 +66,8 @@ struct Fake {
     locked: bool,
     /// The connection breaks after the lines.
     breaks: bool,
+    /// The default browser's program, "msedge" when none is set; "" when the system cannot tell.
+    browser: Cell<Option<&'static str>>,
 }
 
 impl Fake {
@@ -85,6 +87,10 @@ impl Platform for Fake {
     fn open_url(&self, url: &str) -> bool {
         self.note(format!("open {url}"));
         true
+    }
+    fn default_browser(&self, _: &str) -> Option<String> {
+        let program = self.browser.get().unwrap_or("msedge");
+        (!program.is_empty()).then(|| program.to_string())
     }
     fn providers(&self, settings: &Value) -> Vec<Provider> {
         let key = |_: &str, _: &str| self.keyed.then(|| "key".into());
@@ -549,6 +555,60 @@ fn rules_hold_for_the_window_or_browser_that_a_name_resolves_to() {
     let id = asked["cards"][0]["confirmId"].as_str().unwrap();
     with_machine(&fake, &session, true, |machine| confirm(id, machine));
     assert_eq!(fake.done(), ["launch Google Chrome"]);
+}
+
+#[test]
+fn rules_hold_for_the_default_browser_that_a_search_or_site_opens_in() {
+    for (tool, arguments) in [
+        ("web_search", "{\"query\":\"canary\"}"),
+        ("youtube", "{\"query\":\"canary\"}"),
+        ("open_website", "{\"address\":\"youtube.com\"}"),
+        ("open_app", "{\"name\":\"github\"}"),
+    ] {
+        for autonomy in ["ask", "ask-risky"] {
+            let fake = Fake::default();
+            fake.answers
+                .borrow_mut()
+                .push_back(Ok(vec![call(0, Some(tool), arguments)]));
+            let mut settings = local();
+            settings["guardian"] = json!({ "autonomy": autonomy,
+                "appRules": [{ "app": "msedge.exe", "access": "never" }] });
+            let answer = say(&fake, "do the usual thing please", &settings);
+            assert_eq!(titles(&answer), ["Not allowed"], "{tool} {autonomy}");
+            assert!(fake.done().is_empty(), "{tool}: {:?}", fake.done());
+        }
+    }
+}
+
+#[test]
+fn a_default_browser_that_cannot_be_told_or_that_changed_is_not_opened_unasked() {
+    let open = || Ok(vec![call(0, Some("open_app"), "{\"name\":\"github\"}")]);
+    let fake = Fake::default();
+    fake.browser.set(Some(""));
+    let session = Session::default();
+    fake.answers.borrow_mut().push_back(open());
+    let asked = say_in(&fake, &session, "the code site", &local());
+    assert!(fake.done().is_empty(), "{:?}", fake.done());
+    let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+    with_machine(&fake, &session, true, |machine| confirm(id, machine));
+    assert_eq!(fake.done().len(), 1, "{:?}", fake.done());
+
+    // It changed after the question, to one that a rule keeps from a model: nothing opens.
+    let mut settings = local();
+    settings["guardian"] = json!({ "appRules": [{ "app": "chrome.exe", "access": "never" }] });
+    for call_of_model in [
+        open(),
+        Ok(vec![call(0, Some("web_search"), "{\"query\":\"canary\"}")]),
+    ] {
+        let fake = Fake::default();
+        let session = Session::default();
+        fake.answers.borrow_mut().push_back(call_of_model);
+        let asked = say_in(&fake, &session, "the code site", &settings);
+        fake.browser.set(Some("chrome"));
+        let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+        let done = with_machine(&fake, &session, true, |machine| confirm(id, machine));
+        assert!(fake.done().is_empty(), "{:?}; {done}", fake.done());
+    }
 }
 
 #[test]
