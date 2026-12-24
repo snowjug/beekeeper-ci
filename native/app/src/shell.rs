@@ -247,14 +247,18 @@ pub fn page_ready(app: &AppHandle, label: &str) {
     for (channel, payload) in waiting {
         send(app, label, &channel, payload);
     }
+    // A screen that is opened again learns how the wake word is, which it was not there to hear.
+    if label == ONBOARDING || label == SETTINGS {
+        app.state::<Wake>().tell(app, label);
+    }
+}
+
+/// The page is drawn and its start is done.
+pub fn page_usable(app: &AppHandle, label: &str) {
     if label == ASSISTANT {
         latency::started("ready");
         // Made now, so that the start does not wait for it.
         glow::create_once(app);
-    }
-    // A screen that is opened again learns how the wake word is, which it was not there to hear.
-    if label == ONBOARDING || label == SETTINGS {
-        app.state::<Wake>().tell(app, label);
     }
 }
 
@@ -1211,6 +1215,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             studio::prepare(&overlays);
             circle::prepare(&overlays);
             dictation::warm(&overlays);
+            // Also here, should the bar's page never say that it can be used.
+            glow::create_once(&overlays);
         });
     if let Err(error) = prepare {
         eprintln!("The first screenshot may be slow: {error}");

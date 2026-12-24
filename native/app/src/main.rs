@@ -48,7 +48,8 @@ fn main() {
             bridge::speech_synthesize,
             bridge::speech_transcribe,
             bridge::dictation_submit,
-            bridge::bridge_ready
+            bridge::bridge_ready,
+            bridge::page_usable
         ])
         .setup(|app| {
             shell::setup(app.handle())?;
