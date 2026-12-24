@@ -333,7 +333,12 @@ fn report(app: &AppHandle, delivered: Delivered) {
             desk::notify(app, "Screenshot not saved", "Use Save in the preview.");
         }
         Delivered::LeftBehind(path) => desk::notify(app, "A screenshot was left behind", &path),
-        Delivered::Lost => desk::notify(app, "Screenshot lost", "Take it again."),
+        // A late preview may still come up: what is said holds either way.
+        Delivered::Lost => desk::notify(
+            app,
+            "Screenshot not kept",
+            "It was not saved or copied, and no preview is up. Take it again.",
+        ),
         Delivered::Kept { .. } | Delivered::Ended => {}
     }
 }

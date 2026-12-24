@@ -1959,7 +1959,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   system's own dialog, over a file only when you answer its question with yes; the old file stays until the new one is
   whole, and nothing is written when read-only mode or Esc or "stop" came while the dialog was open. A page can only ask
   for the dialog, never name the file. "New capture" keeps the picture in memory alone when "Save automatically" is off,
-  unless "Open Capture Studio" and "Copy automatically" are both off, as then it would be lost. The preview comes up
+  unless "Open Capture Studio" and "Copy automatically" are both off, as then it would be lost. A preview that is slow
+  or cannot open never saves it: you are told when it was neither saved nor copied. The preview comes up
   before the picture is copied and saved: "stop" or the bar's Esc still keeps whatever is not yet written from being
   written, as does Esc until the preview is on screen; from then on the preview's own Esc only closes it, which keeps
   what it shows (before it is on screen, closing the Studio or a newer capture keeps it from being written too). The
