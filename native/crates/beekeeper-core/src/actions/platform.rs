@@ -123,6 +123,11 @@ pub trait Platform {
     fn providers(&self, settings: &Value) -> Vec<Provider> {
         llm::providers(settings, |_, _| None, None)
     }
+    /// Why the model that was chosen on this PC can't be asked yet ("45% downloaded."); None when it can, or none was
+    /// chosen.
+    fn model_pending(&self, _settings: &Value) -> Option<String> {
+        None
+    }
     /// Writes down what a model had done, or asked to do (when, which command and Guardian's say; never its words), before
     /// it is done; false when that could not be written, and the step is then not done.
     fn record_model_step(&self, _step: &Value) -> bool {

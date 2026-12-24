@@ -20,8 +20,8 @@ use beekeeper_core::scroll::service::{Outcome, Shown, Target, capture};
 use beekeeper_core::security::own_page;
 use beekeeper_core::studio::{
     Asked, Button, Delivered, Delivery, Dismiss, Press, Preview, SendTo, Session, cancellation,
-    copy_read_text, result, save_chosen, search_read_text, sensitive_found, take_picture,
-    text_found,
+    copy_read_text, lost_notice, result, save_chosen, search_read_text, sensitive_found,
+    take_picture, text_found,
 };
 use beekeeper_platform::screen::png_size;
 use beekeeper_platform::{SystemPlatform, guarded, ocr, picture_of, stopping};
@@ -44,6 +44,8 @@ pub const STUDIO: &str = "studio";
 
 /// How long a capture waits for its preview to be on screen before it is copied and saved all the same.
 const SHOWN_WAIT: Duration = Duration::from_secs(2);
+/// How long Esc goes on cancelling a preview that was late, before it is let go.
+const LATE_WAIT: Duration = Duration::from_secs(10);
 /// How often that wait looks whether the capture was ended.
 const ENDED_LOOK: Duration = Duration::from_millis(20);
 
@@ -289,13 +291,14 @@ pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
             read_only: &read_only,
             ended: &*ended,
         };
-        let delivered = if settings["capture"]["openStudio"] == false {
+        let (delivered, opened) = if settings["capture"]["openStudio"] == false {
             let cancelled = ended.clone();
-            writing_under_guard(
+            let delivered = writing_under_guard(
                 &app,
                 move || cancelled(),
                 || delivery.unseen(&picture, None),
-            )
+            );
+            (delivered, None)
         } else {
             let arriving = Arriving {
                 picture,
@@ -303,9 +306,10 @@ pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
                 stop: ticket,
                 ended: ended.clone(),
             };
-            preview(&app, delivery, arriving, None, ())
+            let (delivered, opened) = preview(&app, delivery, arriving, None, ());
+            (delivered, Some(opened))
         };
-        report(&app, delivered);
+        report(&app, delivered, opened.as_deref());
     });
 }
 
@@ -326,19 +330,23 @@ fn ending(app: &AppHandle, ticket: Ticket, asked: Asked) -> Ended {
     Arc::new(move || ticket.ended() || app.state::<SystemPlatform>().captures().ended(asked))
 }
 
-/// What could not be kept of a capture is told.
-fn report(app: &AppHandle, delivered: Delivered) {
+/// What could not be kept of a capture is told; `preview` is the id of its preview, if it has one.
+fn report(app: &AppHandle, delivered: Delivered, preview: Option<&str>) {
     match delivered {
         Delivered::Kept { unsaved: true, .. } => {
             desk::notify(app, "Screenshot not saved", "Use Save in the preview.");
         }
         Delivered::LeftBehind(path) => desk::notify(app, "A screenshot was left behind", &path),
-        // A late preview may still come up: what is said holds either way.
-        Delivered::Lost => desk::notify(
-            app,
-            "Screenshot not kept",
-            "It was not saved or copied, and no preview is up. Take it again.",
-        ),
+        Delivered::Lost => {
+            let open = app
+                .state::<Studio>()
+                .lock()
+                .as_ref()
+                .map(|open| (open.id.clone(), open.shown.load(Ordering::SeqCst)));
+            let open = open.as_ref().map(|(id, shown)| (id.as_str(), *shown));
+            let (title, body) = lost_notice(open, preview);
+            desk::notify(app, title, body);
+        }
         Delivered::Kept { .. } | Delivered::Ended => {}
     }
 }
@@ -355,14 +363,14 @@ struct Arriving {
 
 /// Puts up the preview of a capture, then copies and saves it as the settings say (`Delivery::previewed`). Its files are
 /// held until they are written, so that no button of the preview writes them twice or has its copy overwritten.
-/// `holds` are let go once it is on screen.
+/// `holds` are let go once it is on screen, or given up on. Gives how it went, and the preview's id.
 fn preview(
     app: &AppHandle,
     delivery: Delivery<'_>,
     arriving: Arriving,
     name: Option<&str>,
-    holds: impl Sized,
-) -> Delivered {
+    holds: impl Send + 'static,
+) -> (Delivered, String) {
     let Arriving {
         picture,
         saved,
@@ -377,6 +385,7 @@ fn preview(
         Utc::now().timestamp_millis(),
     );
     let (id, created_at) = (session.id.clone(), session.created_at);
+    let opened = id.clone();
     let files = Arc::new(Mutex::new(session));
     let mut writing = lock_files(&files);
     let shown = Arc::new(AtomicBool::new(false));
@@ -387,6 +396,7 @@ fn preview(
     };
     let preview = || {
         let screen = picture.shows.as_ref().map(|shows| shows.screen);
+        let pending = (shown.clone(), ended.clone());
         let up = match area_for(app, screen) {
             Ok(Some(area)) => put_up(
                 app,
@@ -408,7 +418,17 @@ fn preview(
                 Preview::Late
             }
         };
-        drop(holds);
+        match up {
+            // The page may still bring it up: Esc goes on cancelling it meanwhile.
+            Preview::Late => {
+                let (app, id, (shown, ended)) = (app.clone(), opened.clone(), pending);
+                tauri::async_runtime::spawn_blocking(move || {
+                    wait_shown(&app, &id, &shown, &*ended, LATE_WAIT);
+                    drop(holds);
+                });
+            }
+            Preview::Shown | Preview::Dropped => drop(holds),
+        }
         up
     };
     let delivered = writing_under_guard(app, cancelled.clone(), || {
@@ -420,7 +440,7 @@ fn preview(
     {
         writing.saved = Some(path.clone());
     }
-    delivered
+    (delivered, opened)
 }
 
 /// Gives the preview to the page and waits until it is on screen.
@@ -431,7 +451,7 @@ fn put_up(app: &AppHandle, preview: Open) -> Preview {
         eprintln!("The preview could not be opened: {error}");
         return Preview::Late;
     }
-    wait_shown(app, &id, &shown, &*ended)
+    wait_shown(app, &id, &shown, &*ended, SHOWN_WAIT)
 }
 
 /// Gives the preview to the page, unless its capture ended; the page shows it with `studio:ready`.
@@ -456,10 +476,16 @@ fn publish(app: &AppHandle, preview: Open) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Waits until the preview `id` is `shown`, or never will be.
-fn wait_shown(app: &AppHandle, id: &str, shown: &AtomicBool, ended: &dyn Fn() -> bool) -> Preview {
+/// Waits until the preview `id` is `shown`, or never will be, for at most `wait`.
+fn wait_shown(
+    app: &AppHandle,
+    id: &str,
+    shown: &AtomicBool,
+    ended: &dyn Fn() -> bool,
+    wait: Duration,
+) -> Preview {
     let studio = app.state::<Studio>();
-    let deadline = Instant::now() + SHOWN_WAIT;
+    let deadline = Instant::now() + wait;
     let mut open = studio.lock();
     loop {
         if shown.load(Ordering::SeqCst) {
@@ -529,6 +555,8 @@ pub(crate) fn overlay(
         .resizable(cfg!(target_os = "linux") && contract::role_of(label) == "pin")
         .maximizable(false)
         .minimizable(false)
+        // A pin comes up without taking the keyboard from the program in use.
+        .focused(contract::role_of(label) != "pin")
         .visible(false)
         .initialization_script(shell::init_script(contract::role_of(label)))
         .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
@@ -779,21 +807,30 @@ fn save_as(app: &AppHandle, input: &Value, ticket: Ticket) -> Value {
     )
 }
 
-/// "Pin to screen": the picture as the page shows it, in a window of its own on the screen that it was taken of.
-fn pin(app: &AppHandle, input: &Value) -> Value {
+/// "Pin to screen": the picture as the page shows it, in a window of its own on the screen that it was taken of. Not
+/// once stopped (`pressed`), nor once its preview is closed or another one is up.
+fn pin(app: &AppHandle, input: &Value, pressed: &Ticket) -> Value {
     let found = app
         .state::<Studio>()
         .lock()
         .as_ref()
         .filter(|open| input["sessionId"] == open.id.as_str())
-        .map(|open| open.picture.clone());
-    let Some(picture) = found else {
+        .map(|open| (open.id.clone(), open.picture.clone()));
+    let Some((id, picture)) = found else {
         return result(false, "That screenshot is closed.");
+    };
+    let wanted = || {
+        !pressed.ended()
+            && app
+                .state::<Studio>()
+                .lock()
+                .as_ref()
+                .is_some_and(|open| open.id == id)
     };
     let png = edit(input).unwrap_or_else(|| picture.png.clone());
     let screen = picture.shows.as_ref().map(|shows| shows.screen);
     let pinned = match monitor_of(app, screen) {
-        Ok(Some(monitor)) => pins::create(app, png, &monitor),
+        Ok(Some(monitor)) => pins::create(app, png, &monitor, &wanted),
         Ok(None) => Err("There is no screen to pin it on.".to_string()),
         Err(error) => Err(error.to_string()),
     };
@@ -919,7 +956,7 @@ pub fn answer(
             }
         }
         "studio:scroll" => scroll(app, input, pressed),
-        "studio:pin" => pin(app, input),
+        "studio:pin" => pin(app, input, &pressed),
         _ => return Err(format!("Not in the Rust app yet: {channel}")),
     })
 }
@@ -986,16 +1023,18 @@ fn scroll(app: &AppHandle, input: &Value, ticket: Ticket) -> Value {
                     screen,
                     target: None,
                 });
-                long_preview(app, picture, asked, held);
+                let opened = long_preview(app, picture, asked, held);
                 let partial = matches!(
                     end,
                     ScrollEnd::Lost | ScrollEnd::Covered | ScrollEnd::Refused | ScrollEnd::Limit
                 );
-                return if partial {
+                let mut answer = if partial {
                     result(true, "Not the whole page")
                 } else {
                     json!({ "ok": true })
                 };
+                answer["opened"] = Value::String(opened);
+                return answer;
             }
             Err(error) => {
                 eprintln!("The long picture could not be made: {}", error.message);
@@ -1020,8 +1059,9 @@ fn scroll(app: &AppHandle, input: &Value, ticket: Ticket) -> Value {
     message.map_or_else(|| json!({ "ok": false }), |message| result(false, message))
 }
 
-/// The long picture of a scroll capture goes to the preview, then is copied and saved as the settings say.
-fn long_preview(app: &AppHandle, picture: Picture, asked: Asked, held: Held) {
+/// The long picture of a scroll capture goes to the preview, then is copied and saved as the settings say. Gives the
+/// preview's id.
+fn long_preview(app: &AppHandle, picture: Picture, asked: Asked, held: Held) -> String {
     // The scrolling is over: Esc or "stop" now ends the preview that is on its way. The ticket comes first, so that an
     // Esc heard while it is registered is not forgotten.
     let ticket = app.state::<Desk>().stops.confirmed();
@@ -1045,8 +1085,9 @@ fn long_preview(app: &AppHandle, picture: Picture, asked: Asked, held: Held) {
         stop: ticket,
         ended: ended.clone(),
     };
-    let delivered = preview(app, delivery, arriving, Some(&stem()), (held, escape));
-    report(app, delivered);
+    let (delivered, opened) = preview(app, delivery, arriving, Some(&stem()), (held, escape));
+    report(app, delivered, Some(&opened));
+    opened
 }
 
 /// A "New capture" as it was asked for.
@@ -1104,13 +1145,14 @@ pub fn take(app: &AppHandle, admitted: Admitted) -> Result<(), String> {
         ended: &*ended,
     };
     let stem = stem();
-    let delivered = if settings["capture"]["openStudio"] == false {
+    let (delivered, opened) = if settings["capture"]["openStudio"] == false {
         let cancelled = ended.clone();
-        writing_under_guard(
+        let delivered = writing_under_guard(
             app,
             move || cancelled(),
             || delivery.unseen(&picture, Some(&stem)),
-        )
+        );
+        (delivered, None)
     } else {
         let arriving = Arriving {
             picture,
@@ -1118,8 +1160,9 @@ pub fn take(app: &AppHandle, admitted: Admitted) -> Result<(), String> {
             stop: ticket,
             ended: ended.clone(),
         };
-        preview(app, delivery, arriving, Some(&stem), (held, escape))
+        let (delivered, opened) = preview(app, delivery, arriving, Some(&stem), (held, escape));
+        (delivered, Some(opened))
     };
-    report(app, delivered);
+    report(app, delivered, opened.as_deref());
     Ok(())
 }

@@ -68,8 +68,19 @@ fn cut(text: &str, max: usize) -> String {
         .collect()
 }
 
+/// "add 5 minutes to the timer" extends one, which nothing here does: it is no second timer, due sooner. "add a timer for
+/// 5 minutes to make tea" and "add 5 minutes to a timer called tea" start one.
+static ADDS_TIME: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r"^add\b(?:(?!\btimer\b).)*?\b(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\s+to\b(?!\s+an?\b)",
+    )
+});
+
 /// "set a timer for 5 minutes", "5 minute timer", "timer for 30 seconds called pasta".
 fn parse_start(input: &Input) -> Option<Start> {
+    if is_match(&ADDS_TIME, &input.text) {
+        return None;
+    }
     let tokens = &input.tokens;
     let verb = match_set_verb(&input.text, START_VERBS);
     let mut index = usize::from(verb.is_some());

@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SmartSetup } from '@renderer/components/SmartSetup';
 import { useSmartSetup, type LlmBridge } from '@renderer/lib/useSmartSetup';
-import type { LlmStatus } from '@shared/ipc/areas/llm.contract';
+import type { LlmAct, LlmStatus } from '@shared/ipc/areas/llm.contract';
 
 const STATUS: LlmStatus = {
   chosen: null,
@@ -72,16 +72,29 @@ describe('the setup of the smart answers', () => {
       expect(screen.queryByRole('radiogroup', { name: 'Confirm' })).not.toBeInTheDocument();
       expect(llm.act).not.toHaveBeenCalled();
       await user.click(screen.getByRole('button', { name: 'Ask every step' }));
-      expect(llm.act).toHaveBeenCalledWith({ on: true, confirm: 'ask' });
+      expect(llm.act).toHaveBeenCalledWith({ confirm: 'ask' });
       cleanup();
     }
   });
 
-  it('switches "Keep questions on this PC" off when asked, keeping whether it acts', async () => {
+  it('switches "Keep questions on this PC" off when asked, and nothing else', async () => {
     const { llm, user } = await shown({ chosen: 'openai', localOnly: true });
     expect(screen.getByText('Your key isn’t used while this is on.')).toBeInTheDocument();
     await user.click(screen.getByRole('switch', { name: 'Keep questions on this PC' }));
-    expect(llm.act).toHaveBeenCalledWith({ on: false, localOnly: false });
+    expect(llm.act).toHaveBeenCalledWith({ localOnly: false });
+  });
+
+  it('does not turn actions back on with another switch while turning them off is on its way', async () => {
+    const act = vi.fn((_change: LlmAct) => new Promise<LlmStatus>(() => undefined));
+    const { user } = await shown({ chosen: 'openai', acts: true }, { act });
+    await user.click(screen.getByRole('switch', { name: 'Do what you ask' }));
+    await user.click(screen.getByRole('switch', { name: 'Keep questions on this PC' }));
+    await user.click(screen.getByRole('radio', { name: 'Risky steps only' }));
+    expect(act.mock.calls.map(([change]) => change)).toEqual([
+      { on: false },
+      { localOnly: true },
+      { confirm: 'ask-risky' },
+    ]);
   });
 
   it('shows the Ollama model in use, and picks it again when Ollama is chosen', async () => {

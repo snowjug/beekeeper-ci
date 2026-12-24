@@ -13,7 +13,9 @@ const AUTO_CLOSE_MS: u32 = 3000;
 const MOST: usize = 40;
 
 pub(super) fn arrange(slots: &Value, run: &Run) -> Outcome {
-    if !run.arrange_on {
+    // "show desktop" is done as a key of the keyboard is, whatever Settings > Tools says, and can be put back.
+    let everywhere = slots["action"] == "desktop";
+    if !run.arrange_on && !everywhere && slots["action"] != "undo" {
         let card = run.status(
             "warning",
             "app",
@@ -36,12 +38,16 @@ pub(super) fn arrange(slots: &Value, run: &Run) -> Outcome {
             Err(error) => run.failure("put the windows back", &error),
         };
     }
-    let request = &slots["request"];
+    let all = json!({ "operation": { "kind": "state", "state": "minimize" }, "subject": { "kind": "everything" } });
+    let request = if everywhere { &all } else { &slots["request"] };
     let desktop = match run.platform.desktop() {
         Ok(desktop) => desktop,
         Err(error) => return run.failure("arrange windows", &error),
     };
     let windows = subject(&request["subject"], &desktop);
+    if everywhere && windows.is_empty() {
+        return said(run, "neutral", "The desktop is already showing");
+    }
     if windows.is_empty() && request["subject"]["kind"] == "this" {
         return said(run, "warning", "I do not know which window you mean");
     }
@@ -66,6 +72,7 @@ pub(super) fn arrange(slots: &Value, run: &Run) -> Outcome {
         },
     };
     let title = match windows.as_slice() {
+        _ if everywhere => "Showing the desktop".to_string(),
         [one] => format!("{what} {}", one.app),
         _ => format!("{what} {} windows", moves.len()),
     };
@@ -127,6 +134,13 @@ fn subject(subject: &Value, desktop: &Desktop) -> Vec<Window> {
                 .cloned()
                 .collect()
         }
+        // Every window that shows, on every monitor ("show desktop").
+        Some("everything") => desktop
+            .windows
+            .iter()
+            .filter(|window| window.state != State::Minimized)
+            .cloned()
+            .collect(),
         _ => noted.cloned().into_iter().collect(),
     }
 }

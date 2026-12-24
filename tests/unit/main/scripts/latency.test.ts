@@ -1,4 +1,8 @@
 /** The speed check's reading of the Rust app's stage lines (`native/gen/latency.mjs`). */
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   coldStart,
@@ -15,6 +19,19 @@ describe('the latency check', () => {
       'over the limit: ready 1200 > 1000',
     ]);
     expect(overLimits('latency: setup 400\n', 1000)).toEqual(['over the limit: ready - > 1000']);
+  });
+
+  it('ends the CI step with a failure for that, with nothing set', () => {
+    const log = join(mkdtempSync(join(tmpdir(), 'latency-')), 'latency.log');
+    const report = (ready: number): number | null => {
+      writeFileSync(log, `latency: ready ${ready}\n`);
+      const env = { ...process.env, BEEKEEPER_LATENCY_LIMITS: '' };
+      return spawnSync(process.execPath, ['native/gen/latency.mjs', 'report', log, '1000'], { env })
+        .status;
+    };
+    expect(report(576)).toBe(0);
+    expect(report(1200)).toBe(1);
+    rmSync(dirname(log), { recursive: true });
   });
 
   it('reads the cold start, and says what it did not reach', () => {

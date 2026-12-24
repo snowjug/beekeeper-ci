@@ -6,13 +6,14 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use beekeeper_core::actions::Ticket;
+use beekeeper_core::listening::Feed;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
 use crate::ask;
 use crate::desk::Desk;
 use crate::latency;
-use crate::listen::{self, Feed, Heard, Mode, Session};
+use crate::listen::{self, Heard, Mode, Session};
 use crate::shell::{self, ASSISTANT};
 
 /// The listening under way: its number, what ends its getting ready early, and the feed of one that the page is the
@@ -67,6 +68,10 @@ pub fn listen(app: &AppHandle, mode: &str, audio: &Value) -> Result<Value, Strin
     let early = app.state::<Desk>().stops.confirmed();
     let ticket = early.clone();
     let told = move |heard: Heard| {
+        // A listening that comes to nothing needs nothing got ready.
+        if matches!(heard, Heard::Failed(_) | Heard::Nothing) {
+            ticket.cancel();
+        }
         // What the words so far will need is got ready while the rest is said.
         if matches!(mode, Mode::Command)
             && let Heard::Likely(words) = &heard

@@ -85,7 +85,8 @@ app; it is unsigned, so SmartScreen warns on its first run. A release build upda
 asks GitHub shortly after starting and every six hours (Settings > Updates, "Update automatically") or when you press
 "Check for updates", downloads a newer installer, checks its size and SHA-256 against what GitHub lists, and runs it when
 you press "Restart to update", once your notes, timers and history are saved. Unlike the Electron app it installs
-nothing by itself when you quit. The CI's "Rust Preview" and development builds don't update themselves.
+nothing by itself when you quit. The CI's "Rust Preview" and development builds don't update themselves. The tray's
+**Check for updates** opens Settings > Updates and checks.
 
 ## Taking over from the Electron app
 
@@ -93,12 +94,13 @@ On Windows a release build never ends a running Electron app, as what it holds b
 quit (the released 1.1.1 saves nothing when told that the session ends). On its first start, while the Electron app
 runs, it copies nothing, asks you to quit it (right-click its tray icon, then Quit) and starts by itself once it is
 gone. It then removes the Electron app's start at sign-in (once this app's is registered, if the setting wants one); an
-Electron app that runs anyway is named in a notice, and the shortcuts are taken once it is quit. The settings file is
-shared; notes, timers and history are copied once, from the files the Electron app left. So are the saved keys of your
-models (Azure and the ones you added): Windows opens them for you, and they go into the Credential Manager, each for the
-address it was saved for (a key added to the Electron app later isn't copied). A notification then says that it is
-running, and, where no model is set up yet, that one is chosen in Settings > AI. The Clear buttons of the
-history (bar and Settings) and of the notes (Settings) also delete the Electron app's copy.
+Electron app that runs anyway, also one started later, is named in a notice, and the shortcuts are taken once it is quit.
+A shortcut that another app holds is named in a notification. The settings file is shared; notes, timers and history are
+copied once, from the files the Electron app left. So are the saved keys of your models (Azure and the ones you added):
+Windows opens them for you, and they go into the Credential Manager, each for the address it was saved for (a key added
+to the Electron app later isn't copied). A notification then says that it is running, and, where no model is set up yet,
+that one is chosen in Settings > AI. The Clear buttons of the history (bar and Settings) and of the notes (Settings) also
+delete the Electron app's copy.
 
 ## Settings
 
@@ -123,13 +125,14 @@ the system to match it.
 ## Smart answers
 
 What no command reads goes to the model chosen in the first-run screen or Settings > AI: the app's own model on this PC
-(downloaded once, about 1.7 GB), your key for OpenAI, Gemini, Claude or Azure, an Ollama on this PC, or none. While the
-model on this PC is chosen, or "Keep questions on this PC" is on, no model off this PC is asked and no search is opened
-for words that nothing read. With the toggle on, a model's call sends nothing off the PC; with the model on this PC,
-what a model would send (a search, a video, a place, a page) is asked about first, with the words in the question; a
-weather question with no place names the saved city, or says that it finds the PC from its internet address. The setup's
-**Do what you ask** (`ai.agentEnabled`) lets the model act through Guardian, asking about each step or only the risky
-ones.
+(downloaded once, about 1.7 GB; a quit or restart that cuts the download off is made up at the next start, a Cancel is
+not), your key for OpenAI, Gemini, Claude or Azure, an Ollama on this PC, or none. A question asked while the model on
+this PC downloads or starts says so. While the model on this PC is chosen, or "Keep questions on this PC" is on, no model
+off this PC is asked and no search is opened for words that nothing read. With the toggle on, a model's call sends
+nothing off the PC; with the model on this PC, what a model would send (a search, a video, a place, a page) is asked
+about first, with the words in the question; a weather question with no place names the saved city, or says that it finds
+the PC from its internet address. The setup's **Do what you ask** (`ai.agentEnabled`) lets the model act through
+Guardian, asking about each step or only the risky ones.
 
 ## Speech models
 
@@ -227,17 +230,19 @@ acts 47 ms after Enter for a command and 82 ms for starting an app. With synthes
 after the phrase (budget 300), and from the last word to the decision took 310 ms, all of it silence waited (budget 150).
 The next run (hive-all `0c9e7e1`) heard from 48 to 107 ms after the shortcut (budget 300), the first time the slowest,
 and acted 291 to 338 ms after the last word, 650 ms for the first request. The cold start, from the launch to a bar that
-can be used, took 506 ms, of which the setup 372 (hive-all `108efc1`; the report's limit fails CI over 1 s when
-`BEEKEEPER_LATENCY_LIMITS=1`). The voice path is timed by itself, stage by
+can be used, took 506 ms, of which the setup 372 (hive-all `108efc1`; the report fails over 1 s unless
+`BEEKEEPER_LATENCY_LIMITS=0`). The voice path is timed by itself, stage by
 stage (`beekeeper-speech`'s `listen_bench`: wake, first words, last word to the decision), in CI with a budget of 700 ms
 for the median. On the Linux build machine (31 spoken requests, processors shared with other builds) the last word to the
 decision took 432 ms in the median and 1.2 s for the slowest tenth, about 0.3 s of it waiting for silence.
 
 A screenshot's preview and Circle to Search are to be on screen within 150 ms of their shortcut. On Linux (a 1920×1080
-X display without a graphics card, on a busy 8-core machine at load 30) they take a median 75 ms and 88 ms, most of it
-reading the screen; the first after a start took 241 ms and 156 ms. Before, the first screenshot took 1.2 s: its window
-was made then. Their windows are now made at start, the preview comes up before the picture is copied and saved, and the
-picture is encoded with a fast PNG filter. CI presses both shortcuts in the running app on real Windows, photographs
+X display without a graphics card, release builds) they took a median 75 ms and 88 ms on a machine at load 30, and about
+120–165 ms on 16 cores at load 40–48, most of it reading the screen; the first after a start took 240–400 ms then.
+Before, the first screenshot took 1.2 s: its window was made then. Their windows are now made at start, the preview comes
+up before the picture is copied and saved, and the picture is encoded on several threads (the PNG of a 4K Windows screen
+in 25–62 ms instead of 82–120 ms at load 33, and a third of the size). A 4K screen is over the budget on that X display:
+240–690 ms at load 48, reading it 190–390 ms. CI presses both shortcuts in the running app on real Windows, photographs
 what came up and closes it with Esc (`native/app/tests/windows_capture.rs`, a debug build: its times are not the
 budget's).
 

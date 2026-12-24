@@ -5,6 +5,7 @@ pub mod apps;
 mod browsers;
 mod clipboard;
 pub mod documents;
+mod fast_png;
 mod http;
 pub mod keys;
 pub mod llm_server;
@@ -163,6 +164,8 @@ type OpenSettings = Box<dyn Fn(Ticket) + Send + Sync>;
 type Circle = Box<dyn Fn() + Send + Sync>;
 /// The app's models for the smart path, with their keys and its own server.
 type Models = Box<dyn Fn(&Value) -> Vec<Provider> + Send + Sync>;
+/// Why its own model can't be asked yet, when it is chosen.
+type Pending = Box<dyn Fn(&Value) -> Option<String> + Send + Sync>;
 /// The app's question in a window of the system, with its words and the steps.
 type Ask = Box<dyn Fn(&str, &str) -> bool + Send + Sync>;
 
@@ -183,6 +186,7 @@ pub struct SystemPlatform {
     open_settings: OnceLock<OpenSettings>,
     circle: OnceLock<Circle>,
     models: OnceLock<Models>,
+    pending: OnceLock<Pending>,
     apps: Arc<Mutex<Option<AppList>>>,
     front: Mutex<Option<(Front, Instant)>>,
     /// The Electron app's folder, whose saved workflows run by their voice commands.
@@ -225,6 +229,7 @@ impl SystemPlatform {
             open_settings: OnceLock::new(),
             circle: OnceLock::new(),
             models: OnceLock::new(),
+            pending: OnceLock::new(),
             apps: Arc::default(),
             front: Mutex::default(),
             workflows: None,
@@ -304,6 +309,11 @@ impl SystemPlatform {
     /// Set once, by the app that keeps the model keys and runs its own model.
     pub fn models_with(&self, models: impl Fn(&Value) -> Vec<Provider> + Send + Sync + 'static) {
         let _ = self.models.set(Box::new(models));
+    }
+
+    /// Set once, by the app whose own model may still be on its way.
+    pub fn pending_with(&self, pending: impl Fn(&Value) -> Option<String> + Send + Sync + 'static) {
+        let _ = self.pending.set(Box::new(pending));
     }
 
     /// Set once, by the app that can ask in a window of the system before steps run.
@@ -422,6 +432,10 @@ impl Platform for SystemPlatform {
             Some(models) => models(settings),
             None => llm::providers(settings, |_, _| None, None),
         }
+    }
+
+    fn model_pending(&self, settings: &Value) -> Option<String> {
+        self.pending.get().and_then(|pending| pending(settings))
     }
 
     fn record_model_step(&self, step: &Value) -> bool {

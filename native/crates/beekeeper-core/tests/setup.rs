@@ -1,4 +1,4 @@
-use beekeeper_core::llm::providers;
+use beekeeper_core::llm::{providers, vision_providers};
 use beekeeper_core::settings::{defaults, patched};
 use beekeeper_core::setup::{
     Choice, act_patch, choice, chosen, new_key, ollama_model, patch, welcome,
@@ -57,6 +57,41 @@ fn a_key_of_a_service_is_asked_first_with_its_fast_model() {
 }
 
 #[test]
+fn a_model_set_up_here_that_reads_pictures_can_be_asked_about_one() {
+    let can_ask =
+        |settings: &Value| !vision_providers(settings, |_, _| Some("sk".to_string())).is_empty();
+    for (input, sees) in [
+        (json!({ "kind": "openai", "key": "sk" }), true),
+        (json!({ "kind": "gemini", "key": "sk" }), true),
+        (json!({ "kind": "anthropic", "key": "sk" }), true),
+        (
+            json!({ "kind": "azure", "endpoint": "https://v1", "deployment": "mini", "key": "sk" }),
+            true,
+        ),
+        (json!({ "kind": "ollama", "model": "llava:7b" }), true),
+        (json!({ "kind": "ollama", "model": "qwen2.5vl:7b" }), true),
+        (json!({ "kind": "ollama", "model": "qwen3:1.7b" }), false),
+    ] {
+        let (next, _) = set_up(&defaults(), input.clone());
+        assert_eq!(can_ask(&next), sees, "{input}");
+    }
+    // Changed to a model that does not, the last one's sight does not stay; a model of the user's keeps what was said.
+    let (llava, _) = set_up(&defaults(), json!({ "kind": "ollama", "model": "llava" }));
+    let (plain, _) = set_up(&llava, json!({ "kind": "ollama", "model": "qwen3:1.7b" }));
+    assert!(!can_ask(&plain));
+    let mine = patched(
+        &defaults(),
+        &json!({ "ai": { "llmProviders": [
+            { "id": "openai", "label": "Mine", "baseUrl": "https://api.openai.com/v1", "model": "my-model" },
+        ] } }),
+    )
+    .unwrap();
+    assert!(!can_ask(
+        &set_up(&mine, json!({ "kind": "openai", "key": "sk" })).0
+    ));
+}
+
+#[test]
 fn a_provider_that_was_set_up_keeps_its_model_and_off_asks_none() {
     let mine = patched(
         &defaults(),
@@ -105,6 +140,15 @@ fn letting_the_model_act_writes_the_switch_and_only_the_confirming_that_was_pick
     assert_eq!(
         open,
         json!({ "ai": { "agentEnabled": false, "localOnly": false } })
+    );
+    // Another switch writes nothing about whether the model may act (c-adv 120855 F1).
+    assert_eq!(
+        act_patch(&json!({ "localOnly": true })),
+        Some(json!({ "ai": { "localOnly": true } }))
+    );
+    assert_eq!(
+        act_patch(&json!({ "confirm": "ask" })),
+        Some(json!({ "guardian": { "autonomy": "ask" } }))
     );
     // The setup offers no level that runs more.
     for input in [

@@ -82,7 +82,7 @@ fn only_models_that_can_look_at_pictures_are_asked_about_one() {
 }
 
 /// The answer of each model in turn: its lines, then the status.
-type Answer = (Vec<&'static str>, Result<u16, FetchError>);
+type Answer = (Vec<String>, Result<u16, FetchError>);
 
 fn asked(
     providers: Vec<Provider>,
@@ -123,7 +123,7 @@ fn asked_while(
             }
             let (lines, status) = answers.next().unwrap();
             for text in lines {
-                if !line(text) {
+                if !line(&text) {
                     return Err(FetchError::Network);
                 }
             }
@@ -139,20 +139,31 @@ fn delta(text: &str) -> Told {
     Told::Delta(text.into())
 }
 
-const SSE_THOUGHT: [&str; 5] = [
-    r#"data: {"choices":[{"delta":{"content":"<thi"}}]}"#,
-    r#"data: {"choices":[{"delta":{"content":"nk>a car?</think>\n\nA red "}}]}"#,
-    r#"data: {"choices":[{"delta":{"content":"car <"}}]}"#,
-    r#"data: {"choices":[{"delta":{"content":"b>"},"finish_reason":"length"}]}"#,
-    "data: [DONE]",
-];
+/// Server-sent events: each piece of data and the blank line that ends it.
+fn events(data: &[&str]) -> Vec<String> {
+    data.iter()
+        .flat_map(|data| [format!("data: {data}"), String::new()])
+        .collect()
+}
+
+/// A chunk of words, with why the model finished, if it has.
+fn chunk(words: &str, reason: Option<&str>) -> String {
+    json!({ "choices": [{ "delta": { "content": words }, "finish_reason": reason }] }).to_string()
+}
 
 #[test]
 fn an_answer_is_told_as_it_comes_without_the_thinking() {
+    let thought = events(&[
+        &chunk("<thi", None),
+        &chunk("nk>a car?</think>\n\nA red ", None),
+        &chunk("car <", None),
+        &chunk("b>", Some("length")),
+        "[DONE]",
+    ]);
     let (told, models) = asked(
         vec![provider("a", true)],
         json!({}),
-        vec![(SSE_THOUGHT.to_vec(), Ok(200))],
+        vec![(thought, Ok(200))],
         usize::MAX,
     );
     assert_eq!(
@@ -172,10 +183,25 @@ fn an_answer_is_told_as_it_comes_without_the_thinking() {
     let (told, _) = asked(
         vec![provider("a", true)],
         json!({}),
-        vec![(vec![whole], Ok(200))],
+        vec![(vec![whole.to_string()], Ok(200))],
         usize::MAX,
     );
     assert_eq!(told, [delta("Whole < answer <"), Told::Done]);
+
+    // One event over several lines, as the standard allows.
+    let lines = [
+        r#"data: {"choices":["#,
+        r#"data: {"index":0,"delta":{"content":"A cat."},"finish_reason":"stop"}"#,
+        "data: ]}",
+        "",
+    ];
+    let (told, _) = asked(
+        vec![provider("a", true)],
+        json!({}),
+        vec![(lines.map(String::from).to_vec(), Ok(200))],
+        usize::MAX,
+    );
+    assert_eq!(told, [delta("A cat."), Told::Done]);
 }
 
 #[test]
@@ -186,10 +212,7 @@ fn a_model_that_does_not_answer_is_passed_over_and_said() {
         json!({}),
         vec![
             (vec![], Ok(401)),
-            (
-                vec![r#"data: {"choices":[{"delta":{"content":"Yes"}}]}"#],
-                Ok(200),
-            ),
+            (events(&[&chunk("Yes", Some("stop"))]), Ok(200)),
         ],
         usize::MAX,
     );
@@ -208,7 +231,7 @@ fn a_model_that_does_not_answer_is_passed_over_and_said() {
         json!({}),
         vec![
             (vec![], Err(FetchError::Timeout)),
-            (vec!["data: [DONE]"], Ok(200)),
+            (events(&["[DONE]"]), Ok(200)),
         ],
         usize::MAX,
     );
@@ -220,11 +243,10 @@ fn a_model_that_does_not_answer_is_passed_over_and_said() {
     );
 
     // Words that came before the connection broke stay; no other model is asked.
-    let part = r#"data: {"choices":[{"delta":{"content":"Half"}}]}"#;
     let (told, models) = asked(
         providers,
         json!({}),
-        vec![(vec![part], Err(FetchError::Network))],
+        vec![(events(&[&chunk("Half", None)]), Err(FetchError::Network))],
         usize::MAX,
     );
     assert_eq!(
@@ -235,11 +257,70 @@ fn a_model_that_does_not_answer_is_passed_over_and_said() {
 }
 
 #[test]
+fn only_an_answer_that_ended_well_is_told_as_done() {
+    let broke = Told::Error("The answer broke off.".into());
+    let ask = |lines: Vec<String>| {
+        asked(
+            vec![provider("a", true), provider("b", true)],
+            json!({}),
+            vec![(lines, Ok(200))],
+            usize::MAX,
+        )
+    };
+    let half = chunk("Half ", None);
+    let end = chunk("end", Some("stop"));
+    // No end of the answer, or a piece that cannot be read.
+    for lines in [events(&[&half]), events(&[&half, "{oops", &end])] {
+        let (told, models) = ask(lines);
+        assert_eq!(told.last(), Some(&broke), "{told:?}");
+        assert!(!told.contains(&Told::Done));
+        assert_eq!(models, ["a"]);
+    }
+    // A refusal, with words or without, is the answer: no other model is asked.
+    let refusal = r#"{"choices":[{"delta":{"refusal":"I can't."},"finish_reason":"stop"}]}"#;
+    for lines in [
+        events(&[&half, &chunk("x", Some("content_filter"))]),
+        events(&[refusal]),
+    ] {
+        let (told, models) = ask(lines);
+        assert_eq!(
+            told.last(),
+            Some(&Told::Error("a would not answer that.".into()))
+        );
+        assert_eq!(models, ["a"]);
+    }
+    // Nothing after the end of the stream is read.
+    let (told, _) = ask(events(&[&end, "[DONE]", &chunk("junk", None)]));
+    assert_eq!(told, [delta("end"), Told::Done]);
+}
+
+#[test]
+fn an_answer_longer_than_is_read_is_cut_there_and_said() {
+    let lines = events(&[
+        &chunk(&"x".repeat(65_530), None),
+        &chunk("IMPORTANT QUALIFICATION", None),
+        &chunk("END", Some("stop")),
+        "[DONE]",
+    ]);
+    let (told, _) = asked(
+        vec![provider("a", true)],
+        json!({}),
+        vec![(lines, Ok(200))],
+        usize::MAX,
+    );
+    assert_eq!(
+        told[1..],
+        [
+            Told::Notice("The answer was cut off: it is too long.".into()),
+            Told::Done,
+        ]
+    );
+    assert_eq!(told[0], delta(&"x".repeat(65_530)));
+}
+
+#[test]
 fn a_stopped_question_tells_nothing_more_and_asks_no_other_model() {
-    let lines = vec![
-        r#"data: {"choices":[{"delta":{"content":"One"}}]}"#,
-        r#"data: {"choices":[{"delta":{"content":"Two"}}]}"#,
-    ];
+    let lines = events(&[&chunk("One", None), &chunk("Two", None)]);
     let (told, models) = asked(
         vec![provider("a", true), provider("b", true)],
         json!({}),
@@ -275,12 +356,12 @@ fn a_picture_is_not_sent_off_this_pc_once_a_setting_says_so_meanwhile() {
 
 #[test]
 fn an_error_said_in_the_answer_is_not_taken_for_its_end() {
-    let part = r#"data: {"choices":[{"delta":{"content":"Half"}}]}"#;
-    let error = r#"data: {"error":{"message":"overloaded"}}"#;
+    let part = chunk("Half", Some("stop"));
+    let error = r#"{"error":{"message":"overloaded"}}"#;
     let (told, models) = asked(
         vec![provider("a", true), provider("b", true)],
         json!({}),
-        vec![(vec![part, error, "data: [DONE]"], Ok(200))],
+        vec![(events(&[&part, error, "[DONE]"]), Ok(200))],
         usize::MAX,
     );
     assert_eq!(
@@ -293,7 +374,7 @@ fn an_error_said_in_the_answer_is_not_taken_for_its_end() {
     let (told, models) = asked(
         vec![provider("a", true), provider("b", true)],
         json!({}),
-        vec![(vec![error], Ok(200)), (vec![part], Ok(200))],
+        vec![(events(&[error]), Ok(200)), (events(&[&part]), Ok(200))],
         usize::MAX,
     );
     assert_eq!(
@@ -324,7 +405,7 @@ fn with_a_monthly_limit_only_a_model_on_this_pc_sees_the_picture() {
     let (_, models) = asked(
         vec![provider("cloud", false), provider("here", true)],
         limit,
-        vec![(vec!["data: [DONE]"], Ok(200))],
+        vec![(events(&["[DONE]"]), Ok(200))],
         usize::MAX,
     );
     assert_eq!(models, ["here"]);

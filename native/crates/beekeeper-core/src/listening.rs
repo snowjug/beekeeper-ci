@@ -1,10 +1,13 @@
 //! One listening: the words as a streaming recogniser gives them, when the speaker is done (which depends on what was
 //! said, see `pace`), and what may be got ready before. No audio device and no model here: the app gives both.
 
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+
 use serde_json::Value;
 
 use crate::apps::InstalledApp;
 use crate::commands::{self, Context, Zone};
+use crate::listener::Audio;
 use crate::pace::{Pace, names_one_app, pace};
 use crate::reflex::Habits;
 
@@ -153,7 +156,8 @@ pub fn judge(
         heard: true,
         turns: &[],
     };
-    match commands::parse(words, &context) {
+    // Read as a request is once it is sent: Hindi and the plain phrasings are commands here too.
+    match commands::natural::understand_naturally(words, &context).0 {
         Some(intent) => {
             let pace = pace(words, Some(intent.id), &intent.slots);
             // "… in London", "… of this window", "lock …": no habit says that no more comes.
@@ -194,6 +198,31 @@ pub fn to_16k(samples: &[f32], rate: u32) -> Vec<f32> {
             (sum / (to - from)) as f32
         })
         .collect()
+}
+
+/// The rate of the audio that a listening is fed (`Feed`).
+pub const FEED_RATE: u32 = 16_000;
+/// The pieces it comes in, as from the microphone: 20 ms.
+const FEED_CHUNK: usize = 320;
+/// The most of them that wait to be read: 30 s, as of the microphone's.
+const FEED_WAITING: usize = 1500;
+
+/// Audio that a listening is given, as by the bar's page, rather than takes from the microphone.
+pub struct Feed(SyncSender<Audio>);
+
+/// A feed, and what the listening reads of it.
+pub fn feed() -> (Feed, Receiver<Audio>) {
+    let (to, audio) = sync_channel(FEED_WAITING);
+    (Feed(to), audio)
+}
+
+impl Feed {
+    /// More of it, at `FEED_RATE`. What one far ahead of the recogniser gives beyond what may wait is lost.
+    pub fn push(&self, samples: &[f32]) {
+        for chunk in samples.chunks(FEED_CHUNK) {
+            let _ = self.0.try_send(Audio::Chunk(chunk.to_vec()));
+        }
+    }
 }
 
 /// The longest audio that is read again (Whisper takes 30 s at once).
@@ -246,37 +275,87 @@ fn same_words(a: &str, b: &str) -> bool {
     words_of(a) == words_of(b)
 }
 
-/// Whether `new` says all that `old` does, and maybe more, articles aside (a recogniser takes them back and adds them as
-/// it hears on): its words as they were, or, where it has more of them, in their order but for one in five of those
-/// heard.
+/// Whether `new` says all that `old` does, and maybe more: its words as they were (articles aside, which a recogniser takes
+/// back and adds as it hears on), or, where it has more of them, in their order but for one word of three or more (one in
+/// five of long ones) that was only heard better, beginning the same ("fifty", "fifteen"). What cannot be taken back, such
+/// as closing, only ever goes on.
 fn goes_on_from(old: &str, new: &str) -> bool {
-    let taken_back = words_of(old).len() / 5;
-    let bare = |text| {
-        let mut words = words_of(text);
-        words.retain(|word| !matches!(word.as_str(), "a" | "an" | "the"));
-        words
-    };
-    let (old, new) = (bare(old), bare(new));
-    new.starts_with(&old)
-        || (new.len() > old.len() && in_order(&old, &new) + taken_back >= old.len())
+    let (heard, again) = (words_of(old), words_of(new));
+    let (old, new) = (without_articles(&heard), without_articles(&again));
+    if old.is_empty() {
+        return again.starts_with(&heard);
+    }
+    if new.starts_with(&old) {
+        return true;
+    }
+    if new.len() <= old.len() || old.len() < 3 || ONLY_GOES_ON.contains(&old[0].as_str()) {
+        return false;
+    }
+    let kept = kept_in_order(&old, &new);
+    let lost: Vec<&String> = (0..old.len())
+        .filter(|&at| !kept[at])
+        .map(|at| &old[at])
+        .collect();
+    lost.len() <= (old.len() / 5).max(1) && lost.iter().all(|word| heard_better(word, &new))
 }
 
-/// How many words of `old` stand in `new` in the same order.
-fn in_order(old: &[String], new: &[String]) -> usize {
-    let mut row = vec![0; new.len() + 1];
-    for word in old {
-        let mut before = 0;
-        for (at, other) in new.iter().enumerate() {
-            let kept = row[at + 1];
-            row[at + 1] = if word == other {
-                before + 1
+/// Commands that act on what they name, at once and for good.
+const ONLY_GOES_ON: &[&str] = &["close", "delete", "exit", "kill", "quit", "remove"];
+/// Words before which "a" or "an" is a quantity or a time of day, not an article.
+#[rustfmt::skip]
+const COUNTED: &[&str] = &[
+    "day", "days", "hour", "hours", "m", "min", "mins", "minute", "minutes", "percent", "sec", "secs", "second",
+    "seconds", "week", "weeks",
+];
+
+fn without_articles(words: &[String]) -> Vec<String> {
+    let article = |at: usize| match words[at].as_str() {
+        "the" => true,
+        "a" | "an" => words
+            .get(at + 1)
+            .is_none_or(|next| !COUNTED.contains(&next.as_str())),
+        _ => false,
+    };
+    (0..words.len())
+        .filter(|&at| !article(at))
+        .map(|at| words[at].clone())
+        .collect()
+}
+
+/// Whether a word gone from `new` was only heard better there: one of its words begins the same.
+fn heard_better(word: &str, new: &[String]) -> bool {
+    let start = |word: &str| word.chars().take(3).collect::<String>();
+    word.chars().count() >= 4
+        && new
+            .iter()
+            .any(|other| other != word && other.chars().count() >= 4 && start(other) == start(word))
+}
+
+/// Which words of `old` stand in `new` in the same order.
+fn kept_in_order(old: &[String], new: &[String]) -> Vec<bool> {
+    let mut most = vec![vec![0; new.len() + 1]; old.len() + 1];
+    for i in (0..old.len()).rev() {
+        for j in (0..new.len()).rev() {
+            most[i][j] = if old[i] == new[j] {
+                most[i + 1][j + 1] + 1
             } else {
-                kept.max(row[at])
+                most[i + 1][j].max(most[i][j + 1])
             };
-            before = kept;
         }
     }
-    row[new.len()]
+    let mut kept = vec![false; old.len()];
+    let (mut i, mut j) = (0, 0);
+    while i < old.len() && j < new.len() {
+        if old[i] == new[j] {
+            kept[i] = true;
+            (i, j) = (i + 1, j + 1);
+        } else if most[i + 1][j] >= most[i][j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    kept
 }
 
 fn words_of(text: &str) -> Vec<String> {
@@ -347,11 +426,6 @@ impl<R: Streaming> Listening<R> {
     /// How the end of the words so far is waited for.
     pub fn pace(&self) -> Pace {
         self.judged.1
-    }
-
-    /// How much audio it has taken, in milliseconds.
-    pub fn heard_ms(&self) -> u32 {
-        self.elapsed_ms
     }
 
     /// Takes a chunk of audio, a few tens of milliseconds long.

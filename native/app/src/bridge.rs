@@ -206,7 +206,7 @@ pub async fn speech_synthesize(
     let audio = tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
         // A voice being made grants nothing, as any text can be asked for: only an answer made for the page does.
-        let _replying = bar.then(|| shell.replying());
+        let _voicing = bar.then(|| shell.voicing());
         speech::synthesize(&app, &request)
     })
     .await

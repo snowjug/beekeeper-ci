@@ -19,6 +19,29 @@ fn id(say: &str) -> Option<&'static str> {
 }
 
 #[test]
+fn a_polite_request_is_read_as_the_plain_one() {
+    for (say, wanted) in [
+        ("could you bring up the word window", "window-control"),
+        ("can you lower the sound", "volume"),
+        (
+            "hey there, could you please shut chrome down now",
+            "close-app",
+        ),
+        (
+            "alright beekeeper, would you turn off wifi",
+            "settings-pages",
+        ),
+        ("can you show the desktop, please", "arrange-windows"),
+    ] {
+        assert_eq!(id(say), Some(wanted), "{say}");
+    }
+    assert_eq!(
+        read("could you bring up the word window").unwrap().1["name"],
+        json!("word")
+    );
+}
+
+#[test]
 fn plain_requests_are_read_without_a_model() {
     for (say, wanted) in [
         ("shut chrome down please", "close-app"),
@@ -33,6 +56,11 @@ fn plain_requests_are_read_without_a_model() {
         ("brightness all the way down", "brightness"),
         ("music chalu karo", "media"),
         ("म्यूजिक चालू कर दो", "media"),
+        ("turn off wifi", "settings-pages"),
+        ("switch bluetooth on", "settings-pages"),
+        ("turn on night light", "settings-pages"),
+        ("show the desktop", "arrange-windows"),
+        ("volume half", "volume"),
         ("bring up the word window", "window-control"),
         ("pull up youtube on brave and play lofi", "youtube"),
         ("lock the screen, i'm stepping away", "lock"),

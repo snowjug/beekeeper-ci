@@ -125,6 +125,16 @@ pub fn new_key(choice: &Choice) -> Result<Option<NewKey>, String> {
     })
 }
 
+/// Whether a model of this name reads pictures: the fast ones of the services, and the common families of Ollama's that
+/// do. Another one keeps what the settings say of it.
+fn sees(model: &str) -> bool {
+    let name = model.to_ascii_lowercase();
+    CLOUDS.iter().any(|cloud| cloud.model == model)
+        || ["llava", "vision", "-vl", "vl:", "moondream", "minicpm-v"]
+            .iter()
+            .any(|family| name.contains(family))
+}
+
 /// The providers of the settings with this one in them; one that is there keeps its model unless one is chosen.
 fn with_provider(
     settings: &Value,
@@ -142,15 +152,21 @@ fn with_provider(
         entry["baseUrl"] = base.into();
         entry["enabled"] = true.into();
         entry["tools"] = true.into();
+        let changed = model.is_some_and(|model| entry["model"] != model);
         if let Some(model) = model {
             entry["model"] = model.into();
+        }
+        let reads = sees(entry["model"].as_str().unwrap_or_default());
+        if reads || changed {
+            entry["vision"] = reads.into();
         }
     } else if list.len() >= MOST_PROVIDERS {
         return Err(format!("Remove one of your {MOST_PROVIDERS} models first."));
     } else {
+        let model = model.unwrap_or(default_model);
         list.push(json!({
-            "id": id, "label": label, "baseUrl": base, "model": model.unwrap_or(default_model),
-            "tier": "fast", "tools": true, "vision": false, "price": null, "enabled": true,
+            "id": id, "label": label, "baseUrl": base, "model": model,
+            "tier": "fast", "tools": true, "vision": sees(model), "price": null, "enabled": true,
         }));
     }
     Ok(list.into())
@@ -190,19 +206,24 @@ pub fn patch(settings: &Value, choice: &Choice) -> Result<Value, String> {
     Ok(json!({ "ai": ai }))
 }
 
-/// What letting the model do what is asked (`llm:act`) changes in the settings; None when the input is not one.
+/// What `llm:act` changes in the settings: only what it names, so that no switch writes back what another one showed;
+/// None when the input is not one.
 pub fn act_patch(input: &Value) -> Option<Value> {
-    let mut patch = json!({ "ai": { "agentEnabled": input["on"].as_bool()? } });
-    if let Some(local_only) = input.get("localOnly").filter(|value| !value.is_null()) {
+    let given = |name| input.get(name).filter(|value| !value.is_null());
+    let mut patch = json!({});
+    if let Some(on) = given("on") {
+        patch["ai"]["agentEnabled"] = on.as_bool()?.into();
+    }
+    if let Some(local_only) = given("localOnly") {
         patch["ai"]["localOnly"] = local_only.as_bool()?.into();
     }
-    if let Some(confirm) = input.get("confirm").filter(|confirm| !confirm.is_null()) {
+    if let Some(confirm) = given("confirm") {
         let level = confirm
             .as_str()
             .filter(|level| ["ask", "ask-risky"].contains(level))?;
         patch["guardian"] = json!({ "autonomy": level });
     }
-    Some(patch)
+    (patch != json!({})).then_some(patch)
 }
 
 /// The model that the settings name for Ollama.

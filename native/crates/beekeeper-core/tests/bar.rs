@@ -277,9 +277,49 @@ fn a_reply_made_just_before_the_bar_went_is_waited_for() {
     // The page has not had it yet, nor asked for its voice.
     bar.hide(bar.busy());
     assert_eq!(bar.renewal(100, bar.busy()), Some(false));
-    let voice = bar.request_started();
+    let voice = bar.synthesis_started();
     assert_eq!(bar.renewal(100 + REPLY_SETTLE_MS, bar.busy()), Some(false));
     bar.request_ended(voice, false);
+    bar.set_speaking(true);
+    assert!(bar.speaking(), "its voice is played");
+}
+
+#[test]
+fn a_reply_not_said_lets_a_hidden_page_neither_claim_to_speak_nor_ask_for_more() {
+    let mut bar = Bar::default();
+    bar.show(0);
+    bar.gave_microphone();
+    let asked = bar.request_started();
+    bar.request_ended(asked, true);
+    bar.hide(bar.busy());
+    bar.set_speaking(true);
+    assert!(!bar.speaking());
+    assert_eq!(bar.renewal(100, bar.busy()), Some(false));
+    // A request is no voice of that reply, even one that answers with words.
+    let more = bar.request_started();
+    bar.set_speaking(true);
+    bar.request_ended(more, true);
+    bar.set_speaking(true);
+    assert!(!bar.speaking());
+    assert_eq!(bar.renewal(100 + REPLY_SETTLE_MS, bar.busy()), Some(true));
+}
+
+#[test]
+fn a_reply_said_in_the_pages_own_voice_is_waited_for() {
+    let mut bar = Bar::default();
+    bar.show(0);
+    bar.gave_microphone();
+    let asked = bar.request_started();
+    bar.request_ended(asked, true);
+    bar.set_own_voice(true);
+    bar.hide(bar.busy());
+    assert_eq!(bar.renewal(100, bar.busy()), Some(false));
+    // The Windows voice: no synthesis tells of it.
+    bar.set_speaking(true);
+    assert_eq!(bar.renewal(100 + REPLY_SETTLE_MS, bar.busy()), Some(false));
+    bar.set_speaking(false);
+    bar.set_speaking(true);
+    assert!(!bar.speaking(), "said once");
 }
 
 #[test]
@@ -290,11 +330,14 @@ fn a_reply_made_for_a_hidden_page_is_waited_for_while_its_voice_is_made() {
     let asked = bar.request_started();
     bar.hide(bar.busy());
     bar.request_ended(asked, true);
-    // Its voice is made: a synthesis that began after the bar went.
-    let voice = bar.request_started();
+    // Its voice is made: a synthesis that began after the bar went. Only one is waited for.
+    let voice = bar.synthesis_started();
     let later = 10 * REPLY_SETTLE_MS;
     assert_eq!(bar.renewal(later, bar.busy()), Some(false));
+    let another = bar.synthesis_started();
     bar.request_ended(voice, false);
+    assert!(!bar.busy());
+    bar.request_ended(another, false);
     bar.set_speaking(true);
     assert_eq!(
         bar.renewal(2 * later, bar.busy()),

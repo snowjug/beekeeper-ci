@@ -905,6 +905,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **"youtube kholo aur lofi chalao" plays lofi.** It searched YouTube for "kholo aur lofi chalao".
 - **"youtube band karo" no longer searches YouTube for "band".** "alarm hata do", "phir se bolo", "chrome pe switch
   karo" and "notepad par jao" are understood now.
+- **"Go to the next track" skips to it** (it looked for a window of that name), and **"add 5 minutes to the timer" no
+  longer starts a second timer** that would ring early; adding time is not possible yet.
 - **"brave kholo aur youtube chalao" opens YouTube in Brave.** It opened Brave, and YouTube in the default browser.
 - **"Shut down in 30 minutes" no longer looks for an app called "in 30 minutes".** Beekeeper cannot shut down later yet;
   the words go where other questions go.

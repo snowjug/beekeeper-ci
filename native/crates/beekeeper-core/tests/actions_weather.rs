@@ -1,7 +1,8 @@
 //! The weather answers, from canned Open-Meteo and location replies.
 
-use std::cell::RefCell;
 use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
 
 use beekeeper_core::actions::{
     Battery, FetchError, Machine, NoteBook, Outcome, Platform, Run, Stops, SystemError, TimerBook,
@@ -17,12 +18,20 @@ const NOW: i64 = 1_781_519_400_000;
 
 #[derive(Default)]
 struct Web {
-    asked: RefCell<Vec<String>>,
+    asked: Mutex<Vec<String>>,
     offline: bool,
     /// The day of the forecast that comes without its values (0 today, 1 tomorrow).
     gap: Option<usize>,
     /// "Stop" comes while a place is looked up.
     stop: Option<Stops>,
+    /// The geocoding of Pune waits until it is let go.
+    hold: Option<Hold>,
+}
+
+/// Says that it began, then waits to be let go (or for the sender to be dropped).
+struct Hold {
+    began: Sender<()>,
+    release: Mutex<Receiver<()>>,
 }
 
 fn forecast() -> Value {
@@ -48,11 +57,17 @@ impl Platform for Web {
         true
     }
     fn get_json(&self, url: &str, _: u64) -> Result<Value, FetchError> {
-        self.asked.borrow_mut().push(url.to_string());
+        self.asked.lock().unwrap().push(url.to_string());
         if url.starts_with("https://geocoding-api.open-meteo.com")
             && let Some(stops) = &self.stop
         {
             stops.stop();
+        }
+        if url.contains("name=Pune")
+            && let Some(hold) = &self.hold
+        {
+            let _ = hold.began.send(());
+            let _ = hold.release.lock().unwrap().recv();
         }
         if self.offline {
             return Err(FetchError::Network);
@@ -181,8 +196,19 @@ impl Keep for NoMemory {
 
 /// Runs `act` with the app as it is, its forecasts kept in `cache`.
 fn with_machine(web: &Web, cache: &Mutex<WeatherCache>, act: impl FnOnce(&Machine)) {
+    with_machine_at(web, cache, NOW, &Stops::default(), act);
+}
+
+/// `with_machine` at `now`; `stops` ends what runs.
+fn with_machine_at(
+    web: &Web,
+    cache: &Mutex<WeatherCache>,
+    now: i64,
+    stops: &Stops,
+    act: impl FnOnce(&Machine),
+) {
     act(&Machine {
-        now: NOW,
+        now,
         zone: &Utc,
         zone_name: "UTC",
         platform: web,
@@ -200,7 +226,7 @@ fn with_machine(web: &Web, cache: &Mutex<WeatherCache>, act: impl FnOnce(&Machin
         save: &|| true,
         read_only_now: &|| false,
         confirms: &Mutex::default(),
-        ticket: &Stops::default().request(),
+        ticket: &stops.confirmed(),
     });
 }
 
@@ -211,7 +237,7 @@ fn the_forecast_of_words_still_being_said_is_read_early_only_where_nothing_new_i
     let settings = |mode: &str, city: &str| json!({ "general": { "weatherLocation": { "mode": mode, "city": city } } });
     let early = |words: &str, settings: &Value| {
         with_machine(&web, &cache, |machine| prepare(words, settings, machine));
-        web.asked.borrow().len()
+        web.asked.lock().unwrap().len()
     };
     // Where the PC is is not asked of its address before the words end, nor a place that may still grow.
     assert_eq!(early("what's the weather", &settings("auto", "")), 0);
@@ -227,7 +253,95 @@ fn the_forecast_of_words_still_being_said_is_read_early_only_where_nothing_new_i
         let said = json!({ "text": "what's the weather today", "source": "voice" });
         submit(&said, &settings("manual", "Pune"), machine).unwrap();
     });
-    assert_eq!(web.asked.borrow().len(), read);
+    assert_eq!(web.asked.lock().unwrap().len(), read);
+}
+
+/// How many requests were made by the time `words` were got ready for, at `now`.
+fn early_at(web: &Web, cache: &Mutex<WeatherCache>, now: i64, settings: &Value) -> usize {
+    with_machine_at(web, cache, now, &Stops::default(), |machine| {
+        prepare("what's the weather", settings, machine);
+    });
+    web.asked.lock().unwrap().len()
+}
+
+fn city(mode: &str, city: &str) -> Value {
+    json!({ "general": { "weatherLocation": { "mode": mode, "city": city } } })
+}
+
+#[test]
+fn an_address_found_six_hours_ago_is_not_asked_again_early() {
+    let web = Web::default();
+    let cache = Mutex::default();
+    ask(&web, &cache, json!({ "day": 0, "question": "general" }));
+    let found = web.asked.lock().unwrap().len();
+    let six_hours = NOW + 6 * 3_600_000;
+    assert_eq!(early_at(&web, &cache, six_hours, &city("auto", "")), found);
+    // Within the six hours the forecast alone is read again, once it is stale.
+    let an_hour = NOW + 3_600_000;
+    assert_eq!(
+        early_at(&web, &cache, an_hour, &city("auto", "")),
+        found + 1
+    );
+}
+
+#[test]
+fn a_stop_ends_what_is_read_early_and_a_stopped_lookup_says_nothing() {
+    let stops = Stops::default();
+    let web = Web {
+        stop: Some(stops.clone()),
+        ..Web::default()
+    };
+    let cache = Mutex::default();
+    with_machine_at(&web, &cache, NOW, &stops, |machine| {
+        prepare("what's the weather", &city("manual", "Pune"), machine);
+    });
+    // The city was being looked up when the stop came: no forecast is asked for after it.
+    assert_eq!(web.asked.lock().unwrap().len(), 1);
+    with_machine_at(&web, &cache, NOW, &stops, |machine| {
+        let said = json!({ "text": "weather in paris", "source": "voice" });
+        let answer = submit(&said, &city("manual", "Pune"), machine).unwrap();
+        assert_eq!(answer["cards"], json!([]), "{answer}");
+        assert!(answer["speech"].is_null(), "{answer}");
+    });
+}
+
+#[test]
+fn what_is_read_early_serves_its_request_and_keeps_no_other_waiting() {
+    let (began_sender, began) = channel();
+    let (release, released) = channel();
+    let web = Web {
+        hold: Some(Hold {
+            began: began_sender,
+            release: Mutex::new(released),
+        }),
+        ..Web::default()
+    };
+    let cache = Mutex::default();
+    let pune = city("manual", "Pune");
+    let (done, answered) = channel();
+    std::thread::scope(|scope| {
+        scope.spawn(|| early_at(&web, &cache, NOW, &pune));
+        began.recv_timeout(Duration::from_secs(10)).unwrap();
+        scope.spawn(|| {
+            with_machine(&web, &cache, |machine| {
+                let said = json!({ "text": "what's the weather", "source": "voice" });
+                submit(&said, &pune, machine).unwrap();
+            });
+        });
+        scope.spawn(|| {
+            let london = json!({ "place": "london", "day": 0, "question": "general" });
+            ask(&web, &cache, london);
+            done.send(()).unwrap();
+        });
+        let answered = answered.recv_timeout(Duration::from_secs(10)).is_ok();
+        release.send(()).unwrap();
+        drop(release);
+        assert!(answered, "London waited for Pune");
+    });
+    // Pune was looked up once, for the early fetch and the request that followed it.
+    let asked = web.asked.lock().unwrap();
+    let pune = asked.iter().filter(|url| url.contains("name=Pune")).count();
+    assert_eq!(pune, 1, "{asked:?}");
 }
 
 #[test]
@@ -356,9 +470,9 @@ fn where_this_pc_is_asked_once_and_the_answer_is_kept() {
         here.speech.as_deref(),
         Some("It's 19 degrees and partly cloudy in Pune.")
     );
-    let asked = web.asked.borrow().len();
+    let asked = web.asked.lock().unwrap().len();
     ask(&web, &cache, json!({ "day": 0, "question": "general" }));
-    assert_eq!(web.asked.borrow().len(), asked);
+    assert_eq!(web.asked.lock().unwrap().len(), asked);
 }
 
 #[test]

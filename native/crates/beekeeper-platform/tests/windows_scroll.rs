@@ -20,15 +20,24 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 
 const ROWS: usize = 150;
-const WORDS: [&str; 7] = [
-    "amber", "bright", "cedar", "delta", "ember", "falcon", "harbor",
+/// Each row is two of these, which name it: words that the recognition reads well, unlike Notepad's slashed zeros.
+const WORDS: [&str; 13] = [
+    "amber", "bright", "cedar", "delta", "ember", "falcon", "harbor", "island", "juniper",
+    "kettle", "lantern", "meadow", "granite",
 ];
 /// The long picture is read in parts of this height, each enlarged.
 const PART: u32 = 900;
 
 fn row(at: usize) -> String {
-    let word = |n: usize| WORDS[n % WORDS.len()];
-    format!("Row {at:03} of {ROWS}: {} {}", word(at), word(at * 3))
+    format!("{} {}", WORDS[at / WORDS.len()], WORDS[at % WORDS.len()])
+}
+
+/// The row that the words name.
+fn number(words: &str) -> Option<usize> {
+    let mut words = words.split_whitespace();
+    let place = |word: &str| WORDS.iter().position(|&known| known == word);
+    let (high, low) = (place(words.next()?)?, place(words.next()?)?);
+    words.next().is_none().then_some(high * WORDS.len() + low)
 }
 
 /// The window of the file, once Notepad shows it.
@@ -69,16 +78,8 @@ fn rows_read(png: &[u8], width: u32, height: u32) -> (Vec<usize>, Vec<String>) {
         read.push(format!("{crop:?} x{factor:.2}: {} lines", lines.len()));
         for line in lines {
             let text: Vec<&str> = line.words.iter().map(|word| word.text.as_str()).collect();
-            let text = text.join(" ").to_lowercase().replace("r0w", "row");
-            if let Some(at) = text.find("row ") {
-                let digits: String = text[at + 4..]
-                    .chars()
-                    .take_while(char::is_ascii_digit)
-                    .collect();
-                if let Ok(number) = digits.parse() {
-                    rows.push(number);
-                }
-            }
+            let text = text.join(" ").to_lowercase();
+            rows.extend(number(&text));
             read.push(text);
         }
     }

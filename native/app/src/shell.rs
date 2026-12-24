@@ -209,6 +209,16 @@ impl Shell {
     /// A reply may be on its way until what is returned is dropped.
     pub fn replying(&self) -> Replying<'_> {
         let work = lock(&self.bar).request_started();
+        self.under_way(work)
+    }
+
+    /// A voice, a reply's it may be, is being made until what is returned is dropped.
+    pub fn voicing(&self) -> Replying<'_> {
+        let work = lock(&self.bar).synthesis_started();
+        self.under_way(work)
+    }
+
+    fn under_way(&self, work: Work) -> Replying<'_> {
         Replying {
             bar: &self.bar,
             work,
@@ -448,8 +458,20 @@ fn show_view(app: &AppHandle, source: &str, view: Option<&str>) {
     }
 }
 
+/// Whether the bar's page would say a reply in a voice of its own: Windows', Azure's, or Windows' while the natural
+/// voice is not there.
+fn own_voice(app: &AppHandle) -> bool {
+    let settings = app.state::<Shell>().settings();
+    let voice = &settings["voice"];
+    voice["ttsEnabled"] != false
+        && (matches!(voice["ttsEngine"].as_str(), Some("system" | "azure"))
+            || !app.state::<Speech>().speaks())
+}
+
 pub fn hide(app: &AppHandle, reason: HideReason) {
     let shell = app.state::<Shell>();
+    let own_voice = own_voice(app);
+    lock(&shell.bar).set_own_voice(own_voice);
     let busy = shell.busy();
     let Some(turn) = lock(&shell.bar).hide(busy) else {
         return;
@@ -881,6 +903,13 @@ fn register_shortcut(app: &AppHandle) {
     }
 }
 
+/// Says which shortcuts could not be had, if any.
+fn tell_taken(app: &AppHandle) {
+    if let Some(words) = hotkeys::taken_notice(&hotkey_status(app)) {
+        desk::notify(app, "Shortcut not working", &words);
+    }
+}
+
 /// Lets go of the shortcuts of these settings.
 fn unregister_shortcuts(app: &AppHandle, settings: &Value) {
     for name in SHORTCUTS {
@@ -1012,7 +1041,8 @@ fn wait_for_the_old_app(app: &AppHandle) {
 }
 
 /// The Electron app is not left to start at sign-in (once this app does, if it is to). One that runs anyway may hold the
-/// shortcuts: the user is asked to quit it, and they are taken then. Looked at again, as it may start after this one.
+/// shortcuts: the user is asked to quit it, and they are taken then. Looked at again every minute, as it may also be
+/// started later by hand, and would then listen for the wake word too.
 #[cfg(windows)]
 fn take_over(app: &AppHandle) {
     if !takes_over() {
@@ -1024,21 +1054,28 @@ fn take_over(app: &AppHandle) {
         if !starts_at_login(&settings) || SignIn(&app).is_on() {
             takeover::remove_electron_login();
         }
-        let mut told = false;
-        for wait in [0, 15, 60] {
+        let waits = [0, 15].into_iter().chain(std::iter::repeat(60));
+        for (look, wait) in waits.enumerate() {
             std::thread::sleep(Duration::from_secs(wait));
-            if electron_runs() {
-                if !told {
-                    let why = "The old Beekeeper is still running. Quit it: right-click its icon by the clock, then Quit.";
-                    desk::notify(&app, "Beekeeper", why);
-                    told = true;
-                }
+            let old = electron_runs();
+            if old {
+                let why = "The old Beekeeper is running too. Quit it: right-click its icon by the clock, then Quit.";
+                desk::notify(&app, "Beekeeper", why);
                 while electron_runs() {
                     std::thread::sleep(Duration::from_secs(2));
                 }
             }
-            // Also where it was quit before this looked: it may have held them while this app started (c-cor 081924 F2).
-            on_main(&app, register_shortcut);
+            // The first looks register also where it was quit before they looked: it may have held them while this app
+            // started (c-cor 081924 F2).
+            if old || look < 3 {
+                on_main(&app, move |app| {
+                    register_shortcut(app);
+                    // What another app holds is said at the first look, and after the old one that held some is quit.
+                    if look == 0 || old {
+                        tell_taken(app);
+                    }
+                });
+            }
         }
     });
 }
@@ -1070,8 +1107,20 @@ fn open_tour(app: &AppHandle) {
     });
 }
 
+/// Settings > Updates, which shows where a look for a newer version stands.
+fn check_for_updates(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = preferences::open(&app, Some("updates")) {
+            eprintln!("The settings could not be opened: {error}");
+        }
+        updates::check(&app);
+    });
+}
+
 fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
+    let search = MenuItem::with_id(app, "circle", "Circle to Search", true, None::<&str>)?;
     let screenshot = MenuItem::with_id(app, "capture", "Capture screen", true, None::<&str>)?;
     let dictate = MenuItem::with_id(app, "dictate", "Start dictation", true, None::<&str>)?;
     let settings = app.state::<Shell>().settings();
@@ -1099,11 +1148,13 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         starts_at_login(&settings),
         None::<&str>,
     )?;
+    let newer = MenuItem::with_id(app, "updates", "Check for updates", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[
             &open,
+            &search,
             &screenshot,
             &dictate,
             &PredefinedMenuItem::separator(app)?,
@@ -1113,6 +1164,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             &settings_item,
             &tour,
             &at_login,
+            &newer,
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
@@ -1127,6 +1179,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
             "open" => toggle(app, "tray"),
+            "circle" => circle::toggle(app),
             "capture" => capture(app),
             "dictate" => dictation::toggle(app, Source::Tray),
             list @ ("notes" | "timers") => show_view(app, "tray", Some(list)),
@@ -1136,6 +1189,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             }
             "settings" => open_settings(app, None),
             "tour" => open_tour(app),
+            "updates" => check_for_updates(app),
             "autostart" => {
                 let login = &app.state::<TraySwitches>().login;
                 switch_setting(app, login, "general", "startWithWindows");
@@ -1305,8 +1359,12 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let asking = app.clone();
     app.state::<SystemPlatform>()
         .models_with(move |settings| asking.state::<Models>().providers(&asking, settings));
+    let waiting = app.clone();
+    app.state::<SystemPlatform>()
+        .pending_with(move |settings| waiting.state::<Models>().pending(settings));
     let settings = app.state::<Shell>().settings();
     app.state::<Models>().follow(app, &settings);
+    app.state::<Models>().resume(&settings);
     app.manage(listen::Ears::new(app, &models));
     app.manage(dictation::state(app));
     let dictating = app.clone();
@@ -1335,6 +1393,10 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.state::<SystemPlatform>()
         .hold_while_arranging(move || keep_bar(&arranging));
     register_shortcut(app);
+    // Where the old app may hold them, `take_over` says it instead.
+    if !takes_over() {
+        tell_taken(app);
+    }
     create_tray(app)?;
     follow_login(app, &app.state::<Shell>().settings());
     take_over(app);
