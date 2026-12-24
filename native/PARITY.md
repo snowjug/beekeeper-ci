@@ -209,8 +209,10 @@ tap. Windows' own text recognition reads it, on Windows only. It copies, searche
 text, copies, saves (into Pictures/Beekeeper) or searches the picture, reads aloud, and opens links, e-mail drafts, phone
 numbers, dates (as reminders) and sums found in the text. **Ask about this** asks your model that reads pictures (Settings
 \> AI), and **Translate here** draws your model's translation over the text; with a monthly spending limit, which is not
-counted here yet, both use only a model on this PC. A piece with a password, a key or a card number is never translated.
-Stop, closing it or read-only mode hold back what it would copy, save, open or set.
+counted here yet, both use only a model on this PC. A piece in which a password, a key or a card number is detected is
+not sent and keeps its original. The detection is a heuristic, as in the Electron app: a secret that nothing marks as
+one, such as a password without its label, is sent with the other words. Stop, closing it or read-only mode hold back
+what it would copy, save, open or set.
 
 ## Speed
 
