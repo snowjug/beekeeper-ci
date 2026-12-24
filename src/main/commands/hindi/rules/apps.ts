@@ -147,6 +147,12 @@ function queryOf(u: Utterance, used: ReadonlySet<number>): string | null {
   return text === '' ? null : text;
 }
 
+/** "wahi youtube pe chalao", "yahi wala …" only point; with nothing to point at, the site is just opened. */
+const POINTS: ReadonlySet<string> = new Set([
+  ...['wahi', 'vahi', 'wohi', 'yahi', 'wala', 'wali', 'wale'],
+  ...['वही', 'यही', 'वाला', 'वाली', 'वाले'],
+]);
+
 const searchWords: Rule = (u) => {
   if (u.has('NO', 'PAST') || u.has('OPEN')) return null;
   const engineAt = u.toks.findIndex(
@@ -154,16 +160,23 @@ const searchWords: Rule = (u) => {
   );
   const engine = engineAt >= 0 ? u.toks[engineAt]?.payload : undefined;
   const used = new Set<number>(engineAt >= 0 ? [engineAt] : []);
+  const points = (query: string): boolean =>
+    query
+      .toLowerCase()
+      .split(' ')
+      .every((word) => POINTS.has(word));
 
   if (engine === 'youtube') {
     const query = queryOf(u, used);
     if (query === null) return null;
+    if (points(query)) return 'open youtube';
     if (u.has('SEARCH')) return `search youtube for ${query}`;
     return u.has('PLAY', 'SET', 'START') ? `play ${query} on youtube` : `youtube ${query}`;
   }
   if (engine !== undefined) {
     const query = queryOf(u, used);
-    return query === null || !u.has('SEARCH', 'ON') ? null : `${engine} ${query}`;
+    if (query === null || !u.has('SEARCH', 'ON')) return null;
+    return points(query) ? `open ${engine}` : `${engine} ${query}`;
   }
   if (!u.has('SEARCH')) return null;
   const query = queryOf(u, used);
