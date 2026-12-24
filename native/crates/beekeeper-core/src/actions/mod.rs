@@ -440,9 +440,15 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     let before = machine.revisions();
     // A button of a question that is gone ("open" and an app's key) is never searched for.
     let expired = source == "chip" && intent.is_none() && text.starts_with("open ");
+    // Several commands in turn: whose turn it is, and what "copy that" means after them.
+    let (mut turn_step, mut steps_said) = (0, None);
     let mut outcome = match (&two, &several) {
         (Some(compound), _) => steps::search_then_step(text, compound, &run),
-        (None, Some(steps)) => steps::one_by_one(steps, &run),
+        (None, Some(steps)) => {
+            let done = steps::one_by_one(steps, &run);
+            (turn_step, steps_said) = (done.turn, done.answer);
+            done.outcome
+        }
         (None, None) if expired => open::expired_choice(&run),
         (None, None) => answer(text, intent.as_ref(), &run),
     };
@@ -450,14 +456,14 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     if let Some(compound) = two {
         intent = Some(compound.step);
     } else if let Some(steps) = several {
-        intent = steps.into_iter().last().map(|(_, step)| step);
+        intent = steps.into_iter().nth(turn_step).map(|(_, step)| step);
     }
     if !machine.keep(before) {
         outcome = run.not_saved(outcome);
     }
     // What "repeat that" and "copy that" mean from now on: an answer that holds something private leaves nothing.
     let private = outcome.cards.iter().any(|card| card["sensitive"] == true);
-    let said = answer_text(&outcome.cards);
+    let said = steps_said.or_else(|| answer_text(&outcome.cards));
     let command_id = intent.as_ref().map(|intent| intent.id.to_string());
     let request = machine.ticket.number();
     let mut recent = lock(machine.recent);

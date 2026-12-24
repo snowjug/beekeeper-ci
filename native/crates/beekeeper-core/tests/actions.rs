@@ -950,6 +950,64 @@ fn several_commands_in_one_request_are_done_in_turn() {
 }
 
 #[test]
+fn no_command_of_a_request_is_lost_or_answered_for_another() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let timers = || kept.timers.lock().unwrap().list(NOW).len();
+    // A timer reads only its own part; a note keeps all of its words.
+    send(
+        &fake,
+        &kept,
+        "set a timer for 5 minutes and mute",
+        &json!({}),
+    );
+    assert_eq!(timers(), 1);
+    assert_eq!(*fake.log.borrow(), ["set_muted true"]);
+    fake.log.borrow_mut().clear();
+    send(&fake, &kept, "note call mom and lock my pc", &json!({}));
+    assert!(!fake.log.borrow().contains(&"lock".to_string()));
+    // An app that is installed but has no alias is one of two commands.
+    send(
+        &fake,
+        &kept,
+        "open Visual Studio Installer and mute",
+        &json!({}),
+    );
+    assert_eq!(
+        *fake.log.borrow(),
+        ["launch Visual Studio Installer.lnk", "set_muted true"]
+    );
+    // A question of an earlier step stays the one that the next words answer.
+    send(
+        &fake,
+        &kept,
+        "mute and set a timer and what time is it",
+        &json!({}),
+    );
+    send(&fake, &kept, "7 minutes", &json!({}));
+    assert_eq!(timers(), 2);
+    // "copy that" means what the step before answered, and after the request what its last step did.
+    fake.log.borrow_mut().clear();
+    send(&fake, &kept, "calculate 1 plus 1", &json!({}));
+    send(&fake, &kept, "calculate 2 plus 2 and copy that", &json!({}));
+    send(
+        &fake,
+        &kept,
+        "calculate 2 plus 2 and calculate 3 plus 3",
+        &json!({}),
+    );
+    send(&fake, &kept, "copy that", &json!({}));
+    let copied: Vec<String> = fake
+        .log
+        .borrow()
+        .iter()
+        .filter(|entry| entry.starts_with("copy text"))
+        .cloned()
+        .collect();
+    assert_eq!(copied, ["copy text 4", "copy text 6"]);
+}
+
+#[test]
 fn what_is_forgotten_while_a_request_runs_does_not_come_back() {
     let fake = Fake::default();
     let kept = Kept::default();

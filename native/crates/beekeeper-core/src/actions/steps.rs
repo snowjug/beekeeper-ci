@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Outcome, Run, answer};
+use super::{Outcome, Run, answer, answer_text};
 use crate::apps::rank_apps;
 use crate::commands::normalize::normalize;
 use crate::commands::this_pc::{keeps_said, mask_quotes};
@@ -45,17 +45,14 @@ patterns! {
     JOINS = r"(?i)\s*(?:,\s*)?\b(?:and then|and also|after that|then|and|aur phir|aur|phir)\b\s*|\s*;\s*";
 }
 
-/// "mute and lock my pc", "close Discord and open Spotify": the commands of a request that no one command reads, each
-/// with its words. None unless every part is a command of its own (a model takes what is left).
+/// "mute and lock my pc", "close Discord and open Spotify": the commands of a request that no one command reads whole,
+/// each with its words. None unless every part is a command of its own (a model takes what is left).
 pub(super) fn in_turn(
     text: &str,
     intent: Option<&Intent>,
     context: &Context,
     run: &Run,
 ) -> Option<Vec<(String, Intent)>> {
-    if intent.is_some_and(|intent| intent.score >= MEANT_STEP) {
-        return None;
-    }
     let parts: Vec<&str> = js::split(&JOINS, text)
         .into_iter()
         .map(str::trim)
@@ -65,41 +62,93 @@ pub(super) fn in_turn(
         return None;
     }
     let keeps = keeps_said(text);
-    parts
+    let steps: Vec<(String, Intent)> = parts
         .into_iter()
         .map(|part| {
             let step = commands::parse(part, context)?;
             // A guess at an app's name only when an app has it; no search engine is told words that stay here.
-            let meant = step.score >= MEANT_STEP
-                && !(matches!(step.id, "open-app" | "close-app")
-                    && step.score < 0.9
-                    && !names_an_app(&step, run))
-                && !(keeps && SEARCHES_THE_WEB.contains(&step.id));
-            meant.then(|| (part.to_string(), step))
+            let guess = matches!(step.id, "open-app" | "close-app") && step.score < 0.9;
+            let meant = if guess {
+                names_an_app(&step, run)
+            } else {
+                step.score >= MEANT_STEP
+            };
+            (meant && !(keeps && SEARCHES_THE_WEB.contains(&step.id)))
+                .then(|| (part.to_string(), step))
         })
-        .collect()
+        .collect::<Option<_>>()?;
+    // A command that read the whole request is left whole (a note's words). One that read only one of its parts, as a
+    // timer does ("set a timer for 5 minutes and mute"), leaves the rest out: each part is done.
+    let whole_read = intent.is_some_and(|whole| {
+        whole.score >= MEANT_STEP
+            && !steps
+                .iter()
+                .any(|(_, step)| step.id == whole.id && step.slots == whole.slots)
+    });
+    (!whole_read).then_some(steps)
+}
+
+/// What several commands in turn came to.
+pub(super) struct InTurn {
+    pub outcome: Outcome,
+    /// The step whose turn it is: the first that asks something, else the last.
+    pub turn: usize,
+    /// What "copy that" means after them: the latest answer of a step.
+    pub answer: Option<String>,
 }
 
 /// Each command in turn, until one is ended ("stop", Esc).
-pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> Outcome {
+pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> InTurn {
     let mut all = Outcome::default();
     let mut speech = Vec::new();
-    for (words, intent) in steps {
+    let mut turn = steps.len().saturating_sub(1);
+    let mut question = None;
+    let mut said = None;
+    let mut last_answer = run.last_answer.clone();
+    for (at, (words, intent)) in steps.iter().enumerate() {
         if run.ticket.ended() {
             break;
         }
-        let done = answer(words, Some(intent), run);
+        // "copy that" in a later step means what an earlier one answered.
+        let now = Run {
+            last_answer: last_answer.clone(),
+            ..*run
+        };
+        let done = answer(words, Some(intent), &now);
+        if done.cards.iter().any(|card| card["sensitive"] == true) {
+            (last_answer, said) = (None, None);
+        } else if let Some(text) = answer_text(&done.cards) {
+            (last_answer, said) = (Some(text.clone()), Some(text));
+        }
         all.cards.extend(done.cards);
         speech.extend(done.speech);
         all.pin |= done.pin;
         all.auto_close_ms = done.auto_close_ms;
         all.close_now = done.close_now;
+        if question.is_none() && asks(done.context.as_ref()) {
+            question = Some(done.context.clone());
+            turn = at;
+        }
         all.context = done.context;
     }
-    // A question of an earlier step keeps the bar.
+    // A question of an earlier step is what the next words answer, and keeps the bar.
+    if let Some(context) = question {
+        all.context = context;
+    }
     all.close_now &= !all.pin;
     all.speech = (!speech.is_empty()).then(|| speech.join(" "));
-    all
+    InTurn {
+        outcome: all,
+        turn,
+        answer: said,
+    }
+}
+
+/// Whether a step waits for more words or a button.
+fn asks(context: Option<&Value>) -> bool {
+    context.is_some_and(|context| {
+        context.get("awaiting").is_some() || context.get("chooseFrom").is_some()
+    })
 }
 
 /// A search and the step that it goes on to.
