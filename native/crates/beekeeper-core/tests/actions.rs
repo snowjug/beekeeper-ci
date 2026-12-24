@@ -1216,9 +1216,20 @@ fn a_search_first_request_and_a_replay_lose_none_of_their_commands() {
         &json!({}),
     );
     assert_eq!(fake.log.take().len(), 1);
-    // "Run again" replays both commands.
+    // "Run again" replays both commands, a search and what follows it too.
     send_from(&fake, &kept, "chip", "mute and lock my pc", &json!({}));
     assert_eq!(fake.log.take(), ["set_muted true", "lock"]);
+    let again = "search for cats and mute and lock my pc";
+    send_from(&fake, &kept, "chip", again, &json!({}));
+    assert_eq!(fake.log.take(), [found, "set_muted true", "lock"]);
+    // A button's own search, never asked before, only searches, however often it is pressed.
+    for _ in 0..2 {
+        let button = "search for dogs and mute and lock my pc";
+        send_from(&fake, &kept, "chip", button, &json!({}));
+        let done = fake.log.take();
+        assert_eq!(done.len(), 1, "{done:?}");
+        assert!(done[0].contains("dogs%20and%20mute"), "{done:?}");
+    }
 }
 
 #[test]
