@@ -85,6 +85,7 @@ impl Platform for Fake {
         })
     }
     fn set_muted(&self, muted: bool) -> Result<Volume, SystemError> {
+        self.note(format!("set_muted {muted}"));
         Ok(Volume { percent: 30, muted })
     }
     fn brightness(&self) -> Result<Option<u8>, SystemError> {
@@ -683,6 +684,22 @@ fn a_deleted_row_takes_its_turn_and_its_answer_with_it() {
     assert!(kept.recent.lock().unwrap().exchanges().is_empty());
     let copied = send(&fake, &kept, "copy that", &json!({}));
     assert_eq!(copied["cards"][0]["title"], "Nothing to copy yet");
+}
+
+#[test]
+fn several_commands_in_one_request_are_done_in_turn() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let both = send(&fake, &kept, "mute and lock my pc", &json!({}));
+    assert_eq!(*fake.log.borrow(), ["set_muted true", "lock"], "{both}");
+    assert_eq!(both["cards"].as_array().unwrap().len(), 2, "{both}");
+    // A note keeps its "and", and a part that is no command leaves the request as it was.
+    fake.log.borrow_mut().clear();
+    send(&fake, &kept, "note buy milk and eggs", &json!({}));
+    let notes = send(&fake, &kept, "show my notes", &json!({}));
+    assert!(notes.to_string().contains("buy milk and eggs"), "{notes}");
+    send(&fake, &kept, "mute and fold the laundry", &json!({}));
+    assert!(!fake.log.borrow().contains(&"set_muted true".to_string()));
 }
 
 #[test]

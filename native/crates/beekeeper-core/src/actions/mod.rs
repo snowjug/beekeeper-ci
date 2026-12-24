@@ -395,17 +395,25 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     // "search for cats and close Discord" does both.
     let two = steps::search_and_step(text, intent.as_ref(), &context)
         .filter(|compound| compound.is_meant(&run));
+    // "mute and lock my pc" does both too.
+    let several = match two {
+        Some(_) => None,
+        None => steps::in_turn(text, intent.as_ref(), &context, &run),
+    };
     let before = machine.revisions();
     // A button of a question that is gone ("open" and an app's key) is never searched for.
     let expired = source == "chip" && intent.is_none() && text.starts_with("open ");
-    let mut outcome = match &two {
-        Some(compound) => steps::search_then_step(text, compound, &run),
-        None if expired => open::expired_choice(&run),
-        None => answer(text, intent.as_ref(), &run),
+    let mut outcome = match (&two, &several) {
+        (Some(compound), _) => steps::search_then_step(text, compound, &run),
+        (None, Some(steps)) => steps::one_by_one(steps, &run),
+        (None, None) if expired => open::expired_choice(&run),
+        (None, None) => answer(text, intent.as_ref(), &run),
     };
     // The turn is the step's: it may have asked a question, and what it did (a note) may be for this PC alone.
     if let Some(compound) = two {
         intent = Some(compound.step);
+    } else if let Some(steps) = several {
+        intent = steps.into_iter().last().map(|(_, step)| step);
     }
     if !machine.keep(before) {
         outcome = run.not_saved(outcome);
