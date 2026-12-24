@@ -246,19 +246,21 @@ fn same_words(a: &str, b: &str) -> bool {
     words_of(a) == words_of(b)
 }
 
-/// Whether `new` says all that `old` does, and maybe more, articles aside (a recogniser takes them back and adds them as
-/// it hears on): its words as they were, or, where it has more of them, in their order but for one in five of those
-/// heard.
+/// Whether `new` says all that `old` does, and maybe more: its words as they were, or, where it has more of them, in their
+/// order but for one in five of those heard. "the" aside, which a recogniser takes back and adds as it hears on ("a" and
+/// "an" count: they are a quantity and a time of day too).
 fn goes_on_from(old: &str, new: &str) -> bool {
-    let taken_back = words_of(old).len() / 5;
-    let bare = |text| {
-        let mut words = words_of(text);
-        words.retain(|word| !matches!(word.as_str(), "a" | "an" | "the"));
-        words
+    let (heard, again) = (words_of(old), words_of(new));
+    let bare = |words: &[String]| {
+        let words = words.iter().filter(|word| *word != "the");
+        words.cloned().collect::<Vec<_>>()
     };
-    let (old, new) = (bare(old), bare(new));
+    let (old, new) = (bare(&heard), bare(&again));
+    if old.is_empty() {
+        return again.starts_with(&heard);
+    }
     new.starts_with(&old)
-        || (new.len() > old.len() && in_order(&old, &new) + taken_back >= old.len())
+        || (new.len() > old.len() && in_order(&old, &new) + heard.len() / 5 >= old.len())
 }
 
 /// How many words of `old` stand in `new` in the same order.

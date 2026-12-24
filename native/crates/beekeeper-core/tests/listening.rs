@@ -304,6 +304,29 @@ fn a_word_taken_back_when_more_is_heard_keeps_what_follows() {
 }
 
 #[test]
+fn a_reading_that_is_no_longer_reading_leaves_the_words() {
+    // "a" is one minute and "a m" the morning; an article alone says nothing to go on from.
+    for (before, after) in [
+        ("set a timer for a minute", "set a timer for five minute"),
+        ("set an alarm at 7 a m", "set an alarm at 7 p m"),
+        ("the", "open chrome"),
+    ] {
+        let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
+        let mut clock = 0;
+        feed(&mut listening, true, 600, &mut clock);
+        feed(&mut listening, false, 100, &mut clock);
+        for _ in 0..8 {
+            listening.push(&[0.01; CHUNK], RATE, &judge);
+        }
+        let end = feed(&mut listening, false, 3000, &mut clock);
+        assert_eq!(
+            end.last().map(|(_, event)| event.clone()),
+            Some(Event::Final(before.into()))
+        );
+    }
+}
+
+#[test]
 fn a_click_or_breath_after_a_flush_leaves_the_words_as_they_were() {
     for (chunks, rereads) in [(1, 0), (3, 1)] {
         let resets = Rc::new(Cell::new(0));
