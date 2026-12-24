@@ -57,6 +57,8 @@ or when the wake word is turned on; without it, or with Hindi or Azure set, the 
 CPU (the sherpa-onnx builds have no DirectML, only CUDA, and it needs a small part of real time), stays loaded (about
 200 MB), and Whisper and the voice stay loaded while the wake word is on or the PC is on mains power (about 1.2 GB with
 Whisper small, as the Electron app's README measures). `examples/listen_bench.rs` times the whole path on recordings.
+Talking over a reply (Settings > Voice > Interrupt by talking: off at first, with the natural voice) works as in the
+Electron app; without a Whisper model the app hears what was said over the reply, from its first word.
 
 History keeps the last 200 requests in the app's own `history.json`, copied from the Electron app's on the first start
 while "Save conversation history" is on; after that the two are apart. A private session (the bar's lock) saves none.
