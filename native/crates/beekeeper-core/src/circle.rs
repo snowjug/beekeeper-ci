@@ -2,10 +2,10 @@
 //! there, and what the results' buttons open. The overlay works in its own logical pixels (DIPs), the picture in the
 //! screen's.
 
-use chrono::{NaiveDate, TimeZone};
+use chrono::{NaiveDate, NaiveDateTime, TimeZone};
 use serde_json::{Value, json};
 
-use crate::actions::encode_component;
+use crate::actions::{Platform, SystemError, encode_component};
 use crate::bar::Rect;
 use crate::commands::info::math::{self, Read};
 use crate::commands::words::format_number;
@@ -400,6 +400,16 @@ fn reminder_time<Z: TimeZone>(iso: &str, now: i64, zone: &Z) -> Option<i64> {
     (at > now).then_some(at)
 }
 
+/// "Save image": into Pictures/Beekeeper, as the overlay and PRIVACY.md say, not into the folder set for screenshots.
+/// The path it was saved at.
+pub fn save_image(
+    platform: &dyn Platform,
+    png: &[u8],
+    now: NaiveDateTime,
+) -> Result<String, SystemError> {
+    platform.save_picture(&format!("Circle-{}", now.format("%Y-%m-%d-%H-%M-%S")), png)
+}
+
 /// What one of the smart actions found in the text does.
 #[derive(Debug, PartialEq)]
 pub enum Smart {
@@ -417,13 +427,8 @@ pub enum Smart {
 
 pub fn smart_action<Z: TimeZone>(kind: &str, value: &str, now: i64, zone: &Z) -> Smart {
     match kind {
-        "url" => match value
-            .get(..7)
-            .is_some_and(|start| start.eq_ignore_ascii_case("mailto:"))
-            .then(|| value.to_string())
-            .filter(|link| !link.chars().any(char::is_whitespace))
-            .or_else(|| safe_url(value))
-        {
+        // Web addresses only: a mailto: here would carry headers that nobody validated (see "email").
+        "url" => match safe_url(value) {
             Some(link) => Smart::Open(link),
             None => Smart::Refused("That link cannot be opened."),
         },

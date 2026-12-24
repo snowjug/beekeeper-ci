@@ -151,6 +151,10 @@ fn smart_actions_open_copy_remind_and_calculate() {
         "file:///etc/passwd",
         "javascript:alert(1)",
         "https://a:b@example.com",
+        // A draft with headers that no one validated: only the "email" action makes a mailto:.
+        "mailto:a@b.com?bcc=evil@example.com",
+        "MAILTO:a@b.com%0d%0aBcc:evil@example.com",
+        "mailto:a@b.com",
     ] {
         assert!(matches!(act("url", no), Smart::Refused(_)), "{no}");
     }
