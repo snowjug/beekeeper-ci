@@ -1,6 +1,8 @@
 use beekeeper_core::llm::providers;
 use beekeeper_core::settings::{defaults, patched};
-use beekeeper_core::setup::{Choice, act_patch, choice, chosen, new_key, ollama_model, patch};
+use beekeeper_core::setup::{
+    Choice, act_patch, choice, chosen, new_key, ollama_model, patch, welcome,
+};
 use serde_json::{Value, json};
 
 /// The settings after the choice of `input`, with what was kept of it before, and the providers then asked.
@@ -79,6 +81,16 @@ fn a_provider_that_was_set_up_keeps_its_model_and_off_asks_none() {
     assert_eq!(local["ai"]["localModel"], true);
     assert_eq!(chosen(&local).as_deref(), Some("local"));
     assert_eq!(chosen(&defaults()), None);
+}
+
+#[test]
+fn the_first_start_says_where_the_app_is_and_where_answers_are_chosen() {
+    let fresh = defaults();
+    assert_eq!(welcome(&fresh), None);
+    let done = patched(&fresh, &json!({ "onboarding": { "completed": true } })).unwrap();
+    assert!(welcome(&done).unwrap().ends_with("Settings > AI."));
+    let local = patched(&done, &patch(&done, &Choice::Local).unwrap()).unwrap();
+    assert_eq!(welcome(&local), Some("Beekeeper is ready, by the clock."));
 }
 
 #[test]

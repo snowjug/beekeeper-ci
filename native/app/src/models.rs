@@ -157,24 +157,21 @@ impl Models {
         };
         let mut pack = local.packs.status(true)[PACK].take();
         let mut server = lock(&local.server);
-        // One that ended after it was ready has failed: Retry starts it again (c-wire 073706 F2).
-        if server
+        // One that ended after it was ready shows as an error, with Retry (c-wire 073706 F2). Nothing changes here, so
+        // that the next request still starts it again (`providers`).
+        let ended = server
             .running
             .as_mut()
-            .is_some_and(|running| !running.running())
-        {
-            server.running = None;
-            server.failed = true;
-        }
+            .is_some_and(|running| !running.running());
         let state = match pack["state"].as_str() {
             Some("ready") if server.starting => "starting",
-            Some("ready") if server.failed => "error",
+            Some("ready") if server.failed || ended => "error",
             Some("extracting") => "downloading",
             Some(state) => state,
             None => "missing",
         };
         pack["state"] = state.into();
-        if server.failed {
+        if server.failed || ended {
             pack["message"] = "The model did not start.".into();
         }
         pack
