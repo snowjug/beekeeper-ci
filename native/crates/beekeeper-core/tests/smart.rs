@@ -1204,6 +1204,10 @@ fn a_key_or_password_said_aloud_goes_to_no_model_off_this_pc_and_no_search() {
         "my password is ab".to_string(),
         "my password is now actually the number 4821".to_string(),
         "my pin is 4 8 2 1".to_string(),
+        "my password is \"number\"".to_string(),
+        "my password is \"the\"".to_string(),
+        "my password is \"not working\"".to_string(),
+        "my password is the 'number'".to_string(),
     ] {
         assert!(holds_value(&said), "{said}");
     }
@@ -1246,6 +1250,9 @@ fn a_key_or_password_said_aloud_goes_to_no_model_off_this_pc_and_no_search() {
         format!("my password is the, {value}"),
         "my password is \"wrong\"".to_string(),
         "my password is ab".to_string(),
+        "my password is \"number\"".to_string(),
+        "my password is \"the\"".to_string(),
+        "my password is \"not working\"".to_string(),
     ] {
         for (source, settings) in [("voice", cloud()), ("text", cloud()), ("text", json!({}))] {
             let fake = Fake {

@@ -279,6 +279,8 @@ const NOT_VALUES: &[&str] = &[
     "out",
 ];
 
+const OPENING_QUOTES: [char; 4] = ['"', '\'', '“', '‘'];
+
 /// What a sentence may end with after its last word, which is no part of it when the word is looked up.
 const SENTENCE_MARKS: &[char] = &[
     '.', ',', ';', ':', '?', '!', '"', '\'', '”', '’', ')', ']', '…',
@@ -334,7 +336,12 @@ fn says_a_value(text: &str) -> bool {
                 let value = js::captures(pattern, &text[start..end])
                     .and_then(|groups| groups.get(1).copied().flatten())
                     .unwrap_or_default();
-                gives_a_value(value, &text[end..])
+                // Opened with a quote ("my password is \"not working\""), it is the value whatever its words.
+                let quoted = text[..end]
+                    .strip_suffix(value)
+                    .is_some_and(|before| before.ends_with(OPENING_QUOTES));
+                let said = value.chars().any(|c| !SENTENCE_MARKS.contains(&c));
+                (quoted && said) || gives_a_value(value, &text[end..])
             })
     })
 }
@@ -378,7 +385,11 @@ fn gives_a_value(first: &str, rest: &str) -> bool {
 }
 
 fn leads_up(word: &str) -> bool {
-    let word = word.trim_matches(|c| SENTENCE_MARKS.contains(&c) || matches!(c, '“' | '‘' | '-'));
+    // A quoted word is the value ("the \"number\"").
+    if word.starts_with(OPENING_QUOTES) {
+        return false;
+    }
+    let word = word.trim_matches(|c| SENTENCE_MARKS.contains(&c) || matches!(c, '-'));
     word.is_empty() || LEAD_INS.contains(&word.to_lowercase().as_str())
 }
 
