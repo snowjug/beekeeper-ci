@@ -19,7 +19,8 @@ can't be read.
 | 5    | Circle to Search                                | partly (see below) |
 | 5    | History and private session                     | done               |
 | 5    | Memory ("remember that …")                      | partly: Windows    |
-| 5    | Workflows, bees, guardian                       | not yet            |
+| 5    | Workflows                                       | partly: by voice   |
+| 5    | Bees, guardian                                  | not yet            |
 | 5    | Focus mode                                      | not yet            |
 | 5    | Start at sign-in (its tray)                     | done               |
 | 5    | Installer, updates                              | not yet            |
@@ -63,6 +64,11 @@ while "Save conversation history" is on; after that the two are apart. A private
 on Windows only for now: the memory is the Rust app's own `memory.bin`, sealed with DPAPI, not the Electron app's. It is
 on when Settings > Memory is; the settings page lists, edits and forgets it. "Open my browser" opens the browser that
 was said ("remember that my browser is Brave").
+
+A workflow saved by the Electron app runs by its voice command, said or typed, while workflows are on, never in a
+private session: a window of the system lists every step, and OK runs them, as Guardian lets each. A value that would be
+asked for, or a tool that only the Electron app has, runs nothing. Keeping, editing, offering and timing workflows stay
+in the Electron app.
 
 ## Taking over from the Electron app
 

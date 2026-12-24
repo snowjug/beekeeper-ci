@@ -285,16 +285,16 @@ fn unrecorded(run: &Run) -> Outcome {
 
 /// What a step opens, switches to or closes.
 #[derive(Default)]
-struct Target {
+pub(super) struct Target {
     /// Its names, which Guardian's rules are about.
-    names: Vec<String>,
+    pub(super) names: Vec<String>,
     /// What it may act on, which the actions hold it to; none where the step is no app's.
-    vetted: Option<Vec<String>>,
+    pub(super) vetted: Option<Vec<String>>,
     /// It only asks which was meant, or says that there is none.
     opens_nothing: bool,
 }
 
-fn app_of(intent: &Intent, run: &Run) -> Target {
+pub(super) fn app_of(intent: &Intent, run: &Run) -> Target {
     let slot = |name: &str| intent.slots[name].as_str().map(str::to_string);
     // The programs that a name means among the open windows, which is what is brought forward or closed.
     let running = |name: String, programs: Vec<String>| Target {
@@ -366,7 +366,7 @@ fn opened(query: &str, run: &Run) -> Target {
     }
 }
 
-fn words_of(intent: &Intent, run: &Run) -> String {
+pub(super) fn words_of(intent: &Intent, run: &Run) -> String {
     guard::describe(intent, |at| {
         run.context.zone.local(at).format("%a %H:%M").to_string()
     })
