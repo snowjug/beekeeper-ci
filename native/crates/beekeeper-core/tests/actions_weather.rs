@@ -149,6 +149,7 @@ fn ask_about(
         conversation: 0,
         memory: &Mutex::default(),
         memory_on: false,
+        arrange_on: false,
     };
     answer(id, Some(&intent), &run)
 }
