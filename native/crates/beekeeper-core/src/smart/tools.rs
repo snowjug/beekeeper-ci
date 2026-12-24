@@ -67,13 +67,13 @@ static CATALOG: LazyLock<Value> = LazyLock::new(|| {
         ),
         tool(
             "volume",
-            "Change the sound volume.",
+            "Change the sound volume: down when it is too loud, up or unmute when nothing is heard.",
             json!({ "action": level_actions, "level": number("Percent, for set") }),
             &["action"]
         ),
         tool(
             "brightness",
-            "Change the screen brightness.",
+            "Change the screen brightness: down when too bright (screen tez hai), up when too dim.",
             json!({ "action": one_of(&["up", "down", "set"]), "level": number("Percent, for set") }),
             &["action"]
         ),
@@ -85,7 +85,7 @@ static CATALOG: LazyLock<Value> = LazyLock::new(|| {
         ),
         tool(
             "media",
-            "Control music or video that plays.",
+            "Control music or video: play (chalao, chalu karo), pause (roko), next, previous.",
             json!({ "action": one_of(&["play", "pause", "next", "previous"]) }),
             &["action"]
         ),
