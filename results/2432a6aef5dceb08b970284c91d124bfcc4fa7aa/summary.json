@@ -1,0 +1,37 @@
+{
+  "source": "d1fcfc9725e5096d8b9157a88b1763f6d8241e60",
+  "mode": "full",
+  "ok": true,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "success",
+    "windows": "success",
+    "installer": "success",
+    "e2e": "success"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51545756810",
+  "failures": [],
+  "e2e": {
+    "startTime": "2026-12-24T08:43:48.607Z",
+    "duration": 1172078.291,
+    "expected": 152,
+    "skipped": 4,
+    "unexpected": 0,
+    "flaky": 1
+  },
+  "skipped": [
+    "basics.spec.ts: sets, raises, mutes and unmutes the volume (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: sets the brightness (This screen has no software brightness)",
+    "basics.spec.ts: \"set volume to thirty\" sets it (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: \"set brightness to forty\" sets it (This screen has no software brightness)"
+  ],
+  "native": [
+    "wake_ms\tpartial_ms\tlikely_ms\tend_ms\twait_ms\tdecode_ms\tcommand\twords\tfile\r\nloaded in 2974 ms\r\n-\t-\t-\t-\t-\t0\t-\t\tD:\\a\\_temp\\bench\\10.wav\r\n-\t-\t-\t-\t-\t0\t-\t\tD:\\a\\_temp\\bench\\11.wav\r\n-\t-\t-\t-\t-\t0\t-\t\tD:\\a\\_temp\\bench\\12.wav\r\n-\t-\t-\t-\t-\t0\t-\t\tD:\\a\\_temp\\bench\\13.wav\r\n-\t-\t-\t-\t-\t0\t-\t\tD:\\a\\_temp\\bench\\14.wav\r\n-\t-\t-\t-\t-\t0\t-\t\tD:\\a\\_temp\\bench\\15.wav\r\n433\t905\t155\t310\t310\t85\tdatetime\tWhat time is it?\tD:\\a\\_temp\\bench\\16.wav\r\n431\t590\t150\t310\t310\t80\topen-app\tOpen notepad\tD:\\a\\_temp\\bench\\17.wav\r\n433\t470\t-\t710\t710\t36\t-\timmute\tD:\\a\\_temp\\bench\\18.wav\r\n-\t-\t-\t-\t-\t0\t-\t\tD:\\a\\_temp\\bench\\19.wav\r\n2 commands, median and p90: last word to decision 310 and 310 ms; of it, silence waited for 310 and 310 ms; longest decode 85 and 85 ms\r\nthe wake word was missed 7 times",
+    "| ms | first | after idle | warm | typed | typed app | budget |\r\n|---|---|---|---|---|---|---|\r\n| bar shown | 18 | 16 | 17 | 18 | 17 | 100 |\r\n| listening | - | - | - | - | - | 300 |\r\n| silence waited | - | - | - | - | - | - |\r\n| recognition | - | - | - | - | - | - |\r\n| action | - | - | - | 47 | 82 | - |\r\n| last word to action | - | - | - | - | - | 150 |",
+    "- Linux: present=yes pages=success contract=success clippy=success test=success build=success photo=skipped vosk=success sherpa=success bundle=skipped latency=skipped listenbench=skipped",
+    "- macOS: present=yes pages=success contract=skipped clippy=success test=success build=success photo=success vosk=success sherpa=success bundle=skipped latency=skipped listenbench=skipped",
+    "webview fake microphone: False",
+    "- Windows: present=yes pages=success contract=skipped clippy=success test=failure build=success photo=success vosk=success sherpa=success bundle=success latency=success listenbench=failure\n    | ms | first | after idle | warm | typed | typed app | budget |\n    |---|---|---|---|---|---|---|\n    | bar shown | 18 | 16 | 17 | 18 | 17 | 100 |\n    | listening | - | - | - | - | - | 300 |\n    | silence waited | - | - | - | - | - | - |\n    | recognition | - | - | - | - | - | - |\n    | action | - | - | - | 47 | 82 | - |\n    | last word to action | - | - | - | - | - | 150 |\n    wake_ms\tpartial_ms\tlikely_ms\tend_ms\twait_ms\tdecode_ms\tcommand\twords\n    loaded in 2974 ms\n    -\t-\t-\t-\t-\t0\t-\t\n    -\t-\t-\t-\t-\t0\t-\t\n    -\t-\t-\t-\t-\t0\t-\t\n    -\t-\t-\t-\t-\t0\t-\t\n    -\t-\t-\t-\t-\t0\t-\t\n    -\t-\t-\t-\t-\t0\t-\t\n    433\t905\t155\t310\t310\t85\tdatetime\tWhat time is it?\n    431\t590\t150\t310\t310\t80\topen-app\tOpen notepad\n    433\t470\t-\t710\t710\t36\t-\timmute\n    -\t-\t-\t-\t-\t0\t-\t\n    2 commands, median and p90: last word to decision 310 and 310 ms; of it, silence waited for 310 and 310 ms; longest decode 85 and 85 ms\n    the wake word was missed 7 times\n    webview fake microphone: False\n    latency: start hotkey\n    latency: shown 18\n    latency: start hotkey\n    latency: shown 16\n    latency: start hotkey\n    latency: shown 17\n    latency: start hotkey\n    latency: shown 18\n    latency: asked 3427\n    latency: acted 3474\n    latency: start hotkey\n    latency: shown 17\n    latency: asked 3050\n    latency: acted 3132\n    Not in the Rust app yet: voice:listen\n    Not in the Rust app yet: voice:listen\n    Not in the Rust app yet: voice:listen\n    Not in the Rust app yet: voice:listen\n    Not in the Rust app yet: voice:listen\n    app: Not in the Rust app yet: voice:listen\n    test model::tests::a_stopped_request_is_not_sent_and_a_stop_while_connecting_keeps_the_words ... ok\n    \n    failures:\n    \n    ---- model::tests::what_a_refusal_says_is_not_given stdout ----\n    \n    thread 'model::tests::what_a_refusal_says_is_not_given' (4400) panicked at crates\\beekeeper-platform\\src\\model.rs:195:9:\n    assertion `left == right` failed\n      left: (Err(Network), 0)\n     right: (Ok(500), 0)\n    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n    \n    \n    failures:\n        model::tests::what_a_refusal_says_is_not_given\n    \n    test result: FAILED. 18 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s\n    \n    error: test failed, to rerun pass `-p beekeeper-platform --lib`\n         Running tests\\smart.rs (target\\debug\\build\\beekeeper-core/6b72e5e5d1bb0266\\out\\smart-6b72e5e5d1bb0266.exe)\n         Running tests\\speech.rs (target\\debug\\build\\beekeeper-core/860b8054e0d2e397\\out\\speech-860b8054e0d2e397.exe)\n         Running tests\\stitch.rs (target\\debug\\build\\beekeeper-core/448d869e50851fe9\\out\\stitch-448d869e50851fe9.exe)\n         Running tests\\wake_listener.rs (target\\debug\\build\\beekeeper-core/b3e23660f0820975\\out\\wake_listener-b3e23660f0820975.exe)\n         Running tests\\wake_phrase.rs (target\\debug\\build\\beekeeper-core/1286755c57e15927\\out\\wake_phrase-1286755c57e15927.exe)\n         Running unittests src\\lib.rs (target\\debug\\build\\beekeeper-platform/e564e60141664b6c\\out\\beekeeper_platform-e564e60141664b6c.exe)\n        model::tests::what_a_refusal_says_is_not_given\n    \n    test result: FAILED. 18 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s\n    \n    error: test failed, to rerun pass `-p beekeeper-platform --lib`\n    total 68656\n    drwxr-xr-x 1 runneradmin 197121        0 Dec 14  2022 .\n    drwxr-xr-x 1 runneradmin 197121        0 Dec 24 08:32 ..\n    -rwxr-xr-x 1 runneradmin 197121   606425 Dec 14  2022 libgcc_s_seh-1.dll\n    -rwxr-xr-x 1 runneradmin 197121 26619146 Dec 14  2022 libstdc++-6.dll\n    -rwxr-xr-x 1 runneradmin 197121 26447872 Dec 14  2022 libvosk.dll\n    -rw-r--r-- 1 runneradmin 197121 16230308 Dec 14  2022 libvosk.lib\n    -rwxr-xr-x 1 runneradmin 197121   366907 Dec 14  2022 libwinpthread-1.dll\n    -rw-r"
+  ]
+}
