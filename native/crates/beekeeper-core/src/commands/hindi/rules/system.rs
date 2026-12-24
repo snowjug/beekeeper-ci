@@ -1,6 +1,7 @@
 //! Rules for the PC controls: volume, brightness, theme, screenshot, lock, power, recycle bin, dashboard and settings
 //! (`rules/system.ts`).
 
+use super::super::script::light_key;
 use super::super::utterance::Utterance;
 use super::common::{accounted, is_statement};
 use crate::commands::words::js_string;
@@ -105,26 +106,50 @@ pub fn brightness(u: &Utterance) -> Option<String> {
 // "गाना बंद करो" stay out.
 
 const MEDIA_ALLOWED: &[&str] = &[
-    "SONG", "NEXTW", "LAST", "PAUSEW", "STOPW", "PLAY", "START", "SET", "PUT", "KA", "KO", "ME",
-    "MY", "NOW", "THAT", "ON", "GO",
+    "LAST", "STOPW", "PLAY", "START", "SET", "PUT", "KA", "KO", "ME", "MY", "NOW", "THAT", "ON",
+    "GO",
 ];
+// Media words are matched as words, not concepts: elsewhere they are names ("music kholo", "gaana band karo").
+const SONG: &str =
+    "गाना गाने गीत संगीत म्यूज़िक सॉन्ग ट्रैक वीडियो gaana gaane gane geet sangeet music song track video";
+const NEXT_ONE: &str = "अगला अगली अगले नेक्स्ट agla agli agle next";
+const PAUSE: &str = "पॉज़ pause";
+/// "पिछला गाना" goes back; "latest gaane" (also LAST) asks for new songs, not the one before.
+const PREVIOUS: &str = "पिछला पिछली पिछले pichla pichhla pichli previous";
+
+fn among(words: &str, key: &str) -> bool {
+    words.split(' ').any(|word| light_key(word) == key)
+}
 
 pub fn media(u: &Utterance) -> Option<String> {
-    if u.has(&["NO", "PAST"]) || !accounted(u, MEDIA_ALLOWED, &[]) || is_statement(u) {
+    if u.has(&["NO", "PAST"]) || is_statement(u) {
         return None;
     }
-    let song = u.has(&["SONG"]);
-    // "पिछला गाना" goes back; "latest gaane" (also LAST) asks for new songs, not the one before.
-    let previous = u.toks.iter().any(|token| {
-        matches!(
-            token.text.to_lowercase().as_str(),
-            "पिछला" | "पिछली" | "पिछले" | "pichla" | "pichhla" | "pichli" | "previous"
-        )
-    });
+    let keys: Vec<String> = u
+        .toks
+        .iter()
+        .map(|token| light_key(&token.text.to_lowercase()))
+        .collect();
+    let has = |words: &str| keys.iter().any(|key| among(words, key));
+    let media: Vec<usize> = keys
+        .iter()
+        .enumerate()
+        .filter(|(_, key)| {
+            [SONG, NEXT_ONE, PAUSE, PREVIOUS]
+                .iter()
+                .any(|words| among(words, key))
+        })
+        .map(|(index, _)| index)
+        .collect();
+    if !accounted(u, MEDIA_ALLOWED, &media) {
+        return None;
+    }
+    let song = has(SONG);
+    let previous = has(PREVIOUS);
     if u.has(&["LAST"]) && !previous {
         return None;
     }
-    if u.has(&["NEXTW"]) || previous {
+    if has(NEXT_ONE) || previous {
         if !song && !u.has(&["PLAY", "START", "SET"]) {
             return None;
         }
@@ -134,7 +159,7 @@ pub fn media(u: &Utterance) -> Option<String> {
             "next song"
         });
     }
-    if u.has(&["PAUSEW"]) || (song && u.has(&["STOPW"])) {
+    if has(PAUSE) || (song && u.has(&["STOPW"])) {
         said("pause")
     } else {
         None

@@ -4,6 +4,8 @@
     "गाना रोको": "pause",
     "पिछला गाना": "previous song",
     "वही यूट्यूब पर चलाओ": "open youtube",
+    "music खोलो": "open music",
+    "म्यूजिक रोको": "pause",
     "agla gaana lagao": "next song",
     "volume बढ़ाओ": "volume up",
     "open क्रोम": "open chrome",
@@ -1572,9 +1574,6 @@
     "mute करो": "mute",
     "अनमूट करो": "unmute",
     "unmute करो": "unmute",
-    "पॉज़ करो": "pause",
-    "पॉज करो": "pause",
-    "pause करो": "pause",
     "कम्प्यूटर बंद करो": "turn off my pc",
     "कंपयूटर बंद करो": "turn off my pc",
     "कम्पूटर बंद करो": "turn off my pc",
@@ -4622,6 +4621,8 @@
     "ek minute": "in 1 minute",
     "firefox ke features chrome mein search karo": "search for firefox ke features in chrome",
     "gaana pause karo": "pause",
+    "music kholo": "open music",
+    "next gaana": "next song",
     "paanch minute": "in 5 minutes",
     "ruk jao": "stop",
     "wahi youtube pe chalao": "open youtube"
@@ -7411,6 +7412,7 @@
       "open javascript:alert(1)",
       "open localhost",
       "open mail",
+      "open music",
       "open my bank statement in edge",
       "open my browser",
       "open my browser and search for cats",
@@ -8598,6 +8600,7 @@
       "take a note call the dentist",
       "take a note remind me to call mom",
       "take a note set a timer for 5 minutes",
+      "take a note the BRAVES Browser is DOWN, use Bray browser",
       "take a note water the plants",
       "take a photo",
       "take a photo of my display",
@@ -8660,6 +8663,7 @@
       "that's all folks",
       "that's enough",
       "the",
+      "the BRAVES Browser is DOWN, use Bray browser",
       "the answer is not a status card",
       "the best phones with a curved edge",
       "the day of the offset, when the date is beyond the forecast",
@@ -10132,32 +10136,6 @@
       "remaining करो",
       "देर करो",
       "der करो",
-      "गाना करो",
-      "गाने करो",
-      "गीत करो",
-      "संगीत करो",
-      "म्यूज़िक करो",
-      "म्यूजिक करो",
-      "सॉन्ग करो",
-      "ट्रैक करो",
-      "वीडियो करो",
-      "gaana करो",
-      "gaane करो",
-      "gane करो",
-      "geet करो",
-      "sangeet करो",
-      "music करो",
-      "song करो",
-      "track करो",
-      "video करो",
-      "अगला करो",
-      "अगली करो",
-      "अगले करो",
-      "नेक्स्ट करो",
-      "agla करो",
-      "agli करो",
-      "agle करो",
-      "next करो",
       "डार्क करो",
       "dark करो",
       "लाइट करो",
@@ -11747,6 +11725,11 @@
       "hi",
       true
     ],
+    "सात \"थे\" कितनी गाने left byte": [
+      "7 गाने bytes",
+      "hi",
+      true
+    ],
     "- ट्वेंटी sec की dedh गलाओ kab": [
       "minus 20 seconds 1.5 गलाओ",
       "hi",
@@ -11817,6 +11800,11 @@
       "hi",
       true
     ],
+    "india बदली क्या गाने फॉरकास्ट टुमोरो": [
+      "india गाने tomorrow",
+      "hi",
+      true
+    ],
     "बदली करने सवेरा": [
       "बदली करने सवेरा",
       "hi",
@@ -11857,8 +11845,18 @@
       "hi",
       false
     ],
+    "ऑन एप्स गाने dot com रेसिपी पर": [
+      "open ganeresipi.com",
+      "hi",
+      true
+    ],
     "नोटपेड मीटिंग chalu जाइए": [
       "notepad मीटिंग start",
+      "hi",
+      true
+    ],
+    "\"सुनाओ\" vlc गाने": [
+      "play vlc गाने",
       "hi",
       true
     ],
@@ -11885,6 +11883,8 @@
     "गाना रोको": true,
     "पिछला गाना": false,
     "वही यूट्यूब पर चलाओ": false,
+    "music खोलो": false,
+    "म्यूजिक रोको": true,
     "agla gaana lagao": false,
     "volume बढ़ाओ": false,
     "open क्रोम": false,
