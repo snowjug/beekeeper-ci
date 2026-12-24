@@ -19,7 +19,8 @@ use beekeeper_core::scroll::service::{Outcome, Shown, Target, capture};
 use beekeeper_core::security::own_page;
 use beekeeper_core::studio::{
     Asked, Button, Delivered, Delivery, Dismiss, Press, Preview, SendTo, Session, cancellation,
-    copy_read_text, result, save_chosen, search_read_text, take_picture, text_found,
+    copy_read_text, result, save_chosen, search_read_text, sensitive_found, take_picture,
+    text_found,
 };
 use beekeeper_platform::screen::png_size;
 use beekeeper_platform::{SystemPlatform, guarded, ocr, picture_of, stopping};
@@ -750,13 +751,15 @@ fn save_as(app: &AppHandle, input: &Value, ticket: Ticket) -> Value {
     )
 }
 
-/// Photo assist's "Extract text": the picture as the page shows it, read by Windows' OCR. Hiding what is sensitive is
-/// not in this version yet.
+/// Photo assist: the picture as the page shows it, read by Windows' OCR, for its text or for what is personal in it.
 fn assist(app: &AppHandle, input: &Value, pressed: &Ticket) -> Value {
     let failed = |message: &str| json!({ "ok": false, "task": input["task"], "message": message });
-    if input["task"] != "text" {
+    let Some(task) = input["task"]
+        .as_str()
+        .filter(|task| ["text", "sensitive"].contains(task))
+    else {
         return failed("Not in this version yet.");
-    }
+    };
     let found = app
         .state::<Studio>()
         .lock()
@@ -779,6 +782,7 @@ fn assist(app: &AppHandle, input: &Value, pressed: &Ticket) -> Value {
     };
     match ocr::read_text(png, crop, circle::upscale(crop, scale)) {
         _ if pressed.ended() => failed("Stopped"),
+        Ok((lines, _)) if task == "sensitive" => sensitive_found(&lines, (width, height)),
         Ok((lines, _)) => text_found(&lines),
         Err(error) => failed(&error.message),
     }

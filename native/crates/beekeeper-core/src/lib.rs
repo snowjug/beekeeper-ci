@@ -28,6 +28,7 @@ pub mod schema;
 pub mod scroll;
 pub mod secret;
 pub mod security;
+pub mod sensitive;
 pub mod settings;
 pub mod setup;
 pub mod smart;

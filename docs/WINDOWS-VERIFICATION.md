@@ -3898,6 +3898,14 @@ Esc (`native/app/tests/windows_capture.rs`); the rest is by hand.
 6. Switch on Settings > Guardian > **Observe and answer, never act** and set Circle to Search's action to **Search the
    web**: circle text. No browser opens and nothing is copied; a sum is shown but not copied.
 
+## The Rust app: Capture Studio
+
+For the Rust preview (`native/`); CI opens and photographs it on real Windows, the rest is by hand.
+
+1. Take a screenshot of a page that shows an e-mail address, a phone number, `4111 1111 1111 1111` and
+   `password: hunter2`. **Photo assist > Hide sensitive info** boxes each of them; **Blur** hides them, and **Copy** puts
+   the blurred picture on the clipboard. **Photo assist > Extract text** shows the page's text.
+
 ## What PRIVACY.md says
 
 ### PV-01: What deleting the Beekeeper folder removes

@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::actions::{Picture, Platform, SystemError, Ticket};
 use crate::circle::{Line, text_link};
+use crate::sensitive;
 
 const PNG_START: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -695,6 +696,17 @@ impl Press<'_> {
             }),
         }
     }
+}
+
+/// Photo assist's "Hide sensitive info": where the personal data is in the picture of `size`, for the page to blur.
+pub fn sensitive_found(lines: &[Line], size: (u32, u32)) -> Value {
+    let regions = sensitive::regions(lines, Some(size), sensitive::PADDING);
+    if regions.is_empty() {
+        return json!({
+            "ok": true, "task": "sensitive", "regions": [], "message": "No sensitive info found."
+        });
+    }
+    json!({ "ok": true, "task": "sensitive", "regions": regions })
 }
 
 /// Photo assist's "Extract text": what was read, as the page shows it.
