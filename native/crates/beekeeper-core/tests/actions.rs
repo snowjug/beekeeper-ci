@@ -11,6 +11,7 @@ use beekeeper_core::actions::{
     counted_down, forget, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
+use beekeeper_core::arrange::{Desktop, Monitor, Move, Window};
 use beekeeper_core::bar::Rect;
 use beekeeper_core::circle::{
     Gate, Line, Smart, Word, copy_image, copy_text, open_text, perform, save_image, search_image,
@@ -63,6 +64,8 @@ struct Fake {
     workflows: Option<(String, String)>,
     /// The yes in the window of the system that asks before steps run.
     yes_in_window: bool,
+    /// The windows and monitors that can be arranged.
+    desktop: Option<Desktop>,
     /// The screen and its windows, as they are told while a picture is taken of it.
     on_screen: Option<(Area, Vec<ScreenWindow>)>,
 }
@@ -104,6 +107,19 @@ impl Platform for Fake {
     fn ask_to_run(&self, question: &str, steps: &str) -> bool {
         self.note(format!("ask {question} {steps}"));
         self.yes_in_window
+    }
+    fn desktop(&self) -> Result<Desktop, SystemError> {
+        Ok(self.desktop.clone().unwrap_or_default())
+    }
+    fn arrange_windows(&self, moves: &[Move]) -> Result<usize, SystemError> {
+        for Move { id, target } in moves {
+            self.note(format!("move {id} {target:?}"));
+        }
+        Ok(moves.len())
+    }
+    fn undo_arrange(&self) -> Result<usize, SystemError> {
+        self.note("undo".into());
+        Ok(1)
     }
     fn copy_file(&self, path: &str) -> bool {
         self.note(format!("copy file {path}"));
@@ -450,6 +466,7 @@ fn ask(
         conversation: 0,
         memory: &Mutex::default(),
         memory_on: false,
+        arrange_on: false,
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -3367,6 +3384,66 @@ fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
     };
     send(&watcher, &kept, "morning routine", &on);
     assert!(watcher.log.borrow().is_empty());
+}
+
+#[test]
+fn windows_are_arranged_while_that_is_on() {
+    let window = |id: u64, app: &str| Window {
+        id,
+        pid: 100 + id as u32,
+        app: app.into(),
+        frame: Area {
+            x: 100,
+            y: 100,
+            width: 800,
+            height: 600,
+        },
+        resizable: true,
+        ..Window::default()
+    };
+    let screen = Area {
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1080,
+    };
+    let fake = Fake {
+        desktop: Some(Desktop {
+            windows: vec![window(1, "notepad"), window(2, "chrome")],
+            monitors: vec![Monitor {
+                bounds: screen,
+                work: Area {
+                    height: 1040,
+                    ..screen
+                },
+                dpi: 96,
+            }],
+            noted: Some(2),
+        }),
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let on = json!({ "tools": { "windows": true } });
+
+    let off = send(&fake, &kept, "snap this window left", &json!({}));
+    assert_eq!(off["cards"][0]["title"], "Arranging windows is off");
+    assert!(fake.log.borrow().is_empty());
+
+    let left = send(&fake, &kept, "snap this window left", &on);
+    assert_eq!(left["cards"][0]["title"], "Snapped chrome", "{left}");
+    send(&fake, &kept, "put chrome and notepad side by side", &on);
+    send(&fake, &kept, "put my windows back", &on);
+    let half =
+        |id, x| format!("move {id} Place(Area {{ x: {x}, y: 0, width: 960, height: 1040 }})");
+    assert_eq!(
+        fake.log.take(),
+        [half(2, 0), half(2, 0), half(1, 960), "undo".to_string()]
+    );
+
+    let locked = json!({ "tools": { "windows": true }, "guardian": { "readOnly": true } });
+    let refused = send(&fake, &kept, "maximize this window", &locked);
+    assert_eq!(refused["cards"][0]["title"], "Read-only mode is on");
+    assert!(fake.log.borrow().is_empty());
 }
 
 #[test]
