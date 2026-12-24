@@ -94,6 +94,7 @@ describe('the settings window of the Rust app', () => {
       'Circle to Search',
       'Capture Studio',
       'Dictation',
+      'Tools',
       'AI',
       'Memory',
       'Privacy',
@@ -107,6 +108,7 @@ describe('the settings window of the Rust app', () => {
       ['Circle to Search', 'Circle to Search'],
       ['Capture Studio', 'Capture Studio'],
       ['Dictation', 'Dictation'],
+      ['Tools', 'Everyday tools'],
       ['AI', 'AI (optional)'],
       ['Memory', 'Memory'],
       ['Privacy', 'Privacy'],
@@ -233,6 +235,12 @@ describe('the settings window of the Rust app', () => {
     await user.click(screen.getByRole('tab', { name: 'Dictation' }));
     await heading('Dictation');
     expect(screen.queryByText('How the text is entered')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Tools' }));
+    await heading('Everyday tools');
+    expect(screen.queryByText('Look for files and folders')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('switch', { name: 'Run saved workflows by voice' }));
+    expect(h.inputsOf('settings:update')).toContainEqual({ workflows: { enabled: true } });
 
     await user.click(screen.getByRole('tab', { name: 'Guardian' }));
     await heading('Guardian');

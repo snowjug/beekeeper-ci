@@ -71,10 +71,10 @@ on Windows only for now: the memory is the Rust app's own `memory.bin`, sealed w
 on when Settings > Memory is; the settings page lists, edits and forgets it. "Open my browser" opens the browser that
 was said ("remember that my browser is Brave").
 
-A workflow saved by the Electron app runs by its voice command, said or typed, while workflows are on, never in a
-private session: a window of the system lists every step, and OK runs them, as Guardian lets each. A value that would be
-asked for, or a tool that only the Electron app has, runs nothing. Keeping, editing, offering and timing workflows stay
-in the Electron app.
+A workflow saved by the Electron app runs by its voice command, said or typed, while workflows are on (Settings >
+Tools), never in a private session: a window of the system lists every step, and OK runs them, as Guardian lets each. A
+value that would be asked for, or a tool that only the Electron app has, runs nothing. Keeping, editing, offering and
+timing workflows stay in the Electron app.
 
 ## Installing and updating
 
@@ -101,11 +101,11 @@ history (bar and Settings) and of the notes (Settings) also delete the Electron 
 ## Settings
 
 The tray's **Settings**, "open settings" and the bar's **Settings** open the Electron app's settings window with the pages
-of what the Rust app does: General, Voice, Hotkeys, Circle to Search, Capture Studio, Dictation, AI, Memory, Privacy,
-Guardian, Updates and About. A change is written to the settings file at once, and applies to the Rust app from then on. What
-restricts Beekeeper (the microphone, wake word or dictation turned off, Guardian, privacy, "Keep questions on this PC")
-also applies when the file cannot be written, for as long as the app runs. Rows for what the Rust app lacks are not
-shown.
+of what the Rust app does: General, Voice, Hotkeys, Circle to Search, Capture Studio, Dictation, Tools (arranging
+windows by voice, on Windows, and running saved workflows), AI, Memory, Privacy, Guardian, Updates and About. A change
+is written to the settings file at once, and applies to the Rust app from then on. What restricts Beekeeper (the
+microphone, wake word or dictation turned off, Guardian, privacy, "Keep questions on this PC") also applies when the
+file cannot be written, for as long as the app runs. Rows for what the Rust app lacks are not shown.
 
 ## The first-run screen
 

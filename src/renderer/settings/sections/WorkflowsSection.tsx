@@ -46,7 +46,7 @@ import { WorkflowRow, type Said } from './workflows/WorkflowRow';
  * One switch of the workflows. It shows what the app has; when the change could not be saved to the disk it is still what the app has (until Beekeeper is started again), and the page says so
  * next to the switch. The words are kept by the window (see `saveFailures`), so that they are there again when the user comes back from another page.
  */
-function useWorkflowsSwitch(key: 'enabled' | 'history' | 'offers'): {
+export function useWorkflowsSwitch(key: 'enabled' | 'history' | 'offers'): {
   change: (on: boolean) => void;
   notice: ReactNode;
 } {
