@@ -253,8 +253,8 @@ fn same_words(a: &str, b: &str) -> bool {
 }
 
 /// Whether `new` says all that `old` does, and maybe more: its words as they were, or, where it has more of them, in their
-/// order but for one in five of those heard. "the" aside, which a recogniser takes back and adds as it hears on ("a" and
-/// "an" count: they are a quantity and a time of day too).
+/// order but for one of three or more (one in five of long ones). "the" aside, which a recogniser takes back and adds as it
+/// hears on ("a" and "an" count: they are a quantity and a time of day too).
 fn goes_on_from(old: &str, new: &str) -> bool {
     let (heard, again) = (words_of(old), words_of(new));
     let bare = |words: &[String]| {
@@ -265,8 +265,12 @@ fn goes_on_from(old: &str, new: &str) -> bool {
     if old.is_empty() {
         return again.starts_with(&heard);
     }
+    let taken_back = match old.len() {
+        ..3 => 0,
+        length => (length / 5).max(1),
+    };
     new.starts_with(&old)
-        || (new.len() > old.len() && in_order(&old, &new) + heard.len() / 5 >= old.len())
+        || (new.len() > old.len() && in_order(&old, &new) + taken_back >= old.len())
 }
 
 /// How many words of `old` stand in `new` in the same order.

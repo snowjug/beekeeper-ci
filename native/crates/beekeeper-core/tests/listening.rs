@@ -287,6 +287,7 @@ fn a_word_taken_back_when_more_is_heard_keeps_what_follows() {
             "set the volume to fifty",
             "set the volume to fifteen percent",
         ),
+        ("set volume to fifty", "set volume to fifteen percent"),
     ] {
         let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
         let mut clock = 0;
