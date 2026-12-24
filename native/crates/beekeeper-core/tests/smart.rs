@@ -370,6 +370,35 @@ fn what_no_command_takes_is_done_by_the_model_each_call_as_it_arrives() {
 }
 
 #[test]
+fn a_chosen_ollama_on_this_pc_keeps_the_words_here_turned_off_or_down() {
+    let ollama = |enabled: bool| json!({ "id": "ollama", "baseUrl": "http://127.0.0.1:11434/v1", "model": "llama3.2", "enabled": enabled });
+    let with_ollama = |preferred: &str, entry: Value| {
+        let mut settings = cloud();
+        settings["ai"]["preferredFast"] = json!(preferred);
+        let list = settings["ai"]["llmProviders"].as_array_mut().unwrap();
+        list.insert(0, entry);
+        settings
+    };
+    // Turned off, or chosen by being first and not answering: the words go neither to the cloud nor to the web.
+    for settings in [
+        with_ollama("ollama", ollama(false)),
+        with_ollama("", ollama(true)),
+    ] {
+        let fake = Fake {
+            keyed: true,
+            ..Fake::default()
+        };
+        say(&fake, "what is a good name for a cat", &settings);
+        let log = fake.log.borrow();
+        assert!(
+            log.iter()
+                .all(|line| line.starts_with("post http://127.0.0.1:")),
+            "{log:?}"
+        );
+    }
+}
+
+#[test]
 fn a_model_acts_only_while_plan_tasks_is_on() {
     let fake = Fake::default();
     fake.answers.borrow_mut().push_back(Ok(vec![
