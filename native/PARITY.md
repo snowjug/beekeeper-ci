@@ -143,9 +143,21 @@ its Studio does not offer them.
 
 The owner's budgets: the wake word or the shortcut to listening under 300 ms, the last word to the action under 150 ms
 for everyday commands (below zero when the app starts before the last word), and the first request after an idle hour
-no slower than any other. CI times them on real Windows: a synthesized request is played into a fake microphone, and the
-app, started with `BEEKEEPER_LATENCY=1`, prints when each step was reached (`native/gen/latency.mjs`). Nothing measured
-yet.
+no slower than any other. CI times them on real Windows: a synthesized request is played into a fake microphone, two
+more are typed, and the app, started with `BEEKEEPER_LATENCY=1`, prints when each step was reached
+(`native/gen/latency.mjs`).
+
+| What made the Electron app slow (measured)                 | The Rust app                                             |
+| ---------------------------------------------------------- | -------------------------------------------------------- |
+| Speech models released after 3 idle minutes; 9 s to reload | Kept while the wake word is on and on mains power        |
+| The end of speech waited for 1.2 s of silence              | 0.1 s after a whole command, 0.3 s if more may follow,   |
+|                                                            | 0.7 s for open text (`core::pace`, when the bar uses it) |
+| Recognition began only then (about 2 s)                    | Words are recognised while they are said (not yet wired) |
+| "open youtube in brave browser" opened the wrong thing     | The named browser is part of the command                 |
+
+Measured: the bar is shown 26–54 ms after the shortcut (Windows CI runner, 2026-12-24); reading a typed request takes
+1–2 ms and its checks under 1 ms (release build). Listening and the last word to the action are not measured yet: the
+bar of the Rust app does not listen itself until its voice part lands.
 
 ## What differs per system
 
