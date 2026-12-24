@@ -219,18 +219,22 @@ pub(super) fn fallback(query: &str, run: &Run) -> Outcome {
         return refused;
     }
     if run.local_only {
-        return Outcome {
-            cards: vec![run.status(
-                "warning",
-                "lock",
+        let (title, detail, said) = if run.model_here {
+            (
+                "Kept on this PC",
+                "Say “search …” to search the web.",
+                "I did not search the web.",
+            )
+        } else {
+            (
                 "Keep questions on this PC is on",
-                Some(
-                    "No model on this PC can answer that, and I will not search the web with your words. Set up a model on this PC in Settings > AI, or turn \"Keep questions on this PC\" off.",
-                ),
-            )],
-            speech: Some(
-                "No model on this PC can answer that, so I did not search the web.".into(),
-            ),
+                "No model on this PC can answer that, and I will not search the web with your words. Set up a model on this PC in Settings > AI, or turn \"Keep questions on this PC\" off.",
+                "No model on this PC can answer that, so I did not search the web.",
+            )
+        };
+        return Outcome {
+            cards: vec![run.status("warning", "lock", title, Some(detail))],
+            speech: Some(said.into()),
             ..Outcome::default()
         };
     }

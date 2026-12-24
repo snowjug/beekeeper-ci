@@ -168,6 +168,17 @@ fn a_request_stopped_while_it_waited_changes_and_shows_nothing() {
 }
 
 #[test]
+fn a_switch_that_no_request_saw_still_ends_what_was_shown() {
+    let mut memory = Memory::new(Box::new(Held::default()));
+    asked(&mut memory, "remember that A is one", 1).unwrap();
+    // A private session began and ended with nothing asked of the memory in between.
+    memory.forget_shown();
+    assert_eq!(asked(&mut memory, "forget that", 2), None);
+    let list = asked(&mut memory, "what do you remember", 3).unwrap();
+    assert!(list.contains("A is one"), "{list}");
+}
+
+#[test]
 fn what_was_kept_is_there_after_a_restart_and_forgotten_by_its_number() {
     let file = Held::default();
     let mut memory = Memory::new(Box::new(file.clone()));

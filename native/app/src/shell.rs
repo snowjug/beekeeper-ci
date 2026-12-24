@@ -32,7 +32,7 @@ use tauri::{
     WebviewWindowBuilder, Window, WindowEvent, Wry,
 };
 use tauri_plugin_autostart::ManagerExt as _;
-use tauri_plugin_dialog::DialogExt as _;
+use tauri_plugin_dialog::{DialogExt as _, MessageDialogButtons};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::circle::{self, CIRCLE};
@@ -494,6 +494,10 @@ pub fn finish_hide(app: &AppHandle) {
 
 pub fn toggle(app: &AppHandle, source: &str) {
     if visible(app) {
+        // The Cancel of a countdown goes with the bar, so nothing that counts down to a shutdown stays armed.
+        if let Some(desk) = app.try_state::<Desk>() {
+            desk.disarm_power();
+        }
         hide(app, HideReason::Hotkey);
     } else {
         show(app, source);
@@ -859,30 +863,43 @@ fn follow_login(app: &AppHandle, settings: &Value) {
     }
 }
 
-/// Release builds on Windows take the Electron app's place; its books are copied only once it has saved them.
+/// Release builds on Windows take the Electron app's place.
 fn takes_over() -> bool {
     cfg!(windows) && !cfg!(debug_assertions)
 }
 
-/// The Electron app saves what it holds back and ends: how many of its processes there were, or `None` when it did
-/// not answer and was left running.
+/// Whether the Electron app runs.
 #[cfg(windows)]
-fn close_electron_app() -> Option<usize> {
+fn electron_runs() -> bool {
     let own = std::env::current_exe().unwrap_or_default();
-    takeover::close(|path| takeover::is_electron_app(path, &own))
+    takeover::running(|path| takeover::is_electron_app(path, &own))
 }
 
-/// Says why this app ends, which has no window yet, and ends it: the Electron app did not close, so it goes on.
-fn give_way(app: &AppHandle) {
+#[cfg(not(windows))]
+fn electron_runs() -> bool {
+    false
+}
+
+/// The Electron app saves what it holds back for sure only when it is quit, so it is never ended from here: until it is
+/// quit, none of its books are copied. This app says so, and starts again by itself once it is gone.
+fn wait_for_the_old_app(app: &AppHandle) {
     let handle = app.clone();
     app.dialog()
-        .message("Close the old Beekeeper, then open Beekeeper again.")
+        .message("Quit the old Beekeeper: right-click its icon by the clock, then Quit. This one then starts.")
         .title("Beekeeper")
+        .buttons(MessageDialogButtons::OkCustom("Not now".to_string()))
         .show(move |_| handle.exit(0));
+    let app = app.clone();
+    std::thread::spawn(move || {
+        while electron_runs() {
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        app.restart();
+    });
 }
 
-/// The Electron app is not left to start at sign-in (once this app does, if it is to), it is closed if it runs, and the
-/// shortcuts it held are taken. Looked at again, as it may start after this one.
+/// The Electron app is not left to start at sign-in (once this app does, if it is to). One that runs anyway may hold the
+/// shortcuts: the user is asked to quit it, and they are taken then. Looked at again, as it may start after this one.
 #[cfg(windows)]
 fn take_over(app: &AppHandle) {
     if !takes_over() {
@@ -894,19 +911,23 @@ fn take_over(app: &AppHandle) {
         if !starts_at_login(&settings) || SignIn(&app).is_on() {
             takeover::remove_electron_login();
         }
+        let mut told = false;
         for wait in [0, 15, 60] {
             std::thread::sleep(Duration::from_secs(wait));
-            // One that does not answer is left running, and asked again in the next round.
-            close_electron_app();
-            // What it held, or let go of since, is taken now.
+            if !electron_runs() {
+                continue;
+            }
+            if !told {
+                let why = "The old Beekeeper is still running. Quit it: right-click its icon by the clock, then Quit.";
+                desk::notify(&app, "Beekeeper", why);
+                told = true;
+            }
+            while electron_runs() {
+                std::thread::sleep(Duration::from_secs(2));
+            }
             on_main(&app, register_shortcut);
         }
     });
-}
-
-#[cfg(not(windows))]
-fn close_electron_app() -> Option<usize> {
-    Some(0)
 }
 
 #[cfg(not(windows))]
@@ -1046,6 +1067,11 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     {
         models.follow(app, &settings);
     }
+    if old["memory"]["enabled"] != settings["memory"]["enabled"]
+        && let Some(desk) = app.try_state::<Desk>()
+    {
+        desk.forget_shown_memories();
+    }
     if starts_at_login(&old) != starts_at_login(&settings) {
         follow_login(app, &settings);
     }
@@ -1080,19 +1106,19 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     // Where the app downloads and unpacks the speech models.
     let models = data.join("models");
     let keeps_history = app.state::<Shell>().keeps_history();
-    // The Electron app saves what it holds back before its books are copied. One that does not answer keeps them, and
-    // this app is opened again once it is closed.
-    if takes_over() {
-        match takeover::before_the_first_copy(&data, || close_electron_app().is_some()) {
-            Ok(true) => {}
-            Ok(false) => {
-                give_way(app);
-                return Ok(());
-            }
-            Err(error) => eprintln!("The old app is looked for again at the next start: {error}"),
-        }
+    // The Electron app's books are copied only while it is not running, so that what it held back is in them.
+    if takes_over() && !takeover::taken_over(&data) && electron_runs() {
+        wait_for_the_old_app(app);
+        return Ok(());
     }
     let (desk, wake_clock) = Desk::open(&data, electron_data().as_deref(), keeps_history);
+    if takes_over() {
+        let electron = electron_data();
+        let books = desk::copied(keeps_history);
+        if let Err(error) = takeover::mark_taken_over(&data, electron.as_deref(), books) {
+            eprintln!("The old app is waited for again at the next start: {error}");
+        }
+    }
     let pictures = app
         .path()
         .picture_dir()

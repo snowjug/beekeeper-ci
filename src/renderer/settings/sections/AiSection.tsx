@@ -1,5 +1,10 @@
+import { useMemo } from 'react';
+import { SettingsGroup } from '@renderer/components/forms';
 import { More } from '@renderer/components/More';
-import { useSettingsStore, useView } from '../context';
+import { SmartSetup } from '@renderer/components/SmartSetup';
+import { inNativeApp } from '@renderer/lib/nativeApp';
+import { useSmartSetup, type LlmBridge } from '@renderer/lib/useSmartSetup';
+import { useController, useSettingsStore, useView } from '../context';
 import { aiGroupsShown } from '../lib/routing';
 import { InlineNotice } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
@@ -25,7 +30,38 @@ const TASK_SETTINGS = [
   'guardianReviewRequired',
 ] as const;
 
+/** The Rust app: what answers beyond the built-in commands, set up in one step. */
+function NativeAiSection() {
+  const { bridge } = useController();
+  const llm = useMemo<LlmBridge>(
+    () => ({
+      status: () => bridge.invoke('llm:status'),
+      use: (choice) => bridge.invoke('llm:use', choice),
+      cancel: () => bridge.invoke('llm:cancel'),
+      onState: (listener) => bridge.on('llm:state', listener),
+    }),
+    [bridge],
+  );
+  const setup = useSmartSetup(llm);
+  return (
+    <SectionPage section="ai">
+      <InlineNotice icon="lock">
+        Built-in commands always work. A key is kept on this PC and sent only to its service.
+      </InlineNotice>
+      <SettingsGroup title="Smart answers">
+        <div className="p-4">
+          <SmartSetup setup={setup} />
+        </div>
+      </SettingsGroup>
+    </SectionPage>
+  );
+}
+
 export function AiSection() {
+  return inNativeApp() ? <NativeAiSection /> : <ElectronAiSection />;
+}
+
+function ElectronAiSection() {
   const { ai } = useView();
   const engine = useSettingsStore((store) => store.drive);
   const engineError = useSettingsStore((store) => store.driveError);

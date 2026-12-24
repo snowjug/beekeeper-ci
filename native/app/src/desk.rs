@@ -95,6 +95,15 @@ fn write(file: &Path, revision: u64, text: &str) -> Option<u64> {
     }
 }
 
+/// The Electron app's books that `Desk::open` copies.
+pub fn copied(keeps_history: bool) -> &'static [&'static str] {
+    if keeps_history {
+        &["timers.json", "notes.json", "history.json"]
+    } else {
+        &["timers.json", "notes.json"]
+    }
+}
+
 impl Desk {
     /// The books of the app's data folder; the Electron app's are copied there the first time, its history only when
     /// `keeps_history` says that history is saved.
@@ -231,6 +240,11 @@ impl Desk {
         lock(&self.confirms).cancel(None);
     }
 
+    /// The bar was put away: see `Confirmations::disarm_power`.
+    pub fn disarm_power(&self) {
+        lock(&self.confirms).disarm_power();
+    }
+
     /// Drops the question, or all of them; how many.
     pub fn cancel_pending(&self, id: Option<&str>) -> usize {
         lock(&self.confirms).cancel(id)
@@ -296,6 +310,11 @@ impl Desk {
         lock(&self.turns).clear();
         *lock(&self.last_answer) = None;
         lock(&self.confirms).cancel(None);
+    }
+
+    /// "forget that" and the numbers of a list that was shown mean nothing any more.
+    pub fn forget_shown_memories(&self) {
+        lock(&self.memory).forget_shown();
     }
 
     pub fn running(&self) -> Value {

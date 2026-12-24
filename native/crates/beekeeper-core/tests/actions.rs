@@ -377,6 +377,7 @@ fn ask(
         zone_name: "UTC",
         read_only: &move || read_only,
         local_only: false,
+        model_here: false,
         cover_captures: false,
         platform: fake,
         new_id: &|| "1".to_string(),
@@ -511,6 +512,8 @@ enum Meanwhile {
     On,
     /// The history is cleared.
     Clear,
+    /// The conversation is forgotten while the words are still being read: as the request begins.
+    Forget,
 }
 
 /// A memory kept in the test.
@@ -601,15 +604,20 @@ fn with_machine<T>(
         notes: &kept.notes,
         history: &kept.history,
         keeps_history: &|| {
-            // What the test set up happens as the request ends, at its second ask.
-            if kept.history_asks.replace(kept.history_asks.get() + 1) == 1 {
+            // What the test set up happens as the request ends, at its second ask; forgetting, at its first.
+            let ask = kept.history_asks.replace(kept.history_asks.get() + 1);
+            if ask == 0 && matches!(kept.meanwhile.get(), Some(Meanwhile::Forget)) {
+                kept.meanwhile.set(None);
+                kept.recent.lock().unwrap().clear();
+            }
+            if ask == 1 {
                 match kept.meanwhile.take() {
                     Some(Meanwhile::Off) => kept.history_off.set(true),
                     Some(Meanwhile::On) => kept.history_off.set(false),
                     Some(Meanwhile::Clear) => {
                         kept.history.lock().unwrap().clear();
                     }
-                    None => {}
+                    Some(Meanwhile::Forget) | None => {}
                 }
             }
             !kept.history_off.get()
@@ -896,6 +904,39 @@ fn what_is_said_to_the_memory_goes_nowhere_else() {
 }
 
 #[test]
+fn a_conversation_forgotten_while_a_request_is_read_keeps_none_of_it() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    kept.meanwhile.set(Some(Meanwhile::Forget));
+    send(&fake, &kept, "search for lofi", &json!({}));
+    assert!(kept.recent.lock().unwrap().exchanges().is_empty());
+    assert!(kept.turns.lock().unwrap().is_empty());
+    assert!(kept.last_answer.lock().unwrap().is_none());
+}
+
+#[test]
+fn a_request_holds_one_lock_at_a_time() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    // The parser's patterns are compiled by the first request, so that the next one is at its locks at once.
+    send(&fake, &kept, "mute", &json!({}));
+    let (recent, last_answer) = (&kept.recent, &kept.last_answer);
+    let (held, locked) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        // Holds `recent`, as the end of another request does, and then wants `last_answer`: that must be free.
+        let other = scope.spawn(move || {
+            let _recent = recent.lock().unwrap();
+            held.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            last_answer.try_lock().is_ok()
+        });
+        locked.recv().unwrap();
+        send(&fake, &kept, "mute", &json!({}));
+        assert!(other.join().unwrap(), "both locks were held at once");
+    });
+}
+
+#[test]
 fn several_commands_in_one_request_are_done_in_turn() {
     let fake = Fake::default();
     let kept = Kept::default();
@@ -909,6 +950,64 @@ fn several_commands_in_one_request_are_done_in_turn() {
     assert!(notes.to_string().contains("buy milk and eggs"), "{notes}");
     send(&fake, &kept, "mute and fold the laundry", &json!({}));
     assert!(!fake.log.borrow().contains(&"set_muted true".to_string()));
+}
+
+#[test]
+fn no_command_of_a_request_is_lost_or_answered_for_another() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let timers = || kept.timers.lock().unwrap().list(NOW).len();
+    // A timer reads only its own part; a note keeps all of its words.
+    send(
+        &fake,
+        &kept,
+        "set a timer for 5 minutes and mute",
+        &json!({}),
+    );
+    assert_eq!(timers(), 1);
+    assert_eq!(*fake.log.borrow(), ["set_muted true"]);
+    fake.log.borrow_mut().clear();
+    send(&fake, &kept, "note call mom and lock my pc", &json!({}));
+    assert!(!fake.log.borrow().contains(&"lock".to_string()));
+    // An app that is installed but has no alias is one of two commands.
+    send(
+        &fake,
+        &kept,
+        "open Visual Studio Installer and mute",
+        &json!({}),
+    );
+    assert_eq!(
+        *fake.log.borrow(),
+        ["launch Visual Studio Installer.lnk", "set_muted true"]
+    );
+    // A question of an earlier step stays the one that the next words answer.
+    send(
+        &fake,
+        &kept,
+        "mute and set a timer and what time is it",
+        &json!({}),
+    );
+    send(&fake, &kept, "7 minutes", &json!({}));
+    assert_eq!(timers(), 2);
+    // "copy that" means what the step before answered, and after the request what its last step did.
+    fake.log.borrow_mut().clear();
+    send(&fake, &kept, "calculate 1 plus 1", &json!({}));
+    send(&fake, &kept, "calculate 2 plus 2 and copy that", &json!({}));
+    send(
+        &fake,
+        &kept,
+        "calculate 2 plus 2 and calculate 3 plus 3",
+        &json!({}),
+    );
+    send(&fake, &kept, "copy that", &json!({}));
+    let copied: Vec<String> = fake
+        .log
+        .borrow()
+        .iter()
+        .filter(|entry| entry.starts_with("copy text"))
+        .cloned()
+        .collect();
+    assert_eq!(copied, ["copy text 4", "copy text 6"]);
 }
 
 #[test]
@@ -1025,6 +1124,20 @@ fn cancel_stop_or_read_only_mode_during_a_countdown_keeps_the_pc_on() {
         "{held}"
     );
     assert!(fake.log.borrow().is_empty());
+}
+
+#[test]
+fn putting_the_bar_away_disarms_a_shutdown_and_nothing_else() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let (id, _) = shut_down(&fake, &kept);
+    let bin = send(&fake, &kept, "empty the recycle bin", &json!({}));
+    assert_eq!(kept.confirms.lock().unwrap().disarm_power(), 1);
+    assert_eq!(count_out(&fake, &kept, &id, false)["title"], "Cancelled");
+    assert!(fake.log.borrow().is_empty());
+    // A question that shuts nothing down still waits.
+    let bin = bin["cards"][0]["confirmId"].as_str().unwrap();
+    assert_eq!(yes(&fake, &kept, bin, false)["status"], "executed");
 }
 
 #[test]
