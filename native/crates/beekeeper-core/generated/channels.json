@@ -616,6 +616,9 @@
     "circle:stopTranslate": [
       "circle"
     ],
+    "circle:closing": [
+      "circle"
+    ],
     "circle:close": [
       "circle"
     ],

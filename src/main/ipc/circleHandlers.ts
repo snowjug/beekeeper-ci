@@ -47,6 +47,8 @@ export function registerCircleHandlers(router: IpcRouter, deps: CircleHandlerDep
   router.handle('circle:stopTranslate', () => {
     service.stopTranslate();
   });
+  // Only the Rust app has work that waits for the page: what this app does for it is done at once.
+  router.handle('circle:closing', () => undefined);
   router.handle('circle:close', () => {
     controller.acknowledgeClosed();
   });

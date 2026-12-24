@@ -20,9 +20,17 @@ describe('reminderTimeFromIso', () => {
     ['2026-11-11T15:30+05:30', Date.UTC(2026, 10, 11, 10, 0)],
     ['2026-11-11T15:30-0800', Date.UTC(2026, 10, 11, 23, 30)],
     ['2026-11-11T15:30:45Z', Date.UTC(2026, 10, 11, 15, 30, 45)],
+    ['2026-11-11T15:30z', Date.UTC(2026, 10, 11, 15, 30)],
   ])('keeps the time zone and seconds that %j names', (value, at) => {
     expect(reminderTimeFromIso(value, NOW)).toBe(at);
   });
+
+  it.each(['2030-01-02T15:30+25:00', '2030-01-02T15:30+05:99', '2030-01-02T25:00'])(
+    'makes no time of %j instead of taking it as local',
+    (value) => {
+      expect(reminderTimeFromIso(value, NOW)).toBeNull();
+    },
+  );
 
   it('defaults date-only reminders to 09:00', () => {
     expect(reminderTimeFromIso('2026-12-01', NOW)).toBe(new Date(2026, 11, 1, 9, 0).getTime());
