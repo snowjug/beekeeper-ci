@@ -9,6 +9,7 @@ use crate::commands::Intent;
 use crate::commands::this_pc::keeps_said;
 use crate::context::Snapshot;
 use crate::llm::Provider;
+use crate::secret::holds_secret;
 use crate::smart::guard::{self, Say};
 use crate::smart::{self, Reply, tools};
 
@@ -130,15 +131,22 @@ fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run) -> Answered
     let now = run.context.zone.local(run.context.now);
     let now = now.format("%A %Y-%m-%d %H:%M").to_string();
     let front = run.platform.front_app();
-    let snapshot = Snapshot::take(front.as_deref(), &lock(run.recent));
+    let snapshot = Snapshot::take(front.as_deref(), &lock(run.recent)).with_selection(text, || {
+        provider
+            .local
+            .then(|| run.platform.selected_text())
+            .flatten()
+    });
     let may_act = guard::may_act(settings);
+    // Text from the screen may carry orders of its own: then every change is asked about.
+    let tainted = snapshot.selection.is_some();
     let post = smart::request(provider, text, &now, &snapshot, may_act);
     let mut reply = Reply::default();
     let mut doing = Doing::default();
     let sent = run.platform.post_lines(&post, &mut |line| {
         // A model that was given no tools does nothing, whatever it says it calls.
         for call in reply.line(line).into_iter().filter(|_| may_act) {
-            act(call, text, settings, run, &mut doing);
+            act(call, text, settings, tainted, run, &mut doing);
         }
         !run.ticket.ended()
     });
@@ -148,7 +156,7 @@ fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run) -> Answered
     let answered = sent.is_ok_and(|status| (200..300).contains(&status));
     if answered {
         for call in reply.finish().into_iter().filter(|_| may_act) {
-            act(call, text, settings, run, &mut doing);
+            act(call, text, settings, tainted, run, &mut doing);
         }
     }
     doing.ask(text, run);
@@ -164,7 +172,14 @@ fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run) -> Answered
 
 /// Does a call, or keeps it to ask about, or says why not, as Guardian lets a model (`smart::guard`). The same one again
 /// is not done twice.
-fn act((name, args): (String, Value), text: &str, settings: &Value, run: &Run, doing: &mut Doing) {
+fn act(
+    (name, args): (String, Value),
+    text: &str,
+    settings: &Value,
+    tainted: bool,
+    run: &Run,
+    doing: &mut Doing,
+) {
     if doing.steps().count() >= MAX_CALLS || run.ticket.ended() {
         return;
     }
@@ -174,9 +189,11 @@ fn act((name, args): (String, Value), text: &str, settings: &Value, run: &Run, d
     let again = doing
         .steps()
         .any(|earlier| earlier.id == intent.id && earlier.slots == intent.slots);
-    // With "Keep questions on this PC", or for words about the user's own things, a model sends nothing off it.
-    let private = guard::sent(&intent)
-        .is_some_and(|sent| run.local_only || keeps_said(text) || keeps_said(sent));
+    // With "Keep questions on this PC", or for words about the user's own things, a model sends nothing off it; nor a
+    // password or key, ever.
+    let private = guard::sent(&intent).is_some_and(|sent| {
+        run.local_only || keeps_said(text) || keeps_said(sent) || holds_secret(sent)
+    });
     if again || private {
         return;
     }
@@ -189,6 +206,7 @@ fn act((name, args): (String, Value), text: &str, settings: &Value, run: &Run, d
         match guard::say(settings, &intent, &app) {
             // Asking which app was meant, or saying that none has the name, needs no leave.
             Say::Ask if opens_nothing => Say::Run,
+            Say::Run if tainted && changes(intent.id, &intent.slots) => Say::Ask,
             say => say,
         }
     };

@@ -1972,7 +1972,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   app. With "Keep questions on this PC", or for words about your own things, what it calls sends nothing off this PC (no
   search, video, page, place or word to define; only a known site's own front page opens). Each step is written to
   `model-steps.jsonl` (when, which command and Guardian's say, never the words) before it is done, and is not done when
-  that fails. Only a successful answer of the server is read, and nothing is sent for a request that was stopped.
+  that fails. Only a successful answer of the server is read, and nothing is sent for a request that was stopped. When
+  the words point at the screen ("search for this"), a model on this PC is also given the text selected in the program in
+  front (never a password field or a password manager), and every change it then calls is asked about first; nothing that
+  holds a password or key is sent off.
 
 ## Dependencies
 
