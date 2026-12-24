@@ -193,6 +193,9 @@ pub fn patch(settings: &Value, choice: &Choice) -> Result<Value, String> {
 /// What letting the model do what is asked (`llm:act`) changes in the settings; None when the input is not one.
 pub fn act_patch(input: &Value) -> Option<Value> {
     let mut patch = json!({ "ai": { "agentEnabled": input["on"].as_bool()? } });
+    if let Some(local_only) = input.get("localOnly").filter(|value| !value.is_null()) {
+        patch["ai"]["localOnly"] = local_only.as_bool()?.into();
+    }
     if let Some(confirm) = input.get("confirm").filter(|confirm| !confirm.is_null()) {
         let level = confirm
             .as_str()
@@ -200,6 +203,16 @@ pub fn act_patch(input: &Value) -> Option<Value> {
         patch["guardian"] = json!({ "autonomy": level });
     }
     Some(patch)
+}
+
+/// The model that the settings name for Ollama.
+pub fn ollama_model(settings: &Value) -> Option<String> {
+    settings["ai"]["llmProviders"]
+        .as_array()?
+        .iter()
+        .find(|entry| entry["id"] == "ollama")?["model"]
+        .as_str()
+        .map(str::to_string)
 }
 
 /// The choice in use: the preferred model, else the app's own, else the first one set up.
