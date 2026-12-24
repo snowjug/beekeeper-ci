@@ -556,12 +556,14 @@ const WORD_ENDS = String.raw`(?=[\s'"(\\/]|$)`;
 const NEXT_REQUEST = String.raw`(?:and|or|${REQUEST_WORDS})${WORD_ENDS}`;
 /** A profile folder's name, which after a plural's apostrophe is a folder's only as the first word ("Students' Documents\…", not "reports' peruse documents\…"). */
 const PROFILE_WORD = String.raw`(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive)`;
+/** A quote after a file's name ("…\app.js'") closes the path: it is no name's apostrophe. */
+const NOT_AFTER_A_FILE = String.raw`(?<!\.[a-z0-9]{1,16})`;
 /** A word of a folder's name, apostrophes of its own too ("parents'"). */
-const FOLDER_WORD = String.raw`(?:[^\s'"\\/]|'(?=[^\s'"\\/])|(?<=s)'(?=\s))+`;
+const FOLDER_WORD = String.raw`(?:[^\s'"\\/]|${NOT_AFTER_A_FILE}'(?=[^\s'"\\/~])|(?<=s)${NOT_AFTER_A_FILE}'(?=\s))+`;
 /** A plural's apostrophe before a space ("Students' work\lesson.py", "Students' and parents' night\…"), where the path goes on: up to three folder words, none of them a request's, then a separator. */
-const PLURAL_APOSTROPHE = String.raw`(?<=s)'(?=\s)(?=(?:\s+${PROFILE_WORD}(?![^\s\\/]))?(?:\s+(?!(?:${REQUEST_WORDS})${WORD_ENDS}|${PROFILE_WORD}(?![^\s\\/]))${FOLDER_WORD}){0,3}[\\/])`;
-/** An apostrophe inside a name ("John's", "90's", "José's", a plural's), which ends no quote: in a word, nothing that parts words stands on either side. */
-const INNER_APOSTROPHE = String.raw`(?:(?<=[^\s'"\\/.,;:!?()<>|*=-])'(?!${NEXT_REQUEST})(?=[^\s'"\\/.,;:!?()<>|*=-])|${PLURAL_APOSTROPHE})`;
+const PLURAL_APOSTROPHE = String.raw`(?<=s)${NOT_AFTER_A_FILE}'(?=\s)(?=(?:\s+${PROFILE_WORD}(?![^\s\\/]))?(?:\s+(?!(?:${REQUEST_WORDS})${WORD_ENDS}|${PROFILE_WORD}(?![^\s\\/]))${FOLDER_WORD}){0,3}[\\/])`;
+/** An apostrophe inside a name ("John's", "90's", "José's", a plural's), which ends no quote: in a word, nothing that parts words stands on either side, and no folder of the user's follows. */
+const INNER_APOSTROPHE = String.raw`(?:(?<=[^\s'"\\/.,;:!?()<>|*=~-])${NOT_AFTER_A_FILE}'(?!${NEXT_REQUEST}|${PROFILE_WORD}[\\/])(?=[^\s'"\\/.,;:!?()<>|*=~-])|${PLURAL_APOSTROPHE})`;
 /** A closing quote: never after a space, which only opens one (no name of Windows ends with a space). */
 const CLOSING = String.raw`(?<!\s)'`;
 /** A path as a program writes it: quoted, or up to a space. An apostrophe inside a word is a name's, not the end of the quote, as Node quotes a path as it is. */
@@ -692,10 +694,11 @@ const LITERALS = new RegExp(
 const ROOTED = /^(?:[a-z]:|\\\\|~|%[\w()]+%|\.{1,2})[\\/]/;
 /** The user's folders after a preposition ("… in documents/photos"), as a path's own folder is not said. */
 const PLACE_WITHIN = String.raw`\s(?:in|from|inside|within|of|on|to|into|under)\s+(?:(?:the|my|our|your|this|that)\s+)?(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive)(?=[\\/\s.,;:?!]|$)`;
-/** Another root after a path (a drive's file without "\" too) or a place of the user's (a doubled "\" of a path is after ":" or a letter): a request runs on. */
+/** Another root after a path (a drive's file without "\" too) or a place of the user's (a doubled "\" of a path is after ":" or a letter), even glued to a quote: a request runs on. */
 const GOES_ON = new RegExp(
   [
     String.raw`(?<=[^a-z0-9\\/.:_-])(?:[a-z]:[\\/]|%[\w()]+%[\\/]|file:|\\\\|\/\/)|(?<=[\s,;(])[a-z]:(?=[^\s\\/])|(?<=\s)(?:~|\.{1,2})?[\\/](?=[^\s\\/])`,
+    String.raw`(?<=')(?:~|documents|downloads|desktop|pictures|photos|videos|music|onedrive)[\\/]`,
     PLACE_WITHIN,
   ].join('|'),
 );
