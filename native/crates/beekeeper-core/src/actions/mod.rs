@@ -497,6 +497,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "system-info" => info::system_info(slots, run),
         "define" => define::define(slots, run),
         "settings-and-help" => answers::help(slots, run),
+        "task-status" => answers::task_status(run),
         "calculate" => calc::calculate(slots, run),
         "convert" => calc::convert(slots, run),
         "weather" => weather::weather(slots, run),

@@ -221,7 +221,8 @@ its words in the address, the weather and a word's meaning are asked of the serv
 timers and reminders are saved on this PC with their words. What you dictate is turned into text the same way and typed
 where you were. “Set as wallpaper” keeps the picture in its own data folder (`wallpaper/`, the newest three), since the
 system keeps reading it. It writes no log file; of a failure that its window reports, it prints to its console only the
-listed kind, never a message.
+listed kind, never a message. Started with `BEEKEEPER_LATENCY=1`, to measure its speed, it also prints how long each
+step of a request took, never its words.
 
 ## What can use the network
 

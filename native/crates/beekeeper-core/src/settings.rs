@@ -1,7 +1,7 @@
 //! The settings as the pages of the app read them. The schema, the defaults and what each window is given are generated
 //! from the TypeScript (`gen/`); the user's file is read as `parseStoredSettings` (src/shared/settings.ts) reads it.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::LazyLock;
@@ -113,6 +113,63 @@ pub fn patched(current: &Value, patch: &Value) -> Result<Value, String> {
             .ok_or(REFUSED)?;
     }
     Ok(next)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Writes {
+    writes: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    values: BTreeMap<String, BTreeMap<String, BTreeMap<String, Vec<Value>>>>,
+    main_only: BTreeMap<String, BTreeMap<String, Vec<Value>>>,
+}
+
+static WRITES: LazyLock<Writes> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../generated/settings-writes.json"))
+        .expect("generated/settings-writes.json is written by gen/generate.mjs")
+});
+
+/// The fields, as `section.field`, of a change that the window of `role` may not make (`refusedFields`,
+/// src/shared/settingsWrites.ts): the settings window all that a change carries but what only the app sets, another the
+/// fields that its page changes, to the values that it offers. A change with any of these is refused whole.
+pub fn refused_fields(role: &str, change: &Value) -> Vec<String> {
+    let Some(change) = change.as_object() else {
+        return vec!["settings".to_string()];
+    };
+    let settings_window = role == "settings";
+    let allowed = WRITES.writes.get(role);
+    let offers = if settings_window {
+        Some(&WRITES.main_only)
+    } else {
+        WRITES.values.get(role)
+    };
+    let mut refused = Vec::new();
+    for (section, fields) in change {
+        let fields: Vec<(String, &Value)> = match fields {
+            Value::Object(fields) => fields.iter().map(|(k, v)| (k.clone(), v)).collect(),
+            Value::Array(list) => list
+                .iter()
+                .enumerate()
+                .map(|(at, v)| (at.to_string(), v))
+                .collect(),
+            _ if settings_window => continue,
+            _ => {
+                refused.push(section.clone());
+                continue;
+            }
+        };
+        let names = allowed.and_then(|lists| lists.get(section));
+        let values = offers.and_then(|offers| offers.get(section));
+        for (field, value) in fields {
+            let listed = settings_window || names.is_some_and(|names| names.contains(&field));
+            let offered = values
+                .and_then(|values| values.get(&field))
+                .is_none_or(|only| only.contains(value));
+            if !listed || !offered {
+                refused.push(format!("{section}.{field}"));
+            }
+        }
+    }
+    refused
 }
 
 /// The checks of the schema that JSON Schema cannot say (`.refine`).
