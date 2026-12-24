@@ -11,6 +11,7 @@ mod process;
 pub mod screen;
 pub mod shortcut;
 mod system_info;
+pub mod takeover;
 pub mod typing;
 mod wallpaper;
 

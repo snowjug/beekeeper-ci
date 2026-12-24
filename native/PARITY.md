@@ -42,6 +42,13 @@ nothing and copies instead, unless on Windows Beekeeper itself runs as administr
 History keeps the last 200 requests in the app's own `history.json`, copied from the Electron app's on the first start
 while "Save conversation history" is on; after that the two are apart. A private session (the bar's lock) saves none.
 
+## Taking over from the Electron app
+
+On Windows a release build closes a running Electron app, after telling it that the session ends so that it saves what
+it holds back, removes its start at sign-in (once this app's is registered, if the setting wants one) and takes its
+shortcuts. The settings file is shared; notes, timers and history are copied once. "Clear notes" and "Clear history"
+also remove the Electron app's copies.
+
 ## Settings
 
 The tray's **Settings**, "open settings" and the bar's **Settings** open the Electron app's settings window with the pages
@@ -55,7 +62,8 @@ It opens at the start until the settings say that it was finished or skipped, an
 without what the Rust app lacks: no Circle to Search, no "Light" voice and no claim of Hindi commands (dictation hears
 Hindi). The tray's **Welcome tour** and the settings' **Replay** open it again, and the tray's **Listen for the wake
 word** switches the wake word; turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login"
-elsewhere) registers this app with the system; the Electron app's setting of that name starts only the Electron app.
+elsewhere) and the settings' switch are one setting, `general.startWithWindows`, shared with the Electron app: a release
+build registers itself with the system to match it.
 
 ## Speech models
 
