@@ -66,7 +66,7 @@ fn app_info(window: &WebviewWindow) -> Value {
         "role": role,
         "osBuild": 0,
         // Only the settings show where the data is (About).
-        "userDataPath": if role == SETTINGS { shell::data_folder() } else { String::new() },
+        "userDataPath": if role == SETTINGS { shell::data_folder(window.app_handle()) } else { String::new() },
     })
 }
 
@@ -375,14 +375,15 @@ pub fn ipc(
         "assistant:history" => app.state::<Desk>().history_list(&input),
         "assistant:recall" => app.state::<Desk>().recall(&input),
         "assistant:clearHistory" => {
-            let count = app.state::<Desk>().clear_history()?;
+            let cleared = app.state::<Desk>().clear_history();
+            // A pinned History shows what is left, also when the old app's copy stayed (c-wire 061331 F2).
             shell::send(
                 &app,
                 shell::ASSISTANT,
                 "assistant:historyChanged",
                 Value::Null,
             );
-            json!(count)
+            json!(cleared?)
         }
         "assistant:deleteHistory" => {
             let answer = app.state::<Desk>().delete_history(&input)?;

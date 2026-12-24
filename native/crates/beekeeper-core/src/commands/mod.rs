@@ -9,6 +9,7 @@ pub mod assistant;
 pub mod datetime;
 pub mod hindi;
 pub mod info;
+pub mod natural;
 pub mod normalize;
 pub mod productivity;
 pub mod system;
@@ -192,6 +193,14 @@ pub fn warm_up() {
     for text in ["volume badha do", "नोटपैड खोलो"] {
         understand(text, &context);
     }
+    // Words that were heard are read exactly, and words that nothing reads are put another way.
+    let heard = Context {
+        heard: true,
+        ..context
+    };
+    for text in ["what time is it", "shut chrome down"] {
+        natural::understand_naturally(text, &heard);
+    }
 }
 
 /// How long a question of a command waits for its answer.
@@ -247,18 +256,28 @@ patterns! {
 /// What a request means, as the app's `matchOf` reads it: the command of its English rewriting when the words are Hindi
 /// or Hinglish, else of the words as said. The rewritten words are given too, for what reads the words again.
 pub fn understand(text: &str, context: &Context) -> (Option<Intent>, Option<String>) {
+    understand_keeping(text, context, false)
+}
+
+/// `understand`, where `keep` says that the words keep to this PC whatever these readings of them say.
+fn understand_keeping(
+    text: &str,
+    context: &Context,
+    keep: bool,
+) -> (Option<Intent>, Option<String>) {
     // Latin words that were heard are not rewritten by their likeness to a Hindi word; Devanagari keeps the slack.
     let spoken = words::exactly(context.heard && !hindi::has_devanagari(text), || {
         hindi::normalize_utterance(text)
     });
     if !spoken.changed {
-        return (parse(text, context), None);
+        return (parse_keeping(text, context, keep), None);
     }
     // The rewriting drops words that say whose a thing is: what the words as said keep to this PC, both readings keep.
-    let keep = this_pc::keeps_said(text);
-    let rewritten = || parse_keeping(&spoken.text, context, keep);
+    let kept = keep || this_pc::keeps_said(text);
+    let rewritten = || parse_keeping(&spoken.text, context, kept);
+    let said_as_is = || parse_keeping(text, context, keep);
     let intent = if js::test(&QUOTED_TEXT, text) {
-        let said = parse(text, context);
+        let said = said_as_is();
         if said
             .as_ref()
             .is_some_and(|said| READS_QUOTED_TEXT.contains(&said.id))
@@ -269,7 +288,7 @@ pub fn understand(text: &str, context: &Context) -> (Option<Intent>, Option<Stri
         }
     } else {
         // The words as said are read only when the rewriting reads nothing: reading Devanagari takes longer.
-        rewritten().or_else(|| parse(text, context))
+        rewritten().or_else(said_as_is)
     };
     (intent, Some(spoken.text))
 }

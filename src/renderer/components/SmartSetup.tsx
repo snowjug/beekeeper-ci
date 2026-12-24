@@ -7,7 +7,7 @@ import { formatBytes } from '@renderer/lib/format';
 import type { SmartSetupController } from '@renderer/lib/useSmartSetup';
 import { ChoiceCard } from '@renderer/onboarding/components/ChoiceCard';
 import { ProgressBar } from '@renderer/settings/ui/ProgressBar';
-import type { LlmStatus } from '@shared/ipc/areas/llm.contract';
+import type { LlmChoice, LlmStatus } from '@shared/ipc/areas/llm.contract';
 
 type Card = 'local' | 'key' | 'ollama' | 'off';
 type Service = 'openai' | 'gemini' | 'anthropic' | 'azure';
@@ -166,18 +166,20 @@ function KeyPanel({ setup, status }: { setup: SmartSetupController; status: LlmS
 }
 
 function OllamaPanel({ setup, status }: { setup: SmartSetupController; status: LlmStatus }) {
-  const [model, setModel] = useState(status.ollama[0] ?? '');
+  const configured = status.ollamaModel;
+  // The configured one stays listed, though Ollama no longer has it.
+  const models =
+    configured && !status.ollama.includes(configured)
+      ? [configured, ...status.ollama]
+      : status.ollama;
   return (
     <div className="flex items-center gap-3">
-      {status.ollama.length > 1 ? (
+      {models.length > 1 ? (
         <SelectField
           label="Model"
-          value={model}
-          options={status.ollama.map((name) => ({ value: name, label: name }))}
-          onChange={(value) => {
-            setModel(value);
-            void setup.use({ kind: 'ollama', model: value });
-          }}
+          value={configured ?? models[0] ?? ''}
+          options={models.map((name) => ({ value: name, label: name }))}
+          onChange={(model) => void setup.use({ kind: 'ollama', model })}
         />
       ) : null}
       {status.chosen === 'ollama' && !setup.busy ? <Done>Ready.</Done> : null}
@@ -187,6 +189,7 @@ function OllamaPanel({ setup, status }: { setup: SmartSetupController; status: L
 
 /** Whether what is asked is done, and not only answered: each step asked about first, or only the risky ones. */
 function ActPanel({ setup, status }: { setup: SmartSetupController; status: LlmStatus }) {
+  const picked = status.confirm === 'ask' || status.confirm === 'ask-risky';
   return (
     <div className="flex flex-col gap-2.5 rounded-card border border-line bg-raised px-3.5 py-3">
       <div className="flex items-center gap-3">
@@ -203,10 +206,31 @@ function ActPanel({ setup, status }: { setup: SmartSetupController; status: LlmS
           onChange={(on) => setup.act({ on })}
         />
       </div>
-      {status.acts && status.confirm === 'suggest' ? (
-        <p className="text-[12.5px] text-warning-text">Guardian is set to Suggest only.</p>
+      {status.acts && !picked ? (
+        // The choice below cannot show these: leaving them takes a press of a button, never of an arrow key.
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="mr-auto text-[12.5px] text-warning-text">
+            Guardian is set to {status.confirm === 'suggest' ? 'Suggest only' : 'your allow list'}.
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={setup.busy}
+            onClick={() => setup.act({ on: true, confirm: 'ask' })}
+          >
+            Ask every step
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={setup.busy}
+            onClick={() => setup.act({ on: true, confirm: 'ask-risky' })}
+          >
+            Ask for risky steps
+          </Button>
+        </div>
       ) : null}
-      {status.acts && status.confirm !== 'suggest' ? (
+      {status.acts && picked ? (
         <div className="flex items-center gap-3">
           <p aria-hidden className="text-[12.5px] text-fg-muted">
             Confirm
@@ -224,6 +248,29 @@ function ActPanel({ setup, status }: { setup: SmartSetupController; status: LlmS
           />
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** "Keep questions on this PC", which the settings of the Electron app may have left on. */
+function LocalOnly({ setup, status }: { setup: SmartSetupController; status: LlmStatus }) {
+  const cloud = serviceOf(status.chosen) !== undefined;
+  return (
+    <div className="flex items-center gap-3 rounded-card border border-line bg-raised px-3.5 py-3">
+      <div className="min-w-0 flex-1">
+        <p className="text-[14px] font-semibold text-fg">Keep questions on this PC</p>
+        {status.localOnly && cloud ? (
+          <p role="status" className="text-[12.5px] text-warning-text">
+            Your key isn’t used while this is on.
+          </p>
+        ) : null}
+      </div>
+      <Toggle
+        label="Keep questions on this PC"
+        checked={status.localOnly}
+        disabled={setup.busy}
+        onChange={(localOnly) => setup.act({ on: status.acts, localOnly })}
+      />
     </div>
   );
 }
@@ -246,10 +293,16 @@ export function SmartSetup({ setup }: { setup: SmartSetupController }) {
   const cloud = serviceOf(status.chosen) !== undefined;
   const select = (card: Card): void => {
     setOpen(card);
-    if (card === 'local') void setup.use({ kind: 'local' });
-    if (card === 'off') void setup.use({ kind: 'off' });
-    const [first] = status.ollama;
-    if (card === 'ollama' && first) void setup.use({ kind: 'ollama', model: first });
+    // A choice that could not be made does not stay ticked: the one in use shows again, and it can be tried anew.
+    const choose = (choice: LlmChoice): void =>
+      void setup.use(choice).then((taken) => {
+        if (!taken) setOpen(null);
+      });
+    if (card === 'local') choose({ kind: 'local' });
+    if (card === 'off') choose({ kind: 'off' });
+    const { ollamaModel, ollama } = status;
+    const model = ollamaModel && ollama.includes(ollamaModel) ? ollamaModel : ollama[0];
+    if (card === 'ollama' && model) choose({ kind: 'ollama', model });
   };
 
   return (
@@ -303,11 +356,7 @@ export function SmartSetup({ setup }: { setup: SmartSetupController }) {
       {shown === 'key' ? <KeyPanel setup={setup} status={status} /> : null}
       {shown === 'ollama' ? <OllamaPanel setup={setup} status={status} /> : null}
       {status.chosen && status.chosen !== 'off' ? <ActPanel setup={setup} status={status} /> : null}
-      {status.localOnly && cloud ? (
-        <p role="status" className="text-[13px] text-warning-text">
-          “Keep questions on this PC” is on, so your key isn’t used.
-        </p>
-      ) : null}
+      {status.localOnly || cloud ? <LocalOnly setup={setup} status={status} /> : null}
       {alert}
     </div>
   );

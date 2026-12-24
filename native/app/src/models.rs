@@ -53,7 +53,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// The setup's screens hear how it goes.
-fn tell(app: &AppHandle) {
+pub fn tell(app: &AppHandle) {
     let models = app.state::<Models>();
     let status = models.status(&app.state::<Shell>().settings());
     for page in [SETTINGS, ONBOARDING] {
@@ -156,7 +156,16 @@ impl Models {
             return json!({ "state": "unsupported", "receivedBytes": 0, "totalBytes": 0 });
         };
         let mut pack = local.packs.status(true)[PACK].take();
-        let server = lock(&local.server);
+        let mut server = lock(&local.server);
+        // One that ended after it was ready has failed: Retry starts it again (c-wire 073706 F2).
+        if server
+            .running
+            .as_mut()
+            .is_some_and(|running| !running.running())
+        {
+            server.running = None;
+            server.failed = true;
+        }
         let state = match pack["state"].as_str() {
             Some("ready") if server.starting => "starting",
             Some("ready") if server.failed => "error",
@@ -180,6 +189,7 @@ impl Models {
             "localOnly": settings["ai"]["localOnly"] == true,
             "local": self.local_state(),
             "ollama": lock(&self.ollama).clone(),
+            "ollamaModel": setup::ollama_model(settings),
         })
     }
 
@@ -258,10 +268,11 @@ impl Models {
         }
         server.starting = true;
         drop(server);
-        let (local, app) = (Arc::clone(local), app.clone());
+        let (theirs, handle) = (Arc::clone(local), app.clone());
         let started = std::thread::Builder::new()
             .name("model-server".into())
             .spawn(move || {
+                let (local, app) = (theirs, handle);
                 let started = load(&app, &local);
                 let settings = app.state::<Shell>().settings();
                 let mut server = lock(&local.server);
@@ -294,6 +305,12 @@ impl Models {
             });
         if let Err(error) = started {
             eprintln!("The model server cannot be started: {error}");
+            // Not "Starting…" forever: it failed, and Retry starts it (c-cor 072214 F5).
+            let mut server = lock(&local.server);
+            server.starting = false;
+            server.failed = true;
+            drop(server);
+            tell(app);
         }
     }
 

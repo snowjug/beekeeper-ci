@@ -13,7 +13,7 @@ use crate::context::Snapshot;
 use crate::llm::Provider;
 use crate::memory::BrowserPreference;
 use crate::processes::match_processes;
-use crate::secret::holds_secret;
+use crate::secret::{holds_secret, holds_value};
 use crate::smart::guard::{self, Say};
 use crate::smart::{self, Reply, tools};
 
@@ -40,8 +40,8 @@ fn done_with(outcome: Outcome, intent: Option<Intent>) -> Answered {
 pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, Option<Intent>) {
     let platform = run.platform;
     let providers = platform.providers(settings);
-    // Words about the user's own things go to no model off this PC.
-    let private = keeps_said(text);
+    // Words about the user's own things, or with a password or key in them, go to no model off this PC.
+    let private = keeps_said(text) || holds_value(text);
     let mut failed = false;
     for provider in providers
         .iter()
@@ -207,6 +207,7 @@ fn act(
     let private = sent.is_some_and(|sent| {
         (run.local_only && !run.model_here)
             || keeps_said(text)
+            || holds_value(text)
             || keeps_said(sent)
             || holds_secret(sent)
     });

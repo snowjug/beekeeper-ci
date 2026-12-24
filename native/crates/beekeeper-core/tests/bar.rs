@@ -261,6 +261,21 @@ fn only_what_was_under_way_when_the_bar_went_keeps_a_hidden_page() {
 }
 
 #[test]
+fn a_reply_made_just_before_the_bar_went_is_waited_for() {
+    let mut bar = Bar::default();
+    bar.show(0);
+    bar.gave_microphone();
+    let asked = bar.request_started();
+    bar.request_ended(asked, true);
+    // The page has not had it yet, nor asked for its voice.
+    bar.hide(bar.busy());
+    assert_eq!(bar.renewal(100, bar.busy()), Some(false));
+    let voice = bar.request_started();
+    assert_eq!(bar.renewal(100 + REPLY_SETTLE_MS, bar.busy()), Some(false));
+    bar.request_ended(voice, false);
+}
+
+#[test]
 fn a_reply_made_for_a_hidden_page_is_waited_for_while_its_voice_is_made() {
     let mut bar = Bar::default();
     bar.show(0);

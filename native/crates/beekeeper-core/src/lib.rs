@@ -10,6 +10,7 @@ pub mod context;
 pub mod cover;
 pub mod dictation;
 pub mod download;
+pub mod electron_keys;
 pub mod failure;
 pub mod gate;
 pub mod guardian;

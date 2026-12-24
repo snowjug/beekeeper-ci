@@ -1,0 +1,117 @@
+//! Plain requests that no command reads as they are said, put as one does read them: "shut chrome down", "the screen
+//! is too dim, make it brighter". Only words that nothing understands (and "bring up the … window") are read this way,
+//! so nothing else that is understood changes.
+
+use super::normalize::after_wake;
+use super::this_pc::keeps_said;
+use super::web::js::{self, Regex, patterns};
+use super::{Context, Intent, understand, understand_keeping};
+
+/// A command left once a reason said beside it is dropped is taken only when it is sure.
+const SURE: f64 = 0.9;
+
+patterns! {
+    TRAILING = r"(?i)[\s,]*(?:\b(?:please|pls|for me|thanks|thank you)|[.!?])$";
+    // A reason said beside a command: what is felt or true, not what is to be done.
+    REASON = r"(?i)^(?:(?:because|since|as)\s+)?(?:i'?m|i am|i can'?t|i cannot|it'?s|it is|(?:the|my)\s+(?:\w+\s+){1,2}is)\b";
+    DOING = r"(?i)\b(?:close|quit|open|mute|unmute|lock|shut|sleep|set|turn|play|pause|send|delete|remove|empty|start|stop|search|restart)\b";
+    SHUT_THE_PC = r"(?i)^shut\s+((?:(?:my|the|this)\s+)?(?:pc|computer|laptop|system|machine))\s+down$";
+    SHUT_APP = r"(?i)^shut\s+(?!(?:down|it|this|that|everything|(?:the\s+)?(?:music|sound))\b)(.+?)\s+down$";
+    PREVIOUS = r"(?i)^go\s+back\s+(?:to\s+)?(?:the\s+)?(?:previous|last)\s+(?:song|track|video)$";
+    ON_THE_TIMER = r"(?i)^(?:give\s+me|put)\s+(.+?)\s+on\s+(?:the|a|my)\s+timer$";
+    DONT_FORGET = r"(?i)^(?:don'?t|do\s+not)\s+let\s+me\s+forget\s+to\s+(.+)$";
+    DYING = r"(?i)^(?:is\s+(?:my|the)\s+(?:laptop|pc|computer|battery)\s+(?:about\s+to\s+die|dying|running\s+(?:low|out)|almost\s+(?:dead|empty))|how\s+long\s+(?:will|can)\s+(?:my|the)\s+(?:laptop|battery)\s+last)$";
+    THE_SOUND = r"(?i)^(?:turn|switch)\s+(?:the\s+)?sound\s+(up|down)(?:\s+(?:a\s+(?:bit|little)|a\s+notch))?$";
+    BRING_UP_WINDOW = r"(?i)^(?:bring|pull)\s+up\s+(?:the\s+|my\s+)?(.+?)\s+window$";
+    PULL_UP_YOUTUBE = r"(?i)^(?:bring|pull)\s+up\s+(youtube\b.*)$";
+    // "पंद्रह प्रतिशत ऑफ दो हज़ार": "of" said in English in a Hindi sum.
+    PERCENT_OF = r"^(.+?)\s+(?:प्रतिशत|परसेंट)\s+(?:ऑफ|ऑफ़|आफ|of)\s+(.+?)(?:\s+कितना\s+(?:होता\s+)?है)?\s*[?।]?$";
+}
+
+/// The request with a polite word or a full stop at its end taken off.
+fn bare(mut words: &str) -> &str {
+    while let Some((end, _)) = js::find_from(&TRAILING, words, 0) {
+        words = &words[..end];
+    }
+    words.trim()
+}
+
+/// The words put another way, or None when they are not known to mean something else.
+fn rephrased(words: &str) -> Option<String> {
+    let part = |pattern: &Regex| {
+        js::captures(pattern, words).map(|groups| groups.get(1).copied().flatten().unwrap_or(""))
+    };
+    if let Some(pc) = part(&SHUT_THE_PC) {
+        return Some(format!("shut down {pc}"));
+    }
+    if let Some(app) = part(&SHUT_APP) {
+        return Some(format!("close {app}"));
+    }
+    if js::test(&PREVIOUS, words) {
+        return Some("previous song".to_string());
+    }
+    if let Some(time) = part(&ON_THE_TIMER) {
+        return Some(format!("set a timer for {time}"));
+    }
+    if let Some(task) = part(&DONT_FORGET) {
+        return Some(format!("remind me to {task}"));
+    }
+    if js::test(&DYING, words) {
+        return Some("battery level".to_string());
+    }
+    if let Some(direction) = part(&THE_SOUND) {
+        return Some(format!("turn the volume {}", direction.to_lowercase()));
+    }
+    if let Some(name) = part(&BRING_UP_WINDOW) {
+        return Some(format!("switch to {name}"));
+    }
+    if let Some(rest) = part(&PULL_UP_YOUTUBE) {
+        return Some(format!("open {rest}"));
+    }
+    let sum = js::captures(&PERCENT_OF, words)?;
+    Some(format!("{} का {} प्रतिशत कितना होता है", sum[2]?, sum[1]?))
+}
+
+/// "…, i'm stepping away" and "the screen is too dim, …": the command without the reason said beside it.
+fn without_reason(words: &str) -> Option<&str> {
+    let (one, other) = words
+        .split_once(',')
+        .or_else(|| words.split_once(" because "))?;
+    let (one, other) = (one.trim(), other.trim());
+    let reason = |part: &str| js::test(&REASON, part) && !js::test(&DOING, part);
+    if reason(one) {
+        Some(other)
+    } else {
+        reason(other).then_some(one)
+    }
+}
+
+/// `understand`, and when nothing reads the words, what they plainly ask in other words; the words read are given too.
+/// What the words as said keep to this PC, the other words keep too.
+pub fn understand_naturally(text: &str, context: &Context) -> (Option<Intent>, Option<String>) {
+    let read = understand(text, context);
+    let words = bare(after_wake(text));
+    // "bring up the word window" reads as opening an app called "word window": the window is meant.
+    let window = read
+        .0
+        .as_ref()
+        .is_some_and(|intent| intent.id == "open-app")
+        && js::test(&BRING_UP_WINDOW, words);
+    if read.0.is_some() && !window {
+        return read;
+    }
+    let (plain, least) = match rephrased(words) {
+        Some(plain) => (plain, 0.0),
+        None => match without_reason(words) {
+            Some(command) => (bare(command).to_string(), SURE),
+            None => return read,
+        },
+    };
+    // A part dropped ("the file is C:\…, …") may be what says that nothing of this goes to a search.
+    match understand_keeping(&plain, context, keeps_said(text)) {
+        (Some(intent), english) if intent.score >= least => {
+            (Some(intent), Some(english.unwrap_or(plain)))
+        }
+        _ => read,
+    }
+}

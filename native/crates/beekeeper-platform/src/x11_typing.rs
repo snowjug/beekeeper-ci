@@ -236,6 +236,32 @@ impl X11Typing {
         self.connection.flush().ok()
     }
 
+    /// Locks `locked` of the modifiers in `affect` and unlocks the others of them, and lets go of those latched.
+    fn lock_mods(&self, affect: ModMask, locked: ModMask) -> Option<()> {
+        let (device, group) = (u16::from(xkb::ID::USE_CORE_KBD), xkb::Group::M1);
+        self.connection
+            .xkb_latch_lock_state(device, affect, locked, false, group, affect, false, 0)
+            .ok()?
+            .check()
+            .ok()
+    }
+
+    /// Lets go of a Shift, AltGr or Caps Lock that Sticky Keys or the user left latched or locked, which would change
+    /// what the layout's keys give. Gives back what was locked, to be locked again once the words are typed; none where
+    /// it cannot be let go of.
+    fn unlock(&self) -> Option<ModMask> {
+        let Some(state) = self.state() else {
+            return Some(ModMask::default());
+        };
+        let shifting = u16::from(ModMask::SHIFT | ModMask::LOCK | ModMask::M5);
+        let locked = u16::from(state.locked_mods) & shifting;
+        let let_go = locked | (u16::from(state.latched_mods) & shifting);
+        if let_go != 0 {
+            self.lock_mods(let_go.into(), ModMask::default())?;
+        }
+        Some(locked.into())
+    }
+
     /// Whether the first layout is the one in use and its keys give their own symbols: no Shift, AltGr or Caps Lock in
     /// effect. False where that cannot be asked.
     fn plain(&self) -> bool {
@@ -336,6 +362,10 @@ impl TypingSystem for X11Typing {
         let Some((spare, each)) = self.spare() else {
             return 0;
         };
+        // Through spare keys, a window that reads late loses what was typed: locked keys are let go of instead.
+        let Some(locked) = self.unlock() else {
+            return 0;
+        };
         // The layout's own keys only where a modifier that goes down can be seen.
         let layout = match (self.shift, self.held()) {
             (Some(_), Some(_)) => self.layout(),
@@ -394,6 +424,9 @@ impl TypingSystem for X11Typing {
             for &code in spare.iter().take(used) {
                 let _ = self.map(code, 0, each);
             }
+        }
+        if u16::from(locked) != 0 {
+            let _ = self.lock_mods(locked, locked);
         }
         let _ = self.connection.flush();
         typed

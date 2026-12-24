@@ -8,6 +8,7 @@ import {
   type SttEngine,
   type TtsEngine,
 } from '@shared/voiceEngines';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { speechConfigured } from './azure';
 
 /** ElevenLabs needs both the API key and the voice to speak with. */
@@ -21,11 +22,13 @@ export function availabilityOf(
   speech: SpeechState | null,
   model: VoiceModelState | null,
 ): EngineAvailability {
+  // The Rust app hears with Whisper alone and speaks with the natural voice or the system's: Vosk only wakes it.
+  const native = inNativeApp();
   return {
     packs: speech ? SPEECH_PACK_IDS.filter((id) => speech.packs[id].state === 'ready') : [],
-    voskReady: model?.state === 'ready',
-    azureSpeechConfigured: speechConfigured(view),
-    elevenLabsConfigured: elevenLabsConfigured(view),
+    voskReady: !native && model?.state === 'ready',
+    azureSpeechConfigured: !native && speechConfigured(view),
+    elevenLabsConfigured: !native && elevenLabsConfigured(view),
   };
 }
 

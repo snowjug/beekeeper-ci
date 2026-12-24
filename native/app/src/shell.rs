@@ -1,7 +1,8 @@
 //! The app around the pages: the assistant's window, the shortcut, the tray and what is said to the pages.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -21,6 +22,8 @@ use beekeeper_core::studio::capture_folder;
 use beekeeper_core::{commands, ipc, settings};
 use beekeeper_platform::SystemPlatform;
 use beekeeper_platform::documents::SettingsFile;
+use beekeeper_platform::keys::KeyStore;
+use beekeeper_platform::seal;
 use beekeeper_platform::takeover;
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -45,7 +48,7 @@ use crate::glow;
 use crate::latency;
 use crate::listen;
 use crate::microphone;
-use crate::models::Models;
+use crate::models::{self, Models};
 use crate::onboarding::{self, ONBOARDING};
 use crate::pins;
 use crate::preferences::{self, SETTINGS};
@@ -122,9 +125,10 @@ fn electron_data() -> Option<PathBuf> {
     settings::electron_data(std::env::var_os("BEEKEEPER_USER_DATA"), dirs::config_dir())
 }
 
-/// The folder of the settings, and of what else the Electron app keeps, as About shows it.
-pub fn data_folder() -> String {
-    electron_data()
+/// This app's data folder (notes, timers, history, memory and models), as About shows it.
+pub fn data_folder(app: &AppHandle) -> String {
+    app.path()
+        .app_data_dir()
         .map(|folder| folder.display().to_string())
         .unwrap_or_default()
 }
@@ -1011,17 +1015,17 @@ fn take_over(app: &AppHandle) {
         let mut told = false;
         for wait in [0, 15, 60] {
             std::thread::sleep(Duration::from_secs(wait));
-            if !electron_runs() {
-                continue;
+            if electron_runs() {
+                if !told {
+                    let why = "The old Beekeeper is still running. Quit it: right-click its icon by the clock, then Quit.";
+                    desk::notify(&app, "Beekeeper", why);
+                    told = true;
+                }
+                while electron_runs() {
+                    std::thread::sleep(Duration::from_secs(2));
+                }
             }
-            if !told {
-                let why = "The old Beekeeper is still running. Quit it: right-click its icon by the clock, then Quit.";
-                desk::notify(&app, "Beekeeper", why);
-                told = true;
-            }
-            while electron_runs() {
-                std::thread::sleep(Duration::from_secs(2));
-            }
+            // Also where it was quit before this looked: it may have held them while this app started (c-cor 081924 F2).
             on_main(&app, register_shortcut);
         }
     });
@@ -1159,10 +1163,15 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     app.state::<SystemPlatform>()
         .set_capture_folder(capture_folder(&settings));
     app.state::<Wake>().apply(app, &settings);
-    if old["ai"] != settings["ai"]
+    let ai = old["ai"] != settings["ai"];
+    if (ai || old["guardian"]["autonomy"] != settings["guardian"]["autonomy"])
         && let Some(models) = app.try_state::<Models>()
     {
-        models.follow(app, &settings);
+        if ai {
+            models.follow(app, &settings);
+        }
+        // The setup's switches follow the settings, whichever window changed them (c-wire 085402 F3).
+        models::tell(app);
     }
     if old["memory"]["enabled"] != settings["memory"]["enabled"]
         && let Some(desk) = app.try_state::<Desk>()
@@ -1198,6 +1207,23 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     }
 }
 
+/// The Electron app's saved keys come over once (PRIVACY.md); after a file that cannot be read, at the next start.
+fn import_keys(data: &Path, electron: Option<&Path>, settings: &Value) {
+    let marker = data.join("keys-imported");
+    let Some(electron) = electron.filter(|_| !marker.exists()) else {
+        return;
+    };
+    let store = KeyStore::new(data.to_path_buf());
+    let imported = store.import_electron(electron, settings, |sealed| seal::unseal(sealed).ok());
+    let marked = imported.and_then(|saved| {
+        fs::create_dir_all(data)?;
+        fs::write(&marker, saved.to_string())
+    });
+    if let Err(error) = marked {
+        eprintln!("The old app's keys are taken at the next start: {error}");
+    }
+}
+
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let data = app.path().app_data_dir()?;
     // Where the app downloads and unpacks the speech models.
@@ -1215,6 +1241,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         if let Err(error) = takeover::mark_taken_over(&data, electron.as_deref(), books) {
             eprintln!("The old app is waited for again at the next start: {error}");
         }
+        import_keys(&data, electron.as_deref(), &app.state::<Shell>().settings());
     }
     let pictures = app
         .path()
@@ -1273,6 +1300,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .name("warm-up".into())
         .spawn(move || {
             commands::warm_up();
+            // The first look at the time zone loads the system's calendar, which the first request would wait for.
+            let _ = iana_time_zone::get_timezone();
             // The list of apps takes Windows a second or two.
             let _ = platform.state::<SystemPlatform>().installed_apps();
         });
