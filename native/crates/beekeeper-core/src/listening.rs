@@ -3,8 +3,9 @@
 
 use serde_json::Value;
 
+use crate::apps::InstalledApp;
 use crate::commands::{self, Context, Zone};
-use crate::pace::{Pace, pace};
+use crate::pace::{Pace, names_one_app, pace};
 use crate::reflex::Habits;
 
 /// A recogniser that takes audio as it comes.
@@ -125,8 +126,16 @@ impl Voice {
 }
 
 /// What the words so far are, as the command engine reads them now: how long their end is waited for, and whether they
-/// make a command. `zone` is the user's time zone; a command that is a habit (`habits`) ends at once.
-pub fn judge(mode: Mode, words: &str, now: i64, zone: &dyn Zone, habits: &Habits) -> (Pace, bool) {
+/// make a command. `zone` is the user's time zone; a command that is a habit (`habits`) ends at once, and so does opening
+/// one of the `apps` that no other app's name goes on from.
+pub fn judge(
+    mode: Mode,
+    words: &str,
+    now: i64,
+    zone: &dyn Zone,
+    habits: &Habits,
+    apps: &[InstalledApp],
+) -> (Pace, bool) {
     if mode == Mode::Answer {
         // Whatever answers is short: it waits as a command that may go on.
         return match pace(words, None, &Value::Null) {
@@ -146,6 +155,14 @@ pub fn judge(mode: Mode, words: &str, now: i64, zone: &dyn Zone, habits: &Habits
             // "… in London", "… of this window", "lock …": no habit says that no more comes.
             match intent.id {
                 "datetime" | "screenshot" | "lock" => (pace, true),
+                "open-app"
+                    if pace == Pace::Soon
+                        && intent.slots["query"]
+                            .as_str()
+                            .is_some_and(|query| names_one_app(query, apps)) =>
+                {
+                    (Pace::Now, true)
+                }
                 _ => (habits.pace(words, pace), true),
             }
         }

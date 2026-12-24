@@ -14,7 +14,7 @@ use std::io::BufRead;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use beekeeper_core::apps::site_names;
+use beekeeper_core::apps::{AppKind, InstalledApp, site_names, windows_builtins};
 use beekeeper_core::commands::{self, Context};
 use beekeeper_core::hotwords::hotwords;
 use beekeeper_core::listener::WakeListener;
@@ -47,6 +47,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut names: Vec<&str> = vec!["Brave", "Chrome", "Edge", "Firefox", "YouTube", "WhatsApp"];
     names.extend(site_names().map(|name| name as &str));
+    let apps: Vec<InstalledApp> = windows_builtins()
+        .into_iter()
+        .map(|builtin| InstalledApp::new(builtin.name, AppKind::Builtin, builtin.target))
+        .collect();
+    names.extend(apps.iter().map(|app| app.name.as_str()));
     let hotwords = hotwords(names);
     let mut ends = Vec::new();
     let mut waits = Vec::new();
@@ -56,7 +61,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for line in std::io::stdin().lock().lines() {
         let file = PathBuf::from(line?);
         let (audio, rate) = read(&file)?;
-        let timed = time(&audio, rate, &online, wake.as_ref(), &hotwords)?;
+        let timed = time(&audio, rate, &online, wake.as_ref(), &hotwords, &apps)?;
         let slept = wake.is_some()
             && timed.wake.is_none()
             && confirms_phrase(&timed.words, DEFAULT_WAKE_PHRASE, DEFAULT_WAKE_ALIASES);
@@ -187,6 +192,7 @@ fn time(
     online: &Online,
     wake: Option<&Model>,
     hotwords: &str,
+    apps: &[InstalledApp],
 ) -> Result<Timed, Box<dyn std::error::Error>> {
     let ms = |seconds: f64| (seconds * 1000.0).round() as i64;
     let mut timed = Timed::default();
@@ -233,6 +239,7 @@ fn time(
             Utc::now().timestamp_millis(),
             &Local,
             &habits,
+            apps,
         )
     };
     for (at, chunk) in padded[from.min(padded.len())..].chunks(size).enumerate() {
