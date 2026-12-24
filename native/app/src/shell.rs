@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -79,18 +79,27 @@ pub struct Shell {
     private: AtomicBool,
     /// The Electron app's settings file, where there is a folder for it.
     file: Option<SettingsFile>,
-    /// How many replies of the bar are being made.
-    replying: AtomicUsize,
     /// A reload of the hidden bar's page is being waited for.
     renewing: AtomicBool,
 }
 
-/// A reply of the bar that is being made: its request is answered, or its voice made.
-pub struct Replying<'a>(&'a AtomicUsize);
+/// Work for the bar's page that may end with something for it to say: its request is answered, or its voice made.
+pub struct Replying<'a> {
+    bar: &'a Mutex<Bar>,
+    page: u64,
+    reply: bool,
+}
+
+impl Replying<'_> {
+    /// It made something to say.
+    pub fn made_reply(&mut self) {
+        self.reply = true;
+    }
+}
 
 impl Drop for Replying<'_> {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
+        lock(self.bar).request_ended(self.page, self.reply);
     }
 }
 
@@ -141,7 +150,6 @@ impl Shell {
             looks: AtomicU64::new(1),
             aside: AtomicBool::new(false),
             private: AtomicBool::new(false),
-            replying: AtomicUsize::new(0),
             renewing: AtomicBool::new(false),
         }
     }
@@ -189,11 +197,14 @@ impl Shell {
         lock(&self.bar).gave_microphone();
     }
 
-    /// A reply is being made until what is returned is dropped.
+    /// A reply may be on its way until what is returned is dropped.
     pub fn replying(&self) -> Replying<'_> {
-        lock(&self.bar).reply_started();
-        self.replying.fetch_add(1, Ordering::AcqRel);
-        Replying(&self.replying)
+        let page = lock(&self.bar).request_started();
+        Replying {
+            bar: &self.bar,
+            page,
+            reply: false,
+        }
     }
 
     pub fn set_speaking(&self, speaking: bool) {
@@ -202,7 +213,7 @@ impl Shell {
 
     /// Whether a reply is on its way or being said. It takes the bar's lock.
     fn busy(&self) -> bool {
-        self.replying.load(Ordering::Acquire) > 0 || lock(&self.bar).speaking()
+        lock(&self.bar).busy()
     }
 }
 
@@ -496,7 +507,7 @@ fn renew_bar_page(app: &AppHandle) {
 }
 
 fn reload_bar_page(app: &AppHandle) {
-    app.state::<Shell>().set_speaking(false);
+    lock(&app.state::<Shell>().bar).new_page();
     forget_page(app, ASSISTANT);
     if let Some(window) = assistant(app)
         && let Err(error) = window.reload()

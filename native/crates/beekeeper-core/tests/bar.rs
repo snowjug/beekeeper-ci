@@ -186,12 +186,52 @@ fn a_page_is_believed_to_speak_only_a_reply_that_was_made_for_it() {
     bar.show(0);
     bar.set_speaking(true);
     assert!(!bar.speaking(), "nothing was made for it to say");
-    bar.reply_started();
+    let page = bar.request_started();
+    bar.request_ended(page, true);
     bar.set_speaking(true);
-    assert!(bar.speaking());
+    assert!(bar.speaking() && bar.busy());
     bar.set_speaking(false);
     bar.set_speaking(true);
     assert!(!bar.speaking(), "that reply was said to its end");
+}
+
+#[test]
+fn a_rejected_or_silent_request_lets_no_page_claim_to_speak() {
+    let mut bar = Bar::default();
+    bar.show(0);
+    bar.gave_microphone();
+    // `assistant:confirm` with `{}`, say: it fails before anything is made to say, though the page claims it speaks
+    // while it is worked on.
+    let page = bar.request_started();
+    bar.set_speaking(true);
+    assert!(bar.speaking(), "a reply may be on its way");
+    bar.request_ended(page, false);
+    assert!(!bar.speaking() && !bar.busy());
+    bar.set_speaking(true);
+    assert!(!bar.speaking());
+    bar.hide(bar.busy());
+    assert_eq!(
+        bar.renewal(100, bar.busy()),
+        Some(false),
+        "it may be said yet"
+    );
+    assert_eq!(bar.renewal(100 + REPLY_SETTLE_MS, bar.busy()), Some(true));
+}
+
+#[test]
+fn a_page_loaded_anew_is_granted_nothing_of_the_one_before() {
+    let mut bar = Bar::default();
+    bar.show(0);
+    let made = bar.request_started();
+    bar.request_ended(made, true);
+    let under_way = bar.request_started();
+    bar.new_page();
+    bar.set_speaking(true);
+    assert!(bar.speaking(), "something is worked on still");
+    bar.request_ended(under_way, true);
+    assert!(!bar.speaking());
+    bar.set_speaking(true);
+    assert!(!bar.speaking());
 }
 
 #[test]

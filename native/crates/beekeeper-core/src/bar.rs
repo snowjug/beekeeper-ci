@@ -164,8 +164,12 @@ pub struct Bar {
     expects_reply: bool,
     /// Hidden by a stop.
     stopped: bool,
+    /// The page that is loaded now, counted from the first: work of an earlier one grants it nothing.
+    page: u64,
+    /// What is being worked on for the page that may end with something for it to say.
+    in_flight: u32,
     /// A reply was made for the page and not yet said to its end, and whether the page says one.
-    reply_started: bool,
+    reply_unsaid: bool,
     speaking: bool,
 }
 
@@ -218,22 +222,43 @@ impl Bar {
         self.turn += 1;
     }
 
-    /// A reply is being made for the page.
-    pub fn reply_started(&mut self) {
-        self.reply_started = true;
+    /// A request or a synthesis of the page began. `request_ended` takes the number given here.
+    pub fn request_started(&mut self) -> u64 {
+        self.in_flight += 1;
+        self.page
     }
 
-    /// Whether the page says a reply now (`assistant:setSpeaking`). Its word counts only for a reply that was made for
-    /// it and not yet said to its end, so that no page keeps a hidden bar's microphone by saying that it speaks.
+    /// It ended; `reply` when it made something for the page to say (a rejected or a silent one makes nothing).
+    pub fn request_ended(&mut self, page: u64, reply: bool) {
+        self.in_flight = self.in_flight.saturating_sub(1);
+        self.reply_unsaid |= reply && page == self.page;
+        self.speaking &= self.reply_unsaid || self.in_flight > 0;
+    }
+
+    /// Whether the page says a reply now (`assistant:setSpeaking`). Its word counts only while something is worked on
+    /// for it, or for a reply that was made and not yet said to its end, so that no page keeps a hidden bar's
+    /// microphone by saying that it speaks.
     pub fn set_speaking(&mut self, speaking: bool) {
         if self.speaking && !speaking {
-            self.reply_started = false;
+            self.reply_unsaid = false;
         }
-        self.speaking = speaking && self.reply_started;
+        self.speaking = speaking && (self.reply_unsaid || self.in_flight > 0);
     }
 
     pub fn speaking(&self) -> bool {
         self.speaking
+    }
+
+    /// Whether a reply is on its way or being said.
+    pub fn busy(&self) -> bool {
+        self.in_flight > 0 || self.speaking
+    }
+
+    /// The page is loaded anew: nothing was made for it yet.
+    pub fn new_page(&mut self) {
+        self.page += 1;
+        self.reply_unsaid = false;
+        self.speaking = false;
     }
 
     /// The page was given the microphone (GU-01).

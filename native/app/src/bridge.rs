@@ -146,11 +146,19 @@ pub async fn ipc_slow(
             "assistant:submit" => {
                 latency::reached("asked");
                 let shell = app.state::<Shell>();
-                let _replying = shell.replying();
+                let mut replying = shell.replying();
                 let answered = ask::answer(&app, &channel, &input);
+                // Only an answer with something to say lets the page claim to say it.
+                if answered
+                    .as_ref()
+                    .is_ok_and(|result| result["speech"].as_str().is_some_and(|s| !s.is_empty()))
+                {
+                    replying.made_reply();
+                }
                 latency::reached("acted");
                 answered
             }
+            // Its answer is shown, not said.
             "assistant:confirm" => {
                 let shell = app.state::<Shell>();
                 let _replying = shell.replying();
@@ -186,8 +194,14 @@ pub async fn speech_synthesize(
     let bar = window.label() == shell::ASSISTANT;
     let audio = tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
-        let _replying = bar.then(|| shell.replying());
-        speech::synthesize(&app, &request)
+        let mut replying = bar.then(|| shell.replying());
+        let audio = speech::synthesize(&app, &request);
+        if audio.is_ok()
+            && let Some(replying) = &mut replying
+        {
+            replying.made_reply();
+        }
+        audio
     })
     .await
     .map_err(|_| "The request did not finish".to_string())??;
