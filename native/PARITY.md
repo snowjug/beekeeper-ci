@@ -169,10 +169,10 @@ Measured: the bar is shown 26–54 ms after the shortcut (Windows CI runner, 202
 bar of the Rust app does not listen itself until its voice part lands.
 
 A screenshot's preview and Circle to Search are to be on screen within 150 ms of their shortcut. On Linux (a 1920×1080
-X display without a graphics card, on a busy 8-core machine at load 60) they take a median 121 ms and 148 ms, about
-100 ms of it reading the screen; the first after a start took 250 ms and 151 ms. Before, the first screenshot took
-1.2 s: its window was made then. Their windows are now made at start, the preview comes up before the picture is copied
-and saved, and the picture is encoded with a fast PNG filter.
+X display without a graphics card, on a busy 8-core machine at load 30) they take a median 75 ms and 88 ms, most of it
+reading the screen; the first after a start took 241 ms and 156 ms. Before, the first screenshot took 1.2 s: its window
+was made then. Their windows are now made at start, the preview comes up before the picture is copied and saved, and the
+picture is encoded with a fast PNG filter.
 
 ## What differs per system
 
