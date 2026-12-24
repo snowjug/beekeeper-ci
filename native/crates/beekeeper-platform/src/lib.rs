@@ -70,7 +70,7 @@ use beekeeper_core::actions::{
 };
 use beekeeper_core::apps::{InstalledApp, merge_apps};
 #[cfg(windows)]
-use beekeeper_core::arrange::{Desktop, Move};
+use beekeeper_core::arrange::{Arranged, Desktop, Move};
 use beekeeper_core::file_search::{Files, Folder};
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::processes::RunningProcess;
@@ -604,7 +604,7 @@ impl Platform for SystemPlatform {
     }
 
     #[cfg(windows)]
-    fn arrange_windows(&self, moves: &[Move]) -> Result<usize, SystemError> {
+    fn arrange_windows(&self, moves: &[Move]) -> Result<Arranged, SystemError> {
         self.holding_the_bar(|| windows_arrange::arrange(moves))
     }
 

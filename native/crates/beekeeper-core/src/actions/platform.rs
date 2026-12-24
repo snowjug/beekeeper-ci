@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::actions::Ticket;
 use crate::apps::InstalledApp;
-use crate::arrange::{Desktop, Move};
+use crate::arrange::{Arranged, Desktop, Move};
 use crate::file_search::Files;
 use crate::llm::{self, Provider};
 use crate::processes::RunningProcess;
@@ -289,8 +289,8 @@ pub trait Platform {
             "Windows can't be arranged here yet.",
         ))
     }
-    /// Does the moves, noting where each window was so that it can be put back; how many were done.
-    fn arrange_windows(&self, _moves: &[Move]) -> Result<usize, SystemError> {
+    /// Does the moves, noting where each window was so that it can be put back.
+    fn arrange_windows(&self, _moves: &[Move]) -> Result<Arranged, SystemError> {
         Err(SystemError::new(
             ErrorKind::Unsupported,
             "Windows can't be arranged here yet.",

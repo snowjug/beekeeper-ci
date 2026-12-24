@@ -11,7 +11,7 @@ use beekeeper_core::actions::{
     counted_down, forget, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
-use beekeeper_core::arrange::{Desktop, Monitor, Move, Window};
+use beekeeper_core::arrange::{Arranged, Desktop, Monitor, Move, Window};
 use beekeeper_core::bar::Rect;
 use beekeeper_core::circle::{
     Gate, Line, Smart, Word, copy_image, copy_text, open_link, open_text, perform, save_image,
@@ -73,6 +73,8 @@ struct Fake {
     desktop: Option<Desktop>,
     /// A window that Windows does not let be moved.
     refused_window: Option<u64>,
+    /// The refused window moves, but not to the size it was sent.
+    keeps_size: bool,
     /// Apps do not start.
     launch_fails: bool,
     /// The screen and its windows, as they are told while a picture is taken of it.
@@ -149,14 +151,19 @@ impl Platform for Fake {
     fn desktop(&self) -> Result<Desktop, SystemError> {
         Ok(self.desktop.clone().unwrap_or_default())
     }
-    fn arrange_windows(&self, moves: &[Move]) -> Result<usize, SystemError> {
+    fn arrange_windows(&self, moves: &[Move]) -> Result<Arranged, SystemError> {
         for Move { id, target } in moves {
             self.note(format!("move {id} {target:?}"));
         }
-        Ok(moves
+        let fit = moves
             .iter()
             .filter(|m| Some(m.id) != self.refused_window)
-            .count())
+            .count();
+        Ok(Arranged {
+            fit,
+            // A refused window moves in part when it keeps a size of its own.
+            changed: fit + usize::from(self.keeps_size),
+        })
     }
     fn undo_arrange(&self) -> Result<usize, SystemError> {
         self.note("undo".into());
@@ -4023,6 +4030,38 @@ fn windows_are_arranged_while_that_is_on() {
     assert_eq!(
         partly["cards"][0]["title"], "Moved 1 of 2 windows",
         "{partly}"
+    );
+
+    let refusing = Fake {
+        refused_window: Some(2),
+        ..elevated
+    };
+    let none = send(&refusing, &kept, "snap this window left", &on);
+    assert_eq!(none["cards"][0]["title"], "Windows did not let me move it");
+
+    // One that moved only in part is offered back, though none went where it was sent.
+    let stubborn = Fake {
+        keeps_size: true,
+        ..refusing
+    };
+    let one = send(&stubborn, &kept, "snap this window left", &on);
+    assert_eq!(
+        one["cards"][0]["title"], "I could not put it where you asked",
+        "{one}"
+    );
+    assert_eq!(one["cards"][0]["actions"][0]["text"], "put my windows back");
+
+    // A named program with no window is said, though the rest was done.
+    let missed = send(&stubborn, &kept, "put chrome and word side by side", &on);
+    let note = "There is no window of word to arrange.";
+    assert!(missed["cards"].to_string().contains(note), "{missed}");
+    let spoken = missed["speech"].as_str().unwrap();
+    assert!(spoken.ends_with("I found no window of word."), "{missed}");
+
+    let absent = send(&stubborn, &kept, "put word and excel side by side", &on);
+    assert_eq!(
+        absent["cards"][0]["title"], "I found no window of word or excel",
+        "{absent}"
     );
 }
 
