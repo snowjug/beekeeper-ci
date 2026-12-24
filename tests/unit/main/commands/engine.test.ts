@@ -279,6 +279,41 @@ describe('routing between the info and assistant commands', () => {
   });
 });
 
+describe('a browser named with what to open', () => {
+  const engine = createCommandEngine({ modules: allCommands });
+  const heard = { ...parseContext(), heard: true };
+
+  it.each([
+    ['open youtube in brave browser', 'open-website', 'brave'],
+    ['Hey Beekeeper, open youtube in brave browser', 'open-website', 'brave'],
+    ['open you tube in brave', 'open-website', 'brave'],
+    ['open github.com in microsoft edge', 'open-website', 'edge'],
+    ['play lofi on youtube in chrome', 'youtube', 'chrome'],
+    ['search for cats in firefox', 'web-search', 'firefox'],
+    ['open amazon prime in brave', 'web-search', 'brave'],
+    ['open calculator in chrome', 'web-search', 'chrome'],
+  ])('"%s" is %s in %s', (words, id, browser) => {
+    for (const ctx of [parseContext(), heard]) {
+      const intent = engine.parse(words, ctx);
+      expect(intent?.command.id, words).toBe(id);
+      expect(intent?.slots).toMatchObject({ browser });
+    }
+  });
+
+  it.each(['open brave browser', 'open chrome', 'open youtube', 'open edge', 'close brave'])(
+    'still reads "%s" as an app',
+    (words) => {
+      expect(engine.parse(words, parseContext())?.command.id).toMatch(/^(?:open|close)-app$/);
+    },
+  );
+
+  it("keeps the user's own things out of a browser", () => {
+    expect(engine.parse('open my documents in chrome', parseContext())?.command.id).not.toBe(
+      'web-search',
+    );
+  });
+});
+
 describe('a greeting before a request, and "now" after it', () => {
   const engine = createCommandEngine({ modules: allCommands });
   const heard = { ...parseContext(), heard: true };

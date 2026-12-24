@@ -25,14 +25,26 @@ describe('youtube matching', () => {
     ['Hey Beekeeper, play Despacito on YouTube please', 'despacito'],
     ['open youtube and search for cats', 'cats'],
     ['go to youtube and play despacito', 'despacito'],
-    ['open chrome and search for cats on youtube', 'cats'],
     ['open bing and search for cats on youtube', 'cats'],
-    ['take me to chrome and search cats on youtube', 'cats'],
-    ['open chrome and search for songs and play them on youtube', 'songs and play them'],
     // As the offline recognizer writes it.
     ['play jazz music on you tube', 'jazz music'],
   ])('"%s" searches YouTube for "%s"', (text, query) => {
     expect(slotsOf(youtubeCommand, text)).toEqual({ query });
+    expect(scoreOf(youtubeCommand, text)).toBe(0.95);
+  });
+
+  it.each([
+    ['open chrome and search for cats on youtube', 'cats', 'chrome'],
+    ['take me to chrome and search cats on youtube', 'cats', 'chrome'],
+    ['open chrome and search for songs and play them on youtube', 'songs and play them', 'chrome'],
+    ['play despacito on youtube in brave', 'despacito', 'brave'],
+    ['play despacito on youtube in brave browser', 'despacito', 'brave'],
+    ['play despacito in brave on youtube', 'despacito', 'brave'],
+    ['open youtube in brave and search for cats', 'cats', 'brave'],
+    ['youtube lofi beats in edge', 'lofi beats', 'edge'],
+    ['play how to clear cache on youtube in firefox', 'how to clear cache', 'firefox'],
+  ])('"%s" searches YouTube for "%s" in %s', (text, query, browser) => {
+    expect(slotsOf(youtubeCommand, text)).toEqual({ query, browser });
     expect(scoreOf(youtubeCommand, text)).toBe(0.95);
   });
 
