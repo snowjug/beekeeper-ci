@@ -7,6 +7,19 @@ use beekeeper_core::{ipc, schema, settings};
 use serde_json::json;
 
 #[test]
+fn every_pin_is_a_pin() {
+    for label in ["pin-1", "pin-12"] {
+        assert_eq!(ipc::role_of(label), "pin", "{label}");
+        assert!(ipc::can_invoke(ipc::role_of(label), "pin:action"));
+    }
+    // Other labels are their own roles, which are refused when they are none.
+    for label in ["studio", "pin", "pin-", "pin-1x"] {
+        assert_eq!(ipc::role_of(label), label);
+    }
+    assert!(!ipc::can_invoke(ipc::role_of("pin-1x"), "pin:action"));
+}
+
+#[test]
 fn each_window_may_call_and_receive_only_its_own_channels() {
     assert!(ipc::can_invoke("assistant", "assistant:submit"));
     assert!(!ipc::can_invoke("settings", "assistant:submit"));
@@ -29,7 +42,8 @@ fn each_window_may_call_and_receive_only_its_own_channels() {
 
 #[test]
 fn every_kept_page_that_may_hear_the_settings_or_the_look_is_told() {
-    // The bar is told first; the glow's window is made anew each time; this version has no pin or worker window yet.
+    // The bar is told first; the glow's window is made anew each time; pins are told by their windows' labels; this
+    // version has no worker window yet.
     let elsewhere = ["assistant", "edgeGlow", "pin", "worker"];
     let roles = [
         "assistant",

@@ -5,6 +5,8 @@ use std::ffi::{CStr, CString, c_char, c_float, c_int, c_void};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(any(windows, test))]
+use std::sync::{Mutex, PoisonError};
 
 use beekeeper_core::listener::{Engine, Recognizer as Recognize};
 use libloading::Library;
@@ -117,6 +119,7 @@ impl Vosk {
             // SAFETY: a NUL-terminated path.
             Some(unsafe { (self.api.model_new)(path.as_ptr()) })
         })
+        .flatten()
         .filter(|raw| !raw.is_null())
         .ok_or_else(missing)?;
         Ok(Model {
@@ -146,24 +149,39 @@ fn reachable(folder: &Path, short: Option<PathBuf>) -> (Option<&Path>, PathBuf) 
 
 /// Opens the model in `folder` with `open`, which is given the path as `reachable` says.
 #[cfg(windows)]
-fn open_model<T>(folder: &Path, open: impl FnOnce(&Path) -> T) -> T {
+fn open_model<T>(folder: &Path, open: impl FnOnce(&Path) -> T) -> Option<T> {
     let (within, path) = reachable(folder, short_name(folder));
-    // The current folder is the whole process's: the app gives no other path relative to it.
-    let back = within.and_then(|parent| {
-        let back = std::env::current_dir().ok()?;
-        std::env::set_current_dir(parent).ok()?;
-        Some(back)
-    });
-    let opened = open(&path);
-    if let Some(back) = back {
-        let _ = std::env::set_current_dir(back);
-    }
-    opened
+    from_within(within, &path, open)
 }
 
 #[cfg(not(windows))]
-fn open_model<T>(folder: &Path, open: impl FnOnce(&Path) -> T) -> T {
-    open(folder)
+fn open_model<T>(folder: &Path, open: impl FnOnce(&Path) -> T) -> Option<T> {
+    Some(open(folder))
+}
+
+/// Calls `open` with `path`, with `within` as the current folder meanwhile. The current folder is the whole process's, so
+/// one load at a time changes it and it is put back however the load ends; None when it cannot be changed, as the relative
+/// path would then name something else.
+#[cfg(any(windows, test))]
+fn from_within<T>(within: Option<&Path>, path: &Path, open: impl FnOnce(&Path) -> T) -> Option<T> {
+    static CHANGING: Mutex<()> = Mutex::new(());
+    let Some(folder) = within else {
+        return Some(open(path));
+    };
+    let _one = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
+    let _back = PutBack(std::env::current_dir().ok()?);
+    std::env::set_current_dir(folder).ok()?;
+    Some(open(path))
+}
+
+#[cfg(any(windows, test))]
+struct PutBack(PathBuf);
+
+#[cfg(any(windows, test))]
+impl Drop for PutBack {
+    fn drop(&mut self) {
+        let _ = std::env::set_current_dir(&self.0);
+    }
 }
 
 #[cfg(windows)]
@@ -305,7 +323,7 @@ impl Recognizer {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::reachable;
+    use super::{from_within, reachable};
 
     #[test]
     fn libvosk_is_only_given_an_ascii_path() {
@@ -322,6 +340,31 @@ mod tests {
         );
         let plain = Path::new("/users/me/models/vosk");
         assert_eq!(reachable(plain, Some(short)), (None, plain.into()));
+    }
+
+    #[test]
+    fn loads_that_change_the_current_folder_take_turns_and_put_it_back() {
+        let root = std::env::temp_dir().join(format!("beekeeper-folder-{}", std::process::id()));
+        let folders = [root.join("a"), root.join("b")];
+        for folder in &folders {
+            std::fs::create_dir_all(folder).expect("a folder");
+        }
+        let before = std::env::current_dir().expect("a current folder");
+        std::thread::scope(|scope| {
+            for folder in &folders {
+                scope.spawn(move || {
+                    for _ in 0..200 {
+                        let seen = from_within(Some(folder), Path::new("."), |_| {
+                            std::thread::yield_now();
+                            std::env::current_dir().and_then(std::fs::canonicalize)
+                        });
+                        assert_eq!(seen.and_then(Result::ok), folder.canonicalize().ok());
+                    }
+                });
+            }
+        });
+        assert_eq!(std::env::current_dir().expect("a current folder"), before);
+        std::fs::remove_dir_all(root).expect("removed");
     }
 
     #[cfg(windows)]

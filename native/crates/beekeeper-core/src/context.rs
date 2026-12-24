@@ -12,6 +12,7 @@ use crate::commands::normalize::normalize;
 use crate::commands::this_pc::keeps_said;
 use crate::commands::web::js::{self, patterns};
 use crate::commands::{self, Intent, Turn};
+use crate::secret::holds_value;
 
 /// The most of the exchanges that a follow-up or a model is given.
 pub const RECENT: usize = 6;
@@ -75,14 +76,17 @@ impl Recent {
     /// The exchange of the request with this number, in the order asked.
     pub fn push(&mut self, request: u64, said: &str, cards: &[Value]) {
         let private = cards.iter().any(|card| card["sensitive"] == true);
+        let answered = if private {
+            String::new()
+        } else {
+            summarize(cards)
+        };
+        // Nor a password or key, asked about or answered, to any model off this PC.
+        let keeps_here = keeps_said(said) || holds_value(said) || holds_value(&answered);
         let exchange = Exchange {
             said: said.to_string(),
-            answered: if private {
-                String::new()
-            } else {
-                summarize(cards)
-            },
-            keeps_here: keeps_said(said),
+            answered,
+            keeps_here,
         };
         let place = self
             .rows
@@ -216,6 +220,8 @@ patterns! {
     // Hindi and Hinglish, on the words as said: the rewriting that reads them drops "this" ("isko brave mein kholo").
     HINDI_IN_BROWSER = r"^(?:ab |अब )?(?:isko|ise|isse|usko|wahi|wohi|yahi|इसे|इसको|उसे|उसको|वही) (brave|chrome|edge|firefox|ब्रेव|क्रोम|एज) (?:mein|me|pe|par|में|पर) (?:kholo|khol do|open karo|chalao|chala do|dikhao|खोलो|खोल दो|चलाओ|दिखाओ)$";
     HINDI_ON_YOUTUBE = r"^(?:ab |अब )?(?:isko|ise|wahi|wohi|yahi|इसे|इसको|वही) (?:youtube|यूट्यूब) (?:pe|par|mein|me|पर|में) (?:search karo|chalao|chala do|kholo|dikhao|play karo|सर्च करो|चलाओ|खोलो|दिखाओ)$";
+    // A browser said alone, to correct the request just made: "no, in brave", "on chrome instead", "brave mein".
+    JUST_IN_BROWSER = r"^(?:(?:no|sorry|nahi|nahin|नहीं)[,.]?\s+)?(?:(?:in|on) (?:the )?(brave|chrome|google chrome|edge|microsoft edge|firefox)(?: browser)?(?: instead)?|(brave|chrome|edge|firefox|ब्रेव|क्रोम|एज) (?:mein|me|में))$";
     // The step just taken, again, or more or less: "a bit more", "thoda aur", "aur kam karo".
     MORE = r"^(?:(?:a (?:bit|little) |some )?more|again|(?:thoda |थोड़ा )?(?:aur|और)(?: karo| करो)?)$";
     HIGHER = r"^(?:(?:even |a bit |a little )?(?:higher|louder|brighter)|(?:thoda |थोड़ा )?(?:aur|और) (?:badhao|badha do|tez|बढ़ाओ|बढ़ा दो|तेज़|तेज)(?: karo| करो)?)$";
@@ -224,6 +230,8 @@ patterns! {
 
 /// How long after a step of the volume or brightness "a bit more" is still about it.
 const STEP_AGAIN_MS: i64 = 2 * 60 * 1000;
+/// How long after a request a browser said alone still corrects it.
+const CORRECTION_MS: i64 = 60 * 1000;
 
 /// "a bit more" after the volume or the brightness was just changed: the same way, or the way that the words say.
 fn step_again(said: &str, turns: &[Turn], now: i64) -> Option<String> {
@@ -280,15 +288,28 @@ pub fn refer_back(words: &str, turns: &[Turn], now: i64) -> Option<Intent> {
         .or_else(|| js::captures(&HINDI_IN_BROWSER, said))
         .and_then(|groups| groups[1].map(english_name));
     let youtube = js::test(&THAT_ON_YOUTUBE, said) || js::test(&HINDI_ON_YOUTUBE, said);
-    if browser.is_none() && !youtube {
+    // "in brave" alone right after, as when the end of a request was not heard: the last one only.
+    let corrected = js::captures(&JUST_IN_BROWSER, said)
+        .and_then(|groups| groups[1].or(groups[2]).map(english_name))
+        .filter(|_| {
+            turns
+                .last()
+                .is_some_and(|last| now - last.at <= CORRECTION_MS)
+        });
+    if browser.is_none() && corrected.is_none() && !youtube {
         return None;
     }
-    let turn = turns.iter().rev().find(|turn| {
+    let opens = |turn: &&Turn| {
         matches!(
             turn.command_id.as_deref(),
             Some("web-search" | "youtube" | "open-website" | "open-app")
         )
-    })?;
+    };
+    let turn = match corrected {
+        Some(_) => turns.last().filter(opens)?,
+        None => turns.iter().rev().find(opens)?,
+    };
+    let browser = browser.or(corrected);
     if turn.context["proposed"] == true {
         return None;
     }

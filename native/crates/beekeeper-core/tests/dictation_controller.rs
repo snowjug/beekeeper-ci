@@ -7,7 +7,9 @@ use beekeeper_core::actions::Stops;
 use beekeeper_core::dictation::controller::{
     Alarm, Cancel, Dictation, Phase, Ports, Source, Target, Timer, Typed,
 };
-use beekeeper_core::dictation::text::post_process;
+use beekeeper_core::dictation::text::{
+    join_phrases, post_process, post_process_phrases, unhesitating,
+};
 use beekeeper_core::dictation::{listening_reads, messages, privileged, reads_again};
 use serde_json::{Value, json};
 
@@ -831,6 +833,11 @@ fn phrases_read_as_one_text_however_they_are_paused() {
         &["hello full um", "stop"],
         // The mark said takes the place of what the recogniser put at the pause.
         &["Hello.", "comma how are you?"],
+        // Also after a hesitation or a closing quote.
+        &["Hello. um...", "comma world."],
+        &["I said \"Hello.\"", "comma then left."],
+        // A command that does not span the pause leaves what was held as it was.
+        &["next um...", "open quote"],
     ] {
         let (dictation, heard) = heard_by_the_app();
         for phrase in phrases {
@@ -874,6 +881,15 @@ const WORDS: &[&str] = &[
     "paragraph",
     "hyphen",
     "um",
+    // As the recogniser punctuates them (none that begins a command, where a pause's punctuation is let go of).
+    "um...",
+    "...",
+    "Hello.",
+    "world,",
+    "why?",
+    "\"Hello.\"",
+    "(well,",
+    "done)",
 ];
 
 #[test]
@@ -906,10 +922,18 @@ fn any_pauses_give_the_text_of_the_whole_utterance() {
                 serde_json::from_str::<String>(&line["type 7 ".len()..]).expect("what was typed")
             })
             .collect();
+        // Joined as a pause joins them; a phrase that is only a hesitation or a noise is not part of them.
+        let whole = phrases
+            .iter()
+            .filter(|phrase| !post_process(phrase, true, None).is_empty())
+            .fold(String::new(), |all, phrase| {
+                join_phrases(&all, &unhesitating(phrase))
+            });
         assert_eq!(
             typed,
-            post_process(&phrases.join(" "), true, None),
-            "seed {seed:#x}, round {round}: {phrases:?}"
+            post_process_phrases(&whole, true),
+            "seed {seed:#x}, round {round}: {phrases:?} {:?}",
+            written(&dictation)
         );
     }
 }
@@ -936,6 +960,13 @@ fn a_command_split_by_a_pause_waits_for_its_other_half() {
         written(&dictation),
         ["type 7 \"I am done\"", "type 7 \".\""]
     );
+
+    // Punctuated, with a punctuated hesitation between the halves.
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_phrase(heard, "hello full. um...");
+    dictation.heard_phrase(heard, "stop");
+    dictation.heard_end(heard, Ok(()));
+    assert_eq!(written(&dictation), ["type 7 \"Hello\"", "type 7 \".\""]);
 
     // Words that only looked like the start of one are typed with what comes next.
     let (dictation, heard) = heard_by_the_app();
@@ -970,6 +1001,24 @@ fn what_goes_to_the_clipboard_is_punctuated_as_typed() {
     }
     dictation.heard_end(heard, Ok(()));
     assert_eq!(written(&dictation), ["copy \"Hello, world\""]);
+}
+
+#[test]
+fn a_mark_that_was_said_is_kept_and_one_that_nobody_said_is_not() {
+    for (second, copied) in [
+        ("question mark", Some("copy \"?\"")),
+        ("comma", Some("copy \",\"")),
+        // Only the recogniser's full stop is left when the hearing ends.
+        ("um.", None),
+    ] {
+        let (dictation, heard) = heard_by_the_app();
+        dictation.heard_phrase(heard, "hello.");
+        dictation.ports().front.set(Some(CHAT));
+        dictation.heard_phrase(heard, second);
+        dictation.heard_end(heard, Ok(()));
+        let expected: Vec<&str> = ["type 7 \"Hello\""].into_iter().chain(copied).collect();
+        assert_eq!(written(&dictation), expected, "{second}");
+    }
 }
 
 #[test]

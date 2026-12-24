@@ -53,7 +53,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// The setup's screens hear how it goes.
-fn tell(app: &AppHandle) {
+pub fn tell(app: &AppHandle) {
     let models = app.state::<Models>();
     let status = models.status(&app.state::<Shell>().settings());
     for page in [SETTINGS, ONBOARDING] {
@@ -156,7 +156,16 @@ impl Models {
             return json!({ "state": "unsupported", "receivedBytes": 0, "totalBytes": 0 });
         };
         let mut pack = local.packs.status(true)[PACK].take();
-        let server = lock(&local.server);
+        let mut server = lock(&local.server);
+        // One that ended after it was ready has failed: Retry starts it again (c-wire 073706 F2).
+        if server
+            .running
+            .as_mut()
+            .is_some_and(|running| !running.running())
+        {
+            server.running = None;
+            server.failed = true;
+        }
         let state = match pack["state"].as_str() {
             Some("ready") if server.starting => "starting",
             Some("ready") if server.failed => "error",
@@ -180,6 +189,7 @@ impl Models {
             "localOnly": settings["ai"]["localOnly"] == true,
             "local": self.local_state(),
             "ollama": lock(&self.ollama).clone(),
+            "ollamaModel": setup::ollama_model(settings),
         })
     }
 
@@ -258,10 +268,11 @@ impl Models {
         }
         server.starting = true;
         drop(server);
-        let (local, app) = (Arc::clone(local), app.clone());
+        let (theirs, handle) = (Arc::clone(local), app.clone());
         let started = std::thread::Builder::new()
             .name("model-server".into())
             .spawn(move || {
+                let (local, app) = (theirs, handle);
                 let started = load(&app, &local);
                 let settings = app.state::<Shell>().settings();
                 let mut server = lock(&local.server);
@@ -294,17 +305,38 @@ impl Models {
             });
         if let Err(error) = started {
             eprintln!("The model server cannot be started: {error}");
+            // Not "Starting…" forever: it failed, and Retry starts it (c-cor 072214 F5).
+            let mut server = lock(&local.server);
+            server.starting = false;
+            server.failed = true;
+            drop(server);
+            tell(app);
         }
     }
 
-    /// The models that the smart path asks, best first (`llm::providers`): the app's own where its server is ready.
-    pub fn providers(&self, settings: &Value) -> Vec<Provider> {
+    /// The models that the smart path asks, best first (`llm::providers`): the app's own where its server is ready. One
+    /// that ended on its own (short of memory, or ended by another program) is started again.
+    pub fn providers(&self, app: &AppHandle, settings: &Value) -> Vec<Provider> {
+        let mut ended = false;
         let own = self.local.as_ref().and_then(|local| {
             let mut server = lock(&local.server);
             let running = server.running.as_mut()?;
-            running.running().then(|| local.provider(running))
+            if !running.running() {
+                server.running = None;
+                ended = true;
+                return None;
+            }
+            Some(local.provider(running))
         });
+        if ended {
+            self.follow(app, settings);
+        }
         llm::providers(settings, |name, address| self.keys.get(name, address), own)
+    }
+
+    /// The models that "Ask about this" may show a picture to (`llm::vision_providers`).
+    pub fn vision_providers(&self, settings: &Value) -> Vec<Provider> {
+        llm::vision_providers(settings, |name, address| self.keys.get(name, address))
     }
 
     /// The server ends with the app, also one that still loads.

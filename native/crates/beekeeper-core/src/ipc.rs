@@ -23,6 +23,16 @@ static CHANNELS: LazyLock<Channels> = LazyLock::new(|| {
         .expect("generated/channels.json is written by gen/generate.mjs")
 });
 
+/// The role of the window `label`: every pinned screenshot ("pin-3") is a "pin", any other window is named by its role.
+pub fn role_of(label: &str) -> &str {
+    match label.strip_prefix("pin-") {
+        Some(number) if !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) => {
+            "pin"
+        }
+        _ => label,
+    }
+}
+
 pub fn can_invoke(role: &str, channel: &str) -> bool {
     CHANNELS
         .invoke

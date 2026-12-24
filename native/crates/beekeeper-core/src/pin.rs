@@ -1,10 +1,13 @@
 //! The geometry of pinned screenshots (`src/main/studio/pinMath.ts`, held to it by generated cases): the size of a new
 //! pin, zooming around a point, and keeping a pin where it can be found. Sizes of windows are in logical pixels (DIPs).
 
+use serde_json::Value;
+
 use crate::bar::{Rect, pick_screen};
 
 pub const MIN_PIN_SCALE: f64 = 0.1;
 pub const MAX_PIN_SCALE: f64 = 8.0;
+pub const MIN_OPACITY: f64 = 0.1;
 /// Smallest window side: a smaller pin could not be seen or grabbed.
 const MIN_PIN_SIDE: f64 = 48.0;
 /// Largest window side.
@@ -167,4 +170,164 @@ pub fn cascaded(size: (f64, f64), display: &Display, index: u32) -> Rect {
         width,
         height,
     }
+}
+
+/// What a pin's page asks for (`pin:action`, with the bounds of the app's contract).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Action {
+    Close,
+    Copy,
+    Save,
+    Opacity(f64),
+    Scale {
+        value: f64,
+        anchor: Option<(f64, f64)>,
+    },
+    ResetScale,
+    /// Letting clicks through, or taking them again while the pointer is over a control.
+    ClickThrough,
+    Move {
+        x: f64,
+        y: f64,
+    },
+    Menu,
+}
+
+/// The positions that the contract takes.
+const FARTHEST: f64 = 1_000_000.0;
+
+fn position(value: &Value) -> Option<f64> {
+    value.as_f64().filter(|value| value.abs() <= FARTHEST)
+}
+
+fn point(value: &Value) -> Option<(f64, f64)> {
+    position(&value["x"]).zip(position(&value["y"]))
+}
+
+fn within(value: &Value, min: f64, max: f64) -> Option<f64> {
+    value.as_f64().filter(|value| (min..=max).contains(value))
+}
+
+pub fn action(input: &Value) -> Option<Action> {
+    Some(match input["type"].as_str()? {
+        "close" => Action::Close,
+        "copy" => Action::Copy,
+        "save" => Action::Save,
+        "opacity" => Action::Opacity(within(&input["value"], MIN_OPACITY, 1.0)?),
+        "scale" => Action::Scale {
+            value: within(&input["value"], MIN_PIN_SCALE, MAX_PIN_SCALE)?,
+            anchor: match &input["anchor"] {
+                Value::Null => None,
+                anchor => Some(point(anchor)?),
+            },
+        },
+        "resetScale" => Action::ResetScale,
+        "clickThrough" | "interactive" => Action::ClickThrough,
+        "move" => {
+            let (x, y) = point(input)?;
+            Action::Move { x, y }
+        }
+        "menu" => Action::Menu,
+        _ => return None,
+    })
+}
+
+/// An entry of the right-click menu of a pin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Entry {
+    Item {
+        id: &'static str,
+        label: String,
+    },
+    Check {
+        id: &'static str,
+        label: String,
+        checked: bool,
+    },
+    Submenu {
+        label: String,
+        entries: Vec<Entry>,
+    },
+    Separator,
+}
+
+/// The menu's opacities and sizes, with their ids.
+const OPACITIES: [(&str, f64); 4] = [
+    ("pin:opacity:100", 1.0),
+    ("pin:opacity:75", 0.75),
+    ("pin:opacity:50", 0.5),
+    ("pin:opacity:25", 0.25),
+];
+const SIZES: [(&str, f64); 4] = [
+    ("pin:size:25", 0.25),
+    ("pin:size:50", 0.5),
+    ("pin:size:100", 1.0),
+    ("pin:size:200", 2.0),
+];
+
+fn percent(value: f64) -> String {
+    format!("{}%", round(value * 100.0))
+}
+
+/// The right-click menu of a pin (`pinMenu.ts`), without "Let clicks pass through".
+pub fn menu(scale: f64, opacity: f64, pins: usize) -> Vec<Entry> {
+    let item = |id, label: &str| Entry::Item {
+        id,
+        label: label.to_string(),
+    };
+    let choices = |of: [(&'static str, f64); 4], now: f64, near: f64, label: fn(f64) -> String| {
+        of.map(|(id, value)| Entry::Check {
+            id,
+            label: label(value),
+            checked: (now - value).abs() < near,
+        })
+        .to_vec()
+    };
+    let mut entries = vec![
+        item("pin:copy", "Copy image"),
+        item("pin:save", "Save image"),
+        Entry::Separator,
+        Entry::Submenu {
+            label: "Opacity".to_string(),
+            entries: choices(OPACITIES, opacity, 0.02, percent),
+        },
+        Entry::Submenu {
+            label: format!("Size ({})", percent(scale)),
+            entries: choices(SIZES, scale, 0.01, |value| match value == 1.0 {
+                true => "Actual size (100%)".to_string(),
+                false => percent(value),
+            }),
+        },
+        Entry::Separator,
+        item("pin:close", "Close pin"),
+    ];
+    if pins > 1 {
+        entries.push(Entry::Item {
+            id: "pin:close-all",
+            label: format!("Close all {pins} pins"),
+        });
+    }
+    entries
+}
+
+/// What the menu entry `id` asks for; `None` for "Close all" and for ids of other menus.
+pub fn chosen(id: &str) -> Option<Action> {
+    let of = |choices: [(&str, f64); 4]| {
+        choices
+            .into_iter()
+            .find_map(|(each, value)| (each == id).then_some(value))
+    };
+    Some(match id {
+        "pin:copy" => Action::Copy,
+        "pin:save" => Action::Save,
+        "pin:close" => Action::Close,
+        _ => match (of(OPACITIES), of(SIZES)) {
+            (Some(opacity), _) => Action::Opacity(opacity),
+            (_, Some(value)) => Action::Scale {
+                value,
+                anchor: None,
+            },
+            _ => return None,
+        },
+    })
 }

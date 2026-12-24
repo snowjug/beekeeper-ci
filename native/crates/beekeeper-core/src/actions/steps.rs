@@ -55,6 +55,17 @@ pub(super) fn in_turn(
     context: &Context,
     run: &Run,
 ) -> Option<Vec<(String, Intent)>> {
+    commands_in_turn(text, intent, context, |step| names_an_app(step, run))
+}
+
+/// `in_turn` without running anything; `has_app` says whether an app of this PC has the name that a step only guesses
+/// at.
+pub fn commands_in_turn(
+    text: &str,
+    intent: Option<&Intent>,
+    context: &Context,
+    has_app: impl Fn(&Intent) -> bool,
+) -> Option<Vec<(String, Intent)>> {
     let parts: Vec<&str> = js::split(&JOINS, text)
         .into_iter()
         .map(str::trim)
@@ -73,12 +84,12 @@ pub(super) fn in_turn(
                 _ => part.to_string(),
             };
             // Hindi and Hinglish are read in their English rewriting, as a whole request is.
-            let (step, english) = commands::understand(&part, context);
+            let (step, english) = commands::natural::understand_naturally(&part, context);
             let step = step?;
             // A guess at an app's name only when an app has it; no search engine is told words that stay here.
             let guess = matches!(step.id, "open-app" | "close-app") && step.score < 0.9;
             let meant = if guess {
-                names_an_app(&step, run)
+                has_app(&step)
             } else {
                 step.score >= MEANT_STEP
             };

@@ -9,10 +9,11 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use beekeeper_core::actions::{Picture, Ticket, TimerKind};
+use beekeeper_core::actions::{Picture, Platform, Ticket, TimerKind};
 use beekeeper_core::bar::{HideReason, Rect};
 use beekeeper_core::circle::{self, Crop, Gate, Geometry, Line};
 use beekeeper_core::studio::take_picture;
+use beekeeper_core::vision::{self, Question, Told};
 use beekeeper_platform::{SystemPlatform, guarded, ocr, stopping};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
@@ -21,6 +22,7 @@ use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 use crate::desk::{self, Desk};
 use crate::escape;
 use crate::latency;
+use crate::models::Models;
 use crate::shell::{self, Shell};
 use crate::studio;
 
@@ -60,6 +62,8 @@ pub struct Circle {
     publishing: Mutex<()>,
     /// Counts the openings: a later one ends the one before.
     asked: AtomicU64,
+    /// Counts the questions to a model and their stops: a later one ends the answer before.
+    asking: AtomicU64,
 }
 
 impl Circle {
@@ -224,7 +228,9 @@ pub fn prepare(app: &AppHandle) {
 
 /// The page's `CircleSession`.
 fn describe(app: &AppHandle, open: &Open) -> Value {
-    let settings = app.state::<Shell>().settings()["circle"].clone();
+    let all = app.state::<Shell>().settings();
+    let can_ask = !app.state::<Models>().vision_providers(&all).is_empty();
+    let settings = &all["circle"];
     let text = |name: &str, or: &str| settings[name].as_str().unwrap_or(or).to_string();
     json!({
         "id": open.id,
@@ -236,8 +242,8 @@ fn describe(app: &AppHandle, open: &Open) -> Value {
             "x": f64::from(open.position.x) / open.scale, "y": f64::from(open.position.y) / open.scale,
             "width": open.geometry.width, "height": open.geometry.height,
         }},
-        // No model answers about pictures or translates here yet.
-        "aiAvailable": false,
+        "aiAvailable": can_ask,
+        // Nothing translates here yet.
         "translator": null,
         "defaultAction": text("defaultAction", "show"),
         "translateTo": text("translateTo", "hi"),
@@ -276,7 +282,11 @@ pub fn quick(app: &AppHandle, channel: &str, input: &Value) -> Option<Value> {
             discard(app, &mut open);
             Value::Null
         }
-        "circle:stopAi" | "circle:stopTranslate" => Value::Null,
+        "circle:stopAi" => {
+            circle.asking.fetch_add(1, Ordering::SeqCst);
+            Value::Null
+        }
+        "circle:stopTranslate" => Value::Null,
         _ => return None,
     })
 }
@@ -446,16 +456,14 @@ fn cut(app: &AppHandle, input: &Value) -> Result<Vec<u8>, String> {
     ocr::cut(&picture.png, crop).map_err(|error| error.message)
 }
 
-/// Runs `act` with the gate of the overlay `about` that the request was about when it arrived, the one that `input`
-/// names too when it names one (`circle::Gate`). The clipboard's thread asks the gate again before it writes.
-fn gated<T>(
+/// The overlay `about` that the request was about when it arrived, the one that `input` names too when it names one:
+/// its id and the stops that end what is asked of it.
+fn overlay(
     app: &AppHandle,
     about: Option<&str>,
     input: &Value,
-    act: impl FnOnce(&Gate<'_>) -> T,
-) -> Result<T, String> {
-    let (id, stop) = app
-        .state::<Circle>()
+) -> Result<(String, Ticket), String> {
+    app.state::<Circle>()
         .lock()
         .as_ref()
         .filter(|open| about == Some(open.id.as_str()))
@@ -465,15 +473,91 @@ fn gated<T>(
                 .is_none_or(|session| session == open.id)
         })
         .map(|open| (open.id.clone(), open.stop.clone()))
-        .ok_or("Circle to Search is not active.")?;
+        .ok_or_else(|| "Circle to Search is not active.".to_string())
+}
+
+/// Whether the overlay `id` is open and not leaving.
+fn still_open(app: &AppHandle, id: &str) -> bool {
+    app.state::<Circle>()
+        .lock()
+        .as_ref()
+        .is_some_and(|open| open.id == id && !open.leaving)
+}
+
+/// "Ask about this": a model that can look at pictures is asked about the selection, and its answer goes to the overlay
+/// as it comes, until it is stopped, another question is asked or the overlay goes.
+fn ask_ai(app: &AppHandle, about: Option<&str>, input: &Value) -> Result<(), String> {
+    let stream = input["streamId"]
+        .as_str()
+        .filter(|id| !id.is_empty() && id.len() <= 120)
+        .ok_or("Invalid input for circle:askAi")?
+        .to_string();
+    let words = input["question"]
+        .as_str()
+        .map(str::trim)
+        .filter(|words| words.encode_utf16().count() <= 1000)
+        .map(str::to_string);
+    let png = cut(app, input)?;
+    let (id, stop) = overlay(app, about, input)?;
+    let asked = app.state::<Circle>().asking.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    thread::spawn(move || {
+        let ended = {
+            let (app, id) = (app.clone(), id.clone());
+            move || {
+                stop.ended()
+                    || app.state::<Circle>().asking.load(Ordering::SeqCst) != asked
+                    || !still_open(&app, &id)
+            }
+        };
+        let settings = app.state::<Shell>().settings();
+        let providers = app.state::<Models>().vision_providers(&settings);
+        let image = format!("data:image/png;base64,{}", STANDARD.encode(&png));
+        let question = Question {
+            image: &image,
+            words: words.as_deref(),
+            settings: &settings,
+        };
+        let platform = app.state::<SystemPlatform>();
+        let mut tell = |told: Told| {
+            let mut chunk = match told {
+                Told::Delta(delta) => json!({ "delta": delta }),
+                Told::Notice(notice) => json!({ "notice": notice }),
+                Told::Done => json!({ "done": true }),
+                Told::Error(error) => json!({ "error": error }),
+            };
+            chunk["streamId"] = stream.clone().into();
+            shell::send(&app, CIRCLE, "circle:aiChunk", chunk);
+        };
+        guarded(
+            ended.clone(),
+            || false,
+            || {
+                vision::ask(
+                    providers,
+                    &question,
+                    |post, line| platform.post_lines(post, line),
+                    &ended,
+                    &mut tell,
+                )
+            },
+        );
+    });
+    Ok(())
+}
+
+/// Runs `act` with the gate of the overlay `about` that the request was about when it arrived, the one that `input`
+/// names too when it names one (`circle::Gate`). The clipboard's thread asks the gate again before it writes.
+fn gated<T>(
+    app: &AppHandle,
+    about: Option<&str>,
+    input: &Value,
+    act: impl FnOnce(&Gate<'_>) -> T,
+) -> Result<T, String> {
+    let (id, stop) = overlay(app, about, input)?;
     let open = {
         let app = app.clone();
-        move || {
-            app.state::<Circle>()
-                .lock()
-                .as_ref()
-                .is_some_and(|open| open.id == id && !open.leaving)
-        }
+        move || still_open(&app, &id)
     };
     let read_only = {
         let app = app.clone();
@@ -587,7 +671,8 @@ pub fn answer(
             json!({ "ok": false, "message": "Translate here is not in this version yet." })
         }
         "circle:askAi" => {
-            return Err("Asking about a picture is not in this version yet.".to_string());
+            ask_ai(app, about, input)?;
+            Value::Null
         }
         _ => return Err(format!("Not in the Rust app yet: {channel}")),
     })

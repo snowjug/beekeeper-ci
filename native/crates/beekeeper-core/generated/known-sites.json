@@ -8,6 +8,20 @@
     "url": "https://www.youtube.com/"
   },
   {
+    "title": "WhatsApp Web",
+    "names": [
+      "whatsapp web"
+    ],
+    "url": "https://web.whatsapp.com/"
+  },
+  {
+    "title": "Google Meet",
+    "names": [
+      "google meet"
+    ],
+    "url": "https://meet.google.com/"
+  },
+  {
     "title": "Gmail",
     "names": [
       "gmail",

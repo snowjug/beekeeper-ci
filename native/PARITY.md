@@ -23,14 +23,14 @@ can't be read.
 | 5    | Bees, guardian                                  | not yet            |
 | 5    | Focus mode                                      | not yet            |
 | 5    | Start at sign-in (its tray)                     | done               |
-| 5    | Installer, updates                              | not yet            |
+| 5    | Installer, updates                              | done (see below)   |
 
 The wake word wakes as often as the Electron app's on the same audio (98% of synthesized sayings; 5.5% of near-phrases;
-none in 1.5 hours of read speech or an hour of noise), and a median 0.2 s after the phrase (0.26 s for 9 in 10; it was
-0.84 s): the phrase is read as soon as the words so far hold it and the speaker pauses or goes on. It opens the bar
-listening, and is paused while the bar is open. It needs the small speech model (see [Speech models](#speech-models)),
-`libvosk` beside the program (or `BEEKEEPER_VOSK_LIB`), and uses the default microphone; it does not pause in battery
-saver. When it cannot listen, a notification says why.
+none in 1.5 hours of read speech or an hour of noise), about as the phrase ends (on the synthesized recordings, within
+0.1 s after their end for 9 in 10; it was 0.84 s at first): the phrase is read as soon as the words so far hold it and
+the speaker pauses for 0.1 s or goes on. It opens the bar listening, and is paused while the bar is open. It needs the
+small speech model (see [Speech models](#speech-models)), `libvosk` beside the program (or `BEEKEEPER_VOSK_LIB`), and
+uses the default microphone; it does not pause in battery saver. When it cannot listen, a notification says why.
 
 Speech in and out use the Whisper and natural voice packs with the same sherpa-onnx as the Electron app's, which the
 program looks for beside itself (or `BEEKEEPER_SHERPA_LIB`); the voice makes the same audio as the Electron app's. The
@@ -45,18 +45,24 @@ While the bar listens, the app itself hears (`app/src/listen.rs`) once the strea
 page: the microphone is shared with the wake word, so words said in the same breath as "Hey Beekeeper" are kept. The
 recogniser (Kroko's English streaming model) reads 1.3 s of audio at a time, so words appear as each stretch is read; at a
 pause the app hands it 2 s of silence ahead of time, so that the last words come at once, and reads the sentence again
-if the speaker goes on. The request ends by what was said: after 0.1 s of quiet for a step such as "volume up" or
-"mute", 0.3 s for "open youtube" or "what time is it", 0.7 s for a search or anything destructive. It is biased to the names of this PC's
-apps, known sites and browsers, and of past requests (from the saved history only, so a private session and "Clear
-history" forget them). Whisper reads again only what is no command (where the language is not set to English: questions,
-Hindi). Dictation hears the same way: the pill shows the words, and each phrase is typed at a pause; a command split by a
-pause ("full" ... "stop") is still read as one. A dictation set to Hindi, or (where a Whisper model is installed) to
-automatic while the voice is set to English, is recorded by the pill and read by Whisper; otherwise the app hears it. The
-model (57 MB, CC-BY-SA, Banafo) comes with a Whisper download
-or when the wake word is turned on; without it, or with Hindi or Azure set, the page records as before. It runs on the
-CPU (the sherpa-onnx builds have no DirectML, only CUDA, and it needs a small part of real time), stays loaded (about
-200 MB), and Whisper and the voice stay loaded while the wake word is on or the PC is on mains power (about 1.2 GB with
-Whisper small, as the Electron app's README measures). `examples/listen_bench.rs` times the whole path on recordings.
+if the speaker goes on; a soft sound that is going on when the end is due is waited for, up to 1 s, so that a quiet "in
+Brave" is not cut off. The request ends by what was said: after 0.1 s of quiet for a step such as "volume up" or
+"mute", and for opening an app that no other app's name goes on from; 0.3 s for "open youtube", "open visual studio" or
+"what time is it", 0.7 s for a search or anything destructive. It is biased to the names of this PC's apps, known sites
+and browsers, and of past requests (from the saved history only, so a private session and "Clear history" forget them).
+Once the words so far make a weather request (or a briefing), the forecast is fetched while the rest is said, for the
+saved city or a place looked up in the last six hours only.
+Whisper reads again only what is no command (where the language is not set to English: questions, Hindi). Dictation
+hears the same way: the pill shows the words, and each phrase is typed at a pause; a command split by a pause ("full"
+... "stop") is still read as one. A dictation set to Hindi, or (where a Whisper model is installed) to automatic while
+the voice is set to English, is recorded by the pill and read by Whisper; otherwise the app hears it. The model (57 MB,
+CC-BY-SA, Banafo) comes with a Whisper download or when the wake word is turned on; without it, or with Hindi or Azure
+set, the page records as before. It runs on the CPU (the sherpa-onnx builds have no DirectML, only CUDA, and it needs a
+small part of real time), stays loaded (about 200 MB), and Whisper and the voice stay loaded while the wake word is on
+or the PC is on mains power (about 1.2 GB with Whisper small, as the Electron app's README measures).
+`examples/listen_bench.rs` times the whole path on recordings. Talking over a reply (Settings > Voice > Interrupt by
+talking: off at first, with the natural voice) works as in the Electron app; without a Whisper model the app hears what
+was said over the reply, from its first word.
 
 History keeps the last 200 requests in the app's own `history.json`, copied from the Electron app's on the first start
 while "Save conversation history" is on; after that the two are apart. A private session (the bar's lock) saves none.
@@ -71,6 +77,16 @@ private session: a window of the system lists every step, and OK runs them, as G
 asked for, or a tool that only the Electron app has, runs nothing. Keeping, editing, offering and timing workflows stay
 in the Electron app.
 
+## Installing and updating
+
+A release adds `Beekeeper-Rust-Setup-<version>.exe` (Windows, x64) to the Electron app's GitHub release
+(`.github/workflows/release.yml`). It installs for you alone, without elevation, as "Beekeeper Rust" beside the Electron
+app; it is unsigned, so SmartScreen warns on its first run. A release build updates itself as the Electron app does: it
+asks GitHub shortly after starting and every six hours (Settings > Updates, "Update automatically") or when you press
+"Check for updates", downloads a newer installer, checks its size and SHA-256 against what GitHub lists, and runs it when
+you press "Restart to update", once your notes, timers and history are saved. Unlike the Electron app it installs
+nothing by itself when you quit. The CI's "Rust Preview" and development builds don't update themselves.
+
 ## Taking over from the Electron app
 
 On Windows a release build never ends a running Electron app, as what it holds back is saved for sure only when it is
@@ -78,14 +94,16 @@ quit (the released 1.1.1 saves nothing when told that the session ends). On its 
 runs, it copies nothing, asks you to quit it (right-click its tray icon, then Quit) and starts by itself once it is
 gone. It then removes the Electron app's start at sign-in (once this app's is registered, if the setting wants one); an
 Electron app that runs anyway is named in a notice, and the shortcuts are taken once it is quit. The settings file is
-shared; notes, timers and history are copied once, from the files the Electron app left. The Clear buttons of the
+shared; notes, timers and history are copied once, from the files the Electron app left. So are the saved keys of your
+models (Azure and the ones you added): Windows opens them for you, and they go into the Credential Manager, each for the
+address it was saved for (a key added to the Electron app later isn't copied). The Clear buttons of the
 history (bar and Settings) and of the notes (Settings) also delete the Electron app's copy.
 
 ## Settings
 
 The tray's **Settings**, "open settings" and the bar's **Settings** open the Electron app's settings window with the pages
 of what the Rust app does: General, Voice, Hotkeys, Circle to Search, Capture Studio, Dictation, AI, Memory, Privacy,
-Guardian and About. A change is written to the settings file at once, and applies to the Rust app from then on. What
+Guardian, Updates and About. A change is written to the settings file at once, and applies to the Rust app from then on. What
 restricts Beekeeper (the microphone, wake word or dictation turned off, Guardian, privacy, "Keep questions on this PC")
 also applies when the file cannot be written, for as long as the app runs. Rows for what the Rust app lacks are not
 shown.
@@ -129,37 +147,39 @@ Electron app, this one does not read the system's proxy settings.
 The Rust engine reads requests as the Electron app's does (checked on thousands of sentences). Typed requests that no
 command takes are searched on the web; spoken ones show the words with a Search button.
 
-| Commands                                               | State                                 |
-| ------------------------------------------------------ | ------------------------------------- |
-| Time and date, battery, volume, brightness, lock, stop | done                                  |
-| Weather                                                | done                                  |
-| Dictionary definitions                                 | done                                  |
-| Calculator, unit conversion                            | done                                  |
-| Timers, alarms, reminders, notes                       | done (copied from the Electron app)   |
-| Web search, YouTube, websites                          | done, in the browser you name         |
-| Open apps                                              | done                                  |
-| Close apps                                             | done (asks before force closing)      |
-| Play, pause, next, previous, stop                      | done                                  |
-| Switch to an app, close this window                    | done (macOS: switching only)          |
-| Repeat that, copy that, system info, dark mode         | done (Linux dark mode: GNOME)         |
-| "open that in brave" after a search, video or site     | done (not in the Electron app)        |
-| Two or three commands at once ("mute and lock my pc")  | done (not in the Electron app)        |
-| Shut down, restart, sleep                              | done (asks, then 10 s to cancel)      |
-| Empty the Recycle Bin                                  | done (asks first)                     |
-| Wi-Fi, Bluetooth, display and sound settings pages     | done (Linux: GNOME)                   |
-| Help ("what can you do")                               | done (lists what works)               |
-| "Open settings"                                        | done (opens the settings window)      |
-| Daily briefing ("good morning", "brief me")            | done                                  |
-| "What are you doing?"                                  | done (no task runs here yet)          |
-| Routines, focus mode                                   | read, answered "Not in this version"  |
-| Find, organise, rename and undo files; duplicates      | read, answered "Not in this version"  |
-| Arranging windows (snap, maximize, tile, put back)     | done on Windows (off until on)        |
-| Clipboard history, writing and pasting                 | read, answered "Not in this version"  |
-| Workspaces, document summaries, dashboard              | read, answered "Not in this version"  |
-| Screenshot                                             | done, previewed in Capture Studio     |
-| Circle to Search                                       | partly (see below)                    |
-| Hindi and Hinglish requests                            | done (replies in English)             |
-| Everything else the Electron app has                   | not yet (a typed one is web searched) |
+| Commands                                                 | State                                 |
+| -------------------------------------------------------- | ------------------------------------- |
+| Time and date, battery, volume, brightness, lock, stop   | done                                  |
+| Weather                                                  | done                                  |
+| Dictionary definitions                                   | done                                  |
+| Calculator, unit conversion                              | done                                  |
+| Timers, alarms, reminders, notes                         | done (copied from the Electron app)   |
+| Web search, YouTube, websites                            | done, in the browser you name         |
+| Open apps                                                | done                                  |
+| Close apps                                               | done (asks before force closing)      |
+| Play, pause, next, previous, stop                        | done                                  |
+| Switch to an app, close this window                      | done (macOS: switching only)          |
+| Repeat that, copy that, system info, dark mode           | done (Linux dark mode: GNOME)         |
+| "open that in brave" after a search, video or site       | done (not in the Electron app)        |
+| "no, in brave", "brave mein" right after one             | done (not in the Electron app)        |
+| Two or three commands at once ("mute and lock my pc")    | done (not in the Electron app)        |
+| Shut down, restart, sleep                                | done (asks, then 10 s to cancel)      |
+| Empty the Recycle Bin                                    | done (asks first)                     |
+| Wi-Fi, Bluetooth, display and sound settings pages       | done (Linux: GNOME)                   |
+| Help ("what can you do")                                 | done (lists what works)               |
+| "Open settings"                                          | done (opens the settings window)      |
+| Daily briefing ("good morning", "brief me")              | done                                  |
+| "What are you doing?"                                    | done (no task runs here yet)          |
+| Routines, focus mode                                     | read, answered "Not in this version"  |
+| Find, organise, rename and undo files; duplicates        | read, answered "Not in this version"  |
+| Arranging windows (snap, maximize, tile, put back)       | done on Windows (off until on)        |
+| Clipboard history, writing and pasting                   | read, answered "Not in this version"  |
+| Workspaces, document summaries, dashboard                | read, answered "Not in this version"  |
+| Screenshot                                               | done, previewed in Capture Studio     |
+| Circle to Search                                         | partly (see below)                    |
+| Hindi and Hinglish requests                              | done (replies in English)             |
+| Plain ways to ask ("shut chrome down", "…, i'm leaving") | done (not in the Electron app)        |
+| Everything else the Electron app has                     | not yet (a typed one is web searched) |
 
 Volume needs `wpctl` or `pactl` on Linux; brightness needs `brightnessctl` there, and macOS has none. Closing apps
 and switching need `wmctrl` on Linux (X11), "close this window" also `xprop`, and the media keys `playerctl`. macOS
@@ -171,12 +191,14 @@ and deletes, scroll capture makes one long picture of the window under the scree
 yet), "Extract text" reads the picture with Windows' own text recognition and "Hide sensitive info" blurs the e-mail
 addresses, phone, card and ID numbers, keys and passwords that it reads there (both Windows only), "Share" copies it as a
 file, shows it in its folder, opens it with another app (Windows only) or starts an e-mail with it on the clipboard, and
-"Set as wallpaper" sets it (on Linux, GNOME's); pinning is not there yet, and its Studio does not offer it.
+"Set as wallpaper" sets it (on Linux, GNOME's). "Pin to screen" keeps it on top in its own window that is dragged,
+zoomed with the wheel, made see-through, copied, saved and closed; it cannot let clicks through to what is behind it.
 
 Circle to Search (its shortcut, "circle to search") freezes the screen under the pointer for a circle, scribble, box or
 tap. Windows' own text recognition reads it, on Windows only. It copies, searches or translates (in the browser) the
 text, copies, saves (into Pictures/Beekeeper) or searches the picture, reads aloud, and opens links, e-mail drafts, phone
-numbers, dates (as reminders) and sums found in the text. Asking AI about the picture and translating in place are not
+numbers, dates (as reminders) and sums found in the text. **Ask about this** asks your model that reads pictures (Settings
+\> AI); with a monthly spending limit, which is not counted here yet, only one on this PC. Translating in place is not
 there yet. Stop, closing it or read-only mode hold back what it would copy, save, open or set.
 
 ## Speed
@@ -199,7 +221,10 @@ under 1 s on the owner's budget; `ready` once the bar's page has its settings an
 Measured on real Windows (CI, 2026-12-24): the bar is shown 16–26 ms after the shortcut (budget 100); a typed request
 acts 47 ms after Enter for a command and 82 ms for starting an app. With synthesized speech the wake word fired 433 ms
 after the phrase (budget 300), and from the last word to the decision took 310 ms, all of it silence waited (budget 150).
-The time from the shortcut to listening is measured from the next run on. The voice path is timed by itself, stage by
+The next run (hive-all `0c9e7e1`) heard from 48 to 107 ms after the shortcut (budget 300), the first time the slowest,
+and acted 291 to 338 ms after the last word, 650 ms for the first request. The cold start, from the launch to a bar that
+can be used, took 506 ms, of which the setup 372 (hive-all `108efc1`; the report's limit fails CI over 1 s when
+`BEEKEEPER_LATENCY_LIMITS=1`). The voice path is timed by itself, stage by
 stage (`beekeeper-speech`'s `listen_bench`: wake, first words, last word to the decision), in CI with a budget of 700 ms
 for the median. On the Linux build machine (31 spoken requests, processors shared with other builds) the last word to the
 decision took 432 ms in the median and 1.2 s for the slowest tenth, about 0.3 s of it waiting for silence.

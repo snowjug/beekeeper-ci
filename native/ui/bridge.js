@@ -46,10 +46,16 @@
     'llm:use',
     'llm:act',
     'llm:cancel',
+    'updates:check',
+    'updates:install',
     // These build a window, which WebView2 can't do while it waits for the answer on its own thread.
     'window:openSettings',
     'window:openOnboarding',
   ]);
+  // A pin's copy and save take a while; its other actions are answered at once and in order, so that a move or a
+  // close is never overtaken, and a close holds back a copy still waiting for the clipboard.
+  const takesLong = (channel, input) =>
+    channel === 'pin:action' ? input?.type === 'copy' || input?.type === 'save' : slow.has(channel);
   const { role, events } = window.__BEEKEEPER__;
   const keeps = new Map(events);
   const BACKLOG_LIMIT = 32;
@@ -79,7 +85,7 @@
   };
   const call = (channel, input) => {
     if (speech[channel]) return speech[channel](input);
-    const command = slow.has(channel) ? 'ipc_slow' : 'ipc';
+    const command = takesLong(channel, input) ? 'ipc_slow' : 'ipc';
     return tauri.core.invoke(command, { channel, input: input ?? null });
   };
 

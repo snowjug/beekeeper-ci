@@ -3894,7 +3894,11 @@ Esc (`native/app/tests/windows_capture.rs`); the rest is by hand.
    Capture Studio. **Copy image** and **Search image** (Bing Visual Search) work.
 4. Circle an e-mail address, a web address, a date with a time and a sum: **Compose** opens the mail app with that address
    alone, the link opens, the reminder is set at that time, the sum is shown and copied.
-5. There is no **Ask about this** section and no **Translate here**; the settings' "Translate the text" opens Bing.
+5. With no model that reads pictures there is no **Ask about this** section; there is no **Translate here**, and the
+   settings' "Translate the text" opens Bing. Add one in Settings > AI with **Can see pictures** on (or Azure), circle
+   something and press **What is this?**: the answer streams in. Ask your own question; press Esc while it answers: the
+   overlay closes. With a monthly spending limit set and only a cloud model, it says that only a model on this PC can
+   look at pictures.
 6. Switch on Settings > Guardian > **Observe and answer, never act** and set Circle to Search's action to **Search the
    web**: circle text. No browser opens and nothing is copied; a sum is shown but not copied.
 
@@ -3911,8 +3915,9 @@ wake word).
 4. Dictate a long sentence into a browser text box while the PC is busy: no character is missing or wrong.
 5. With the voice language English, dictation Auto and a Whisper model, dictate in Hindi: it is typed in Hindi (the pill
    records it and Whisper reads it).
-6. With only the listening model (no Whisper), turn on talking over answers, ask something and talk over the reply: the
-   bar goes on listening and offers no download.
+6. With only the listening model (no Whisper) and the natural voice, turn on **Interrupt by talking** in Settings >
+   Voice, press the speaker button in the bar, ask for something with a long answer and say "what time is it" over it:
+   the answer stops, your whole sentence is heard and answered, and no download is offered.
 
 ## The Rust app: Capture Studio
 
@@ -3926,6 +3931,9 @@ For the Rust preview (`native/`); CI opens and photographs it on real Windows, t
 3. **Share > Copy as file** pastes into Explorer as a file; **Open with…** shows Windows' list of apps (and says it could
    not open it while Beekeeper runs as administrator); **Email…** opens the mail app, and Ctrl+V pastes the picture into
    the message. **Photo assist > Extract text**, then **Search web**, opens Bing with the text.
+4. **Pin to screen** keeps the picture on top of other windows: drag it, zoom with the wheel, make it see-through with
+   the slider (also Ctrl+wheel), copy it and save it from its bar or its right-click menu, and close it with Esc or a
+   double-click. With Read-only mode on, copying and saving from a pin are refused.
 
 ## What PRIVACY.md says
 

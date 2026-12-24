@@ -13,7 +13,7 @@ use crate::context::Snapshot;
 use crate::llm::Provider;
 use crate::memory::BrowserPreference;
 use crate::processes::match_processes;
-use crate::secret::holds_secret;
+use crate::secret::{holds_secret, holds_value};
 use crate::smart::guard::{self, Say};
 use crate::smart::{self, Reply, tools};
 
@@ -40,8 +40,8 @@ fn done_with(outcome: Outcome, intent: Option<Intent>) -> Answered {
 pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, Option<Intent>) {
     let platform = run.platform;
     let providers = platform.providers(settings);
-    // Words about the user's own things go to no model off this PC.
-    let private = keeps_said(text);
+    // Words about the user's own things, or with a password or key in them, go to no model off this PC.
+    let private = keeps_said(text) || holds_value(text);
     let mut failed = false;
     for provider in providers
         .iter()
@@ -207,6 +207,7 @@ fn act(
     let private = sent.is_some_and(|sent| {
         (run.local_only && !run.model_here)
             || keeps_said(text)
+            || holds_value(text)
             || keeps_said(sent)
             || holds_secret(sent)
     });
@@ -225,9 +226,12 @@ fn act(
         if let Some(vetted) = &target.vetted {
             intent.slots["vetted"] = json!(vetted);
         }
+        let suggests = settings["guardian"]["autonomy"] == "suggest";
         match guard::say(settings, &intent, &target.names) {
             // Asking which app was meant, or saying that none has the name, needs no leave.
             Say::Ask if target.opens_nothing => Say::Run,
+            // Where a look-up would be asked about for what it sends, "Suggest only" only says it (c-cor 090909 F1).
+            Say::Run if suggests && sends && (tainted || run.model_here) => Say::Suggest,
             // Text from the screen may carry orders of its own: then every change, and everything sent off this PC, is
             // asked about.
             Say::Run if tainted && (changing || sends) => Say::Ask,
@@ -375,14 +379,16 @@ fn opened(query: &str, run: &Run) -> Target {
 }
 
 pub(super) fn words_of(intent: &Intent, run: &Run) -> String {
-    // Weather with no place goes to the saved city, or to where the internet address of this PC is: say which.
+    // Weather with no place goes to the saved city, or to where the internet address of this PC is (and on to the saved
+    // city should that not be found): say which.
     if intent.id == "weather" && intent.slots["place"].as_str().is_none() {
         let location = &run.general["weatherLocation"];
         let city = location["city"].as_str().unwrap_or_default().trim();
-        return if location["mode"] == "manual" && !city.is_empty() {
-            format!("check the weather in {city}")
-        } else {
-            "find where you are from your internet address and check the weather".to_string()
+        let found = "find where you are from your internet address and check the weather";
+        return match (location["mode"] == "manual", city.is_empty()) {
+            (true, false) => format!("check the weather in {city}"),
+            (false, false) => format!("{found}, or check it in {city} if that fails"),
+            _ => found.to_string(),
         };
     }
     guard::describe(intent, |at| {

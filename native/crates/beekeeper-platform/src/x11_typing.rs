@@ -161,14 +161,31 @@ impl X11Typing {
         )
     }
 
-    /// Whether Shift, Control, Alt, Super or AltGr is down; none where that cannot be read.
+    /// The layout in use and the modifiers in effect, latched and locked ones too (Sticky Keys); none where XKB does
+    /// not tell.
+    fn state(&self) -> Option<xkb::GetStateReply> {
+        if !self.xkb {
+            return None;
+        }
+        self.connection
+            .xkb_get_state(u16::from(xkb::ID::USE_CORE_KBD))
+            .ok()?
+            .reply()
+            .ok()
+    }
+
+    /// Whether Shift, Control, Alt, Super or AltGr is down, or Control, Alt or Super is latched or locked: what is typed
+    /// would be a shortcut or something else. None where that cannot be read.
     fn held(&self) -> Option<bool> {
         let keymap = self.connection.query_keymap().ok()?.reply().ok()?;
-        Some(
-            self.modifiers
-                .iter()
-                .any(|&code| keymap.keys[usize::from(code / 8)] & (1 << (code % 8)) != 0),
-        )
+        let down = self
+            .modifiers
+            .iter()
+            .any(|&code| keymap.keys[usize::from(code / 8)] & (1 << (code % 8)) != 0);
+        let stuck = self
+            .state()
+            .is_some_and(|state| any_of(state.mods, ModMask::CONTROL | ModMask::M1 | ModMask::M4));
+        Some(down || stuck)
     }
 
     /// The keys that have no symbol, and how many symbols each may have.
@@ -219,24 +236,46 @@ impl X11Typing {
         self.connection.flush().ok()
     }
 
-    /// Whether the first layout is the one in use and Caps Lock is off; false where that cannot be asked.
-    fn first_layout(&self) -> bool {
-        self.xkb
-            && self
-                .connection
-                .xkb_get_state(u16::from(xkb::ID::USE_CORE_KBD))
-                .ok()
-                .and_then(|c| c.reply().ok())
-                .is_some_and(|state| {
-                    state.group == xkb::Group::M1 && !state.locked_mods.contains(ModMask::LOCK)
-                })
+    /// Locks `locked` of the modifiers in `affect` and unlocks the others of them, and lets go of those latched.
+    fn lock_mods(&self, affect: ModMask, locked: ModMask) -> Option<()> {
+        let (device, group) = (u16::from(xkb::ID::USE_CORE_KBD), xkb::Group::M1);
+        self.connection
+            .xkb_latch_lock_state(device, affect, locked, false, group, affect, false, 0)
+            .ok()?
+            .check()
+            .ok()
+    }
+
+    /// Lets go of a Shift, AltGr or Caps Lock that Sticky Keys or the user left latched or locked, which would change
+    /// what the layout's keys give. Gives back what was locked, to be locked again once the words are typed; none where
+    /// it cannot be let go of.
+    fn unlock(&self) -> Option<ModMask> {
+        let Some(state) = self.state() else {
+            return Some(ModMask::default());
+        };
+        let shifting = u16::from(ModMask::SHIFT | ModMask::LOCK | ModMask::M5);
+        let locked = u16::from(state.locked_mods) & shifting;
+        let let_go = locked | (u16::from(state.latched_mods) & shifting);
+        if let_go != 0 {
+            self.lock_mods(let_go.into(), ModMask::default())?;
+        }
+        Some(locked.into())
+    }
+
+    /// Whether the first layout is the one in use and its keys give their own symbols: no Shift, AltGr or Caps Lock in
+    /// effect. False where that cannot be asked.
+    fn plain(&self) -> bool {
+        self.state().is_some_and(|state| {
+            state.group == xkb::Group::M1
+                && !any_of(state.mods, ModMask::SHIFT | ModMask::LOCK | ModMask::M5)
+        })
     }
 
     /// The keys of the layout that give their symbol with no new mapping, unshifted or shifted, so that a window that
     /// reads its keys late reads them right. Empty where that cannot be told.
     fn layout(&self) -> HashMap<u32, (Keycode, bool)> {
         let mut keys = HashMap::new();
-        if !self.first_layout() {
+        if !self.plain() {
             return keys;
         }
         let setup = self.connection.setup();
@@ -262,6 +301,10 @@ impl X11Typing {
         }
         keys
     }
+}
+
+fn any_of(mods: ModMask, of: ModMask) -> bool {
+    u16::from(mods) & u16::from(of) != 0
 }
 
 fn symbol(key: Key) -> u32 {
@@ -319,6 +362,10 @@ impl TypingSystem for X11Typing {
         let Some((spare, each)) = self.spare() else {
             return 0;
         };
+        // Through spare keys, a window that reads late loses what was typed: locked keys are let go of instead.
+        let Some(locked) = self.unlock() else {
+            return 0;
+        };
         // The layout's own keys only where a modifier that goes down can be seen.
         let layout = match (self.shift, self.held()) {
             (Some(_), Some(_)) => self.layout(),
@@ -351,12 +398,14 @@ impl TypingSystem for X11Typing {
                 go_on,
                 |n| {
                     let symbol = symbol(batch[n].0?);
-                    // Nothing more once a modifier is down: it would make shortcuts of what is typed.
+                    // Nothing more once a modifier is down: it would make shortcuts of what is typed. A layout's key
+                    // gives its symbol only while nothing is latched or locked.
                     let held = self.held();
-                    if held == Some(true) || (held.is_none() && layout.contains_key(&symbol)) {
+                    let own = layout.get(&symbol).copied();
+                    if held == Some(true) || (own.is_some() && (held.is_none() || !self.plain())) {
                         return None;
                     }
-                    let (code, shifted) = layout.get(&symbol).copied().or_else(|| {
+                    let (code, shifted) = own.or_else(|| {
                         let spare_at = needed.iter().position(|&s| s == symbol)?;
                         Some((spare[spare_at], false))
                     })?;
@@ -375,6 +424,9 @@ impl TypingSystem for X11Typing {
             for &code in spare.iter().take(used) {
                 let _ = self.map(code, 0, each);
             }
+        }
+        if u16::from(locked) != 0 {
+            let _ = self.lock_mods(locked, locked);
         }
         let _ = self.connection.flush();
         typed

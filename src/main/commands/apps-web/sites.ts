@@ -11,6 +11,8 @@ export interface KnownSite {
 /** Sites opened when someone says "open <name>" and no installed app has that name. */
 export const KNOWN_SITES: readonly KnownSite[] = [
   { title: 'YouTube', names: ['youtube', 'you tube'], url: 'https://www.youtube.com/' },
+  { title: 'WhatsApp Web', names: ['whatsapp web'], url: 'https://web.whatsapp.com/' },
+  { title: 'Google Meet', names: ['google meet'], url: 'https://meet.google.com/' },
   { title: 'Gmail', names: ['gmail', 'google mail'], url: 'https://mail.google.com/' },
   { title: 'GitHub', names: ['github', 'git hub'], url: 'https://github.com/' },
   { title: 'Reddit', names: ['reddit'], url: 'https://www.reddit.com/' },

@@ -193,12 +193,124 @@ fn a_page_is_believed_to_speak_only_a_reply_that_was_made_for_it() {
     bar.show(0);
     bar.set_speaking(true);
     assert!(!bar.speaking(), "nothing was made for it to say");
-    bar.reply_started();
+    let page = bar.request_started();
+    bar.request_ended(page, true);
     bar.set_speaking(true);
-    assert!(bar.speaking());
+    assert!(bar.speaking() && bar.busy());
     bar.set_speaking(false);
     bar.set_speaking(true);
     assert!(!bar.speaking(), "that reply was said to its end");
+}
+
+#[test]
+fn a_rejected_or_silent_request_lets_no_page_claim_to_speak() {
+    let mut bar = Bar::default();
+    bar.show(0);
+    bar.gave_microphone();
+    // A request that is rejected, say: it fails before anything is made to say, though the page claims it speaks while
+    // it is worked on.
+    let asked = bar.request_started();
+    bar.set_speaking(true);
+    assert!(bar.speaking(), "a reply may be on its way");
+    bar.request_ended(asked, false);
+    assert!(!bar.speaking() && !bar.busy());
+    bar.set_speaking(true);
+    assert!(!bar.speaking());
+    bar.hide(bar.busy());
+    assert_eq!(
+        bar.renewal(100, bar.busy()),
+        Some(false),
+        "it may be said yet"
+    );
+    assert_eq!(bar.renewal(100 + REPLY_SETTLE_MS, bar.busy()), Some(true));
+}
+
+#[test]
+fn a_page_loaded_anew_is_granted_nothing_of_the_one_before() {
+    let mut bar = Bar::default();
+    bar.show(0);
+    let made = bar.request_started();
+    bar.request_ended(made, true);
+    let under_way = bar.request_started();
+    bar.new_page();
+    bar.set_speaking(true);
+    assert!(
+        !bar.speaking() && !bar.busy(),
+        "nothing of the page before counts"
+    );
+    bar.request_ended(under_way, true);
+    bar.set_speaking(true);
+    assert!(!bar.speaking());
+}
+
+#[test]
+fn only_what_was_under_way_when_the_bar_went_keeps_a_hidden_page() {
+    let mut bar = Bar::default();
+    bar.show(0);
+    bar.gave_microphone();
+    let asked = bar.request_started();
+    bar.hide(bar.busy());
+    assert_eq!(
+        bar.renewal(100, bar.busy()),
+        Some(false),
+        "it may say something"
+    );
+    // What the hidden page asks for from now on keeps nothing, however much overlaps, nor lets it claim to speak.
+    let later = bar.request_started();
+    bar.request_ended(asked, false);
+    let more = bar.request_started();
+    bar.set_speaking(true);
+    assert!(!bar.speaking());
+    assert_eq!(bar.renewal(200, bar.busy()), Some(false), "settling");
+    assert_eq!(bar.renewal(200 + REPLY_SETTLE_MS, bar.busy()), Some(true));
+    bar.request_ended(later, false);
+    bar.request_ended(more, false);
+}
+
+#[test]
+fn a_reply_made_just_before_the_bar_went_is_waited_for() {
+    let mut bar = Bar::default();
+    bar.show(0);
+    bar.gave_microphone();
+    let asked = bar.request_started();
+    bar.request_ended(asked, true);
+    // The page has not had it yet, nor asked for its voice.
+    bar.hide(bar.busy());
+    assert_eq!(bar.renewal(100, bar.busy()), Some(false));
+    let voice = bar.request_started();
+    assert_eq!(bar.renewal(100 + REPLY_SETTLE_MS, bar.busy()), Some(false));
+    bar.request_ended(voice, false);
+}
+
+#[test]
+fn a_reply_made_for_a_hidden_page_is_waited_for_while_its_voice_is_made() {
+    let mut bar = Bar::default();
+    bar.show(0);
+    bar.gave_microphone();
+    let asked = bar.request_started();
+    bar.hide(bar.busy());
+    bar.request_ended(asked, true);
+    // Its voice is made: a synthesis that began after the bar went.
+    let voice = bar.request_started();
+    let later = 10 * REPLY_SETTLE_MS;
+    assert_eq!(bar.renewal(later, bar.busy()), Some(false));
+    bar.request_ended(voice, false);
+    bar.set_speaking(true);
+    assert_eq!(
+        bar.renewal(2 * later, bar.busy()),
+        Some(false),
+        "it is said"
+    );
+    bar.set_speaking(false);
+    assert_eq!(
+        bar.renewal(2 * later + 1, bar.busy()),
+        Some(false),
+        "settling"
+    );
+    assert_eq!(
+        bar.renewal(2 * later + 1 + REPLY_SETTLE_MS, bar.busy()),
+        Some(true)
+    );
 }
 
 #[test]

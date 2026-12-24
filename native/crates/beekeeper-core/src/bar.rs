@@ -147,6 +147,13 @@ impl HideReason {
     }
 }
 
+/// A request or a synthesis being worked on for the page, as `Bar::request_started` gives it to `Bar::request_ended`.
+#[derive(Debug, Clone, Copy)]
+pub struct Work {
+    page: u64,
+    turn: u64,
+}
+
 /// Whether the bar is up. Hiding is in two steps: the page is told, plays its leaving and says that it is done.
 #[derive(Debug, Default)]
 pub struct Bar {
@@ -164,8 +171,14 @@ pub struct Bar {
     expects_reply: bool,
     /// Hidden by a stop.
     stopped: bool,
+    /// The page that is loaded now, counted from the first: work of an earlier one counts for nothing.
+    page: u64,
+    /// The work under way for the page, and how much of it began before the last hide (`hid_at`, of `turn`).
+    in_flight: u32,
+    owed: u32,
+    hid_at: u64,
     /// A reply was made for the page and not yet said to its end, and whether the page says one.
-    reply_started: bool,
+    reply_unsaid: bool,
     speaking: bool,
     /// How many of its own doings hold it up while they take the keys.
     held: u32,
@@ -188,15 +201,17 @@ impl Bar {
 
     /// Some when it was up: the page is then told, and the window hidden once it says so, or when the fallback passes and
     /// `still_hides` takes the number given here. `reply_on_its_way` is asked now, before the page is told: what it says
-    /// of speaking afterwards keeps it only when a reply was coming.
+    /// of speaking afterwards keeps it only when a reply was coming, or one made for it is not said yet.
     pub fn hide(&mut self, reply_on_its_way: bool) -> Option<u64> {
         if !self.visible {
             return None;
         }
         self.visible = false;
         self.pinned = false;
-        self.expects_reply = reply_on_its_way;
+        self.expects_reply = reply_on_its_way || self.reply_unsaid;
         self.turn += 1;
+        self.hid_at = self.turn;
+        self.owed = self.in_flight;
         Some(self.turn)
     }
 
@@ -233,22 +248,63 @@ impl Bar {
         self.turn += 1;
     }
 
-    /// A reply is being made for the page.
-    pub fn reply_started(&mut self) {
-        self.reply_started = true;
+    /// A request or a synthesis of the page began.
+    pub fn request_started(&mut self) -> Work {
+        self.in_flight += 1;
+        Work {
+            page: self.page,
+            turn: self.turn,
+        }
     }
 
-    /// Whether the page says a reply now (`assistant:setSpeaking`). Its word counts only for a reply that was made for
-    /// it and not yet said to its end, so that no page keeps a hidden bar's microphone by saying that it speaks.
+    /// It ended; `reply` when it made something for the page to say (a rejected or a silent one makes nothing).
+    pub fn request_ended(&mut self, work: Work, reply: bool) {
+        if work.page != self.page {
+            return;
+        }
+        self.in_flight = self.in_flight.saturating_sub(1);
+        if work.turn < self.hid_at {
+            self.owed = self.owed.saturating_sub(1);
+        }
+        self.reply_unsaid |= reply;
+        self.speaking &= self.reply_unsaid || self.under_way();
+    }
+
+    /// Work under way that may end with something to say: while the bar is hidden, only what began before it went, so
+    /// that what a hidden page asks for keeps nothing.
+    fn under_way(&self) -> bool {
+        match self.visible {
+            true => self.in_flight > 0,
+            false => self.owed > 0,
+        }
+    }
+
+    /// Whether the page says a reply now (`assistant:setSpeaking`). Its word counts only while work is under way for it,
+    /// or for a reply that was made and not yet said to its end, so that no page keeps a hidden bar's microphone by
+    /// saying that it speaks.
     pub fn set_speaking(&mut self, speaking: bool) {
         if self.speaking && !speaking {
-            self.reply_started = false;
+            self.reply_unsaid = false;
         }
-        self.speaking = speaking && self.reply_started;
+        self.speaking = speaking && (self.reply_unsaid || self.under_way());
     }
 
     pub fn speaking(&self) -> bool {
         self.speaking
+    }
+
+    /// Whether a reply is on its way or being said; a reply that was made may be having its voice made.
+    pub fn busy(&self) -> bool {
+        self.speaking || self.under_way() || (self.reply_unsaid && self.in_flight > 0)
+    }
+
+    /// The page is loaded anew: nothing is under way or was made for it yet.
+    pub fn new_page(&mut self) {
+        self.page += 1;
+        self.in_flight = 0;
+        self.owed = 0;
+        self.reply_unsaid = false;
+        self.speaking = false;
     }
 
     /// The page was given the microphone (GU-01).

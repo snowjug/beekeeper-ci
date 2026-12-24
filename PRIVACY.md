@@ -207,7 +207,7 @@ sound or the words (the words of the last answer are shown until the next one) a
 service keeps is its own matter, and it bills you for it (Beekeeper does not count it, so it stays off while a monthly
 spending limit is set for cloud models).
 
-The **Rust app** in `native/` (not in the installer yet) reads the settings file of the app and the speech models that
+The **Rust app** in `native/` (with its own installer, apart from the app's) reads the settings file of the app and the speech models that
 it downloaded. It writes the settings file only to keep what its settings window, its first-run screen or its tray menu
 are told, and never changes the app's models. A model that neither app has is downloaded into the Rust app's own data
 folder, only when you ask (with a Download button of its bar, its settings or that screen, or by turning the wake word
@@ -232,15 +232,31 @@ before it first copies those files, never ends it, and removes that app's start 
 history (in the bar and in Settings
 \> Privacy) and of the notes (Settings > Privacy) also delete the app's copy; otherwise deleting in one of the two deletes
 nothing in the other. A private session (the bar's lock) saves nothing of what you ask. What you ask it to remember is
+kept in its own sealed file (on Windows), apart from the app's memory, and is sent nowhere. A key you give its setup
+is kept in the Windows Credential Manager (the Keychain on macOS, elsewhere a file in its data folder that only you can
+read), never in the settings file, and is sent only to the service it was saved for. On its first start a release build
+copies the model keys that the app had saved (Azure's and your added models') into the Credential Manager, each for the
+address it was saved for; the app's `secrets.json` is only read. A request that no command
+reads goes to the model that you chose in its setup, or to one that you added: the words, the day and time, the program
+in front and up to three earlier exchanges. With its own model on this PC, or "Keep questions on this PC" on, they stay
+here; a model off this PC gets them only with that off, and never words about your own things or an earlier exchange
+about them. A model on this PC is also given the selected text when the words point at the screen. While "Plan tasks" is
+on, the model may act as Guardian lets it, and each of its steps is written to `model-steps.jsonl` in the data folder
+(the time, the command and Guardian's say, no words). A command that you often say as it stands runs as soon as you
+stop, which is read from the saved history alone. A release build named "Beekeeper Rust" also updates itself: it asks
+GitHub for the newest release, downloads a newer installer into its data folder (`updates/`), checked against the
+SHA-256 that GitHub lists, and runs it only when you press "Restart to update".
 kept in its own sealed file (on Windows), apart from the app's memory, and is sent nowhere. What no command reads goes
 to the model that you chose in its setup: with its own model on this PC, or "Keep questions on this PC" on, it stays
 here; with your key, or a cloud model that you added, it goes to that service (the table below). The model is given the
 words, the day and time, the program in front and up to three earlier exchanges; a model off this PC is never given words
-about your own things, an earlier exchange about them, or anything worked out from text of the screen. A model on this PC
-is also given the selected text when the words point at the screen. While "Plan tasks" is on, the model may act as
+about your own things or with a password or key in them (a token, or one given with its name), an earlier exchange with
+either, or anything worked out from text of the screen. A model on this PC is also given the selected text when the words
+point at the screen. While "Plan tasks" is on, the model may act as
 Guardian lets it, and each of its steps is written to `model-steps.jsonl` in the data folder (the time, the command and
 Guardian's say, no words). A command that you often say as it stands runs as soon as you stop, which is read from the
-saved history alone.
+saved history alone. While you are still saying a request for the weather, the forecast may be fetched for the city you
+saved, or for where this PC was found in the last six hours; nothing that a finished request would not send.
 
 ## What can use the network
 
@@ -261,6 +277,7 @@ saved history alone.
 | Opening a website                           | Your default browser, or the one you name, on the address you say or on a well-known site you name                                                                           | Nothing from Beekeeper: only the address, which the browser then asks for                                                                                                                                                                                                                                                                                                                                                                                  | "open github.com", "open youtube in brave"                                                                                                                        |
 | Opening the Windows default browser         | Your default browser, on bing.com, and only when you press the button that the card offers                                                                                   | Nothing from Beekeeper: only the address, which the browser then asks for                                                                                                                                                                                                                                                                                                                                                                                  | "open my browser" when none is remembered, then the button                                                                                                        |
 | Updates                                     | GitHub Releases (`electron-updater`)                                                                                                                                         | A version check                                                                                                                                                                                                                                                                                                                                                                                                                                            | At start and every 6 hours                                                                                                                                        |
+| Updates (Rust app)                          | `api.github.com` and GitHub Releases (`snowjug/Beekeeper`)                                                                                                                   | A version check; a newer installer is downloaded and verified with the SHA-256 that GitHub lists                                                                                                                                                                                                                                                                                                                                                           | Release builds only: shortly after start and every 6 hours while "Update automatically" is on, or when you check                                                  |
 | Azure Speech (optional)                     | Azure AI Speech in the region you configure                                                                                                                                  | Your voice (recognition) or the reply text (speech), over TLS                                                                                                                                                                                                                                                                                                                                                                                              | Only if you enable and configure                                                                                                                                  |
 | Azure OpenAI (optional)                     | The endpoint you configure                                                                                                                                                   | Your question (and the circled image for "Ask about this"), or the text of a selection for "Translate here"                                                                                                                                                                                                                                                                                                                                                | Only if you enable and configure                                                                                                                                  |
 | ElevenLabs (optional)                       | `api.elevenlabs.io`                                                                                                                                                          | The text of the replies Beekeeper speaks, with your own key                                                                                                                                                                                                                                                                                                                                                                                                | Only if you choose that voice                                                                                                                                     |

@@ -44,6 +44,9 @@ const ANSWERED = new Set([
   'speech:removePack',
   'speech:status',
   'speech:synthesize',
+  'updates:check',
+  'updates:install',
+  'updates:state',
   'voice:modelCancel',
   'voice:modelEnsure',
   'voice:modelRemove',
@@ -97,6 +100,7 @@ describe('the settings window of the Rust app', () => {
       'Memory',
       'Privacy',
       'Guardian',
+      'Updates',
       'About',
     ]);
     for (const [page, title] of [
@@ -110,6 +114,7 @@ describe('the settings window of the Rust app', () => {
       ['Memory', 'Memory'],
       ['Privacy', 'Privacy'],
       ['Guardian', 'Guardian'],
+      ['Updates', 'Updates'],
       ['About', 'About'],
     ] as const) {
       await user.click(screen.getByRole('tab', { name: page }));
@@ -209,7 +214,10 @@ describe('the settings window of the Rust app', () => {
     await heading('Voice');
     expect(screen.queryByText('Live conversation')).not.toBeInTheDocument();
     expect(screen.queryByText('Pause wake word on battery saver')).not.toBeInTheDocument();
-    expect(screen.queryByText('Interrupt by talking')).not.toBeInTheDocument();
+    const talkOver = screen.getByRole('switch', { name: 'Interrupt by talking' });
+    expect(talkOver).not.toBeChecked();
+    await user.click(talkOver);
+    expect(h.inputsOf('settings:update')).toEqual([{ voice: { bargeIn: true } }]);
 
     await user.click(screen.getByRole('tab', { name: 'Hotkeys' }));
     await heading('Hotkeys');

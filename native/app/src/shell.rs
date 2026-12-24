@@ -1,15 +1,16 @@
 //! The app around the pages: the assistant's window, the shortcut, the tray and what is said to the pages.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{Platform, Ticket};
 use beekeeper_core::bar::{
-    Bar, HIDE_FALLBACK_MS, HideReason, Rect, accent_hex, assistant_bounds, numbered, pick_screen,
-    theme,
+    Bar, HIDE_FALLBACK_MS, HideReason, Rect, Work, accent_hex, assistant_bounds, numbered,
+    pick_screen, theme,
 };
 use beekeeper_core::dictation::controller::{Cancel, Source};
 use beekeeper_core::hotkeys::{
@@ -21,6 +22,8 @@ use beekeeper_core::studio::capture_folder;
 use beekeeper_core::{commands, ipc, settings};
 use beekeeper_platform::SystemPlatform;
 use beekeeper_platform::documents::SettingsFile;
+use beekeeper_platform::keys::KeyStore;
+use beekeeper_platform::seal;
 use beekeeper_platform::takeover;
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -45,11 +48,13 @@ use crate::glow;
 use crate::latency;
 use crate::listen;
 use crate::microphone;
-use crate::models::Models;
+use crate::models::{self, Models};
 use crate::onboarding::{self, ONBOARDING};
+use crate::pins;
 use crate::preferences::{self, SETTINGS};
 use crate::speech::Speech;
 use crate::studio::{self, STUDIO, Studio};
+use crate::updates;
 use crate::voice;
 use crate::wake::Wake;
 use crate::watch;
@@ -81,18 +86,27 @@ pub struct Shell {
     private: AtomicBool,
     /// The Electron app's settings file, where there is a folder for it.
     file: Option<SettingsFile>,
-    /// How many replies of the bar are being made.
-    replying: AtomicUsize,
     /// A reload of the hidden bar's page is being waited for.
     renewing: AtomicBool,
 }
 
-/// A reply of the bar that is being made: its request is answered, or its voice made.
-pub struct Replying<'a>(&'a AtomicUsize);
+/// Work for the bar's page that may end with something for it to say: its request is answered, or its voice made.
+pub struct Replying<'a> {
+    bar: &'a Mutex<Bar>,
+    work: Work,
+    reply: bool,
+}
+
+impl Replying<'_> {
+    /// It made something to say.
+    pub fn made_reply(&mut self) {
+        self.reply = true;
+    }
+}
 
 impl Drop for Replying<'_> {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::AcqRel);
+        lock(self.bar).request_ended(self.work, self.reply);
     }
 }
 
@@ -109,9 +123,10 @@ fn electron_data() -> Option<PathBuf> {
     settings::electron_data(std::env::var_os("BEEKEEPER_USER_DATA"), dirs::config_dir())
 }
 
-/// The folder of the settings, and of what else the Electron app keeps, as About shows it.
-pub fn data_folder() -> String {
-    electron_data()
+/// This app's data folder (notes, timers, history, memory and models), as About shows it.
+pub fn data_folder(app: &AppHandle) -> String {
+    app.path()
+        .app_data_dir()
         .map(|folder| folder.display().to_string())
         .unwrap_or_default()
 }
@@ -143,7 +158,6 @@ impl Shell {
             looks: AtomicU64::new(1),
             aside: AtomicBool::new(false),
             private: AtomicBool::new(false),
-            replying: AtomicUsize::new(0),
             renewing: AtomicBool::new(false),
         }
     }
@@ -191,11 +205,14 @@ impl Shell {
         lock(&self.bar).gave_microphone();
     }
 
-    /// A reply is being made until what is returned is dropped.
+    /// A reply may be on its way until what is returned is dropped.
     pub fn replying(&self) -> Replying<'_> {
-        lock(&self.bar).reply_started();
-        self.replying.fetch_add(1, Ordering::AcqRel);
-        Replying(&self.replying)
+        let work = lock(&self.bar).request_started();
+        Replying {
+            bar: &self.bar,
+            work,
+            reply: false,
+        }
     }
 
     pub fn set_speaking(&self, speaking: bool) {
@@ -204,7 +221,7 @@ impl Shell {
 
     /// Whether a reply is on its way or being said. It takes the bar's lock.
     fn busy(&self) -> bool {
-        self.replying.load(Ordering::Acquire) > 0 || lock(&self.bar).speaking()
+        lock(&self.bar).busy()
     }
 }
 
@@ -220,7 +237,7 @@ pub fn init_script(role: &str) -> String {
 
 /// Sends an event to a window, or keeps it until its page listens.
 pub fn send(app: &AppHandle, label: &str, channel: &str, payload: Value) {
-    if !ipc::can_receive(label, channel) {
+    if !ipc::can_receive(ipc::role_of(label), channel) {
         return;
     }
     let shell = app.state::<Shell>();
@@ -512,7 +529,7 @@ fn renew_bar_page(app: &AppHandle) {
 }
 
 fn reload_bar_page(app: &AppHandle) {
-    app.state::<Shell>().set_speaking(false);
+    lock(&app.state::<Shell>().bar).new_page();
     forget_page(app, ASSISTANT);
     if let Some(window) = assistant(app)
         && let Err(error) = window.reload()
@@ -563,6 +580,9 @@ fn repaint(app: &AppHandle) {
     send(app, ASSISTANT, "theme:changed", appearance(app));
     for page in other_pages(app) {
         send(app, page, "theme:changed", appearance(app));
+    }
+    for pin in pins::labels(app) {
+        send(app, &pin, "theme:changed", appearance(app));
     }
 }
 
@@ -648,6 +668,10 @@ pub fn set_shortcut(app: &AppHandle, id: &str, requested: &str) -> Result<Value,
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    // A pinned screenshot whose window is gone is forgotten.
+    if ipc::role_of(window.label()) == "pin" && matches!(event, WindowEvent::Destroyed) {
+        pins::close(window.app_handle(), window.label());
+    }
     if window.label() == CIRCLE && matches!(event, WindowEvent::Focused(false)) {
         circle::blurred(window.app_handle());
     }
@@ -1002,17 +1026,17 @@ fn take_over(app: &AppHandle) {
         let mut told = false;
         for wait in [0, 15, 60] {
             std::thread::sleep(Duration::from_secs(wait));
-            if !electron_runs() {
-                continue;
+            if electron_runs() {
+                if !told {
+                    let why = "The old Beekeeper is still running. Quit it: right-click its icon by the clock, then Quit.";
+                    desk::notify(&app, "Beekeeper", why);
+                    told = true;
+                }
+                while electron_runs() {
+                    std::thread::sleep(Duration::from_secs(2));
+                }
             }
-            if !told {
-                let why = "The old Beekeeper is still running. Quit it: right-click its icon by the clock, then Quit.";
-                desk::notify(&app, "Beekeeper", why);
-                told = true;
-            }
-            while electron_runs() {
-                std::thread::sleep(Duration::from_secs(2));
-            }
+            // Also where it was quit before this looked: it may have held them while this app started (c-cor 081924 F2).
             on_main(&app, register_shortcut);
         }
     });
@@ -1150,10 +1174,15 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     app.state::<SystemPlatform>()
         .set_capture_folder(capture_folder(&settings));
     app.state::<Wake>().apply(app, &settings);
-    if old["ai"] != settings["ai"]
+    let ai = old["ai"] != settings["ai"];
+    if (ai || old["guardian"]["autonomy"] != settings["guardian"]["autonomy"])
         && let Some(models) = app.try_state::<Models>()
     {
-        models.follow(app, &settings);
+        if ai {
+            models.follow(app, &settings);
+        }
+        // The setup's switches follow the settings, whichever window changed them (c-wire 085402 F3).
+        models::tell(app);
     }
     if old["memory"]["enabled"] != settings["memory"]["enabled"]
         && let Some(desk) = app.try_state::<Desk>()
@@ -1189,6 +1218,23 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     }
 }
 
+/// The Electron app's saved keys come over once (PRIVACY.md); after a file that cannot be read, at the next start.
+fn import_keys(data: &Path, electron: Option<&Path>, settings: &Value) {
+    let marker = data.join("keys-imported");
+    let Some(electron) = electron.filter(|_| !marker.exists()) else {
+        return;
+    };
+    let store = KeyStore::new(data.to_path_buf());
+    let imported = store.import_electron(electron, settings, |sealed| seal::unseal(sealed).ok());
+    let marked = imported.and_then(|saved| {
+        fs::create_dir_all(data)?;
+        fs::write(&marker, saved.to_string())
+    });
+    if let Err(error) = marked {
+        eprintln!("The old app's keys are taken at the next start: {error}");
+    }
+}
+
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let data = app.path().app_data_dir()?;
     // Where the app downloads and unpacks the speech models.
@@ -1206,6 +1252,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         if let Err(error) = takeover::mark_taken_over(&data, electron.as_deref(), books) {
             eprintln!("The old app is waited for again at the next start: {error}");
         }
+        import_keys(&data, electron.as_deref(), &app.state::<Shell>().settings());
     }
     let pictures = app
         .path()
@@ -1216,15 +1263,18 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(SystemPlatform::new(data.clone(), pictures).with_workflows(electron_data()));
     app.manage(desk);
     app.manage(Studio::default());
+    app.manage(pins::Pins::default());
     app.manage(circle::Circle::default());
     app.manage(voice::Voice::default());
     app.manage(escape::Escape::default());
     app.manage(Wake::new(app, &models, electron_data()));
     app.manage(Speech::open(app, &models, electron_data().as_deref()));
     app.manage(Models::open(app, &data, &models));
+    app.manage(updates::Updates::open(app, &data));
+    updates::start(app);
     let asking = app.clone();
     app.state::<SystemPlatform>()
-        .models_with(move |settings| asking.state::<Models>().providers(settings));
+        .models_with(move |settings| asking.state::<Models>().providers(&asking, settings));
     let settings = app.state::<Shell>().settings();
     app.state::<Models>().follow(app, &settings);
     app.manage(listen::Ears::new(app, &models));
@@ -1264,6 +1314,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .name("warm-up".into())
         .spawn(move || {
             commands::warm_up();
+            // The first look at the time zone loads the system's calendar, which the first request would wait for.
+            let _ = iana_time_zone::get_timezone();
             // The list of apps takes Windows a second or two.
             let _ = platform.state::<SystemPlatform>().installed_apps();
         });

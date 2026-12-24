@@ -8,8 +8,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 /** The owner's budgets, in milliseconds. */
 const TARGETS = { shown: 100, listening: 300, speechToAction: 150, onScreen: 150, ready: 1000 };
-/** What CI fails over: tighten as the app gets faster, never loosen. Unset until the first measured runs. */
-const LIMITS = {};
+/** What CI fails over: tighten as the app gets faster, never loosen. The warm request's are unset until measured. */
+const LIMITS = { ready: TARGETS.ready };
 /** The screenshot and Circle to Search: their names, and the stage at which they are on screen. */
 const CAPTURES = {
   capture: ['screenshot', 'studio-shown'],
@@ -112,10 +112,25 @@ const cell = (value) => (value === null || value === undefined ? '-' : `${value}
 
 const barRequests = (all) => all.filter((request) => !Object.hasOwn(CAPTURES, request.source));
 
+const stageAt = (log, stage) => new RegExp(`^latency: ${stage} (\\d+)\\s*$`, 'm').exec(log)?.[1];
+
 /** The cold start: from the launch to the end of the setup and to a bar that can be used, said once before any request. */
 export function coldStart(log) {
-  const at = (stage) => new RegExp(`^latency: ${stage} (\\d+)\\s*$`, 'm').exec(log)?.[1] ?? '-';
+  const at = (stage) => stageAt(log, stage) ?? '-';
   return `cold start ms: setup ${at('setup')}, ready ${at('ready')} (budget ${TARGETS.ready})`;
+}
+
+/** What is over its limit: the cold start (also when it never came), and the warm request's stages. */
+export function overLimits(log, speechEndMs) {
+  const third = barRequests(requests(log))[2];
+  const ready = stageAt(log, 'ready');
+  const measured = {
+    ...(third === undefined ? {} : measures(third, speechEndMs)),
+    ready: ready === undefined ? undefined : Number(ready),
+  };
+  return Object.entries(LIMITS)
+    .filter(([key, limit]) => !(measured[key] <= limit))
+    .map(([key, limit]) => `over the limit: ${key} ${cell(measured[key])} > ${limit}`);
 }
 
 /** The bar's requests of the CI step in order, spoken ones then typed ones; then each screenshot and Circle to Search. */
@@ -146,13 +161,9 @@ export function tables(all, speechEndMs) {
 }
 
 function report(log, speechEndMs) {
-  const all = requests(log);
-  console.log([coldStart(log), '', ...tables(all, speechEndMs)].join('\n'));
-  const third = barRequests(all)[2];
-  const warm = third === undefined ? {} : measures(third, speechEndMs);
-  const over = Object.entries(LIMITS).filter(([key, limit]) => !(warm[key] <= limit));
-  for (const [key, limit] of over)
-    console.log(`over the limit: ${key} ${cell(warm[key])} > ${limit}`);
+  console.log([coldStart(log), '', ...tables(requests(log), speechEndMs)].join('\n'));
+  const over = overLimits(log, speechEndMs);
+  for (const line of over) console.log(line);
   return over.length === 0 || process.env.BEEKEEPER_LATENCY_LIMITS !== '1' ? 0 : 1;
 }
 

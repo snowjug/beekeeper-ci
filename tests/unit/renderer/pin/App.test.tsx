@@ -1,5 +1,5 @@
 import { act, fireEvent, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { disposeControllers, makeInfo, renderPin, tick, type Harness } from './support';
 
 /** The window's position on the screen, which the page reads when a drag begins. */
@@ -22,6 +22,7 @@ const button = (name: string): HTMLElement => screen.getByRole('button', { name 
 afterEach(() => {
   disposeControllers();
   placeWindow(0, 0);
+  vi.unstubAllEnvs();
 });
 
 describe('the pinned picture', () => {
@@ -61,6 +62,20 @@ describe('the pinned picture', () => {
     const slider = screen.getByRole('slider', { name: 'Opacity' });
     expect(slider).toHaveValue('60');
     expect(slider).toHaveAttribute('aria-valuetext', '60%');
+  });
+
+  it('is see-through itself in the Rust app, keeps its picture and cannot pass clicks', async () => {
+    vi.stubEnv('VITE_NATIVE', '1');
+    const harness = await renderPin();
+    // The Rust app sends the picture once: an update has no address.
+    act(() => harness.emit('pin:update', makeInfo({ opacity: 0.6, imageUrl: '' })));
+    expect(screen.getByTestId('pin-image')).toHaveAttribute(
+      'src',
+      'beekeeper://app/capture/pin-1.png',
+    );
+    expect(root()).toHaveStyle({ opacity: '0.6' });
+    expect(screen.queryByRole('button', { name: 'Let clicks pass through' })).toBeNull();
+    expect(button('Close pin')).toBeInTheDocument();
   });
 });
 

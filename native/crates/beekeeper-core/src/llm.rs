@@ -83,6 +83,15 @@ pub fn stays_here(settings: &Value) -> bool {
         || (preferred.is_empty() && ai["localModel"] == true)
 }
 
+/// What a model is asked for.
+#[derive(Clone, Copy, PartialEq)]
+enum Needs {
+    /// The smart path's tool calls.
+    Tools,
+    /// A look at a picture.
+    Vision,
+}
+
 /// The models to ask, in the order to try them: the preferred one, Azure, the others as they are listed and `local` (the
 /// app's own model server) last. A model in the cloud is left out without its key, and every one of them while the
 /// questions stay on this PC (`stays_here`); all are with the preference "off" (the setup's "no smart answers"). `key` is
@@ -91,6 +100,23 @@ pub fn providers(
     settings: &Value,
     key: impl Fn(&str, &str) -> Option<String>,
     local: Option<Provider>,
+) -> Vec<Provider> {
+    listed(settings, key, local, Needs::Tools)
+}
+
+/// The models that can look at a picture, in the order of `providers`; the app's own model cannot.
+pub fn vision_providers(
+    settings: &Value,
+    key: impl Fn(&str, &str) -> Option<String>,
+) -> Vec<Provider> {
+    listed(settings, key, None, Needs::Vision)
+}
+
+fn listed(
+    settings: &Value,
+    key: impl Fn(&str, &str) -> Option<String>,
+    local: Option<Provider>,
+    needs: Needs,
 ) -> Vec<Provider> {
     let ai = &settings["ai"];
     let text = |value: &Value| value.as_str().unwrap_or_default().trim().to_string();
@@ -101,6 +127,7 @@ pub fn providers(
     let saved = |name: &str, base: &str| key(name, base).filter(|key| !key.is_empty());
     let mut found = Vec::new();
     if ai["useAzureOpenAi"] == true
+        && (needs == Needs::Tools || ai["azureVision"] != false)
         && let Some(endpoint) = base_url(&text(&ai["openAiEndpoint"]))
         && endpoint.starts_with("https://")
         && let Some(base) = azure_base(&endpoint)
@@ -119,8 +146,11 @@ pub fn providers(
         }
     }
     for entry in ai["llmProviders"].as_array().into_iter().flatten() {
-        // The smart path asks for tool calls.
-        if entry["enabled"] == false || entry["tools"] == false {
+        let able = match needs {
+            Needs::Tools => entry["tools"] != false,
+            Needs::Vision => entry["vision"] == true,
+        };
+        if entry["enabled"] == false || !able {
             continue;
         }
         let (id, model) = (text(&entry["id"]), text(&entry["model"]));

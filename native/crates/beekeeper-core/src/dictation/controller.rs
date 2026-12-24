@@ -11,7 +11,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde_json::{Value, json};
 
 use super::text::{
-    join_phrases, post_process, post_process_unfinished, unfinished_command, unhesitating,
+    is_sentence_punctuation, join_phrases, post_process, post_process_phrases, post_process_said,
+    post_process_unfinished, unfinished_command, unhesitating,
 };
 use super::{AudioFacts, abort_message, analyze_audio, messages, transcribe_error_message};
 use crate::listening::Voice;
@@ -207,10 +208,10 @@ struct Session {
 }
 
 impl Session {
-    /// Formats `heard` on from what is written, all the phrases as one text however they were paused: what to type, and
-    /// whether it goes on from what is written. Unless it is the `last`, words at the end that could begin a spoken
-    /// command are held back until what comes next says.
-    fn phrase(&mut self, heard: &str, punctuation: bool, last: bool) -> (String, bool) {
+    /// Formats `heard` on from what is written, all the phrases as one text however they were paused: what to type,
+    /// whether it goes on from what is written, and whether it is only punctuation that nobody said. Unless it is the
+    /// `last`, words at the end that could begin a spoken command are held back until what comes next says.
+    fn phrase(&mut self, heard: &str, punctuation: bool, last: bool) -> (String, bool, bool) {
         let pending = join_phrases(&self.held, &unhesitating(heard));
         let words: Vec<&str> = pending.split(' ').filter(|w| !w.is_empty()).collect();
         let waits = if punctuation && !last {
@@ -221,10 +222,10 @@ impl Session {
         let now = words[..words.len() - waits].join(" ");
         self.held = words[words.len() - waits..].join(" ");
         if now.is_empty() && !last {
-            return (String::new(), false);
+            return (String::new(), false, false);
         }
         let so_far = |text: &str| match last {
-            true => post_process(text, punctuation, None),
+            true => post_process_phrases(text, punctuation),
             false => post_process_unfinished(text, punctuation),
         };
         let raw = format!("{} {now}", self.raw).trim().to_string();
@@ -232,14 +233,18 @@ impl Session {
         if self.written.is_empty() {
             self.raw = raw;
             self.written.clone_from(&all);
-            return (all, false);
+            return (all, false, false);
         }
         match all.strip_prefix(self.written.as_str()) {
             Some(new) => {
                 let new = new.to_string();
+                // At the end, marks beyond all that was said are the recogniser's.
+                let unsaid = last
+                    && new.chars().all(is_sentence_punctuation)
+                    && post_process_said(&raw, punctuation).len() <= self.written.len();
                 self.raw = raw;
                 self.written = all;
-                (new, true)
+                (new, true, unsaid)
             }
             // What would change what is typed already (a spoken mark in place of one that was heard): the new words are
             // written on their own, and what comes after is written on from them.
@@ -247,7 +252,7 @@ impl Session {
                 let alone = so_far(&now);
                 self.raw = now;
                 self.written.clone_from(&alone);
-                (alone, false)
+                (alone, false, false)
             }
         }
     }
@@ -677,12 +682,12 @@ impl<P: Ports> Dictation<P> {
     /// Types what `heard` adds to the text; `last` writes what was held back too. Whether not all of it could be typed.
     fn write_phrase(&self, id: u64, heard: &str, settings: &Value, last: bool) -> bool {
         let punctuation = settings["dictation"]["spokenPunctuation"] != false;
-        let (text, continued) = {
+        let (text, continued, unsaid) = {
             let mut state = self.lock();
             let Some(session) = state.live(id) else {
                 return false;
             };
-            let (text, continued) = session.phrase(heard, punctuation, last);
+            let (text, continued, unsaid) = session.phrase(heard, punctuation, last);
             if text.is_empty() {
                 return false;
             }
@@ -692,7 +697,7 @@ impl<P: Ports> Dictation<P> {
                 return false;
             }
             session.typing = true;
-            (text, continued)
+            (text, continued, unsaid)
         };
         let rest = self.inject(id, &text, settings, continued);
         let mut state = self.lock();
@@ -706,7 +711,10 @@ impl<P: Ports> Dictation<P> {
                 false
             }
             Some(rest) => {
-                session.rest.push_str(rest.trim_start_matches(' '));
+                // A closing mark that nobody said is not worth the clipboard once the words were typed.
+                if !unsaid || session.typed.is_empty() {
+                    session.rest.push_str(rest.trim_start_matches(' '));
+                }
                 true
             }
         }
@@ -737,11 +745,6 @@ impl<P: Ports> Dictation<P> {
                 std::mem::take(&mut session.typed),
                 std::mem::take(&mut session.rest),
             )
-        };
-        // A closing mark alone is not worth the clipboard once the words were typed.
-        let rest = match typed.is_empty() || rest.chars().any(char::is_alphanumeric) {
-            true => rest,
-            false => String::new(),
         };
         if let Err(error) = result {
             // Told even after words were typed: what was said after them is lost. What could not be typed is kept.

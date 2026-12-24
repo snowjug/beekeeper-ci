@@ -15,6 +15,7 @@ mod model;
 mod notes;
 mod open;
 mod platform;
+mod prepare;
 mod scheduled;
 mod screenshot;
 mod steps;
@@ -34,6 +35,8 @@ pub use platform::{
     Battery, Browser, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform,
     PowerAction, SettingsPage, SystemError, SystemInfo, Volume,
 };
+pub use prepare::prepare;
+pub use steps::commands_in_turn;
 pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
 pub use weather::WeatherCache;
@@ -449,11 +452,12 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     if let Some(answer) = remembered(asked, settings, &context, &read_only, machine) {
         return Ok(answer);
     }
-    // Hindi and Hinglish are read in their English rewriting (`english`); the model and the search get the words as said.
+    // Hindi and Hinglish are read in their English rewriting (`english`), and words that nothing reads are put another
+    // way; the model and the search get the words as said.
     let followed = pointed.is_some();
     let (mut intent, english) = match pointed {
         Some(intent) => (Some(intent), None),
-        None => commands::understand(text, &context),
+        None => commands::natural::understand_naturally(text, &context),
     };
     // A follow-up points at one command, and a button that searches does one thing: what they name is never split into
     // more, as a search may hold "then delete last note". "Run again" replays a request as it was, split as it was.
@@ -469,11 +473,14 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     let rewritten_private = english.is_some() && commands::this_pc::keeps_said(text);
     // Taken before anything runs: what a workflow's steps change is saved before it is said to be done.
     let before = machine.revisions();
-    // A saved workflow's phrase (LE-06) gives way to every command, as to the memory above: it is looked for only where
-    // words said or typed are none.
-    let mut saved = (matches!(source, "voice" | "text") && intent.is_none())
+    // A saved workflow's phrase (LE-06) gives way to every command, as to the memory above, but not to a looser reading
+    // of words that none reads.
+    let mut saved = (matches!(source, "voice" | "text") && !followed)
         .then(|| workflow::asked(text, settings, machine.private_now, &run))
         .flatten();
+    if saved.is_some() {
+        intent = None;
+    }
     // "search for cats and close Discord" does both. A rewriting may drop words that keep it all to this PC.
     let two = (!single && saved.is_none() && !rewritten_private)
         .then(|| steps::search_and_step(read, intent.as_ref(), &context))

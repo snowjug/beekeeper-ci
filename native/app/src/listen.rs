@@ -2,6 +2,7 @@
 //! with hot words, and an end of speech that depends on what was said (`beekeeper_core::listening`). The glue of the bar
 //! (voice.rs) and of dictation ask for a listening and are told its words as they come.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
@@ -10,11 +11,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::Platform;
-use beekeeper_core::apps::site_names;
+use beekeeper_core::apps::{InstalledApp, site_names};
 use beekeeper_core::dictation::reads_again;
 use beekeeper_core::hotwords::{PastNames, hotwords};
 use beekeeper_core::listener::Audio;
-use beekeeper_core::listening::{Event, Listening, Recorded, judge};
+use beekeeper_core::listening::{Event, Listening, Recorded, from_16k, judge};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::packs::Packs;
 use beekeeper_core::reflex::Habits;
@@ -305,6 +306,16 @@ pub fn available(app: &AppHandle) -> bool {
 
 /// Listens, and tells `heard` of it on its own thread, which must not be kept waiting.
 pub fn start(app: &AppHandle, mode: Mode, heard: impl Fn(Heard) + Send + 'static) -> Session {
+    start_after(app, mode, Vec::new(), heard)
+}
+
+/// As `start`, reading first `already`: what the bar's page heard, at 16 kHz, of a voice that cut an answer.
+pub fn start_after(
+    app: &AppHandle,
+    mode: Mode,
+    already: Vec<f32>,
+    heard: impl Fn(Heard) + Send + 'static,
+) -> Session {
     let control = Arc::new(AtomicU8::new(RUN));
     let session = Session(Arc::clone(&control));
     let app = app.clone();
@@ -316,7 +327,7 @@ pub fn start(app: &AppHandle, mode: Mode, heard: impl Fn(Heard) + Send + 'static
     let spawned = thread::Builder::new()
         .name("listening".into())
         .spawn(move || {
-            if let Err(why) = run(&app, mode, &control, &*tell) {
+            if let Err(why) = run(&app, mode, &already, &control, &*tell) {
                 tell(Heard::Failed(why));
             }
         });
@@ -336,6 +347,7 @@ const MICROPHONE_OFF: &str = "The microphone is off in Settings > Guardian.";
 fn run(
     app: &AppHandle,
     mode: Mode,
+    already: &[f32],
     control: &AtomicU8,
     heard: &(dyn Fn(Heard) + Send + Sync),
 ) -> Result<(), String> {
@@ -343,26 +355,35 @@ fn run(
         return Err(MICROPHONE_OFF.to_string());
     }
     let ears = app.state::<Ears>();
-    let back = if mode == Mode::Command {
-        ears.back()
-    } else {
-        BEFORE_MS
+    // What the page heard comes before what the microphone hears from now on.
+    let back = match mode {
+        _ if !already.is_empty() => 0,
+        Mode::Command => ears.back(),
+        _ => BEFORE_MS,
     };
     // The microphone first: what is said while the recogniser still loads is kept.
     let (audio, rate, _guard) = ears.tap(CHUNK_MS, back)?.split();
+    let mut before: VecDeque<Vec<f32>> = from_16k(already, rate)
+        .chunks((rate * CHUNK_MS / 1000).max(1) as usize)
+        .map(<[f32]>::to_vec)
+        .collect();
     let Some(recogniser) = ears.loaded(control) else {
         if control.load(Ordering::Acquire) == CANCEL {
             return Ok(());
         }
         return Err("The speech model is not ready.".to_string());
     };
+    let apps = app
+        .state::<SystemPlatform>()
+        .installed_apps()
+        .unwrap_or_default();
     let stream = recogniser
-        .stream(&hotwords_of(app))
+        .stream(&hotwords_of(app, &apps))
         .map_err(|error| error.to_string())?;
     let mut listening = Listening::new(mode, stream);
     let mut said = Recorded::default();
     let habits = habits_of(app);
-    let judge = |words: &str| judge_now(mode, words, &habits);
+    let judge = |words: &str| judge_now(mode, words, &habits, &apps);
     let mut heard_first = false;
     let mut looked = Instant::now();
     let mut levels = 0u32;
@@ -375,7 +396,10 @@ fn run(
                 said.worded();
                 let mut events = Vec::new();
                 while !listening.is_over()
-                    && let Ok(Audio::Chunk(chunk)) = audio.try_recv()
+                    && let Some(chunk) = before.pop_front().or_else(|| match audio.try_recv() {
+                        Ok(Audio::Chunk(chunk)) => Some(chunk),
+                        _ => None,
+                    })
                 {
                     said.push(&chunk, rate);
                     events.extend(listening.push(&chunk, rate, &judge));
@@ -383,7 +407,10 @@ fn run(
                 events.extend(listening.finish(rate));
                 events
             }
-            _ => match audio.recv_timeout(Duration::from_millis(100)) {
+            _ => match before.pop_front().map_or_else(
+                || audio.recv_timeout(Duration::from_millis(100)),
+                |chunk| Ok(Audio::Chunk(chunk)),
+            ) {
                 Ok(Audio::Chunk(chunk)) => {
                     if !std::mem::replace(&mut heard_first, true) {
                         latency::reached("listening");
@@ -444,8 +471,15 @@ fn run(
 }
 
 /// What the words so far are, for how long their end is waited for.
-fn judge_now(mode: Mode, words: &str, habits: &Habits) -> (Pace, bool) {
-    judge(mode, words, Utc::now().timestamp_millis(), &Local, habits)
+fn judge_now(mode: Mode, words: &str, habits: &Habits, apps: &[InstalledApp]) -> (Pace, bool) {
+    judge(
+        mode,
+        words,
+        Utc::now().timestamp_millis(),
+        &Local,
+        habits,
+        apps,
+    )
 }
 
 /// The words of a request: what was streamed, unless it may not be English and is no command, which Whisper reads
@@ -458,7 +492,7 @@ fn settle(
 ) -> (String, String) {
     let settings = app.state::<Shell>().settings();
     if reads_again(&settings, dictating)
-        && !judge_now(Mode::Command, words, &Habits::default()).1
+        && !judge_now(Mode::Command, words, &Habits::default(), &[]).1
         && let Some(audio) = audio
         && let Some(again) = app.state::<Speech>().reread(&audio, &settings)
     {
@@ -482,12 +516,8 @@ fn habits_of(app: &AppHandle) -> Habits {
 
 /// The names that the recogniser is biased to: those of past requests (none in a private session, or with no saved
 /// history), then browsers, the apps of this PC and known sites.
-fn hotwords_of(app: &AppHandle) -> String {
+fn hotwords_of(app: &AppHandle, apps: &[InstalledApp]) -> String {
     let past = app.state::<Ears>().past_names(app);
-    let apps = app
-        .state::<SystemPlatform>()
-        .installed_apps()
-        .unwrap_or_default();
     let mut names: Vec<&str> = past.iter().map(String::as_str).collect();
     names.extend(["Brave", "Chrome", "Edge", "Firefox", "YouTube", "WhatsApp"]);
     names.extend(apps.iter().map(|app| app.name.as_str()));

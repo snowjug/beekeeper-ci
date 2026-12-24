@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::{Outcome, Run, changes, model, steps};
 use crate::commands::normalize::normalize;
-use crate::commands::{Context, Intent};
+use crate::commands::{self, Context, Intent};
 use crate::smart::guard::{self, Say};
 use crate::text::is_hidden;
 use crate::workflows;
@@ -52,6 +52,10 @@ pub(super) fn asked(
     run: &Run,
 ) -> Option<Ran> {
     if settings["workflows"]["enabled"] != true {
+        return None;
+    }
+    // A phrase gives way to every command, as the words are read strictly.
+    if commands::understand(words, run.context).0.is_some() {
         return None;
     }
     let (saved, phrases) = run.platform.saved_workflows()?;

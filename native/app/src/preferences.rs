@@ -10,7 +10,7 @@ use crate::{microphone, shell};
 pub const SETTINGS: &str = "settings";
 
 /// The pages of Settings that this app shows (src/renderer/settings/lib/nav.ts).
-const SECTIONS: [&str; 12] = [
+const SECTIONS: &[&str] = &[
     "general",
     "voice",
     "hotkeys",
@@ -22,6 +22,7 @@ const SECTIONS: [&str; 12] = [
     "memory",
     "privacy",
     "guardian",
+    "updates",
     "about",
 ];
 
