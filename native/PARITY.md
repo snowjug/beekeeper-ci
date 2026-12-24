@@ -49,8 +49,9 @@ if the speaker goes on. The request ends by what was said: after 0.1 s of quiet 
 apps, known sites and browsers, and of past requests (from the saved history only, so a private session and "Clear
 history" forget them). Whisper reads again only what is no command (where the language is not set to English: questions,
 Hindi). Dictation hears the same way: the pill shows the words, and each phrase is typed at a pause; a command split by a
-pause ("full" ... "stop") is still read as one. A dictation set to Hindi, or to automatic while the voice is set to
-English, is recorded by the pill and read by Whisper. The model (57 MB, CC-BY-SA, Banafo) comes with a Whisper download
+pause ("full" ... "stop") is still read as one. A dictation set to Hindi, or (where a Whisper model is installed) to
+automatic while the voice is set to English, is recorded by the pill and read by Whisper; otherwise the app hears it. The
+model (57 MB, CC-BY-SA, Banafo) comes with a Whisper download
 or when the wake word is turned on; without it, or with Hindi or Azure set, the page records as before. It runs on the
 CPU (the sherpa-onnx builds have no DirectML, only CUDA, and it needs a small part of real time), stays loaded (about
 200 MB), and Whisper and the voice stay loaded while the wake word is on or the PC is on mains power (about 1.2 GB with
@@ -156,12 +157,13 @@ Volume needs `wpctl` or `pactl` on Linux; brightness needs `brightnessctl` there
 and switching need `wmctrl` on Linux (X11), "close this window" also `xprop`, and the media keys `playerctl`. macOS
 asks once for permission to control other apps; its media keys reach Spotify and Music only. A screenshot is of the
 screen under the pointer, without the bar, and its shortcut and the tray take one too; Linux needs X11 (not Wayland),
-and macOS asks for Screen Recording. Capture Studio edits, copies, saves (also with "Save as") and deletes, scroll
-capture makes one long picture of the window under the screenshot on Windows and Linux (not on macOS yet), "Extract
-text" reads the picture with Windows' own text recognition and "Hide sensitive info" blurs the e-mail addresses, phone,
-card and ID numbers, keys and passwords that it reads there (both Windows only), "Share" copies it as a file, shows it
-in its folder, opens it with another app (Windows only) or starts an e-mail with it on the clipboard, and "Set as
-wallpaper" sets it (on Linux, GNOME's); pinning is not there yet, and its Studio does not offer it.
+and macOS asks for Screen Recording. With "Black out sensitive programs" on, the windows of programs that are never
+touched are painted black (on macOS no picture is taken then). Capture Studio edits, copies, saves (also with "Save as")
+and deletes, scroll capture makes one long picture of the window under the screenshot on Windows and Linux (not on macOS
+yet), "Extract text" reads the picture with Windows' own text recognition and "Hide sensitive info" blurs the e-mail
+addresses, phone, card and ID numbers, keys and passwords that it reads there (both Windows only), "Share" copies it as a
+file, shows it in its folder, opens it with another app (Windows only) or starts an e-mail with it on the clipboard, and
+"Set as wallpaper" sets it (on Linux, GNOME's); pinning is not there yet, and its Studio does not offer it.
 
 Circle to Search (its shortcut, "circle to search") freezes the screen under the pointer for a circle, scribble, box or
 tap. Windows' own text recognition reads it, on Windows only. It copies, searches or translates (in the browser) the
@@ -176,22 +178,23 @@ for everyday commands (below zero when the app starts before the last word), and
 no slower than any other. CI times them on real Windows: a synthesized request is played into a fake microphone, two
 more are typed, and the app, started with `BEEKEEPER_LATENCY=1`, prints when each step was reached
 (`native/gen/latency.mjs`), and when its setup was done and the bar could be used (`setup`, `ready`: the cold start,
-under 1 s on the owner's budget).
+under 1 s on the owner's budget; `ready` once the bar's page has its settings and is drawn).
 
-| What made the Electron app slow (measured)                 | The Rust app                                             |
-| ---------------------------------------------------------- | -------------------------------------------------------- |
-| Speech models released after 3 idle minutes; 9 s to reload | Kept while the wake word is on and on mains power        |
-| The end of speech waited for 1.2 s of silence              | 0.1 s after a whole command, 0.3 s if more may follow,   |
-|                                                            | 0.7 s for open text (`core::pace`, when the bar uses it) |
-| Recognition began only then (about 2 s)                    | Words are recognised while they are said (not yet wired) |
-| "open youtube in brave browser" opened the wrong thing     | The named browser is part of the command                 |
+| What made the Electron app slow (measured)                 | The Rust app                                           |
+| ---------------------------------------------------------- | ------------------------------------------------------ |
+| Speech models released after 3 idle minutes; 9 s to reload | Kept while the wake word is on and on mains power      |
+| The end of speech waited for 1.2 s of silence              | 0.1 s after a whole command, 0.3 s if more may follow, |
+|                                                            | 0.7 s for open text (`core::pace`)                     |
+| Recognition began only then (about 2 s)                    | Words are recognised while they are said               |
+| "open youtube in brave browser" opened the wrong thing     | The named browser is part of the command               |
 
-Measured: the bar is shown 26–54 ms after the shortcut (Windows CI runner, 2026-12-24); reading a typed request takes
-1–2 ms and its checks under 1 ms (release build). Listening and the last word to the action are not measured in the app
-yet: the bar of the Rust app does not listen itself until its voice part lands. The voice path is timed by itself, stage
-by stage (`beekeeper-speech`'s `listen_bench`: wake, first words, last word to the decision), in CI with a budget of
-700 ms for the median. On the Linux build machine (31 spoken requests, processors shared with other builds) the last word
-to the decision took 432 ms in the median and 1.2 s for the slowest tenth, about 0.3 s of it waiting for silence.
+Measured on real Windows (CI, 2026-12-24): the bar is shown 16–26 ms after the shortcut (budget 100); a typed request
+acts 47 ms after Enter for a command and 82 ms for starting an app. With synthesized speech the wake word fired 433 ms
+after the phrase (budget 300), and from the last word to the decision took 310 ms, all of it silence waited (budget 150).
+The time from the shortcut to listening is measured from the next run on. The voice path is timed by itself, stage by
+stage (`beekeeper-speech`'s `listen_bench`: wake, first words, last word to the decision), in CI with a budget of 700 ms
+for the median. On the Linux build machine (31 spoken requests, processors shared with other builds) the last word to the
+decision took 432 ms in the median and 1.2 s for the slowest tenth, about 0.3 s of it waiting for silence.
 
 A screenshot's preview and Circle to Search are to be on screen within 150 ms of their shortcut. On Linux (a 1920×1080
 X display without a graphics card, on a busy 8-core machine at load 30) they take a median 75 ms and 88 ms, most of it

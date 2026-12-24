@@ -1,5 +1,6 @@
 //! The memory: what words mean to it (generated cases of the app's grammar), and what it keeps, shows and forgets.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use beekeeper_core::memory::{
@@ -75,6 +76,61 @@ impl Keep for Held {
     fn set_aside(&mut self) -> bool {
         *self.0.lock().unwrap() = File::default();
         true
+    }
+}
+
+/// The request is stopped while the memory is read.
+struct StopsOnLoad(Held, Arc<AtomicBool>);
+
+impl Keep for StopsOnLoad {
+    fn load(&mut self) -> Stored {
+        self.1.store(true, Ordering::SeqCst);
+        self.0.load()
+    }
+    fn save(&mut self, bytes: &[u8]) -> bool {
+        self.0.save(bytes)
+    }
+    fn set_aside(&mut self) -> bool {
+        self.0.set_aside()
+    }
+}
+
+#[test]
+fn a_stop_while_the_memory_is_read_changes_nothing() {
+    let file = Held::default();
+    asked(
+        &mut Memory::new(Box::new(file.clone())),
+        "remember that A is one",
+        1,
+    )
+    .unwrap();
+    let kept = file.0.lock().unwrap().bytes.clone().unwrap();
+    let written: Value = serde_json::from_slice(&kept).unwrap();
+    let id = written["items"][0]["id"].as_str().unwrap().to_string();
+    for request in [
+        parse("remember that B is two").unwrap(),
+        Request::ForgetExact { id, version: 1 },
+    ] {
+        let stopped = Arc::new(AtomicBool::new(false));
+        let ended = || stopped.load(Ordering::SeqCst);
+        let mut memory = Memory::new(Box::new(StopsOnLoad(file.clone(), Arc::clone(&stopped))));
+        memory.answer(
+            &request,
+            &Asked {
+                now: 2,
+                enabled: true,
+                private: false,
+                read_only: false,
+                new_id: &|| "9".to_string(),
+                ended: &ended,
+            },
+        );
+        assert!(stopped.load(Ordering::SeqCst));
+        assert_eq!(
+            file.0.lock().unwrap().bytes.as_deref(),
+            Some(kept.as_slice()),
+            "{request:?}"
+        );
     }
 }
 

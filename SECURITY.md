@@ -1953,7 +1953,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   written, as does Esc until the preview is on screen; from then on the preview's own Esc only closes it, which keeps
   what it shows (before it is on screen, closing the Studio or a newer capture keeps it from being written too). The
   card's buttons open or show only .png files of those two folders, and read-only mode keeps a picture from being
-  written. None is taken while "Black out sensitive programs" is on, which this version cannot do yet.
+  written. With **Black out sensitive programs** on, every screenshot, Capture Studio and Circle to Search picture has
+  each window of a program that is never touched, or that cannot be named, painted black, also where another window lies
+  over it; the windows are told right before and right after the picture, and none is taken where they cannot be.
 - Capture Studio gets the picture in memory and may only act on it: copy it, save it or its edit into the screenshots
   folder (an edit never over the picture as taken), move those files to the bin, and set it as the wallpaper (a copy that
   did not become the wallpaper is not kept). In read-only mode none of these is done (a saved picture may still be shown
@@ -1969,10 +1971,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - "Scroll capture" turns the mouse wheel only over the window of the picture, brought to the front, and takes only that
   window's part of the screen. It never scrolls a program of the built-in list (password managers, shells, the registry
   editor) or one that a rule says "never" (its title words matched as the Electron app matches them, and held to be
-  there when a title cannot be read in full), is refused while "Black out sensitive programs" or read-only mode is on,
-  and Esc, "stop", a key, a mouse button or moving the mouse ends it. Read-only mode that comes on while it scrolls ends
-  it too: what was scrolled is only shown, neither saved nor copied. A rule or the blackout switched on meanwhile stops
-  it as well: nothing is turned or taken after that.
+  there when a title cannot be read in full), is refused while read-only mode is on, and with "Black out sensitive
+  programs" on paints such windows black in every picture it takes. Esc, "stop", a key, a mouse button or moving the
+  mouse ends it. Read-only mode that comes on while it scrolls ends it too: what was scrolled is only shown, neither saved
+  nor copied. A rule switched on meanwhile stops it as well: nothing is turned or taken after that.
 - Esc or "stop" ends everything under way, and a newer request ends the request before it: nothing more is opened,
   closed or changed for it, and a helper that runs for it is ended. What you said yes to (a force close, a shutdown's
   countdown) goes on until Esc, "stop" or its Cancel; a newer request does not end it.
@@ -1981,7 +1983,7 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   questions on this PC" on, or the app's own model chosen, a request that no command reads is not sent to a search engine
   or a model off this PC; with the toggle on a model sends nothing off it, and with the model on this PC, what a model
   would send is asked about first, with the words in the question (for weather with no place, the saved city, or that the
-  PC is found from its internet address).
+  PC is found from its internet address), in read-only mode too, where the yes is taken: a look-up changes nothing.
 - A request that no command reads goes to a language model when one is set up (`ai.llmProviders`, Azure, or the app's
   own server on this PC), to one off this PC only with "Keep questions on this PC" off and the app's own model not chosen
   and, for words about your own things, never. It carries the words, the day and time, the program in front (never a
@@ -2007,6 +2009,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   to no cloud model. Nothing that holds a password or key is sent off. Rules are judged on the window's program or the
   remembered browser that a name comes to, and a step acts only on what was judged, also after a yes (an app by its
   name, kind, file and what its shortcut starts).
+- A follow-up ("open that in brave", "wahi youtube pe chalao") repeats the earlier command with its own values, which
+  are never read as words again, and never points at a step that a model only proposed. What a button names is never
+  split into several commands.
 
 ## Dependencies
 

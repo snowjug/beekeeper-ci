@@ -79,6 +79,8 @@ struct Desk {
     retitled_when_refused: bool,
     /// The window on top, and in front.
     on_top: Rc<Cell<u64>>,
+    /// A password manager lies over the top left of the window.
+    over: bool,
 }
 
 impl Desk {
@@ -105,6 +107,7 @@ impl Desk {
             secret_from: None,
             retitled_when_refused: false,
             on_top: Rc::new(Cell::new(7)),
+            over: false,
         }
     }
 
@@ -149,10 +152,26 @@ impl Desk {
 impl ScrollSystem for Desk {
     fn screen(&mut self) -> Result<Screen, String> {
         self.looked.set(true);
+        let mut windows = vec![self.window()];
+        if self.over {
+            let over = ScreenWindow {
+                id: 8,
+                pid: 80,
+                app: "KeePass".to_string(),
+                bounds: Area {
+                    x: 10,
+                    y: 20,
+                    width: 100,
+                    height: 40,
+                },
+                ..self.window()
+            };
+            windows.insert(0, over);
+        }
         Ok(Screen {
             monitor: self.pointer_on.get(),
             work: self.pointer_on.get(),
-            windows: vec![self.window()],
+            windows,
             front: Some(self.on_top.get()),
         })
     }
@@ -319,11 +338,6 @@ fn another_window_or_a_secret_is_not_scrolled() {
     let outcome = capture(&mut desk, &secret, &|| json!({}), 1.0, &|| false);
     assert!(matches!(outcome, Outcome::NotAllowed), "{outcome:?}");
     assert_eq!((desk.activated, desk.turns), (0, 0));
-
-    let mut desk = Desk::new();
-    let covered = json!({ "guardian": { "coverInCaptures": true } });
-    let outcome = capture(&mut desk, &target(), &|| covered.clone(), 1.0, &|| false);
-    assert!(matches!(outcome, Outcome::NotAllowed), "{outcome:?}");
 }
 
 #[test]
@@ -362,37 +376,27 @@ fn a_never_rule_holds_for_titles_that_hide_or_cut_its_words() {
 #[test]
 fn guardian_as_set_while_it_scrolls_ends_it() {
     let never = json!({ "guardian": { "appRules": [{ "app": "Notepad", "access": "never" }] } });
-    let covered = json!({ "guardian": { "coverInCaptures": true } });
-    for changed in [never.clone(), covered] {
-        let mut desk = Desk::new();
-        desk.change = Some((2, changed.clone()));
-        let settings = desk.settings.clone();
-        let live = || settings.borrow().clone();
-        let outcome = capture(&mut desk, &target(), &live, 1.0, &|| false);
-        let Outcome::Picture { frame, end } = outcome else {
-            panic!("{changed}: {outcome:?}");
-        };
-        // What was taken before the change is kept; nothing is turned or taken after it.
-        assert_eq!(end, ScrollEnd::Covered, "{changed}");
-        assert!(frame.height < ROWS, "{changed}");
-        assert_eq!(
-            (desk.turns, desk.grabbed),
-            (2, desk.grabbed_until_change),
-            "{changed}"
-        );
+    let mut desk = Desk::new();
+    desk.change = Some((2, never.clone()));
+    let settings = desk.settings.clone();
+    let live = || settings.borrow().clone();
+    let outcome = capture(&mut desk, &target(), &live, 1.0, &|| false);
+    let Outcome::Picture { frame, end } = outcome else {
+        panic!("{outcome:?}");
+    };
+    // What was taken before the change is kept; nothing is turned or taken after it.
+    assert_eq!(end, ScrollEnd::Covered);
+    assert!(frame.height < ROWS);
+    assert_eq!((desk.turns, desk.grabbed), (2, desk.grabbed_until_change));
 
-        // Before the first picture.
-        let mut desk = Desk::new();
-        desk.change = Some((0, changed.clone()));
-        let settings = desk.settings.clone();
-        let live = || settings.borrow().clone();
-        let outcome = capture(&mut desk, &target(), &live, 1.0, &|| false);
-        assert!(
-            matches!(outcome, Outcome::NotAllowed),
-            "{changed}: {outcome:?}"
-        );
-        assert_eq!((desk.turns, desk.grabbed), (0, 0), "{changed}");
-    }
+    // Before the first picture.
+    let mut desk = Desk::new();
+    desk.change = Some((0, never.clone()));
+    let settings = desk.settings.clone();
+    let live = || settings.borrow().clone();
+    let outcome = capture(&mut desk, &target(), &live, 1.0, &|| false);
+    assert!(matches!(outcome, Outcome::NotAllowed), "{outcome:?}");
+    assert_eq!((desk.turns, desk.grabbed), (0, 0));
 
     // Before it is asked to the front again.
     let mut desk = Desk::new();
@@ -403,6 +407,23 @@ fn guardian_as_set_while_it_scrolls_ends_it() {
     let outcome = capture(&mut desk, &target(), &live, 1.0, &|| false);
     assert!(matches!(outcome, Outcome::NotAllowed), "{outcome:?}");
     assert_eq!(desk.activated, 1);
+}
+
+#[test]
+fn a_never_touched_window_over_the_page_is_blacked_out_while_guardian_says_so() {
+    let covered = json!({ "guardian": { "coverInCaptures": true } });
+    for (settings, black) in [(covered, true), (json!({}), false)] {
+        let mut desk = Desk::new();
+        desk.over = true;
+        let outcome = capture(&mut desk, &target(), &|| settings.clone(), 1.0, &|| false);
+        let Outcome::Picture { frame, end } = outcome else {
+            panic!("{settings}: {outcome:?}");
+        };
+        assert_eq!(end, ScrollEnd::End, "{settings}");
+        // The first pixel is under the password manager, the pixel right of it is the page's.
+        assert_eq!(frame.data[..4] == [0, 0, 0, 255], black, "{settings}");
+        assert_ne!(frame.data[100 * 4..101 * 4], [0, 0, 0, 255]);
+    }
 }
 
 #[test]

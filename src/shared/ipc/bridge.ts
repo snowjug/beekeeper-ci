@@ -47,4 +47,6 @@ export interface Bridge<R extends WindowRole> {
     channel: C,
     listener: (payload: PayloadFor<R, C>) => void,
   ): () => void;
+  /** Says that the page can be used: the Rust app times its start with this. The Electron app has none. */
+  usable?(): void;
 }

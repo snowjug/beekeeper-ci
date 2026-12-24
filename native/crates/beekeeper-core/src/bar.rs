@@ -164,6 +164,9 @@ pub struct Bar {
     expects_reply: bool,
     /// Hidden by a stop.
     stopped: bool,
+    /// A reply was made for the page and not yet said to its end, and whether the page says one.
+    reply_started: bool,
+    speaking: bool,
 }
 
 impl Bar {
@@ -213,6 +216,24 @@ impl Bar {
     pub fn not_shown(&mut self) {
         self.visible = false;
         self.turn += 1;
+    }
+
+    /// A reply is being made for the page.
+    pub fn reply_started(&mut self) {
+        self.reply_started = true;
+    }
+
+    /// Whether the page says a reply now (`assistant:setSpeaking`). Its word counts only for a reply that was made for
+    /// it and not yet said to its end, so that no page keeps a hidden bar's microphone by saying that it speaks.
+    pub fn set_speaking(&mut self, speaking: bool) {
+        if self.speaking && !speaking {
+            self.reply_started = false;
+        }
+        self.speaking = speaking && self.reply_started;
+    }
+
+    pub fn speaking(&self) -> bool {
+        self.speaking
     }
 
     /// The page was given the microphone (GU-01).

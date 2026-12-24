@@ -1,5 +1,6 @@
 //! Questions before what cannot be undone (`services/confirmation.ts`): the button runs the action once, within two
-//! minutes, and never a change while read-only mode is on.
+//! minutes, and never while read-only mode is on, except a model's look-ups, which are asked about for what they send
+//! and change nothing.
 
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
@@ -136,7 +137,7 @@ impl Pending {
         }
     }
 
-    /// Whether it changes anything on this PC: a model's lookups that are asked about first do not.
+    /// False only for a model's steps that all just look something up.
     fn changes(&self) -> bool {
         match self {
             Pending::Steps { steps, .. } => steps.iter().any(|(id, slots)| changes(id, slots)),
@@ -165,7 +166,7 @@ impl Pending {
 fn run_steps(words: &str, steps: &[(&'static str, Value)], run: &Run) -> Done {
     let mut cards = Vec::new();
     for (id, slots) in steps {
-        if let Some(refused) = refused_step(run, id, slots) {
+        if let Some(refused) = run.refused_step(id, slots) {
             return refused;
         }
         let intent = Intent {
@@ -179,7 +180,7 @@ fn run_steps(words: &str, steps: &[(&'static str, Value)], run: &Run) -> Done {
             return Done::Failed(why.to_string());
         }
         // Writing it down took a moment, in which Esc, "stop" or read-only mode may have come.
-        if let Some(refused) = refused_step(run, id, slots) {
+        if let Some(refused) = run.refused_step(id, slots) {
             return refused;
         }
         cards.extend(answer(words, Some(&intent), run).cards);
@@ -203,14 +204,6 @@ fn run_steps(words: &str, steps: &[(&'static str, Value)], run: &Run) -> Done {
     let icon = if tone == "success" { "check" } else { tone };
     let card = run.status(tone, icon, "Done", Some(&titles.join(". ")));
     Done::Executed(Some(card))
-}
-
-/// The yes looked at again before a step: read-only mode refuses a change, not what only looks something up.
-fn refused_step(run: &Run, id: &str, slots: &Value) -> Option<Done> {
-    match run.refused_yes() {
-        Some(Done::Failed(_)) if !changes(id, slots) => None,
-        refused => refused,
-    }
 }
 
 fn changed(result: Result<(), SystemError>) -> Done {
@@ -265,6 +258,15 @@ impl Run<'_> {
             return Some(Done::Stopped);
         }
         (self.read_only)().then(|| Done::Failed(READ_ONLY.to_string()))
+    }
+
+    /// `refused_yes` for one step of a model's: one that only looks something up is done in read-only mode too.
+    fn refused_step(&self, id: &str, slots: &Value) -> Option<Done> {
+        if changes(id, slots) {
+            self.refused_yes()
+        } else {
+            self.ticket.ended().then_some(Done::Stopped)
+        }
     }
 }
 

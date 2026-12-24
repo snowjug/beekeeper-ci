@@ -4,7 +4,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use beekeeper_core::actions::{ErrorKind, Platform};
-use beekeeper_platform::screen::{from_bgrx, inside, overwrite, png_size, rgba, save};
+use beekeeper_core::scroll::engine::Area;
+use beekeeper_platform::screen::{black_out, from_bgrx, inside, overwrite, png_size, rgba, save};
 use beekeeper_platform::{SystemPlatform, guarded};
 
 fn folder(name: &str) -> PathBuf {
@@ -74,6 +75,22 @@ fn nothing_goes_to_the_bin_once_read_only_mode_is_on_or_the_request_was_stopped(
     assert!(guarded(|| true, || false, || platform.trash_picture(&path)).is_err());
     assert_eq!(fs::read(&path).unwrap(), b"one");
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn sensitive_programs_are_painted_black_in_a_picture() {
+    // One red and one blue pixel; the box covers the blue one and more than the picture has.
+    let picture = from_bgrx(2, 1, &[0, 0, 255, 0, 255, 0, 0, 0]).unwrap();
+    let over = Area {
+        x: 1,
+        y: -2,
+        width: 5,
+        height: 5,
+    };
+    let painted = black_out(&picture.png, &[over]).unwrap();
+    let (_, _, pixels) = rgba(&painted).unwrap();
+    assert_eq!(pixels, [255, 0, 0, 255, 0, 0, 0, 255]);
+    assert!(black_out(b"GIF89a", &[over]).is_none());
 }
 
 #[test]
