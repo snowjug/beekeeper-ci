@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::{Outcome, Run, answer, answer_text, changes};
-use crate::apps::rank_apps;
+use crate::apps::{normalize_app_name, rank_apps};
 use crate::commands::normalize::normalize;
 use crate::commands::this_pc::{keeps_said, mask_quotes};
 use crate::commands::web::js::{self, patterns};
@@ -57,7 +57,25 @@ pub(super) fn in_turn(
     context: &Context,
     run: &Run,
 ) -> Option<Vec<(String, Intent)>> {
-    commands_in_turn(text, intent, context, |step| names_an_app(step, run))
+    let steps = commands_in_turn(text, intent, context, |step| names_an_app(step, run))?;
+    // An app's name may hold "and": the button of "Chrome & lock" says "open chrome and lock", which is that app.
+    if intent.is_some_and(|whole| is_an_app(whole, run)) {
+        return None;
+    }
+    Some(steps)
+}
+
+/// The whole request names an installed app, as it stands.
+fn is_an_app(whole: &Intent, run: &Run) -> bool {
+    let Some(query) = whole.slots.get("query").and_then(Value::as_str) else {
+        return false;
+    };
+    let key = normalize_app_name(query);
+    matches!(whole.id, "open-app" | "close-app")
+        && run
+            .platform
+            .installed_apps()
+            .is_ok_and(|apps| apps.iter().any(|app| app.key == key))
 }
 
 /// `in_turn` without running anything; `has_app` says whether an app of this PC has the name that a step only guesses
@@ -162,6 +180,7 @@ pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> InTurn {
         all.cards.extend(done.cards);
         speech.extend(done.speech);
         all.pin |= done.pin;
+        all.keeps_here |= done.keeps_here;
         all.auto_close_ms = done.auto_close_ms;
         all.close_now = done.close_now;
         if question.is_none() && asks(done.context.as_ref()) {
@@ -336,7 +355,7 @@ pub(super) fn search_then_step(text: &str, compound: &Compound, run: &Run) -> Ou
         auto_close_ms: done.auto_close_ms,
         close_now: done.close_now,
         context: done.context,
-        keeps_here: false,
+        keeps_here: found.keeps_here || done.keeps_here,
     }
 }
 

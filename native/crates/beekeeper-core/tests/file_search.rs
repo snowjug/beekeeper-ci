@@ -81,6 +81,17 @@ fn only_what_may_be_looked_at_is_found() {
         )
         .unwrap();
     }
+    #[cfg(windows)]
+    {
+        // A junction, which needs no administrator, is a link too.
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(home.0.join("Documents").join("junction"))
+            .arg(home.0.join("Elsewhere"))
+            .status()
+            .unwrap();
+        assert!(made.success());
+    }
     let files = home.files(&["Documents/Keys"]);
     let walked = search(&files, "tax", Limits::default());
     // The whole name comes first; a folder is found by its name.
@@ -122,10 +133,38 @@ fn only_what_may_be_looked_at_is_found() {
         assert_eq!(files.may_open(&home.path(refused)), None, "{refused}");
     }
     #[cfg(unix)]
-    for linked in ["Documents/link/tax.pdf", "Documents/tax link.pdf"] {
+    let linked = ["Documents/link/tax.pdf", "Documents/tax link.pdf"];
+    #[cfg(windows)]
+    let linked = ["Documents/junction/tax.pdf"];
+    for linked in linked {
         assert_eq!(files.may_open(&home.path(linked)), None, "{linked}");
         assert_eq!(files.may_show(&home.path(linked)), None, "{linked}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_listed_is_told_and_not_counted_as_looked_in() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new(
+        "unread",
+        &["Documents/closed/tax.pdf", "Downloads/other.txt"],
+    );
+    let mode = |folder: &str, mode| {
+        std::fs::set_permissions(home.0.join(folder), std::fs::Permissions::from_mode(mode))
+            .unwrap();
+    };
+    mode("Documents/closed", 0o000);
+    let walked = search(&home.files(&[]), "tax", Limits::default());
+    mode("Downloads", 0o000);
+    let closed = search(&home.files(&[]), "tax", Limits::default());
+    mode("Downloads", 0o755);
+    mode("Documents/closed", 0o755);
+    // What the closed folder holds was not seen.
+    assert_eq!(names(&walked), Vec::<&str>::new());
+    assert!(walked.unread && closed.unread);
+    assert_eq!(walked.searched, ["Documents", "Downloads"]);
+    assert_eq!(closed.searched, ["Documents"]);
 }
 
 #[test]

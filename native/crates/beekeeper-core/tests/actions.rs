@@ -79,6 +79,11 @@ struct Fake {
     on_screen: Option<(Area, Vec<ScreenWindow>)>,
     /// The folders that a file search looks in.
     files: Option<Files>,
+    /// Looking for files is switched off while the files are looked at.
+    switched_off_while_looking: bool,
+    files_off: Cell<bool>,
+    /// One more installed app, by this name.
+    extra_app: Option<&'static str>,
 }
 
 impl Fake {
@@ -101,7 +106,13 @@ impl Fake {
 
 impl Platform for Fake {
     fn user_files(&self) -> Files {
+        if self.switched_off_while_looking {
+            self.files_off.set(true);
+        }
         self.files.clone().unwrap_or_default()
+    }
+    fn may_use_files(&self) -> bool {
+        !self.files_off.get()
     }
     fn open_found(&self, path: &std::path::Path) -> bool {
         let name = path.file_name().unwrap().to_string_lossy();
@@ -432,6 +443,9 @@ impl Platform for Fake {
         .to_vec();
         if self.browser_app {
             apps.push(shortcut("Browser"));
+        }
+        if let Some(name) = self.extra_app {
+            apps.push(shortcut(name));
         }
         if self.long_named_apps {
             apps.push(shortcut("Review Suite Dashboard Enterprise Alpha"));
@@ -997,6 +1011,14 @@ fn in_my_browser_is_the_remembered_one_and_it_is_never_said() {
         let said = answer["speech"].as_str().unwrap();
         assert!(!said.contains("Edge"), "{answer}");
     }
+    // Their cards name it, so neither goes to a model off this PC.
+    let exchanges = kept.recent.lock().unwrap().exchanges();
+    assert!(
+        exchanges[exchanges.len() - 2..]
+            .iter()
+            .all(|exchange| exchange.keeps_here),
+        "{exchanges:?}"
+    );
 
     let broken = Fake {
         launch_fails: true,
@@ -1009,6 +1031,7 @@ fn in_my_browser_is_the_remembered_one_and_it_is_never_said() {
         failed["speech"], "Sorry, I couldn't open your browser.",
         "{failed}"
     );
+    assert!(kept.recent.lock().unwrap().exchanges()[0].keeps_here);
 }
 
 #[test]
@@ -3617,16 +3640,69 @@ fn read_only_switched_on_while_a_change_waits_stops_it() {
     assert_eq!(kept.timers.lock().unwrap().list(NOW).len(), 1);
 }
 
+/// The Electron app's files of one workflow of these steps, run by "morning routine".
+fn saved_morning(steps: Value) -> (String, String) {
+    let records = json!([{ "id": "w1", "workflow": {
+        "name": "Morning", "params": [{ "name": "level", "default": 30 }], "steps": steps } }]);
+    (
+        json!({ "version": 1, "records": records }).to_string(),
+        json!({ "version": 1, "phrases": { "w1": "Morning routine, please" } }).to_string(),
+    )
+}
+
+#[test]
+fn a_workflow_question_says_how_much_and_on_which_day() {
+    let asked = |tool: &str, args: Value| {
+        let step = json!({ "id": tool, "tool": tool, "args": args, "maxRisk": "low" });
+        let fake = Fake {
+            workflows: Some(saved_morning(json!([step]))),
+            ..Fake::default()
+        };
+        let on = json!({ "workflows": { "enabled": true } });
+        send(&fake, &Kept::default(), "morning routine", &on);
+        let log = fake.log.take();
+        log[0]
+            .strip_prefix("ask Run \"Morning\"? ")
+            .unwrap()
+            .to_string()
+    };
+    for (amount, said) in [
+        (1, "1. turn the volume up by 1%"),
+        (100, "1. turn the volume up by 100%"),
+    ] {
+        let question = asked("set_volume", json!({ "action": "up", "amount": amount }));
+        assert_eq!(question, said);
+    }
+    for (at, said) in [
+        (
+            "2026-06-22T11:00:00Z",
+            "1. set an alarm for Mon 22 Jun 11:00",
+        ),
+        (
+            "2026-07-20T11:00:00Z",
+            "1. set an alarm for Mon 20 Jul 11:00",
+        ),
+        (
+            "2027-06-21T11:00:00Z",
+            "1. set an alarm for Mon 21 Jun 2027 11:00",
+        ),
+    ] {
+        assert_eq!(asked("set_alarm", json!({ "at": at })), said);
+    }
+    let repeating = json!({ "at": "2026-06-22T07:00:00Z", "repeating": true });
+    assert_eq!(
+        asked("set_alarm", repeating),
+        "1. set an alarm for Mon 22 Jun 07:00, once only"
+    );
+    assert_eq!(
+        asked("calculate", json!({ "expression": "17 * 23" })),
+        "1. calculate 17 * 23"
+    );
+}
+
 #[test]
 fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
-    let saved = |steps: Value| {
-        let records = json!([{ "id": "w1", "workflow": {
-            "name": "Morning", "params": [{ "name": "level", "default": 30 }], "steps": steps } }]);
-        (
-            json!({ "version": 1, "records": records }).to_string(),
-            json!({ "version": 1, "phrases": { "w1": "Morning routine, please" } }).to_string(),
-        )
-    };
+    let saved = saved_morning;
     let step = |tool: &str, args: Value| json!({ "id": tool, "tool": tool, "args": args, "maxRisk": "low" });
     let volume = step(
         "set_volume",
@@ -3964,6 +4040,49 @@ impl Drop for Home {
 }
 
 #[test]
+fn files_switched_off_while_they_are_looked_at_are_neither_shown_nor_opened() {
+    let home = Home::new("withdrawn", &["Documents/Resume.pdf"]);
+    let on = json!({ "tools": { "files": true } });
+    let fake = Fake {
+        files: Some(home.files()),
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    send(&fake, &kept, "find files named resume", &on);
+    let fake = Fake {
+        switched_off_while_looking: true,
+        ..fake
+    };
+    for words in ["open 1", "find files named resume"] {
+        fake.files_off.set(false);
+        let answer = send(&fake, &kept, words, &on);
+        assert_eq!(
+            answer["cards"][0]["title"], "Looking for files is off",
+            "{words}: {answer}"
+        );
+        assert_eq!(answer["cards"].as_array().unwrap().len(), 1);
+    }
+    assert!(fake.log.take().is_empty());
+}
+
+#[test]
+fn a_buttons_app_name_is_never_split_into_commands() {
+    // "Open Chrome & lock", pressed once its question is gone, says the key of the app.
+    let fake = Fake {
+        extra_app: Some("Chrome & lock"),
+        ..Fake::default()
+    };
+    send_from(
+        &fake,
+        &Kept::default(),
+        "chip",
+        "open chrome and lock",
+        &json!({}),
+    );
+    assert_eq!(fake.log.take(), ["launch Chrome & lock.lnk"]);
+}
+
+#[test]
 fn a_search_can_go_on_to_open_what_it_found() {
     let home = Home::new("then", &["Documents/Resume.pdf", "Documents/budget.csv"]);
     std::fs::write(home.0.join("Downloads/budget 2.txt"), "x").unwrap();
@@ -4078,6 +4197,10 @@ fn files_are_found_and_shown_or_opened_by_their_number() {
         exchanges.iter().all(|exchange| exchange.keeps_here),
         "{exchanges:?}"
     );
+    // As part of a request of several commands too.
+    let kept = Kept::default();
+    send(&fake, &kept, "find files named resume and mute", &on);
+    assert!(kept.recent.lock().unwrap().exchanges()[0].keeps_here);
 }
 
 #[test]
