@@ -39,3 +39,4 @@ pub mod studio;
 pub mod text;
 pub mod wake;
 pub mod wake_model;
+pub mod workflows;
