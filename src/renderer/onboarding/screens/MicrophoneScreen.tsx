@@ -4,6 +4,7 @@ import { Icon, type IconName } from '@renderer/components/Icon';
 import { Orb } from '@renderer/components/Orb';
 import type { OrbState } from '@renderer/components/orbMath';
 import { Waveform } from '@renderer/components/Waveform';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useReduceMotion } from '@renderer/motion/useMotionPrefs';
 import type { OnboardingBridge } from '../bridge';
 import { LevelMeter } from '../components/LevelMeter';
@@ -68,7 +69,12 @@ export function MicrophoneScreen({ direction, mic, bridge }: MicrophoneScreenPro
           Let’s try your <span className="bk-brand-text">microphone</span>
         </>
       }
-      description="Your audio never leaves this PC unless you enable Azure speech or a live conversation."
+      // The Rust app has neither Azure speech nor live conversations.
+      description={
+        inNativeApp()
+          ? 'Your audio never leaves this PC.'
+          : 'Your audio never leaves this PC unless you enable Azure speech or a live conversation.'
+      }
       more={{
         about: 'listening',
         text: 'Beekeeper only listens while you’re talking to it — or, if you turn it on, for the wake word.',
