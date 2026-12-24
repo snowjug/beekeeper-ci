@@ -98,6 +98,8 @@ export class StudioController {
   /** The close that follows an action that hands over to another app or window. */
   private closeTimer: number | null = null;
   private readonly timers = new Set<number>();
+  /** How often each toolbar action was asked for: an older answer changes nothing. */
+  private readonly operations = new Map<ActionId, number>();
   private textRequest = 0;
   private redactRequest = 0;
   private lastActivity = 0;
@@ -312,10 +314,8 @@ export class StudioController {
     // A close that is waiting (after copying as a file) must not take the page away while it scrolls.
     this.cancelClose();
     this.store.getState().setNote(null);
-    const result = await this.perform(
-      'scroll',
-      () => this.bridge.invoke('studio:scroll', { sessionId: session.id }),
-      true,
+    const result = await this.perform('scroll', () =>
+      this.bridge.invoke('studio:scroll', { sessionId: session.id }),
     );
     if (result?.message) {
       // Not a toast: that would lie over the buttons under the picture.
@@ -733,30 +733,36 @@ export class StudioController {
 
   /**
    * Runs a toolbar action with its busy / done / error state; null when the call itself failed. Where another capture
-   * replaced the preview meanwhile, nothing of the answer is shown and nothing is done with it (null), unless the action
-   * is the one that brings the next picture (`replaces`: scroll capture).
+   * replaced the preview meanwhile, or the action was asked for again, nothing of the answer is shown and nothing is
+   * done with it (null). The picture that a scroll capture itself opened is not another one.
    */
   private async perform(
     id: ActionId,
     call: () => Promise<StudioActionResult>,
-    replaces = false,
   ): Promise<StudioActionResult | null> {
     const state = this.store.getState();
     if (state.actions[id] === 'busy') return null;
     const sessionId = this.sessionId;
-    const stale = () => !replaces && this.sessionId !== sessionId;
+    const asked = (this.operations.get(id) ?? 0) + 1;
+    this.operations.set(id, asked);
+    const latest = () => this.operations.get(id) === asked;
+    const stale = (opened?: string) =>
+      !latest() || (this.sessionId !== sessionId && this.sessionId !== opened);
+    const rest = () => {
+      if (latest()) this.store.getState().setAction(id, 'idle');
+    };
     state.setAction(id, 'busy');
     try {
       const result = await call();
-      if (stale()) return null;
+      if (stale(result.opened)) return null;
       // A cancelled dialog (ok: false without a message) goes back to idle.
       this.store.getState().setAction(id, result.ok ? 'done' : result.message ? 'error' : 'idle');
-      this.after(FLASH_MS, () => this.store.getState().setAction(id, 'idle'));
+      this.after(FLASH_MS, rest);
       return result;
     } catch {
       if (stale()) return null;
       this.store.getState().setAction(id, 'error');
-      this.after(FLASH_MS, () => this.store.getState().setAction(id, 'idle'));
+      this.after(FLASH_MS, rest);
       showToast({ title: 'That did not work', message: 'Please try again.', tone: 'error' });
       return null;
     }

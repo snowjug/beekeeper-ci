@@ -2,8 +2,8 @@
 
 use beekeeper_core::bar::Rect;
 use beekeeper_core::circle::{
-    Crop, Geometry, Line, Smart, Word, picked, placed, reading, smart_action, tap_band, tapped,
-    text_link, upscale,
+    Crop, Geometry, Line, Smart, Word, joined, picked, placed, reading, smart_action, tap_band,
+    tapped, text_link, upscale,
 };
 use chrono::Utc;
 
@@ -76,6 +76,40 @@ fn lines() -> Vec<Line> {
             words: vec![word("world", 0.0, 30.0, 50.0)],
         },
     ]
+}
+
+#[test]
+fn words_that_the_reader_split_into_columns_are_read_as_their_rows() {
+    // As Windows read Notepad: a column at a time, and another column of the page far to the right.
+    let columns = [
+        ("row", 0.0),
+        ("001", 40.0),
+        ("cedar harbor", 100.0),
+        ("Aside", 600.0),
+    ];
+    let one = |text: &str, x: f64, row: usize| Line {
+        words: vec![word(text, x, 30.0 * row as f64, 50.0)],
+    };
+    let split: Vec<Line> = columns
+        .iter()
+        .flat_map(|&(text, x)| (0..2).map(move |row| one(text, x, row)))
+        .collect();
+    let read: Vec<String> = joined(split)
+        .iter()
+        .map(|line| {
+            let words: Vec<&str> = line.words.iter().map(|word| word.text.as_str()).collect();
+            words.join(" ")
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            "row 001 cedar harbor",
+            "row 001 cedar harbor",
+            "Aside",
+            "Aside"
+        ]
+    );
 }
 
 #[test]
