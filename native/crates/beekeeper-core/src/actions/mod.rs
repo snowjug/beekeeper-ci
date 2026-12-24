@@ -25,7 +25,7 @@ mod web;
 
 use confirm::Done;
 pub use confirm::{Confirmations, Pending, confirm, counted_down};
-pub use history::{HistoryBook, summarize};
+pub use history::{HistoryBook, Row, summarize};
 pub use notes::{Note, NoteBook};
 pub use platform::{
     Battery, Browser, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform,
