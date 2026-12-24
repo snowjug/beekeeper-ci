@@ -420,6 +420,22 @@ impl<R: Streaming> Listening<R> {
         false
     }
 
+    /// Reads the soft sound since the flush before the end is taken. When it adds words the request goes on, and the
+    /// quiet that ends it is waited for anew.
+    fn goes_on_softly(&mut self, rate: u32, events: &mut Vec<Event>) -> bool {
+        if self.soft_ms < SOFT_LEAST_MS {
+            return false;
+        }
+        let before = self.words.clone();
+        self.read_all(rate, events);
+        if same_words(&before, &self.words) {
+            return false;
+        }
+        self.voice.quiet_ms = 0;
+        self.stable_ms = 0;
+        true
+    }
+
     /// Ends it with the words, all of them read.
     fn end(&mut self, rate: u32, events: &mut Vec<Event>) {
         self.read_all(rate, events);
@@ -468,7 +484,9 @@ impl<R: Streaming> Listening<R> {
                     && quiet > 0
                     && self.elapsed_ms >= NO_SPEECH_MS;
                 if said && (quiet_enough || self.stands(pace, rate, events)) {
-                    self.end(rate, events);
+                    if !self.goes_on_softly(rate, events) {
+                        self.end(rate, events);
+                    }
                 } else if unheard || (self.elapsed_ms >= LONGEST_MS && !self.voice.spoke) {
                     self.over = true;
                     events.push(Event::Nothing);

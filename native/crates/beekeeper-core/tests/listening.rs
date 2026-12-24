@@ -217,6 +217,33 @@ fn nobody_speaking_is_told_after_eight_seconds() {
 }
 
 #[test]
+fn a_soft_continuation_is_waited_for_not_cut_at_the_end() {
+    let words = [
+        (120, "open youtube"),
+        (700, "open youtube in"),
+        (900, "open youtube in brave"),
+    ];
+    let mut listening = listening(Mode::Command, &words);
+    let mut clock = 0;
+    feed(&mut listening, true, 600, &mut clock);
+    feed(&mut listening, false, 100, &mut clock);
+    let mut events = Vec::new();
+    for _ in 0..10 {
+        events.extend(listening.push(&[0.01; CHUNK], RATE, &judge));
+    }
+    assert!(
+        events.iter().all(|event| !matches!(event, Event::Final(_))),
+        "{events:?}"
+    );
+    feed(&mut listening, true, 200, &mut clock);
+    let end = feed(&mut listening, false, 1400, &mut clock);
+    assert_eq!(
+        end.last().map(|(_, event)| event.clone()),
+        Some(Event::Final("open youtube in brave".into()))
+    );
+}
+
+#[test]
 fn a_click_or_breath_after_a_flush_leaves_the_words_as_they_were() {
     for (chunks, rereads) in [(1, 0), (3, 1)] {
         let resets = Rc::new(Cell::new(0));
