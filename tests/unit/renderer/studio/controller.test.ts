@@ -594,12 +594,12 @@ describe('pin, wallpaper and share', () => {
     });
     await open(harness, makeSession({ id: 'old' }));
     let older = Promise.resolve();
-    await act(async () => {
+    act(() => {
       older = harness.controller.scrollCapture();
     });
     // Another capture replaces the preview, and that one is scrolled.
     await act(async () => harness.controller.onSession(makeSession({ id: 'new' })));
-    await act(async () => {
+    act(() => {
       void harness.controller.scrollCapture();
     });
     await act(async () => {
@@ -624,7 +624,7 @@ describe('pin, wallpaper and share', () => {
     });
     await open(harness, makeSession({ id: 'short' }));
     let scrolling = Promise.resolve();
-    await act(async () => {
+    act(() => {
       scrolling = harness.controller.scrollCapture();
     });
     await act(async () => harness.controller.onSession(makeSession({ id: 'long' })));
