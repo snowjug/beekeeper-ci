@@ -3,6 +3,7 @@
 
 use crate::actions::Ticket;
 use crate::apps::InstalledApp;
+use crate::arrange::{Desktop, Move};
 use crate::llm::{self, Provider};
 use crate::processes::RunningProcess;
 use crate::scroll::engine::Area;
@@ -272,6 +273,24 @@ pub trait Platform {
     /// The program of the noted window, while the note is fresh: a model is told what the user was looking at.
     fn front_app(&self) -> Option<String> {
         None
+    }
+    /// The windows that can be arranged, the monitors and the window noted as the bar opened.
+    fn desktop(&self) -> Result<Desktop, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Windows can't be arranged here yet.",
+        ))
+    }
+    /// Does the moves, noting where each window was so that it can be put back; how many were done.
+    fn arrange_windows(&self, _moves: &[Move]) -> Result<usize, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Windows can't be arranged here yet.",
+        ))
+    }
+    /// Puts back what the last arrangement moved: how many, none when there is nothing to put back.
+    fn undo_arrange(&self) -> Result<usize, SystemError> {
+        Ok(0)
     }
     /// The Electron app's saved workflows and their voice commands, as their files say: `workflows.json` and
     /// `workflow-phrases.json`.

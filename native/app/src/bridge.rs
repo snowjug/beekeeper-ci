@@ -27,6 +27,7 @@ use crate::preferences::{self, SETTINGS};
 use crate::shell::{self, Shell};
 use crate::speech::{self, Speech};
 use crate::studio;
+use crate::updates;
 use crate::voice;
 use crate::wake::Wake;
 
@@ -51,7 +52,7 @@ fn app_info(window: &WebviewWindow) -> Value {
     };
     json!({
         "name": "Beekeeper",
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": window.app_handle().package_info().version.to_string(),
         "platform": platform,
         "electron": "",
         "chrome": "",
@@ -151,6 +152,11 @@ pub async fn ipc_slow(
             "llm:cancel" => Ok(app
                 .state::<Models>()
                 .cancel(&app.state::<Shell>().settings())),
+            "updates:check" => Ok(updates::check(&app)),
+            "updates:install" => {
+                updates::install(&app);
+                Ok(Value::Null)
+            }
             "assistant:submit" => {
                 latency::reached("asked");
                 let shell = app.state::<Shell>();
@@ -285,6 +291,7 @@ pub fn ipc(
     Ok(match channel.as_str() {
         "app:info" => app_info(&window),
         "pin:getInfo" => pins::info(&app, window.label()),
+        "updates:state" => app.state::<updates::Updates>().state(),
         "app:log" => {
             log_from_page(role, &input)?;
             Value::Null

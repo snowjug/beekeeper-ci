@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::listening::{Event, Listening, Mode, Recorded, Streaming, to_16k};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::reflex::Habits;
@@ -244,6 +245,33 @@ fn a_soft_continuation_is_waited_for_not_cut_at_the_end() {
 }
 
 #[test]
+fn a_quiet_word_begun_just_before_the_end_is_heard_out() {
+    let mut listening = listening(
+        Mode::Command,
+        &[(120, "open youtube"), (700, "open youtube in brave")],
+    );
+    let mut clock = 0;
+    feed(&mut listening, true, 600, &mut clock);
+    // One frame short of the 300 ms after which "open youtube" would end.
+    let mut events: Vec<Event> = feed(&mut listening, false, 280, &mut clock)
+        .into_iter()
+        .map(|(_, event)| event)
+        .collect();
+    for _ in 0..10 {
+        events.extend(listening.push(&[0.01; CHUNK], RATE, &judge));
+    }
+    assert!(
+        events.iter().all(|event| !matches!(event, Event::Final(_))),
+        "{events:?}"
+    );
+    let end = feed(&mut listening, false, 1400, &mut clock);
+    assert_eq!(
+        end.last().map(|(_, event)| event.clone()),
+        Some(Event::Final("open youtube in brave".into()))
+    );
+}
+
+#[test]
 fn a_click_or_breath_after_a_flush_leaves_the_words_as_they_were() {
     for (chunks, rereads) in [(1, 0), (3, 1)] {
         let resets = Rc::new(Cell::new(0));
@@ -378,12 +406,49 @@ fn a_habit_does_not_hurry_what_more_may_follow() {
     .collect();
     let habits = Habits::learn(&rows);
     let paced = |words: &str| {
-        beekeeper_core::listening::judge(Mode::Command, words, 0, &chrono::Utc, &habits).0
+        beekeeper_core::listening::judge(Mode::Command, words, 0, &chrono::Utc, &habits, &[]).0
     };
     for words in ["what time is it", "take a screenshot", "lock my pc"] {
         assert_eq!(paced(words), Pace::Soon, "{words}");
     }
     assert_eq!(paced("open notepad"), Pace::Now);
+}
+
+#[test]
+fn opening_an_app_ends_at_once_only_when_no_longer_name_goes_on_from_it() {
+    let apps: Vec<InstalledApp> = [
+        "Notepad",
+        "Visual Studio",
+        "Visual Studio Code",
+        "Paint",
+        "Paint 3D",
+        "YouTube",
+    ]
+    .iter()
+    .map(|name| InstalledApp::new(*name, AppKind::Shortcut, *name))
+    .collect();
+    let habits = Habits::default();
+    let paced = |words: &str, apps: &[InstalledApp]| {
+        beekeeper_core::listening::judge(Mode::Command, words, 0, &chrono::Utc, &habits, apps).0
+    };
+    for words in [
+        "open notepad",
+        "open visual studio code",
+        "Open the Notepad app.",
+    ] {
+        assert_eq!(paced(words, &apps), Pace::Now, "{words}");
+    }
+    // "… code", "… 3D", "… in Brave" may follow, and an app that is not there may be a longer name's start.
+    for words in [
+        "open visual studio",
+        "open paint",
+        "open youtube",
+        "open calculator",
+    ] {
+        assert_eq!(paced(words, &apps), Pace::Soon, "{words}");
+    }
+    let plus = InstalledApp::new("Notepad++", AppKind::Shortcut, "npp");
+    assert_eq!(paced("open notepad", &[apps[0].clone(), plus]), Pace::Soon);
 }
 
 #[test]

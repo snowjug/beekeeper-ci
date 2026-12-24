@@ -470,7 +470,7 @@ pub(crate) fn control_media(
     ))
 }
 
-fn owner_pid(window: HWND) -> u32 {
+pub(crate) fn owner_pid(window: HWND) -> u32 {
     let mut pid = 0;
     // SAFETY: a window handle (a gone one gives 0) and a place for the id.
     unsafe { GetWindowThreadProcessId(window, &mut pid) };
@@ -729,7 +729,7 @@ unsafe extern "system" fn each_app_window(window: HWND, list: LPARAM) -> i32 {
 }
 
 /// The windows that a user sees in Alt+Tab.
-fn app_windows() -> Vec<HWND> {
+pub(crate) fn app_windows() -> Vec<HWND> {
     let mut found: Vec<HWND> = Vec::new();
     // SAFETY: the callback writes into `found` only during this call.
     unsafe {

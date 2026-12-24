@@ -30,6 +30,8 @@ mod macos;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
+mod windows_arrange;
+#[cfg(windows)]
 mod windows_audio;
 #[cfg(windows)]
 mod windows_brightness;
@@ -64,6 +66,8 @@ use beekeeper_core::actions::{
     PowerAction, SettingsPage, SystemError, SystemInfo, Ticket, Volume,
 };
 use beekeeper_core::apps::{InstalledApp, merge_apps};
+#[cfg(windows)]
+use beekeeper_core::arrange::{Desktop, Move};
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::scroll::engine::Area;
@@ -491,6 +495,27 @@ impl Platform for SystemPlatform {
             .as_ref()
             .filter(|(_, noted)| noted.elapsed() < NOTE_LIFETIME)
             .map(|(front, _)| front.name.trim_end_matches(".exe").to_string())
+    }
+
+    #[cfg(windows)]
+    fn desktop(&self) -> Result<Desktop, SystemError> {
+        let front = self.front.lock().unwrap_or_else(PoisonError::into_inner);
+        let noted = front
+            .as_ref()
+            .filter(|(_, noted)| noted.elapsed() < NOTE_LIFETIME)
+            .map(|(front, _)| front.id);
+        drop(front);
+        Ok(windows_arrange::desktop(noted))
+    }
+
+    #[cfg(windows)]
+    fn arrange_windows(&self, moves: &[Move]) -> Result<usize, SystemError> {
+        windows_arrange::arrange(moves)
+    }
+
+    #[cfg(windows)]
+    fn undo_arrange(&self) -> Result<usize, SystemError> {
+        windows_arrange::undo()
     }
 
     fn saved_workflows(&self) -> Option<(String, String)> {
