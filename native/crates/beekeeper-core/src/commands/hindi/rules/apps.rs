@@ -110,9 +110,39 @@ fn of_sym<'a>(u: &'a Utterance, sym: &str) -> Vec<&'a Tok> {
     u.toks.iter().filter(|token| token.sym == sym).collect()
 }
 
+/// "chrome pe switch karo": that app is brought to the front.
+fn switched_to(u: &Utterance) -> Option<String> {
+    let at = u
+        .toks
+        .iter()
+        .position(|token| matches!(token.text.to_lowercase().as_str(), "switch" | "स्विच"))?;
+    if !u.has(&["ON", "KO"]) {
+        return None;
+    }
+    let apps = of_sym(u, "APP");
+    let rest = u.toks.iter().enumerate();
+    let mut rest = rest.filter(|(index, token)| *index != at && token.sym != "APP");
+    if rest.any(|(_, token)| !NOISE.contains(&token.sym) && !OBJECT_GLUE.contains(&token.sym)) {
+        return None;
+    }
+    match apps.as_slice() {
+        [app] => Some(format!(
+            "switch to {}",
+            app.payload.as_deref().unwrap_or("")
+        )),
+        _ => None,
+    }
+}
+
 fn open_target(u: &Utterance) -> Option<String> {
     let goes = u.has(&["GO"]) && u.has(&["ON", "KO"]);
-    if u.has(&["NO", "PAST"]) || !(u.has(&["OPEN", "START", "PLAY"]) || goes) {
+    if u.has(&["NO", "PAST"]) {
+        return None;
+    }
+    if let Some(switched) = switched_to(u) {
+        return Some(switched);
+    }
+    if !(u.has(&["OPEN", "START", "PLAY"]) || goes) {
         return None;
     }
     let apps = of_sym(u, "APP");
@@ -247,6 +277,14 @@ fn played_once_open(u: &Utterance, engine_at: usize) -> Option<String> {
 
 fn search_words(u: &Utterance) -> Option<String> {
     if u.has(&["NO", "PAST"]) {
+        return None;
+    }
+    // "youtube band karo" stops or closes it: not a search for "band" ("band baaja baraat chalao" plays).
+    let off = u
+        .toks
+        .windows(2)
+        .any(|pair| pair[0].sym == "OFF" && pair[1].sym == "DO");
+    if off && !u.has(&["PLAY", "SEARCH"]) {
         return None;
     }
     let engine = u.toks.iter().enumerate().find_map(|(at, token)| {
