@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{Value, json};
 
 use crate::actions::{Picture, Platform, SystemError, Ticket};
+use crate::circle::{Line, text_link};
 
 const PNG_START: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -48,12 +49,13 @@ pub fn take_picture(
 
 /// Whether what is still to be written of a capture with a preview is cancelled. Esc or "stop" (`stop`) cancels it at
 /// any time; whatever else ends it (`ended`: the Studio's closing or a later capture) only while its preview has not
-/// been on screen (`shown`), since closing a preview keeps what it showed.
-pub fn cancellation<'a>(
-    stop: &'a Ticket,
-    shown: &'a AtomicBool,
-    ended: &'a dyn Fn() -> bool,
-) -> impl Fn() -> bool + 'a {
+/// been on screen (`shown`), since closing a preview keeps what it showed. It can go to the clipboard's own thread,
+/// which asks it right before it writes.
+pub fn cancellation(
+    stop: Ticket,
+    shown: Arc<AtomicBool>,
+    ended: Arc<dyn Fn() -> bool + Send + Sync>,
+) -> impl Fn() -> bool + Clone + Send + Sync + 'static {
     move || stop.ended() || (!shown.load(Ordering::SeqCst) && ended())
 }
 
@@ -512,17 +514,25 @@ impl Session {
         }
     }
 
-    /// Moves the files that were written to the bin.
-    pub fn delete(&mut self, platform: &dyn Platform) -> Value {
+    /// Moves the files that were written to the bin, one at a time: none once `stopped`.
+    pub fn delete(&mut self, platform: &dyn Platform, stopped: &dyn Fn() -> bool) -> Value {
         if self.saved.is_none() && self.edited.is_none() {
             return result(false, "Not saved, so there is nothing to delete.");
         }
+        let mut deleted = false;
         for file in [&mut self.saved, &mut self.edited] {
             if let Some(path) = file.as_deref() {
+                if stopped() {
+                    return match deleted {
+                        true => result(false, "Stopped: one file was not deleted."),
+                        false => json!({ "ok": false }),
+                    };
+                }
                 if let Err(error) = platform.trash_picture(path) {
                     return result(false, &error.message);
                 }
                 *file = None;
+                deleted = true;
             }
         }
         result(true, "Moved to the Recycle Bin")
@@ -560,13 +570,22 @@ pub struct Press<'a> {
 
 impl Press<'_> {
     /// Runs `button` on the preview's `files`, waiting while the capture or another button works on them: nothing is
-    /// done once it was stopped meanwhile.
+    /// done once it was stopped meanwhile, and in read-only mode nothing is written, copied or deleted.
     pub fn run(&self, button: Button<'_>, files: &Mutex<Session>, edit: Option<&[u8]>) -> Value {
         let mut session = files.lock().unwrap_or_else(PoisonError::into_inner);
         let stopped = || self.stop.ended();
         let nothing = || json!({ "ok": false });
+        let read_only = || result(false, "Read-only mode is on");
         if stopped() {
             return nothing();
+        }
+        // "Show in folder" may still show a file that is there.
+        let changes = match button {
+            Button::Reveal { .. } => edit.is_some() || session.saved.is_none(),
+            _ => true,
+        };
+        if changes && (self.read_only)() {
+            return read_only();
         }
         match button {
             // In turn with the captures' own copies, and only while this preview is still the open one: one that
@@ -574,15 +593,16 @@ impl Press<'_> {
             Button::Copy => self
                 .captures
                 .copy_if(
-                    || (self.open)() && !stopped(),
+                    || (self.open)() && !stopped() && !(self.read_only)(),
                     || session.copy(edit, self.platform),
                 )
-                .unwrap_or_else(|| match stopped() {
-                    true => nothing(),
-                    false => result(false, "That screenshot is closed."),
+                .unwrap_or_else(|| match (stopped(), (self.read_only)()) {
+                    (true, _) => nothing(),
+                    (false, true) => read_only(),
+                    (false, false) => result(false, "That screenshot is closed."),
                 }),
             Button::Save { stem } => session.save(edit, stem, self.platform),
-            Button::Delete => session.delete(self.platform),
+            Button::Delete => session.delete(self.platform, &stopped),
             Button::Wallpaper { stamp } => {
                 let held = || stopped() || (self.read_only)();
                 let answer = session.wallpaper(edit, stamp, self.platform, &held);
@@ -594,6 +614,56 @@ impl Press<'_> {
             }
             Button::Reveal { stem } => session.reveal(edit, stem, self.platform, &stopped),
         }
+    }
+}
+
+/// Photo assist's "Extract text": what was read, as the page shows it.
+pub fn text_found(lines: &[Line]) -> Value {
+    let text: Vec<String> = lines.iter().map(Line::text).collect();
+    let text = text.join("\n");
+    match text.trim() {
+        "" => json!({
+            "ok": true, "task": "text", "text": "", "message": "No text found in this screenshot."
+        }),
+        text => json!({ "ok": true, "task": "text", "text": text }),
+    }
+}
+
+/// "Copy" of the text that was read: nothing once stopped, or in read-only mode.
+pub fn copy_read_text(
+    platform: &dyn Platform,
+    stop: &Ticket,
+    read_only: &dyn Fn() -> bool,
+    text: &str,
+) -> Value {
+    if stop.ended() {
+        return json!({ "ok": false });
+    }
+    if read_only() {
+        return result(false, "Read-only mode is on");
+    }
+    match platform.copy_text(text) {
+        true => result(true, "Text copied"),
+        false => result(false, "Could not copy the text."),
+    }
+}
+
+/// "Search web" for the text that was read: nothing once stopped, or in read-only mode.
+pub fn search_read_text(
+    platform: &dyn Platform,
+    stop: &Ticket,
+    read_only: &dyn Fn() -> bool,
+    text: &str,
+) -> Value {
+    if stop.ended() {
+        return json!({ "ok": false });
+    }
+    if read_only() {
+        return result(false, "Read-only mode is on");
+    }
+    match text_link("search", text) {
+        Some(link) if platform.open_url(&link) => json!({ "ok": true }),
+        _ => result(false, "Could not open the browser."),
     }
 }
 

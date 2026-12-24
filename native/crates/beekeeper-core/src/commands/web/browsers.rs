@@ -28,6 +28,8 @@ patterns! {
     SUFFIX = concat!(
         r"^(.*?\S)\s+", preposition!(), r"\s+(?:(the|my|a)\s+)?(?:(", names!(), r")(\s+browser)?|(browser))$"
     );
+    // "in" heard as "and": "open youtube and brave browser". The site opened in that browser does both.
+    AND_BROWSER = concat!(r"^(.*?\S)\s+and\s+(?:the\s+)?(", names!(), r")\s+browser$");
     YOUTUBE_THEN = concat!(
         r"^((?:open|go\s+to|launch|take\s+me\s+to)\s+you\s?tube)\s+", preposition!(), r"\s+(?:(?:the|my)\s+)?(",
         names!(), r")(?:\s+browser)?(?=\s+(?:and|then)\s)"
@@ -156,11 +158,20 @@ pub(super) fn opened_in_browser(text: &str, browser_first: &js::Regex) -> Option
             exact: true,
         });
     }
-    let split = split_browser(text)?;
+    let split = split_browser(text).or_else(|| and_browser(text))?;
     let verb = match_leading_verb(&split.rest, &BROWSER_VERBS)?;
     Some(Opened {
         target: verb.rest,
         browser: split.browser,
         exact: verb.exact,
+    })
+}
+
+fn and_browser(text: &str) -> Option<InBrowser> {
+    let found = js::captures(&AND_BROWSER, text)?;
+    Some(InBrowser {
+        rest: found[1].unwrap_or_default().to_string(),
+        browser: browser_named(found[2].unwrap_or_default()),
+        explicit: true,
     })
 }

@@ -1858,14 +1858,16 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   (microphone off) stand for it.
 - It downloads a speech model only when asked (the Download buttons of the bar, of the settings and of the first-run
   screen, and the wake-word switches of those and the tray), into its own data folder, never the Electron app's: the
-  Whisper packs from huggingface.co (redirected to its CDN), the natural voice from the releases of `k2-fsa/sherpa-onnx`
-  on github.com (redirected to githubusercontent.com), and the wake word's model from ccoreilly.github.io or
-  raw.githubusercontent.com. Over https only, redirects too, with the system's certificates. A file takes its name only
-  when its size and SHA-256 are the ones pinned in the source (a part is kept to resume; a whole file that does not match
-  is deleted). The voice's archive is unpacked keeping only its listed files: an entry that points outside refuses the
-  archive, and no link is made. A wake word's archive is checked again before it is unpacked.
-- It opens the microphone only while the wake word is on and the microphone is allowed, and lets it go within a second
-  or two of either being turned off; the sound stays in memory, is heard on this PC, and is not kept.
+  Whisper packs from huggingface.co (redirected to its CDN), the natural voice and the live listening model (Kroko's
+  `sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06`, about 57 MB, which comes with a Whisper download or the wake
+  word) from the releases of `k2-fsa/sherpa-onnx` on github.com (redirected to githubusercontent.com), and the wake
+  word's model from ccoreilly.github.io or raw.githubusercontent.com. Over https only, redirects too, with the system's
+  certificates. A file takes its name only when its size and SHA-256 are the ones pinned in the source (a part is kept to
+  resume; a whole file that does not match is deleted). The voice's and the listening model's archives are unpacked
+  keeping only their listed files: an entry that points outside refuses the archive, and no link is made. A wake word's
+  archive is checked again before it is unpacked.
+- It opens the microphone only while the microphone is allowed and the wake word is on, the bar listens or a dictation
+  runs, and lets it go a couple of seconds after; the sound stays in memory, is heard on this PC, and is not kept.
 - Speech runs on this PC: sherpa-onnx (2.0.1, loaded from beside the program or `BEEKEEPER_SHERPA_LIB`) with the packs
   that it or the Electron app downloaded and checked. A page's recording is taken only while the microphone is allowed,
   at most a minute of it, and is not kept or written anywhere.
@@ -1907,19 +1909,16 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   done in read-only mode.
 - It saves the last 200 requests, with a line of each answer, in its own `history.json`, only while "Save conversation
   history" is on and no private session is, at both the start and the end of the request; the bar may list, delete and
-  clear them and bring one back with the Up arrow. What a cleared history or a deleted row said, and what was said in a
-  private session once it ends, is forgotten by the follow-ups too ("copy that", "repeat that", a question that waits).
+  clear them and bring one back with the Up arrow, and the settings window may clear them. What a cleared history or a
+  deleted row said, and what was said in a private session once it ends, is forgotten by the follow-ups too ("copy that",
+  "repeat that", a question that waits). The Clear buttons of the history (in the bar and in Settings > Privacy) and of
+  the notes (Settings > Privacy) also delete the Electron app's copy. A command said three times or more, and never gone
+  on from, ends as soon as you stop: this is read from that saved history alone, so not in a private session or with
+  history off, and clearing it forgets it.
 - "Remember that …" keeps one sentence, never a password, PIN, key or token (the Electron app's check), in its own
   `memory.bin`, sealed for your Windows user (DPAPI); on Windows only for now, only while Settings > Memory is on, and
   not in a private session or read-only mode. What is said to the memory goes to no history, follow-up, search or model,
   and what it holds is never read aloud.
-- It starts at sign-in only when you tick that in its tray, under its own name ("Beekeeper Rust"): in your Run key on
-  Windows, in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; unticked, the entry is removed. No page can ask
-  for it.
-  clear them and bring one back with the Up arrow, and the settings window may clear them. What a cleared history or a
-  deleted row said, and what was said in a private session once it ends, is forgotten by the follow-ups too ("copy that",
-  "repeat that", a question that waits). The Clear buttons of the history (in the bar and in Settings > Privacy) and of
-  the notes (Settings > Privacy) also delete the Electron app's copy.
 - It starts at sign-in only while `general.startWithWindows` is on (the switch of the settings window or of the tray,
   shared with the Electron app), in a release build, under its own name ("Beekeeper Rust"): in your Run key on Windows,
   in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; off, the entry is removed. No other page can change it.
@@ -1941,9 +1940,11 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   card's buttons open or show only .png files of those two folders, and read-only mode keeps a picture from being
   written. None is taken while "Black out sensitive programs" is on, which this version cannot do yet.
 - Capture Studio gets the picture in memory and may only act on it: copy it, save it or its edit into the screenshots
-  folder (an edit never over the picture as taken), move those files to the bin, and set it as the wallpaper (never in
-  read-only mode; a copy that did not become the wallpaper is not kept). A button pressed while the capture still writes
-  its files does nothing if "stop" comes while it waits.
+  folder (an edit never over the picture as taken), move those files to the bin, and set it as the wallpaper (a copy that
+  did not become the wallpaper is not kept). In read-only mode none of these is done (a saved picture may still be shown
+  in its folder). A button pressed while the capture still writes its files does nothing if "stop" comes while it
+  waits, and no second file is deleted after it. "Extract text" reads the picture on this PC; its "Search web" opens
+  Bing with that text.
 - Circle to Search reads the picture of the screen on this PC. Its actions, the automatic one of the settings too, copy,
   save (into Pictures/Beekeeper), open Bing or a link, and set a reminder only as long as the overlay is open and no Esc
   or "stop" came since it was asked for; in read-only mode none of them does (a sum is still shown, not copied). A link
@@ -1961,6 +1962,20 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - Words that name a file or ask about your own things are never sent to a search engine: the app's rules (`keepsSaid`,
   held to the same cases by a test), and a request to read a file anywhere on a drive or at the root. With "Keep
   questions on this PC" on, a request that no command reads is not sent to a search engine either.
+- A request that no command reads goes to a language model when one is set up (`ai.llmProviders`, Azure, or the app's
+  own server on this PC), to one off this PC only with "Keep questions on this PC" off and, for words about your own
+  things, never. It carries the words, the day and time, the program in front (never a password manager) and up to three
+  earlier exchanges; those about your own things only to a model on this PC that may not act. A model is given tools,
+  and may act, only while Settings > AI > "Plan tasks" is on; otherwise it answers in words only. What it calls is
+  checked as strictly as a command (no web address with a query or fragment) and by Guardian: nothing in read-only mode
+  or "Suggest only"; no program of the built-in list or with a "never" rule is opened, switched to or closed; closing an
+  app and locking the PC are always asked about (as shutting down and emptying the Recycle Bin already are); "Ask every
+  time" (the default) asks about every change, in one question and in the order said; the other levels run only small
+  steps that are undone at once, apps and websites under "Autonomous inside my allow-list" only where a rule allows the
+  app. With "Keep questions on this PC", or for words about your own things, what it calls sends nothing off this PC (no
+  search, video, page, place or word to define; only a known site's own front page opens). Each step is written to
+  `model-steps.jsonl` (when, which command and Guardian's say, never the words) before it is done, and is not done when
+  that fails. Only a successful answer of the server is read, and nothing is sent for a request that was stopped.
 
 ## Dependencies
 

@@ -11,8 +11,9 @@ use beekeeper_core::actions::{
     counted_down, forget, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
+use beekeeper_core::bar::Rect;
 use beekeeper_core::circle::{
-    Gate, Smart, copy_image, copy_text, open_text, perform, save_image, search_image,
+    Gate, Line, Smart, Word, copy_image, copy_text, open_text, perform, save_image, search_image,
 };
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::context::Recent;
@@ -20,7 +21,7 @@ use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::studio::{
     Button, Captures, Delivered, Delivery, Dismiss, Press, Preview, Session, cancellation,
-    capture_folder, save_chosen, take_picture,
+    capture_folder, copy_read_text, save_chosen, search_read_text, take_picture, text_found,
 };
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -313,6 +314,7 @@ impl Platform for Fake {
     }
     fn trash_picture(&self, path: &str) -> Result<(), SystemError> {
         self.note(format!("trash {path}"));
+        self.press_esc();
         Ok(())
     }
     fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
@@ -509,6 +511,8 @@ enum Meanwhile {
     On,
     /// The history is cleared.
     Clear,
+    /// The conversation is forgotten while the words are still being read: as the request begins.
+    Forget,
 }
 
 /// A memory kept in the test.
@@ -599,15 +603,20 @@ fn with_machine<T>(
         notes: &kept.notes,
         history: &kept.history,
         keeps_history: &|| {
-            // What the test set up happens as the request ends, at its second ask.
-            if kept.history_asks.replace(kept.history_asks.get() + 1) == 1 {
+            // What the test set up happens as the request ends, at its second ask; forgetting, at its first.
+            let ask = kept.history_asks.replace(kept.history_asks.get() + 1);
+            if ask == 0 && matches!(kept.meanwhile.get(), Some(Meanwhile::Forget)) {
+                kept.meanwhile.set(None);
+                kept.recent.lock().unwrap().clear();
+            }
+            if ask == 1 {
                 match kept.meanwhile.take() {
                     Some(Meanwhile::Off) => kept.history_off.set(true),
                     Some(Meanwhile::On) => kept.history_off.set(false),
                     Some(Meanwhile::Clear) => {
                         kept.history.lock().unwrap().clear();
                     }
-                    None => {}
+                    Some(Meanwhile::Forget) | None => {}
                 }
             }
             !kept.history_off.get()
@@ -894,6 +903,39 @@ fn what_is_said_to_the_memory_goes_nowhere_else() {
 }
 
 #[test]
+fn a_conversation_forgotten_while_a_request_is_read_keeps_none_of_it() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    kept.meanwhile.set(Some(Meanwhile::Forget));
+    send(&fake, &kept, "search for lofi", &json!({}));
+    assert!(kept.recent.lock().unwrap().exchanges().is_empty());
+    assert!(kept.turns.lock().unwrap().is_empty());
+    assert!(kept.last_answer.lock().unwrap().is_none());
+}
+
+#[test]
+fn a_request_holds_one_lock_at_a_time() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    // The parser's patterns are compiled by the first request, so that the next one is at its locks at once.
+    send(&fake, &kept, "mute", &json!({}));
+    let (recent, last_answer) = (&kept.recent, &kept.last_answer);
+    let (held, locked) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        // Holds `recent`, as the end of another request does, and then wants `last_answer`: that must be free.
+        let other = scope.spawn(move || {
+            let _recent = recent.lock().unwrap();
+            held.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            last_answer.try_lock().is_ok()
+        });
+        locked.recv().unwrap();
+        send(&fake, &kept, "mute", &json!({}));
+        assert!(other.join().unwrap(), "both locks were held at once");
+    });
+}
+
+#[test]
 fn several_commands_in_one_request_are_done_in_turn() {
     let fake = Fake::default();
     let kept = Kept::default();
@@ -907,6 +949,64 @@ fn several_commands_in_one_request_are_done_in_turn() {
     assert!(notes.to_string().contains("buy milk and eggs"), "{notes}");
     send(&fake, &kept, "mute and fold the laundry", &json!({}));
     assert!(!fake.log.borrow().contains(&"set_muted true".to_string()));
+}
+
+#[test]
+fn no_command_of_a_request_is_lost_or_answered_for_another() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let timers = || kept.timers.lock().unwrap().list(NOW).len();
+    // A timer reads only its own part; a note keeps all of its words.
+    send(
+        &fake,
+        &kept,
+        "set a timer for 5 minutes and mute",
+        &json!({}),
+    );
+    assert_eq!(timers(), 1);
+    assert_eq!(*fake.log.borrow(), ["set_muted true"]);
+    fake.log.borrow_mut().clear();
+    send(&fake, &kept, "note call mom and lock my pc", &json!({}));
+    assert!(!fake.log.borrow().contains(&"lock".to_string()));
+    // An app that is installed but has no alias is one of two commands.
+    send(
+        &fake,
+        &kept,
+        "open Visual Studio Installer and mute",
+        &json!({}),
+    );
+    assert_eq!(
+        *fake.log.borrow(),
+        ["launch Visual Studio Installer.lnk", "set_muted true"]
+    );
+    // A question of an earlier step stays the one that the next words answer.
+    send(
+        &fake,
+        &kept,
+        "mute and set a timer and what time is it",
+        &json!({}),
+    );
+    send(&fake, &kept, "7 minutes", &json!({}));
+    assert_eq!(timers(), 2);
+    // "copy that" means what the step before answered, and after the request what its last step did.
+    fake.log.borrow_mut().clear();
+    send(&fake, &kept, "calculate 1 plus 1", &json!({}));
+    send(&fake, &kept, "calculate 2 plus 2 and copy that", &json!({}));
+    send(
+        &fake,
+        &kept,
+        "calculate 2 plus 2 and calculate 3 plus 3",
+        &json!({}),
+    );
+    send(&fake, &kept, "copy that", &json!({}));
+    let copied: Vec<String> = fake
+        .log
+        .borrow()
+        .iter()
+        .filter(|entry| entry.starts_with("copy text"))
+        .cloned()
+        .collect();
+    assert_eq!(copied, ["copy text 4", "copy text 6"]);
 }
 
 #[test]
@@ -1023,6 +1123,20 @@ fn cancel_stop_or_read_only_mode_during_a_countdown_keeps_the_pc_on() {
         "{held}"
     );
     assert!(fake.log.borrow().is_empty());
+}
+
+#[test]
+fn putting_the_bar_away_disarms_a_shutdown_and_nothing_else() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let (id, _) = shut_down(&fake, &kept);
+    let bin = send(&fake, &kept, "empty the recycle bin", &json!({}));
+    assert_eq!(kept.confirms.lock().unwrap().disarm_power(), 1);
+    assert_eq!(count_out(&fake, &kept, &id, false)["title"], "Cancelled");
+    assert!(fake.log.borrow().is_empty());
+    // A question that shuts nothing down still waits.
+    let bin = bin["cards"][0]["confirmId"].as_str().unwrap();
+    assert_eq!(yes(&fake, &kept, bin, false)["status"], "executed");
 }
 
 #[test]
@@ -1357,13 +1471,16 @@ fn stop_cancels_what_a_preview_on_screen_has_still_to_write_but_closing_it_does_
     // The preview comes up while another copy has the clipboard's turn; "stop" or its closing comes before that ends.
     let deliver = |stop_it: bool| {
         let fake = Fake::default();
-        let captures = Captures::default();
+        let captures = Arc::new(Captures::default());
         let stops = Stops::default();
         let stop = stops.confirmed();
         let asked = captures.ask();
-        let shown = AtomicBool::new(false);
-        let ended = || stop.ended() || captures.ended(asked);
-        let cancelled = cancellation(&stop, &shown, &ended);
+        let shown = Arc::new(AtomicBool::new(false));
+        let ended = {
+            let (stop, captures) = (stop.clone(), captures.clone());
+            Arc::new(move || stop.ended() || captures.ended(asked))
+        };
+        let cancelled = cancellation(stop, shown.clone(), ended);
         let delivery = Delivery {
             settings: &settings,
             platform: &fake,
@@ -1504,7 +1621,7 @@ fn every_circle_action(fake: &Fake, gate: &Gate<'_>) -> (Vec<bool>, Vec<Value>) 
     let told = smart
         .into_iter()
         .map(|smart| {
-            perform(fake, gate, smart, |_| {
+            perform(fake, gate, smart, |_, _| {
                 fake.note("remind".into());
                 true
             })
@@ -1631,6 +1748,142 @@ fn a_preview_button_that_waited_does_nothing_once_stopped() {
         assert_eq!(press(button, true), (false, Vec::new()), "{button:?}");
     }
     assert_eq!(press(Button::Copy, false), (true, vec!["copy".to_string()]));
+}
+
+#[test]
+fn stop_between_the_two_deleted_versions_keeps_the_second() {
+    let stops = Stops::default();
+    let fake = Fake {
+        esc: Some(stops.clone()),
+        ..Fake::default()
+    };
+    let saved = Some("/pictures/original.png".to_string());
+    let mut session = Session::new("1".into(), small_picture(), saved, 0);
+    let edit = small_picture().png;
+    assert_eq!(session.save(Some(&edit), "edited", &fake)["ok"], true);
+    fake.log.borrow_mut().clear();
+    let press = Press {
+        platform: &fake,
+        captures: &Captures::default(),
+        stop: stops.confirmed(),
+        open: &|| true,
+        read_only: &|| false,
+    };
+    let answer = press.run(Button::Delete, &Mutex::new(session), None);
+    assert_eq!(
+        answer,
+        json!({ "ok": false, "message": "Stopped: one file was not deleted." })
+    );
+    assert_eq!(*fake.log.borrow(), ["trash /pictures/original.png"]);
+}
+
+#[test]
+fn read_only_mode_keeps_a_preview_button_from_changing_anything() {
+    let press = |button: Button<'_>, saved: Option<&str>| {
+        let fake = Fake::default();
+        let session = Session::new("1".into(), small_picture(), saved.map(str::to_string), 0);
+        let pressed = Press {
+            platform: &fake,
+            captures: &Captures::default(),
+            stop: Stops::default().confirmed(),
+            open: &|| true,
+            read_only: &|| true,
+        };
+        let answer = pressed.run(button, &Mutex::new(session), None);
+        (answer, fake.log.into_inner())
+    };
+    for button in [
+        Button::Copy,
+        Button::Save { stem: "Shot" },
+        Button::Delete,
+        Button::Wallpaper { stamp: "now" },
+        Button::Reveal { stem: "Shot" },
+    ] {
+        let (answer, log) = press(button, None);
+        assert_eq!(answer["message"], "Read-only mode is on", "{button:?}");
+        assert!(log.is_empty(), "{button:?} {log:?}");
+    }
+    // A file that is there may still be shown.
+    let (answer, _) = press(Button::Reveal { stem: "Shot" }, Some("/pictures/a.png"));
+    assert_ne!(answer["message"], "Read-only mode is on");
+}
+
+#[test]
+fn a_reminder_that_was_stopped_while_it_waited_is_not_set() {
+    let stops = Stops::default();
+    let stop = stops.confirmed();
+    let gate = Gate {
+        stop: &stop,
+        open: &|| true,
+        read_only: &|| false,
+    };
+    let kept = Cell::new(false);
+    let answer = perform(
+        &Fake::default(),
+        &gate,
+        Smart::Remind(NOW + 60_000),
+        |_, still| {
+            // "stop" comes while it waits for the list of timers.
+            stops.stop();
+            kept.set(still());
+            kept.get()
+        },
+    );
+    assert_eq!(answer, json!({ "ok": false, "message": "Stopped" }));
+    assert!(!kept.get());
+}
+
+#[test]
+fn studio_reads_copies_and_searches_the_text_of_the_picture() {
+    let words = |texts: &[&str]| Line {
+        words: texts
+            .iter()
+            .map(|text| Word {
+                text: (*text).to_string(),
+                bbox: Rect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 1.0,
+                    height: 1.0,
+                },
+            })
+            .collect(),
+    };
+    let read = text_found(&[words(&["Order", "42"]), words(&["shipped"])]);
+    assert_eq!(read["text"], "Order 42\nshipped");
+    assert_eq!(
+        text_found(&[])["message"],
+        "No text found in this screenshot."
+    );
+
+    let stops = Stops::default();
+    let stop = stops.confirmed();
+    let fake = Fake::default();
+    assert_eq!(copy_read_text(&fake, &stop, &|| false, "read")["ok"], true);
+    assert_eq!(
+        search_read_text(&fake, &stop, &|| false, "read")["ok"],
+        true
+    );
+    assert_eq!(
+        *fake.log.borrow(),
+        ["copy text read", "open https://www.bing.com/search?q=read"]
+    );
+    fake.log.borrow_mut().clear();
+    assert_eq!(
+        copy_read_text(&fake, &stop, &|| true, "read")["message"],
+        "Read-only mode is on"
+    );
+    assert_eq!(
+        search_read_text(&fake, &stop, &|| true, "read")["ok"],
+        false
+    );
+    stops.stop();
+    assert_eq!(copy_read_text(&fake, &stop, &|| false, "read")["ok"], false);
+    assert_eq!(
+        search_read_text(&fake, &stop, &|| false, "read")["ok"],
+        false
+    );
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
 }
 
 #[test]
@@ -1998,8 +2251,8 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
         session.save(Some(b"GIF89a"), "Beekeeper", &fake)["ok"],
         false
     );
-    assert_eq!(session.delete(&fake)["ok"], true);
-    assert_eq!(session.delete(&fake)["ok"], false);
+    assert_eq!(session.delete(&fake, &|| false)["ok"], true);
+    assert_eq!(session.delete(&fake, &|| false)["ok"], false);
     assert_eq!(
         *fake.log.borrow(),
         [

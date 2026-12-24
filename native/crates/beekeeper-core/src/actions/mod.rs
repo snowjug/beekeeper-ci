@@ -26,7 +26,7 @@ mod web;
 
 use confirm::Done;
 pub use confirm::{Confirmations, Pending, confirm, counted_down};
-pub use history::{HistoryBook, summarize};
+pub use history::{HistoryBook, Row, summarize};
 pub use notes::{Note, NoteBook};
 pub use platform::{
     Battery, Browser, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform,
@@ -357,6 +357,11 @@ impl Machine<'_> {
         read_only: &'r dyn Fn() -> bool,
         settings: &'r Value,
     ) -> Run<'r> {
+        // Each lock on its own: `submit` takes `recent` and then `last_answer` as it ends.
+        let last_answer = lock(self.last_answer)
+            .as_ref()
+            .map(|(_, text)| text.clone());
+        let conversation = lock(self.recent).cleared();
         Run {
             context,
             zone_name: self.zone_name,
@@ -371,11 +376,9 @@ impl Machine<'_> {
             notes: self.notes,
             confirms: self.confirms,
             ticket: self.ticket,
-            last_answer: lock(self.last_answer)
-                .as_ref()
-                .map(|(_, text)| text.clone()),
+            last_answer,
             recent: self.recent,
-            conversation: lock(self.recent).cleared(),
+            conversation,
             memory: self.memory,
             memory_on: settings["memory"]["enabled"] == true,
         }
@@ -402,6 +405,8 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     {
         return Err("Invalid input for assistant:submit".to_string());
     }
+    // Taken first: forgetting while this runs, even while its words are read, leaves nothing of it.
+    let conversation = lock(machine.recent).cleared();
     let turns = lock(machine.turns).clone();
     // "open that in brave" is answered with what "that" was written out; the history keeps the words that were asked.
     let written = context::refer_back(asked, &turns);
@@ -423,7 +428,10 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     // Hindi and Hinglish are read in their English rewriting (`english`); the model and the search get the words as said.
     let (mut intent, english) = commands::understand(text, &context);
     let read = english.as_deref().unwrap_or(text);
-    let run = machine.run(&context, &read_only, settings);
+    let run = Run {
+        conversation,
+        ..machine.run(&context, &read_only, settings)
+    };
     let rewritten_private = english.is_some() && commands::this_pc::keeps_said(text);
     // "search for cats and close Discord" does both. A rewriting may drop words that keep it all to this PC.
     let two = (!rewritten_private)
@@ -439,10 +447,16 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     let before = machine.revisions();
     // A button of a question that is gone ("open" and an app's key) is never searched for.
     let expired = source == "chip" && intent.is_none() && text.starts_with("open ");
+    // Several commands in turn: whose turn it is, and what "copy that" means after them.
+    let (mut turn_step, mut steps_said) = (0, None);
     let mut chosen = None;
     let mut outcome = match (&two, &several) {
         (Some(compound), _) => steps::search_then_step(read, compound, &run),
-        (None, Some(steps)) => steps::one_by_one(steps, &run),
+        (None, Some(steps)) => {
+            let done = steps::one_by_one(steps, &run);
+            (turn_step, steps_said) = (done.turn, done.answer);
+            done.outcome
+        }
         (None, None) if expired => open::expired_choice(&run),
         // No command: a ringing alarm's "stop", else the user's model, else a search.
         (None, None) if intent.is_none() => {
@@ -461,14 +475,14 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     if let Some(compound) = two {
         intent = Some(compound.step);
     } else if let Some(steps) = several {
-        intent = steps.into_iter().last().map(|(_, step)| step);
+        intent = steps.into_iter().nth(turn_step).map(|(_, step)| step);
     }
     if !machine.keep(before) {
         outcome = run.not_saved(outcome);
     }
     // What "repeat that" and "copy that" mean from now on: an answer that holds something private leaves nothing.
     let private = outcome.cards.iter().any(|card| card["sensitive"] == true);
-    let said = answer_text(&outcome.cards);
+    let said = steps_said.or_else(|| answer_text(&outcome.cards));
     let command_id = intent.as_ref().map(|intent| intent.id.to_string());
     let request = machine.ticket.number();
     let mut recent = lock(machine.recent);

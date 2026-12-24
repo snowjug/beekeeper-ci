@@ -13,11 +13,9 @@ use chrono::{Local, Utc};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
-use crate::circle;
 use crate::desk::{self, Desk};
 use crate::preferences;
 use crate::shell::{self, ASSISTANT, Shell};
-use crate::studio;
 
 /// Answers with the app's machine; `ticket` ends what runs, its helpers too.
 fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machine) -> T) -> T {
@@ -194,10 +192,6 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
             json!({ "cancelled": cancelled })
         }
         "app:openExternal" => json!(open(app, input["url"].as_str())),
-        channel if channel.starts_with("studio:") || channel == "capture:start" => {
-            studio::answer(app, channel, input)?
-        }
-        channel if channel.starts_with("circle:") => circle::answer(app, channel, input)?,
         // "command" buttons are submitted by the page; "path" ones open or show a picture that was taken.
         "assistant:cardAction" => {
             let action = &input["action"];

@@ -90,6 +90,10 @@ pub async fn ipc_slow(
     input: Option<Value>,
 ) -> Result<Value, String> {
     allow(window.label(), &channel)?;
+    // Taken as the request arrives, before it waits for a worker: a "stop" from here on ends what it asks, and what the
+    // overlay asks is about the one that is open now, never a later one.
+    let pressed = app.state::<Desk>().stops.confirmed();
+    let overlay = circle::open_id(&app);
     tauri::async_runtime::spawn_blocking(move || {
         let input = input.unwrap_or(Value::Null);
         match channel.as_str() {
@@ -148,7 +152,13 @@ pub async fn ipc_slow(
             }
             // What the overlay copies is held back as its other actions are.
             "app:copyText" if window.label() == circle::CIRCLE => {
-                circle::answer(&app, &channel, &input)
+                circle::answer(&app, &channel, &input, overlay.as_deref())
+            }
+            name if name.starts_with("circle:") => {
+                circle::answer(&app, &channel, &input, overlay.as_deref())
+            }
+            name if name.starts_with("studio:") || name == "capture:start" => {
+                studio::answer(&app, &channel, &input, pressed)
             }
             _ => ask::answer(&app, &channel, &input),
         }
@@ -267,9 +277,13 @@ pub fn ipc(
             let on = input["on"]
                 .as_bool()
                 .ok_or("Invalid input for guardian:setPrivate")?;
-            // What was said in a private session is forgotten as it ends.
-            if shell.set_private(on) && !on {
+            // What was said in a private session is forgotten as it ends; what the memory showed, at each change.
+            let was = shell.set_private(on);
+            if was && !on {
                 app.state::<Desk>().forget_conversation();
+            }
+            if was != on {
+                app.state::<Desk>().forget_shown_memories();
             }
             // The bar's lock and the settings' switch agree.
             let state = json!({ "privateSession": on });
@@ -282,10 +296,15 @@ pub fn ipc(
         "focus:status" => json!({ "active": false }),
         "speech:status" => app.state::<Speech>().status_for(role),
         "speech:ensurePack" => {
+            let state = app.state::<Speech>().ensure_pack(role, &input)?;
             listen::asked(&app, &input);
-            app.state::<Speech>().ensure_pack(role, &input)?
+            state
         }
-        "speech:cancelPack" => app.state::<Speech>().cancel_pack(role, &input)?,
+        "speech:cancelPack" => {
+            let state = app.state::<Speech>().cancel_pack(role, &input)?;
+            listen::paused(&app, &input);
+            state
+        }
         "os:openMicSettings" => {
             let app = app.clone();
             // Off the main thread: opening them can take a few seconds.
@@ -375,6 +394,10 @@ pub fn ipc(
             if reason == HideReason::Escape {
                 app.state::<Desk>().stop();
             }
+            // A click beside the bar puts its Cancel away, so a countdown to a shutdown is off.
+            if input["reason"] == "backdrop" {
+                app.state::<Desk>().disarm_power();
+            }
             shell::hide(app.app_handle(), reason);
             Value::Null
         }
@@ -383,6 +406,7 @@ pub fn ipc(
         }
         "circle:getSession"
         | "circle:ready"
+        | "circle:closing"
         | "circle:close"
         | "circle:stopAi"
         | "circle:stopTranslate" => {

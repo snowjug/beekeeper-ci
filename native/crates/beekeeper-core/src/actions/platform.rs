@@ -3,10 +3,11 @@
 
 use crate::actions::Ticket;
 use crate::apps::InstalledApp;
-use crate::llm::Provider;
+use crate::llm::{self, Provider};
 use crate::processes::RunningProcess;
 use crate::scroll::service::Shown;
 use crate::smart::Post;
+use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
@@ -112,16 +113,18 @@ impl Browser {
 pub trait Platform {
     /// Opens an http(s) address in the default browser; false when it could not.
     fn open_url(&self, url: &str) -> bool;
-    /// The saved key of a model server ("openai" or "llm:<id>") for its address.
-    fn model_key(&self, _name: &str, _address: &str) -> Option<String> {
-        None
+    /// The models to ask, best first (`llm::providers`), with the keys that the system keeps and the app's own model
+    /// server while it runs; without either, only a server on this PC that asks for no key.
+    fn providers(&self, settings: &Value) -> Vec<Provider> {
+        llm::providers(settings, |_, _| None, None)
     }
-    /// The model server that the app runs itself, while it does.
-    fn own_model(&self) -> Option<Provider> {
-        None
+    /// Writes down what a model had done, or asked to do (when, which command and Guardian's say; never its words), before
+    /// it is done; false when that could not be written, and the step is then not done.
+    fn record_model_step(&self, _step: &Value) -> bool {
+        true
     }
-    /// Posts the request and gives each line of the answer to `line` as it comes, until it says false or the request is
-    /// stopped; the HTTP status.
+    /// Posts the request and gives each line of a successful (2xx) answer to `line` as it comes, until it says false or
+    /// the request is stopped; the HTTP status. Nothing is sent for a stopped request.
     fn post_lines(
         &self,
         _post: &Post,

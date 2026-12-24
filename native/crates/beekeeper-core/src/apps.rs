@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 use fancy_regex::Regex;
 use icu_normalizer::{ComposingNormalizerBorrowed, DecomposingNormalizerBorrowed};
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 use crate::commands::words::{
     levenshtein, match_phrase, reads_exactly, similarity, strip_articles, typo_budget,
@@ -396,6 +397,28 @@ pub fn site_names() -> impl Iterator<Item = &'static str> {
     SITES
         .iter()
         .flat_map(|site| site.names.iter().map(String::as_str))
+}
+
+/// Whether `url` is a known site's own address, or the front page of one of their hosts: it carries nothing that anyone
+/// said.
+pub fn is_known_address(url: &str) -> bool {
+    let parts = |url: &str| {
+        let url = Url::parse(url).ok()?;
+        let plain = url.query().is_none()
+            && url.fragment().is_none()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.port().is_none();
+        let host = url.host_str()?;
+        let host = host.strip_prefix("www.").unwrap_or(host).to_string();
+        plain.then(|| (host, url.path().trim_end_matches('/').to_string()))
+    };
+    parts(url).is_some_and(|(host, path)| {
+        SITES
+            .iter()
+            .filter_map(|site| parts(&site.url))
+            .any(|(known, at)| known == host && (path.is_empty() || path == at))
+    })
 }
 
 /// The website that a spoken name refers to ("youtube", "google maps", "the reddit website").
