@@ -16,6 +16,17 @@ All notable changes to Beekeeper are documented here. The format follows
   push-to-talk, dictation, and the first commands (time, weather, the daily briefing, definitions, calculations, unit
   conversions, volume, brightness, media keys, screenshots with Capture Studio (Share; on Windows also Extract text and
   Hide sensitive info), also from its shortcut and the tray, and its scroll capture (Windows and Linux), Circle to Search
+  (Windows reads its text), timers, alarms, reminders, notes, opening, closing and switching apps, websites, system info,
+  dark mode, shutting down, restarting and sleep, the Recycle Bin, settings pages, "what can you do", "repeat that" and
+  "copy that"), the history with private sessions, saved workflows by their voice command, and arranging windows
+  (Windows, while it is on). It understands Hindi and Hinglish requests ("गाना रोको", "volume badha do",
+  "5 मिनट का टाइमर"), replying in English for now. Its tour and its bar can download the models it hears and speaks with
+  (checked against pinned checksums), and it uses the Electron app's where that has them. A command that no rule reads
+  can go to a model (your own key, Ollama, or a small one on your PC), which acts only while "Plan tasks" is on and as
+  Guardian allows. A command you often say as it stands runs as soon as you stop (read from your saved history, so
+  private sessions and Clear forget it). Much is not ported yet, and the installer still ships the app as before; what
+  works and what does not is in [native/PARITY.md](native/PARITY.md). Unit-tested and smoke-tested on Linux; not tried by
+  a person.
   (Windows reads its text), timers, alarms, reminders, notes, opening, closing and switching apps, websites, system info, dark
   conversions, volume, brightness, media keys, screenshots with Capture Studio, also from its shortcut and the tray, and
   its scroll capture (Windows and Linux), Circle to Search (Windows reads its text), timers, alarms, reminders, notes,
