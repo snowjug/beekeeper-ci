@@ -1,3 +1,4 @@
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import type { ModelView } from './modelFormat';
 
 export interface ModelCopy {
@@ -32,7 +33,7 @@ export function describeModelCopy(
         headline: 'Not downloaded yet',
         detail:
           kind === 'speech'
-            ? 'Or skip: you can type, and the Windows voice keeps reading answers.'
+            ? `Or skip: you can type, and the ${inNativeApp() ? 'system' : 'Windows'} voice keeps reading answers.`
             : 'Download it now, or skip and type your commands instead.',
       };
     case 'partial':

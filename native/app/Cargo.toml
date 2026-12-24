@@ -29,6 +29,7 @@ iana-time-zone = "0.1"
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = ["image-png", "macos-private-api", "tray-icon"] }
+tauri-plugin-autostart = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2"

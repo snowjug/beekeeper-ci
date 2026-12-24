@@ -11,10 +11,9 @@ use crate::commands::gallery;
 const MAX_SPOKEN_CHARS: usize = 3000;
 const PREVIEW_CHARS: usize = 100;
 
-/// Commands that are read but not run yet: help leaves them out, and settings-and-help, which opens what is not here.
-const NOT_LISTED: [&str; 20] = [
+/// Commands that are read but not run yet: help leaves them out, and settings-and-help, whose dashboard is not here.
+const NOT_LISTED: [&str; 19] = [
     "arrange-windows",
-    "briefing",
     "circle-to-search",
     "clipboard-history",
     "clipboard-writing",
@@ -35,17 +34,31 @@ const NOT_LISTED: [&str; 20] = [
     "workspace",
 ];
 
-/// The settings and the dashboard are not here yet; help shows what the app does.
+/// "open settings" opens the first-run screen, which has what this app can change; the dashboard is not here yet, and
+/// help shows what the app does.
 pub(super) fn help(slots: &Value, run: &Run) -> Outcome {
-    if slots["action"] != "help" {
-        return run.not_in_this_version();
-    }
-    let groups = gallery(|id| !NOT_LISTED.contains(&id));
-    Outcome {
-        cards: vec![run.card("gallery", json!({ "groups": groups }))],
-        speech: Some("Here's what I can do.".to_string()),
-        pin: true,
-        ..Outcome::default()
+    match slots["action"].as_str() {
+        Some("settings") if run.platform.open_setup() => Outcome {
+            cards: vec![run.status(
+                "neutral",
+                "settings",
+                "Opening the welcome tour",
+                Some("There is no settings window yet."),
+            )],
+            speech: Some("Opening the welcome tour.".to_string()),
+            auto_close_ms: Some(1200),
+            ..Outcome::default()
+        },
+        Some("help") => {
+            let groups = gallery(|id| !NOT_LISTED.contains(&id));
+            Outcome {
+                cards: vec![run.card("gallery", json!({ "groups": groups }))],
+                speech: Some("Here's what I can do.".to_string()),
+                pin: true,
+                ..Outcome::default()
+            }
+        }
+        _ => run.not_in_this_version(),
     }
 }
 

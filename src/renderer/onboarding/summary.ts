@@ -1,3 +1,4 @@
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import type { VoiceModelState } from '@shared/ipc/types';
 import type { VoiceLanguage } from '@shared/settings';
 import { shownWakePhrase } from '@shared/wake/phrase';
@@ -46,14 +47,18 @@ function microphoneItem(mic: MicOutcome): SummaryItem {
       return {
         id: 'microphone',
         label,
-        value: 'Didn’t hear anything — check it in Settings > Voice',
+        value: inNativeApp()
+          ? 'Didn’t hear anything — check your microphone'
+          : 'Didn’t hear anything — check it in Settings > Voice',
         tone: 'warn',
       };
     case 'problem':
       return {
         id: 'microphone',
         label,
-        value: 'Couldn’t open it — check Windows settings',
+        value: inNativeApp()
+          ? 'Couldn’t open it — check your system settings'
+          : 'Couldn’t open it — check Windows settings',
         tone: 'warn',
       };
     case 'skipped':

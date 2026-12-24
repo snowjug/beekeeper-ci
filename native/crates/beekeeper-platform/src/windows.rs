@@ -1,3 +1,4 @@
+use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -40,10 +41,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetCursorPos,
     GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW,
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW, SC_CLOSE,
-    SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow, WM_SYSCOMMAND,
+    SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SW_RESTORE, SW_SHOWNORMAL,
+    SetForegroundWindow, ShowWindow, SystemParametersInfoW, WM_SYSCOMMAND,
 };
 
-use crate::process::{run, spawn, stopped};
+use crate::process::{empty_counted, run, spawn, stopped};
 use crate::typing::TypingSystem;
 use crate::{
     Front, SystemPlatform, apps, parse, powershell, screen, shortcut, windows_scroll,
@@ -80,6 +82,25 @@ pub fn borderless(window: isize) {
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
+}
+
+pub(crate) fn set_wallpaper(path: &Path) -> Result<(), SystemError> {
+    let file: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    // SAFETY: the path ends with a zero and lives through the call, which reads it only.
+    let done = unsafe {
+        SystemParametersInfoW(
+            SPI_SETDESKWALLPAPER,
+            0,
+            file.as_ptr().cast_mut().cast(),
+            SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
+        )
+    };
+    if done == 0 {
+        return Err(failed(
+            "Windows did not let Beekeeper change the wallpaper.",
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn scroll_system() -> Result<Box<dyn ScrollSystem>, SystemError> {
@@ -816,27 +837,24 @@ fn failed(message: &str) -> SystemError {
     SystemError::new(ErrorKind::Failed, message)
 }
 
-pub(crate) fn empty_bin() -> Result<(), SystemError> {
-    if stopped() {
-        return Err(failed("Stopped."));
-    }
-    // SAFETY: the structure says its size, and is written by the call.
-    let (asked, items) = unsafe {
-        let mut info: SHQUERYRBINFO = std::mem::zeroed();
-        info.cbSize = std::mem::size_of::<SHQUERYRBINFO>() as u32;
-        let asked = SHQueryRecycleBinW(std::ptr::null(), &mut info);
-        (asked, info.i64NumItems)
-    };
-    // Emptying an empty bin fails.
-    if asked >= 0 && items == 0 {
-        return Ok(());
-    }
-    let flags = SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND;
-    // SAFETY: no window and no drive: every bin of the user.
-    if unsafe { SHEmptyRecycleBinW(std::ptr::null_mut(), std::ptr::null(), flags) } < 0 {
-        return Err(failed("Windows could not empty it."));
-    }
-    Ok(())
+pub(crate) fn empty_bin(go_on: &dyn Fn() -> bool) -> Result<(), SystemError> {
+    empty_counted(
+        || {
+            // SAFETY: the structure says its size, and is written by the call.
+            unsafe {
+                let mut info: SHQUERYRBINFO = std::mem::zeroed();
+                info.cbSize = std::mem::size_of::<SHQUERYRBINFO>() as u32;
+                let asked = SHQueryRecycleBinW(std::ptr::null(), &mut info);
+                (asked >= 0).then_some(info.i64NumItems)
+            }
+        },
+        go_on,
+        || {
+            let flags = SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND;
+            // SAFETY: no window and no drive: every bin of the user.
+            unsafe { SHEmptyRecycleBinW(std::ptr::null_mut(), std::ptr::null(), flags) >= 0 }
+        },
+    )
 }
 
 pub(crate) fn power(action: PowerAction) -> Result<(), SystemError> {

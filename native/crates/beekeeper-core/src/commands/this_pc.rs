@@ -825,6 +825,24 @@ macro_rules! line_end {
         r#"(?=\s*$|\s+(?:file\s+"|[\^~]|[\w.]*(?:error|exception|warning|interrupt|exit|iteration)\b))"#
     };
 }
+// A division between two values ("x / total"), which a comment's "explain" or "find" does not make a path: after a verb, or
+// in a comment that reads or names a file, a "/" is one.
+fragment!(
+    division,
+    concat!(
+        r"(?<=[\w)\]]\x20)(?<!\b(?:at|in|of|from|to|the|a|an|view|display|see|find|get|",
+        openers!(),
+        "|",
+        reads!(),
+        "|",
+        file_verbs!(),
+        r")\x20)(?<!#.*\b(?:",
+        reads!(),
+        "|",
+        file_verbs!(),
+        r"|view|display|see|files?|documents?|folders?|paths?|named|called|contents)(?![\w(]).*)\/(?=\x20[\w(])"
+    )
+);
 // A root path on a line of code: a pattern's escapes, a quoted quote and a slash before a space ("x / total") are the
 // code's ("split on \n", 'it\'s'), unless a word of a comment reads or acts on them.
 fragment!(
@@ -844,7 +862,9 @@ fragment!(
         reads!(),
         "|",
         file_verbs!(),
-        r"|view|display|see|find|get|contents\s+of)(?![\w(]).*))",
+        r"|view|display|see|find|get|contents\s+of)(?![\w(]).*)(?!",
+        division!(),
+        "))",
         root_file!()
     )
 );
@@ -890,15 +910,89 @@ macro_rules! place_within {
         r"\s(?:in|from|inside|within|of|on|to|into|under)\s+(?:(?:the|my|our|your|this|that)\s+)?(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive)(?=[\\/\s.,;:?!]|$)"
     };
 }
-// A path as a program writes it: quoted, or up to a space. An apostrophe between letters is a name's ("John's"), not the
-// end of the quote, as Node quotes a path as it is.
+// Words that start another request after an apostrophe ("…\app.js'read '…") or inside what follows one.
+fragment!(
+    request_words,
+    concat!(
+        r"then|also|but|so|now|please|tell|give|find|search|get|what|how|why|is|are|can|does|do|view|display|see|my|our|your|me|",
+        openers!(),
+        "|",
+        reads!(),
+        "|",
+        file_verbs!()
+    )
+);
+// Where such a word ends.
+fragment!(word_ends, r#"(?=[\s'"(\\/]|$)"#);
+// After an apostrophe, these start another request ("…\app.js'and read '…"), not the rest of a name.
+fragment!(
+    next_request,
+    concat!(r"(?:and|or|", request_words!(), ")", word_ends!())
+);
+// A profile folder's name, which after a plural's apostrophe is a folder's only as the first word ("Students'
+// Documents\…", not "reports' peruse documents\…").
+fragment!(
+    profile_word,
+    r"(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive)"
+);
+// A word of a folder's name, apostrophes of its own too ("parents'").
+fragment!(
+    folder_word,
+    r#"(?:[^\s'"\\/]|'(?=[^\s'"\\/])|(?<=s)'(?=\s))+"#
+);
+// A plural's apostrophe before a space ("Students' work\lesson.py", "Students' and parents' night\…"), where the path goes
+// on: up to three folder words, none of them a request's, then a separator.
+fragment!(
+    plural_apostrophe,
+    concat!(
+        r"(?<=s)'(?=\s)(?=(?:\s+",
+        profile_word!(),
+        r"(?![^\s\\/]))?(?:\s+(?!(?:",
+        request_words!(),
+        ")",
+        word_ends!(),
+        "|",
+        profile_word!(),
+        r"(?![^\s\\/]))",
+        folder_word!(),
+        r"){0,3}[\\/])"
+    )
+);
+// An apostrophe inside a name ("John's", "90's", "José's", a plural's), which ends no quote: in a word, nothing that
+// parts words stands on either side.
+fragment!(
+    inner_apostrophe,
+    concat!(
+        r#"(?:(?<=[^\s'"\\/.,;:!?()<>|*=-])'(?!"#,
+        next_request!(),
+        r#")(?=[^\s'"\\/.,;:!?()<>|*=-])|"#,
+        plural_apostrophe!(),
+        ")"
+    )
+);
+// A closing quote: never after a space, which only opens one (no name of Windows ends with a space).
+fragment!(closing, r"(?<!\s)'");
+// A path as a program writes it: quoted, or up to a space. An apostrophe inside a word is a name's, not the end of the
+// quote, as Node quotes a path as it is.
 fragment!(
     written,
-    r#"(?:"[^"]*"|'(?:[^']|(?<=[a-z])'(?=[a-z]))*'|[^\s"',]+)"#
+    concat!(
+        r#"(?:"[^"]*"|'(?:[^']|"#,
+        inner_apostrophe!(),
+        ")*",
+        closing!(),
+        r#"|[^\s"',]+)"#
+    )
 );
 fragment!(
     quoted_path,
-    r#"(?:"[^"]*"|'(?:[^']|(?<=[a-z])'(?=[a-z]))*')"#
+    concat!(
+        r#"(?:"[^"]*"|'(?:[^']|"#,
+        inner_apostrophe!(),
+        ")*",
+        closing!(),
+        ")"
+    )
 );
 // The app runs on Windows alone; on macOS and Linux, a path into a home folder, a mounted drive or a temporary folder
 // is the user's, as a drive's path is on Windows, and so is any whole path said after a word for reading or acting.
@@ -1027,7 +1121,12 @@ patterns! {
     AS_A_TYPE = r"\btype\s+'(?:typeof\s+)?(?:[\w$.]+<(?:typeof\s+)?)*$";
     READ_PROPERTY = r"(?<=\(reading )'[^']*'(?=\))";
     // The literals that a program quotes, as the records above pair them (Python's with its prefix).
-    LITERALS = r#""[^"]*"|(?<![a-z])[rbfu]{0,2}'(?:[^']|(?<=[a-z])'(?=[a-z]))*'"#;
+    LITERALS = concat!(
+        r#""[^"]*"|(?<![a-z])[rbfu]{0,2}'(?:[^']|"#,
+        inner_apostrophe!(),
+        ")*",
+        closing!()
+    );
     // A literal that starts with a rooted path is that one path, unless a request runs on after it (`GOES_ON`: "c:\…; is
     // the price in documents/… ?").
     ROOTED = r"^(?:[a-z]:|\\\\|~|%[\w()]+%|\.{1,2})[\\/]";
@@ -1131,7 +1230,13 @@ patterns! {
     ERROR_NAMES = r"(?:[a-z_]+\.)*[a-z_]*(?:error|exception)\b";
     ERROR_CODES = r"\b[a-z]+-[a-z]+(?=\s*:)|\be(?:acces|noent|perm|busy|exist|notempty|isdir|notdir|mfile|nfile|rofs|io|inval)\b|\b[a-z]{1,4}\d{2,6}\b|\b\d+\b";
     A_WORD = r"[a-z]+(?:'[a-z]+)?";
-    QUOTED_IN_MESSAGE = r#"(?<![a-z])'(?:[^']|(?<=[a-z])'(?=[a-z]))*'(?![a-z])|"[^"]*""#;
+    QUOTED_IN_MESSAGE = concat!(
+        r#"(?<![a-z])'(?:[^']|"#,
+        inner_apostrophe!(),
+        ")*",
+        closing!(),
+        r#"(?![a-z])|"[^"]*""#
+    );
     SECOND_PATH = concat!(
         r#"(?<=[\s,&+=(])['"(]?(?:[a-z]:[\\/]|[a-z]:(?=[^\s\\/])|~[\\/]|%[\w()]+%[\\/]|\\\\|//|(?<![\\/]my\s)"#,
         relative_path!(),

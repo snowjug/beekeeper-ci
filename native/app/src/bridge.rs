@@ -17,6 +17,7 @@ use crate::ask;
 use crate::desk::{self, Desk};
 use crate::dictation;
 use crate::glow;
+use crate::onboarding;
 use crate::shell::{self, Shell};
 use crate::speech::{self, Speech};
 use crate::studio;
@@ -87,6 +88,17 @@ pub async fn ipc_slow(
         match channel.as_str() {
             "speech:removePack" => app.state::<Speech>().remove_pack(window.label(), &input),
             "voice:modelRemove" => app.state::<Wake>().remove_model(&app),
+            "settings:update" => shell::change_settings(&app, window.label(), &input),
+            // This app has no settings window: the first-run screen has what it can change.
+            "window:openSettings" => onboarding::open(&app)
+                .map(|()| Value::Null)
+                .map_err(|error| error.to_string()),
+            "onboarding:finish" => {
+                let done = json!({ "onboarding": { "completed": true } });
+                shell::change_settings(&app, window.label(), &done)?;
+                shell::on_main(&app, onboarding::close);
+                Ok(Value::Null)
+            }
             _ => ask::answer(&app, &channel, &input),
         }
     })
@@ -219,6 +231,7 @@ pub fn ipc(
         "voice:modelEnsure" => app.state::<Wake>().ensure_model(&app),
         "voice:modelCancel" => app.state::<Wake>().cancel_model(),
         "hive:tasks" => json!([]),
+        "hotkeys:status" => shell::hotkey_status(&app),
         "assistant:awaitsAnswer" => {
             let desk = app.state::<Desk>();
             let turns = desk.turns.lock().unwrap_or_else(PoisonError::into_inner);

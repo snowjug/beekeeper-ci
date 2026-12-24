@@ -12,25 +12,28 @@ use beekeeper_core::bar::{
     theme,
 };
 use beekeeper_core::dictation::controller::{Cancel, Source};
-use beekeeper_core::hotkeys::{SHORTCUTS, shortcut_of, takes_screenshot};
+use beekeeper_core::hotkeys::{self, SHORTCUTS, shortcut_of, takes_screenshot};
 use beekeeper_core::security::own_page;
 use beekeeper_core::{commands, ipc, settings};
 use beekeeper_platform::SystemPlatform;
 use beekeeper_platform::documents;
+use chrono::Utc;
 use serde_json::{Value, json};
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::NewWindowResponse;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Theme, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, Window, WindowEvent,
+    WebviewWindowBuilder, Window, WindowEvent, Wry,
 };
+use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::desk::{self, Desk};
 use crate::dictation;
 use crate::glow;
 use crate::microphone;
+use crate::onboarding::{self, ONBOARDING};
 use crate::speech::Speech;
 use crate::studio::{self, STUDIO, Studio};
 use crate::wake::Wake;
@@ -206,6 +209,12 @@ fn revoke_microphone(app: &AppHandle) {
     {
         eprintln!("The page that may record could not be loaded anew: {error}");
     }
+    if let Some(window) = app.get_webview_window(ONBOARDING) {
+        forget_page(app, ONBOARDING);
+        if let Err(error) = window.reload() {
+            eprintln!("The first-run screen could not be loaded anew: {error}");
+        }
+    }
 }
 
 /// Puts the window on the screen that the pointer is on, or nearest to it.
@@ -374,9 +383,42 @@ pub fn appearance(app: &AppHandle) -> Value {
 fn repaint(app: &AppHandle) {
     app.state::<Shell>().looks.fetch_add(1, Ordering::SeqCst);
     send(app, ASSISTANT, "theme:changed", appearance(app));
-    if app.get_webview_window(STUDIO).is_some() {
-        send(app, STUDIO, "theme:changed", appearance(app));
+    for page in other_pages(app) {
+        send(app, page, "theme:changed", appearance(app));
     }
+}
+
+/// The windows besides the bar's that hear of the settings and the look while they are there.
+fn other_pages(app: &AppHandle) -> impl Iterator<Item = &'static str> {
+    [STUDIO, ONBOARDING]
+        .into_iter()
+        .filter(|page| app.get_webview_window(page).is_some())
+}
+
+/// `settings:update`, also for the tray's wake-word switch: written into the settings file and applied at once; the
+/// settings as the window of `role` sees them.
+pub fn change_settings(app: &AppHandle, role: &str, patch: &Value) -> Result<Value, String> {
+    let file = settings_file().ok_or("There is no folder for the settings.")?;
+    let (next, written) = documents::change_settings(&file, patch, Utc::now().timestamp_millis())?;
+    // Turned on, the wake word gets its model, which it can't listen without.
+    if patch["voice"]["wakeWord"] == true {
+        app.state::<Wake>().ensure_model(app);
+    }
+    let applied = next.clone();
+    on_main(app, move |app| apply_settings(app, applied));
+    written.map_err(|error| format!("Your change couldn't be saved: {}", error.kind()))?;
+    Ok(settings::view_for(
+        role,
+        &settings::for_native(next),
+        |_| false,
+    ))
+}
+
+/// `hotkeys:status`: each shortcut of the settings and whether it is registered.
+pub fn hotkey_status(app: &AppHandle) -> Value {
+    let settings = app.state::<Shell>().settings();
+    let held = |accelerator: &str| app.global_shortcut().is_registered(accelerator);
+    hotkeys::status(&settings, held)
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
@@ -517,10 +559,97 @@ fn unregister_shortcuts(app: &AppHandle, settings: &Value) {
     }
 }
 
+/// The tray's switch of the wake word, kept in step with the settings.
+struct WakeSwitch(CheckMenuItem<Wry>);
+
+fn wake_word_on(settings: &Value) -> bool {
+    settings["voice"]["wakeWord"] == true
+}
+
+fn show_wake_switch(app: &AppHandle, settings: &Value) {
+    if let Some(switch) = app.try_state::<WakeSwitch>()
+        && let Err(error) = switch.0.set_checked(wake_word_on(settings))
+    {
+        eprintln!("The tray could not show the wake word: {error}");
+    }
+}
+
+/// The menu has ticked or cleared the box already: the choice is written as the first-run screen writes it.
+fn switch_wake_word(app: &AppHandle) {
+    let on = app.state::<WakeSwitch>().0.is_checked().unwrap_or(false);
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let patch = json!({ "voice": { "wakeWord": on } });
+        if let Err(why) = change_settings(&app, ASSISTANT, &patch) {
+            desk::notify(&app, "Beekeeper", &why);
+        }
+        // Queued after the change is applied: the box shows what holds.
+        on_main(&app, |app| {
+            show_wake_switch(app, &app.state::<Shell>().settings())
+        });
+    });
+}
+
+/// The menu has ticked or cleared the box already: the program is made to start at sign-in, or not, to match.
+fn switch_autostart(app: &AppHandle, switch: &CheckMenuItem<Wry>) {
+    let on = switch.is_checked().unwrap_or(false);
+    let autostart = app.autolaunch();
+    let done = if on {
+        autostart.enable()
+    } else {
+        autostart.disable()
+    };
+    if let Err(error) = done {
+        desk::notify(
+            app,
+            "Beekeeper",
+            &format!("It couldn't be changed: {error}"),
+        );
+        if let Err(error) = switch.set_checked(!on) {
+            eprintln!("The tray could not show the start at sign-in: {error}");
+        }
+    }
+}
+
+/// The first-run screen again, the only settings that this app has a window for. It is not built inside an event
+/// handler, where WebView2 deadlocks.
+fn open_tour(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = onboarding::open(&app) {
+            eprintln!("The first-run screen could not be opened: {error}");
+        }
+    });
+}
+
 fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
     let screenshot = MenuItem::with_id(app, "capture", "Capture screen", true, None::<&str>)?;
     let dictate = MenuItem::with_id(app, "dictate", "Start dictation", true, None::<&str>)?;
+    let on = wake_word_on(&app.state::<Shell>().settings());
+    let wake = CheckMenuItem::with_id(
+        app,
+        "wake",
+        "Listen for the wake word",
+        true,
+        on,
+        None::<&str>,
+    )?;
+    let tour = MenuItem::with_id(app, "tour", "Welcome tour", true, None::<&str>)?;
+    // The system's own registration is what it shows: the Electron app's setting starts that app, not this one.
+    let at_login = CheckMenuItem::with_id(
+        app,
+        "autostart",
+        if cfg!(windows) {
+            "Start with Windows"
+        } else {
+            "Start at login"
+        },
+        true,
+        app.autolaunch().is_enabled().unwrap_or(false),
+        None::<&str>,
+    )?;
+    let login_switch = at_login.clone();
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -529,17 +658,25 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             &screenshot,
             &dictate,
             &PredefinedMenuItem::separator(app)?,
+            &wake,
+            &tour,
+            &at_login,
+            &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
     )?;
+    app.manage(WakeSwitch(wake));
     let mut tray = TrayIconBuilder::new()
         .tooltip("Beekeeper")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id().as_ref() {
+        .on_menu_event(move |app, event| match event.id().as_ref() {
             "open" => toggle(app, "tray"),
             "capture" => capture(app),
             "dictate" => dictation::toggle(app, Source::Tray),
+            "wake" => switch_wake_word(app),
+            "tour" => open_tour(app),
+            "autostart" => switch_autostart(app, &login_switch),
             "quit" => desk::quit(app),
             _ => {}
         })
@@ -573,6 +710,7 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
         register_shortcut(app);
     }
     app.state::<Wake>().apply(app, &settings);
+    show_wake_switch(app, &settings);
     if old["voice"]["microphoneAllowed"] != false && settings["voice"]["microphoneAllowed"] == false
     {
         revoke_microphone(app);
@@ -586,9 +724,9 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     }
     let view = settings::view_for(ASSISTANT, &settings, |_| false);
     send(app, ASSISTANT, "settings:changed", view);
-    if app.get_webview_window(STUDIO).is_some() {
-        let view = settings::view_for(STUDIO, &settings, |_| false);
-        send(app, STUDIO, "settings:changed", view);
+    for page in other_pages(app) {
+        let view = settings::view_for(page, &settings, |_| false);
+        send(app, page, "settings:changed", view);
     }
 }
 
@@ -612,6 +750,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let dictating = app.clone();
     app.state::<SystemPlatform>()
         .dictate_with(move || dictation::toggle(&dictating, Source::Voice));
+    let tour = app.clone();
+    app.state::<SystemPlatform>()
+        .setup_with(move || open_tour(&tour));
     create_assistant(app)?;
     if let Err(error) = glow::create(app) {
         eprintln!("There is no listening glow: {error}");
@@ -641,6 +782,11 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     }
     app.state::<Wake>()
         .apply(app, &app.state::<Shell>().settings());
+    if app.state::<Shell>().settings()["onboarding"]["completed"] != true
+        && let Err(error) = onboarding::open(app)
+    {
+        eprintln!("The first-run screen could not be opened: {error}");
+    }
     if let Some(file) = settings_file() {
         watch::run(app.clone(), file);
     }

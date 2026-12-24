@@ -1,3 +1,4 @@
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { MIC_ERROR_HELP } from '@renderer/lib/voice/mic';
 import type { MicTestState } from './types';
 
@@ -20,7 +21,12 @@ export function describeMicStatus(state: MicTestState): MicStatus {
         text: 'Press “Allow & test microphone”, then say something.',
       };
     case 'requesting':
-      return { tone: 'active', text: 'Waiting for Windows to open your microphone…' };
+      return {
+        tone: 'active',
+        text: inNativeApp()
+          ? 'Waiting to open your microphone…'
+          : 'Waiting for Windows to open your microphone…',
+      };
     case 'listening':
       return { tone: 'active', text: 'Say something…' };
     case 'heard':

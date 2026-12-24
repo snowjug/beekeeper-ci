@@ -407,7 +407,7 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
         "studio:assist" => json!({
             "ok": false, "task": input["task"], "message": "Not in this version yet."
         }),
-        "studio:copy" | "studio:save" | "studio:delete" | "studio:share" => {
+        "studio:copy" | "studio:save" | "studio:delete" | "studio:share" | "studio:wallpaper" => {
             let studio = app.state::<Studio>();
             let mut open = studio.lock();
             let Some(open) = open
@@ -425,6 +425,11 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
                 "studio:save" if input["saveAs"] == true => not_yet(),
                 "studio:save" => open.session.save(edit.as_deref(), &stem, platform.inner()),
                 "studio:delete" => open.session.delete(platform.inner()),
+                "studio:wallpaper" => {
+                    let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
+                    open.session
+                        .wallpaper(edit.as_deref(), &stamp, platform.inner())
+                }
                 _ if input["target"] == "reveal" => {
                     open.session
                         .reveal(edit.as_deref(), &stem, platform.inner())
@@ -433,7 +438,7 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
             }
         }
         "studio:scroll" => scroll(app, input),
-        "studio:pin" | "studio:wallpaper" | "studio:copyText" | "studio:searchText" => not_yet(),
+        "studio:pin" | "studio:copyText" | "studio:searchText" => not_yet(),
         "capture:start" => {
             take(app)?;
             Value::Null
