@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::Platform;
 use beekeeper_core::apps::site_names;
-use beekeeper_core::hotwords::{hotwords, past_names};
+use beekeeper_core::hotwords::{PastNames, hotwords};
 use beekeeper_core::listener::Audio;
 use beekeeper_core::listening::{Event, Listening, Recorded, judge};
 use beekeeper_core::pace::Pace;
@@ -102,8 +102,8 @@ pub struct Ears {
     loading: Arc<AtomicBool>,
     /// The last wake: when, and how long before it the phrase had ended.
     woke: Mutex<Option<(Instant, u32)>>,
-    /// The names in past requests, with the number of rows and the newest row they were worked out from.
-    past: Mutex<(usize, String, Vec<String>)>,
+    /// The names in past requests, as read from the saved history.
+    past: Mutex<PastNames>,
     /// A Whisper download asked for the listening model with it.
     for_download: AtomicBool,
 }
@@ -150,7 +150,7 @@ impl Ears {
         *lock(&self.woke) = Some((Instant::now(), ago_ms));
     }
 
-    /// The names in past requests, worked out again only when the history changes.
+    /// The names in past requests; only rows new since the last time are read.
     fn past_names(&self, app: &AppHandle) -> Vec<String> {
         let Some(desk) = app.try_state::<Desk>() else {
             return Vec::new();
@@ -158,15 +158,8 @@ impl Ears {
         if !app.state::<Shell>().keeps_history() {
             return Vec::new();
         }
-        let (rows, total) = lock(&desk.history).list(None, None);
-        let newest = rows.first().and_then(|row| row["id"].as_str());
-        let newest = newest.unwrap_or_default().to_string();
-        let mut past = lock(&self.past);
-        if past.0 != total || past.1 != newest {
-            let names = past_names(&rows, &Local, Utc::now().timestamp_millis());
-            *past = (total, newest, names);
-        }
-        past.2.clone()
+        let (rows, _) = lock(&desk.history).list(None, None);
+        lock(&self.past).names(&rows, &Local, Utc::now().timestamp_millis())
     }
 
     /// How far back the listening that starts now begins: from the end of a wake phrase just said.
@@ -281,6 +274,16 @@ pub fn warm(app: &AppHandle) {
     let checked = std::env::var_os("BEEKEEPER_MIC_WAV").is_some();
     if ears.packs.folder(LISTENING_PACK).is_some() {
         ears.load();
+        // The first reading of a long history takes a moment: done now, not at the first listening.
+        let ready = app.clone();
+        let spawned = thread::Builder::new()
+            .name("past-names".into())
+            .spawn(move || {
+                ready.state::<Ears>().past_names(&ready);
+            });
+        if let Err(error) = spawned {
+            eprintln!("The first request may be slow: {error}");
+        }
     } else if checked || voice["wakeWord"] == true || ears.for_download.load(Ordering::Acquire) {
         ears.packs.ensure(LISTENING_PACK);
     } else {

@@ -54,42 +54,58 @@ const MOST_NAMES: usize = 50;
 /// What was heard this often was heard right: a mishearing would not be repeated.
 const HEARD_ENOUGH: u32 = 3;
 
-/// The names in past requests (`history.json` rows, newest first): those he typed, spelled as he means them, then those
-/// he has said often enough.
-pub fn past_names(rows: &[Value], zone: &dyn Zone, now: i64) -> Vec<String> {
-    // Each name with whether it was typed, how often it came and where the newest of them is.
-    let mut names: Vec<(String, bool, u32, usize)> = Vec::new();
-    let mut places: HashMap<String, usize> = HashMap::new();
-    for (at, row) in rows.iter().enumerate() {
-        let (Some(text), typed) = (row["text"].as_str(), row["source"] == "text") else {
-            continue;
-        };
-        let context = Context {
-            now,
-            zone,
-            heard: !typed,
-            turns: &[],
-        };
-        let Some(intent) = commands::parse(text, &context) else {
-            continue;
-        };
-        let Some(name) = intent.slots["query"].as_str() else {
-            continue;
-        };
-        let name = name.trim().to_lowercase();
-        if !NAMING.contains(&intent.id) || name.split_whitespace().count() > MOST_NAME_WORDS {
-            continue;
+/// The names in past requests, each row read once: parsing 200 of them takes a third of a second.
+#[derive(Debug, Default)]
+pub struct PastNames {
+    /// By the row's id, the name it has, if any.
+    read: HashMap<String, Option<String>>,
+}
+
+impl PastNames {
+    /// The names in `history.json` rows (newest first): those he typed, spelled as he means them, then those he has said
+    /// often enough.
+    pub fn names(&mut self, rows: &[Value], zone: &dyn Zone, now: i64) -> Vec<String> {
+        let mut read = HashMap::with_capacity(rows.len());
+        // Each name with whether it was typed, how often it came and where the newest of them is.
+        let mut names: Vec<(String, bool, u32, usize)> = Vec::new();
+        let mut places: HashMap<String, usize> = HashMap::new();
+        for (at, row) in rows.iter().enumerate() {
+            let typed = row["source"] == "text";
+            let id = row["id"].as_str().unwrap_or_default();
+            let name = match self.read.remove(id) {
+                Some(known) => known,
+                None => name_in(row, typed, zone, now),
+            };
+            if !id.is_empty() {
+                read.insert(id.to_string(), name.clone());
+            }
+            let Some(name) = name else { continue };
+            let place = *places.entry(name.clone()).or_insert_with(|| {
+                names.push((name, false, 0, at));
+                names.len() - 1
+            });
+            names[place].1 |= typed;
+            names[place].2 += 1;
         }
-        let place = *places.entry(name.clone()).or_insert_with(|| {
-            names.push((name, false, 0, at));
-            names.len() - 1
-        });
-        names[place].1 |= typed;
-        names[place].2 += 1;
+        // Rows that are gone (deleted, cleared) are forgotten.
+        self.read = read;
+        names.retain(|(_, typed, times, _)| *typed || *times >= HEARD_ENOUGH);
+        names.sort_by_key(|&(_, typed, times, newest)| (!typed, std::cmp::Reverse(times), newest));
+        names.into_iter().take(MOST_NAMES).map(|n| n.0).collect()
     }
-    names.retain(|(_, typed, times, _)| *typed || *times >= HEARD_ENOUGH);
-    names.sort_by_key(|&(_, typed, times, newest)| (!typed, std::cmp::Reverse(times), newest));
-    names.into_iter().take(MOST_NAMES).map(|n| n.0).collect()
+}
+
+fn name_in(row: &Value, typed: bool, zone: &dyn Zone, now: i64) -> Option<String> {
+    let context = Context {
+        now,
+        zone,
+        heard: !typed,
+        turns: &[],
+    };
+    let intent = commands::parse(row["text"].as_str()?, &context)?;
+    let name = intent.slots["query"].as_str()?.trim().to_lowercase();
+    (NAMING.contains(&intent.id) && name.split_whitespace().count() <= MOST_NAME_WORDS)
+        .then_some(name)
 }
 
 fn capital(word: &str) -> String {
@@ -106,20 +122,23 @@ mod tests {
 
     #[test]
     fn past_names_are_those_typed_and_those_said_often() {
-        let row = |text: &str, source: &str| json!({ "text": text, "source": source });
+        let row = |id: &str, text: &str, source: &str| json!({ "id": id, "text": text, "source": source });
         let rows = [
-            row("open obsidian", "voice"),
-            row("open zerodha", "voice"),
-            row("open obsidian", "voice"),
-            row("play arijit singh on youtube", "text"),
-            row("open obsidian", "voice"),
-            row("search for cheap flights to delhi tomorrow", "text"),
-            row("what time is it", "text"),
+            row("g", "open obsidian", "voice"),
+            row("f", "open zerodha", "voice"),
+            row("e", "open obsidian", "voice"),
+            row("d", "play arijit singh on youtube", "text"),
+            row("c", "open obsidian", "voice"),
+            row("b", "search for cheap flights to delhi tomorrow", "text"),
+            row("a", "what time is it", "text"),
         ];
+        let mut past = PastNames::default();
         assert_eq!(
-            past_names(&rows, &chrono::Utc, 0),
+            past.names(&rows, &chrono::Utc, 0),
             ["arijit singh", "obsidian"]
         );
+        // A deleted row is forgotten with it.
+        assert_eq!(past.names(&rows[4..], &chrono::Utc, 0), [""; 0]);
     }
 
     #[test]
