@@ -1,3 +1,4 @@
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController, useStudio } from './context';
 import { Menu, type MenuEntry } from './Menu';
 import { Pill, ToolButton } from './ui';
@@ -9,6 +10,8 @@ export function TopBar() {
   const assist = useStudio((state) => state.actions.assist);
   // While the picture is being changed, what is found in it would be where it was, not where it is.
   const changing = useStudio((state) => state.actions.edit === 'busy');
+  // The Rust app has no Photo assist, wallpaper or "Save as" yet.
+  const native = inNativeApp();
 
   const assistEntries: MenuEntry[] = [
     {
@@ -26,12 +29,16 @@ export function TopBar() {
   ];
 
   const moreEntries: MenuEntry[] = [
-    {
-      id: 'save-as',
-      label: 'Save as…',
-      icon: 'download',
-      onSelect: () => void controller.save(true),
-    },
+    ...(native
+      ? []
+      : [
+          {
+            id: 'save-as',
+            label: 'Save as…',
+            icon: 'download' as const,
+            onSelect: () => void controller.save(true),
+          },
+        ]),
     {
       id: 'open-folder',
       label: 'Open screenshots folder',
@@ -62,31 +69,35 @@ export function TopBar() {
   return (
     <div className="flex items-center justify-between gap-3">
       <div className="flex items-center gap-2">
-        <Menu
-          id="assist"
-          label="Photo assist"
-          placement="bottom-start"
-          entries={assistEntries}
-          trigger={({ open, toggle }) => (
+        {native ? null : (
+          <>
+            <Menu
+              id="assist"
+              label="Photo assist"
+              placement="bottom-start"
+              entries={assistEntries}
+              trigger={({ open, toggle }) => (
+                <Pill
+                  icon="sparkle"
+                  busy={assist === 'busy'}
+                  disabled={changing}
+                  menu={{ open }}
+                  testId="pill-assist"
+                  onClick={toggle}
+                >
+                  Photo assist
+                </Pill>
+              )}
+            />
             <Pill
-              icon="sparkle"
-              busy={assist === 'busy'}
-              disabled={changing}
-              menu={{ open }}
-              testId="pill-assist"
-              onClick={toggle}
+              busy={wallpaper === 'busy'}
+              testId="pill-wallpaper"
+              onClick={() => void controller.setWallpaper()}
             >
-              Photo assist
+              Set as wallpaper
             </Pill>
-          )}
-        />
-        <Pill
-          busy={wallpaper === 'busy'}
-          testId="pill-wallpaper"
-          onClick={() => void controller.setWallpaper()}
-        >
-          Set as wallpaper
-        </Pill>
+          </>
+        )}
       </div>
       <Menu
         id="more"
