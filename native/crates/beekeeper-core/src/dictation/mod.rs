@@ -166,6 +166,13 @@ pub fn listening_reads(settings: &Value, whisper: bool) -> bool {
     }
 }
 
+/// Whether the app's listening reads again with Whisper what may not be English: not where the voice is set to English,
+/// nor what a dictation set to English hears.
+pub fn reads_again(settings: &Value, dictating: bool) -> bool {
+    settings["voice"]["language"] != "en"
+        && !(dictating && settings["dictation"]["language"] == "en")
+}
+
 /// What a failed transcription shows.
 pub fn transcribe_error_message(error: &str) -> &'static str {
     static NO_MODEL: LazyLock<Regex> = LazyLock::new(|| {

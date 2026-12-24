@@ -8,7 +8,7 @@ use beekeeper_core::dictation::controller::{
     Alarm, Cancel, Dictation, Phase, Ports, Source, Target, Timer, Typed,
 };
 use beekeeper_core::dictation::text::post_process;
-use beekeeper_core::dictation::{listening_reads, messages, privileged};
+use beekeeper_core::dictation::{listening_reads, messages, privileged, reads_again};
 use serde_json::{Value, json};
 
 const EDITOR: Target = Target { id: 7, pid: 70 };
@@ -1014,6 +1014,16 @@ fn the_app_hears_a_dictation_only_in_a_language_that_it_reads() {
         reads("auto", "en", false),
         "without Whisper, English is better than nothing"
     );
+    // What is heard is read again with Whisper in the voice's language, but not a dictation set to English.
+    let again = |dictation: &str, voice: &str, dictating| {
+        let settings =
+            json!({ "dictation": { "language": dictation }, "voice": { "language": voice } });
+        reads_again(&settings, dictating)
+    };
+    assert!(again("inherit", "auto", true));
+    assert!(!again("en", "auto", true));
+    assert!(again("en", "auto", false), "a request to the bar");
+    assert!(!again("auto", "en", true));
 }
 
 #[test]
