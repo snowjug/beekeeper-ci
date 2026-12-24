@@ -18,7 +18,7 @@ const FUZZY_UNITS: [(&str, f64); 5] = [
     ("hours", HOUR),
 ];
 
-pub(super) fn unit_ms(word: &str) -> Option<f64> {
+pub(crate) fn unit_ms(word: &str) -> Option<f64> {
     let exact = match word {
         "s" | "sec" | "secs" | "second" | "seconds" => Some(SECOND),
         "m" | "min" | "mins" | "minute" | "minutes" => Some(MINUTE),

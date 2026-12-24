@@ -11,8 +11,8 @@ use fancy_regex::Regex;
 use super::words::find_number;
 
 pub use clock::{ClockTime, Unmarked, find_clock_time, is_day_word};
-pub(crate) use duration::find_duration_in;
 pub use duration::{DurationMatch, find_duration, parse_duration};
+pub(crate) use duration::{find_duration_in, unit_ms};
 
 /// A pattern of a command matcher.
 pub(super) fn regex(pattern: &str) -> Regex {

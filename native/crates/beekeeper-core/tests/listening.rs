@@ -294,6 +294,15 @@ fn a_word_taken_back_when_more_is_heard_keeps_what_follows() {
         ("set volume to fifty", "set volume to fifteen percent"),
         ("open a windows terminal", "open windows terminal preview"),
         ("forget that", "do not forget that"),
+        ("close No Man's Sky", "do not close No Man's Sky"),
+        (
+            "set a timer for a minute",
+            "set a timer for one minute and ten seconds",
+        ),
+        (
+            "set a timer for an hour",
+            "set a timer for one hour and ten minutes",
+        ),
     ] {
         let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
         let mut clock = 0;
@@ -333,6 +342,25 @@ fn a_reading_that_is_no_longer_reading_leaves_the_words() {
         ),
         ("please close notepad now", "please close notes now please"),
         ("shut down notepad now", "shut down notes now please"),
+        ("please terminate notepad", "please terminate notion please"),
+        (
+            "please terminate chrome",
+            "please terminate chromium thanks",
+        ),
+        (
+            "stop timer for fifteen minutes",
+            "stop timer for fifty minutes please",
+        ),
+        (
+            "set a timer for fifteen minutes",
+            "set a timer for minutes and fifty seconds",
+        ),
+        ("set a timer for an h", "set a timer for five h please"),
+        ("set a timer for an hr", "set a timer for five hr please"),
+        ("set a timer for an hrs", "set a timer for five hrs please"),
+        ("set a timer for a s", "set a timer for five s please"),
+        // Open text and what cannot be taken back only go on.
+        ("search for cats", "search for catalogs please"),
     ] {
         let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
         let mut clock = 0;
