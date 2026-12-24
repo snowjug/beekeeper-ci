@@ -9,6 +9,7 @@ mod close;
 mod confirm;
 mod control;
 mod define;
+mod files;
 mod history;
 mod info;
 mod model;
@@ -138,6 +139,10 @@ pub struct Run<'a> {
     pub memory_on: bool,
     /// Settings > Tools: arranging windows.
     pub arrange_on: bool,
+    /// Settings > Tools: looking for files and folders.
+    pub files_on: bool,
+    /// Guardian's permission to read files is taken away.
+    pub files_denied: bool,
 }
 
 impl Run<'_> {
@@ -407,6 +412,8 @@ impl Machine<'_> {
             memory: self.memory,
             memory_on: settings["memory"]["enabled"] == true,
             arrange_on: settings["tools"]["windows"] == true,
+            files_on: settings["tools"]["files"] == true,
+            files_denied: settings["guardian"]["fileAccess"] == "deny",
         }
     }
 
@@ -762,6 +769,8 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "circle-to-search" => screenshot::circle(run),
         "window-control" => control::window_control(slots, run),
         "arrange-windows" => arrange::arrange(slots, run),
+        "search-files" => files::search(slots, run),
+        "found-file" => files::found_file(slots, run),
         "youtube" => web::youtube(slots, run),
         "open-website" => web::open_website(slots, run),
         "timer" => scheduled::timer(slots, run),

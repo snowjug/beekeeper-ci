@@ -158,6 +158,8 @@ fn ask_about(
         memory: &Mutex::default(),
         memory_on: false,
         arrange_on: false,
+        files_on: false,
+        files_denied: false,
     };
     answer(id, Some(&intent), &run)
 }

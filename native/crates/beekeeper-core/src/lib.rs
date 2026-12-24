@@ -13,6 +13,7 @@ pub mod download;
 pub mod electron_keys;
 pub mod failure;
 pub mod file_query;
+pub mod file_search;
 pub mod gate;
 pub mod guardian;
 pub mod hotkeys;

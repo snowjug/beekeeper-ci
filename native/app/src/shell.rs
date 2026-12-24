@@ -13,6 +13,7 @@ use beekeeper_core::bar::{
     pick_screen, theme,
 };
 use beekeeper_core::dictation::controller::{Cancel, Source};
+use beekeeper_core::file_search::Folder;
 use beekeeper_core::hotkeys::{
     self, Accelerator, SHORTCUTS, opens_bar, opens_circle, shortcut_of, takes_screenshot,
 };
@@ -1235,6 +1236,25 @@ fn import_keys(data: &Path, electron: Option<&Path>, settings: &Value) {
     }
 }
 
+/// The folders that a file search looks in, by the names that Windows knows them by.
+fn user_folders(app: &AppHandle) -> Vec<Folder> {
+    let path = app.path();
+    [
+        ("Documents", path.document_dir()),
+        ("Desktop", path.desktop_dir()),
+        ("Downloads", path.download_dir()),
+        ("Pictures", path.picture_dir()),
+    ]
+    .into_iter()
+    .filter_map(|(name, folder)| {
+        Some(Folder {
+            name: name.to_string(),
+            path: folder.ok()?,
+        })
+    })
+    .collect()
+}
+
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let data = app.path().app_data_dir()?;
     // Where the app downloads and unpacks the speech models.
@@ -1266,7 +1286,11 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .or_else(|_| app.path().home_dir().map(|home| home.join("Pictures")))
         .map(|folder| folder.join("Beekeeper"))
         .ok();
-    app.manage(SystemPlatform::new(data.clone(), pictures).with_workflows(electron_data()));
+    app.manage(
+        SystemPlatform::new(data.clone(), pictures)
+            .with_workflows(electron_data())
+            .with_user_folders(user_folders(app)),
+    );
     app.manage(desk);
     app.manage(Studio::default());
     app.manage(pins::Pins::default());

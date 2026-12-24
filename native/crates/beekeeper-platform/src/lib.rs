@@ -70,6 +70,7 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{InstalledApp, merge_apps};
 #[cfg(windows)]
 use beekeeper_core::arrange::{Desktop, Move};
+use beekeeper_core::file_search::{Files, Folder};
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::scroll::engine::Area;
@@ -186,6 +187,8 @@ pub struct SystemPlatform {
     front: Mutex<Option<(Front, Instant)>>,
     /// The Electron app's folder, whose saved workflows run by their voice commands.
     workflows: Option<PathBuf>,
+    /// The user's Documents, Desktop, Downloads and Pictures folders, which a file search looks in.
+    user_folders: Vec<Folder>,
     ask: OnceLock<Ask>,
     hold: OnceLock<StepAside>,
 }
@@ -198,6 +201,13 @@ impl SystemPlatform {
     #[must_use]
     pub fn with_workflows(mut self, folder: Option<PathBuf>) -> Self {
         self.workflows = folder;
+        self
+    }
+
+    /// The folders that a file search looks in, by the names that Windows knows them by.
+    #[must_use]
+    pub fn with_user_folders(mut self, folders: Vec<Folder>) -> Self {
+        self.user_folders = folders;
         self
     }
 
@@ -218,6 +228,7 @@ impl SystemPlatform {
             apps: Arc::default(),
             front: Mutex::default(),
             workflows: None,
+            user_folders: Vec::new(),
             ask: OnceLock::new(),
             hold: OnceLock::new(),
         }
@@ -372,6 +383,37 @@ fn is_mail(link: &str) -> bool {
                 .chars()
                 .any(|c| c.is_control() || c.is_whitespace() || c == '?' || c == '&')
     })
+}
+
+/// Places that a file search never looks into (`main/guardian/protectedPaths.ts`): this app's own data, Windows,
+/// installed programs, application data and the folders where keys are kept.
+fn protected_places(own: Vec<PathBuf>) -> Vec<PathBuf> {
+    const VARIABLES: [&str; 8] = [
+        "SystemRoot",
+        "windir",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramW6432",
+        "ProgramData",
+        "APPDATA",
+        "LOCALAPPDATA",
+    ];
+    const CREDENTIALS: [&str; 7] = [
+        ".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".config",
+    ];
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
+    let mut places = own;
+    places.extend(
+        VARIABLES
+            .iter()
+            .filter_map(std::env::var_os)
+            .map(PathBuf::from),
+    );
+    if let Some(home) = home.map(PathBuf::from) {
+        places.extend(CREDENTIALS.iter().map(|folder| home.join(folder)));
+    }
+    places.retain(|place| place.is_absolute());
+    places
 }
 
 impl Platform for SystemPlatform {
@@ -553,6 +595,22 @@ impl Platform for SystemPlatform {
 
     fn ask_to_run(&self, question: &str, steps: &str) -> bool {
         self.ask.get().is_some_and(|ask| ask(question, steps))
+    }
+
+    fn user_files(&self) -> Files {
+        let own = [Some(&self.data_dir), self.workflows.as_ref()];
+        Files {
+            folders: self.user_folders.clone(),
+            protected: protected_places(own.into_iter().flatten().cloned().collect()),
+        }
+    }
+
+    fn open_found(&self, path: &Path) -> bool {
+        os::open_file(path)
+    }
+
+    fn reveal_found(&self, path: &Path) -> bool {
+        os::reveal(path)
     }
 
     fn selected_text(&self) -> Option<String> {
