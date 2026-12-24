@@ -73,7 +73,7 @@ use serde_json::Value;
 
 pub use clipboard::copy_text;
 pub use http::{Https, KeyCheck, check_key, ollama_models};
-pub use process::{holding, stopping};
+pub use process::{guarded, holding, stopping};
 #[cfg(windows)]
 pub use windows::{borderless, composed, elevated, packaged_apps};
 
