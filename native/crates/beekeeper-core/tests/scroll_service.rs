@@ -73,6 +73,10 @@ struct Desk {
     waited: Rc<Cell<bool>>,
     /// A key is pressed while it is waited for after an activation.
     key_in_wait: bool,
+    /// The page from this row down is confidential, and the window says so while it shows it.
+    secret_from: Option<usize>,
+    /// The window says it is confidential once it was not brought to the front.
+    retitled_when_refused: bool,
 }
 
 impl Desk {
@@ -96,6 +100,16 @@ impl Desk {
             looked: Rc::default(),
             waited: Rc::default(),
             key_in_wait: false,
+            secret_from: None,
+            retitled_when_refused: false,
+        }
+    }
+
+    /// The pixels of the confidential rows have channels that differ.
+    fn hide_from(&mut self, row: usize) {
+        self.secret_from = Some(row);
+        for pixel in self.page[row * WIDTH * 4..].as_chunks_mut::<4>().0 {
+            pixel[0] ^= 0x80;
         }
     }
 
@@ -143,12 +157,20 @@ impl ScrollSystem for Desk {
     fn activate(&mut self, _: u64) -> bool {
         self.activated += 1;
         self.change_settings();
-        self.activated > self.refusals
+        let active = self.activated > self.refusals;
+        if !active && self.retitled_when_refused {
+            self.title = "Confidential".to_string();
+        }
+        active
     }
 
     fn grab(&mut self, area: Area) -> Result<Frame, String> {
         self.grabbed += 1;
         assert_eq!((area.width, area.height), (WIDTH as i32, VIEW as i32));
+        // The title changes as the confidential part comes into view, after the window was last looked at.
+        if self.secret_from.is_some_and(|row| self.at + VIEW > row) {
+            self.title = "Confidential".to_string();
+        }
         Ok(Frame {
             width: WIDTH,
             height: VIEW,
@@ -351,6 +373,39 @@ fn guardian_as_set_while_it_scrolls_ends_it() {
     let outcome = capture(&mut desk, &target(), &live, 1.0, &|| false);
     assert!(matches!(outcome, Outcome::NotAllowed), "{outcome:?}");
     assert_eq!(desk.activated, 1);
+}
+
+#[test]
+fn a_window_that_becomes_never_to_be_taken_gives_no_more_pixels() {
+    let never = json!({ "guardian": { "appRules": [
+        { "app": "Notepad", "title": "Confidential", "access": "never" },
+    ] } });
+    let take = |desk: &mut Desk| capture(desk, &target(), &|| never.clone(), 1.0, &|| false);
+    let mut desk = Desk::new();
+    desk.hide_from(600);
+    let Outcome::Picture { frame, end } = take(&mut desk) else {
+        panic!("nothing was kept");
+    };
+    assert_eq!(end, ScrollEnd::Covered);
+    assert!(
+        frame.data.as_chunks::<4>().0.iter().all(|p| p[0] == p[1]),
+        "confidential pixels in {} rows",
+        frame.height
+    );
+
+    // At the first picture already.
+    let mut desk = Desk::new();
+    desk.hide_from(0);
+    let outcome = take(&mut desk);
+    assert!(matches!(outcome, Outcome::NotAllowed), "{outcome:?}");
+
+    // While it waits to be asked to the front again.
+    let mut desk = Desk::new();
+    desk.refusals = 1;
+    desk.retitled_when_refused = true;
+    let outcome = take(&mut desk);
+    assert!(matches!(outcome, Outcome::NotAllowed), "{outcome:?}");
+    assert_eq!((desk.activated, desk.grabbed), (1, 0));
 }
 
 #[test]

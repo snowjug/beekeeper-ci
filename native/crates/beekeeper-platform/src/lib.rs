@@ -117,8 +117,9 @@ type StepAside = Box<dyn Fn() -> Box<dyn FnOnce()> + Send + Sync>;
 type Preview = Box<dyn Fn(&Picture, &str) + Send + Sync>;
 /// The app's notification, with a title and a body.
 type Notice = Box<dyn Fn(&str, &str) + Send + Sync>;
-/// The app's dictation.
+/// The app's dictation, and its first-run screen.
 type Dictate = Box<dyn Fn() + Send + Sync>;
+type Setup = Box<dyn Fn() + Send + Sync>;
 
 pub struct SystemPlatform {
     /// Where the Windows helpers are written and compiled.
@@ -132,6 +133,7 @@ pub struct SystemPlatform {
     preview: OnceLock<Preview>,
     notice: OnceLock<Notice>,
     dictate: OnceLock<Dictate>,
+    setup: OnceLock<Setup>,
     apps: Arc<Mutex<Option<AppList>>>,
     front: Mutex<Option<(Front, Instant)>>,
 }
@@ -147,6 +149,7 @@ impl SystemPlatform {
             preview: OnceLock::new(),
             notice: OnceLock::new(),
             dictate: OnceLock::new(),
+            setup: OnceLock::new(),
             apps: Arc::default(),
             front: Mutex::default(),
         }
@@ -173,6 +176,11 @@ impl SystemPlatform {
     /// Set once, by the app that can take dictation.
     pub fn dictate_with(&self, dictate: impl Fn() + Send + Sync + 'static) {
         let _ = self.dictate.set(Box::new(dictate));
+    }
+
+    /// Set once, by the app that has a first-run screen.
+    pub fn setup_with(&self, setup: impl Fn() + Send + Sync + 'static) {
+        let _ = self.setup.set(Box::new(setup));
     }
 
     /// The captures for Capture Studio, whose numbers each picture notes.
@@ -426,6 +434,10 @@ impl Platform for SystemPlatform {
 
     fn start_dictation(&self) -> bool {
         self.dictate.get().map(|dictate| dictate()).is_some()
+    }
+
+    fn open_setup(&self) -> bool {
+        self.setup.get().map(|setup| setup()).is_some()
     }
 
     fn remove_picture(&self, path: &str) -> Result<(), SystemError> {

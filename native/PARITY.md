@@ -17,7 +17,8 @@ two. It writes the file only to keep what its first-run screen or its tray is to
 | 5    | Edge glow while the bar listens                 | done               |
 | 5    | Circle to Search                                | not yet            |
 | 5    | Memory, workflows, bees, guardian, focus mode   | not yet            |
-| 5    | Installer, updates, autostart                   | not yet            |
+| 5    | Start at sign-in (its tray)                     | done               |
+| 5    | Installer, updates                              | not yet            |
 
 The wake word wakes as often as the Electron app's on the same audio (97% of sayings; 7.5% of near-phrases; none in an
 hour of noise). It opens the bar listening, and is paused while the bar is open. It needs the small speech model (see
@@ -30,14 +31,16 @@ shortcut, the tray and the wake word open the bar listening, where a Whisper pac
 is listened to for its answer; push-to-talk sends the words when the shortcut is let go. Dictation (its shortcut, the
 tray item or "start dictation") types into the window that has the keyboard on Windows and X11, and copies on macOS and
 Wayland; its paste method types too. Into a window of an elevated program (on X11, of root's or another user's) it types
-nothing and copies instead. ElevenLabs and Azure are not there yet.
+nothing and copies instead, unless on Windows Beekeeper itself runs as administrator. Esc stops it also while it types
+(the Electron app finishes typing). ElevenLabs and Azure are not there yet.
 
 ## The first-run screen
 
 It opens at the start until the settings say that it was finished or skipped, and shows the Electron app's screens
 without what the Rust app lacks: no Circle to Search, no "Light" voice and no mention of a settings window. The tray's
 **Welcome tour** and the bar's **Settings** open it again, and the tray's **Listen for the wake word** switches the wake
-word; turned on, its model is downloaded.
+word; turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login" elsewhere) registers this
+app with the system; the Electron app's setting of that name starts only the Electron app.
 
 ## Speech models
 
@@ -76,11 +79,12 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Empty the Recycle Bin                                        | done (asks first)                     |
 | Wi-Fi, Bluetooth, display and sound settings pages           | done (Linux: GNOME)                   |
 | Help ("what can you do")                                     | done (lists what works)               |
+| "Open settings"                                              | opens the welcome tour                |
 | Daily briefing ("good morning", "brief me")                  | done                                  |
 | Task status, routines, focus mode                            | read, answered "Not in this version"  |
 | Find, organise, rename and undo files; duplicates            | read, answered "Not in this version"  |
 | Clipboard history, writing and pasting; arranging windows    | read, answered "Not in this version"  |
-| Workspaces, document summaries, Circle to Search, settings   | read, answered "Not in this version"  |
+| Workspaces, document summaries, Circle to Search, dashboard  | read, answered "Not in this version"  |
 | Screenshot                                                   | done, previewed in Capture Studio     |
 | Hindi and Hinglish, and everything else the Electron app has | not yet (a typed one is web searched) |
 

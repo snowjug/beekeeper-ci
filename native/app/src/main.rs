@@ -25,6 +25,12 @@ fn main() {
         }))
         .plugin(shell::shortcuts())
         .plugin(tauri_plugin_notification::init())
+        // Under its own name, so that the Electron app's start at sign-in is never overwritten.
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name("Beekeeper Rust")
+                .build(),
+        )
         .manage(shell::Shell::new())
         .invoke_handler(tauri::generate_handler![
             bridge::ipc,

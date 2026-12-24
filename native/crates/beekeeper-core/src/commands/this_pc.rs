@@ -825,10 +825,17 @@ macro_rules! line_end {
         r#"(?=\s*$|\s+(?:file\s+"|[\^~]|[\w.]*(?:error|exception|warning|interrupt|exit|iteration)\b))"#
     };
 }
-// A division between two values ("x / total"), which a comment's "explain" or "find" does not make a path.
+// A division between two values ("x / total"), which a comment's "explain" or "find" does not make a path: a comment
+// that reads or names a file does.
 fragment!(
     division,
-    r"(?<=[\w)\]]\x20)(?<!\b(?:at|in|of|from|to|the|a|an|file|folder|read|open)\x20)\/(?=\x20[\w(])"
+    concat!(
+        r"(?<=[\w)\]]\x20)(?<!\b(?:at|in|of|from|to|the|a|an)\x20)(?<!#.*\b(?:",
+        reads!(),
+        "|",
+        file_verbs!(),
+        r"|view|display|see|files?|documents?|folders?|paths?|named|called|contents)(?![\w(]).*)\/(?=\x20[\w(])"
+    )
 );
 // A root path on a line of code: a pattern's escapes, a quoted quote and a slash before a space ("x / total") are the
 // code's ("split on \n", 'it\'s'), unless a word of a comment reads or acts on them.
@@ -901,23 +908,33 @@ macro_rules! place_within {
 fragment!(
     next_request,
     concat!(
-        r"(?:and|then|also|but|so|or|now|please|tell|give|find|search|get|what|how|why|is|are|can|does|do|",
+        r"(?:and|then|also|but|so|or|now|please|tell|give|find|search|get|what|how|why|is|are|can|does|do|view|display|see|my|our|your|me|",
         openers!(),
         "|",
         reads!(),
         "|",
         file_verbs!(),
-        r#")(?=[\s'"(]|$)"#
+        r#")(?=[\s'"(\\/]|$)"#
     )
 );
-// A plural's apostrophe before a space ("Students' work\lesson.py"), where the path goes on: what follows up to its next
-// separator is a folder's words, not another request.
+// A profile folder's name, which after a plural's apostrophe is a folder's only as the first word ("Students'
+// Documents\…", not "reports' peruse documents\…").
+fragment!(
+    profile_word,
+    r"(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive)"
+);
+// A plural's apostrophe before a space ("Students' work\lesson.py"), where the path goes on: up to three folder words,
+// none of them a request's, and then a separator.
 fragment!(
     plural_apostrophe,
     concat!(
-        r"(?<=s)'(?=\s+(?!",
+        r"(?<=s)'(?=\s)(?=(?:\s+",
+        profile_word!(),
+        r"(?![^\s\\/]))?(?:\s+(?!",
         next_request!(),
-        r#")[^'"\\/\r\n]*[\\/])"#
+        "|",
+        profile_word!(),
+        r#"(?![^\s\\/]))[^\s'"\\/]+){0,3}[\\/])"#
     )
 );
 // An apostrophe inside a name ("John's", "90's", "José's", a plural's), which ends no quote: in a word, nothing that

@@ -166,6 +166,10 @@ impl Platform for Fake {
             _ => Err(FetchError::Timeout),
         }
     }
+    fn open_setup(&self) -> bool {
+        self.note("setup".into());
+        true
+    }
     fn start_dictation(&self) -> bool {
         self.note("dictate".into());
         true
@@ -536,6 +540,17 @@ fn help_lists_only_what_this_app_does() {
         let title = &answer["cards"][0]["title"];
         assert_ne!(title, "Not in this version yet", "{example}");
     }
+}
+
+#[test]
+fn open_settings_opens_the_first_run_screen() {
+    let fake = Fake::default();
+    let opened = send(&fake, &Kept::default(), "open settings", &json!({}));
+    assert_eq!(
+        opened["cards"][0]["title"], "Opening the welcome tour",
+        "{opened}"
+    );
+    assert_eq!(*fake.log.borrow(), ["setup"]);
 }
 
 #[test]
