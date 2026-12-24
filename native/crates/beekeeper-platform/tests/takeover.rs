@@ -1,13 +1,24 @@
 use std::fs;
 use std::path::PathBuf;
 
-use beekeeper_platform::takeover::is_electron_app;
+use beekeeper_platform::takeover::{before_the_first_copy, is_electron_app};
 
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("bk-takeover-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("resources")).unwrap();
     dir
+}
+
+#[test]
+fn the_electron_app_is_closed_once_before_its_books_are_first_copied() {
+    let data = folder("copy").join("data");
+    let mut closed = 0;
+    for _ in 0..3 {
+        before_the_first_copy(&data, || closed += 1).unwrap();
+    }
+    assert_eq!(closed, 1);
+    fs::remove_dir_all(data.parent().unwrap()).unwrap();
 }
 
 #[test]
