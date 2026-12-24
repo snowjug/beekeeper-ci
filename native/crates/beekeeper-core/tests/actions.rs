@@ -1636,6 +1636,47 @@ fn new_capture_saves_only_what_the_settings_say() {
 }
 
 #[test]
+fn a_screenshot_that_would_be_nowhere_is_saved_or_told_of() {
+    let never = || false;
+    // A preview that never comes up: saved when it would not be copied either.
+    let fake = Fake::default();
+    let settings = json!({ "capture": { "autoSave": false, "autoCopy": false } });
+    let kept = deliver_to_preview(&fake, &settings, Some("Shot"), &never, || Preview::Late);
+    assert_eq!(
+        kept,
+        Delivered::Kept {
+            saved: Some("/pictures/Shot.png".into()),
+            unsaved: false
+        }
+    );
+    // The clipboard refuses the only copy of it, with a preview that never came and without one.
+    let refusing = || Fake {
+        no_copy: true,
+        ..Fake::default()
+    };
+    let settings = json!({ "capture": { "autoSave": false, "autoCopy": true } });
+    let fake = refusing();
+    let lost = deliver_to_preview(&fake, &settings, Some("Shot"), &never, || Preview::Late);
+    assert_eq!(lost, Delivered::Lost);
+    let mut unopened = settings.clone();
+    unopened["capture"]["openStudio"] = json!(false);
+    let lost = deliver_new(&refusing(), &unopened, &Captures::default(), &never);
+    assert_eq!(lost, Delivered::Lost);
+    // With the preview on screen, its Copy is still there.
+    let fake = refusing();
+    let kept = deliver_to_preview(&fake, &settings, Some("Shot"), &never, || Preview::Shown);
+    assert!(matches!(kept, Delivered::Kept { .. }), "{kept:?}");
+    assert!(
+        fake.log
+            .borrow()
+            .iter()
+            .any(|line| line.starts_with("notify Screenshot not copied")),
+        "{:?}",
+        fake.log.borrow()
+    );
+}
+
+#[test]
 fn new_capture_writes_nothing_once_ended_or_read_only() {
     let never = || false;
     // Ended before the screen is read: it is not read.

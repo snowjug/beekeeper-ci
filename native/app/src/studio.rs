@@ -228,6 +228,15 @@ fn expire(app: &AppHandle, id: String) {
     });
 }
 
+/// Its window was asked to close (Alt+F4) or is gone: the preview closes, as when the user closes it.
+pub fn window_closed(app: &AppHandle) {
+    let studio = app.state::<Studio>();
+    let mut open = studio.lock();
+    if open.is_some() {
+        close(app, &mut open);
+    }
+}
+
 /// Closes the open preview. One that the user closes also ends a capture that is under way; one that closed by itself
 /// ends none, which would be a new capture that was asked for meanwhile.
 fn close(app: &AppHandle, open: &mut Option<Open>) {
@@ -322,6 +331,7 @@ fn report(app: &AppHandle, delivered: Delivered) {
             desk::notify(app, "Screenshot not saved", "Use Save in the preview.");
         }
         Delivered::LeftBehind(path) => desk::notify(app, "A screenshot was left behind", &path),
+        Delivered::Lost => desk::notify(app, "Screenshot lost", "Take it again."),
         Delivered::Kept { .. } | Delivered::Ended => {}
     }
 }
@@ -453,6 +463,10 @@ fn wait_shown(app: &AppHandle, id: &str, shown: &AtomicBool, ended: &dyn Fn() ->
                 discard(app, &mut open);
             }
             return Preview::Dropped;
+        }
+        // Taken off the screen before it was on it, as when it could not be shown.
+        if !is_open(&open, id) {
+            return Preview::Late;
         }
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -657,7 +671,13 @@ fn put_on_screen(app: &AppHandle, open: &mut Option<Open>) {
                 latency::reached("studio-shown");
             }
         }
-        Err(error) => eprintln!("The preview could not be shown: {error}"),
+        Err(error) => {
+            eprintln!("The preview could not be shown: {error}");
+            // Not left open and unseen: it is kept as the settings say, as a preview that never came.
+            desk::notify(app, "The preview could not be shown", "");
+            discard(app, open);
+            return;
+        }
     }
     preview.shown.store(true, Ordering::SeqCst);
     app.state::<Studio>().changed.notify_all();

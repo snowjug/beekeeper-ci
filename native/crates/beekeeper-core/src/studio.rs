@@ -189,9 +189,12 @@ pub enum Delivered {
     Ended,
     /// Ended, but its file could not be taken away again.
     LeftBehind(String),
+    /// Nowhere: there is no preview of it, it could not be copied, and it was not saved.
+    Lost,
 }
 
 /// What came of the clipboard.
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Clipboard {
     /// Copied, or nothing was to be.
     Done,
@@ -224,22 +227,28 @@ impl Delivery<'_> {
         name: Option<&str>,
         preview: impl FnOnce() -> Preview,
     ) -> Delivered {
-        if preview() == Preview::Dropped || (self.ended)() {
+        let up = preview();
+        if up == Preview::Dropped || (self.ended)() {
             return Delivered::Ended;
         }
-        match self.copy(picture) {
+        let copied = self.copy(picture);
+        match copied {
             Clipboard::Cancelled => return Delivered::Ended,
             // The clipboard still holds what was there before.
-            Clipboard::Failed => self
+            Clipboard::Failed if up == Preview::Shown => self
                 .platform
                 .notify("Screenshot not copied", "Use Copy in the preview."),
-            Clipboard::Done => {}
+            Clipboard::Failed | Clipboard::Done => {}
         }
         if (self.ended)() {
             return Delivered::Ended;
         }
-        let save = self.settings["capture"]["autoSave"] != false;
-        self.kept(picture, name.filter(|_| save))
+        let capture = &self.settings["capture"];
+        // Without a preview on screen, a picture that is neither saved nor copied would be lost.
+        let lost_otherwise = up == Preview::Late && capture["autoCopy"] != true;
+        let save = capture["autoSave"] != false || lost_otherwise;
+        let delivered = self.kept(picture, name.filter(|_| save));
+        self.told_if_lost(delivered, up == Preview::Late, copied, name)
     }
 
     /// Without a preview: saved and copied at once. A capture that is cancelled meanwhile keeps nothing: its file is
@@ -255,9 +264,25 @@ impl Delivery<'_> {
         match delivered {
             Delivered::Kept { saved, unsaved } => match self.copy(picture) {
                 Clipboard::Cancelled => self.taken_back(saved),
-                Clipboard::Done | Clipboard::Failed => Delivered::Kept { saved, unsaved },
+                copied => self.told_if_lost(Delivered::Kept { saved, unsaved }, true, copied, name),
             },
             ended => ended,
+        }
+    }
+
+    /// `delivered`, or `Lost` for a new picture (`name`) with no preview of it that was neither saved nor `copied`.
+    fn told_if_lost(
+        &self,
+        delivered: Delivered,
+        unseen: bool,
+        copied: Clipboard,
+        name: Option<&str>,
+    ) -> Delivered {
+        let nowhere = matches!(delivered, Delivered::Kept { saved: None, .. })
+            && (copied == Clipboard::Failed || self.settings["capture"]["autoCopy"] != true);
+        match unseen && name.is_some() && nowhere {
+            true => Delivered::Lost,
+            false => delivered,
         }
     }
 
