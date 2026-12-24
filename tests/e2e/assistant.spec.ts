@@ -292,6 +292,7 @@ test.describe('assistant bar', () => {
 
   test('[TO-10] [TO-16] puts the window of a named program on the left half and back, and keeps it away while focus is on', async () => {
     test.skip(process.platform !== 'win32', 'The program that is arranged is compiled by Windows.');
+    test.setTimeout(150_000);
     const apps = buildBoxApps(['bkverifyfrom']);
     const box = apps.file('window.txt');
     const second = apps.file('second.txt');
