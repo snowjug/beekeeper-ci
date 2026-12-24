@@ -7,6 +7,8 @@ export interface Recognition {
   /** Everything recognised so far (finished phrases + the live partial). */
   readonly text: string;
   feed(samples: Float32Array, sampleRate: number): void;
+  /** The speaker paused: a recognizer that reads finished audio may read what it has now. */
+  anticipate?(): void;
   /** Flushes the recognizer and returns the final text. */
   finish(timeoutMs?: number): Promise<string>;
   close(): void;

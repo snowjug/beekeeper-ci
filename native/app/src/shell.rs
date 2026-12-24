@@ -59,6 +59,8 @@ pub struct Shell {
     looks: AtomicU64,
     /// The bar is off the screen for a picture: losing the keys does not close it.
     aside: AtomicBool,
+    /// A private session is on: nothing that is asked is saved in the history.
+    private: AtomicBool,
 }
 
 /// A lock that a panic elsewhere cannot make unusable.
@@ -96,6 +98,7 @@ impl Shell {
             pages: Mutex::new(HashMap::new()),
             looks: AtomicU64::new(1),
             aside: AtomicBool::new(false),
+            private: AtomicBool::new(false),
         }
     }
 
@@ -109,6 +112,20 @@ impl Shell {
 
     pub fn read_only(&self) -> bool {
         lock(&self.settings)["guardian"]["readOnly"] == true
+    }
+
+    pub fn private(&self) -> bool {
+        self.private.load(Ordering::Acquire)
+    }
+
+    /// Whether it was on before.
+    pub fn set_private(&self, on: bool) -> bool {
+        self.private.swap(on, Ordering::AcqRel)
+    }
+
+    /// Whether a request may be saved in the history now.
+    pub fn keeps_history(&self) -> bool {
+        !self.private() && lock(&self.settings)["privacy"]["saveHistory"] != false
     }
 
     fn replace_settings(&self, settings: Value) -> Value {
@@ -196,7 +213,9 @@ fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     // The bar has no frame and stays on top: it shows the app's own pages only, and opens no window.
     .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
     .on_new_window(|_, _| NewWindowResponse::Deny)
-    .on_permission_request(|webview, kind| microphone::permission(webview.app_handle(), kind))
+    .on_permission_request(|webview, kind| {
+        microphone::permission(webview.app_handle(), webview.label(), kind)
+    })
     .build()?;
     // Else Windows 11 draws a box around the see-through window.
     #[cfg(windows)]
@@ -507,9 +526,6 @@ fn step_aside(app: &AppHandle) -> Box<dyn FnOnce()> {
 pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_global_shortcut::Builder::new()
         .with_handler(|app, pressed, event| {
-            if event.state() != ShortcutState::Pressed {
-                return;
-            }
             let settings = app.state::<Shell>().settings();
             let is_pressed = |accelerator: &str| {
                 accelerator
@@ -517,11 +533,24 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                     .is_ok_and(|shortcut| shortcut == *pressed)
             };
             // Esc is registered only while a dictation can be cancelled.
-            if dictation::is_escape(pressed) {
+            let escape = dictation::is_escape(pressed);
+            let dictating = dictation::shortcut(&settings).as_ref() == Some(pressed);
+            let screenshot = takes_screenshot(&settings, is_pressed);
+            if event.state() == ShortcutState::Released {
+                // Push-to-talk: the key that opened the bar was let go.
+                if !(escape || dictating || screenshot) && settings["voice"]["pushToTalk"] == true {
+                    on_main(app, |app| {
+                        if visible(app) {
+                            let submit = json!({ "submit": true });
+                            send(app, ASSISTANT, "assistant:stopListening", submit);
+                        }
+                    });
+                }
+            } else if escape {
                 dictation::cancel(app, Cancel::Escape);
-            } else if dictation::shortcut(&settings).as_ref() == Some(pressed) {
+            } else if dictating {
                 dictation::toggle(app, Source::Hotkey);
-            } else if takes_screenshot(&settings, is_pressed) {
+            } else if screenshot {
                 capture(app);
             } else {
                 on_main(app, |app| toggle(app, "hotkey"));
@@ -758,7 +787,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let data = app.path().app_data_dir()?;
     // Where the app downloads and unpacks the speech models.
     let models = data.join("models");
-    let (desk, wake_clock) = Desk::open(&data, electron_data().as_deref());
+    let keeps_history = app.state::<Shell>().keeps_history();
+    let (desk, wake_clock) = Desk::open(&data, electron_data().as_deref(), keeps_history);
     let pictures = app
         .path()
         .picture_dir()

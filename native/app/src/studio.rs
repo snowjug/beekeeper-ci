@@ -429,6 +429,8 @@ fn save_as(app: &AppHandle, input: &Value) -> Value {
         (png, written)
     };
     let _held = Held::new(app);
+    // Esc or "stop" while the dialog is open ends the saving.
+    let ticket: Ticket = app.state::<Desk>().stops.confirmed();
     let suggested = written.or_else(|| {
         let folders = app.state::<SystemPlatform>().capture_folders();
         Some(folders.first()?.join(format!("{}.png", stem())))
@@ -454,10 +456,21 @@ fn save_as(app: &AppHandle, input: &Value) -> Value {
     else {
         return json!({ "ok": false });
     };
+    // The preview that asked may have been closed or replaced while the dialog was open.
+    if app
+        .state::<Studio>()
+        .lock()
+        .as_ref()
+        .is_none_or(|open| input["sessionId"] != open.session.id.as_str())
+    {
+        return result(false, "That screenshot is closed.");
+    }
     save_chosen(
         &png,
         &chosen.to_string_lossy(),
         app.state::<SystemPlatform>().inner(),
+        &|| app.state::<Shell>().read_only(),
+        &|| ticket.ended(),
     )
 }
 

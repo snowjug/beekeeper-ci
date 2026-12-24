@@ -54,6 +54,7 @@ const hoisted = vi.hoisted(() => {
     text = '';
     readonly feed = vi.fn<(samples: Float32Array, sampleRate: number) => void>();
     readonly close = vi.fn<() => void>();
+    readonly anticipate = vi.fn<() => void>();
     private decodeEnds: (text: string) => void = () => undefined;
     readonly finish = vi.fn<() => Promise<string>>(
       () =>
@@ -374,8 +375,10 @@ describe('the voice system: an ordinary turn', () => {
     mic.level = 0.1;
     bed.frames.run(3);
     mic.level = 0;
-    bed.frames.run(11);
+    bed.frames.run(8);
     expect(mic.stop).not.toHaveBeenCalled();
+    // At the pause the recognizer was told to read what it has.
+    expect(recognition().anticipate).toHaveBeenCalledOnce();
     bed.frames.run(1);
 
     expect(mic.stop).toHaveBeenCalledTimes(1);

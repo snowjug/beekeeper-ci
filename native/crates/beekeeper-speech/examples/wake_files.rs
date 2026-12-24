@@ -1,5 +1,6 @@
 //! Runs the wake listener over recordings (16-bit mono WAV), 100 ms at a time as the app hears the microphone, and says
-//! which ones woke it: one line per file, "1" or "0", a tab and the path.
+//! which ones woke it, and when: one line per file, "1" or "0", a tab, the time of the wake after the end of the
+//! recording in milliseconds, a tab and the path.
 //!
 //! usage: cargo run --release --example wake_files -- <libvosk> <model folder> [phrase] < list-of-files
 
@@ -31,11 +32,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // A tail of silence closes the speech gate, so that the last utterance ends.
         let tail = vec![0.0; 2 * rate as usize];
         let chunk = rate as usize / 10;
-        let mut woke = false;
+        let mut woke = None;
         for (at, part) in samples.chunks(chunk).chain(tail.chunks(chunk)).enumerate() {
-            woke |= listener.push(part, rate, at as u64 * 100)?;
+            if listener.push(part, rate, at as u64 * 100)? && woke.is_none() {
+                // How long after the end of the recording the wake came, in milliseconds (negative: before it).
+                let heard = (at * chunk + part.len()) as i64 - samples.len() as i64;
+                woke = Some(heard * 1000 / i64::from(rate));
+            }
         }
-        println!("{}\t{file}", u8::from(woke));
+        println!(
+            "{}\t{}\t{file}",
+            u8::from(woke.is_some()),
+            woke.unwrap_or_default()
+        );
     }
     Ok(())
 }
