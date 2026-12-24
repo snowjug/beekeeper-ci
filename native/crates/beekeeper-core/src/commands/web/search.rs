@@ -130,7 +130,9 @@ patterns! {
     THE_BROWSER = r"^(?:(?:the|my)\s+)?browser$";
     // Things of a browser, words that name nothing, the user's own things and files: "open … in chrome" searches for
     // none of them.
-    NOTHING_TO_SEARCH = r"\b(?:tabs?|windows?|incognito|private|settings|downloads|history|bookmarks|extensions)\b|^(?:my|our)\b|^(?:it|that|this|them|something|anything|the\s+(?:app|page|link)|app|page|link)$|\\|\.[a-z0-9]{1,8}(?=\s|$)";
+    NOTHING_TO_SEARCH = r"\b(?:tabs?|windows?|incognito|private|settings|downloads|history|bookmarks|extensions)\b|^(?:my|our)\b|^(?:it|that|this|them|something|anything|the\s+(?:app|page|link)|app|page|link)$|^(?:the\s+)?(?:file|folder)\b|\bfiles?$|\\|\.[a-z0-9]{1,8}(?=\s|$)";
+    // The quotes around words ("my statement.pdf" names a file too), apostrophes inside them aside.
+    QUOTES = r#"["“”]|(?<![a-z0-9])['‘’]|['‘’](?![a-z0-9])"#;
     // A request that goes on to another step ("search for cats and email them to sam", "… cats then close chrome",
     // "… cats. save it") is not only a search.
     MORE_STEPS = &more_steps();
@@ -355,7 +357,8 @@ fn opened_unknown(text: &str) -> Option<Found> {
     if target.is_empty() || words > MAX_OPENED_WORDS || goes_on(&target) {
         return None;
     }
-    if js::test(&NOTHING_TO_SEARCH, &target) || known_site(&target).is_some() {
+    let bare = tidy_query(&js::replace_all(&QUOTES, &target, " "));
+    if js::test(&NOTHING_TO_SEARCH, &bare) || known_site(&target).is_some() {
         return None;
     }
     if !target.contains(' ') && parse_website(&target).is_some() {

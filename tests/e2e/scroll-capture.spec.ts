@@ -214,6 +214,14 @@ test.describe('Capture Studio: scroll capture', () => {
   test.skip(process.platform !== 'win32', 'Scrolls real windows of Windows');
   test.setTimeout(300_000);
 
+  // On the throwaway CI machine only: the chooser that Windows puts up for a link once a test has installed another
+  // browser stays on top, and covers the windows that are scrolled here.
+  test.beforeEach(async () => {
+    if (process.env['GITHUB_ACTIONS']) {
+      await run('taskkill', ['/F', '/IM', 'OpenWith.exe']).catch(() => undefined);
+    }
+  });
+
   test('takes the whole of a web page with a sticky header and a fixed footer', async () => {
     const edge = [process.env['ProgramFiles(x86)'], process.env['ProgramFiles']]
       .filter((root): root is string => root !== undefined)

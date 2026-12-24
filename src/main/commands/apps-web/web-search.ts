@@ -11,7 +11,7 @@ import {
   spokenWhere,
   type BrowserAsked,
 } from './browsers';
-import { browserFailure, goesOn, OPEN_BROWSER, spoken, tidyQuery } from './cards';
+import { browserFailure, goesOn, mineRefused, OPEN_BROWSER, spoken, tidyQuery } from './cards';
 import { DESCRIPTOR, parseWebsite } from './domain';
 import { findKnownSite } from './sites';
 
@@ -177,6 +177,8 @@ export const webSearchCommand = defineCommand<WebSearchSlots>({
   async run({ engine, query, browser: asked }, ctx) {
     const { label, url: base } = ENGINES[engine];
     const url = `${base}${encodeURIComponent(query)}`;
+    const refused = mineRefused(asked, ctx, (name) => `search ${engine} for ${query} in ${name}`);
+    if (refused !== null) return refused;
     const browser = resolveBrowser(asked, ctx);
     let opened = false;
     try {
@@ -209,7 +211,9 @@ export const webSearchCommand = defineCommand<WebSearchSlots>({
 
 /** Things of a browser, words that name nothing, the user's own things and files: "open … in chrome" searches for none of them. */
 const NOTHING_TO_SEARCH =
-  /\b(?:tabs?|windows?|incognito|private|settings|downloads|history|bookmarks|extensions)\b|^(?:my|our)\b|^(?:it|that|this|them|something|anything|the\s+(?:app|page|link)|app|page|link)$|\\|\.[a-z0-9]{1,8}(?=\s|$)/;
+  /\b(?:tabs?|windows?|incognito|private|settings|downloads|history|bookmarks|extensions)\b|^(?:my|our)\b|^(?:it|that|this|them|something|anything|the\s+(?:app|page|link)|app|page|link)$|^(?:the\s+)?(?:file|folder)\b|\bfiles?$|\\|\.[a-z0-9]{1,8}(?=\s|$)/;
+/** The quotes around words ("my statement.pdf" names a file too), apostrophes inside them aside. */
+const QUOTES = /["“”]|(?<![a-z0-9])['‘’]|['‘’](?![a-z0-9])/g;
 
 /** "open amazon prime in brave": a thing that is no site by its name and no address is searched for in that browser. */
 function openedUnknown(text: string) {
@@ -217,7 +221,8 @@ function openedUnknown(text: string) {
   if (asked === null || asked.browser === null || !asked.exact) return null;
   const target = tidyQuery(asked.target.replace(DESCRIPTOR, ''));
   if (target === '' || target.split(' ').length > MAX_OPENED_WORDS || goesOn(target)) return null;
-  if (NOTHING_TO_SEARCH.test(target) || findKnownSite(target) !== null) return null;
+  const bare = tidyQuery(target.replace(QUOTES, ' '));
+  if (NOTHING_TO_SEARCH.test(bare) || findKnownSite(target) !== null) return null;
   if (!target.includes(' ') && parseWebsite(target) !== null) return null;
   const slots: WebSearchSlots = { engine: DEFAULT_ENGINE, query: target, browser: asked.browser };
   // Above opening an app of that name (0.93): a browser was named.

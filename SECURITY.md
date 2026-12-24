@@ -1918,10 +1918,12 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   system's own dialog, over a file only when you answer its question with yes; the old file stays until the new one is
   whole, and nothing is written when read-only mode or Esc or "stop" came while the dialog was open. A page can only ask
   for the dialog, never name the file. "New capture" keeps the picture in memory alone when "Save automatically" is off,
-  unless "Open Capture Studio" and "Copy automatically" are both off, as then it would be lost. The card's buttons open or
-  show only .png files of those two folders, and read-only mode, Esc or "stop" (for "New capture", closing the Studio too)
-  keep a picture from being written. None is taken while "Black out sensitive programs" is on, which this version cannot
-  do yet.
+  unless "Open Capture Studio" and "Copy automatically" are both off, as then it would be lost. The preview comes up
+  before the picture is copied and saved: "stop" or the bar's Esc still keeps whatever is not yet written from being
+  written, as does Esc until the preview is on screen; from then on the preview's own Esc only closes it, which keeps
+  what it shows (before it is on screen, closing the Studio or a newer capture keeps it from being written too). The
+  card's buttons open or show only .png files of those two folders, and read-only mode keeps a picture from being
+  written. None is taken while "Black out sensitive programs" is on, which this version cannot do yet.
 - Capture Studio gets the picture in memory and may only act on it: copy it, save it or its edit into the screenshots
   folder (an edit never over the picture as taken), move those files to the bin, and set it as the wallpaper (never in
   read-only mode; a copy that did not become the wallpaper is not kept).

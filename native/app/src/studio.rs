@@ -17,7 +17,8 @@ use beekeeper_core::scroll::engine::ScrollEnd;
 use beekeeper_core::scroll::service::{Outcome, Shown, Target, capture};
 use beekeeper_core::security::own_page;
 use beekeeper_core::studio::{
-    Asked, Delivered, Delivery, Dismiss, Preview, Session, result, save_chosen, take_picture,
+    Asked, Delivered, Delivery, Dismiss, Preview, Session, cancellation, result, save_chosen,
+    take_picture,
 };
 use beekeeper_platform::{SystemPlatform, picture_of, stopping};
 use chrono::{Local, Utc};
@@ -261,7 +262,7 @@ pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
     let path = path.to_string();
     // Off the command's thread, whose answer does not wait for the preview.
     tauri::async_runtime::spawn_blocking(move || {
-        let ended = ending(&app, ticket, asked);
+        let ended = ending(&app, ticket.clone(), asked);
         let shell = app.state::<Shell>();
         let platform = app.state::<SystemPlatform>();
         let settings = shell.settings();
@@ -280,6 +281,7 @@ pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
             let arriving = Arriving {
                 picture,
                 saved: Some(path),
+                stop: ticket,
                 ended: ended.clone(),
             };
             preview(&app, delivery, arriving, None, ())
@@ -310,6 +312,8 @@ struct Arriving {
     picture: Picture,
     /// Its file, when a command saved it already.
     saved: Option<String>,
+    /// Esc and "stop", which cancel what is still to be written even once it is on screen.
+    stop: Ticket,
     ended: Ended,
 }
 
@@ -326,6 +330,7 @@ fn preview(
     let Arriving {
         picture,
         saved,
+        stop,
         ended,
     } = arriving;
     let picture = Arc::new(picture);
@@ -339,11 +344,7 @@ fn preview(
     let files = Arc::new(Mutex::new(session));
     let mut writing = lock_files(&files);
     let shown = Arc::new(AtomicBool::new(false));
-    // Once it has been on screen, closing it keeps what it shows; before, Esc and "stop" still cancel it.
-    let cancelled = {
-        let (shown, ended) = (shown.clone(), ended.clone());
-        move || !shown.load(Ordering::SeqCst) && ended()
-    };
+    let cancelled = cancellation(&stop, &shown, &*ended);
     let delivery = Delivery {
         ended: &cancelled,
         ..delivery
@@ -361,7 +362,7 @@ fn preview(
                     area,
                     files: files.clone(),
                     shown: shown.clone(),
-                    ended,
+                    ended: ended.clone(),
                     expiring: false,
                 },
             ),
@@ -885,7 +886,7 @@ fn long_preview(app: &AppHandle, picture: Picture, asked: Asked, held: Held) {
     let platform = app.state::<SystemPlatform>();
     let settings = shell.settings();
     let read_only = || shell.read_only();
-    let ended = ending(app, ticket, asked);
+    let ended = ending(app, ticket.clone(), asked);
     let delivery = Delivery {
         settings: &settings,
         platform: platform.inner(),
@@ -897,6 +898,7 @@ fn long_preview(app: &AppHandle, picture: Picture, asked: Asked, held: Held) {
     let arriving = Arriving {
         picture,
         saved: None,
+        stop: ticket,
         ended: ended.clone(),
     };
     let delivered = preview(app, delivery, arriving, Some(&stem()), (held, escape));
@@ -915,7 +917,7 @@ pub fn take(app: &AppHandle) -> Result<(), String> {
     let held = Held::new(app);
     // Esc stops it while there is no preview of it to close.
     let escape = escape::Capture::arm(app);
-    let ended = ending(app, ticket, asked);
+    let ended = ending(app, ticket.clone(), asked);
     let shell = app.state::<Shell>();
     let settings = shell.settings();
     let read_only = || shell.read_only();
@@ -943,6 +945,7 @@ pub fn take(app: &AppHandle) -> Result<(), String> {
         let arriving = Arriving {
             picture,
             saved: None,
+            stop: ticket,
             ended: ended.clone(),
         };
         preview(app, delivery, arriving, Some(&stem), (held, escape))
