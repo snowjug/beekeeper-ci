@@ -69,7 +69,8 @@ pub struct Shown {
 }
 
 /// Takes a picture of the screen under the pointer with `take` and notes what it shows, looked at as it is taken.
-/// Nothing is noted where that cannot be told, as when the pointer goes to another screen meanwhile.
+/// Nothing is noted where that cannot be told, as when the pointer goes to another screen meanwhile, except the screen
+/// that `take` says it read.
 pub fn picture_shown<E>(
     system: Option<&mut (dyn ScrollSystem + '_)>,
     take: impl FnOnce() -> Result<Picture, E>,
@@ -80,17 +81,27 @@ pub fn picture_shown<E>(
     let before = system.screen().ok();
     let mut picture = take()?;
     let after = system.screen().ok();
-    picture.shows = before
+    let read = picture.shows.as_ref().map(|shows| shows.screen);
+    let noted = before
         .filter(|before| {
-            let screen = before.monitor;
-            after.is_some_and(|after| after.monitor == screen)
+            let screen = read.unwrap_or(before.monitor);
+            before.monitor == screen
+                && after.as_ref().is_some_and(|after| after.monitor == screen)
                 && u32::try_from(screen.width) == Ok(picture.width)
                 && u32::try_from(screen.height) == Ok(picture.height)
         })
         .map(|before| Shown {
             screen: before.monitor,
-            target: under(&before),
+            // The same window on top before and after: after a switch while the picture was taken it may show either.
+            target: under(&before)
+                .filter(|target| after.as_ref().and_then(under).as_ref() == Some(target)),
         });
+    picture.shows = noted.or_else(|| {
+        read.map(|screen| Shown {
+            screen,
+            target: None,
+        })
+    });
     Ok(picture)
 }
 
