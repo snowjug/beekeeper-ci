@@ -840,7 +840,7 @@ fragment!(
         reads!(),
         "|",
         file_verbs!(),
-        r"|view|display|see|files?|documents?|folders?|paths?|named|called|contents)(?![\w(]).*)\/(?=\x20[\w(])"
+        r"|view|display|see|file ?names?|folder ?names?|path ?names?|files?|documents?|folders?|paths?|named|called|contents)(?![\w(]).*)\/(?=\x20[\w(])"
     )
 );
 // A root path on a line of code: a pattern's escapes, a quoted quote and a slash before a space ("x / total") are the
@@ -1213,6 +1213,10 @@ patterns! {
     // A folder's name between two separators of a path, whatever its words ("…\John's backup (1)\…"): Windows ends
     // none with a space or a dot.
     WHOLE_FOLDERS = r#"(?<=[\\/])[^\\/"<>|?*:]*[^\\/"<>|?*:\s.](?=[\\/])"#;
+    // What a literal holds after a plural's apostrophe, and a profile folder that may stand first in it ("Students'
+    // Documents\…").
+    PLURAL_TAIL = r"(?<=s)'(?=\s)(.*)$";
+    LEADING_PROFILE = concat!(r"^\s+", profile_word!(), r"(?=[\\/])");
     // A question of what a pattern means, by its words or its quantifiers ("explain \d in a regular expression",
     // "explain \d+"): never a request to read or act on a file.
     REGEX_HELP = r"^\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me|meaning\s+of)\b(?=.*(?:\b(?:regex(?:p|es)?|regular\s+expressions?|patterns?|escapes?|escape\s+sequences?)\b|\\[dwsb][*+?{]))";
@@ -1404,6 +1408,14 @@ fn runs_on(record: &str) -> bool {
             let literal = &record[start..end];
             let open = literal.find(['"', '\'']).map_or(0, |at| at + 1);
             let inside = js::replace_first(&LABEL, &literal[open..literal.len() - 1], "");
+            // A plural's apostrophe may have closed the quote after all: what follows it is read as words before its
+            // folders are taken as names.
+            if js::captures(&PLURAL_TAIL, &inside)
+                .and_then(|groups| groups[1])
+                .is_some_and(|tail| kept(&js::replace_first(&LEADING_PROFILE, tail, "x")))
+            {
+                return true;
+            }
             if js::test(&ROOTED, &inside) {
                 let last = inside.rsplit(['\\', '/']).next().unwrap_or_default();
                 let named = js::replace_all(&WHOLE_FOLDERS, &inside, "x");
