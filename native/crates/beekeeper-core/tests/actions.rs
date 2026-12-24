@@ -20,7 +20,7 @@ use beekeeper_core::context::Recent;
 use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::studio::{
-    Button, Captures, Delivered, Delivery, Dismiss, Press, Preview, Session, cancellation,
+    Button, Captures, Delivered, Delivery, Dismiss, Press, Preview, SendTo, Session, cancellation,
     capture_folder, copy_read_text, save_chosen, search_read_text, take_picture, text_found,
 };
 use chrono::Utc;
@@ -52,6 +52,8 @@ struct Fake {
     read_only_while_counting: Option<Arc<AtomicBool>>,
     /// Read-only mode is switched on while the browser or the screen is looked for, which then is not changed.
     read_only_while_looking: Option<Arc<AtomicBool>>,
+    /// Read-only mode is switched on while a picture is saved or moved to the bin, or copied as a file.
+    read_only_while_writing: Option<Arc<AtomicBool>>,
     /// Esc is pressed while an app is started, which then does not start.
     launch_stopped: Option<Stops>,
 }
@@ -66,6 +68,12 @@ impl Fake {
             stops.stop();
         }
     }
+
+    fn lock_while_writing(&self) {
+        if let Some(locked) = &self.read_only_while_writing {
+            locked.store(true, Ordering::SeqCst);
+        }
+    }
 }
 
 impl Platform for Fake {
@@ -75,6 +83,19 @@ impl Platform for Fake {
     }
     fn open_mail(&self, link: &str) -> bool {
         self.note(format!("mail {link}"));
+        true
+    }
+    fn open_mail_draft(&self) -> bool {
+        self.note("mail draft".into());
+        true
+    }
+    fn copy_file(&self, path: &str) -> bool {
+        self.note(format!("copy file {path}"));
+        self.lock_while_writing();
+        !self.no_copy
+    }
+    fn open_with(&self, path: &str) -> bool {
+        self.note(format!("open with {path}"));
         true
     }
     fn volume(&self) -> Result<Volume, SystemError> {
@@ -278,6 +299,7 @@ impl Platform for Fake {
     }
     fn save_picture(&self, stem: &str, _png: &[u8]) -> Result<String, SystemError> {
         self.note(format!("save {stem}"));
+        self.lock_while_writing();
         if let Some(stops) = &self.stuck {
             stops.stop();
         }
@@ -315,6 +337,7 @@ impl Platform for Fake {
     fn trash_picture(&self, path: &str) -> Result<(), SystemError> {
         self.note(format!("trash {path}"));
         self.press_esc();
+        self.lock_while_writing();
         Ok(())
     }
     fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
@@ -1008,6 +1031,33 @@ fn no_command_of_a_request_is_lost_or_answered_for_another() {
         .cloned()
         .collect();
     assert_eq!(copied, ["copy text 4", "copy text 6"]);
+}
+
+#[test]
+fn hindi_and_hinglish_requests_of_several_steps_and_follow_ups_are_done() {
+    for words in [
+        "awaaz band karo aur pc lock karo",
+        "pehle mute karo phir lock karo",
+        "म्यूट करो और लॉक करो",
+    ] {
+        let fake = Fake::default();
+        send(&fake, &Kept::default(), words, &json!({}));
+        assert_eq!(*fake.log.borrow(), ["set_muted true", "lock"], "{words}");
+    }
+    let fake = Fake::default();
+    let kept = Kept::default();
+    send(&fake, &kept, "search for lofi beats", &json!({}));
+    send(&fake, &kept, "isko brave mein kholo", &json!({}));
+    send(&fake, &kept, "volume kam karo", &json!({}));
+    send(&fake, &kept, "thoda aur", &json!({}));
+    assert_eq!(
+        fake.log.borrow()[1..],
+        [
+            "open in Brave https://www.bing.com/search?q=lofi%20beats",
+            "adjust -10",
+            "adjust -10"
+        ]
+    );
 }
 
 #[test]
@@ -1810,6 +1860,62 @@ fn read_only_mode_keeps_a_preview_button_from_changing_anything() {
 }
 
 #[test]
+fn read_only_mode_switched_on_while_a_button_writes_keeps_the_rest_from_changing() {
+    let locked = Arc::new(AtomicBool::new(false));
+    let fake = Fake {
+        read_only_while_writing: Some(locked.clone()),
+        ..Fake::default()
+    };
+    let saved = Some("/pictures/original.png".to_string());
+    let mut session = Session::new("1".into(), small_picture(), saved, 0);
+    let edit = small_picture().png;
+    assert_eq!(session.save(Some(&edit), "edited", &fake)["ok"], true);
+    let read_only = || locked.load(Ordering::SeqCst);
+    let press = |button: Button<'_>, session: Session| {
+        locked.store(false, Ordering::SeqCst);
+        fake.log.borrow_mut().clear();
+        let pressed = Press {
+            platform: &fake,
+            captures: &Captures::default(),
+            stop: Stops::default().confirmed(),
+            open: &|| true,
+            read_only: &read_only,
+        };
+        let answer = pressed.run(button, &Mutex::new(session), None);
+        (answer["message"].clone(), fake.log.borrow().clone())
+    };
+    // Between the two versions that "Delete" moves to the bin.
+    let (message, log) = press(Button::Delete, session);
+    assert_eq!(message, "Read-only mode is on: one file was not deleted.");
+    assert_eq!(log, ["trash /pictures/original.png"]);
+    // Between saving the file and opening it elsewhere, and between copying it and the new e-mail.
+    let unsaved = || Session::new("2".into(), small_picture(), None, 0);
+    for (to, done) in [
+        (SendTo::OpenWith, vec!["save Shot"]),
+        (SendTo::Mail, vec!["save Shot"]),
+    ] {
+        let (message, log) = press(Button::Share { stem: "Shot", to }, unsaved());
+        assert_eq!(message, "Read-only mode is on", "{to:?}");
+        assert_eq!(log, done, "{to:?}");
+    }
+    let saved = Session::new(
+        "3".into(),
+        small_picture(),
+        Some("/pictures/a.png".into()),
+        0,
+    );
+    let (message, log) = press(
+        Button::Share {
+            stem: "Shot",
+            to: SendTo::Mail,
+        },
+        saved,
+    );
+    assert_eq!(message, "Read-only mode is on");
+    assert_eq!(log, ["copy file /pictures/a.png"]);
+}
+
+#[test]
 fn a_reminder_that_was_stopped_while_it_waited_is_not_set() {
     let stops = Stops::default();
     let stop = stops.confirmed();
@@ -1885,6 +1991,50 @@ fn studio_reads_copies_and_searches_the_text_of_the_picture() {
         false
     );
     assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+}
+
+#[test]
+fn share_sends_the_saved_file_and_nothing_once_stopped_or_read_only() {
+    let share = |to: SendTo, read_only: bool, stop_while_saving: bool| {
+        let stops = Stops::default();
+        let fake = Fake {
+            stuck: stop_while_saving.then(|| stops.clone()),
+            ..Fake::default()
+        };
+        let session = Session::new("1".into(), small_picture(), None, 0);
+        let press = Press {
+            platform: &fake,
+            captures: &Captures::default(),
+            stop: stops.confirmed(),
+            open: &|| true,
+            read_only: &|| read_only,
+        };
+        let button = Button::Share { stem: "Shot", to };
+        let answer = press.run(button, &Mutex::new(session), None);
+        (answer, fake.log.into_inner())
+    };
+    let file = "/pictures/Shot.png";
+    let (answer, log) = share(SendTo::File, false, false);
+    assert_eq!(answer["message"], "Copied as a file");
+    assert_eq!(log, ["save Shot", &format!("copy file {file}")]);
+    let (answer, log) = share(SendTo::Mail, false, false);
+    assert_eq!(answer["ok"], true);
+    assert_eq!(
+        log,
+        ["save Shot", &format!("copy file {file}"), "mail draft"]
+    );
+    let (answer, log) = share(SendTo::OpenWith, false, false);
+    assert_eq!(answer["ok"], true);
+    assert_eq!(log, ["save Shot", &format!("open with {file}")]);
+    for to in [SendTo::File, SendTo::OpenWith, SendTo::Mail] {
+        let (answer, log) = share(to, true, false);
+        assert_eq!(answer["message"], "Read-only mode is on");
+        assert!(log.is_empty(), "{log:?}");
+        // "stop" while the file is written: nothing is sent.
+        let (answer, log) = share(to, false, true);
+        assert_eq!(answer["ok"], false);
+        assert_eq!(log, ["save Shot"], "{to:?}");
+    }
 }
 
 #[test]
@@ -2252,8 +2402,8 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
         session.save(Some(b"GIF89a"), "Beekeeper", &fake)["ok"],
         false
     );
-    assert_eq!(session.delete(&fake, &|| false)["ok"], true);
-    assert_eq!(session.delete(&fake, &|| false)["ok"], false);
+    assert_eq!(session.delete(&fake, &|| false, &|| false)["ok"], true);
+    assert_eq!(session.delete(&fake, &|| false, &|| false)["ok"], false);
     assert_eq!(
         *fake.log.borrow(),
         [

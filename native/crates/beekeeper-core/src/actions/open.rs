@@ -3,22 +3,22 @@
 
 use serde_json::{Value, json};
 
-use super::{Outcome, Run};
+use super::{Outcome, Run, vetted};
 use crate::apps::{AppMatch, Decision, InstalledApp, Site, decide_launch, rank_apps};
 use crate::commands::web::apps::{is_browser_request, offer_of};
 use crate::memory::{BrowserPreference, browser_called};
 
 /// How many apps are looked for: what decides is the best and the runner-up, and a few more are offered.
-const LOOKUP: usize = 5;
+pub(super) const LOOKUP: usize = 5;
 
 pub(super) fn open_app(slots: &Value, run: &Run) -> Outcome {
     let query = slots["query"].as_str().unwrap_or_default();
     // A button of the last question opens what it names, whatever its name is, an app called "Browser" too.
     if let Some(pick) = slots["pick"].as_str() {
-        return chosen(pick, run);
+        return chosen(pick, slots, run);
     }
     if is_browser_request(query) {
-        return my_browser(run);
+        return my_browser(slots, run);
     }
     let (matches, failed) = match run.platform.installed_apps() {
         // An app that could not be listed is not called absent.
@@ -29,7 +29,7 @@ pub(super) fn open_app(slots: &Value, run: &Run) -> Outcome {
         Err(error) => (Vec::new(), Some(error)),
     };
     match decide_launch(query, &matches) {
-        Decision::Launch(found) => launch(&found.app, None, run),
+        Decision::Launch(found) => launch(&found.app, None, slots, run),
         Decision::Site(site) => open_site(site, run),
         Decision::Choose(choices) => which(query, choices, run),
         Decision::Nothing => match failed {
@@ -39,10 +39,13 @@ pub(super) fn open_app(slots: &Value, run: &Run) -> Outcome {
     }
 }
 
-fn launch(app: &InstalledApp, spoken: Option<&str>, run: &Run) -> Outcome {
+fn launch(app: &InstalledApp, spoken: Option<&str>, slots: &Value, run: &Run) -> Outcome {
     // Looking through the apps takes a while.
     if let Some(refused) = run.refused_now() {
         return refused;
+    }
+    if !vetted(slots, &app.target) {
+        return unvetted(run);
     }
     if let Err(error) = run.platform.launch_app(app) {
         return run.failure(&format!("open {}", app.name), &error);
@@ -112,14 +115,14 @@ fn which(query: &str, choices: &[AppMatch], run: &Run) -> Outcome {
 }
 
 /// The app that a button of a question named, among those that it offered, and no other.
-fn chosen(pick: &str, run: &Run) -> Outcome {
+fn chosen(pick: &str, slots: &Value, run: &Run) -> Outcome {
     let offered: Vec<InstalledApp> = offer_of(pick, run.context)
         .and_then(|turn| turn.context.get("chooseFrom"))
         .and_then(|offered| serde_json::from_value(offered["apps"].clone()).ok())
         .unwrap_or_default();
     let named: Vec<&InstalledApp> = offered.iter().filter(|app| app.key == pick).collect();
     if let [only] = named.as_slice() {
-        return launch(only, None, run);
+        return launch(only, None, slots, run);
     }
     let (title, detail) = if named.is_empty() {
         return expired_choice(run);
@@ -167,10 +170,10 @@ fn not_found(query: &str, run: &Run) -> Outcome {
 
 /// "open my browser": the one that the memory says, or what is true and a button for the default one (`openBrowser`).
 /// What is spoken names no browser: a voice may be a service in the cloud.
-fn my_browser(run: &Run) -> Outcome {
+fn my_browser(slots: &Value, run: &Run) -> Outcome {
     let preference = super::lock(run.memory).browser(run.memory_on);
     let why = match preference {
-        BrowserPreference::Known(browser) => return remembered(browser, run),
+        BrowserPreference::Known(browser) => return remembered(browser, slots, run),
         BrowserPreference::Conflict(browsers) => return which_browser(&browsers, run),
         BrowserPreference::Off => {
             "Memory is off, so I do not know your browser. Turn it on in Settings > Memory and say \"remember that my browser is Edge\"."
@@ -201,17 +204,14 @@ fn my_browser(run: &Run) -> Outcome {
 }
 
 /// The browser that the memory says, and no app that only comes close to its name.
-fn remembered(browser: &str, run: &Run) -> Outcome {
+fn remembered(browser: &str, slots: &Value, run: &Run) -> Outcome {
     let apps = match run.platform.installed_apps() {
         Ok(apps) => apps,
         Err(error) => return run.failure("look through your apps", &error),
     };
-    let matches: Vec<AppMatch> = rank_apps(browser, &apps, LOOKUP)
-        .into_iter()
-        .filter(|found| browser_called(&found.app.name) == Some(browser))
-        .collect();
+    let matches = browser_apps(browser, &apps);
     match decide_launch(browser, &matches) {
-        Decision::Launch(found) => launch(&found.app, Some("Opening your browser."), run),
+        Decision::Launch(found) => launch(&found.app, Some("Opening your browser."), slots, run),
         Decision::Choose(choices) => which(browser, choices, run),
         _ => Outcome {
             cards: vec![run.status(
@@ -225,6 +225,25 @@ fn remembered(browser: &str, run: &Run) -> Outcome {
             speech: Some("I couldn't find your browser.".into()),
             ..Outcome::default()
         },
+    }
+}
+
+/// The apps that are the browser of this name.
+pub(super) fn browser_apps(browser: &str, apps: &[InstalledApp]) -> Vec<AppMatch> {
+    rank_apps(browser, apps, LOOKUP)
+        .into_iter()
+        .filter(|found| browser_called(&found.app.name) == Some(browser))
+        .collect()
+}
+
+/// A model's step found something else than what was asked about, or judged: nothing is done.
+pub(super) fn unvetted(run: &Run) -> Outcome {
+    let detail = "What it would act on changed while I was at it. Say it again.";
+    let card = run.status("warning", "warning", "Nothing was done", Some(detail));
+    Outcome {
+        cards: vec![card],
+        speech: Some("Nothing was done.".into()),
+        ..Outcome::default()
     }
 }
 

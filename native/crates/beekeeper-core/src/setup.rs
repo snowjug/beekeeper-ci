@@ -190,6 +190,18 @@ pub fn patch(settings: &Value, choice: &Choice) -> Result<Value, String> {
     Ok(json!({ "ai": ai }))
 }
 
+/// What letting the model do what is asked (`llm:act`) changes in the settings; None when the input is not one.
+pub fn act_patch(input: &Value) -> Option<Value> {
+    let mut patch = json!({ "ai": { "agentEnabled": input["on"].as_bool()? } });
+    if let Some(confirm) = input.get("confirm").filter(|confirm| !confirm.is_null()) {
+        let level = confirm
+            .as_str()
+            .filter(|level| ["ask", "ask-risky"].contains(level))?;
+        patch["guardian"] = json!({ "autonomy": level });
+    }
+    Some(patch)
+}
+
 /// The choice in use: the preferred model, else the app's own, else the first one set up.
 pub fn chosen(settings: &Value) -> Option<String> {
     let ai = &settings["ai"];

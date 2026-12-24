@@ -75,6 +75,7 @@ export function App({ bridge, openMic = openSystemMic, actionCooldownMs = 450 }:
         ? {
             status: () => bridge.invoke('llm:status'),
             use: (choice) => bridge.invoke('llm:use', choice),
+            act: (act) => bridge.invoke('llm:act', act),
             cancel: () => bridge.invoke('llm:cancel'),
             onState: (listener) => bridge.on('llm:state', listener),
           }

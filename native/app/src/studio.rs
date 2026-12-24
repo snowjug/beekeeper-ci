@@ -18,11 +18,12 @@ use beekeeper_core::scroll::engine::ScrollEnd;
 use beekeeper_core::scroll::service::{Outcome, Shown, Target, capture};
 use beekeeper_core::security::own_page;
 use beekeeper_core::studio::{
-    Asked, Button, Delivered, Delivery, Dismiss, Press, Preview, Session, cancellation,
-    copy_read_text, result, save_chosen, search_read_text, take_picture, text_found,
+    Asked, Button, Delivered, Delivery, Dismiss, Press, Preview, SendTo, Session, cancellation,
+    copy_read_text, result, save_chosen, search_read_text, sensitive_found, take_picture,
+    text_found,
 };
 use beekeeper_platform::screen::png_size;
-use beekeeper_platform::{SystemPlatform, ocr, picture_of, stopping};
+use beekeeper_platform::{SystemPlatform, guarded, ocr, picture_of, stopping};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
 use tauri::webview::NewWindowResponse;
@@ -278,9 +279,12 @@ pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
             ended: &*ended,
         };
         let delivered = if settings["capture"]["openStudio"] == false {
-            // The clipboard's own thread asks again right before it writes.
             let cancelled = ended.clone();
-            stopping(move || cancelled(), || delivery.unseen(&picture, None))
+            writing_under_guard(
+                &app,
+                move || cancelled(),
+                || delivery.unseen(&picture, None),
+            )
         } else {
             let arriving = Arriving {
                 picture,
@@ -292,6 +296,17 @@ pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
         };
         report(&app, delivered);
     });
+}
+
+/// Runs `act`, which writes for the Studio: not once `cancelled`, nor in read-only mode, which the clipboard's own
+/// thread asks again right before it writes.
+fn writing_under_guard<T>(
+    app: &AppHandle,
+    cancelled: impl Fn() -> bool + Send + Sync + 'static,
+    act: impl FnOnce() -> T,
+) -> T {
+    let app = app.clone();
+    guarded(cancelled, move || app.state::<Shell>().read_only(), act)
 }
 
 /// Whether the capture `asked` for ends: by Esc or "stop" (`ticket`), the Studio's closing or a later capture.
@@ -379,8 +394,7 @@ fn preview(
         drop(holds);
         up
     };
-    // The clipboard's own thread asks again right before it writes.
-    let delivered = stopping(cancelled.clone(), || {
+    let delivered = writing_under_guard(app, cancelled.clone(), || {
         delivery.previewed(&picture, name, preview)
     });
     if let Delivered::Kept {
@@ -737,13 +751,15 @@ fn save_as(app: &AppHandle, input: &Value, ticket: Ticket) -> Value {
     )
 }
 
-/// Photo assist's "Extract text": the picture as the page shows it, read by Windows' OCR. Hiding what is sensitive is
-/// not in this version yet.
+/// Photo assist: the picture as the page shows it, read by Windows' OCR, for its text or for what is personal in it.
 fn assist(app: &AppHandle, input: &Value, pressed: &Ticket) -> Value {
     let failed = |message: &str| json!({ "ok": false, "task": input["task"], "message": message });
-    if input["task"] != "text" {
+    let Some(task) = input["task"]
+        .as_str()
+        .filter(|task| ["text", "sensitive"].contains(task))
+    else {
         return failed("Not in this version yet.");
-    }
+    };
     let found = app
         .state::<Studio>()
         .lock()
@@ -766,6 +782,7 @@ fn assist(app: &AppHandle, input: &Value, pressed: &Ticket) -> Value {
     };
     match ocr::read_text(png, crop, circle::upscale(crop, scale)) {
         _ if pressed.ended() => failed("Stopped"),
+        Ok((lines, _)) if task == "sensitive" => sensitive_found(&lines, (width, height)),
         Ok((lines, _)) => text_found(&lines),
         Err(error) => failed(&error.message),
     }
@@ -795,8 +812,7 @@ pub fn answer(
                 let pressed = pressed.clone();
                 move || pressed.ended()
             };
-            // The clipboard's own thread asks again right before it writes.
-            stopping(cancelled, || match channel {
+            writing_under_guard(app, cancelled, || match channel {
                 "studio:copyText" => copy_read_text(platform.inner(), &pressed, &read_only, text),
                 _ => search_read_text(platform.inner(), &pressed, &read_only, text),
             })
@@ -814,8 +830,19 @@ pub fn answer(
                 "studio:save" => Button::Save { stem: &stem },
                 "studio:delete" => Button::Delete,
                 "studio:wallpaper" => Button::Wallpaper { stamp: &stamp },
-                _ if input["target"] == "reveal" => Button::Reveal { stem: &stem },
-                _ => return Ok(not_yet()),
+                _ => {
+                    let to = match input["target"].as_str() {
+                        Some("reveal") => None,
+                        Some("file") => Some(SendTo::File),
+                        Some("openWith") => Some(SendTo::OpenWith),
+                        Some("mail") => Some(SendTo::Mail),
+                        _ => return Err(format!("Invalid input for {channel}")),
+                    };
+                    match to {
+                        None => Button::Reveal { stem: &stem },
+                        Some(to) => Button::Share { stem: &stem, to },
+                    }
+                }
             };
             let cancelled = {
                 let pressed = pressed.clone();
@@ -828,8 +855,15 @@ pub fn answer(
                 open: &|| files_of(app, input).is_some(),
                 read_only: &|| app.state::<Shell>().read_only(),
             };
-            // The clipboard's own thread asks again right before it writes.
-            stopping(cancelled, || press.run(button, &files, edit.as_deref()))
+            let run = || press.run(button, &files, edit.as_deref());
+            match button {
+                // The clipboard's thread and the bin ask the guard again. The others check for themselves, and "Show in
+                // folder" works in read-only mode.
+                Button::Copy | Button::Share { .. } | Button::Delete => {
+                    writing_under_guard(app, cancelled, run)
+                }
+                _ => stopping(cancelled, run),
+            }
         }
         "studio:scroll" => scroll(app, input, pressed),
         "studio:pin" => not_yet(),
@@ -1002,7 +1036,8 @@ pub fn take(app: &AppHandle, ticket: Ticket) -> Result<(), String> {
     let stem = stem();
     let delivered = if settings["capture"]["openStudio"] == false {
         let cancelled = ended.clone();
-        stopping(
+        writing_under_guard(
+            app,
             move || cancelled(),
             || delivery.unseen(&picture, Some(&stem)),
         )

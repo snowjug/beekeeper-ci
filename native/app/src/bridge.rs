@@ -97,7 +97,12 @@ pub async fn ipc_slow(
     tauri::async_runtime::spawn_blocking(move || {
         let input = input.unwrap_or(Value::Null);
         match channel.as_str() {
-            "speech:removePack" => app.state::<Speech>().remove_pack(window.label(), &input),
+            "speech:removePack" => {
+                let state = app.state::<Speech>().remove_pack(window.label(), &input)?;
+                // The live listening's fetch that came with it goes too.
+                listen::paused(&app, &input);
+                Ok(state)
+            }
             "voice:modelRemove" => app.state::<Wake>().remove_model(&app),
             "settings:update" => {
                 let refused = settings::refused_fields(window.label(), &input);
@@ -134,6 +139,7 @@ pub async fn ipc_slow(
             }
             "llm:status" => Ok(app.state::<Models>().look(&app.state::<Shell>().settings())),
             "llm:use" => app.state::<Models>().use_choice(&app, &input),
+            "llm:act" => app.state::<Models>().act(&app, &input),
             "llm:cancel" => Ok(app
                 .state::<Models>()
                 .cancel(&app.state::<Shell>().settings())),

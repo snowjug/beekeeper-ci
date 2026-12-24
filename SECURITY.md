@@ -1847,7 +1847,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - The settings window is the most privileged page: like the Electron app's, it may change any setting but what only the
   app sets (`settingsWrites.ts`, checked in Rust with `settings:update`, which only it and the first-run screen may
   call), the global shortcuts (`hotkeys:set`), the start at sign-in, the private session, and clear the history and the
-  notes. No other page can change a setting but the first-run screen, which changes only its voice choices.
+  notes. No other page can change a setting but the first-run screen, which changes only its voice choices and, through
+  the setup of the smart answers (`llm:use`, `llm:act`, which the settings window has too), the model that answers, a
+  key for it and whether it may do what is asked, asking about each step or only the risky ones (never more).
 - It reads the Electron app's settings file and the speech models that it downloaded. It writes the settings file only
   for its settings window, its first-run screen (`settings:update` and `onboarding:finish`) and its tray's switches, with
   the app's checks of each value, the whole file replaced at once, keeping what it does not know: never while another
@@ -1956,8 +1958,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   folder (an edit never over the picture as taken), move those files to the bin, and set it as the wallpaper (a copy that
   did not become the wallpaper is not kept). In read-only mode none of these is done (a saved picture may still be shown
   in its folder). A button pressed while the capture still writes its files does nothing if "stop" comes while it
-  waits, and no second file is deleted after it. "Extract text" reads the picture on this PC; its "Search web" opens
-  Bing with that text.
+  waits, and no second file is deleted after it. "Share" sends only a file of the screenshot folders: onto the clipboard,
+  to Windows' own "Open with" (never while Beekeeper runs as administrator), or onto the clipboard with a new e-mail
+  that holds nothing but the subject. "Extract text" reads the picture on this PC; its "Search web" opens Bing with that
+  text.
 - Circle to Search reads the picture of the screen on this PC. Its actions, the automatic one of the settings too, copy,
   save (into Pictures/Beekeeper), open Bing or a link, and set a reminder only as long as the overlay is open and no Esc
   or "stop" came since it was asked for; in read-only mode none of them does (a sum is still shown, not copied). A link
@@ -1975,8 +1979,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - Words that name a file or ask about your own things are never sent to a search engine: the app's rules (`keepsSaid`,
   held to the same cases by a test), and a request to read a file anywhere on a drive or at the root. With "Keep
   questions on this PC" on, or the app's own model chosen, a request that no command reads is not sent to a search engine
-  or a model off this PC, and a model's search, YouTube or page call is done only when the request asks for the web.
-  questions on this PC" on, a request that no command reads is not sent to a search engine either.
+  or a model off this PC; with the toggle on a model sends nothing off it, and with the model on this PC, what a model
+  would send is asked about first, with the words in the question.
 - A request that no command reads goes to a language model when one is set up (`ai.llmProviders`, Azure, or the app's
   own server on this PC), to one off this PC only with "Keep questions on this PC" off and, for words about your own
   things, never. It carries the words, the day and time, the program in front (never a password manager) and up to three
@@ -1990,7 +1994,27 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   app. With "Keep questions on this PC", or for words about your own things, what it calls sends nothing off this PC (no
   search, video, page, place or word to define; only a known site's own front page opens). Each step is written to
   `model-steps.jsonl` (when, which command and Guardian's say, never the words) before it is done, and is not done when
-  that fails. Only a successful answer of the server is read, and nothing is sent for a request that was stopped.
+  that fails. Only a successful answer of the server is read, and nothing is sent for a request that was stopped. When
+  the words point at the screen ("search for this"), a model on this PC is also given the text selected in the program in
+  front (never a password field or a password manager); then every change it calls, and anything it would send off this
+  PC, is asked about first, and what comes of that request goes to no cloud model later. Nothing that holds a password or
+  key is sent off. Rules are judged on the window's program or the remembered browser that a name comes to, and a step
+  acts only on what was judged, also after a yes.
+  own server on this PC), to one off this PC only with "Keep questions on this PC" off and the app's own model not chosen
+  and, for words about your own things, never. It carries the words, the day and time, the program in front (never a
+  password manager) and up to three earlier exchanges; those about your own things only to a model on this PC that may
+  not act. A model is given tools, and may act, only while Settings > AI > "Plan tasks" (the setup's "Do what you ask")
+  is on; otherwise it answers in words only. What it calls is checked as strictly as a command (no web address with a
+  query or fragment) and by Guardian: nothing in read-only mode or "Suggest only"; no program of the built-in list or
+  with a "never" rule is opened, switched to or closed; closing an app and locking the PC are always asked about (as
+  shutting down and emptying the Recycle Bin already are); "Ask every time" (the default) asks about every change, in one
+  question and in the order said; the other levels run only small steps that are undone at once, apps and websites under
+  "Autonomous inside my allow-list" only where a rule allows the app. With "Keep questions on this PC", or for words
+  about your own things, what it calls sends nothing off this PC (no search, video, page, place or word to define; only a
+  known site's own front page opens); with the app's own model chosen, what it would send is asked about first. Each step
+  is written to `model-steps.jsonl` (when, which command and Guardian's say, never the words) before it is done, and is
+  not done when that fails. Only a successful answer of the server is read, and nothing is sent for a request that was
+  stopped.
 
 ## Dependencies
 

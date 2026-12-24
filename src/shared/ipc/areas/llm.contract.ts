@@ -1,5 +1,6 @@
 /** IPC schemas of the smart model's setup, which the Rust app (native/) has. */
 import { z } from 'zod';
+import type { AutonomyLevel } from '../../guardian/policy';
 
 const out = <T>() => z.custom<T>();
 const key = z.string().trim().min(1).max(500);
@@ -21,9 +22,21 @@ export const llmChoiceSchema = z.discriminatedUnion('kind', [
 
 export type LlmChoice = z.infer<typeof llmChoiceSchema>;
 
+/** Whether the model may do what is asked (`ai.agentEnabled`), and when it asks first (Guardian's autonomy). */
+export const llmActSchema = z.object({
+  on: z.boolean(),
+  confirm: z.enum(['ask', 'ask-risky']).optional(),
+});
+
+export type LlmAct = z.infer<typeof llmActSchema>;
+
 export interface LlmStatus {
   /** The choice in use: `local`, `openai`, `ollama`, `off`, the id of a provider of the settings; null when none is. */
   chosen: string | null;
+  /** The model may do what is asked. */
+  acts: boolean;
+  /** Guardian's autonomy: when a step is asked about first. */
+  confirm: AutonomyLevel;
   /** "Keep questions on this PC": a model in the cloud is not asked. */
   localOnly: boolean;
   local: {
@@ -39,6 +52,7 @@ export interface LlmStatus {
 export const llmInvokeSchemas = {
   'llm:status': { input: z.void(), output: out<LlmStatus>() },
   'llm:use': { input: llmChoiceSchema, output: out<LlmStatus>() },
+  'llm:act': { input: llmActSchema, output: out<LlmStatus>() },
   'llm:cancel': { input: z.void(), output: out<LlmStatus>() },
 };
 

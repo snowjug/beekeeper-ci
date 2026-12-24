@@ -13,7 +13,7 @@ use beekeeper_core::actions::{Picture, Ticket, TimerKind};
 use beekeeper_core::bar::{HideReason, Rect};
 use beekeeper_core::circle::{self, Crop, Gate, Geometry, Line};
 use beekeeper_core::studio::take_picture;
-use beekeeper_platform::{SystemPlatform, holding, ocr, stopping};
+use beekeeper_platform::{SystemPlatform, guarded, ocr, stopping};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
@@ -473,9 +473,7 @@ fn gated<T>(
         let (stop, open) = (stop.clone(), open.clone());
         move || stop.ended() || !open()
     };
-    Ok(stopping(cancelled, || {
-        holding(read_only.clone(), || act(&gate))
-    }))
+    Ok(guarded(cancelled, read_only.clone(), || act(&gate)))
 }
 
 /// The id of the overlay that is open: what a request that arrives now is about.

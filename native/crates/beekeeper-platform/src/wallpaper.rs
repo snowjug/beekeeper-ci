@@ -41,10 +41,16 @@ pub(crate) fn set(
 
 fn write_new(folder: &Path, stamp: &str, png: &[u8]) -> std::io::Result<PathBuf> {
     fs::create_dir_all(folder)?;
-    for attempt in 1..=NAME_TRIES {
-        let name = match attempt {
+    // A later picture of the same second is numbered after all that are there, never into a gap: the order holds.
+    let last = pictures(folder)
+        .filter(|(order, _)| order.0 == stamp)
+        .map(|(order, _)| order.1)
+        .max()
+        .unwrap_or(0);
+    for number in last + 1..=last + NAME_TRIES {
+        let name = match number {
             1 => format!("wallpaper-{stamp}.png"),
-            _ => format!("wallpaper-{stamp}-{attempt}.png"),
+            _ => format!("wallpaper-{stamp}-{number}.png"),
         };
         let path = folder.join(name);
         match OpenOptions::new().write(true).create_new(true).open(&path) {
@@ -63,24 +69,31 @@ fn write_new(folder: &Path, stamp: &str, png: &[u8]) -> std::io::Result<PathBuf>
     Err(Io::AlreadyExists.into())
 }
 
+/// The wallpaper pictures of `folder`, each with when it was written: its stamp and its number within that second.
+fn pictures(folder: &Path) -> impl Iterator<Item = ((String, usize), PathBuf)> {
+    fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let stem = name.strip_prefix("wallpaper-")?.strip_suffix(".png")?;
+            // "20261224-153000" is the first of its second, "20261224-153000-2" the next.
+            let order = match stem.rsplit_once('-') {
+                Some((stamp, number)) if number.len() < 6 => {
+                    (stamp.to_string(), number.parse().ok()?)
+                }
+                _ => (stem.to_string(), 1),
+            };
+            Some((order, entry.path()))
+        })
+}
+
 /// Older wallpaper pictures go, never the one just set.
 fn prune(folder: &Path, set: &Path) {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return;
-    };
-    let mut others: Vec<PathBuf> = entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path != set
-                && path.file_name().is_some_and(|name| {
-                    let name = name.to_string_lossy();
-                    name.starts_with("wallpaper-") && name.ends_with(".png")
-                })
-        })
-        .collect();
+    let mut others: Vec<_> = pictures(folder).filter(|(_, path)| path != set).collect();
     others.sort();
-    for old in others.iter().take(others.len().saturating_sub(KEPT - 1)) {
+    for (_, old) in others.iter().take(others.len().saturating_sub(KEPT - 1)) {
         if let Err(error) = fs::remove_file(old) {
             eprintln!("An old wallpaper picture could not be removed: {error}");
         }
@@ -110,7 +123,7 @@ mod tests {
             })
             .unwrap();
         }
-        // The second of one second got a name of its own.
+        // The second of one second got a name of its own, and was newer than the first.
         assert_ne!(applied[0], applied[1]);
         let mut left: Vec<String> = fs::read_dir(&folder)
             .unwrap()
@@ -121,7 +134,7 @@ mod tests {
             left,
             [
                 "notes.txt",
-                "wallpaper-20260101-000001.png",
+                "wallpaper-20260101-000001-2.png",
                 "wallpaper-20260101-000002.png",
                 "wallpaper-20260101-000003.png",
             ]
@@ -137,9 +150,12 @@ mod tests {
             Ok(())
         });
         assert!(read_only.is_err() && !tried);
-        assert!(folder.join("wallpaper-20260101-000001.png").exists());
+        assert!(applied[1].exists());
         assert!(!folder.join("wallpaper-20260101-000004.png").exists());
         assert!(!folder.join("wallpaper-20260101-000005.png").exists());
+        // A free name of an earlier second is not taken again: it would look older than the pictures it follows.
+        set(&folder, "20260101-000001", b"png", &|| true, |_| Ok(())).unwrap();
+        assert!(folder.join("wallpaper-20260101-000001-3.png").exists());
         fs::remove_dir_all(&folder).unwrap();
     }
 }

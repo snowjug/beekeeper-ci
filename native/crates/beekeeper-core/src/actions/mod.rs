@@ -58,6 +58,17 @@ pub struct Outcome {
     pub close_now: bool,
     /// Remembered with the turn for a follow-up ("what about tomorrow?").
     pub context: Option<Value>,
+    /// Worked out from text of the screen: it goes to no model off this PC.
+    pub from_screen: bool,
+}
+
+/// Whether a step may open, bring forward or close this. A model's step may act only on what Guardian judged it by,
+/// which its "vetted" slot names; the user's own words on anything.
+pub(super) fn vetted(slots: &Value, target: &str) -> bool {
+    slots
+        .get("vetted")
+        .and_then(Value::as_array)
+        .is_none_or(|allowed| allowed.iter().any(|one| one == target))
 }
 
 impl Outcome {
@@ -413,7 +424,7 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     let conversation = lock(machine.recent).cleared();
     let turns = lock(machine.turns).clone();
     // "open that in brave" is answered with what "that" was written out; the history keeps the words that were asked.
-    let written = context::refer_back(asked, &turns);
+    let written = context::refer_back(asked, &turns, machine.now);
     let text = written.as_deref().unwrap_or(asked);
     // Kept only when saving was on as the request began and is on as it ends, and nothing was cleared meanwhile.
     let kept_at_start = (machine.keeps_history)();
@@ -442,11 +453,10 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         .then(|| steps::search_and_step(read, intent.as_ref(), &context))
         .flatten()
         .filter(|compound| compound.is_meant(&run));
-    // "mute and lock my pc" does both too.
+    // "mute and lock my pc" does both too: the parts are split from the words as said, each read as it is.
     let several = match two {
         Some(_) => None,
-        None if rewritten_private => None,
-        None => steps::in_turn(read, intent.as_ref(), &context, &run),
+        None => steps::in_turn(text, intent.as_ref(), &context, &run),
     };
     let before = machine.revisions();
     // A button of a question that is gone ("open" and an app's key) is never searched for.
@@ -500,6 +510,9 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
             }
         }
         recent.push(request, asked, &outcome.cards);
+        if outcome.from_screen {
+            recent.keep_here(request);
+        }
         let turn = Turn {
             command_id: command_id.clone(),
             slots: intent.map_or(Value::Null, |intent| intent.slots),

@@ -3,7 +3,8 @@
 
 use serde_json::{Value, json};
 
-use super::{MediaAction, MediaOutcome, Outcome, Run};
+use super::open::unvetted;
+use super::{MediaAction, MediaOutcome, Outcome, Run, vetted};
 use crate::processes::{RunningProcess, match_processes};
 
 pub(super) fn media(slots: &Value, run: &Run) -> Outcome {
@@ -61,10 +62,10 @@ pub(super) fn window_control(slots: &Value, run: &Run) -> Outcome {
             Err(error) => refused(run, &error.message),
         };
     }
-    switch_to(slots["name"].as_str().unwrap_or_default(), run)
+    switch_to(slots["name"].as_str().unwrap_or_default(), slots, run)
 }
 
-fn switch_to(name: &str, run: &Run) -> Outcome {
+fn switch_to(name: &str, slots: &Value, run: &Run) -> Outcome {
     let Ok(windows) = run.platform.open_windows() else {
         return refused(run, "I cannot see your windows.");
     };
@@ -87,6 +88,9 @@ fn switch_to(name: &str, run: &Run) -> Outcome {
     if let Some(refused) = run.refused_now() {
         return refused;
     }
+    if !vetted(slots, &target.name) {
+        return unvetted(run);
+    }
     if let Err(error) = run.platform.activate(&target) {
         return refused(run, &error.message);
     }
@@ -99,7 +103,7 @@ fn switch_to(name: &str, run: &Run) -> Outcome {
 }
 
 /// A window of the program that the name means; the system's own programs (the file manager) may be gone to too.
-fn target(name: &str, windows: &[RunningProcess]) -> Option<RunningProcess> {
+pub(super) fn target(name: &str, windows: &[RunningProcess]) -> Option<RunningProcess> {
     let found = match_processes(name, windows, std::process::id());
     found.matches.into_iter().next().or_else(|| {
         let protected = found.protected?;

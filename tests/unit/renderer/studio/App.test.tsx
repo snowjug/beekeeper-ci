@@ -54,7 +54,7 @@ describe('the preview', () => {
     const { user } = await renderStudio();
     await user.click(screen.getByRole('button', { name: 'Photo assist' }));
     expect(screen.getByRole('menuitem', { name: 'Extract text' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Hide sensitive info' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Hide sensitive info' })).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'Set as wallpaper' })).toBeInTheDocument();
     const toolbar = screen.getByRole('toolbar', { name: 'Screenshot actions' });
@@ -65,7 +65,7 @@ describe('the preview', () => {
     ).toEqual(['Edit', 'Copy', 'Share', 'Save']);
     await user.click(within(toolbar).getByRole('button', { name: 'Share' }));
     expect(screen.getByRole('menuitem', { name: 'Show in folder' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Email…' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Email…' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'More options' }));
     expect(screen.getByRole('menuitem', { name: 'Capture again' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Save as…' })).toBeInTheDocument();
