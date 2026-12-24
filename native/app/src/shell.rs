@@ -50,6 +50,7 @@ use crate::listen;
 use crate::microphone;
 use crate::models::{self, Models};
 use crate::onboarding::{self, ONBOARDING};
+use crate::pins;
 use crate::preferences::{self, SETTINGS};
 use crate::speech::Speech;
 use crate::studio::{self, STUDIO, Studio};
@@ -239,7 +240,7 @@ pub fn init_script(role: &str) -> String {
 
 /// Sends an event to a window, or keeps it until its page listens.
 pub fn send(app: &AppHandle, label: &str, channel: &str, payload: Value) {
-    if !ipc::can_receive(label, channel) {
+    if !ipc::can_receive(ipc::role_of(label), channel) {
         return;
     }
     let shell = app.state::<Shell>();
@@ -582,6 +583,9 @@ fn repaint(app: &AppHandle) {
     for page in other_pages(app) {
         send(app, page, "theme:changed", appearance(app));
     }
+    for pin in pins::labels(app) {
+        send(app, &pin, "theme:changed", appearance(app));
+    }
 }
 
 fn other_pages(app: &AppHandle) -> impl Iterator<Item = &'static str> {
@@ -666,6 +670,10 @@ pub fn set_shortcut(app: &AppHandle, id: &str, requested: &str) -> Result<Value,
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    // A pinned screenshot whose window is gone is forgotten.
+    if ipc::role_of(window.label()) == "pin" && matches!(event, WindowEvent::Destroyed) {
+        pins::close(window.app_handle(), window.label());
+    }
     if window.label() == CIRCLE && matches!(event, WindowEvent::Focused(false)) {
         circle::blurred(window.app_handle());
     }
@@ -1244,6 +1252,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(SystemPlatform::new(data.clone(), pictures).with_workflows(electron_data()));
     app.manage(desk);
     app.manage(Studio::default());
+    app.manage(pins::Pins::default());
     app.manage(circle::Circle::default());
     app.manage(voice::Voice::default());
     app.manage(escape::Escape::default());
@@ -1291,6 +1300,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .name("warm-up".into())
         .spawn(move || {
             commands::warm_up();
+            // The first look at the time zone loads the system's calendar, which the first request would wait for.
+            let _ = iana_time_zone::get_timezone();
             // The list of apps takes Windows a second or two.
             let _ = platform.state::<SystemPlatform>().installed_apps();
         });

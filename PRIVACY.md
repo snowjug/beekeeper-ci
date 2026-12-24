@@ -250,11 +250,13 @@ kept in its own sealed file (on Windows), apart from the app's memory, and is se
 to the model that you chose in its setup: with its own model on this PC, or "Keep questions on this PC" on, it stays
 here; with your key, or a cloud model that you added, it goes to that service (the table below). The model is given the
 words, the day and time, the program in front and up to three earlier exchanges; a model off this PC is never given words
-about your own things, an earlier exchange about them, or anything worked out from text of the screen. A model on this PC
-is also given the selected text when the words point at the screen. While "Plan tasks" is on, the model may act as
+about your own things or with a password or key in them (a token, or one given with its name), an earlier exchange with
+either, or anything worked out from text of the screen. A model on this PC is also given the selected text when the words
+point at the screen. While "Plan tasks" is on, the model may act as
 Guardian lets it, and each of its steps is written to `model-steps.jsonl` in the data folder (the time, the command and
 Guardian's say, no words). A command that you often say as it stands runs as soon as you stop, which is read from the
-saved history alone.
+saved history alone. While you are still saying a request for the weather, the forecast may be fetched for the city you
+saved, or for where this PC was found in the last six hours; nothing that a finished request would not send.
 
 ## What can use the network
 

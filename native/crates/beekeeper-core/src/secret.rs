@@ -74,6 +74,13 @@ fn camel_apart(text: &str) -> String {
     out
 }
 
+/// Whether the words have a credential's value in them (a token, or a password or key given with its name): such words
+/// are sent to no model off this PC and no search engine. A question that only names one ("how do I reset my password")
+/// holds none. A pattern that gives up is taken for one.
+pub fn holds_value(words: &str) -> bool {
+    js::completed(|| looks_secret(words)).unwrap_or(true)
+}
+
 /// Whether the text, as a person reads it, has a token, a header or a name of a credential with its value.
 fn looks_secret(text: &str) -> bool {
     let plain = as_read(text);

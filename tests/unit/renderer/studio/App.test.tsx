@@ -62,7 +62,7 @@ describe('the preview', () => {
       within(toolbar)
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label')),
-    ).toEqual(['Edit', 'Copy', 'Share', 'Save']);
+    ).toEqual(['Edit', 'Pin to screen', 'Copy', 'Share', 'Save']);
     await user.click(within(toolbar).getByRole('button', { name: 'Share' }));
     expect(screen.getByRole('menuitem', { name: 'Show in folder' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Email…' })).toBeInTheDocument();

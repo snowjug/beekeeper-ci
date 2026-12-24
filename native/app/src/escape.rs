@@ -80,7 +80,13 @@ fn register(app: &AppHandle) {
     let done = if wanted {
         shortcuts.register(ESCAPE)
     } else {
-        shortcuts.unregister(ESCAPE)
+        let done = shortcuts.unregister(ESCAPE);
+        // On X11 the hotkey library sends a release only with its next request (a second release is one): without
+        // it Esc stays taken from every program.
+        if cfg!(target_os = "linux") && done.is_ok() {
+            let _ = shortcuts.unregister(ESCAPE);
+        }
+        done
     };
     if let Err(error) = done {
         // Another program's Esc: it is asked for again next time.

@@ -171,7 +171,8 @@ impl Captures {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Preview {
     Shown,
-    /// Not after waiting for it: the picture is kept all the same, unless the capture is cancelled.
+    /// Not after waiting for it (it may still come): the picture is kept as the settings say, unless the capture is
+    /// cancelled.
     Late,
     /// The capture ended (Esc, "stop", the Studio's closing or a later capture) before the preview was on screen.
     Dropped,
@@ -244,9 +245,9 @@ impl Delivery<'_> {
             return Delivered::Ended;
         }
         let capture = &self.settings["capture"];
-        // Without a preview on screen, a picture that is neither saved nor copied would be lost.
-        let lost_otherwise = up == Preview::Late && capture["autoCopy"] != true;
-        let save = capture["autoSave"] != false || lost_otherwise;
+        // A preview that is late or never comes is no reason to write a file that the settings leave out: a picture
+        // that is then nowhere is told of.
+        let save = capture["autoSave"] != false;
         let delivered = self.kept(picture, name.filter(|_| save));
         self.told_if_lost(delivered, up == Preview::Late, copied, name)
     }
