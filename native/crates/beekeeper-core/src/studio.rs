@@ -197,8 +197,9 @@ pub enum Delivered {
 /// What came of the clipboard.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Clipboard {
-    /// Copied, or nothing was to be.
-    Done,
+    Copied,
+    /// Nothing was copied: it was not to be, read-only mode held it back, or a later capture has the clipboard.
+    Left,
     Failed,
     /// Cancelled by the time it was this copy's turn.
     Cancelled,
@@ -233,23 +234,24 @@ impl Delivery<'_> {
             return Delivered::Ended;
         }
         let copied = self.copy(picture);
-        match copied {
-            Clipboard::Cancelled => return Delivered::Ended,
-            // The clipboard still holds what was there before.
-            Clipboard::Failed if up == Preview::Shown => self
-                .platform
-                .notify("Screenshot not copied", "Use Copy in the preview."),
-            Clipboard::Failed | Clipboard::Done => {}
-        }
-        if (self.ended)() {
+        if copied == Clipboard::Cancelled || (self.ended)() {
             return Delivered::Ended;
+        }
+        // The clipboard still holds what was there before: said at once while there is a preview to copy from.
+        if copied == Clipboard::Failed && up == Preview::Shown {
+            self.platform
+                .notify("Screenshot not copied", "Use Copy in the preview.");
         }
         let capture = &self.settings["capture"];
         // A preview that is late or never comes is no reason to write a file that the settings leave out: a picture
         // that is then nowhere is told of.
         let save = capture["autoSave"] != false;
         let delivered = self.kept(picture, name.filter(|_| save));
-        self.told_if_lost(delivered, up == Preview::Late, copied, name)
+        let delivered = self.told_if_lost(delivered, up == Preview::Late, copied, name);
+        if up != Preview::Shown {
+            self.tell_uncopied(&delivered, copied);
+        }
+        delivered
     }
 
     /// Without a preview: saved and copied at once. A capture that is cancelled meanwhile keeps nothing: its file is
@@ -265,7 +267,12 @@ impl Delivery<'_> {
         match delivered {
             Delivered::Kept { saved, unsaved } => match self.copy(picture) {
                 Clipboard::Cancelled => self.taken_back(saved),
-                copied => self.told_if_lost(Delivered::Kept { saved, unsaved }, true, copied, name),
+                copied => {
+                    let kept = Delivered::Kept { saved, unsaved };
+                    let delivered = self.told_if_lost(kept, true, copied, name);
+                    self.tell_uncopied(&delivered, copied);
+                    delivered
+                }
             },
             ended => ended,
         }
@@ -279,11 +286,20 @@ impl Delivery<'_> {
         copied: Clipboard,
         name: Option<&str>,
     ) -> Delivered {
-        let nowhere = matches!(delivered, Delivered::Kept { saved: None, .. })
-            && (copied == Clipboard::Failed || self.settings["capture"]["autoCopy"] != true);
+        let nowhere =
+            matches!(delivered, Delivered::Kept { saved: None, .. }) && copied != Clipboard::Copied;
         match unseen && name.is_some() && nowhere {
             true => Delivered::Lost,
             false => delivered,
+        }
+    }
+
+    /// Tells of a copy that the clipboard refused, which still holds what was there before, with no preview on screen; a
+    /// picture that is nowhere is told of as lost instead.
+    fn tell_uncopied(&self, delivered: &Delivered, copied: Clipboard) {
+        if copied == Clipboard::Failed && matches!(delivered, Delivered::Kept { .. }) {
+            self.platform
+                .notify("Screenshot not copied", "The clipboard refused it.");
         }
     }
 
@@ -308,7 +324,7 @@ impl Delivery<'_> {
 
     fn copy(&self, picture: &Picture) -> Clipboard {
         if self.settings["capture"]["autoCopy"] != true {
-            return Clipboard::Done;
+            return Clipboard::Left;
         }
         let copied = self.captures.copy_latest(self.asked, || {
             // Asked now that it is this copy's turn, which may have been long in coming.
@@ -316,10 +332,10 @@ impl Delivery<'_> {
                 return Clipboard::Cancelled;
             }
             if (self.read_only)() {
-                return Clipboard::Done;
+                return Clipboard::Left;
             }
             match self.platform.copy_image(&picture.png) {
-                Ok(()) => Clipboard::Done,
+                Ok(()) => Clipboard::Copied,
                 Err(error) => {
                     eprintln!("The screenshot could not be copied: {}", error.message);
                     Clipboard::Failed
@@ -331,7 +347,7 @@ impl Delivery<'_> {
             if (self.ended)() {
                 Clipboard::Cancelled
             } else {
-                Clipboard::Done
+                Clipboard::Left
             }
         })
     }

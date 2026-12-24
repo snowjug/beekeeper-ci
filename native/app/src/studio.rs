@@ -333,12 +333,25 @@ fn report(app: &AppHandle, delivered: Delivered) {
             desk::notify(app, "Screenshot not saved", "Use Save in the preview.");
         }
         Delivered::LeftBehind(path) => desk::notify(app, "A screenshot was left behind", &path),
-        // A late preview may still come up: what is said holds either way.
-        Delivered::Lost => desk::notify(
-            app,
-            "Screenshot not kept",
-            "It was not saved or copied, and no preview is up. Take it again.",
-        ),
+        Delivered::Lost => {
+            // A slow preview may still come up: then only what was not done is said.
+            let pending = app
+                .state::<Studio>()
+                .lock()
+                .as_ref()
+                .is_some_and(|open| !open.shown.load(Ordering::SeqCst));
+            let (title, body) = match pending {
+                true => (
+                    "Screenshot not saved",
+                    "Its preview is slow to open, and it was not copied either.",
+                ),
+                false => (
+                    "Screenshot not kept",
+                    "It was not saved or copied, and no preview is up. Take it again.",
+                ),
+            };
+            desk::notify(app, title, body);
+        }
         Delivered::Kept { .. } | Delivered::Ended => {}
     }
 }
