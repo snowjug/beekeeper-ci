@@ -364,6 +364,11 @@ fn a_reading_that_is_no_longer_reading_leaves_the_words() {
         ("search for cats", "search for catalogs please"),
         // A "no" inside a name negates nothing.
         ("close notepad", "close No Man's Sky"),
+        ("close chrome please", "close don't starve please"),
+        // A second reading may not turn other words into closing, locking or stopping.
+        ("clock notepad please", "close notepad please thanks"),
+        ("local my pc please", "lock my pc please thanks"),
+        ("store the timer please", "stop the timer please thanks"),
     ] {
         let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
         let mut clock = 0;

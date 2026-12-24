@@ -309,11 +309,13 @@ fn goes_on_from(old: &str, new: &str, only_goes_on: bool) -> bool {
     {
         return places.iter().flatten().count() * 2 >= old.len();
     }
-    if only_goes_on
-        || new.len() <= old.len()
-        || old.len() < 3
-        || old.iter().any(|word| ONLY_GOES_ON.contains(&word.as_str()))
-    {
+    // Nor is a word taken back where either reading closes, cancels, locks or deletes: "clock" may not become "close".
+    let acts = |words: &[String]| {
+        words
+            .iter()
+            .any(|word| ONLY_GOES_ON.contains(&word.as_str()))
+    };
+    if only_goes_on || new.len() <= old.len() || old.len() < 3 || acts(&old) || acts(&new) {
         return false;
     }
     // A lost word is only one that was heard better where it stood: by the new word in its place.
@@ -338,10 +340,11 @@ const NEGATIONS: &[&str] = &[
     "wasnt", "wont", "wouldnt",
 ];
 
-/// Words of commands that act on what they name, at once or for good.
+/// Words of commands that act on what they name or on the PC, at once or for good.
 #[rustfmt::skip]
 const ONLY_GOES_ON: &[&str] = &[
-    "cancel", "clear", "close", "delete", "empty", "end", "exit", "kill", "quit", "remove", "shut", "stop", "terminate",
+    "cancel", "clear", "close", "delete", "empty", "end", "exit", "hibernate", "kill", "lock", "quit", "reboot",
+    "recycle", "remove", "restart", "shut", "sleep", "stop", "terminate",
 ];
 
 /// The words that two readings are compared by: without articles, but with "one" for an "a" or "an" that counts a unit
