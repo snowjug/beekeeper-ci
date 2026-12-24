@@ -375,6 +375,7 @@ fn ask(
         zone_name: "UTC",
         read_only: &move || read_only,
         local_only: false,
+        model_here: false,
         cover_captures: false,
         platform: fake,
         new_id: &|| "1".to_string(),

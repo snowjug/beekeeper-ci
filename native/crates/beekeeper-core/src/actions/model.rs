@@ -110,11 +110,67 @@ fn act((name, args): (String, Value), text: &str, run: &Run, done: &mut Vec<(Int
         .any(|(earlier, _)| earlier.id == intent.id && earlier.slots == intent.slots);
     let private = SENDS_WORDS.contains(&intent.id)
         && (keeps_said(text) || intent.slots["query"].as_str().is_some_and(keeps_said));
-    if again || private {
+    // Questions that stay on this PC leave it only when the request asks for the web, not when the model would rather
+    // look one up (c-sec 072652 F1).
+    let sends = match intent.id {
+        "web-search" | "youtube" => true,
+        "open-website" => intent.slots["url"].as_str().is_some_and(has_path),
+        _ => false,
+    };
+    if again || private || (run.local_only && sends && !asks_the_web(text)) {
         return;
     }
     let outcome = answer(text, Some(&intent), run);
     done.push((intent, outcome));
+}
+
+fn has_path(url: &str) -> bool {
+    url.split_once("://")
+        .and_then(|(_, rest)| rest.split_once('/'))
+        .is_some_and(|(_, path)| !path.is_empty())
+}
+
+/// Whether the request itself asks for something from the web: it names it, or says to play or watch something.
+fn asks_the_web(text: &str) -> bool {
+    const NAMED: [&str; 20] = [
+        "search",
+        "google",
+        "bing",
+        "youtube",
+        "website",
+        "khoj",
+        "dhund",
+        "dhoond",
+        "chalao",
+        "bajao",
+        "sunao",
+        "खोज",
+        "ढूंढ",
+        "ढूँढ",
+        "सर्च",
+        "गूगल",
+        "यूट्यूब",
+        "चलाओ",
+        "बजाओ",
+        "सुनाओ",
+    ];
+    let text = text.to_lowercase();
+    if ["you tube", "look up"]
+        .iter()
+        .any(|said| text.contains(said))
+    {
+        return true;
+    }
+    text.split([',', ';', ':', '.', '!', '?', '।'])
+        .any(|clause| {
+            let words: Vec<&str> = clause.split_whitespace().collect();
+            words.iter().enumerate().any(|(at, word)| {
+                NAMED.iter().any(|name| word.starts_with(name))
+                    // Said as a command, not as in "the part he played".
+                    || (matches!(*word, "play" | "watch")
+                        && (at == 0 || matches!(words[at - 1], "and" | "then" | "please" | "you")))
+            })
+        })
 }
 
 /// The cards and words of all calls, in turn.

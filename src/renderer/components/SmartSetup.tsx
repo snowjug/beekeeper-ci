@@ -62,7 +62,7 @@ function LocalPanel({ setup, status }: { setup: SmartSetupController; status: Ll
     case 'starting':
       return <p className="text-[13.5px] text-fg-muted">Starting…</p>;
     case 'ready':
-      return <Done>Ready. Nothing leaves this PC.</Done>;
+      return <Done>Ready. Your questions stay on this PC.</Done>;
     case 'error':
       return (
         <div className="flex items-center gap-3">

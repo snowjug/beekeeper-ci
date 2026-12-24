@@ -193,12 +193,26 @@ const NATIVE_USES: readonly NetworkUse[] = [
         : use,
     ),
   )
-  .concat({
-    icon: 'download',
-    title: 'Listening model download',
-    short: 'A one-time download.',
-    text: 'Once, with a Whisper download or when you turn the wake word on: about 57 MB from GitHub Releases, checked against a SHA-256 checksum. It shows your words while you speak; listening runs on this PC.',
-  });
+  .concat(
+    {
+      icon: 'download',
+      title: 'Listening model download',
+      short: 'A one-time download.',
+      text: 'Once, with a Whisper download or when you turn the wake word on: about 57 MB from GitHub Releases, checked against a SHA-256 checksum. It shows your words while you speak; listening runs on this PC.',
+    },
+    {
+      icon: 'download',
+      title: 'Model download',
+      short: 'A one-time download.',
+      text: 'Only when you choose "On this PC": about 1.9 GB, once, from Hugging Face (Qwen3) and GitHub Releases (llama.cpp), checked against SHA-256 checksums. It runs on this PC.',
+    },
+    {
+      icon: 'sparkle',
+      title: 'Smart answers with your key',
+      short: 'Sends your question to your service.',
+      text: 'Only with your key or a cloud model that you added: your question, the time, the name of the program in front and your last requests with their answers (not those about your own files or notes) go to that service; never the text you selected. "On this PC" and "Keep questions on this PC" keep them here.',
+    },
+  );
 
 /** Everything that can touch the network, in plain words. Anything not listed stays on this PC. */
 export function NetworkList() {

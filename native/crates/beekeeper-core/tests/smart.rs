@@ -13,6 +13,7 @@ use beekeeper_core::commands::Context;
 use beekeeper_core::context::{ActiveApp, Exchange, Recent, Snapshot};
 use beekeeper_core::llm::Provider;
 use beekeeper_core::memory::{Keep, Memory, Stored};
+use beekeeper_core::setup::{self, Choice};
 use beekeeper_core::smart::{self, Post, Reply, tools};
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -41,6 +42,8 @@ struct Fake {
     /// The lines that the model answers with, one list for each request.
     answers: RefCell<VecDeque<Result<Vec<String>, FetchError>>>,
     keyed: bool,
+    /// The app's own model server, where it is ready.
+    own: Option<Provider>,
 }
 
 impl Fake {
@@ -56,6 +59,9 @@ impl Platform for Fake {
     }
     fn model_key(&self, _: &str, _: &str) -> Option<String> {
         self.keyed.then(|| "key".into())
+    }
+    fn own_model(&self) -> Option<Provider> {
+        self.own.clone()
     }
     fn post_lines(
         &self,
@@ -401,4 +407,99 @@ fn a_model_off_this_pc_is_given_less() {
     assert!(cloud.contains("chrome") && !cloud.contains("temperature"));
     let here = body(true).to_string();
     assert!(here.contains("1234") && here.contains("98765"));
+}
+
+/// The settings once the setup chose the model on this PC, after a cloud model was added with a key.
+fn on_this_pc() -> Value {
+    let mut settings = cloud();
+    let patch = setup::patch(&settings, &Choice::Local).unwrap();
+    for (name, value) in patch["ai"].as_object().unwrap() {
+        settings["ai"][name] = value.clone();
+    }
+    settings
+}
+
+/// The app's own model server, ready.
+fn own() -> Option<Provider> {
+    Some(Provider {
+        id: "local".into(),
+        base_url: "http://127.0.0.1:50505/v1".into(),
+        model: "own".into(),
+        key: Some("k".into()),
+        local: true,
+    })
+}
+
+/// Whether anything was opened in the browser or asked of a server off this PC.
+fn left_this_pc(fake: &Fake) -> bool {
+    fake.log.borrow().iter().any(|line| {
+        line.starts_with("open ")
+            || (line.starts_with("post ") && !line.starts_with("post http://127.0.0.1:"))
+    })
+}
+
+#[test]
+fn a_question_stays_on_this_pc_while_its_model_is_chosen_ready_failed_or_not_there() {
+    let question = "which city is the capital of france then";
+    let fake = |own| Fake {
+        keyed: true,
+        own,
+        ..Fake::default()
+    };
+    // Still downloading or starting, or it did not start.
+    let absent = fake(None);
+    assert_eq!(
+        titles(&say(&absent, question, &on_this_pc())),
+        ["Kept on this PC"]
+    );
+    assert!(!left_this_pc(&absent), "{:?}", absent.log.borrow());
+    // It is there, but fails.
+    let failed = fake(own());
+    failed
+        .answers
+        .borrow_mut()
+        .push_back(Err(FetchError::Timeout));
+    assert_eq!(
+        titles(&say(&failed, question, &on_this_pc())),
+        ["Your model did not answer", "Kept on this PC"]
+    );
+    assert!(!left_this_pc(&failed), "{:?}", failed.log.borrow());
+    // It would rather search, or open a page about it.
+    for (tool, arguments) in [
+        ("web_search", "{\"query\":\"capital of france\"}"),
+        (
+            "open_website",
+            "{\"address\":\"en.wikipedia.org/wiki/France\"}",
+        ),
+    ] {
+        let searches = fake(own());
+        searches
+            .answers
+            .borrow_mut()
+            .push_back(Ok(vec![call(0, Some(tool), arguments)]));
+        say(&searches, question, &on_this_pc());
+        assert!(!left_this_pc(&searches), "{:?}", searches.log.borrow());
+    }
+}
+
+#[test]
+fn a_request_that_asks_for_the_web_gets_it_while_questions_stay_on_this_pc() {
+    let fake = Fake {
+        own: own(),
+        ..Fake::default()
+    };
+    fake.answers
+        .borrow_mut()
+        .push_back(Ok(vec![call(0, Some("youtube"), "{\"query\":\"lofi\"}")]));
+    say(&fake, "some lofi would be nice, play it", &on_this_pc());
+    let log = fake.log.borrow();
+    assert!(
+        log[0].starts_with("post http://127.0.0.1:50505/"),
+        "{log:?}"
+    );
+    assert!(
+        log.iter()
+            .any(|line| line.starts_with("open https://www.youtube.com/")),
+        "{log:?}"
+    );
 }

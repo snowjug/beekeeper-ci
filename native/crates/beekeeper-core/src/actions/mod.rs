@@ -44,6 +44,7 @@ use serde_json::{Map, Value, json};
 
 use crate::commands::{self, Context, Intent, Turn, Zone};
 use crate::context::{self, Recent};
+use crate::llm;
 use crate::memory::{self, Memory};
 use crate::text::js_trim;
 
@@ -90,8 +91,10 @@ pub struct Run<'a> {
     /// Whether Guardian's read-only mode is on: asked again right before a change, since it may be switched on while the
     /// request waits.
     pub read_only: &'a dyn Fn() -> bool,
-    /// "Keep questions on this PC": no words go to a search engine unless a search is asked for.
+    /// The questions stay on this PC (`llm::stays_here`): no words go to a search engine unless a search is asked for.
     pub local_only: bool,
+    /// They stay because the app's own model is chosen, with "Keep questions on this PC" off.
+    pub model_here: bool,
     /// Guardian's "Black out sensitive programs": pictures of the screen would have to be covered.
     pub cover_captures: bool,
     pub platform: &'a dyn Platform,
@@ -361,7 +364,8 @@ impl Machine<'_> {
             context,
             zone_name: self.zone_name,
             read_only,
-            local_only: settings["ai"]["localOnly"] == true,
+            local_only: llm::stays_here(settings),
+            model_here: llm::stays_here(settings) && settings["ai"]["localOnly"] != true,
             cover_captures: settings["guardian"]["coverInCaptures"] == true,
             platform: self.platform,
             new_id: self.new_id,

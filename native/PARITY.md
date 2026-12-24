@@ -70,19 +70,28 @@ history (bar and Settings) and of the notes (Settings) also delete the Electron 
 ## Settings
 
 The tray's **Settings**, "open settings" and the bar's **Settings** open the Electron app's settings window with the pages
-of what the Rust app does: General, Voice, Hotkeys, Capture Studio, Dictation, Privacy, Guardian and About. A change is
-written to the settings file at once, and applies to the Rust app from then on. What restricts Beekeeper (the
-microphone, wake word or dictation turned off, Guardian, privacy, "Keep questions on this PC") also applies when the
-file cannot be written, for as long as the app runs. Rows for what the Rust app lacks are not shown.
+of what the Rust app does: General, Voice, Hotkeys, Circle to Search, Capture Studio, Dictation, AI, Memory, Privacy,
+Guardian and About. A change is written to the settings file at once, and applies to the Rust app from then on. What
+restricts Beekeeper (the microphone, wake word or dictation turned off, Guardian, privacy, "Keep questions on this PC")
+also applies when the file cannot be written, for as long as the app runs. Rows for what the Rust app lacks are not
+shown.
 
 ## The first-run screen
 
 It opens at the start until the settings say that it was finished or skipped, and shows the Electron app's screens
 without what the Rust app lacks: no Circle to Search, no "Light" voice and no claim of Hindi commands (dictation hears
-Hindi). The tray's **Welcome tour** and the settings' **Replay** open it again, and the tray's **Listen for the wake
-word** switches the wake word; turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login"
-elsewhere) and the settings' switch are one setting, `general.startWithWindows`, shared with the Electron app: a release
-build registers itself with the system to match it.
+Hindi), and one screen more, **Smart answers**. The tray's **Welcome tour** and the settings' **Replay** open it again,
+and the tray's **Listen for the wake word** switches the wake word; turned on, its model is downloaded. The tray's
+**Start with Windows** ("Start at login" elsewhere) and the settings' switch are one setting, `general.startWithWindows`,
+shared with the Electron app: a release build registers itself with the system to match it.
+
+## Smart answers
+
+What no command reads goes to the model chosen in the first-run screen or Settings > AI: the app's own model on this PC
+(downloaded once, about 1.9 GB), your key for OpenAI, Gemini, Claude or Azure, an Ollama on this PC, or none. While the
+model on this PC is chosen, or "Keep questions on this PC" is on, no model off this PC is asked, no search is opened for
+words that nothing read, and a model's call sends words to the web only when the request asks for it (search, Google,
+YouTube, "play …").
 
 ## Speech models
 
