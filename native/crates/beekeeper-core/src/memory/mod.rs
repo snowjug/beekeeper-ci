@@ -6,6 +6,11 @@ pub mod book;
 pub mod grammar;
 pub mod typed;
 
+use std::collections::HashSet;
+
+use icu_normalizer::ComposingNormalizerBorrowed;
+use icu_properties::CodePointMapData;
+use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
 use serde_json::{Value, json};
 
 pub use book::{Book, Item, Keep, Kind, Refusal, Stored};
@@ -16,6 +21,14 @@ use typed::{BROWSER_KEY, canonical_browser, typed_of};
 const SHOWN_FOR_MS: i64 = 5 * 60_000;
 /// How many memories one card lists; the rest are in the settings.
 const LISTED: usize = 10;
+/// The most memories, and characters of them, that a model is given with a request.
+const MOST_FOR_MODEL: usize = 8;
+const MOST_CHARS: usize = 1200;
+/// Words that say nothing of which memory is meant.
+const STOP_WORDS: [&str; 16] = [
+    "a", "an", "the", "my", "i", "me", "is", "are", "to", "of", "and", "or", "for", "in", "on",
+    "it",
+];
 
 /// What a request is answered under, as it is asked: looked at once its turn at the memory has come.
 pub struct Asked<'a> {
@@ -256,6 +269,19 @@ impl Memory {
             None => {}
         }
         answer
+    }
+
+    /// What a model is given with `words` (`recall.ts`, `consent.ts`): the memories that share words with them, one line
+    /// each, while the memory is on; a model off this PC only with "Use my memories … in the cloud".
+    pub fn for_model(&mut self, words: &str, settings: &Value, local: bool) -> Vec<String> {
+        let memory = &settings["memory"];
+        if memory["enabled"] != true || !(local || memory["useWithCloud"] == true) {
+            return Vec::new();
+        }
+        self.book
+            .items()
+            .map(|items| recall(items, words))
+            .unwrap_or_default()
     }
 
     fn dispatch(&mut self, request: &Request, asked: &Asked, said: &mut Said) -> Option<Answer> {
@@ -534,6 +560,76 @@ impl Shown {
     fn good(&self, now: i64, changes: u64) -> bool {
         now - self.at <= SHOWN_FOR_MS && self.changes == changes
     }
+}
+
+/// The words of a text, in one form, for telling which memories are about them.
+fn words_in(text: &str) -> Vec<String> {
+    let categories = CodePointMapData::<GeneralCategory>::new();
+    let part = |c: char| {
+        let category = categories.get(c);
+        GeneralCategoryGroup::Letter.contains(category)
+            || GeneralCategoryGroup::Mark.contains(category)
+            || GeneralCategoryGroup::Number.contains(category)
+    };
+    ComposingNormalizerBorrowed::new_nfkc()
+        .normalize(text)
+        .to_lowercase()
+        .split(|c| !part(c))
+        .filter(|word| !word.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The memories that share words with the request, the best first, as many as a model is given (`recall.ts`).
+fn recall(items: &[Item], words: &str) -> Vec<String> {
+    // Two letters at least (one character beyond the first plane is no word).
+    let all: HashSet<String> = words_in(words)
+        .into_iter()
+        .filter(|word| word.encode_utf16().count() > 2 || word.chars().count() == 2)
+        .collect();
+    let counted: HashSet<&str> = all
+        .iter()
+        .map(String::as_str)
+        .filter(|word| !STOP_WORDS.contains(word))
+        .collect();
+    if counted.is_empty() {
+        return Vec::new();
+    }
+    let mut ranked: Vec<(usize, &Item)> = items
+        .iter()
+        .filter_map(|item| {
+            let keyed = item
+                .key
+                .as_deref()
+                .is_some_and(|key| key.split('_').all(|word| all.contains(word)));
+            let shared: HashSet<String> = words_in(&item.text)
+                .into_iter()
+                .filter(|word| counted.contains(word.as_str()))
+                .collect();
+            let score = if keyed { 6 } else { 0 } + 2 * shared.len().min(3);
+            (score >= 2).then_some((score, item))
+        })
+        .collect();
+    ranked.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.id.cmp(&y.id)));
+    let mut given = Vec::new();
+    let mut characters = 0;
+    for (_, item) in ranked {
+        let length = item.text.encode_utf16().count();
+        if given.len() >= MOST_FOR_MODEL || length > MOST_CHARS {
+            continue;
+        }
+        if characters + length > MOST_CHARS {
+            break;
+        }
+        characters += length;
+        // Nothing in it looks like the end of the block that it is put in.
+        let line = item
+            .text
+            .replace(['<', '˂', '❬', '❮', '❰', '⟨', '⟪', '〈'], "&lt;")
+            .replace(['>', '˃', '❭', '❯', '❱', '⟩', '⟫', '〉'], "&gt;");
+        given.push(line);
+    }
+    given
 }
 
 /// The most recently made first; of two made at once, the later kept first.
