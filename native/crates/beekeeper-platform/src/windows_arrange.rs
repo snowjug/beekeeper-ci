@@ -5,7 +5,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::SystemError;
-use beekeeper_core::arrange::{Desktop, Monitor, Move, State, Target, Window};
+use beekeeper_core::arrange::{Desktop, Monitor, Move, State, Window};
 use beekeeper_core::scroll::engine::Area;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
@@ -19,6 +19,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetWindowPlacement, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WS_THICKFRAME,
 };
 
+use crate::placing::{self, Placing};
 use crate::process::check_change;
 use crate::windows::{app_pid, app_windows, class_name, owner_pid, process_name};
 
@@ -169,22 +170,29 @@ fn placement(window: HWND) -> Option<WINDOWPLACEMENT> {
 /// Does each move, noting where the window was; how many took. An elevated program's window refuses.
 pub(crate) fn arrange(moves: &[Move]) -> Result<usize, SystemError> {
     let mut was: Vec<Was> = Vec::new();
+    let mut done = 0;
     let mut refused = Ok(());
     for &Move { id, target } in moves {
-        refused = check_change();
-        if refused.is_err() {
-            break;
-        }
         let window = id as usize as HWND;
         let Some(before) = placement(window) else {
             continue;
         };
-        if apply(window, target) {
-            was.push((id, owner_pid(window), before));
+        let pid = owner_pid(window);
+        match placing::apply(&Shown(window), target) {
+            Ok(true) => {
+                was.push((id, pid, before));
+                done += 1;
+            }
+            Ok(false) => {}
+            // Restored, perhaps, before the gate shut: it can still be put back.
+            Err(error) => {
+                was.push((id, pid, before));
+                refused = Err(error);
+                break;
+            }
         }
     }
-    let done = was.len();
-    if done > 0 {
+    if !was.is_empty() {
         let mut kept = ARRANGED.lock().unwrap_or_else(PoisonError::into_inner);
         kept.retain(|(at, _)| at.elapsed() < KEPT);
         kept.push((Instant::now(), was));
@@ -194,50 +202,65 @@ pub(crate) fn arrange(moves: &[Move]) -> Result<usize, SystemError> {
     refused.map(|()| done)
 }
 
-fn apply(window: HWND, target: Target) -> bool {
-    // SAFETY: a handle that may be gone, which these answer; rectangles of their own size.
-    unsafe {
-        match target {
-            Target::Maximize => {
-                ShowWindow(window, SW_MAXIMIZE);
-                IsZoomed(window) != 0
-            }
-            Target::Minimize => {
-                ShowWindow(window, SW_MINIMIZE);
-                IsIconic(window) != 0
-            }
-            Target::Restore => {
-                ShowWindow(window, SW_RESTORE);
-                IsIconic(window) == 0
-            }
-            Target::Place(to) => {
-                if IsIconic(window) != 0 || IsZoomed(window) != 0 {
-                    ShowWindow(window, SW_RESTORE);
-                }
-                let mut outer = RECT {
-                    left: 0,
-                    top: 0,
-                    right: 0,
-                    bottom: 0,
-                };
-                if GetWindowRect(window, &mut outer) == 0 {
-                    return false;
-                }
-                // The window's own rectangle reaches past what is seen by its unseen borders.
-                let seen = frame(window).unwrap_or_else(|| area(outer));
-                let (left, top) = (seen.x - outer.left, seen.y - outer.top);
-                let right = outer.right - (seen.x + seen.width);
-                let bottom = outer.bottom - (seen.y + seen.height);
-                SetWindowPos(
-                    window,
-                    std::ptr::null_mut(),
-                    to.x - left,
-                    to.y - top,
-                    to.width + left + right,
-                    to.height + top + bottom,
-                    SWP_NOZORDER | SWP_NOACTIVATE,
-                ) != 0
-            }
+struct Shown(HWND);
+
+impl Placing for Shown {
+    fn covered(&self) -> bool {
+        // SAFETY: a handle that may be gone, which these answer.
+        unsafe { IsIconic(self.0) != 0 || IsZoomed(self.0) != 0 }
+    }
+
+    fn restore(&self) -> bool {
+        // SAFETY: as above.
+        unsafe {
+            ShowWindow(self.0, SW_RESTORE);
+            IsIconic(self.0) == 0
+        }
+    }
+
+    fn maximize(&self) -> bool {
+        // SAFETY: as above.
+        unsafe {
+            ShowWindow(self.0, SW_MAXIMIZE);
+            IsZoomed(self.0) != 0
+        }
+    }
+
+    fn minimize(&self) -> bool {
+        // SAFETY: as above.
+        unsafe {
+            ShowWindow(self.0, SW_MINIMIZE);
+            IsIconic(self.0) != 0
+        }
+    }
+
+    fn place(&self, to: Area) -> bool {
+        let mut outer = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        // SAFETY: a handle that may be gone, and a rectangle to write.
+        if unsafe { GetWindowRect(self.0, &mut outer) } == 0 {
+            return false;
+        }
+        // The window's own rectangle reaches past what is seen by its unseen borders.
+        let seen = frame(self.0).unwrap_or_else(|| area(outer));
+        let (left, top) = (seen.x - outer.left, seen.y - outer.top);
+        let right = outer.right - (seen.x + seen.width);
+        let bottom = outer.bottom - (seen.y + seen.height);
+        // SAFETY: a handle that may be gone, which it answers.
+        unsafe {
+            SetWindowPos(
+                self.0,
+                std::ptr::null_mut(),
+                to.x - left,
+                to.y - top,
+                to.width + left + right,
+                to.height + top + bottom,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            ) != 0
         }
     }
 }
