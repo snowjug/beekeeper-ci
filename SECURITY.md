@@ -1870,6 +1870,11 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   that it or the Electron app downloaded and checked. A page's recording is taken only while the microphone is allowed,
   at most a minute of it, and is not kept or written anywhere.
 - A page is given the microphone only while it is allowed and you see it listen: the bar while it is shown, the
+  dictation pill while a dictation records, and the first-run screen's microphone test; never a camera or the screen.
+  The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded, so nothing it records
+  outlives the dictation. The bar's page, once given the microphone, is loaded anew after the bar is hidden and its
+  reply has been said, at the latest after a minute, which ends any stream it kept. Switching the microphone off hides
+  the bar and loads these pages anew at once, which ends a recording.
   dictation pill while a dictation records, and the microphone tests of the first-run screen and the settings; never a
   camera or the screen. The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded,
   so nothing it records outlives the dictation. Switching the microphone off hides the bar and loads these pages anew,
@@ -1935,7 +1940,12 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   written. None is taken while "Black out sensitive programs" is on, which this version cannot do yet.
 - Capture Studio gets the picture in memory and may only act on it: copy it, save it or its edit into the screenshots
   folder (an edit never over the picture as taken), move those files to the bin, and set it as the wallpaper (never in
-  read-only mode; a copy that did not become the wallpaper is not kept).
+  read-only mode; a copy that did not become the wallpaper is not kept). A button pressed while the capture still writes
+  its files does nothing if "stop" comes while it waits.
+- Circle to Search reads the picture of the screen on this PC. Its actions, the automatic one of the settings too, copy,
+  save (into Pictures/Beekeeper), open Bing or a link, and set a reminder only as long as the overlay is open and no Esc
+  or "stop" came since it was asked for; in read-only mode none of them does (a sum is still shown, not copied). A link
+  in the text opens only as a web address, an e-mail address only as a draft to that address alone.
 - "Scroll capture" turns the mouse wheel only over the window of the picture, brought to the front, and takes only that
   window's part of the screen. It never scrolls a program of the built-in list (password managers, shells, the registry
   editor) or one that a rule says "never" (its title words matched as the Electron app matches them, and held to be

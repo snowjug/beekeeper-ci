@@ -61,9 +61,10 @@ was said ("remember that my browser is Brave").
 
 On Windows a release build closes a running Electron app, after telling it that the session ends so that it saves what
 it holds back, removes its start at sign-in (once this app's is registered, if the setting wants one) and takes its
-shortcuts. The settings file is shared; notes, timers and history are copied once, after the Electron app has saved
-them. The Clear buttons of the history (bar and Settings) and of the notes (Settings) also delete the Electron app's
-copy.
+shortcuts. One that does not answer in time is left running: on the first start the Rust app then says to close it, and
+ends, so that nothing of it is copied before it is saved. The settings file is shared; notes, timers and history are
+copied once, after the Electron app has saved them. The Clear buttons of the history (bar and Settings) and of the notes
+(Settings) also delete the Electron app's copy.
 
 ## Settings
 
