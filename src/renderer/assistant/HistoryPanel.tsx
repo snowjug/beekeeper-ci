@@ -3,6 +3,7 @@ import type { HistoryEntry } from '@shared/cards';
 import { hasWords, searchWords, timelineOf } from '@shared/hive/extras/timeline';
 import { Button, IconButton } from '@renderer/components/Button';
 import { Icon } from '@renderer/components/Icon';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController } from './context';
 import { ConversationGroup } from './history/ConversationGroup';
 import { dayLabel, detailOf, shownWords, SOURCE_WORDS } from './history/words';
@@ -91,7 +92,9 @@ export function HistoryPanel() {
         <h2 className="flex-1 text-[15px] font-semibold">History</h2>
         {confirmClear ? (
           <>
-            <span className="text-[13px] text-fg-muted">Clear everything?</span>
+            <span className="text-[13px] text-fg-muted">
+              {inNativeApp() ? 'Clear all, old app’s too?' : 'Clear everything?'}
+            </span>
             <Button
               size="sm"
               variant="danger"

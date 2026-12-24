@@ -54,7 +54,7 @@ function ClearHistoryRow({
 }
 
 /** Deletes every saved note, after a second click. */
-function ClearNotesRow() {
+function ClearNotesRow({ description }: { description?: string }) {
   const controller = useController();
   const clearNotes = async (): Promise<void> => {
     const cleared = await controller.run('Could not clear the notes', (bridge) =>
@@ -64,7 +64,7 @@ function ClearNotesRow() {
     showToast({ title: `Cleared ${pluralize(cleared, 'note')}`, tone: 'success' });
   };
   return (
-    <SettingRow label="Clear notes">
+    <SettingRow label="Clear notes" description={description}>
       <ConfirmButton
         label="Clear notes"
         confirmLabel="Yes, clear them"
@@ -136,8 +136,12 @@ function NativePrivacy() {
           checked={privacy.saveHistory}
           onChange={(on) => setPrivacy('saveHistory', on)}
         />
-        <ClearHistoryRow count={historyCount} onConfirm={clearHistory} />
-        <ClearNotesRow />
+        <ClearHistoryRow
+          count={historyCount}
+          more=", and the old app’s copy"
+          onConfirm={clearHistory}
+        />
+        <ClearNotesRow description="Also deletes the old app’s copy." />
       </SettingsGroup>
       <NetworkList />
     </SectionPage>
