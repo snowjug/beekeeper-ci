@@ -52,6 +52,29 @@ pub fn newer(release: &Value, current: &str) -> Option<Installer> {
     })
 }
 
+/// What a check means for the installer that is ready.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Next {
+    /// Another one than what is ready: it is downloaded, and the one that was ready is not offered meanwhile.
+    Download(Installer),
+    /// The one that is ready stays: it is still listed, or the check could not tell.
+    Keep,
+    /// Nothing newer is listed, or no longer: nothing is ready.
+    Nothing,
+    /// The check failed, and nothing is ready.
+    Failed,
+}
+
+pub fn next<E>(found: Result<Option<Installer>, E>, ready: Option<&Installer>) -> Next {
+    match found {
+        Ok(Some(installer)) if ready != Some(&installer) => Next::Download(installer),
+        Ok(Some(_)) => Next::Keep,
+        Ok(None) => Next::Nothing,
+        Err(_) if ready.is_some() => Next::Keep,
+        Err(_) => Next::Failed,
+    }
+}
+
 /// Whether `file` is an installer, or the part of one, of a version no newer than `current`: it is of no more use.
 pub fn spent(file: &str, current: &str) -> bool {
     let version = version_of(file.strip_suffix(".part").unwrap_or(file));
@@ -124,6 +147,22 @@ mod tests {
         assert!(spent("Beekeeper-Rust-Setup-1.9.0.exe.part", "1.10.0"));
         assert!(!spent("Beekeeper-Rust-Setup-1.10.0.exe", "1.9.3"));
         assert!(!spent("notes.txt", "1.9.3"));
+    }
+
+    #[test]
+    fn a_ready_installer_is_taken_back_once_the_release_no_longer_lists_it() {
+        let listed = |name: &str| newer(&json!({ "assets": [asset(name)] }), "1.0.0").unwrap();
+        let ready = listed("Beekeeper-Rust-Setup-1.2.0.exe");
+        let newest = listed("Beekeeper-Rust-Setup-1.3.0.exe");
+        let found = |installer: &Installer| Ok::<_, ()>(Some(installer.clone()));
+        assert_eq!(next(found(&ready), Some(&ready)), Next::Keep);
+        assert_eq!(
+            next(found(&newest), Some(&ready)),
+            Next::Download(newest.clone())
+        );
+        assert_eq!(next(Ok::<_, ()>(None), Some(&ready)), Next::Nothing);
+        assert_eq!(next(Err(()), Some(&ready)), Next::Keep);
+        assert_eq!(next(Err(()), None), Next::Failed);
     }
 
     #[test]

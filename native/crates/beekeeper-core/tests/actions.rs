@@ -11,7 +11,7 @@ use beekeeper_core::actions::{
     counted_down, forget, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
-use beekeeper_core::arrange::{Desktop, Monitor, Move, Window};
+use beekeeper_core::arrange::{Arranged, Desktop, Monitor, Move, Window};
 use beekeeper_core::bar::Rect;
 use beekeeper_core::circle::{
     Gate, Line, Smart, Word, copy_image, copy_text, open_link, open_text, perform, save_image,
@@ -73,6 +73,8 @@ struct Fake {
     desktop: Option<Desktop>,
     /// A window that Windows does not let be moved.
     refused_window: Option<u64>,
+    /// The refused window moves, but not to the size it was sent.
+    keeps_size: bool,
     /// Apps do not start.
     launch_fails: bool,
     /// The screen and its windows, as they are told while a picture is taken of it.
@@ -82,6 +84,8 @@ struct Fake {
     /// Looking for files is switched off while the files are looked at.
     switched_off_while_looking: bool,
     files_off: Cell<bool>,
+    /// How long an app takes to start.
+    launch_ms: u64,
     /// One more installed app, by this name.
     extra_app: Option<&'static str>,
 }
@@ -147,14 +151,19 @@ impl Platform for Fake {
     fn desktop(&self) -> Result<Desktop, SystemError> {
         Ok(self.desktop.clone().unwrap_or_default())
     }
-    fn arrange_windows(&self, moves: &[Move]) -> Result<usize, SystemError> {
+    fn arrange_windows(&self, moves: &[Move]) -> Result<Arranged, SystemError> {
         for Move { id, target } in moves {
             self.note(format!("move {id} {target:?}"));
         }
-        Ok(moves
+        let fit = moves
             .iter()
             .filter(|m| Some(m.id) != self.refused_window)
-            .count())
+            .count();
+        Ok(Arranged {
+            fit,
+            // A refused window moves in part when it keeps a size of its own.
+            changed: fit + usize::from(self.keeps_size),
+        })
     }
     fn undo_arrange(&self) -> Result<usize, SystemError> {
         self.note("undo".into());
@@ -459,6 +468,7 @@ impl Platform for Fake {
     }
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
         self.note(format!("launch {}", app.target));
+        std::thread::sleep(std::time::Duration::from_millis(self.launch_ms));
         if self.launch_fails {
             return Err(SystemError::new(ErrorKind::Failed, "It did not start."));
         }
@@ -1206,9 +1216,35 @@ fn a_search_first_request_and_a_replay_lose_none_of_their_commands() {
         &json!({}),
     );
     assert_eq!(fake.log.take().len(), 1);
-    // "Run again" replays both commands.
+    // "Run again" replays both commands, a search and what follows it too.
     send_from(&fake, &kept, "chip", "mute and lock my pc", &json!({}));
     assert_eq!(fake.log.take(), ["set_muted true", "lock"]);
+    let again = "search for cats and mute and lock my pc";
+    send_from(&fake, &kept, "chip", again, &json!({}));
+    assert_eq!(fake.log.take(), [found, "set_muted true", "lock"]);
+    // A quoted term leaves the commands after it, and stays one search whatever words it holds.
+    for (said, searched, done) in [
+        ("search for \"cats\" and mute and lock my pc", "cats", 3),
+        (
+            "search for \"mute and lock my pc\" and mute",
+            "mute%20and%20lock",
+            2,
+        ),
+    ] {
+        send(&fake, &kept, said, &json!({}));
+        let log = fake.log.take();
+        assert_eq!(log.len(), done, "{said}: {log:?}");
+        assert!(log[0].contains(searched), "{said}: {log:?}");
+        assert_eq!(log[1], "set_muted true", "{said}: {log:?}");
+    }
+    // A button's own search, never asked before, only searches, however often it is pressed.
+    for _ in 0..2 {
+        let button = "search for dogs and mute and lock my pc";
+        send_from(&fake, &kept, "chip", button, &json!({}));
+        let done = fake.log.take();
+        assert_eq!(done.len(), 1, "{done:?}");
+        assert!(done[0].contains("dogs%20and%20mute"), "{done:?}");
+    }
 }
 
 #[test]
@@ -3651,6 +3687,61 @@ fn saved_morning(steps: Value) -> (String, String) {
 }
 
 #[test]
+fn a_stopped_workflow_asks_nothing_and_leaves_no_skipped_step_to_follow() {
+    let step = |tool: &str, args: Value| json!({ "id": tool, "tool": tool, "args": args, "maxRisk": "low" });
+    let open = step("open_app", json!({ "name": "chrome" }));
+    let on = json!({ "workflows": { "enabled": true } });
+
+    // Stopped while the steps were judged: the window never comes up.
+    let kept = Kept::default();
+    let fake = Fake {
+        workflows: Some(saved_morning(json!([open.clone()]))),
+        yes_in_window: true,
+        esc: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    send(&fake, &kept, "morning routine", &on);
+    assert!(fake.log.take().is_empty());
+
+    // Stopped by the first step: the second is nothing for "open that in brave" to open.
+    let kept = Kept::default();
+    let search = step("search_web", json!({ "query": "unreached tail" }));
+    let fake = Fake {
+        workflows: Some(saved_morning(json!([open, search]))),
+        yes_in_window: true,
+        launch_stopped: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    send(&fake, &kept, "morning routine", &on);
+    send(&fake, &kept, "open that in brave", &on);
+    // Asked about, and only the launch was done: the skipped search is nothing to open.
+    assert_eq!(fake.log.take()[1..], ["launch Google Chrome.lnk"]);
+}
+
+#[test]
+fn a_timer_of_a_later_step_starts_when_the_step_is_reached() {
+    let step = |tool: &str, args: Value| json!({ "id": tool, "tool": tool, "args": args, "maxRisk": "low" });
+    let kept = Kept::default();
+    let fake = Fake {
+        workflows: Some(saved_morning(json!([
+            step("open_app", json!({ "name": "chrome" })),
+            step("start_timer", json!({ "seconds": 60 })),
+        ]))),
+        yes_in_window: true,
+        launch_ms: 60,
+        ..Fake::default()
+    };
+    let on = json!({ "workflows": { "enabled": true } });
+    send(&fake, &kept, "morning routine", &on);
+    let timer = kept.timers.lock().unwrap().list(NOW).remove(0);
+    assert!(
+        timer.ends_at >= (NOW + 60 + 60_000) as f64,
+        "{}",
+        timer.ends_at
+    );
+}
+
+#[test]
 fn a_workflow_question_says_how_much_and_on_which_day() {
     let asked = |tool: &str, args: Value| {
         let step = json!({ "id": tool, "tool": tool, "args": args, "maxRisk": "low" });
@@ -3965,6 +4056,38 @@ fn windows_are_arranged_while_that_is_on() {
     assert_eq!(
         partly["cards"][0]["title"], "Moved 1 of 2 windows",
         "{partly}"
+    );
+
+    let refusing = Fake {
+        refused_window: Some(2),
+        ..elevated
+    };
+    let none = send(&refusing, &kept, "snap this window left", &on);
+    assert_eq!(none["cards"][0]["title"], "Windows did not let me move it");
+
+    // One that moved only in part is offered back, though none went where it was sent.
+    let stubborn = Fake {
+        keeps_size: true,
+        ..refusing
+    };
+    let one = send(&stubborn, &kept, "snap this window left", &on);
+    assert_eq!(
+        one["cards"][0]["title"], "I could not put it where you asked",
+        "{one}"
+    );
+    assert_eq!(one["cards"][0]["actions"][0]["text"], "put my windows back");
+
+    // A named program with no window is said, though the rest was done.
+    let missed = send(&stubborn, &kept, "put chrome and word side by side", &on);
+    let note = "There is no window of word to arrange.";
+    assert!(missed["cards"].to_string().contains(note), "{missed}");
+    let spoken = missed["speech"].as_str().unwrap();
+    assert!(spoken.ends_with("I found no window of word."), "{missed}");
+
+    let absent = send(&stubborn, &kept, "put word and excel side by side", &on);
+    assert_eq!(
+        absent["cards"][0]["title"], "I found no window of word or excel",
+        "{absent}"
     );
 }
 

@@ -25,6 +25,8 @@ use crate::shell::{self, Shell};
 
 /// A large model loads from a slow disk in minutes.
 const PATIENCE: Duration = Duration::from_secs(600);
+/// How often a running server is looked at.
+const WATCH: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 struct Server {
@@ -36,6 +38,8 @@ struct Server {
     failed: bool,
     /// The app ends.
     closing: bool,
+    /// How many servers have been started: the watch of an earlier one ends.
+    loads: u64,
 }
 
 struct Local {
@@ -103,6 +107,26 @@ impl Local {
         let program = runtime.join(&self.model.server);
         LlmServer::start(&program, &folder.join(&self.model.file))
             .map_err(|error| error.to_string())
+    }
+}
+
+/// Until another server is started or the choice ends this one: one that ends on its own (short of memory, or ended by
+/// another program) shows so in an open setup, and the next request starts it again (`providers`).
+fn watch(app: &AppHandle, local: &Local, load: u64) {
+    loop {
+        std::thread::sleep(WATCH);
+        let mut server = lock(&local.server);
+        if server.loads != load {
+            return;
+        }
+        let Some(running) = server.running.as_mut() else {
+            return;
+        };
+        if !running.running() {
+            drop(server);
+            shell::on_main(app, tell);
+            return;
+        }
     }
 }
 
@@ -323,11 +347,14 @@ impl Models {
                 let mut server = lock(&local.server);
                 server.starting = false;
                 let mut warm = None;
+                let mut load = None;
                 match started {
                     Ok(Some(running)) if wanted(&settings) && !server.closing => {
                         let may_act = guard::may_act(&settings);
                         warm = Some(smart::warm_up(&local.provider(&running), may_act));
                         server.running = Some(running);
+                        server.loads += 1;
+                        load = Some(server.loads);
                     }
                     Ok(_) => {}
                     Err(why) => {
@@ -346,6 +373,9 @@ impl Models {
                 if let Some(post) = warm {
                     let platform = app.state::<SystemPlatform>();
                     let _ = platform.post_lines(&post, &mut |_| true);
+                }
+                if let Some(load) = load {
+                    watch(&app, &local, load);
                 }
             });
         if let Err(error) = started {

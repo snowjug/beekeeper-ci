@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use beekeeper_core::actions::Platform as _;
 use beekeeper_core::download::{self, Wanted};
-use beekeeper_core::update::{self, Installer, NotInstalled};
+use beekeeper_core::update::{self, Installer, Next, NotInstalled};
 use beekeeper_platform::{Https, SystemPlatform};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
@@ -147,8 +147,8 @@ pub fn check(app: &AppHandle) -> Value {
         .get_json(update::LATEST, 20_000)
         .map(|release| update::newer(&release, &current));
     let mut inner = lock(&updates.inner);
-    match found {
-        Ok(Some(installer)) if inner.ready.as_ref() != Some(&installer) => {
+    match update::next(found, inner.ready.as_ref()) {
+        Next::Download(installer) => {
             let version = installer.version.clone();
             // An older one that was ready is not offered while this one comes.
             inner.ready = None;
@@ -162,10 +162,12 @@ pub fn check(app: &AppHandle) -> Value {
             download(app, installer);
             return answer;
         }
-        // An installer that is ready stays ready, whatever a later check finds.
-        _ if inner.ready.is_some() => {}
-        Ok(_) => tell(app, &mut inner, json!({ "status": "none" })),
-        Err(_) => tell(
+        Next::Keep => {}
+        Next::Nothing => {
+            inner.ready = None;
+            tell(app, &mut inner, json!({ "status": "none" }));
+        }
+        Next::Failed => tell(
             app,
             &mut inner,
             failed("Could not check for updates. Are you online?"),

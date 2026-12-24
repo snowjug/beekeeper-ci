@@ -213,22 +213,23 @@ pub fn remove_copy(folder: &Path, name: &str) -> std::io::Result<()> {
 
 /// `next` written over what the file held, so that what a newer version wrote and this one does not know stays.
 fn written_over(stored: Option<Value>, next: &Value) -> Value {
-    let Some(Value::Object(mut file)) = stored else {
+    let Some(mut file) = stored.filter(Value::is_object) else {
         return next.clone();
     };
-    for (section, values) in next.as_object().into_iter().flatten() {
-        match (file.get_mut(section), values) {
-            (Some(Value::Object(kept)), Value::Object(values)) => {
-                for (field, value) in values {
-                    kept.insert(field.clone(), value.clone());
-                }
-            }
-            _ => {
-                file.insert(section.clone(), values.clone());
+    merge(&mut file, next);
+    file
+}
+
+/// `next` over `kept`, object by object: what a newer version added inside an object stays too.
+fn merge(kept: &mut Value, next: &Value) {
+    match (kept, next) {
+        (Value::Object(kept), Value::Object(next)) => {
+            for (key, value) in next {
+                merge(kept.entry(key.clone()).or_insert(Value::Null), value);
             }
         }
+        (kept, next) => *kept = next.clone(),
     }
-    Value::Object(file)
 }
 
 /// Keeps a file that is not what it should be as `<name>.corrupt-<now>`.

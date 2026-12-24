@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::{Outcome, Run, control};
-use crate::arrange::{self, Desktop, Failure, State, Window};
+use crate::arrange::{self, Arranged, Desktop, Failure, State, Window};
 use crate::processes::RunningProcess;
 
 /// How long the bar stays after windows were moved or put back.
@@ -44,18 +44,24 @@ pub(super) fn arrange(slots: &Value, run: &Run) -> Outcome {
         Ok(desktop) => desktop,
         Err(error) => return run.failure("arrange windows", &error),
     };
-    let windows = subject(&request["subject"], &desktop);
+    let (windows, missing) = subject(&request["subject"], &desktop);
     if everywhere && windows.is_empty() {
         return said(run, "neutral", "The desktop is already showing");
     }
     if windows.is_empty() && request["subject"]["kind"] == "this" {
         return said(run, "warning", "I do not know which window you mean");
     }
+    if windows.is_empty() && !missing.is_empty() {
+        let title = format!("I found no window of {}", listed(&missing));
+        return said(run, "warning", &title);
+    }
     let operation = &request["operation"];
     let moves = match arrange::plan(operation, &windows, &desktop.monitors) {
-        Ok(moves) if moves.is_empty() => return said(run, "neutral", "Already there"),
+        Ok(moves) if moves.is_empty() => {
+            return noting(said(run, "neutral", "Already there"), &missing);
+        }
         Ok(moves) => moves,
-        Err(failure) => return said(run, "warning", why(failure)),
+        Err(failure) => return noting(said(run, "warning", why(failure)), &missing),
     };
     // Looking took a moment.
     if let Some(refused) = run.refused_now() {
@@ -76,16 +82,58 @@ pub(super) fn arrange(slots: &Value, run: &Run) -> Outcome {
         [one] => format!("{what} {}", one.app),
         _ => format!("{what} {} windows", moves.len()),
     };
-    match run.platform.arrange_windows(&moves) {
-        Ok(0) => said(run, "warning", "Windows did not let me move it"),
-        Ok(moved) if moved < moves.len() => partly(run, moved, moves.len()),
+    let outcome = match run.platform.arrange_windows(&moves) {
+        Ok(Arranged { fit: 0, changed: 0 }) => {
+            said(run, "warning", "Windows did not let me move it")
+        }
+        Ok(Arranged { fit, changed }) if fit < moves.len() => {
+            partly(run, fit, moves.len(), changed > 0)
+        }
         Ok(_) => done(run, title, true),
-        Err(error) => run.failure("arrange windows", &error),
+        Err(error) => return run.failure("arrange windows", &error),
+    };
+    noting(outcome, &missing)
+}
+
+/// The names of programs, as a sentence says them.
+fn listed(names: &[String]) -> String {
+    match names {
+        [one] => one.clone(),
+        [first @ .., last] => format!("{} or {last}", first.join(", ")),
+        [] => String::new(),
     }
 }
 
-/// The windows that the request is about, the one on top first.
-fn subject(subject: &Value, desktop: &Desktop) -> Vec<Window> {
+/// Says which of the named programs had no window.
+fn noting(mut outcome: Outcome, missing: &[String]) -> Outcome {
+    if missing.is_empty() {
+        return outcome;
+    }
+    let names = listed(missing);
+    if let Some(card) = outcome.cards.first_mut() {
+        let note = format!("There is no window of {names} to arrange.");
+        let detail = match card["detail"].as_str() {
+            Some(detail) => format!("{detail} {note}"),
+            None => note,
+        };
+        card["tone"] = "warning".into();
+        card["detail"] = detail.into();
+    }
+    let said = outcome.speech.take().unwrap_or_default();
+    outcome.speech = Some(format!("{said} I found no window of {names}."));
+    outcome.pin = true;
+    outcome.auto_close_ms = None;
+    outcome
+}
+
+/// The windows that the request is about, the one on top first, and the named programs that have none.
+fn subject(subject: &Value, desktop: &Desktop) -> (Vec<Window>, Vec<String>) {
+    let mut missing = Vec::new();
+    let windows = windows_of(subject, desktop, &mut missing);
+    (windows, missing)
+}
+
+fn windows_of(subject: &Value, desktop: &Desktop, missing: &mut Vec<String>) -> Vec<Window> {
     let noted = desktop
         .windows
         .iter()
@@ -104,13 +152,18 @@ fn subject(subject: &Value, desktop: &Desktop) -> Vec<Window> {
                 .collect();
             let mut chosen: Vec<Window> = Vec::new();
             for name in subject["names"].as_array().into_iter().flatten() {
-                let Some(found) = name.as_str().and_then(|n| control::target(n, &running)) else {
+                let Some(name) = name.as_str() else {
                     continue;
                 };
-                let next = desktop.windows.iter().find(|window| {
-                    window.app == found.name && !chosen.iter().any(|c| c.id == window.id)
+                let next = control::target(name, &running).and_then(|found| {
+                    desktop.windows.iter().find(|window| {
+                        window.app == found.name && !chosen.iter().any(|c| c.id == window.id)
+                    })
                 });
-                chosen.extend(next.cloned());
+                match next {
+                    Some(window) => chosen.push(window.clone()),
+                    None => missing.push(name.to_string()),
+                }
             }
             chosen
         }
@@ -174,17 +227,22 @@ fn done(run: &Run, title: String, undo: bool) -> Outcome {
 }
 
 /// Some windows did not go where they were sent: an administrator's program refuses, and a window can hold to a size.
-fn partly(run: &Run, moved: usize, asked: usize) -> Outcome {
-    let card = run.card(
-        "status",
-        json!({
-            "tone": "warning",
-            "icon": "app",
-            "title": format!("Moved {moved} of {asked} windows"),
-            "detail": "A program run as administrator can't be moved, and some keep a size of their own.",
-            "actions": put_back(),
-        }),
-    );
+fn partly(run: &Run, fit: usize, asked: usize, undo: bool) -> Outcome {
+    let title = if fit == 0 {
+        "I could not put it where you asked".to_string()
+    } else {
+        format!("Moved {fit} of {asked} windows")
+    };
+    let mut fields = json!({
+        "tone": "warning",
+        "icon": "app",
+        "title": title,
+        "detail": "A program run as administrator can't be moved, and some keep a size of their own.",
+    });
+    if undo {
+        fields["actions"] = put_back();
+    }
+    let card = run.card("status", fields);
     Outcome {
         cards: vec![card],
         speech: Some("I could not move all of them.".to_string()),

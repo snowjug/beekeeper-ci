@@ -299,22 +299,23 @@ fn goes_on_from(old: &str, new: &str, only_goes_on: bool) -> bool {
     if new.starts_with(&old) {
         return true;
     }
-    // A negation heard only now is never given up for the words without it ("do not forget that").
-    let negations = |words: &[String]| {
-        let negated = words
-            .iter()
-            .filter(|word| NEGATIONS.contains(&word.as_str()));
-        negated.count()
-    };
+    // A negation heard before the words ("do not", "you shouldn't") is never given up for them without it; one after
+    // them, as in a name ("No Man's Sky"), is not such a negation.
     let places = places_in(&old, &new);
-    if negations(&new) > negations(&old) {
+    if let Some(first) = places.iter().flatten().next()
+        && new[..*first]
+            .iter()
+            .any(|word| NEGATIONS.contains(&word.as_str()))
+    {
         return places.iter().flatten().count() * 2 >= old.len();
     }
-    if only_goes_on
-        || new.len() <= old.len()
-        || old.len() < 3
-        || old.iter().any(|word| ONLY_GOES_ON.contains(&word.as_str()))
-    {
+    // Nor is a word taken back where either reading closes, cancels, locks or deletes: "clock" may not become "close".
+    let acts = |words: &[String]| {
+        words
+            .iter()
+            .any(|word| ONLY_GOES_ON.contains(&word.as_str()))
+    };
+    if only_goes_on || new.len() <= old.len() || old.len() < 3 || acts(&old) || acts(&new) {
         return false;
     }
     // A lost word is only one that was heard better where it stood: by the new word in its place.
@@ -333,12 +334,17 @@ fn goes_on_from(old: &str, new: &str, only_goes_on: bool) -> bool {
     lost <= (old.len() / 5).max(1)
 }
 
-const NEGATIONS: &[&str] = &["cannot", "cant", "dont", "never", "no", "not"];
+#[rustfmt::skip]
+const NEGATIONS: &[&str] = &[
+    "arent", "cannot", "cant", "couldnt", "didnt", "doesnt", "dont", "isnt", "mustnt", "never", "no", "not", "shouldnt",
+    "wasnt", "wont", "wouldnt",
+];
 
-/// Words of commands that act on what they name, at once or for good.
+/// Words of commands that act on what they name or on the PC, at once or for good.
 #[rustfmt::skip]
 const ONLY_GOES_ON: &[&str] = &[
-    "cancel", "clear", "close", "delete", "empty", "end", "exit", "kill", "quit", "remove", "shut", "stop", "terminate",
+    "cancel", "clear", "close", "delete", "empty", "end", "exit", "hibernate", "kill", "lock", "quit", "reboot",
+    "recycle", "remove", "restart", "shut", "sleep", "stop", "terminate",
 ];
 
 /// The words that two readings are compared by: without articles, but with "one" for an "a" or "an" that counts a unit
