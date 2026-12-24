@@ -233,7 +233,9 @@ impl Models {
 
     /// Looks for an Ollama on this PC, then `llm:status`.
     pub fn look(&self, settings: &Value) -> Value {
-        let found = ollama_models(setup::OLLAMA);
+        let mut found = ollama_models(setup::OLLAMA);
+        // The card says "Already on this PC": Ollama's cloud models are not.
+        found.retain(|model| !llm::passed_on(model));
         *lock(&self.ollama) = found;
         self.status(settings)
     }
