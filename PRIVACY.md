@@ -225,8 +225,9 @@ system keeps reading it. It writes no log file; of a failure that its window rep
 listed kind, never a message. Started with `BEEKEEPER_LATENCY=1`, to measure its speed, it also prints how long each
 step of a request took, never its words. It keeps its own notes, timers and history (the last 200 requests) in its data
 folder (`%APPDATA%\com.atharv.beekeeper.native` on Windows), copied from the app's on its first start (history only while
-"Save conversation history" is on). On Windows a release build takes the app's place: it asks a running Beekeeper to
-save and closes it, and removes that app's start at sign-in. The Clear buttons of the history (in the bar and in Settings
+"Save conversation history" is on). On Windows a release build takes the app's place: it asks you to quit the old app
+before it first copies those files, never ends it, and removes that app's start at sign-in. The Clear buttons of the
+history (in the bar and in Settings
 \> Privacy) and of the notes (Settings > Privacy) also delete the app's copy; otherwise deleting in one of the two deletes
 nothing in the other. A private session (the bar's lock) saves nothing of what you ask.
 

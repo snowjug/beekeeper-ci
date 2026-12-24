@@ -53,12 +53,13 @@ while "Save conversation history" is on; after that the two are apart. A private
 
 ## Taking over from the Electron app
 
-On Windows a release build closes a running Electron app, after telling it that the session ends so that it saves what
-it holds back, removes its start at sign-in (once this app's is registered, if the setting wants one) and takes its
-shortcuts. One that does not answer in time is left running: on the first start the Rust app then says to close it, and
-ends, so that nothing of it is copied before it is saved. The settings file is shared; notes, timers and history are
-copied once, after the Electron app has saved them. The Clear buttons of the history (bar and Settings) and of the notes
-(Settings) also delete the Electron app's copy.
+On Windows a release build never ends a running Electron app, as what it holds back is saved for sure only when it is
+quit (the released 1.1.1 saves nothing when told that the session ends). On its first start, while the Electron app
+runs, it copies nothing, asks you to quit it (right-click its tray icon, then Quit) and starts by itself once it is
+gone. It then removes the Electron app's start at sign-in (once this app's is registered, if the setting wants one); an
+Electron app that runs anyway is named in a notice, and the shortcuts are taken once it is quit. The settings file is
+shared; notes, timers and history are copied once, from the files the Electron app left. The Clear buttons of the
+history (bar and Settings) and of the notes (Settings) also delete the Electron app's copy.
 
 ## Settings
 
