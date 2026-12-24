@@ -460,8 +460,20 @@ fn show_view(app: &AppHandle, source: &str, view: Option<&str>) {
     }
 }
 
+/// Whether the bar's page would say a reply in a voice of its own: Windows', Azure's, or Windows' while the natural
+/// voice is not there.
+fn own_voice(app: &AppHandle) -> bool {
+    let settings = app.state::<Shell>().settings();
+    let voice = &settings["voice"];
+    voice["ttsEnabled"] != false
+        && (matches!(voice["ttsEngine"].as_str(), Some("system" | "azure"))
+            || !app.state::<Speech>().speaks())
+}
+
 pub fn hide(app: &AppHandle, reason: HideReason) {
     let shell = app.state::<Shell>();
+    let own_voice = own_voice(app);
+    lock(&shell.bar).set_own_voice(own_voice);
     let busy = shell.busy();
     let Some(turn) = lock(&shell.bar).hide(busy) else {
         return;
