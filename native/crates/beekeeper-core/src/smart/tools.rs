@@ -1,0 +1,346 @@
+//! The commands as tools of a model, and the intent that a call becomes: the same slots that the command matchers
+//! give, run by the same actions, with their confirmations and read-only mode. A model's words are not trusted (they may
+//! follow words that it was given): every argument is checked, and a call that does not check out is dropped.
+
+use std::sync::LazyLock;
+
+use serde_json::{Value, json};
+
+use crate::commands::web::parse_website;
+use crate::commands::{self, Context, Intent, normalize::normalize};
+
+const BROWSERS: [&str; 4] = ["brave", "chrome", "edge", "firefox"];
+
+fn tool(name: &str, description: &str, parameters: Value, required: &[&str]) -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": description,
+            "parameters": { "type": "object", "properties": parameters, "required": required },
+        },
+    })
+}
+
+static CATALOG: LazyLock<Value> = LazyLock::new(|| {
+    let text = |description: &str| json!({ "type": "string", "description": description });
+    let one_of = |choices: &[&str]| json!({ "type": "string", "enum": choices });
+    let number = |description: &str| json!({ "type": "number", "description": description });
+    let browser = one_of(&BROWSERS);
+    let level_actions = one_of(&["up", "down", "set", "mute", "unmute"]);
+    json!([
+        tool(
+            "open_app",
+            "Open an app.",
+            json!({ "name": text("App name") }),
+            &["name"]
+        ),
+        tool(
+            "close_app",
+            "Close an app.",
+            json!({ "name": text("App name") }),
+            &["name"]
+        ),
+        tool(
+            "switch_window",
+            "Bring an open app's window to the front.",
+            json!({ "name": text("App name") }),
+            &["name"]
+        ),
+        tool(
+            "open_website",
+            "Open a website.",
+            json!({ "address": text("Like youtube.com"), "browser": browser }),
+            &["address"]
+        ),
+        tool(
+            "web_search",
+            "Search the web.",
+            json!({ "query": text("Words to search"), "browser": browser }),
+            &["query"]
+        ),
+        tool(
+            "youtube",
+            "Search or play on YouTube.",
+            json!({ "query": text("Song or video"), "browser": browser }),
+            &["query"]
+        ),
+        tool(
+            "volume",
+            "Change the sound volume.",
+            json!({ "action": level_actions, "level": number("Percent, for set") }),
+            &["action"]
+        ),
+        tool(
+            "brightness",
+            "Change the screen brightness.",
+            json!({ "action": one_of(&["up", "down", "set"]), "level": number("Percent, for set") }),
+            &["action"]
+        ),
+        tool(
+            "theme",
+            "Dark or light mode.",
+            json!({ "mode": one_of(&["dark", "light"]) }),
+            &["mode"]
+        ),
+        tool(
+            "media",
+            "Control music or video that plays.",
+            json!({ "action": one_of(&["play", "pause", "next", "previous"]) }),
+            &["action"]
+        ),
+        tool("screenshot", "Take a screenshot.", json!({}), &[]),
+        tool("lock_pc", "Lock the PC.", json!({}), &[]),
+        tool(
+            "power",
+            "Shut down, restart or sleep the PC.",
+            json!({ "action": one_of(&["shutdown", "restart", "sleep"]) }),
+            &["action"]
+        ),
+        tool(
+            "empty_recycle_bin",
+            "Empty the recycle bin.",
+            json!({}),
+            &[]
+        ),
+        tool(
+            "open_settings",
+            "Open a Windows settings page.",
+            json!({ "page": one_of(&["wifi", "bluetooth", "display", "sound"]) }),
+            &["page"]
+        ),
+        tool(
+            "timer",
+            "Start a countdown timer.",
+            json!({ "seconds": number("Length in seconds"), "name": text("What for") }),
+            &["seconds"]
+        ),
+        tool(
+            "alarm",
+            "Set an alarm.",
+            json!({ "time": text("24-hour HH:MM"), "day": one_of(&["today", "tomorrow"]) }),
+            &["time"]
+        ),
+        tool(
+            "reminder",
+            "Remind the user of something.",
+            json!({ "text": text("What to do"), "time": text("24-hour HH:MM"), "in_minutes": number("From now"), "day": one_of(&["today", "tomorrow"]) }),
+            &["text"]
+        ),
+        tool(
+            "note",
+            "Save a note.",
+            json!({ "text": text("The note") }),
+            &["text"]
+        ),
+        tool(
+            "tell",
+            "Say the time, date, day, battery or PC details.",
+            json!({ "what": one_of(&["time", "date", "day", "battery", "system"]) }),
+            &["what"]
+        ),
+        tool(
+            "weather",
+            "Weather forecast.",
+            json!({ "place": text("City, empty for here"), "tomorrow": { "type": "boolean" } }),
+            &[]
+        ),
+        tool(
+            "calculate",
+            "Work out arithmetic.",
+            json!({ "expression": text("Like 15% of 2000") }),
+            &["expression"]
+        ),
+        tool(
+            "convert",
+            "Convert units.",
+            json!({ "amount": number("How much"), "from": text("Unit"), "to": text("Unit") }),
+            &["amount", "from", "to"]
+        ),
+        tool(
+            "define",
+            "Define an English word.",
+            json!({ "word": text("One word") }),
+            &["word"]
+        ),
+    ])
+});
+
+/// The tools as the chat API takes them.
+pub fn catalog() -> &'static Value {
+    &CATALOG
+}
+
+/// A line of words of at most `limit` characters, or none.
+fn words(args: &Value, name: &str, limit: usize) -> Option<String> {
+    let text = args[name].as_str()?.trim();
+    let plain =
+        !text.is_empty() && text.chars().count() <= limit && !text.chars().any(char::is_control);
+    plain.then(|| text.to_string())
+}
+
+fn choice<'a>(args: &Value, name: &str, choices: &[&'a str]) -> Option<&'a str> {
+    let value = args[name].as_str()?.trim().to_lowercase();
+    choices.iter().find(|choice| **choice == value).copied()
+}
+
+/// A number in the range, written as one or as words of digits ("30").
+fn number(args: &Value, name: &str, range: std::ops::RangeInclusive<f64>) -> Option<f64> {
+    let value = match &args[name] {
+        Value::Number(number) => number.as_f64(),
+        Value::String(text) => text.trim().trim_end_matches('%').parse().ok(),
+        _ => None,
+    }?;
+    range.contains(&value).then_some(value)
+}
+
+/// The browser, when one of the four is named; anything else is the default one.
+fn with_browser(mut slots: Value, args: &Value) -> Value {
+    if let Some(browser) = choice(args, "browser", &BROWSERS) {
+        slots["browser"] = browser.into();
+    }
+    slots
+}
+
+fn level(args: &Value) -> Option<Value> {
+    match choice(args, "action", &["up", "down", "set", "mute", "unmute"])? {
+        "set" => {
+            Some(json!({ "action": "set", "percent": number(args, "level", 0.0..=100.0)?.round() }))
+        }
+        direction @ ("up" | "down") => {
+            Some(json!({ "action": "step", "direction": direction, "amount": 10 }))
+        }
+        action => Some(json!({ "action": action })),
+    }
+}
+
+/// The time of "HH:MM" (today, or tomorrow when asked or when it has passed), as the alarm command reads it.
+fn time_at(args: &Value, context: &Context) -> Option<i64> {
+    let time = words(args, "time", 5)?;
+    let (hours, minutes) = time.split_once(':')?;
+    let (hours, minutes): (u32, u32) = (hours.parse().ok()?, minutes.parse().ok()?);
+    if hours > 23 || minutes > 59 {
+        return None;
+    }
+    let day = choice(args, "day", &["today", "tomorrow"]);
+    let tomorrow = if day == Some("tomorrow") {
+        " tomorrow"
+    } else {
+        ""
+    };
+    let said = format!("set an alarm for {hours:02}:{minutes:02}{tomorrow}");
+    commands::parse(&said, context)?.slots["at"].as_i64()
+}
+
+/// The command id and the slots of a call, or None where the tool or an argument does not check out.
+fn call(name: &str, args: &Value, context: &Context) -> Option<(&'static str, Value)> {
+    let app = || words(args, "name", 100);
+    Some(match name {
+        "open_app" => ("open-app", json!({ "query": app()? })),
+        "close_app" => ("close-app", json!({ "query": app()? })),
+        "switch_window" => (
+            "window-control",
+            json!({ "action": "switch", "name": app()? }),
+        ),
+        "open_website" => {
+            let address = words(args, "address", 300)?;
+            // Nothing may be carried off in an address that a model wrote: no query, no fragment.
+            if address.contains(['?', '#']) {
+                return None;
+            }
+            let site = parse_website(&address)?;
+            let slots = json!({ "url": site.url, "host": site.host });
+            ("open-website", with_browser(slots, args))
+        }
+        "web_search" => {
+            let slots = json!({ "engine": "bing", "query": words(args, "query", 200)? });
+            ("web-search", with_browser(slots, args))
+        }
+        "youtube" => {
+            let slots = json!({ "query": words(args, "query", 200)? });
+            ("youtube", with_browser(slots, args))
+        }
+        "volume" => ("volume", level(args)?),
+        "brightness" => {
+            let slots = level(args)
+                .filter(|slots| !matches!(slots["action"].as_str(), Some("mute" | "unmute")))?;
+            ("brightness", slots)
+        }
+        "theme" => (
+            "dark-mode",
+            json!({ "mode": choice(args, "mode", &["dark", "light"])? }),
+        ),
+        "media" => (
+            "media",
+            json!({ "action": choice(args, "action", &["play", "pause", "next", "previous"])? }),
+        ),
+        "screenshot" => ("screenshot", json!({})),
+        "lock_pc" => ("lock", json!({})),
+        "power" => (
+            "power",
+            json!({ "action": choice(args, "action", &["shutdown", "restart", "sleep"])? }),
+        ),
+        "empty_recycle_bin" => ("recycle-bin", json!({})),
+        "open_settings" => (
+            "settings-pages",
+            json!({ "page": choice(args, "page", &["wifi", "bluetooth", "display", "sound"])? }),
+        ),
+        "timer" => {
+            let ms = (number(args, "seconds", 1.0..=86_400.0)?.round() * 1000.0) as i64;
+            let mut slots = json!({ "action": "start", "durationMs": ms });
+            if let Some(label) = words(args, "name", 60) {
+                slots["label"] = label.into();
+            }
+            ("timer", slots)
+        }
+        "alarm" => ("alarm", json!({ "at": time_at(args, context)? })),
+        "reminder" => {
+            let text = words(args, "text", 300)?;
+            let at = match number(args, "in_minutes", 1.0..=525_600.0) {
+                Some(minutes) => context.now + (minutes * 60_000.0).round() as i64,
+                None => time_at(args, context)?,
+            };
+            ("reminder", json!({ "text": text, "at": at }))
+        }
+        "note" => (
+            "notes",
+            json!({ "action": "add", "text": words(args, "text", 500)? }),
+        ),
+        "tell" => match choice(args, "what", &["time", "date", "day", "battery", "system"])? {
+            "battery" => ("battery", json!({ "focus": "level" })),
+            "system" => ("system-info", json!({ "focus": "overview" })),
+            focus => ("datetime", json!({ "focus": focus })),
+        },
+        "weather" => {
+            let day = i64::from(args["tomorrow"] == true);
+            let mut slots = json!({ "day": day, "question": "general" });
+            if let Some(place) = words(args, "place", 80) {
+                slots["place"] = place.into();
+            }
+            ("weather", slots)
+        }
+        "calculate" => (
+            "calculate",
+            json!({ "source": words(args, "expression", 200)? }),
+        ),
+        "convert" => {
+            let amount = number(args, "amount", -1e15..=1e15)?;
+            let (from, to) = (words(args, "from", 30)?, words(args, "to", 30)?);
+            let read = commands::parse(&format!("convert {amount} {from} to {to}"), context)?;
+            (read.id == "convert").then_some(("convert", read.slots))?
+        }
+        "define" => ("define", json!({ "word": words(args, "word", 40)? })),
+        _ => return None,
+    })
+}
+
+/// The intent of a call of the tool `name`, or None.
+pub fn intent(name: &str, args: &Value, context: &Context) -> Option<Intent> {
+    let (id, slots) = call(name, args, context)?;
+    Some(Intent {
+        id,
+        score: 1.0,
+        slots,
+        input: normalize(name),
+    })
+}

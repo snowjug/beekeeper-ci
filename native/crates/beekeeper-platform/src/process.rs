@@ -97,6 +97,18 @@ pub(crate) fn may_change() -> bool {
     check_change().is_ok()
 }
 
+/// Makes a change that had to be looked for first (finding what to change, or telling which program it is, takes a
+/// while), only if it may still be made once it was found.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn after_looking<T, R>(
+    look: impl FnOnce() -> Result<T, SystemError>,
+    change: impl FnOnce(T) -> Result<R, SystemError>,
+) -> Result<R, SystemError> {
+    let found = look()?;
+    check_change()?;
+    change(found)
+}
+
 /// `check_change` for a change that had to be ready by `deadline`.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn check_change_by(deadline: Instant) -> Result<(), SystemError> {
@@ -377,6 +389,33 @@ mod gate_tests {
         });
         assert_eq!(started, (Err(ErrorKind::ReadOnly), false));
         assert!(check_change().is_ok());
+    }
+
+    #[test]
+    fn a_stop_or_read_only_mode_found_while_what_changes_is_looked_for_keeps_it_from_changing() {
+        for read_only in [false, true] {
+            let (pressed, seen) = switch();
+            let changed = AtomicBool::new(false);
+            let act = || {
+                after_looking(
+                    || {
+                        pressed.store(true, Ordering::SeqCst);
+                        Ok(())
+                    },
+                    |()| {
+                        changed.store(true, Ordering::SeqCst);
+                        Ok(())
+                    },
+                )
+            };
+            let result = if read_only {
+                holding(seen, act)
+            } else {
+                stopping(seen, act)
+            };
+            assert!(result.is_err(), "read-only {read_only}");
+            assert!(!changed.load(Ordering::SeqCst), "read-only {read_only}");
+        }
     }
 
     #[test]

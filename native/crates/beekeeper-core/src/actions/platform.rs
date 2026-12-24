@@ -3,8 +3,11 @@
 
 use crate::actions::Ticket;
 use crate::apps::InstalledApp;
+use crate::llm::{self, Provider};
 use crate::processes::RunningProcess;
 use crate::scroll::service::Shown;
+use crate::smart::Post;
+use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
@@ -110,6 +113,20 @@ impl Browser {
 pub trait Platform {
     /// Opens an http(s) address in the default browser; false when it could not.
     fn open_url(&self, url: &str) -> bool;
+    /// The models to ask, best first (`llm::providers`), with the keys that the system keeps and the app's own model
+    /// server while it runs; without either, only a server on this PC that asks for no key.
+    fn providers(&self, settings: &Value) -> Vec<Provider> {
+        llm::providers(settings, |_, _| None, None)
+    }
+    /// Posts the request and gives each line of the answer to `line` as it comes, until it says false or the request is
+    /// stopped; the HTTP status.
+    fn post_lines(
+        &self,
+        _post: &Post,
+        _line: &mut dyn FnMut(&str) -> bool,
+    ) -> Result<u16, FetchError> {
+        Err(FetchError::Network)
+    }
     /// Opens a draft in the mail app: `link` is a `mailto:` of an address alone; false when it could not.
     fn open_mail(&self, _link: &str) -> bool {
         false

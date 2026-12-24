@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::Platform;
 use beekeeper_core::apps::site_names;
-use beekeeper_core::hotwords::hotwords;
+use beekeeper_core::hotwords::{hotwords, past_names};
 use beekeeper_core::listener::Audio;
-use beekeeper_core::listening::{Event, Listening, judge, to_16k};
+use beekeeper_core::listening::{Event, Listening, Recorded, judge};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::packs::Packs;
 use beekeeper_core::speech::{LISTENING_PACK, listening_catalog};
@@ -22,10 +22,12 @@ use beekeeper_speech::engine::threads;
 use beekeeper_speech::hub::{Device, Hub, Recording, Tap};
 use beekeeper_speech::online::Online;
 use chrono::{Local, Utc};
+use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
 pub use beekeeper_core::listening::Mode;
 
+use crate::desk::Desk;
 use crate::latency;
 use crate::shell::{self, Shell};
 use crate::speech::{Speech, sherpa_library};
@@ -36,8 +38,6 @@ const CHUNK_MS: u32 = 20;
 const BEFORE_MS: u32 = 200;
 /// A wake this recent is the start of the listening that follows it.
 const WAKE_WAITS: Duration = Duration::from_secs(3);
-/// The longest recording that is read again (Whisper takes 30 s).
-const LONGEST_REREAD: usize = 30 * 16_000;
 
 // The bar's glue (voice.rs) calls `available`, `start` and `finish`; the `allow`s go once it does.
 
@@ -101,6 +101,8 @@ pub struct Ears {
     loading: Arc<AtomicBool>,
     /// The last wake: when, and how long before it the phrase had ended.
     woke: Mutex<Option<(Instant, u32)>>,
+    /// The names in past requests, with the number of rows and the newest row they were worked out from.
+    past: Mutex<(usize, String, Vec<String>)>,
 }
 
 impl Ears {
@@ -127,6 +129,7 @@ impl Ears {
             recogniser: Arc::default(),
             loading: Arc::default(),
             woke: Mutex::default(),
+            past: Mutex::default(),
         }
     }
 
@@ -143,6 +146,25 @@ impl Ears {
         *lock(&self.woke) = Some((Instant::now(), ago_ms));
     }
 
+    /// The names in past requests, worked out again only when the history changes.
+    fn past_names(&self, app: &AppHandle) -> Vec<String> {
+        let Some(desk) = app.try_state::<Desk>() else {
+            return Vec::new();
+        };
+        if !app.state::<Shell>().keeps_history() {
+            return Vec::new();
+        }
+        let (rows, total) = lock(&desk.history).list(None, None);
+        let newest = rows.first().and_then(|row| row["id"].as_str());
+        let newest = newest.unwrap_or_default().to_string();
+        let mut past = lock(&self.past);
+        if past.0 != total || past.1 != newest {
+            let names = past_names(&rows, &Local, Utc::now().timestamp_millis());
+            *past = (total, newest, names);
+        }
+        past.2.clone()
+    }
+
     /// How far back the listening that starts now begins: from the end of a wake phrase just said.
     fn back(&self) -> u32 {
         match lock(&self.woke).take() {
@@ -155,6 +177,20 @@ impl Ears {
 
     fn recogniser(&self) -> Option<Online> {
         lock(&self.recogniser).clone()
+    }
+
+    /// Whether the recogniser is there, or on its way: a listening waits for it.
+    fn ready(&self) -> bool {
+        self.loading.load(Ordering::Acquire) || self.recogniser().is_some()
+    }
+
+    /// The recogniser, waited for while it loads; None when it can't be had or the listening is cancelled.
+    fn loaded(&self, control: &AtomicU8) -> Option<Online> {
+        self.load();
+        while self.loading.load(Ordering::Acquire) && control.load(Ordering::Acquire) != CANCEL {
+            thread::sleep(Duration::from_millis(20));
+        }
+        self.recogniser()
     }
 
     /// Loads the recogniser once its pack is there, off the main thread, and decodes a moment of silence so that the
@@ -196,8 +232,18 @@ impl Ears {
     }
 }
 
-/// At the start: the recogniser is loaded, or downloaded where there is something to hear (the wake word, or a model to
-/// read with), and kept.
+/// A recogniser that the person asked to download brings the live listening with it.
+pub fn asked(app: &AppHandle, input: &Value) {
+    if input["pack"]
+        .as_str()
+        .is_some_and(|pack| pack.starts_with("whisper-"))
+    {
+        app.state::<Ears>().packs.ensure(LISTENING_PACK);
+    }
+}
+
+/// At the start, and when the voice settings change: the recogniser is loaded, or downloaded once the wake word is on,
+/// and kept.
 pub fn warm(app: &AppHandle) {
     let settings = app.state::<Shell>().settings();
     let voice = &settings["voice"];
@@ -209,7 +255,7 @@ pub fn warm(app: &AppHandle) {
     let checked = std::env::var_os("BEEKEEPER_MIC_WAV").is_some();
     if ears.packs.folder(LISTENING_PACK).is_some() {
         ears.load();
-    } else if checked || voice["wakeWord"] == true || app.state::<Speech>().hears() {
+    } else if checked || voice["wakeWord"] == true {
         ears.packs.ensure(LISTENING_PACK);
     }
 }
@@ -222,7 +268,7 @@ pub fn available(app: &AppHandle) -> bool {
     voice["microphoneAllowed"] != false
         && voice["language"] != "hi"
         && voice["sttEngine"].as_str().is_none_or(|e| e != "azure")
-        && app.state::<Ears>().recogniser().is_some()
+        && app.state::<Ears>().ready()
 }
 
 /// Listens, and tells `heard` of it on its own thread, which must not be kept waiting.
@@ -266,18 +312,24 @@ fn run(
         return Err(MICROPHONE_OFF.to_string());
     }
     let ears = app.state::<Ears>();
-    let recogniser = ears.recogniser().ok_or("The speech model is not ready.")?;
-    let stream = recogniser
-        .stream(&hotwords_of(app))
-        .map_err(|error| error.to_string())?;
     let back = if mode == Mode::Command {
         ears.back()
     } else {
         BEFORE_MS
     };
+    // The microphone first: what is said while the recogniser still loads is kept.
     let (audio, rate, _guard) = ears.tap(CHUNK_MS, back)?.split();
+    let Some(recogniser) = ears.loaded(control) else {
+        if control.load(Ordering::Acquire) == CANCEL {
+            return Ok(());
+        }
+        return Err("The speech model is not ready.".to_string());
+    };
+    let stream = recogniser
+        .stream(&hotwords_of(app))
+        .map_err(|error| error.to_string())?;
     let mut listening = Listening::new(mode, stream);
-    let mut said = Vec::new();
+    let mut said = Recorded::default();
     let judge = |words: &str| judge_now(mode, words);
     let mut heard_first = false;
     let mut looked = Instant::now();
@@ -291,7 +343,7 @@ fn run(
                 while !listening.is_over()
                     && let Ok(Audio::Chunk(chunk)) = audio.try_recv()
                 {
-                    said.extend_from_slice(&chunk);
+                    said.push(&chunk, rate);
                     events.extend(listening.push(&chunk, rate, &judge));
                 }
                 events.extend(listening.finish(rate));
@@ -302,9 +354,7 @@ fn run(
                     if !std::mem::replace(&mut heard_first, true) {
                         latency::reached("listening");
                     }
-                    if said.len() < LONGEST_REREAD * rate as usize / 16_000 {
-                        said.extend_from_slice(&chunk);
-                    }
+                    said.push(&chunk, rate);
                     listening.push(&chunk, rate, &judge)
                 }
                 Ok(Audio::Lost(why)) => return Err(format!("The microphone stopped: {why}")),
@@ -332,11 +382,20 @@ fn run(
                     }
                 }
                 Event::Quiet => latency::reached("heard"),
-                Event::Partial(words) => heard(Heard::Partial(words)),
+                Event::Partial(words) => {
+                    said.worded();
+                    heard(Heard::Partial(words));
+                }
                 Event::Likely(words) => heard(Heard::Likely(words)),
                 Event::Final(words) => {
-                    let (text, lang) = settle(app, &words, &to_16k(&said, rate));
-                    said.clear();
+                    let (text, lang) = settle(app, &words, said.take(rate));
+                    // Reading it again takes a while: it may be unwanted by now.
+                    if control.load(Ordering::Acquire) == CANCEL {
+                        return Ok(());
+                    }
+                    if microphone_off(app) {
+                        return Err(MICROPHONE_OFF.to_string());
+                    }
                     latency::reached("recognized");
                     heard(Heard::Final { text, lang });
                 }
@@ -355,25 +414,29 @@ fn judge_now(mode: Mode, words: &str) -> (Pace, bool) {
 }
 
 /// The words of a request: what was streamed, unless it may not be English and is no command, which Whisper reads
-/// again (a question, Hindi).
-fn settle(app: &AppHandle, words: &str, audio: &[f32]) -> (String, String) {
+/// again (a question, Hindi), when it has all of its audio.
+fn settle(app: &AppHandle, words: &str, audio: Option<Vec<f32>>) -> (String, String) {
     let settings = app.state::<Shell>().settings();
     if settings["voice"]["language"] != "en"
         && !judge_now(Mode::Command, words).1
-        && let Some(again) = app.state::<Speech>().reread(audio, &settings)
+        && let Some(audio) = audio
+        && let Some(again) = app.state::<Speech>().reread(&audio, &settings)
     {
         return again;
     }
     (words.to_string(), "en".to_string())
 }
 
-/// The names that the recogniser is biased to: the apps of this PC, known sites and browsers.
+/// The names that the recogniser is biased to: those of past requests (none in a private session, or with no saved
+/// history), then browsers, the apps of this PC and known sites.
 fn hotwords_of(app: &AppHandle) -> String {
+    let past = app.state::<Ears>().past_names(app);
     let apps = app
         .state::<SystemPlatform>()
         .installed_apps()
         .unwrap_or_default();
-    let mut names: Vec<&str> = vec!["Brave", "Chrome", "Edge", "Firefox", "YouTube", "WhatsApp"];
+    let mut names: Vec<&str> = past.iter().map(String::as_str).collect();
+    names.extend(["Brave", "Chrome", "Edge", "Firefox", "YouTube", "WhatsApp"]);
     names.extend(apps.iter().map(|app| app.name.as_str()));
     names.extend(site_names().map(|name| name as &str));
     hotwords(names)

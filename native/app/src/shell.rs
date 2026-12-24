@@ -47,7 +47,7 @@ use crate::models::Models;
 use crate::onboarding::{self, ONBOARDING};
 use crate::preferences::{self, SETTINGS};
 use crate::speech::Speech;
-use crate::studio::{self, STUDIO, Studio};
+use crate::studio::{self, Studio};
 use crate::wake::Wake;
 use crate::watch;
 
@@ -534,10 +534,8 @@ fn repaint(app: &AppHandle) {
     }
 }
 
-/// The windows besides the bar's that hear of the settings and the look while they are there (`send` drops what a page
-/// may not hear).
 fn other_pages(app: &AppHandle) -> impl Iterator<Item = &'static str> {
-    [STUDIO, ONBOARDING, SETTINGS, dictation::PILL]
+    ipc::KEPT_PAGES
         .into_iter()
         .filter(|page| app.get_webview_window(page).is_some())
 }
@@ -1116,6 +1114,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(Wake::new(app, &models, electron_data()));
     app.manage(Speech::open(app, &models, electron_data().as_deref()));
     app.manage(Models::open(app, &data, &models));
+    let asking = app.clone();
+    app.state::<SystemPlatform>()
+        .models_with(move |settings| asking.state::<Models>().providers(settings));
     let settings = app.state::<Shell>().settings();
     app.state::<Models>().follow(app, &settings);
     app.manage(listen::Ears::new(app, &models));

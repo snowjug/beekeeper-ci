@@ -3881,6 +3881,23 @@ You need one working model, for example "Quick" from AI-04 (the group below appe
 7. Open `%APPDATA%\Beekeeper\settings.json` in Notepad: `"personality"` and `"instructions"` are in the `ai` section
    and no key is.
 
+## The Rust app: Circle to Search
+
+For the Rust preview (`native/`), not the Electron app. CI photographs it on real Windows where the latency step presses
+its shortcut; the rest is by hand.
+
+1. Press Alt+Shift+C: the screen under the pointer freezes under the overlay at once. Esc closes it. Say or type "circle to
+   search": the same.
+2. Circle a few lines of text in a browser: the text is read and shown. **Copy** puts it on the clipboard; **Search**
+   opens Bing with it and closes the overlay. Tap a single word: it alone is selected.
+3. **Save image** says `Pictures\Beekeeper\Circle-….png` and the file is there, also with another folder set in Settings >
+   Capture Studio. **Copy image** and **Search image** (Bing Visual Search) work.
+4. Circle an e-mail address, a web address, a date with a time and a sum: **Compose** opens the mail app with that address
+   alone, the link opens, the reminder is set at that time, the sum is shown and copied.
+5. There is no **Ask about this** section and no **Translate here**; the settings' "Translate the text" opens Bing.
+6. Switch on Settings > Guardian > **Observe and answer, never act** and set Circle to Search's action to **Search the
+   web**: circle text. No browser opens and nothing is copied; a sum is shown but not copied.
+
 ## What PRIVACY.md says
 
 ### PV-01: What deleting the Beekeeper folder removes

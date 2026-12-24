@@ -16,7 +16,7 @@ can't be read.
 | 5    | First-run tour                                  | done (see below)   |
 | 5    | Settings window                                 | done (see below)   |
 | 5    | Edge glow while the bar listens                 | done               |
-| 5    | Circle to Search                                | not yet            |
+| 5    | Circle to Search                                | partly (see below) |
 | 5    | History and private session                     | done               |
 | 5    | Memory ("remember that …")                      | partly: Windows    |
 | 5    | Workflows, bees, guardian                       | not yet            |
@@ -41,13 +41,18 @@ nothing and copies instead, unless on Windows Beekeeper itself runs as administr
 (the Electron app finishes typing). ElevenLabs and Azure are not there yet.
 
 While the bar listens, the app itself hears (`app/src/listen.rs`) once the streaming recogniser is there, instead of the
-page: the microphone is shared with the wake word, so words said in the same breath as "Hey Beekeeper" are kept; words
-appear as they are said; and the request ends by what was said (at once for a step such as "volume up", after 0.3 s for
-"open youtube", 0.7 s for a search or anything destructive). Whisper reads again only what is no command (where the
-language is not set to English: questions, Hindi). It needs Kroko's English streaming model (57 MB, CC-BY-SA, Banafo),
-downloaded at the start where the wake word is on or a Whisper pack is there; without it, or with Hindi or Azure set, the
-page records as before. The speech models stay loaded while the wake word is on or the PC is on mains power (about 700 MB
-of memory with Whisper small and the voice).
+page: the microphone is shared with the wake word, so words said in the same breath as "Hey Beekeeper" are kept. The
+recogniser (Kroko's English streaming model) reads 1.3 s of audio at a time, so words appear as each stretch is read; at a
+pause the app hands it 2 s of silence ahead of time, so that the last words come at once, and reads the sentence again
+if the speaker goes on. The request ends by what was said: after 0.1 s of quiet for a step such as "volume up" or "what
+time is it", 0.3 s for "open youtube", 0.7 s for a search or anything destructive. It is biased to the names of this PC's
+apps, known sites and browsers, and of past requests (from the saved history only, so a private session and "Clear
+history" forget them). Whisper reads again only what is no command (where the language is not set to English: questions,
+Hindi). The model (57 MB, CC-BY-SA, Banafo) comes with a Whisper download or when the wake word is turned on; without it,
+or with Hindi or Azure set, the page records as before. It runs on the CPU (the sherpa-onnx builds have no DirectML, only
+CUDA, and it needs a small part of real time), stays loaded (about 200 MB), and Whisper and the voice stay loaded while
+the wake word is on or the PC is on mains power (about 700 MB with Whisper small). `examples/listen_bench.rs` times the
+whole path on recordings.
 
 History keeps the last 200 requests in the app's own `history.json`, copied from the Electron app's on the first start
 while "Save conversation history" is on; after that the two are apart. A private session (the bar's lock) saves none.
@@ -77,11 +82,11 @@ file cannot be written, for as long as the app runs. Rows for what the Rust app 
 ## The first-run screen
 
 It opens at the start until the settings say that it was finished or skipped, and shows the Electron app's screens
-without what the Rust app lacks: no Circle to Search, no "Light" voice and no claim of Hindi commands (dictation hears
-Hindi). The tray's **Welcome tour** and the settings' **Replay** open it again, and the tray's **Listen for the wake
-word** switches the wake word; turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login"
-elsewhere) and the settings' switch are one setting, `general.startWithWindows`, shared with the Electron app: a release
-build registers itself with the system to match it.
+without what the Rust app lacks: no "Light" voice and no claim of Hindi commands (dictation hears Hindi). The tray's
+**Welcome tour** and the settings' **Replay** open it again, and the tray's **Listen for the wake word** switches the
+wake word; turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login" elsewhere) and the
+settings' switch are one setting, `general.startWithWindows`, shared with the Electron app: a release build registers
+itself with the system to match it.
 
 ## Speech models
 
@@ -127,8 +132,9 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Routines, focus mode                                         | read, answered "Not in this version"  |
 | Find, organise, rename and undo files; duplicates            | read, answered "Not in this version"  |
 | Clipboard history, writing and pasting; arranging windows    | read, answered "Not in this version"  |
-| Workspaces, document summaries, Circle to Search, dashboard  | read, answered "Not in this version"  |
+| Workspaces, document summaries, dashboard                    | read, answered "Not in this version"  |
 | Screenshot                                                   | done, previewed in Capture Studio     |
+| Circle to Search                                             | partly (see below)                    |
 | Hindi and Hinglish, and everything else the Electron app has | not yet (a typed one is web searched) |
 
 Volume needs `wpctl` or `pactl` on Linux; brightness needs `brightnessctl` there, and macOS has none. Closing apps
@@ -139,6 +145,12 @@ and macOS asks for Screen Recording. Capture Studio edits, copies, saves (also w
 capture makes one long picture of the window under the screenshot on Windows and Linux (not on macOS yet), and "Set as
 wallpaper" sets it (on Linux, GNOME's); pinning, sharing beyond "Show in folder" and Photo assist are not there yet, and
 its Studio does not offer them.
+
+Circle to Search (its shortcut, "circle to search") freezes the screen under the pointer for a circle, scribble, box or
+tap. Windows' own text recognition reads it, on Windows only. It copies, searches or translates (in the browser) the
+text, copies, saves (into Pictures/Beekeeper) or searches the picture, reads aloud, and opens links, e-mail drafts, phone
+numbers, dates (as reminders) and sums found in the text. Asking AI about the picture and translating in place are not
+there yet. Stop, closing it or read-only mode hold back what it would copy, save, open or set.
 
 ## Speed
 
@@ -159,6 +171,12 @@ more are typed, and the app, started with `BEEKEEPER_LATENCY=1`, prints when eac
 Measured: the bar is shown 26–54 ms after the shortcut (Windows CI runner, 2026-12-24); reading a typed request takes
 1–2 ms and its checks under 1 ms (release build). Listening and the last word to the action are not measured yet: the
 bar of the Rust app does not listen itself until its voice part lands.
+
+A screenshot's preview and Circle to Search are to be on screen within 150 ms of their shortcut. On Linux (a 1920×1080
+X display without a graphics card, on a busy 8-core machine at load 60) they take a median 121 ms and 148 ms, about
+100 ms of it reading the screen; the first after a start took 250 ms and 151 ms. Before, the first screenshot took
+1.2 s: its window was made then. Their windows are now made at start, the preview comes up before the picture is copied
+and saved, and the picture is encoded with a fast PNG filter.
 
 ## What differs per system
 

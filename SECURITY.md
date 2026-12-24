@@ -1890,7 +1890,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   of its list of known sites by name, or the http(s) address that a request names ("open example.com"), in the default
   browser or the one that the request names, whose own program is started with the address. While it runs as
   administrator, the desktop's Explorer, which runs as the user, is asked to open apps (built-in programs too),
-  addresses, files and the named browser, so that they do not run as administrator.
+  addresses, files and the named browser, so that they do not run as administrator; where it cannot be asked, nothing
+  is opened.
 - On Windows it calls the system itself: Core Audio for the volume, WMI for the brightness, the registry for the theme,
   the media session, the windows and the Start menu. No script or program is started to carry out a command, except
   `shutdown.exe` to shut down or restart.
@@ -1959,6 +1960,16 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - Words that name a file or ask about your own things are never sent to a search engine: the app's rules (`keepsSaid`,
   held to the same cases by a test), and a request to read a file anywhere on a drive or at the root. With "Keep
   questions on this PC" on, a request that no command reads is not sent to a search engine either.
+- A request that no command reads goes to a language model when one is set up (`ai.llmProviders`, Azure, or the app's
+  own server on this PC), to one off this PC only with "Keep questions on this PC" off and, for words about your own
+  things, never. It carries the words, the day and time, the program in front (never a password manager) and up to three
+  earlier exchanges, those about your own things only to a model on this PC. A model is given tools, and may act, only
+  while Settings > AI > "Plan tasks" is on; otherwise it answers in words only. What it calls is checked as strictly as a
+  command (no web address with a query or fragment) and by Guardian: nothing in read-only mode or "Suggest only"; no
+  program of the built-in list or with a "never" rule is opened, switched to or closed; closing an app and locking the PC
+  are always asked about (as shutting down and emptying the Recycle Bin already are); "Ask every time" (the default) asks
+  about every change, in one question and in the order said; the other levels run only small steps that are undone at
+  once, apps and websites under "Autonomous inside my allow-list" only where a rule allows the app.
 
 ## Dependencies
 

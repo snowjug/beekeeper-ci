@@ -10,7 +10,7 @@ use ureq::Error;
 use ureq::Timeout;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
-fn tls() -> TlsConfig {
+pub(crate) fn tls() -> TlsConfig {
     TlsConfig::builder()
         .provider(TlsProvider::NativeTls)
         .root_certs(RootCerts::PlatformVerifier)

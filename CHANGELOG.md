@@ -15,12 +15,13 @@ All notable changes to Beekeeper are documented here. The format follows
   shortcut, the tray (also starting it at sign-in), the bar, the first-run tour, the wake word, speech in and out,
   push-to-talk, dictation, and the first commands (time, weather, the daily briefing, definitions, calculations, unit
   conversions, volume, brightness, media keys, screenshots with Capture Studio, also from its shortcut and the tray, and
-  its scroll capture (Windows and Linux), timers, alarms, reminders, notes, opening, closing and switching apps,
-  websites, system info, dark mode, shutting down, restarting and sleep, the Recycle Bin, settings pages, "what can you
-  do", "repeat that" and "copy that"), and the history with private sessions. Its tour and its bar can download the
-  models it hears and speaks with (checked against pinned checksums), and it uses the Electron app's where that has
-  them. Much is not ported yet, and the installer still ships the app as before; what works and what does not is in
-  [native/PARITY.md](native/PARITY.md). Unit-tested and smoke-tested on Linux; not tried by a person.
+  its scroll capture (Windows and Linux), Circle to Search (Windows reads its text), timers, alarms, reminders, notes,
+  opening, closing and switching apps, websites, system info, dark mode, shutting down, restarting and sleep, the Recycle
+  Bin, settings pages, "what can you do", "repeat that" and "copy that"), and the history with private sessions. Its tour
+  and its bar can download the models it hears and speaks with (checked against pinned checksums), and it uses the
+  Electron app's where that has them. Much is not ported yet, and the installer still ships the app as before; what works
+  and what does not is in [native/PARITY.md](native/PARITY.md). Unit-tested and smoke-tested on Linux; not tried by a
+  person.
 - **Extend a screenshot.** Capture Studio has a **Scroll capture** button: it scrolls the window under the picture and stitches what comes next into one long picture (a sticky header appears once), until the page ends,
   you press Esc, move the mouse or press a key; when something else ends it, it says **Not the whole page**. The edges of the preview can now be dragged (or moved with the arrow keys): cut it narrower, or widen and
   heighten it again up to the whole screen that was taken. A long picture is edited at a readable width, scrolled in. Scroll capture is unit-tested and has
@@ -893,6 +894,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 ### Fixed
 
 - **A link found by Circle to Search opens only web addresses.** A `mailto:` link could open a draft with a subject, copy recipients or a body that nobody had checked; e-mail addresses still open a draft to that address alone.
+- **A reminder from a date that Circle to Search found keeps the time zone and seconds written with it.** "2030-01-02T15:30+05:30" reminded at 15:30 of this PC's time.
 - **A blur no longer shows what it hides.** Cutting a picture through a blurred or pixelated part, or blurring at the edge of a screenshot, could leave the text readable.
 - **The wake word no longer opens the bar by itself on words that only sound like it.** "Hey bookkeeper", "they be keeping it" and speech in other languages woke it; now the first word must be heard clearly and the sound is read a second time against words like it. In a test on recorded and made voices, wake-ups on near words fell from 21% to 7% and on 6 hours of read English from one in six hours to none, while the true phrase still woke it 97% of the time. It is not perfect: "a beekeeper" or "hey big keeper" can still wake it.
 - **What is said aloud never searches the web or starts anything on a guess.** A spoken request runs a command only when it is that command; a near miss shows what was heard with a **Search** button. A spoken "close" takes only the app you name; a sound-alike ("close the stream", "close crow") closes nothing. With an AI model set up, the model answers instead, but right after the wake word only what asks something (a question or a request). Said aloud, "delete last note" and "cancel all timers" (or reminders, alarms) ask first, with a button that acts once and only on what was asked about: a note saved or a timer set after the question is left alone. Noise that is written down as words (`[Music]`, `[gunshot]`) is dropped without a word, and a wake that heard nothing closes the bar quietly.

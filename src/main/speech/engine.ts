@@ -66,6 +66,8 @@ export class SpeechEngine implements SpeechService {
   private stt: SttSlot | null = null;
   private loading = 0;
   private lastError: string | undefined;
+  /** A model that was reading when another was wanted: warming looks again once it is done. */
+  private warmAfterReading = false;
   private readonly listeners = new Set<(state: SpeechState) => void>();
   private readonly unsubscribe: () => void;
 
@@ -121,7 +123,12 @@ export class SpeechEngine implements SpeechService {
     const jobs: Array<Promise<unknown>> = [];
     if (options.tts && this.deps.packs.isReady('supertonic-3')) jobs.push(this.ensureTts());
     const model = this.pickWhisper();
-    if (options.stt && model) jobs.push(this.ensureStt(model));
+    if (options.stt && model) {
+      // Another size replaces the loaded model, which would cut off what it is reading.
+      if (this.stt && this.stt.detail !== model && this.stt.inflight > 0) {
+        this.warmAfterReading = true;
+      } else jobs.push(this.ensureStt(model));
+    }
     await Promise.allSettled(jobs);
   }
 
@@ -234,6 +241,10 @@ export class SpeechEngine implements SpeechService {
       };
     } finally {
       this.finish(slot, () => this.releaseStt(slot));
+      if (this.warmAfterReading && slot.inflight === 0) {
+        this.warmAfterReading = false;
+        void this.warm();
+      }
     }
   }
 
