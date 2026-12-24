@@ -149,8 +149,13 @@ pub trait Platform {
         ))
     }
     /// Makes the picture the desktop's background ("Set as wallpaper"); `stamp` ("20261224-153000") names the file that
-    /// is kept of it.
-    fn set_wallpaper(&self, _png: &[u8], _stamp: &str) -> Result<(), SystemError> {
+    /// is kept of it. The background changes only if `allowed` still says so right before.
+    fn set_wallpaper(
+        &self,
+        _png: &[u8],
+        _stamp: &str,
+        _allowed: &dyn Fn() -> bool,
+    ) -> Result<(), SystemError> {
         Err(SystemError::new(
             ErrorKind::Unsupported,
             "The wallpaper can't be set here.",
