@@ -192,9 +192,11 @@ neither is sent anywhere; they are forgotten when the answer ends with no voice 
 voice (the 1.2 seconds at the most, the first 0.3 of them from before it was told) and what the microphone hears until the
 recognizer you chose is ready (3 seconds in all at the most) are given to that recognizer as the start of your request, like what
 you say after it: they go to a service only if that recognizer is in the cloud (Azure Speech), and they are never saved. The wake word listens
-locally and forwards audio to the recognizer only while someone is speaking, and acts only on a finished result. The speech models are loaded into memory
-only while you use them and are released after three idle minutes (the wake word's own model stays loaded while it listens, and for fifteen minutes after you
-turn it off or pause it). **Allow the microphone** in Settings > Guardian (on unless you switch it off) stops all of this: no page of Beekeeper is given the microphone, the wake word and dictation stop, and what was
+locally and forwards audio to the recognizer only while someone is speaking, and acts only on a finished result. The speech models (they hold no audio) stay
+loaded in memory while the wake word is on or the PC is on mains power, and are otherwise released after three idle minutes (the wake word's own model stays
+loaded while it listens, and for fifteen minutes after you turn it off or pause it). At a pause in your request, the recognizer on your PC may read what you
+have said so far while it waits for you to finish. **Allow the microphone** in Settings > Guardian (on unless you switch it off) stops all of this: no page of
+Beekeeper is given the microphone, the wake word and dictation stop, and what was
 listening lets go of it.
 
 A **live conversation** (Settings > Voice, off by default) is different: while one that you started is on, the sound of

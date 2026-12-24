@@ -969,7 +969,11 @@ export function bootstrap(mainDir: string): AppContext {
     },
     publish: (status) => windows.broadcast('voice:wakeStatus', status),
     setArmed: (armed) => trayState.setWakeArmed(armed),
-    wake: () => assistant.show({ listen: true, source: 'wake' }),
+    wake: () => {
+      // The models are loaded while the bar opens, not after the words were said.
+      void features?.speech.warm();
+      assistant.show({ listen: true, source: 'wake' });
+    },
     batterySaverOn: () => isBatterySaverOn(),
     logger,
   });
@@ -1725,6 +1729,7 @@ export function bootstrap(mainDir: string): AppContext {
     netFetch,
     captureScreen: captureWithoutOverlays,
     notifier,
+    onBattery: () => powerMonitor.isOnBatteryPower(),
     scrollHost: {
       stop,
       hideOverlays() {
@@ -1902,6 +1907,7 @@ export function bootstrap(mainDir: string): AppContext {
     if (JSON.stringify(next.voice) !== JSON.stringify(previous.voice)) {
       wake.evaluate();
       void wake.refreshPower();
+      void features?.speech.warm();
     }
   });
   applyLoginItem(settings.get().general.startWithWindows);
@@ -1956,6 +1962,10 @@ export function bootstrap(mainDir: string): AppContext {
   powerMonitor.on('resume', refreshPower);
   const saverPoll = setInterval(refreshPower, 5 * 60_000);
   saverPoll.unref();
+  // On mains power (and after sleep) the speech models are loaded before they are asked for.
+  const warmSpeech = (): void => void features?.speech.warm();
+  powerMonitor.on('on-ac', warmSpeech);
+  powerMonitor.on('resume', warmSpeech);
   screen.on('display-added', () => assistant.reposition());
   screen.on('display-removed', () => assistant.reposition());
   screen.on('display-metrics-changed', () => assistant.reposition());
@@ -2060,6 +2070,8 @@ export function bootstrap(mainDir: string): AppContext {
     wake.evaluate();
     void wake.refreshPower();
   }, 150);
+  // After the start: the first request is then as quick as the next one.
+  setTimeout(() => void features?.speech.warm(), 4000);
   setTimeout(() => void loadScreenGrabber(logger), 1000);
   // Index the installed (Start menu and packaged) apps so "open <app>" answers instantly.
   setTimeout(() => {
