@@ -254,15 +254,6 @@ forecast may be fetched for the city you saved, or for where this PC was found i
 finished request would not send. A release build named "Beekeeper Rust" also updates itself: it asks GitHub for the
 newest release, downloads a newer installer into its data folder (`updates/`), checked against the SHA-256 that GitHub
 lists, and runs it only when you press "Restart to update".
-when the words point at the screen. “Ask about this” in Circle to Search sends the circled picture and
-your question to your model that reads pictures (off this PC only without a model on this PC chosen, “Keep questions on
-this PC” and a monthly spending limit). While "Plan tasks" is on, the model may act as Guardian lets it, and each of its
-steps is written to `model-steps.jsonl` in the data folder (the time, the command and Guardian's say, no words). A
-command that you often say as it stands runs as soon as you stop, which is read from the saved history alone. While you
-are still saying a request for the weather, the forecast may be fetched for the city you saved, or for where this PC was
-found in the last six hours; nothing that a finished request would not send. A release build named "Beekeeper Rust" also
-updates itself: it asks GitHub for the newest release, downloads a newer installer into its data folder (`updates/`),
-checked against the SHA-256 that GitHub lists, and runs it only when you press "Restart to update".
 
 ## What can use the network
 
