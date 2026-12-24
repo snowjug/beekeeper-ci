@@ -156,6 +156,46 @@ pub fn to_16k(samples: &[f32], rate: u32) -> Vec<f32> {
         .collect()
 }
 
+/// The longest audio that is read again (Whisper takes 30 s at once).
+const MOST_REREAD_MS: u64 = 30_000;
+/// What is kept of the audio before the words are first heard, which lag behind the speech.
+const LEAD_MS: u64 = 3000;
+
+/// The audio of an utterance, or of a phrase of a dictation, kept to be read again.
+#[derive(Debug, Default)]
+pub struct Recorded {
+    samples: Vec<f32>,
+    worded: bool,
+    /// Some of it did not fit.
+    clipped: bool,
+}
+
+impl Recorded {
+    pub fn push(&mut self, chunk: &[f32], rate: u32) {
+        let samples = |ms: u64| (ms * u64::from(rate) / 1000) as usize;
+        if self.samples.len() + chunk.len() > samples(MOST_REREAD_MS) {
+            self.clipped = true;
+            return;
+        }
+        self.samples.extend_from_slice(chunk);
+        if !self.worded {
+            let extra = self.samples.len().saturating_sub(samples(LEAD_MS));
+            self.samples.drain(..extra);
+        }
+    }
+
+    /// The first words are heard: from here on all is kept.
+    pub fn worded(&mut self) {
+        self.worded = true;
+    }
+
+    /// The audio at 16 kHz, if all of the words' audio was kept; what comes next is another utterance.
+    pub fn take(&mut self, rate: u32) -> Option<Vec<f32>> {
+        let taken = std::mem::take(self);
+        (!taken.clipped).then(|| to_16k(&taken.samples, rate))
+    }
+}
+
 fn rms(samples: &[f32]) -> f32 {
     let sum: f32 = samples.iter().map(|s| s * s).sum();
     (sum / samples.len().max(1) as f32).sqrt()
@@ -377,15 +417,18 @@ impl<R: Streaming> Listening<R> {
                 }
                 let said = !self.words.is_empty() && self.voice.spoke;
                 let quiet_enough = self.flushed && quiet >= needed;
-                if said
-                    && (quiet_enough
-                        || self.elapsed_ms >= LONGEST_MS
-                        || self.stands(pace, rate, events))
-                {
+                // Nobody spoke, or nothing was made of it, for as long as one waits to start.
+                let unheard = (!self.voice.spoke || self.words.is_empty())
+                    && quiet > 0
+                    && self.elapsed_ms >= NO_SPEECH_MS;
+                if said && (quiet_enough || self.stands(pace, rate, events)) {
                     self.end(rate, events);
-                } else if self.words.is_empty() && self.elapsed_ms >= NO_SPEECH_MS && quiet > 0 {
+                } else if unheard || (self.elapsed_ms >= LONGEST_MS && !self.voice.spoke) {
                     self.over = true;
                     events.push(Event::Nothing);
+                } else if self.elapsed_ms >= LONGEST_MS {
+                    // Whatever the room does, a listening ends.
+                    self.end(rate, events);
                 }
             }
         }

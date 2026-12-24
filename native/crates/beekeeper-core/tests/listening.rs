@@ -1,6 +1,6 @@
 //! When a listening ends, with a recogniser that says what a test tells it to.
 
-use beekeeper_core::listening::{Event, Listening, Mode, Streaming, to_16k};
+use beekeeper_core::listening::{Event, Listening, Mode, Recorded, Streaming, to_16k};
 use beekeeper_core::pace::Pace;
 
 const RATE: u32 = 16_000;
@@ -208,6 +208,28 @@ fn nobody_speaking_is_told_after_eight_seconds() {
 }
 
 #[test]
+fn words_without_speech_are_nothing_after_eight_seconds() {
+    // What a recogniser makes of a quiet room is not acted on.
+    let mut listening = listening(Mode::Command, &[(0, "the")]);
+    let mut clock = 0;
+    let events = feed(&mut listening, false, 9000, &mut clock);
+    assert_eq!(events.last(), Some(&(8000, Event::Nothing)), "{events:?}");
+}
+
+#[test]
+fn a_room_that_never_goes_quiet_still_ends_the_listening() {
+    let mut listening = listening(Mode::Command, &[]);
+    let mut events = Vec::new();
+    for at in 0..800 {
+        // Ever louder, so that the noise floor never catches up with it.
+        let amplitude = 0.015 * (at as f32 * 0.005).exp();
+        events.extend(listening.push(&[amplitude; CHUNK], RATE, &judge));
+    }
+    assert!(listening.is_over());
+    assert_eq!(events.last(), Some(&Event::Nothing));
+}
+
+#[test]
 fn push_to_talk_ends_only_when_the_key_is_let_go() {
     let mut listening = listening(Mode::Held, &[(200, "volume up")]);
     let mut clock = 0;
@@ -232,6 +254,29 @@ fn words_that_stand_end_the_request_in_a_room_that_is_never_quiet() {
         events.contains(&(900, Event::Final("volume up".into()))),
         "{events:?}"
     );
+}
+
+#[test]
+fn audio_longer_than_whisper_takes_is_not_read_again_in_part() {
+    let second = vec![0.1; RATE as usize];
+    let mut recorded = Recorded::default();
+    // A long quiet before the first words is not counted against them.
+    for _ in 0..40 {
+        recorded.push(&second, RATE);
+    }
+    recorded.worded();
+    for _ in 0..20 {
+        recorded.push(&second, RATE);
+    }
+    assert_eq!(
+        recorded.take(RATE).map(|a| a.len()),
+        Some(23 * RATE as usize)
+    );
+    recorded.worded();
+    for _ in 0..45 {
+        recorded.push(&second, RATE);
+    }
+    assert_eq!(recorded.take(RATE), None);
 }
 
 #[test]

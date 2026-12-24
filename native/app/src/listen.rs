@@ -13,7 +13,7 @@ use beekeeper_core::actions::Platform;
 use beekeeper_core::apps::site_names;
 use beekeeper_core::hotwords::hotwords;
 use beekeeper_core::listener::Audio;
-use beekeeper_core::listening::{Event, Listening, judge, to_16k};
+use beekeeper_core::listening::{Event, Listening, Recorded, judge};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::packs::Packs;
 use beekeeper_core::speech::{LISTENING_PACK, listening_catalog};
@@ -36,8 +36,6 @@ const CHUNK_MS: u32 = 20;
 const BEFORE_MS: u32 = 200;
 /// A wake this recent is the start of the listening that follows it.
 const WAKE_WAITS: Duration = Duration::from_secs(3);
-/// The longest recording that is read again (Whisper takes 30 s).
-const LONGEST_REREAD: usize = 30 * 16_000;
 
 // The bar's glue (voice.rs) calls `available`, `start` and `finish`; the `allow`s go once it does.
 
@@ -297,7 +295,7 @@ fn run(
         .stream(&hotwords_of(app))
         .map_err(|error| error.to_string())?;
     let mut listening = Listening::new(mode, stream);
-    let mut said = Vec::new();
+    let mut said = Recorded::default();
     let judge = |words: &str| judge_now(mode, words);
     let mut heard_first = false;
     let mut looked = Instant::now();
@@ -311,7 +309,7 @@ fn run(
                 while !listening.is_over()
                     && let Ok(Audio::Chunk(chunk)) = audio.try_recv()
                 {
-                    said.extend_from_slice(&chunk);
+                    said.push(&chunk, rate);
                     events.extend(listening.push(&chunk, rate, &judge));
                 }
                 events.extend(listening.finish(rate));
@@ -322,9 +320,7 @@ fn run(
                     if !std::mem::replace(&mut heard_first, true) {
                         latency::reached("listening");
                     }
-                    if said.len() < LONGEST_REREAD * rate as usize / 16_000 {
-                        said.extend_from_slice(&chunk);
-                    }
+                    said.push(&chunk, rate);
                     listening.push(&chunk, rate, &judge)
                 }
                 Ok(Audio::Lost(why)) => return Err(format!("The microphone stopped: {why}")),
@@ -352,11 +348,20 @@ fn run(
                     }
                 }
                 Event::Quiet => latency::reached("heard"),
-                Event::Partial(words) => heard(Heard::Partial(words)),
+                Event::Partial(words) => {
+                    said.worded();
+                    heard(Heard::Partial(words));
+                }
                 Event::Likely(words) => heard(Heard::Likely(words)),
                 Event::Final(words) => {
-                    let (text, lang) = settle(app, &words, &to_16k(&said, rate));
-                    said.clear();
+                    let (text, lang) = settle(app, &words, said.take(rate));
+                    // Reading it again takes a while: it may be unwanted by now.
+                    if control.load(Ordering::Acquire) == CANCEL {
+                        return Ok(());
+                    }
+                    if microphone_off(app) {
+                        return Err(MICROPHONE_OFF.to_string());
+                    }
                     latency::reached("recognized");
                     heard(Heard::Final { text, lang });
                 }
@@ -375,12 +380,13 @@ fn judge_now(mode: Mode, words: &str) -> (Pace, bool) {
 }
 
 /// The words of a request: what was streamed, unless it may not be English and is no command, which Whisper reads
-/// again (a question, Hindi).
-fn settle(app: &AppHandle, words: &str, audio: &[f32]) -> (String, String) {
+/// again (a question, Hindi), when it has all of its audio.
+fn settle(app: &AppHandle, words: &str, audio: Option<Vec<f32>>) -> (String, String) {
     let settings = app.state::<Shell>().settings();
     if settings["voice"]["language"] != "en"
         && !judge_now(Mode::Command, words).1
-        && let Some(again) = app.state::<Speech>().reread(audio, &settings)
+        && let Some(audio) = audio
+        && let Some(again) = app.state::<Speech>().reread(&audio, &settings)
     {
         return again;
     }
