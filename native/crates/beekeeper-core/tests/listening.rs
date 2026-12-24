@@ -272,6 +272,24 @@ fn a_quiet_word_begun_just_before_the_end_is_heard_out() {
 }
 
 #[test]
+fn a_word_taken_back_when_more_is_heard_keeps_what_follows() {
+    let before = "set a timer for five minutes";
+    let after = "set the timer for five minutes and ten seconds";
+    let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
+    let mut clock = 0;
+    feed(&mut listening, true, 600, &mut clock);
+    feed(&mut listening, false, 100, &mut clock);
+    for _ in 0..8 {
+        listening.push(&[0.01; CHUNK], RATE, &judge);
+    }
+    let end = feed(&mut listening, false, 3000, &mut clock);
+    assert_eq!(
+        end.last().map(|(_, event)| event.clone()),
+        Some(Event::Final(after.into()))
+    );
+}
+
+#[test]
 fn a_click_or_breath_after_a_flush_leaves_the_words_as_they_were() {
     for (chunks, rereads) in [(1, 0), (3, 1)] {
         let resets = Rc::new(Cell::new(0));

@@ -262,9 +262,30 @@ fn same_words(a: &str, b: &str) -> bool {
     words_of(a) == words_of(b)
 }
 
-/// Whether `new` says all that `old` does, and maybe more.
+/// Whether `new` says all that `old` does, and maybe more: its words as they were, or, where it has more of them, all
+/// but one in five of them in their order, as a recogniser takes an earlier word back when it hears on ("a" … "the").
 fn goes_on_from(old: &str, new: &str) -> bool {
-    words_of(new).starts_with(&words_of(old))
+    let (old, new) = (words_of(old), words_of(new));
+    new.starts_with(&old)
+        || (new.len() > old.len() && in_order(&old, &new) >= old.len() - old.len() / 5)
+}
+
+/// How many words of `old` stand in `new` in the same order.
+fn in_order(old: &[String], new: &[String]) -> usize {
+    let mut row = vec![0; new.len() + 1];
+    for word in old {
+        let mut before = 0;
+        for (at, other) in new.iter().enumerate() {
+            let kept = row[at + 1];
+            row[at + 1] = if word == other {
+                before + 1
+            } else {
+                kept.max(row[at])
+            };
+            before = kept;
+        }
+    }
+    row[new.len()]
 }
 
 fn words_of(text: &str) -> Vec<String> {
