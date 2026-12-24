@@ -6,6 +6,7 @@ import { win32 } from 'node:path';
 import type { BrowserId } from '@shared/browsers';
 import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
+import type { OpenInOptions } from '../commands/types';
 import {
   defaultExecFile,
   defaultSpawnDetached,
@@ -37,8 +38,11 @@ export interface BrowserOpenerDeps {
 }
 
 export interface BrowserOpener {
-  /** False when that browser is not on this PC or did not start. `url` must be an http(s) address. */
-  open: (browser: BrowserId, url: string) => Promise<boolean>;
+  /**
+   * False when that browser is not on this PC or did not start. `url` must be an http(s) address. A stop, or a no of the
+   * last look, that came while the browser was looked for starts nothing.
+   */
+  open: (browser: BrowserId, url: string, options?: OpenInOptions) => Promise<boolean>;
 }
 
 export function createBrowserOpener(deps: BrowserOpenerDeps): BrowserOpener {
@@ -79,10 +83,12 @@ export function createBrowserOpener(deps: BrowserOpenerDeps): BrowserOpener {
   }
 
   return {
-    async open(browser, url) {
+    async open(browser, url, { signal, lastLook } = {}) {
       if (platform !== 'win32') return false;
       const program = await find(browser);
-      if (program === null) return false;
+      if (program === null || signal?.aborted === true) return false;
+      // What it throws (read-only mode switched on meanwhile) is the caller's to hear.
+      lastLook?.(false);
       try {
         await spawnDetached(program, [url]);
         return true;

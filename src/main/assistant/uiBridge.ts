@@ -3,7 +3,7 @@ import type { BrowserId } from '@shared/browsers';
 import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { parseSafeExternalUrl } from '@shared/url';
-import type { UiBridge } from '../commands/types';
+import type { OpenInOptions, UiBridge } from '../commands/types';
 import type { EmergencyStop } from '../guardian/stop';
 import { pendingCounts } from '../guardian/stopReport';
 import type { WindowManager } from '../windows/manager';
@@ -27,7 +27,7 @@ export interface UiBridgeDeps {
   }) => void;
   startDictation: () => void;
   /** Starts the named browser with the address; false when it is not on this PC or did not start. */
-  openInBrowser: (browser: BrowserId, url: string) => Promise<boolean>;
+  openInBrowser: (browser: BrowserId, url: string, options?: OpenInOptions) => Promise<boolean>;
   logger: Logger;
 }
 
@@ -79,13 +79,13 @@ export function createUiBridge(deps: UiBridgeDeps): UiBridge {
     getLastAnswerText() {
       return deps.getAssistant().getLastAnswerText();
     },
-    async openExternal(url, browser) {
+    async openExternal(url, browser, options) {
       const safe = parseSafeExternalUrl(url);
       if (!safe) {
         deps.logger.warn('Refused to open a non-http(s) URL');
         return false;
       }
-      if (browser !== undefined) return deps.openInBrowser(browser, safe.href);
+      if (browser !== undefined) return deps.openInBrowser(browser, safe.href, options);
       try {
         await shell.openExternal(safe.href);
         return true;
