@@ -1962,6 +1962,16 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - Words that name a file or ask about your own things are never sent to a search engine: the app's rules (`keepsSaid`,
   held to the same cases by a test), and a request to read a file anywhere on a drive or at the root. With "Keep
   questions on this PC" on, a request that no command reads is not sent to a search engine either.
+- A request that no command reads goes to a language model when one is set up (`ai.llmProviders`, Azure, or the app's
+  own server on this PC), to one off this PC only with "Keep questions on this PC" off and, for words about your own
+  things, never. It carries the words, the day and time, the program in front (never a password manager) and up to three
+  earlier exchanges, those about your own things only to a model on this PC. A model is given tools, and may act, only
+  while Settings > AI > "Plan tasks" is on; otherwise it answers in words only. What it calls is checked as strictly as a
+  command (no web address with a query or fragment) and by Guardian: nothing in read-only mode or "Suggest only"; no
+  program of the built-in list or with a "never" rule is opened, switched to or closed; closing an app and locking the PC
+  are always asked about (as shutting down and emptying the Recycle Bin already are); "Ask every time" (the default) asks
+  about every change, in one question and in the order said; the other levels run only small steps that are undone at
+  once, apps and websites under "Autonomous inside my allow-list" only where a rule allows the app.
 
 ## Dependencies
 
