@@ -196,6 +196,12 @@ pub fn to_16k(samples: &[f32], rate: u32) -> Vec<f32> {
         .collect()
 }
 
+/// How far behind the live audio a listening is, for the latency log: `since_ms` after it started it has taken
+/// `heard_ms` of audio, of which `before_ms` was already there when it started.
+pub fn lag_ms(since_ms: u64, heard_ms: u32, before_ms: u32) -> i64 {
+    i64::try_from(since_ms).unwrap_or(i64::MAX) + i64::from(before_ms) - i64::from(heard_ms)
+}
+
 /// The longest audio that is read again (Whisper takes 30 s at once).
 const MOST_REREAD_MS: u64 = 30_000;
 /// What is kept of the audio before the words are first heard, which lag behind the speech.

@@ -14,7 +14,7 @@ use beekeeper_core::apps::{InstalledApp, site_names};
 use beekeeper_core::dictation::reads_again;
 use beekeeper_core::hotwords::{PastNames, hotwords};
 use beekeeper_core::listener::Audio;
-use beekeeper_core::listening::{Event, Listening, Recorded, judge};
+use beekeeper_core::listening::{Event, Listening, Recorded, judge, lag_ms};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::packs::Packs;
 use beekeeper_core::reflex::Habits;
@@ -381,8 +381,8 @@ fn run(
     }
     let ears = app.state::<Ears>();
     // The microphone first: what is said while the recogniser still loads is kept.
-    let (audio, rate, _guard) = match fed {
-        Some(audio) => (audio, PAGE_RATE, None),
+    let (audio, rate, _guard, back) = match fed {
+        Some(audio) => (audio, PAGE_RATE, None, 0),
         None => {
             let back = if mode == Mode::Command {
                 ears.back()
@@ -390,7 +390,7 @@ fn run(
                 BEFORE_MS
             };
             let (audio, rate, guard) = ears.tap(CHUNK_MS, back)?.split();
-            (audio, rate, Some(guard))
+            (audio, rate, Some(guard), back)
         }
     };
     let Some(recogniser) = ears.loaded(control) else {
@@ -452,6 +452,11 @@ fn run(
                 return Err(MICROPHONE_OFF.to_string());
             }
         }
+        // For the latency log: how far behind the audio this thread was, before any second reading.
+        let behind = first_chunk.map_or(0, |first| {
+            let since = u64::try_from(first.elapsed().as_millis()).unwrap_or(u64::MAX);
+            lag_ms(since, listening.heard_ms(), back)
+        });
         for event in events {
             if control.load(Ordering::Acquire) == CANCEL {
                 return Ok(());
@@ -479,10 +484,7 @@ fn run(
                     if microphone_off(app) {
                         return Err(MICROPHONE_OFF.to_string());
                     }
-                    // For the latency log: what was waited for, and how far behind the audio this thread is.
-                    let behind = first_chunk.map_or(0, |first| {
-                        first.elapsed().as_millis() as i64 - i64::from(listening.heard_ms())
-                    });
+                    // For the latency log: what was waited for, and the lag.
                     latency::reached(&format!("ended-{:?}-behind{behind}", listening.pace()));
                     latency::reached("recognized");
                     heard(Heard::Final { text, lang });

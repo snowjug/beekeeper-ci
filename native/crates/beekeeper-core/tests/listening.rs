@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use beekeeper_core::apps::{AppKind, InstalledApp};
-use beekeeper_core::listening::{Event, Listening, Mode, Recorded, Streaming, to_16k};
+use beekeeper_core::listening::{Event, Listening, Mode, Recorded, Streaming, lag_ms, to_16k};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::reflex::Habits;
 use serde_json::{Value, json};
@@ -508,6 +508,12 @@ fn opening_an_app_ends_at_once_only_when_no_longer_name_goes_on_from_it() {
     for words in ["Open the YouTube app.", "open youtube app"] {
         assert_eq!(paced(words, &apps), Pace::Soon, "{words}");
     }
+}
+
+#[test]
+fn the_lag_counts_the_audio_from_before_the_start() {
+    // 1 s of audio from before the start and 500 ms heard live, 600 ms after it: 100 ms behind.
+    assert_eq!(lag_ms(600, 1500, 1000), 100);
 }
 
 #[test]
