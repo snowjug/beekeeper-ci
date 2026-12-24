@@ -548,9 +548,17 @@ const OPENS_A_PATH = new RegExp(
   String.raw`(?<!\b(?:how|way|ways)\s+to)(?=\s+(?:${ACTS})\s+(?:(?:"[^"]*"|'[^']*'|(?:[^\s"']|(?<=\w)'(?=\w))+)\s+)*?['"]?(?:[a-z]:[\\/]|\\\\|file:|%[\w()]+%|~[\\/]|${RELATIVE_PATH}))|(?<!\b(?:how|way|ways)\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we|one)))(?=\s+${NAMED_FOLDER})`,
   'g',
 );
-/** A path as a program writes it: quoted, or up to a space. An apostrophe between letters is a name's ("John's"), not the end of the quote, as Node quotes a path as it is. */
-const WRITTEN = String.raw`(?:"[^"]*"|'(?:[^']|(?<=[a-z])'(?=[a-z]))*'|[^\s"',]+)`;
-const QUOTED_PATH = String.raw`(?:"[^"]*"|'(?:[^']|(?<=[a-z])'(?=[a-z]))*')`;
+/** After an apostrophe, these start another request ("…\app.js'and read '…"), not the rest of a name. */
+const NEXT_REQUEST = String.raw`(?:and|then|also|but|so|or|now|please|tell|give|find|search|get|what|how|why|is|are|can|does|do|${OPENERS}|${READS}|${FILE_VERBS})(?=[\s'"(]|$)`;
+/** A plural's apostrophe before a space ("Students' work\lesson.py"), where the path goes on: what follows up to its next separator is a folder's words, not another request. */
+const PLURAL_APOSTROPHE = String.raw`(?<=s)'(?=\s+(?!${NEXT_REQUEST})[^'"\\/\r\n]*[\\/])`;
+/** An apostrophe inside a name ("John's", "90's", "José's", a plural's), which ends no quote: in a word, nothing that parts words stands on either side. */
+const INNER_APOSTROPHE = String.raw`(?:(?<=[^\s'"\\/.,;:!?()<>|*=-])'(?!${NEXT_REQUEST})(?=[^\s'"\\/.,;:!?()<>|*=-])|${PLURAL_APOSTROPHE})`;
+/** A closing quote: never after a space, which only opens one (no name of Windows ends with a space). */
+const CLOSING = String.raw`(?<!\s)'`;
+/** A path as a program writes it: quoted, or up to a space. An apostrophe inside a word is a name's, not the end of the quote, as Node quotes a path as it is. */
+const WRITTEN = String.raw`(?:"[^"]*"|'(?:[^']|${INNER_APOSTROPHE})*${CLOSING}|[^\s"',]+)`;
+const QUOTED_PATH = String.raw`(?:"[^"]*"|'(?:[^']|${INNER_APOSTROPHE})*${CLOSING})`;
 /** A path at the start of a compiler's line, spaces in its folders' and file's names too ("c:\users\jane doe\x.ts"). */
 const LINE_PATH = String.raw`[a-z]:[\\/](?:[^\s"'()<>|*?:;]|\s(?=[^\s"'()<>|*?:;]*[\\/]|[^\s\\/"'()<>|*?:;]*\.\w{1,16}(?:\(\d|:\d)))*`;
 /** The frame of a stack in brackets, spaces in it too ("(c:\users\jane doe\app.js:10:5)", "(file:///c:/…:1:1)"). One path: no other drive or statement. */
@@ -603,8 +611,10 @@ const ASKS_IN_MESSAGE =
   /(?<!\b(?:cannot|can't|cant|could not|couldn't|won't|wouldn't|failed to|unable to|not|never)\s+(?:(?:i|we|you|it|they)\s+)?)(?<![\w.])(?:read|open|show|tell|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete|remove|zip|compress|archive|forward)(?![\w-]|\s*\()/;
 /** What follows a source line in a traceback: nothing, the next frame, the carets under it, or the error. */
 const LINE_END = String.raw`(?=\s*$|\s+(?:file\s+"|[\^~]|[\w.]*(?:error|exception|warning|interrupt|exit|iteration)\b))`;
+/** A division between two values ("x / total"), which a comment's "explain" or "find" does not make a path. */
+const DIVISION = String.raw`(?<=[\w)\]]\x20)(?<!\b(?:at|in|of|from|to|the|a|an|file|folder|read|open)\x20)\/(?=\x20[\w(])`;
 /** A root path on a line of code: a pattern's escapes, a quoted quote and a slash before a space ("x / total") are the code's ("split on \n", 'it\'s'), unless a word of a comment reads or acts on them. */
-const CODE_ROOT = String.raw`(?:(?!${REGEX_ESCAPE}|\\['"]|[\\/]\x20(?![^\\/"?*<>|:]*\.\w{1,16}\b))|(?<=\b(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|find|get|contents\s+of)(?![\w(])[^#]*|#.*\b(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|find|get|contents\s+of)(?![\w(]).*))${ROOT_FILE}`;
+const CODE_ROOT = String.raw`(?:(?!${REGEX_ESCAPE}|\\['"]|[\\/]\x20(?![^\\/"?*<>|:]*\.\w{1,16}\b))|(?<=\b(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|find|get|contents\s+of)(?![\w(])[^#]*|#.*\b(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|find|get|contents\s+of)(?![\w(]).*)(?!${DIVISION}))${ROOT_FILE}`;
 /** What would make the gate hold words on a frame's line: a drive, a server, a home or a root path, a variable's folder, the user's own folders, or a place as the gate knows one. */
 const PRIVATE_WITHIN = String.raw`(?<![a-z])[a-z]:|\\\\|~[\\/]|%[\w()]+%|(?<![\w)\]<\/])${CODE_ROOT}|\b(?:my|our|your|documents|downloads|desktop|pictures|photos|videos|music|onedrive)\b|\bdrive\s+[b-z]\b|${MY_PLACE.source}`;
 /** What a source line may go on with after a loop's or a condition's ":": a short statement, and a comment (up to the error), with nothing private in either. */
@@ -658,12 +668,18 @@ function onlyAsksAboutAnError(outside: string): boolean {
 }
 
 /** A name that a message quotes ("reading 'open'", 'File "c:\…"'): it asks nothing. */
-const QUOTED_IN_MESSAGE = /(?<![a-z])'(?:[^']|(?<=[a-z])'(?=[a-z]))*'(?![a-z])|"[^"]*"/g;
+const QUOTED_IN_MESSAGE = new RegExp(
+  String.raw`(?<![a-z])'(?:[^']|${INNER_APOSTROPHE})*${CLOSING}(?![a-z])|"[^"]*"`,
+  'g',
+);
 /** The property that Node names in "(reading '…')": the program's word, whatever it says. */
 const READ_PROPERTY = /(?<=\(reading )'[^']*'(?=\))/g;
 
 /** The literals that a program quotes, as the records above pair them (Python's with its prefix). */
-const LITERALS = /"[^"]*"|(?<![a-z])[rbfu]{0,2}'(?:[^']|(?<=[a-z])'(?=[a-z]))*'/g;
+const LITERALS = new RegExp(
+  String.raw`"[^"]*"|(?<![a-z])[rbfu]{0,2}'(?:[^']|${INNER_APOSTROPHE})*${CLOSING}`,
+  'g',
+);
 /** A literal that starts with a rooted path is that one path, unless a request runs on after it (`GOES_ON`: "c:\…; is the price in documents/… ?"). */
 const ROOTED = /^(?:[a-z]:|\\\\|~|%[\w()]+%|\.{1,2})[\\/]/;
 /** The user's folders after a preposition ("… in documents/photos"), as a path's own folder is not said. */
