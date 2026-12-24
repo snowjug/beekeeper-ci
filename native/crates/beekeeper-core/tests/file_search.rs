@@ -142,6 +142,31 @@ fn only_what_may_be_looked_at_is_found() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_listed_is_told_and_not_counted_as_looked_in() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new(
+        "unread",
+        &["Documents/closed/tax.pdf", "Downloads/other.txt"],
+    );
+    let mode = |folder: &str, mode| {
+        std::fs::set_permissions(home.0.join(folder), std::fs::Permissions::from_mode(mode))
+            .unwrap();
+    };
+    mode("Documents/closed", 0o000);
+    let walked = search(&home.files(&[]), "tax", Limits::default());
+    mode("Downloads", 0o000);
+    let closed = search(&home.files(&[]), "tax", Limits::default());
+    mode("Downloads", 0o755);
+    mode("Documents/closed", 0o755);
+    // What the closed folder holds was not seen.
+    assert_eq!(names(&walked), Vec::<&str>::new());
+    assert!(walked.unread && closed.unread);
+    assert_eq!(walked.searched, ["Documents", "Downloads"]);
+    assert_eq!(closed.searched, ["Documents"]);
+}
+
 #[test]
 fn a_search_stops_at_its_limits_and_when_stopped() {
     let home = Home::new(

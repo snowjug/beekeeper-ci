@@ -78,6 +78,8 @@ pub struct Walked {
     pub found: Vec<FoundFile>,
     /// It stopped before it had looked at everything.
     pub truncated: bool,
+    /// A folder could not be listed, so what it holds was not looked at.
+    pub unread: bool,
     /// The folders looked in, by name.
     pub searched: Vec<String>,
 }
@@ -156,8 +158,8 @@ impl Files {
         let protected = self.protected_places();
         let is_protected = |path: &Path| protected.iter().any(|place| inside(place, path));
         let mut walked = Walked::default();
-        // As named, as it really is, the folder that holds the root, and how deep.
-        let mut queue: VecDeque<(PathBuf, PathBuf, PathBuf, usize)> = VecDeque::new();
+        // As named, as it really is, the folder that holds the root, how deep, and the name of a root.
+        let mut queue = VecDeque::new();
         for folder in &self.folders {
             if stopped() {
                 break;
@@ -176,8 +178,7 @@ impl Files {
                 continue;
             }
             let above = folder.path.parent().unwrap_or(&folder.path).to_path_buf();
-            queue.push_back((folder.path.clone(), real, above, 0));
-            walked.searched.push(folder.name.clone());
+            queue.push_back((folder.path.clone(), real, above, 0, Some(&folder.name)));
         }
         let wants_folders = query.include != crate::file_query::Include::Files;
         let wants_files = query.include != crate::file_query::Include::Folders;
@@ -189,12 +190,15 @@ impl Files {
         let mut visited = 0;
         let mut found = Vec::new();
         while visited < limits.visited && found.len() < limits.matches && !stopped() {
-            let Some((shown, real, above, depth)) = queue.pop_front() else {
+            let Some((shown, real, above, depth, root)) = queue.pop_front() else {
                 break;
             };
             let Ok(entries) = fs::read_dir(&shown) else {
+                walked.unread = true;
                 continue;
             };
+            // A root counts as looked in only once it could be listed.
+            walked.searched.extend(root.cloned());
             let place = shown
                 .strip_prefix(&above)
                 .unwrap_or(&shown)
@@ -208,7 +212,10 @@ impl Files {
                 if visited > limits.visited {
                     break;
                 }
-                let Ok(entry) = entry else { continue };
+                let Ok(entry) = entry else {
+                    walked.unread = true;
+                    continue;
+                };
                 let name = entry.file_name().to_string_lossy().into_owned();
                 if name.starts_with('.') || name.starts_with("~$") {
                     continue;
@@ -240,13 +247,16 @@ impl Files {
                     continue;
                 }
                 // Only what would be entered or listed is asked about, which keeps a big folder quick.
-                let Ok(meta) = entry.metadata() else { continue };
+                let Ok(meta) = entry.metadata() else {
+                    walked.unread = true;
+                    continue;
+                };
                 if hidden(&meta) {
                     continue;
                 }
                 let path = shown.join(entry.file_name());
                 if enter {
-                    queue.push_back((path.clone(), real, above.clone(), depth + 1));
+                    queue.push_back((path.clone(), real, above.clone(), depth + 1, None));
                 }
                 let size = (!kind.is_dir()).then_some(meta.len());
                 if candidate && query.matches(&name, size, modified(&meta)) {
