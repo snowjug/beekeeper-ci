@@ -1,4 +1,3 @@
-import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController, useStudio } from './context';
 import { Menu, type MenuEntry } from './Menu';
 import { Pill, ToolButton } from './ui';
@@ -10,8 +9,6 @@ export function TopBar() {
   const assist = useStudio((state) => state.actions.assist);
   // While the picture is being changed, what is found in it would be where it was, not where it is.
   const changing = useStudio((state) => state.actions.edit === 'busy');
-  // The Rust app reads the text of the picture, but does not hide what is sensitive yet.
-  const native = inNativeApp();
 
   const assistEntries: MenuEntry[] = [
     {
@@ -20,16 +17,12 @@ export function TopBar() {
       icon: 'note',
       onSelect: () => void controller.extractText(),
     },
-    ...(native
-      ? []
-      : [
-          {
-            id: 'hide-sensitive',
-            label: 'Hide sensitive info',
-            icon: 'shield' as const,
-            onSelect: () => void controller.hideSensitive(),
-          },
-        ]),
+    {
+      id: 'hide-sensitive',
+      label: 'Hide sensitive info',
+      icon: 'shield',
+      onSelect: () => void controller.hideSensitive(),
+    },
   ];
 
   const moreEntries: MenuEntry[] = [
