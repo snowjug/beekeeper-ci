@@ -247,8 +247,10 @@ fn same_words(a: &str, b: &str) -> bool {
 }
 
 /// Whether `new` says all that `old` does, and maybe more, articles aside (a recogniser takes them back and adds them as
-/// it hears on): its words as they were, or, where it has more of them, all but one in five of them in their order.
+/// it hears on): its words as they were, or, where it has more of them, in their order but for one in five of those
+/// heard.
 fn goes_on_from(old: &str, new: &str) -> bool {
+    let taken_back = words_of(old).len() / 5;
     let bare = |text| {
         let mut words = words_of(text);
         words.retain(|word| !matches!(word.as_str(), "a" | "an" | "the"));
@@ -256,7 +258,7 @@ fn goes_on_from(old: &str, new: &str) -> bool {
     };
     let (old, new) = (bare(old), bare(new));
     new.starts_with(&old)
-        || (new.len() > old.len() && in_order(&old, &new) >= old.len() - old.len() / 5)
+        || (new.len() > old.len() && in_order(&old, &new) + taken_back >= old.len())
 }
 
 /// How many words of `old` stand in `new` in the same order.
@@ -340,6 +342,16 @@ impl<R: Streaming> Listening<R> {
     /// Whether it has ended: no more audio is wanted.
     pub fn is_over(&self) -> bool {
         self.over
+    }
+
+    /// How the end of the words so far is waited for.
+    pub fn pace(&self) -> Pace {
+        self.judged.1
+    }
+
+    /// How much audio it has taken, in milliseconds.
+    pub fn heard_ms(&self) -> u32 {
+        self.elapsed_ms
     }
 
     /// Takes a chunk of audio, a few tens of milliseconds long.

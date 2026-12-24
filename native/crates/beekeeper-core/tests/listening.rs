@@ -283,6 +283,10 @@ fn a_word_taken_back_when_more_is_heard_keeps_what_follows() {
             "set the timer for five minutes and ten seconds",
         ),
         ("open the visual studio", "open visual studio code"),
+        (
+            "set the volume to fifty",
+            "set the volume to fifteen percent",
+        ),
     ] {
         let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
         let mut clock = 0;
