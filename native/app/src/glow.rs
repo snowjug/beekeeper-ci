@@ -107,6 +107,11 @@ pub fn demo() -> bool {
     cfg!(debug_assertions) && std::env::var_os("BEEKEEPER_GLOW_DEMO").is_some()
 }
 
+/// Shows `window` without taking the keyboard from the program in use (on Windows; elsewhere it is shown as usual).
+pub fn show_inactive(window: &WebviewWindow) -> tauri::Result<()> {
+    system::show(window)
+}
+
 fn finish_fade(app: &AppHandle, turn: u64) {
     let still_off = *app.state::<Glow>().lock() == (false, turn);
     if still_off
