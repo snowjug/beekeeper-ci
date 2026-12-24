@@ -229,8 +229,8 @@ fn preferred(settings: &Value) -> String {
         .to_string()
 }
 
-/// `speech:synthesize`: the audio after its description, as ui/bridge.js takes them apart.
-pub fn synthesize(app: &AppHandle, request: &SpeakRequest) -> Result<Vec<u8>, String> {
+/// `speech:synthesize`: the audio after its description, as ui/bridge.js takes them apart, and whether there is any.
+pub fn synthesize(app: &AppHandle, request: &SpeakRequest) -> Result<(Vec<u8>, bool), String> {
     let settings = app.state::<Shell>().settings();
     let voice = request
         .voice
@@ -257,7 +257,7 @@ pub fn synthesize(app: &AppHandle, request: &SpeakRequest) -> Result<Vec<u8>, St
     answer.extend(length.to_le_bytes());
     answer.extend(about.as_bytes());
     answer.extend(spoken.samples.iter().flat_map(|s| s.to_le_bytes()));
-    Ok(answer)
+    Ok((answer, !spoken.samples.is_empty()))
 }
 
 /// `speech:transcribe`, unless the microphone is switched off (GU-01), whatever the page does.
