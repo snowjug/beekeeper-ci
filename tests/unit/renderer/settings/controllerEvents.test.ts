@@ -150,6 +150,20 @@ describe('actions', () => {
     h.stop();
   });
 
+  it('keeps a state that came while a check was answered', async () => {
+    const h = await startController({
+      handlers: {
+        'updates:check': () => {
+          h.emit('updates:state', { status: 'ready', version: '2.0.0' });
+          return { status: 'available' as const, version: '2.0.0' };
+        },
+      },
+    });
+    await h.controller.checkForUpdates();
+    expect(h.controller.store.getState().updates).toEqual({ status: 'ready', version: '2.0.0' });
+    h.stop();
+  });
+
   it('model actions update the card, and failures become toasts', async () => {
     const h = await startController({
       handlers: {

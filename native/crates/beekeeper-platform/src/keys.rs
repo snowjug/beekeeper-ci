@@ -2,8 +2,10 @@
 //! a file that only its user reads), each with the origin of the address it was saved for: one that was changed, in the
 //! settings or in their file, is not sent the key (as the Electron app's `secureKeys` does).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::{fs, io};
 
+use beekeeper_core::electron_keys;
 use beekeeper_core::llm::origin;
 use serde_json::{Value, json};
 
@@ -35,6 +37,110 @@ impl KeyStore {
 
     pub fn remove(&self, name: &str) -> Result<(), String> {
         store::delete(&self.dir, name).map_err(|why| format!("The key could not be removed: {why}"))
+    }
+
+    /// Saves each key of the Electron app in `folder` that this store has none of (core's `electron_keys`), and says how
+    /// many; `unseal` is Windows' (DPAPI). An error when a file cannot be read, so that it is tried again.
+    pub fn import_electron(
+        &self,
+        folder: &Path,
+        settings: &Value,
+        unseal: impl Fn(&[u8]) -> Option<Vec<u8>>,
+    ) -> io::Result<usize> {
+        let read = |name: &str| match fs::read(folder.join(name)) {
+            Ok(bytes) => serde_json::from_slice::<Value>(&bytes)
+                .map(Some)
+                .map_err(io::Error::other),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        };
+        let Some(secrets) = read("secrets.json")? else {
+            return Ok(0);
+        };
+        let wanted: Vec<_> = electron_keys::wanted(&secrets, settings)
+            .into_iter()
+            .filter(|key| store::read(&self.dir, &key.name).is_none())
+            .collect();
+        if wanted.is_empty() {
+            return Ok(0);
+        }
+        let master = read("Local State")?
+            .and_then(|state| electron_keys::sealed_master_key(&state))
+            .and_then(|sealed| unseal(&sealed));
+        let mut saved = 0;
+        for key in wanted {
+            let plain = if key.value.starts_with(b"v10") {
+                master
+                    .as_deref()
+                    .and_then(|master| electron_keys::open(master, &key.value))
+            } else {
+                unseal(&key.value).and_then(|plain| String::from_utf8(plain).ok())
+            };
+            match plain {
+                Some(plain) => {
+                    self.set(&key.name, &key.address, &plain)
+                        .map_err(io::Error::other)?;
+                    saved += 1;
+                }
+                None => eprintln!("The old app's key {} could not be opened.", key.name),
+            }
+        }
+        Ok(saved)
+    }
+}
+
+/// The file that keeps the keys where the system has no store.
+#[cfg(all(test, unix, not(target_os = "macos")))]
+mod tests {
+    use std::fs;
+
+    use serde_json::json;
+
+    use super::KeyStore;
+
+    #[test]
+    fn the_old_apps_keys_come_over_once_for_their_addresses() {
+        let old = std::env::temp_dir().join(format!("beekeeper-old-{}", std::process::id()));
+        let new = old.join("new");
+        fs::create_dir_all(&old).unwrap();
+        // "v10" sealed with key 00..1f (core's electron_keys test); Windows' part of the key is stood in for.
+        let secrets = json!({ "version": 1, "entries": {
+            "openai": "djEwAAECAwQFBgcICQoLNGn7fbeKrzboLfLoxZsXA1V71TlmswMlDwhhLCSiQ3Q=" } });
+        fs::write(old.join("secrets.json"), secrets.to_string()).unwrap();
+        let state = json!({ "os_crypt": { "encrypted_key": "RFBBUElzZWFsZWQ=" } });
+        fs::write(old.join("Local State"), state.to_string()).unwrap();
+        let settings = json!({ "ai": { "openAiEndpoint": "https://mine.openai.azure.com" } });
+        let store = KeyStore::new(new);
+        let unseal = |sealed: &[u8]| (sealed == b"sealed").then(|| (0..32).collect());
+        assert_eq!(store.import_electron(&old, &settings, unseal).unwrap(), 1);
+        let base = "https://mine.openai.azure.com/openai/v1";
+        assert_eq!(
+            store.get("openai", base).as_deref(),
+            Some("sk-from-electron")
+        );
+        assert_eq!(store.get("openai", "https://other.example"), None);
+        assert_eq!(store.import_electron(&old, &settings, unseal).unwrap(), 0);
+        fs::remove_dir_all(old).unwrap();
+    }
+
+    #[test]
+    fn a_key_file_that_cannot_be_read_is_left_as_it_is() {
+        let dir = std::env::temp_dir().join(format!("beekeeper-keys-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("keys.json"), "{not json").unwrap();
+        let store = KeyStore::new(dir.clone());
+        assert!(
+            store
+                .set("openai", "https://api.openai.com/v1", "sk")
+                .is_err()
+        );
+        assert!(store.remove("openai").is_err());
+        assert_eq!(store.get("openai", "https://api.openai.com/v1"), None);
+        assert_eq!(
+            fs::read_to_string(dir.join("keys.json")).unwrap(),
+            "{not json"
+        );
+        fs::remove_dir_all(dir).unwrap();
     }
 }
 
@@ -145,11 +251,15 @@ mod store {
 
     use serde_json::{Map, Value};
 
-    fn all(dir: &Path) -> Map<String, Value> {
-        fs::read_to_string(dir.join("keys.json"))
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+    /// The saved keys; none where there is no file yet. One that cannot be read is not taken for empty: a save would then
+    /// throw the other keys away (c-cor 062859 F3).
+    fn all(dir: &Path) -> io::Result<Map<String, Value>> {
+        let text = match fs::read_to_string(dir.join("keys.json")) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
+            Err(error) => return Err(error),
+        };
+        serde_json::from_str(&text).map_err(io::Error::other)
     }
 
     /// Written whole beside and renamed over, readable by this user alone.
@@ -168,17 +278,17 @@ mod store {
     }
 
     pub fn write(dir: &Path, name: &str, value: &str) -> io::Result<()> {
-        let mut keys = all(dir);
+        let mut keys = all(dir)?;
         keys.insert(name.to_string(), value.into());
         save(dir, &keys)
     }
 
     pub fn read(dir: &Path, name: &str) -> Option<String> {
-        all(dir).get(name)?.as_str().map(str::to_string)
+        all(dir).ok()?.get(name)?.as_str().map(str::to_string)
     }
 
     pub fn delete(dir: &Path, name: &str) -> io::Result<()> {
-        let mut keys = all(dir);
+        let mut keys = all(dir)?;
         if keys.remove(name).is_none() {
             return Ok(());
         }

@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use beekeeper_core::actions::Platform;
+use beekeeper_core::actions::{self, Platform};
 use beekeeper_core::commands::{self, Context};
 use beekeeper_core::context::Snapshot;
 use beekeeper_core::llm::Provider;
@@ -78,6 +78,7 @@ fn a_switch_that_is_expected_must_be_there() {
     assert!(!is_action(&expected, "stop", &json!({})));
 }
 
+/// What the instant path does with the words, as `submit` reads them: one command, or several said in one request.
 fn read(say: &str) -> Vec<(String, Value)> {
     let context = Context {
         now: NOW,
@@ -85,8 +86,15 @@ fn read(say: &str) -> Vec<(String, Value)> {
         heard: true,
         turns: &[],
     };
-    commands::understand(say, &context)
-        .0
+    let intent = commands::natural::understand_naturally(say, &context).0;
+    // A guess at an app's name is taken: the PC of the person has the apps that he names.
+    if let Some(steps) = actions::commands_in_turn(say, intent.as_ref(), &context, |_| true) {
+        return steps
+            .into_iter()
+            .map(|(_, step)| (step.id.to_string(), step.slots))
+            .collect();
+    }
+    intent
         .map(|intent| (intent.id.to_string(), intent.slots))
         .into_iter()
         .collect()
@@ -242,7 +250,7 @@ fn the_instant_path_reads_natural_requests() {
     }
     println!("missed:\n{}", missed.join("\n"));
     // Floors, so that a change does not lose what is read today: raise them as more is read.
-    for (lang, floor) in [("en", 82), ("hinglish", 87), ("hi", 89)] {
+    for (lang, floor) in [("en", 95), ("hinglish", 91), ("hi", 93)] {
         let (correct, total) = score[lang];
         assert!(
             correct * 100 / total >= floor,

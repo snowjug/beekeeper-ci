@@ -14,3 +14,4 @@ resources
 native/crates/beekeeper-core/generated
 native/ui/dist
 native/app/gen
+native/benchmark/requests.json

@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 use super::{Browser, Outcome, Run, scheduled, steps};
 use crate::commands::this_pc;
+use crate::secret::holds_value;
 
 /// Keeps the encoded URL well below the 2048 character limit, even for non-Latin text.
 const MAX_QUERY: usize = 200;
@@ -184,7 +185,15 @@ pub(super) fn open_website(slots: &Value, run: &Run) -> Outcome {
     }
 }
 
-/// Why nothing of these words is searched: there are none, or they are about the user's own things.
+/// A card that says why nothing was searched.
+fn kept_back(title: &str, detail: &str, run: &Run) -> Outcome {
+    Outcome {
+        cards: vec![run.status("warning", "search", title, Some(detail))],
+        speech: Some(format!("{title}. {detail}")),
+        ..Outcome::default()
+    }
+}
+
 fn refusal(text: &str, run: &Run) -> Outcome {
     let (title, detail) = if text.is_empty() {
         ("I didn't catch that", "Try saying or typing it again.")
@@ -194,11 +203,7 @@ fn refusal(text: &str, run: &Run) -> Outcome {
             "I did not send it to the web. Searching this PC is not in this version yet.",
         )
     };
-    Outcome {
-        cards: vec![run.status("warning", "search", title, Some(detail))],
-        speech: Some(format!("{title}. {detail}")),
-        ..Outcome::default()
-    }
+    kept_back(title, detail, run)
 }
 
 /// What becomes of a request that no command read: a typed one is searched on the web; a spoken one only shows the words
@@ -210,6 +215,13 @@ pub(super) fn fallback(query: &str, run: &Run) -> Outcome {
     }
     let words = query.split_whitespace().collect::<Vec<_>>().join(" ");
     let text = head(&words, MAX_QUERY);
+    if holds_value(query) {
+        return kept_back(
+            "That has a password or key in it",
+            "I did not send it to the web or to a model off this PC.",
+            run,
+        );
+    }
     if text.is_empty() || this_pc::keeps_said(query) {
         return refusal(text, run);
     }

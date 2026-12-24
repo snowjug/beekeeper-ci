@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { Point } from '@shared/geometry';
 import { Icon, type IconName } from '@renderer/components/Icon';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { usePin, usePinController } from './context';
 import type { ButtonStatus } from './controller';
 import {
@@ -188,6 +189,8 @@ export function App() {
   };
 
   const announcement = announcementFor(buttons.copy, buttons.save);
+  // The Rust app's windows cannot be made see-through, so the page is; and it cannot let clicks through.
+  const native = inNativeApp();
 
   return (
     <div
@@ -198,6 +201,7 @@ export function App() {
       data-testid="pin-root"
       data-dragging={dragging}
       data-click-through={info?.clickThrough ?? false}
+      style={native && info ? { opacity: info.opacity } : undefined}
       onPointerDown={startDrag}
       onPointerMove={moveDrag}
       onPointerUp={endDrag}
@@ -288,13 +292,15 @@ export function App() {
                   }
                 />
               </label>
-              <BarButton
-                icon="pointer"
-                label="Let clicks pass through"
-                secondary
-                testId="pin-click-through"
-                onClick={() => controller.setClickThrough(true)}
-              />
+              {native ? null : (
+                <BarButton
+                  icon="pointer"
+                  label="Let clicks pass through"
+                  secondary
+                  testId="pin-click-through"
+                  onClick={() => controller.setClickThrough(true)}
+                />
+              )}
               <BarButton
                 icon="close"
                 label="Close pin"

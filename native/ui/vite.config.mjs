@@ -33,6 +33,7 @@ export default defineConfig({
         edgeGlow: resolve(root, 'edge-glow', 'index.html'),
         studio: resolve(root, 'studio', 'index.html'),
         circle: resolve(root, 'circle', 'index.html'),
+        pin: resolve(root, 'pin', 'index.html'),
         dictation: resolve(root, 'dictation', 'index.html'),
         onboarding: resolve(root, 'onboarding', 'index.html'),
         settings: resolve(root, 'settings', 'index.html'),

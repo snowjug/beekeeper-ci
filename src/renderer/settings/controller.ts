@@ -73,6 +73,8 @@ export class SettingsController {
   private readonly newest = new Map<string, number>();
   /** How many times the state of the screen engine was asked: an answer that comes after a later ask is not taken. */
   private driveReads = 0;
+  /** How many `updates:state` events came: an answer that one overtook is not taken. */
+  private updateEvents = 0;
   /** Paints the newest of the looks (the theme and the accent) that the window is told. */
   private readonly keepLook = createLookKeeper();
   /** How many things that a stop ends are under way for the pages now: Esc stops while there is one. */
@@ -98,7 +100,10 @@ export class SettingsController {
       bridge.on('settings:changed', (view) => this.confirm(view)),
       bridge.on('theme:changed', (look) => void this.keepLook(look)),
       bridge.on('settings:navigate', ({ section }) => this.navigate(section)),
-      bridge.on('updates:state', (updates) => store.setState({ updates })),
+      bridge.on('updates:state', (updates) => {
+        this.updateEvents += 1;
+        store.setState({ updates });
+      }),
       bridge.on('voice:modelProgress', (model) => store.setState({ model })),
       bridge.on('speech:state', (speech) => this.applySpeech(speech)),
       bridge.on('drive:status', (drive) => store.setState({ drive, driveError: null })),
@@ -129,9 +134,12 @@ export class SettingsController {
     if (!inNativeApp()) {
       void this.refreshDrive();
     }
+    const seen = this.updateEvents;
     void bridge
       .invoke('updates:state')
-      .then((updates) => store.setState({ updates }))
+      .then((updates) => {
+        if (this.updateEvents === seen) store.setState({ updates });
+      })
       .catch((error: unknown) => this.report('updates:state', error));
     try {
       const view = await bridge.invoke('settings:get');
@@ -309,8 +317,11 @@ export class SettingsController {
 
   async checkForUpdates(): Promise<void> {
     this.store.setState({ updates: { status: 'checking' } });
+    const seen = this.updateEvents;
     try {
-      this.store.setState({ updates: await this.bridge.invoke('updates:check') });
+      const updates = await this.bridge.invoke('updates:check');
+      // A state that came meanwhile is newer than the answer (c-cor 100717 F2, c-adv 101848 F3).
+      if (this.updateEvents === seen) this.store.setState({ updates });
     } catch (error) {
       this.report('updates:check', error);
       this.store.setState({

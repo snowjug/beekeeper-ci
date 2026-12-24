@@ -1,8 +1,22 @@
 /** The speed check's reading of the Rust app's stage lines (`native/gen/latency.mjs`). */
 import { describe, expect, it } from 'vitest';
-import { coldStart, measures, requests, tables } from '../../../../native/gen/latency.mjs';
+import {
+  coldStart,
+  measures,
+  overLimits,
+  requests,
+  tables,
+} from '../../../../native/gen/latency.mjs';
 
 describe('the latency check', () => {
+  it('fails a cold start over its budget, or one that never came', () => {
+    expect(overLimits('latency: ready 576\n', 1000)).toEqual([]);
+    expect(overLimits('latency: ready 1200\n', 1000)).toEqual([
+      'over the limit: ready 1200 > 1000',
+    ]);
+    expect(overLimits('latency: setup 400\n', 1000)).toEqual(['over the limit: ready - > 1000']);
+  });
+
   it('reads the cold start, and says what it did not reach', () => {
     const log = 'latency: setup 489\nlatency: ready 924\nlatency: start hotkey\nlatency: shown 3\n';
     expect(coldStart(log)).toBe('cold start ms: setup 489, ready 924 (budget 1000)');

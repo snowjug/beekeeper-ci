@@ -22,6 +22,7 @@ use crate::latency;
 use crate::listen;
 use crate::models::Models;
 use crate::onboarding;
+use crate::pins;
 use crate::preferences::{self, SETTINGS};
 use crate::shell::{self, Shell};
 use crate::speech::{self, Speech};
@@ -42,7 +43,7 @@ pub fn page_usable(app: AppHandle, window: WebviewWindow) {
 }
 
 fn app_info(window: &WebviewWindow) -> Value {
-    let role = window.label();
+    let role = contract::role_of(window.label());
     let look = shell::appearance(window.app_handle());
     let platform = match std::env::consts::OS {
         "windows" => "win32",
@@ -65,7 +66,7 @@ fn app_info(window: &WebviewWindow) -> Value {
         "role": role,
         "osBuild": 0,
         // Only the settings show where the data is (About).
-        "userDataPath": if role == SETTINGS { shell::data_folder() } else { String::new() },
+        "userDataPath": if role == SETTINGS { shell::data_folder(window.app_handle()) } else { String::new() },
     })
 }
 
@@ -96,7 +97,7 @@ pub async fn ipc_slow(
     channel: String,
     input: Option<Value>,
 ) -> Result<Value, String> {
-    allow(window.label(), &channel)?;
+    allow(contract::role_of(window.label()), &channel)?;
     // Taken as the request arrives, before it waits for a worker: a "stop" from here on ends what it asks, and what the
     // overlay asks is about the one that is open now, never a later one.
     let pressed = app.state::<Desk>().stops.confirmed();
@@ -182,6 +183,7 @@ pub async fn ipc_slow(
                 Some(admitted) => studio::take(&app, admitted).map(|()| Value::Null),
                 None => Ok(Value::Null),
             },
+            "pin:action" => pins::act(&app, window.label(), &input, &pressed),
             name if name.starts_with("studio:") => studio::answer(&app, &channel, &input, pressed),
             _ => ask::answer(&app, &channel, &input),
         }
@@ -286,11 +288,19 @@ pub fn ipc(
     channel: String,
     input: Option<Value>,
 ) -> Result<Value, String> {
-    let role = window.label();
+    let role = contract::role_of(window.label());
     allow(role, &channel)?;
     let input = input.unwrap_or(Value::Null);
     Ok(match channel.as_str() {
         "app:info" => app_info(&window),
+        "pin:getInfo" => pins::info(&app, window.label()),
+        // Answered here, in the order that they came: see bridge.js. Its copy and save go to `ipc_slow`.
+        "pin:action" => pins::act(
+            &app,
+            window.label(),
+            &input,
+            &app.state::<Desk>().stops.confirmed(),
+        )?,
         "updates:state" => app.state::<updates::Updates>().state(),
         "app:log" => {
             log_from_page(role, &input)?;
@@ -365,14 +375,15 @@ pub fn ipc(
         "assistant:history" => app.state::<Desk>().history_list(&input),
         "assistant:recall" => app.state::<Desk>().recall(&input),
         "assistant:clearHistory" => {
-            let count = app.state::<Desk>().clear_history()?;
+            let cleared = app.state::<Desk>().clear_history();
+            // A pinned History shows what is left, also when the old app's copy stayed (c-wire 061331 F2).
             shell::send(
                 &app,
                 shell::ASSISTANT,
                 "assistant:historyChanged",
                 Value::Null,
             );
-            json!(count)
+            json!(cleared?)
         }
         "assistant:deleteHistory" => {
             let answer = app.state::<Desk>().delete_history(&input)?;

@@ -5,23 +5,29 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use beekeeper_core::actions::Ticket;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
+use crate::ask;
+use crate::desk::Desk;
 use crate::latency;
 use crate::listen::{self, Feed, Heard, Mode, Session};
 use crate::shell::{self, ASSISTANT};
 
+/// The listening under way: its number, what ends its getting ready early, and the feed of one that the page is the
+/// microphone of.
+type Current = (u64, Session, Ticket, Option<Feed>);
+
 #[derive(Default)]
 pub struct Voice {
-    /// The listening under way, its number, and the feed of one that the page is the microphone of; dropping it cancels
-    /// it.
-    current: Mutex<Option<(u64, Session, Option<Feed>)>>,
+    /// Dropping the listening cancels it.
+    current: Mutex<Option<Current>>,
     count: AtomicU64,
 }
 
 impl Voice {
-    fn current(&self) -> MutexGuard<'_, Option<(u64, Session, Option<Feed>)>> {
+    fn current(&self) -> MutexGuard<'_, Option<Current>> {
         self.current.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -57,7 +63,16 @@ pub fn listen(app: &AppHandle, mode: &str, audio: &Value) -> Result<Value, Strin
     let session = voice.count.fetch_add(1, Ordering::Relaxed) + 1;
     let pages = app.clone();
     let shown_words = AtomicBool::new(false);
+    // What is got ready early ends with Esc or "stop", and with a listening that is dropped.
+    let early = app.state::<Desk>().stops.confirmed();
+    let ticket = early.clone();
     let told = move |heard: Heard| {
+        // What the words so far will need is got ready while the rest is said.
+        if matches!(mode, Mode::Command)
+            && let Heard::Likely(words) = &heard
+        {
+            ask::prepare(&pages, words.clone(), ticket.clone());
+        }
         if let Heard::Partial(words) = &heard
             && !words.is_empty()
             && !shown_words.swap(true, Ordering::Relaxed)
@@ -77,7 +92,9 @@ pub fn listen(app: &AppHandle, mode: &str, audio: &Value) -> Result<Value, Strin
         }
         None => (listen::start(app, mode, told), None),
     };
-    *voice.current() = Some((session, listening, feed));
+    if let Some((_, _, before, _)) = voice.current().replace((session, listening, early, feed)) {
+        before.cancel();
+    }
     Ok(json!({ "session": session }))
 }
 
@@ -85,7 +102,7 @@ pub fn listen(app: &AppHandle, mode: &str, audio: &Value) -> Result<Value, Strin
 pub fn feed(app: &AppHandle, session: u64, audio: &Value) {
     let voice = app.state::<Voice>();
     let current = voice.current();
-    if let Some((number, _, Some(feed))) = current.as_ref()
+    if let Some((number, _, _, Some(feed))) = current.as_ref()
         && *number == session
         && let Some(audio) = audio.as_array()
     {
@@ -101,7 +118,7 @@ fn payload(heard: Heard) -> Option<Value> {
         Heard::Final { text, lang } => json!({ "kind": "final", "text": text, "lang": lang }),
         Heard::Nothing => json!({ "kind": "nothing" }),
         Heard::Failed(message) => json!({ "kind": "failed", "message": message }),
-        // Nothing of the bar is got ready for words that already make a command.
+        // The bar is shown nothing of words that already make a command (`ask::prepare` has them).
         Heard::Likely(_) => return None,
     })
 }
@@ -111,10 +128,11 @@ pub fn end_listen(app: &AppHandle, session: u64, submit: bool) {
     let voice = app.state::<Voice>();
     let mut current = voice.current();
     match current.as_ref() {
-        Some((number, listening, _)) if *number == session => {
+        Some((number, listening, early, _)) if *number == session => {
             if submit {
                 listening.finish();
             } else {
+                early.cancel();
                 *current = None;
             }
         }
@@ -124,7 +142,9 @@ pub fn end_listen(app: &AppHandle, session: u64, submit: bool) {
 
 /// The bar is hidden: nothing is listened to for it.
 pub fn stop(app: &AppHandle) {
-    if let Some(voice) = app.try_state::<Voice>() {
-        *voice.current() = None;
+    if let Some(voice) = app.try_state::<Voice>()
+        && let Some((_, _, early, _)) = voice.current().take()
+    {
+        early.cancel();
     }
 }
