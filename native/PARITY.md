@@ -33,21 +33,23 @@ saver. When it cannot listen, a notification says why.
 
 Speech in and out use the Whisper and natural voice packs with the same sherpa-onnx as the Electron app's, which the
 program looks for beside itself (or `BEEKEEPER_SHERPA_LIB`); the voice makes the same audio as the Electron app's. The
-shortcut, the tray and the wake word open the bar listening, where a Whisper pack is there, and a question of a command
-is listened to for its answer; push-to-talk sends the words when the shortcut is let go. Dictation (its shortcut, the
-tray item or "start dictation") types into the window that has the keyboard on Windows and X11, and copies on macOS and
-Wayland; its paste method types too. Into a window of an elevated program (on X11, of root's or another user's) it types
-nothing and copies instead, unless on Windows Beekeeper itself runs as administrator. Esc stops it also while it types
-(the Electron app finishes typing). ElevenLabs and Azure are not there yet.
+shortcut, the tray and the wake word open the bar listening, where the app can listen itself or a Whisper pack is there,
+and a question of a command is listened to for its answer; push-to-talk sends the words when the shortcut is let go.
+Dictation (its shortcut, the tray item or "start dictation") types into the window that has the keyboard on Windows and
+X11, and copies on macOS and Wayland; its paste method types too. Into a window of an elevated program (on X11, of root's
+or another user's) it types nothing and copies instead, unless on Windows Beekeeper itself runs as administrator. Esc
+stops it also while it types (the Electron app finishes typing). ElevenLabs and Azure are not there yet.
 
 While the bar listens, the app itself hears (`app/src/listen.rs`) once the streaming recogniser is there, instead of the
 page: the microphone is shared with the wake word, so words said in the same breath as "Hey Beekeeper" are kept; words
 appear as they are said; and the request ends by what was said (at once for a step such as "volume up", after 0.3 s for
 "open youtube", 0.7 s for a search or anything destructive). Whisper reads again only what is no command (where the
-language is not set to English: questions, Hindi). It needs Kroko's English streaming model (57 MB, CC-BY-SA, Banafo),
-downloaded at the start where the wake word is on or a Whisper pack is there; without it, or with Hindi or Azure set, the
-page records as before. The speech models stay loaded while the wake word is on or the PC is on mains power (about 700 MB
-of memory with Whisper small and the voice).
+language is not set to English: questions, Hindi). Dictation hears the same way: the pill shows the words, and each
+phrase is typed at a pause; a command split by a pause ("full" ... "stop") is still read as one. A dictation set to
+Hindi, or to automatic while the voice is set to English, is recorded by the pill and read by Whisper. It needs Kroko's
+English streaming model (57 MB, CC-BY-SA, Banafo), which comes with a Whisper download, or at the start where the wake
+word is on; without it, or with Hindi or Azure set, the page records as before. The speech models stay loaded while the
+wake word is on or the PC is on mains power (about 700 MB of memory with Whisper small and the voice).
 
 History keeps the last 200 requests in the app's own `history.json`, copied from the Electron app's on the first start
 while "Save conversation history" is on; after that the two are apart. A private session (the bar's lock) saves none.
