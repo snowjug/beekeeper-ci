@@ -294,6 +294,7 @@ fn a_word_taken_back_when_more_is_heard_keeps_what_follows() {
         ("open a windows terminal", "open windows terminal preview"),
         ("forget that", "do not forget that"),
         ("close No Man's Sky", "do not close No Man's Sky"),
+        ("close notepad", "you shouldn't close notepad"),
         (
             "set a timer for a minute",
             "set a timer for one minute and ten seconds",
@@ -360,6 +361,8 @@ fn a_reading_that_is_no_longer_reading_leaves_the_words() {
         ("set a timer for a s", "set a timer for five s please"),
         // Open text and what cannot be taken back only go on.
         ("search for cats", "search for catalogs please"),
+        // A "no" inside a name negates nothing.
+        ("close notepad", "close No Man's Sky"),
     ] {
         let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
         let mut clock = 0;
