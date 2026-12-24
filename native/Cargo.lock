@@ -355,6 +355,7 @@ name = "beekeeper-speech"
 version = "0.1.0"
 dependencies = [
  "beekeeper-core",
+ "chrono",
  "cpal",
  "flate2",
  "hound",

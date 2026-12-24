@@ -292,6 +292,11 @@ impl<E: Engine> WakeListener<E> {
         &self.phrase
     }
 
+    /// How long before the last wake its phrase ended, in milliseconds.
+    pub fn ago_ms(&self) -> u32 {
+        self.ago_ms
+    }
+
     /// Forgets what was heard, when the microphone stops: what comes after is not one phrase with what came before.
     pub fn reset(&mut self) {
         self.gate.reset();

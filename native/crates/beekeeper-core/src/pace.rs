@@ -82,12 +82,27 @@ pub fn pace(text: &str, id: Option<&str>, slots: &serde_json::Value) -> Pace {
         id if NOW.contains(&id) => Pace::Now,
         // A step or mute is complete; a level may go on ("fifty … five").
         "volume" | "brightness" if action != "set" => Pace::Now,
+        _ if closed(id, slots, last) => Pace::Now,
         "window-control" if action == "close" => Pace::Later,
         // "on youtube", "in brave": where a search goes is said last.
         "youtube" if ends_with_place(&words) => Pace::Soon,
         "youtube" => Pace::Later,
         id if LATER.contains(&id) => Pace::Later,
         _ => Pace::Soon,
+    }
+}
+
+/// Whether the last word closes the request: nothing more would make it another.
+fn closed(id: &str, slots: &serde_json::Value, last: &str) -> bool {
+    match id {
+        "datetime" => {
+            slots.get("place").is_none()
+                && matches!(last, "date" | "day" | "it" | "now" | "time" | "today")
+        }
+        "battery" => matches!(last, "battery" | "charge" | "left" | "level" | "percentage"),
+        "screenshot" => slots["part"] != true && matches!(last, "screen" | "screenshot"),
+        "lock" => matches!(last, "computer" | "laptop" | "lock" | "pc" | "screen"),
+        _ => false,
     }
 }
 
