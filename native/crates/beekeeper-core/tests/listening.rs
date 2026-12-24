@@ -324,9 +324,14 @@ fn a_reading_that_is_no_longer_reading_leaves_the_words() {
         ("set an alarm at 7 a m", "set an alarm at 7 p m please"),
         ("close notepad now", "close chrome now please"),
         ("close notepad now", "close notes now please"),
-        ("please close notepad now", "please close notes now thanks"),
         // Noise that holds a "no" is still noise.
         ("turn it up", "no pan you too"),
+        (
+            "set a timer for fifty minutes",
+            "set a timer for five minutes and fifteen seconds please",
+        ),
+        ("please close notepad now", "please close notes now please"),
+        ("shut down notepad now", "shut down notes now please"),
     ] {
         let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
         let mut clock = 0;

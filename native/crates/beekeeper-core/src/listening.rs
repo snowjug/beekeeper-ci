@@ -289,9 +289,9 @@ fn goes_on_from(old: &str, new: &str) -> bool {
     }
     // Words with a negation are never given up for the same without it ("do not forget that").
     let negates = |words: &[String]| words.iter().any(|word| NEGATIONS.contains(&word.as_str()));
-    let kept = kept_in_order(&old, &new);
+    let places = places_in(&old, &new);
     if negates(&new) && !negates(&old) {
-        return kept.iter().filter(|&&kept| kept).count() * 2 >= old.len();
+        return places.iter().flatten().count() * 2 >= old.len();
     }
     if new.len() <= old.len()
         || old.len() < 3
@@ -299,11 +299,20 @@ fn goes_on_from(old: &str, new: &str) -> bool {
     {
         return false;
     }
-    let lost: Vec<&String> = (0..old.len())
-        .filter(|&at| !kept[at])
-        .map(|at| &old[at])
-        .collect();
-    lost.len() <= (old.len() / 5).max(1) && lost.iter().all(|word| heard_better(word, &new))
+    // A lost word is only one that was heard better where it stood: by the new word in its place.
+    let mut next = 0;
+    let mut lost = 0;
+    for (word, place) in old.iter().zip(&places) {
+        if let Some(at) = place {
+            next = at + 1;
+            continue;
+        }
+        if places.contains(&Some(next)) || !new.get(next).is_some_and(|other| alike(word, other)) {
+            return false;
+        }
+        (lost, next) = (lost + 1, next + 1);
+    }
+    lost <= (old.len() / 5).max(1)
 }
 
 const NEGATIONS: &[&str] = &["cannot", "cant", "dont", "never", "no", "not"];
@@ -311,7 +320,7 @@ const NEGATIONS: &[&str] = &["cannot", "cant", "dont", "never", "no", "not"];
 /// Words of commands that act on what they name, at once or for good.
 #[rustfmt::skip]
 const ONLY_GOES_ON: &[&str] = &[
-    "cancel", "clear", "close", "delete", "empty", "end", "exit", "kill", "quit", "remove", "shut",
+    "cancel", "clear", "close", "delete", "empty", "end", "exit", "kill", "quit", "remove", "shut", "terminate",
 ];
 /// Words before which "a" or "an" is a quantity or a time of day, not an article.
 #[rustfmt::skip]
@@ -334,17 +343,14 @@ fn without_articles(words: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// Whether a word gone from `new` was only heard better there: one of its words begins the same.
-fn heard_better(word: &str, new: &[String]) -> bool {
-    let start = |word: &str| word.chars().take(3).collect::<String>();
-    word.chars().count() >= 4
-        && new
-            .iter()
-            .any(|other| other != word && other.chars().count() >= 4 && start(other) == start(word))
+/// Whether `other` may be `word` heard better: they begin the same.
+fn alike(word: &str, other: &str) -> bool {
+    let long = |word: &str| word.chars().count() >= 4;
+    long(word) && long(other) && word.chars().take(3).eq(other.chars().take(3))
 }
 
-/// Which words of `old` stand in `new` in the same order.
-fn kept_in_order(old: &[String], new: &[String]) -> Vec<bool> {
+/// Where each word of `old` stands in `new`, for the most of them that stand there in the same order.
+fn places_in(old: &[String], new: &[String]) -> Vec<Option<usize>> {
     let mut most = vec![vec![0; new.len() + 1]; old.len() + 1];
     for i in (0..old.len()).rev() {
         for j in (0..new.len()).rev() {
@@ -355,11 +361,11 @@ fn kept_in_order(old: &[String], new: &[String]) -> Vec<bool> {
             };
         }
     }
-    let mut kept = vec![false; old.len()];
+    let mut places = vec![None; old.len()];
     let (mut i, mut j) = (0, 0);
     while i < old.len() && j < new.len() {
         if old[i] == new[j] {
-            kept[i] = true;
+            places[i] = Some(j);
             (i, j) = (i + 1, j + 1);
         } else if most[i + 1][j] >= most[i][j + 1] {
             i += 1;
@@ -367,7 +373,7 @@ fn kept_in_order(old: &[String], new: &[String]) -> Vec<bool> {
             j += 1;
         }
     }
-    kept
+    places
 }
 
 fn words_of(text: &str) -> Vec<String> {
