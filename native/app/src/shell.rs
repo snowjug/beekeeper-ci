@@ -32,6 +32,7 @@ use tauri::{
     WebviewWindowBuilder, Window, WindowEvent, Wry,
 };
 use tauri_plugin_autostart::ManagerExt as _;
+use tauri_plugin_dialog::DialogExt as _;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::circle::{self, CIRCLE};
@@ -810,11 +811,21 @@ fn takes_over() -> bool {
     cfg!(windows) && !cfg!(debug_assertions)
 }
 
-/// The Electron app saves what it holds back and ends; how many of its processes there were.
+/// The Electron app saves what it holds back and ends: how many of its processes there were, or `None` when it did
+/// not answer and was left running.
 #[cfg(windows)]
-fn close_electron_app() -> usize {
+fn close_electron_app() -> Option<usize> {
     let own = std::env::current_exe().unwrap_or_default();
     takeover::close(|path| takeover::is_electron_app(path, &own))
+}
+
+/// Says why this app ends, which has no window yet, and ends it: the Electron app did not close, so it goes on.
+fn give_way(app: &AppHandle) {
+    let handle = app.clone();
+    app.dialog()
+        .message("Close the old Beekeeper, then open Beekeeper again.")
+        .title("Beekeeper")
+        .show(move |_| handle.exit(0));
 }
 
 /// The Electron app is not left to start at sign-in (once this app does, if it is to), it is closed if it runs, and the
@@ -832,16 +843,17 @@ fn take_over(app: &AppHandle) {
         }
         for wait in [0, 15, 60] {
             std::thread::sleep(Duration::from_secs(wait));
-            if close_electron_app() > 0 {
-                on_main(&app, register_shortcut);
-            }
+            // One that does not answer is left running, and asked again in the next round.
+            close_electron_app();
+            // What it held, or let go of since, is taken now.
+            on_main(&app, register_shortcut);
         }
     });
 }
 
 #[cfg(not(windows))]
-fn close_electron_app() -> usize {
-    0
+fn close_electron_app() -> Option<usize> {
+    Some(0)
 }
 
 #[cfg(not(windows))]
@@ -1015,13 +1027,17 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     // Where the app downloads and unpacks the speech models.
     let models = data.join("models");
     let keeps_history = app.state::<Shell>().keeps_history();
-    // The Electron app saves what it holds back before its books are copied.
-    if takes_over()
-        && let Err(error) = takeover::before_the_first_copy(&data, || {
-            close_electron_app();
-        })
-    {
-        eprintln!("The old app is looked for again at the next start: {error}");
+    // The Electron app saves what it holds back before its books are copied. One that does not answer keeps them, and
+    // this app is opened again once it is closed.
+    if takes_over() {
+        match takeover::before_the_first_copy(&data, || close_electron_app().is_some()) {
+            Ok(true) => {}
+            Ok(false) => {
+                give_way(app);
+                return Ok(());
+            }
+            Err(error) => eprintln!("The old app is looked for again at the next start: {error}"),
+        }
     }
     let (desk, wake_clock) = Desk::open(&data, electron_data().as_deref(), keeps_history);
     let pictures = app
