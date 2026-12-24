@@ -79,7 +79,8 @@ fn read(say: &str) -> Vec<(String, Value)> {
         heard: true,
         turns: &[],
     };
-    commands::parse(say, &context)
+    commands::understand(say, &context)
+        .0
         .map(|intent| (intent.id.to_string(), intent.slots))
         .into_iter()
         .collect()
@@ -125,7 +126,7 @@ fn the_instant_path_reads_natural_requests() {
     }
     println!("missed:\n{}", missed.join("\n"));
     // Floors, so that a change does not lose what is read today: raise them as more is read.
-    for (lang, floor) in [("en", 82), ("hinglish", 6), ("hi", 0)] {
+    for (lang, floor) in [("en", 82), ("hinglish", 87), ("hi", 89)] {
         let (correct, total) = score[lang];
         assert!(
             correct * 100 / total >= floor,

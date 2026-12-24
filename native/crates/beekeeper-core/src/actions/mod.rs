@@ -393,27 +393,31 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         heard: source == "voice",
         turns: &turns,
     };
-    let mut intent = commands::parse(text, &context);
+    // Hindi and Hinglish are read in their English rewriting (`english`); the model and the search get the words as said.
+    let (mut intent, english) = commands::understand(text, &context);
+    let read = english.as_deref().unwrap_or(text);
     let read_only_at_start = settings["guardian"]["readOnly"] == true;
     let read_only = || read_only_at_start || (machine.read_only_now)();
     let run = machine.run(&context, &read_only, settings);
-    // "search for cats and close Discord" does both.
-    let two = steps::search_and_step(text, intent.as_ref(), &context)
+    // "search for cats and close Discord" does both. A rewriting may drop words that keep it all to this PC.
+    let two = (english.is_none() || !commands::this_pc::keeps_said(text))
+        .then(|| steps::search_and_step(read, intent.as_ref(), &context))
+        .flatten()
         .filter(|compound| compound.is_meant(&run));
     let before = machine.revisions();
     // A button of a question that is gone ("open" and an app's key) is never searched for.
     let expired = source == "chip" && intent.is_none() && text.starts_with("open ");
     let mut asked = None;
     let mut outcome = match &two {
-        Some(compound) => steps::search_then_step(text, compound, &run),
+        Some(compound) => steps::search_then_step(read, compound, &run),
         None if expired => open::expired_choice(&run),
         // No command: a ringing alarm's "stop", else the user's model, else a search.
-        None if intent.is_none() => scheduled::rung_alarm(text, &run).unwrap_or_else(|| {
+        None if intent.is_none() => scheduled::rung_alarm(read, &run).unwrap_or_else(|| {
             let (outcome, done) = model::or_fallback(text, settings, &run);
             asked = done;
             outcome
         }),
-        None => answer(text, intent.as_ref(), &run),
+        None => answer(read, intent.as_ref(), &run),
     };
     if asked.is_some() {
         intent = asked;
