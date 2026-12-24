@@ -261,33 +261,34 @@ impl Placing for Shown {
         unsafe { SetWindowPlacement(self.window, &self.before) };
     }
 
-    fn place(&self, to: Area) -> bool {
-        let Some(outer) = spot(self.window).map(|now| now.rect) else {
-            return false;
-        };
+    fn aim(&self, to: Area) -> Option<Area> {
+        let outer = spot(self.window)?.rect;
         // The window's own rectangle reaches past what is seen by its unseen borders.
         let seen = frame(self.window).unwrap_or(outer);
         let (left, top) = (seen.x - outer.x, seen.y - outer.y);
-        let wanted = Area {
+        Some(Area {
             x: to.x - left,
             y: to.y - top,
             width: to.width + outer.width - seen.width,
             height: to.height + outer.height - seen.height,
-        };
+        })
+    }
+
+    fn place(&self, at: Area) -> bool {
         // SAFETY: a handle that may be gone, which it answers.
         let set = unsafe {
             SetWindowPos(
                 self.window,
                 std::ptr::null_mut(),
-                wanted.x,
-                wanted.y,
-                wanted.width,
-                wanted.height,
+                at.x,
+                at.y,
+                at.width,
+                at.height,
                 SWP_NOZORDER | SWP_NOACTIVATE,
             ) != 0
         };
         // A window can hold to a size of its own: where it ended is read back.
-        set && spot(self.window).is_some_and(|now| placing::near(now.rect, wanted))
+        set && spot(self.window).is_some_and(|now| placing::near(now.rect, at))
     }
 }
 

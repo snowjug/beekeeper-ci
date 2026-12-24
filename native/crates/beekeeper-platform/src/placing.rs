@@ -40,7 +40,10 @@ pub(crate) trait Placing {
     fn restore(&self) -> bool;
     fn maximize(&self) -> bool;
     fn minimize(&self) -> bool;
-    fn place(&self, to: Area) -> bool;
+    /// Where the window's own rectangle goes for what is seen to be at `to`: looked up, nothing changed.
+    fn aim(&self, to: Area) -> Option<Area>;
+    /// Moves it there: whether it ended there.
+    fn place(&self, at: Area) -> bool;
     /// Puts the window back as it was before the first change.
     fn revert(&self);
 }
@@ -52,15 +55,20 @@ pub(crate) fn apply(window: &impl Placing, target: Target) -> Result<bool, Syste
         Target::Minimize => window.minimize(),
         Target::Restore => window.restore(),
         Target::Place(to) => {
-            if window.covered() {
+            let restored = window.covered();
+            if restored {
                 window.restore();
-                // A stop or read-only mode that came meanwhile leaves nothing half done: what was restored goes back.
-                if let Err(shut) = check_change() {
-                    window.revert();
-                    return Err(shut);
-                }
             }
-            window.place(to)
+            let at = window.aim(to);
+            // The restore and the lookups waited on Windows: a stop or read-only mode that came meanwhile moves nothing,
+            // and leaves nothing half done: what was restored goes back.
+            if let Err(shut) = check_change() {
+                if restored {
+                    window.revert();
+                }
+                return Err(shut);
+            }
+            at.is_some_and(|at| window.place(at))
         }
     })
 }
@@ -74,25 +82,30 @@ mod tests {
     use super::*;
     use crate::process::stopping;
 
-    struct Maximized {
+    /// A window whose restore, or whose geometry lookup, is when the stop comes.
+    struct Slow {
         done: RefCell<Vec<&'static str>>,
         stopped: Arc<AtomicBool>,
+        maximized: bool,
     }
 
-    impl Maximized {
+    impl Slow {
         fn note(&self, what: &'static str) -> bool {
             self.done.borrow_mut().push(what);
             true
         }
+        fn stop(&self) {
+            self.stopped.store(true, Ordering::SeqCst);
+        }
     }
 
-    impl Placing for Maximized {
+    impl Placing for Slow {
         fn covered(&self) -> bool {
-            true
+            self.maximized
         }
         fn restore(&self) -> bool {
             // The stop comes while the window's program takes its time.
-            self.stopped.store(true, Ordering::SeqCst);
+            self.stop();
             self.note("restore")
         }
         fn maximize(&self) -> bool {
@@ -100,6 +113,10 @@ mod tests {
         }
         fn minimize(&self) -> bool {
             self.note("minimize")
+        }
+        fn aim(&self, to: Area) -> Option<Area> {
+            self.stop();
+            Some(to)
         }
         fn place(&self, _: Area) -> bool {
             self.note("place")
@@ -110,19 +127,22 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_while_a_window_is_restored_keeps_it_from_being_placed() {
-        let stopped = Arc::new(AtomicBool::new(false));
-        let window = Maximized {
-            done: RefCell::default(),
-            stopped: Arc::clone(&stopped),
-        };
-        let seen = Arc::clone(&stopped);
-        let done = stopping(
-            move || seen.load(Ordering::SeqCst),
-            || apply(&window, Target::Place(Area::default())),
-        );
-        assert!(done.is_err());
-        assert_eq!(*window.done.borrow(), ["restore", "revert"]);
+    fn a_stop_while_windows_is_waited_on_keeps_a_window_from_being_placed() {
+        for (maximized, done) in [(true, &["restore", "revert"][..]), (false, &[])] {
+            let stopped = Arc::new(AtomicBool::new(false));
+            let window = Slow {
+                done: RefCell::default(),
+                stopped: Arc::clone(&stopped),
+                maximized,
+            };
+            let seen = Arc::clone(&stopped);
+            let placed = stopping(
+                move || seen.load(Ordering::SeqCst),
+                || apply(&window, Target::Place(Area::default())),
+            );
+            assert!(placed.is_err());
+            assert_eq!(*window.done.borrow(), done);
+        }
     }
 
     #[test]
