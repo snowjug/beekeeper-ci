@@ -44,6 +44,8 @@ struct Fake {
     no_copy: bool,
     /// Read-only mode is switched on while the bin is counted.
     read_only_while_counting: Option<Arc<AtomicBool>>,
+    /// Esc is pressed while an app is started, which then does not start.
+    launch_stopped: Option<Stops>,
 }
 
 impl Fake {
@@ -308,6 +310,10 @@ impl Platform for Fake {
     }
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
         self.note(format!("launch {}", app.target));
+        if let Some(stops) = &self.launch_stopped {
+            stops.stop();
+            return Err(SystemError::new(ErrorKind::Failed, "Stopped."));
+        }
         Ok(())
     }
 }
@@ -857,6 +863,18 @@ fn a_screenshot_is_saved_unless_the_request_is_stopped_or_read_only_mode_comes_o
     let answer = send(&fake, &kept, "take a screenshot", &json!({}));
     assert_eq!(answer["cards"], json!([]));
     assert_eq!(*fake.log.borrow(), ["capture"]);
+}
+
+#[test]
+fn a_stop_while_an_app_is_started_tells_no_failure() {
+    let kept = Kept::default();
+    let fake = Fake {
+        launch_stopped: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    let answer = send(&fake, &kept, "open chrome", &json!({}));
+    assert_eq!(answer["cards"], json!([]));
+    assert_eq!(fake.log.borrow().len(), 1, "{:?}", fake.log.borrow());
 }
 
 #[test]

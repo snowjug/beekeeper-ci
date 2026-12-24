@@ -20,6 +20,9 @@ trash = "5"
 # The system's TLS and certificates, with no C to compile.
 ureq = { version = "3.6", default-features = false, features = ["json", "native-tls-no-default"] }
 
+[dev-dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 # The X protocol in Rust, for the screenshot.
 x11rb = { version = "0.13", features = ["randr", "res", "xtest"] }
@@ -28,6 +31,21 @@ x11rb = { version = "0.13", features = ["randr", "res", "xtest"] }
 core-graphics = "0.25"
 
 [target.'cfg(windows)'.dependencies]
+# Core Audio, WMI and the shell's apps folder (COM), and the media session (WinRT): windows-sys has no interfaces.
+windows = { version = "0.62", features = [
+  "Media_Control",
+  "Win32_Foundation",
+  "Win32_Media_Audio",
+  "Win32_Media_Audio_Endpoints",
+  "Win32_Security",
+  "Win32_System_Com",
+  "Win32_System_Ole",
+  "Win32_System_Rpc",
+  "Win32_System_Variant",
+  "Win32_System_Wmi",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+] }
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
