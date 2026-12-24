@@ -81,6 +81,17 @@ fn only_what_may_be_looked_at_is_found() {
         )
         .unwrap();
     }
+    #[cfg(windows)]
+    {
+        // A junction, which needs no administrator, is a link too.
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(home.0.join("Documents").join("junction"))
+            .arg(home.0.join("Elsewhere"))
+            .status()
+            .unwrap();
+        assert!(made.success());
+    }
     let files = home.files(&["Documents/Keys"]);
     let walked = search(&files, "tax", Limits::default());
     // The whole name comes first; a folder is found by its name.
@@ -122,7 +133,10 @@ fn only_what_may_be_looked_at_is_found() {
         assert_eq!(files.may_open(&home.path(refused)), None, "{refused}");
     }
     #[cfg(unix)]
-    for linked in ["Documents/link/tax.pdf", "Documents/tax link.pdf"] {
+    let linked = ["Documents/link/tax.pdf", "Documents/tax link.pdf"];
+    #[cfg(windows)]
+    let linked = ["Documents/junction/tax.pdf"];
+    for linked in linked {
         assert_eq!(files.may_open(&home.path(linked)), None, "{linked}");
         assert_eq!(files.may_show(&home.path(linked)), None, "{linked}");
     }
