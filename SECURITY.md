@@ -1864,6 +1864,11 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   when its size and SHA-256 are the ones pinned in the source (a part is kept to resume; a whole file that does not match
   is deleted). The voice's archive is unpacked keeping only its listed files: an entry that points outside refuses the
   archive, and no link is made. A wake word's archive is checked again before it is unpacked.
+- The app's own model runs in llama.cpp's `llama-server`, a pinned release whose archive is checked against its SHA-256
+  and unpacked anew before each start. It listens on 127.0.0.1 alone, on a port that it picks and holds itself, and
+  answers only with a random key of that run, which it is given in its environment, not on its command line. Its log is
+  read for that port and never kept. It ends with the app (on Windows, also when the app crashes), and stops at once
+  when the setup chooses something else.
 - It opens the microphone only while the wake word is on and the microphone is allowed, and lets it go within a second
   or two of either being turned off; the sound stays in memory, is heard on this PC, and is not kept.
 - Speech runs on this PC: sherpa-onnx (2.0.1, loaded from beside the program or `BEEKEEPER_SHERPA_LIB`) with the packs
