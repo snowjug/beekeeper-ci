@@ -1892,11 +1892,13 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   with Beekeeper's own windows left out, and saved as a new file (never over another): a requested one in
   Pictures/Beekeeper, and what Capture Studio takes or saves in the folder set for screenshots in the settings, else
   there. Nothing is sent anywhere. The Studio's "Save as" writes the picture shown into the .png that you name in the
-  system's own dialog, over a file only when you answer its question with yes; a page can only ask for the dialog, never
-  name the file. "New capture" keeps the picture in memory alone when "Save automatically" is off, unless "Open Capture
-  Studio" and "Copy automatically" are both off, as then it would be lost. The card's buttons open or show only .png
-  files of those two folders, and read-only mode, Esc or "stop" (for "New capture", closing the Studio too) keep a
-  picture from being written. None is taken while "Black out sensitive programs" is on, which this version cannot do yet.
+  system's own dialog, over a file only when you answer its question with yes; the old file stays until the new one is
+  whole, and nothing is written when read-only mode or Esc or "stop" came while the dialog was open. A page can only ask
+  for the dialog, never name the file. "New capture" keeps the picture in memory alone when "Save automatically" is off,
+  unless "Open Capture Studio" and "Copy automatically" are both off, as then it would be lost. The card's buttons open or
+  show only .png files of those two folders, and read-only mode, Esc or "stop" (for "New capture", closing the Studio too)
+  keep a picture from being written. None is taken while "Black out sensitive programs" is on, which this version cannot
+  do yet.
 - Capture Studio gets the picture in memory and may only act on it: copy it, save it or its edit into the screenshots
   folder (an edit never over the picture as taken), and move those files to the bin.
 - "Scroll capture" turns the mouse wheel only over the window of the picture, brought to the front, and takes only that

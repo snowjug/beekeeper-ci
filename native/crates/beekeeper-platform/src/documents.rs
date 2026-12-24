@@ -1,11 +1,11 @@
 //! The app's saved documents on disk (`JsonStore`): read with a few tries while another program has them, written beside
 //! and renamed over, so that a write cut short leaves the old one.
 
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::Path;
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
@@ -105,6 +105,29 @@ pub fn write(path: &Path, text: &str) -> std::io::Result<()> {
             result => return result,
         }
     }
+}
+
+/// Writes a file that the user chose, over the one there: `fill` writes a new file beside it, which takes its name only
+/// when all of it is on the disk, so that a write that fails leaves the old one as it was.
+pub fn replace(
+    path: &Path,
+    fill: impl FnOnce(&mut File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_nanos());
+    let temporary = path.with_file_name(format!(".beekeeper-{}-{nanos}.tmp", std::process::id()));
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    let written = fill(&mut file).and_then(|()| file.sync_all());
+    drop(file);
+    let moved = written.and_then(|()| fs::rename(&temporary, path));
+    if moved.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    moved
 }
 
 /// Opens a document. One that is missing is first copied from `earlier` (the Electron app's), when that one reads; one

@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
 
 use beekeeper_core::actions::NoteBook;
@@ -14,6 +15,23 @@ fn folder(name: &str) -> PathBuf {
 
 fn open(path: &std::path::Path, earlier: Option<&std::path::Path>) -> NoteBook {
     documents::open(path, earlier, 7, NoteBook::load, NoteBook::unreadable)
+}
+
+#[test]
+fn a_file_the_user_chose_is_replaced_only_by_a_whole_one() {
+    let dir = folder("replace");
+    let path = dir.join("photo.png");
+    fs::write(&path, b"old").unwrap();
+    let failed = documents::replace(&path, |file| {
+        file.write_all(b"half")?;
+        Err(std::io::Error::other("the disk is full"))
+    });
+    assert!(failed.is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"old");
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    documents::replace(&path, |file| file.write_all(b"new")).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"new");
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
 }
 
 #[test]

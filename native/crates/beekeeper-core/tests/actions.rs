@@ -1290,8 +1290,25 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
     // "Save as" offers the file of the version shown, and writes only a .png that was chosen.
     assert_eq!(session.written(false), None);
     let shown = session.shown(Some(&png(4))).unwrap();
-    assert_eq!(save_chosen(&shown, "/home/me/a.PNG", &fake)["ok"], true);
-    assert_eq!(save_chosen(&shown, "/home/me/a.jpg", &fake)["ok"], false);
+    let never = || false;
+    assert_eq!(
+        save_chosen(&shown, "/home/me/a.PNG", &fake, &never, &never)["ok"],
+        true
+    );
+    assert_eq!(
+        save_chosen(&shown, "/home/me/a.jpg", &fake, &never, &never)["ok"],
+        false
+    );
+    // Read-only mode switched on, or "stop", while the dialog was open: nothing is written.
+    let now = || true;
+    assert_eq!(
+        save_chosen(&shown, "/home/me/b.png", &fake, &now, &never)["ok"],
+        false
+    );
+    assert_eq!(
+        save_chosen(&shown, "/home/me/c.png", &fake, &never, &now)["ok"],
+        false
+    );
     assert_eq!(session.shown(Some(b"GIF89a")), None);
     assert_eq!(fake.log.borrow()[5..], ["write /home/me/a.PNG"]);
 }

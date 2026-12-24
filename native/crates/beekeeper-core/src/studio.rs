@@ -412,8 +412,21 @@ impl Session {
     }
 }
 
-/// "Save as": the picture goes into the file that the user chose in the system's dialog, a .png.
-pub fn save_chosen(png: &[u8], path: &str, platform: &dyn Platform) -> Value {
+/// "Save as": the picture goes into the file that the user chose in the system's dialog, a .png. Nothing is written when
+/// read-only mode is on, or when Esc or "stop" came while the dialog was open (`ended`).
+pub fn save_chosen(
+    png: &[u8],
+    path: &str,
+    platform: &dyn Platform,
+    read_only: &dyn Fn() -> bool,
+    ended: &dyn Fn() -> bool,
+) -> Value {
+    if ended() {
+        return json!({ "ok": false });
+    }
+    if read_only() {
+        return result(false, "Read-only mode is on");
+    }
     if !path.to_ascii_lowercase().ends_with(".png") {
         return result(false, "Pick a file name that ends with .png.");
     }
