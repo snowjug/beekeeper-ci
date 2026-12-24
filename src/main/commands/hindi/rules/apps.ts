@@ -19,37 +19,120 @@ function browserOf(token: Tok): string | null {
 
 const THEN: ReadonlySet<string> = new Set(['phir', 'fir', 'फिर']);
 
-/** The last word of "kholo", "khol ke" or "open karo aur phir" before what follows ("phir bhi …" is a title). */
+/** "phir" joining two requests ("phir bhi …" is a title). */
+function isThen(toks: readonly Tok[], at: number): boolean {
+  const word = toks[at]?.text.toLowerCase() ?? '';
+  return THEN.has(word) && !/^(?:bhi|भी)$/i.test(toks[at + 1]?.text ?? '');
+}
+
+/** The last word of "kholo", "khol ke" or "open karo aur phir" before what follows. */
 function pastGlue(u: Utterance, open: number): number {
   let end = open;
   for (;;) {
     const next = u.toks[end + 1];
     if (next === undefined) return end;
-    const then =
-      THEN.has(next.text.toLowerCase()) && !/^(?:bhi|भी)$/i.test(u.toks[end + 2]?.text ?? '');
-    if (!(NOISE.has(next.sym) || next.sym === 'AND' || next.sym === 'KA' || then)) return end;
+    if (!(
+      NOISE.has(next.sym) ||
+      next.sym === 'AND' ||
+      next.sym === 'KA' ||
+      isThen(u.toks, end + 1)
+    ))
+      return end;
     end += 1;
   }
 }
 
+const LEAD_SYMS: ReadonlySet<string> = new Set(['AND', 'AGAIN', 'THODA', 'TODAY']);
+const LEAD_WORDS = /^(?:chalo|phir|fir|jaldi|sabse|pehle|चलो|फिर|जल्दी|सबसे|पहले)$/;
+
+/**
+ * Whether the words before `end` only lead up to a request ("please", "chalo", "jaldi se", "ek kaam karo", "kya aap"), and
+ * are not about it ("translate youtube kholo …").
+ */
+function framed(toks: readonly Tok[], end: number): boolean {
+  return toks.slice(0, end).every((token, at) => {
+    const word = token.text.toLowerCase();
+    const next = toks[at + 1]?.sym;
+    return (
+      NOISE.has(token.sym) ||
+      OBJECT_GLUE.includes(token.sym) ||
+      LEAD_SYMS.has(token.sym) ||
+      LEAD_WORDS.test(word) ||
+      (token.sym === 'FROM' && /^(?:jaldi|जल्दी)$/i.test(toks[at - 1]?.text ?? '')) ||
+      (/^(?:kaam|kam|काम)$/.test(word) && next === 'DO') ||
+      (token.sym === 'WHAT' && next === 'YOU')
+    );
+  });
+}
+
+/** Verbs that open or run what is named before them ("chrome chalao", "github pe jao"). */
+const LAUNCH: ReadonlySet<string> = new Set(['OPEN', 'START', 'PLAY', 'GO']);
+
+const isSite = (token: Tok): boolean => findKnownSite(token.payload ?? '') !== null;
+
+/** What is asked between "aur", "phir" and the verbs: "chrome aur notepad kholo" is "chrome" and "notepad". */
+function partsOf(toks: readonly Tok[]): Tok[][] {
+  const parts: Tok[][] = [[]];
+  toks.forEach((token, at) => {
+    if (token.sym === 'AND' || LAUNCH.has(token.sym) || isThen(toks, at)) parts.push([]);
+    else if (!NOISE.has(token.sym) && token.sym !== 'APPW') parts[parts.length - 1]?.push(token);
+  });
+  return parts.filter((part) => part.length > 0);
+}
+
+/**
+ * The words of a part that only says what to open ("chrome", "github.com", "github dot com"), else null. "youtube pe
+ * chrome" searches YouTube for it; "brave mein github.com" opens it in Brave.
+ */
+function toOpen(part: readonly Tok[]): Tok[] | null {
+  const placed = (at: number): boolean => ['ON', 'IN'].includes(part[at + 1]?.sym ?? '');
+  const named = part.filter(
+    (token, at) => !OBJECT_GLUE.includes(token.sym) && !(browserOf(token) !== null && placed(at)),
+  );
+  const searched = part.some(
+    (token, at) => token.sym === 'APP' && browserOf(token) === null && placed(at),
+  );
+  if (named.length === 0 || (searched && named.length > 1)) return null;
+  const dot = named.some((token) => token.sym === 'DOT');
+  const kinds = dot ? ['APP', 'W', 'DOT'] : ['APP', 'DOMAIN'];
+  return named.every((token) => kinds.includes(token.sym)) ? named : null;
+}
+
 /**
  * "brave kholo aur youtube chalao", "chrome khol ke … search karo": the browser is opened for the web page or search that
- * follows, so it is read as that in the browser. Not for another app ("chrome kholo aur notepad kholo" is two commands).
+ * follows, so it is read as that in the browser. Not for another app to start ("chrome kholo aur notepad kholo" is two
+ * commands); an app named in what is searched for is none ("… aur firefox ke features search karo").
  */
 function openedFirst(u: Utterance): { browser: string; rest: Utterance } | null {
   const at = u.toks.findIndex((token) => browserOf(token) !== null);
   const named = u.toks[at];
-  if (named === undefined) return null;
+  if (named === undefined || !framed(u.toks, at)) return null;
   const open = BROWSER_WORD.test(u.toks[at + 1]?.text ?? '') ? at + 2 : at + 1;
   if (u.toks[open]?.sym !== 'OPEN') return null;
   const rest = u.toks.slice(pastGlue(u, open) + 1);
-  const site = (token: Tok): boolean => findKnownSite(token.payload ?? '') !== null;
   const web = rest.some(
-    (t) => ['SEARCH', 'DOMAIN'].includes(t.sym) || (t.sym === 'APP' && site(t)),
+    (t) => ['SEARCH', 'DOMAIN'].includes(t.sym) || (t.sym === 'APP' && isSite(t)),
   );
-  if (!web || rest.some((token) => token.sym === 'APP' && !site(token))) return null;
+  const another = partsOf(rest).some((part) =>
+    toOpen(part)?.some((token) => token.sym === 'APP' && !isSite(token)),
+  );
+  if (!web || another) return null;
   const toks = [...u.toks.slice(0, at), ...rest];
   return { browser: browserOf(named) ?? '', rest: new Utterance(toks) };
+}
+
+/** The first browser that a place follows ("brave mein", "edge browser par"), and the words without the two. */
+function placedIn(toks: readonly Tok[]): { browser: string; rest: Tok[] } | null {
+  const placed = (index: number): number =>
+    BROWSER_WORD.test(toks[index + 1]?.text ?? '') ? index + 2 : index + 1;
+  const at = toks.findIndex((token, index) => {
+    const place = toks[placed(index)]?.sym;
+    return browserOf(token) !== null && (place === 'IN' || place === 'ON');
+  });
+  const named = toks[at];
+  if (named === undefined) return null;
+  const rest = [...toks.slice(0, at), ...toks.slice(placed(at) + 1)];
+  return { browser: browserOf(named) ?? '', rest };
 }
 
 /** What `rule` reads of the words without "<browser> mein/par", in that browser; else what it reads of all of them. */
@@ -61,18 +144,12 @@ const inBrowser =
       const read = rule(first.rest);
       return read === null ? null : `${read} in ${first.browser}`;
     }
-    const placed = (index: number): number =>
-      BROWSER_WORD.test(u.toks[index + 1]?.text ?? '') ? index + 2 : index + 1;
     // The first browser that a place follows: "firefox ke features chrome mein …" is Chrome.
-    const at = u.toks.findIndex((token, index) => {
-      const place = u.toks[placed(index)]?.sym;
-      return browserOf(token) !== null && (place === 'IN' || place === 'ON');
-    });
-    const named = u.toks[at];
-    if (named === undefined) return rule(u);
-    const rest = [...u.toks.slice(0, at), ...u.toks.slice(placed(at) + 1)];
+    const placed = placedIn(u.toks);
+    if (placed === null) return rule(u);
+    const { browser, rest } = placed;
     const read = rule(new Utterance(rest));
-    if (read !== null) return `${read} in ${browserOf(named) ?? ''}`;
+    if (read !== null) return `${read} in ${browser}`;
     // The browser alone ("chrome mein kholo") is what is opened. With something else said, the browser is not read as it: "brave mein youtube search
     // karo" searches for no "brave".
     return rest.some((token) => ['APP', 'W', 'DOMAIN', 'SEARCH'].includes(token.sym))
@@ -214,24 +291,57 @@ function playedOnceOpen(u: Utterance, engineAt: number): string | null {
   if (openAt < 0 || between.some((t) => !OBJECT_GLUE.includes(t.sym) && !NOISE.has(t.sym))) {
     return null;
   }
-  // What is played, not another app to start ("youtube kholo aur chrome chalao").
-  const after = u.toks.slice(openAt + 1);
+  if (!framed(u.toks, engineAt)) return null;
+  // What is played, not another app or site to open ("youtube kholo aur chrome chalao").
+  let start = pastGlue(u, openAt) + 1;
+  const after = u.toks.slice(start);
   const spoken = after.filter((token) => !NOISE.has(token.sym));
-  if (after.some((token) => token.sym === 'APP') || spoken[spoken.length - 1]?.sym !== 'PLAY') {
+  if (spoken[spoken.length - 1]?.sym !== 'PLAY' || partsOf(after).some((part) => toOpen(part))) {
     return null;
   }
-  const query = queryOf(u, new Set([...u.toks.keys()].slice(0, pastGlue(u, openAt) + 1)));
+  // "youtube kholo aur youtube pe lofi chalao": said again, it only says where.
+  if (u.toks[start]?.payload === 'youtube' && ['ON', 'IN'].includes(u.toks[start + 1]?.sym ?? '')) {
+    start += 2;
+  }
+  const query = queryOf(u, new Set([...u.toks.keys()].slice(0, start)));
   return query === null ? null : `play ${query} on youtube`;
 }
+
+const ENGINES = ['youtube', 'google', 'bing'];
+const isEngine = (token: Tok): boolean =>
+  token.sym === 'APP' && ENGINES.includes(token.payload ?? '');
+
+/**
+ * "youtube kholo aur github.com chalao", "google kholo aur notepad kholo": two things to open. As said it would be a search
+ * of the first site ("youtube …"), so it is read as the openings, which are done in turn.
+ */
+export const openTwoRule: Rule = (u) => {
+  if (u.has('NO', 'PAST')) return null;
+  // "brave mein" only says where.
+  const toks = placedIn(u.toks)?.rest ?? u.toks;
+  const at = toks.findIndex(isEngine);
+  if (at < 0 || !framed(toks, at)) return null;
+  const rest = toks.slice(at);
+  const spoken = rest.filter((token) => !NOISE.has(token.sym));
+  if (!LAUNCH.has(spoken[spoken.length - 1]?.sym ?? '')) return null;
+  const parts = partsOf(rest);
+  const opened = parts.map(toOpen).filter((named) => named !== null);
+  if (parts.length < 2 || opened.length < parts.length) return null;
+  const names = opened.flatMap((named) => {
+    const dot = named.find((token) => token.sym === 'DOT');
+    if (dot === undefined) return named.map((token) => token.payload ?? token.text);
+    const name = named.filter((token) => token.sym !== 'DOT').map(nameOf);
+    return [`${name.join('').replace(/\s+/g, '')}${dot.payload ?? ''}`];
+  });
+  return names.map((name) => `open ${name}`).join(' and ');
+};
 
 const searchWords: Rule = (u) => {
   if (u.has('NO', 'PAST')) return null;
   // "youtube band karo" stops or closes it: not a search for "band" ("band baaja baraat chalao" plays).
   const off = u.toks.some((token, i) => token.sym === 'OFF' && u.toks[i + 1]?.sym === 'DO');
   if (off && !u.has('PLAY', 'SEARCH')) return null;
-  const engineAt = u.toks.findIndex(
-    (token) => token.sym === 'APP' && ['youtube', 'google', 'bing'].includes(token.payload ?? ''),
-  );
+  const engineAt = u.toks.findIndex(isEngine);
   const engine = engineAt >= 0 ? u.toks[engineAt]?.payload : undefined;
   if (u.has('OPEN')) return engine === 'youtube' ? playedOnceOpen(u, engineAt) : null;
   const used = new Set<number>(engineAt >= 0 ? [engineAt] : []);

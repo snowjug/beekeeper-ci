@@ -42,6 +42,7 @@ const RULES: &[Rule] = &[
     info::calculate,
     info::convert,
     info::define,
+    apps::open_two,
     apps::search,
     apps::open,
     apps::close,

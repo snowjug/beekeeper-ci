@@ -24,16 +24,21 @@ fn browser_of(token: &Tok) -> Option<&str> {
     (token.text.to_lowercase() == "edge").then_some("edge")
 }
 
-/// The last word of "kholo", "khol ke" or "open karo aur phir" before what follows ("phir bhi …" is a title).
+/// "phir" joining two requests ("phir bhi …" is a title).
+fn is_then(toks: &[Tok], at: usize) -> bool {
+    let lower = |at: usize| toks.get(at).map(|token| token.text.to_lowercase());
+    lower(at).is_some_and(|word| matches!(word.as_str(), "phir" | "fir" | "फिर"))
+        && !lower(at + 1).is_some_and(|next| matches!(next.as_str(), "bhi" | "भी"))
+}
+
+/// The last word of "kholo", "khol ke" or "open karo aur phir" before what follows.
 fn past_glue(u: &Utterance, open: usize) -> usize {
     let mut end = open;
     while let Some(next) = u.toks.get(end + 1) {
-        let title = u
-            .toks
-            .get(end + 2)
-            .is_some_and(|after| matches!(after.text.to_lowercase().as_str(), "bhi" | "भी"));
-        let then = matches!(next.text.to_lowercase().as_str(), "phir" | "fir" | "फिर") && !title;
-        if !(NOISE.contains(&next.sym) || matches!(next.sym, "AND" | "KA") || then) {
+        if !(NOISE.contains(&next.sym)
+            || matches!(next.sym, "AND" | "KA")
+            || is_then(&u.toks, end + 1))
+        {
             break;
         }
         end += 1;
@@ -41,24 +46,120 @@ fn past_glue(u: &Utterance, open: usize) -> usize {
     end
 }
 
+const LEAD_SYMS: [&str; 4] = ["AND", "AGAIN", "THODA", "TODAY"];
+
+/// Whether the words before `end` only lead up to a request ("please", "chalo", "jaldi se", "ek kaam karo", "kya
+/// aap"), and are not about it ("translate youtube kholo …").
+fn framed(toks: &[Tok], end: usize) -> bool {
+    toks[..end].iter().enumerate().all(|(at, token)| {
+        let word = token.text.to_lowercase();
+        let next = toks.get(at + 1).map_or("", |next| next.sym);
+        let after_jaldi = || {
+            at.checked_sub(1).is_some_and(|before| {
+                matches!(toks[before].text.to_lowercase().as_str(), "jaldi" | "जल्दी")
+            })
+        };
+        NOISE.contains(&token.sym)
+            || OBJECT_GLUE.contains(&token.sym)
+            || LEAD_SYMS.contains(&token.sym)
+            || matches!(
+                word.as_str(),
+                "chalo" | "phir" | "fir" | "jaldi" | "sabse" | "pehle"
+            )
+            || matches!(word.as_str(), "चलो" | "फिर" | "जल्दी" | "सबसे" | "पहले")
+            || (token.sym == "FROM" && after_jaldi())
+            || (matches!(word.as_str(), "kaam" | "kam" | "काम") && next == "DO")
+            || (token.sym == "WHAT" && next == "YOU")
+    })
+}
+
+/// Verbs that open or run what is named before them ("chrome chalao", "github pe jao").
+fn is_launch(sym: &str) -> bool {
+    matches!(sym, "OPEN" | "START" | "PLAY" | "GO")
+}
+
+fn is_site(token: &Tok) -> bool {
+    token.payload.as_deref().and_then(known_site).is_some()
+}
+
+/// What is asked between "aur", "phir" and the verbs: "chrome aur notepad kholo" is "chrome" and "notepad".
+fn parts_of(toks: &[Tok]) -> Vec<Vec<&Tok>> {
+    let mut parts = vec![Vec::new()];
+    for (at, token) in toks.iter().enumerate() {
+        if token.sym == "AND" || is_launch(token.sym) || is_then(toks, at) {
+            parts.push(Vec::new());
+        } else if !NOISE.contains(&token.sym)
+            && token.sym != "APPW"
+            && let Some(part) = parts.last_mut()
+        {
+            part.push(token);
+        }
+    }
+    parts.retain(|part| !part.is_empty());
+    parts
+}
+
+/// The words of a part that only says what to open ("chrome", "github.com", "github dot com"). "youtube pe chrome"
+/// searches YouTube for it; "brave mein github.com" opens it in Brave.
+fn to_open<'a>(part: &[&'a Tok]) -> Option<Vec<&'a Tok>> {
+    let placed = |at: usize| {
+        part.get(at + 1)
+            .is_some_and(|next| matches!(next.sym, "ON" | "IN"))
+    };
+    let named: Vec<&Tok> = part
+        .iter()
+        .enumerate()
+        .filter(|&(at, token)| {
+            !OBJECT_GLUE.contains(&token.sym) && !(browser_of(token).is_some() && placed(at))
+        })
+        .map(|(_, &token)| token)
+        .collect();
+    let searched = part
+        .iter()
+        .enumerate()
+        .any(|(at, token)| token.sym == "APP" && browser_of(token).is_none() && placed(at));
+    if named.is_empty() || (searched && named.len() > 1) {
+        return None;
+    }
+    let kinds: &[&str] = if named.iter().any(|token| token.sym == "DOT") {
+        &["APP", "W", "DOT"]
+    } else {
+        &["APP", "DOMAIN"]
+    };
+    named
+        .iter()
+        .all(|token| kinds.contains(&token.sym))
+        .then_some(named)
+}
+
 /// "brave kholo aur youtube chalao", "chrome khol ke … search karo": the browser is opened for the web page or search that
-/// follows, so it is read as that in the browser. Not for another app ("chrome kholo aur notepad kholo" is two commands).
+/// follows, so it is read as that in the browser. Not for another app to start ("chrome kholo aur notepad kholo" is two
+/// commands); an app named in what is searched for is none ("… aur firefox ke features search karo").
 fn opened_first(u: &Utterance) -> Option<(&str, Utterance)> {
     let (at, browser) = u
         .toks
         .iter()
         .enumerate()
         .find_map(|(at, token)| Some((at, browser_of(token)?)))?;
+    if !framed(&u.toks, at) {
+        return None;
+    }
     let open = at + if is_browser_word(u, at + 1) { 2 } else { 1 };
     if u.sym(open) != "OPEN" {
         return None;
     }
     let rest = &u.toks[past_glue(u, open) + 1..];
-    let site = |token: &Tok| token.payload.as_deref().and_then(known_site).is_some();
     let web = rest.iter().any(|token| {
-        matches!(token.sym, "SEARCH" | "DOMAIN") || (token.sym == "APP" && site(token))
+        matches!(token.sym, "SEARCH" | "DOMAIN") || (token.sym == "APP" && is_site(token))
     });
-    if !web || rest.iter().any(|token| token.sym == "APP" && !site(token)) {
+    let another = parts_of(rest).iter().any(|part| {
+        to_open(part).is_some_and(|named| {
+            named
+                .iter()
+                .any(|token| token.sym == "APP" && !is_site(token))
+        })
+    });
+    if !web || another {
         return None;
     }
     let toks = u.toks[..at].iter().chain(rest).cloned().collect();
@@ -72,22 +173,26 @@ fn is_browser_word(u: &Utterance, at: usize) -> bool {
         .is_some_and(|token| matches!(token.text.as_str(), "browser" | "ब्राउज़र" | "ब्राउजर"))
 }
 
+/// The first browser that a place follows ("brave mein", "edge browser par"), and the words without the two.
+fn placed_in(u: &Utterance) -> Option<(&str, Utterance)> {
+    let after = |at: usize| at + if is_browser_word(u, at + 1) { 2 } else { 1 };
+    let (at, browser) = u.toks.iter().enumerate().find_map(|(at, token)| {
+        let browser = browser_of(token)?;
+        matches!(u.sym(after(at)), "IN" | "ON").then_some((at, browser))
+    })?;
+    let toks = u.toks[..at].iter().chain(&u.toks[after(at) + 1..]);
+    let toks = toks.cloned().collect();
+    Some((browser, Utterance { toks }))
+}
+
 /// What `rule` reads of the words without "<browser> mein/par", in that browser; else what it reads of all of them.
 fn in_browser(u: &Utterance, rule: fn(&Utterance) -> Option<String>) -> Option<String> {
     if let Some((browser, rest)) = opened_first(u) {
         return rule(&rest).map(|read| format!("{read} in {browser}"));
     }
-    let after = |at: usize| at + if is_browser_word(u, at + 1) { 2 } else { 1 };
     // The first browser that a place follows: "firefox ke features chrome mein …" is Chrome.
-    let Some((at, browser)) = u.toks.iter().enumerate().find_map(|(at, token)| {
-        let browser = browser_of(token)?;
-        matches!(u.sym(after(at)), "IN" | "ON").then_some((at, browser))
-    }) else {
+    let Some((browser, rest)) = placed_in(u) else {
         return rule(u);
-    };
-    let toks = u.toks[..at].iter().chain(&u.toks[after(at) + 1..]);
-    let rest = Utterance {
-        toks: toks.cloned().collect(),
     };
     match rule(&rest) {
         Some(read) => Some(format!("{read} in {browser}")),
@@ -260,19 +365,85 @@ fn played_once_open(u: &Utterance, engine_at: usize) -> Option<String> {
     if !u.toks[engine_at + 1..open_at]
         .iter()
         .all(|token| glue(token.sym))
+        || !framed(&u.toks, engine_at)
     {
         return None;
     }
-    // What is played, not another app to start ("youtube kholo aur chrome chalao").
-    let after = &u.toks[open_at + 1..];
+    // What is played, not another app or site to open ("youtube kholo aur chrome chalao").
+    let mut start = past_glue(u, open_at) + 1;
+    let after = &u.toks[start..];
     let last = after.iter().rfind(|token| !NOISE.contains(&token.sym));
-    if after.iter().any(|token| token.sym == "APP") || last.is_none_or(|token| token.sym != "PLAY")
+    if last.is_none_or(|token| token.sym != "PLAY")
+        || parts_of(after).iter().any(|part| to_open(part).is_some())
     {
         return None;
     }
-    let past = past_glue(u, open_at);
-    let query = query_of(u, |at| at <= past)?;
+    // "youtube kholo aur youtube pe lofi chalao": said again, it only says where.
+    let again = u
+        .toks
+        .get(start)
+        .is_some_and(|token| token.payload.as_deref() == Some("youtube"));
+    if again && matches!(u.sym(start + 1), "ON" | "IN") {
+        start += 2;
+    }
+    let query = query_of(u, |at| at < start)?;
     Some(format!("play {query} on youtube"))
+}
+
+fn is_engine(token: &Tok) -> bool {
+    token.sym == "APP"
+        && matches!(
+            token.payload.as_deref(),
+            Some("youtube" | "google" | "bing")
+        )
+}
+
+/// "youtube kholo aur github.com chalao", "google kholo aur notepad kholo": two things to open. As said it would be a
+/// search of the first site ("youtube …"), so it is read as the openings, which are done in turn.
+pub fn open_two(u: &Utterance) -> Option<String> {
+    if u.has(&["NO", "PAST"]) {
+        return None;
+    }
+    // "brave mein" only says where.
+    let placed = placed_in(u);
+    let toks = placed.as_ref().map_or(&u.toks, |(_, rest)| &rest.toks);
+    let at = toks.iter().position(is_engine)?;
+    if !framed(toks, at) {
+        return None;
+    }
+    let rest = &toks[at..];
+    let last = rest.iter().rfind(|token| !NOISE.contains(&token.sym));
+    if !last.is_some_and(|token| is_launch(token.sym)) {
+        return None;
+    }
+    let parts = parts_of(rest);
+    if parts.len() < 2 {
+        return None;
+    }
+    let opened: Vec<Vec<&Tok>> = parts
+        .iter()
+        .map(|part| to_open(part))
+        .collect::<Option<_>>()?;
+    let names =
+        opened.into_iter().flat_map(
+            |named| match named.iter().find(|token| token.sym == "DOT") {
+                Some(dot) => {
+                    let name: String = named
+                        .iter()
+                        .filter(|token| token.sym != "DOT")
+                        .map(|token| name_of(token))
+                        .collect();
+                    let name: String = name.chars().filter(|&c| !js::is_space(c)).collect();
+                    vec![format!("{name}{}", dot.payload.as_deref().unwrap_or(""))]
+                }
+                None => named
+                    .iter()
+                    .map(|token| token.payload.clone().unwrap_or_else(|| token.text.clone()))
+                    .collect(),
+            },
+        );
+    let said: Vec<String> = names.map(|name| format!("open {name}")).collect();
+    Some(said.join(" and "))
 }
 
 fn search_words(u: &Utterance) -> Option<String> {
@@ -287,10 +458,11 @@ fn search_words(u: &Utterance) -> Option<String> {
     if off && !u.has(&["PLAY", "SEARCH"]) {
         return None;
     }
-    let engine = u.toks.iter().enumerate().find_map(|(at, token)| {
-        let app = token.payload.as_deref().filter(|_| token.sym == "APP")?;
-        matches!(app, "youtube" | "google" | "bing").then_some((at, app))
-    });
+    let engine = u
+        .toks
+        .iter()
+        .position(is_engine)
+        .and_then(|at| Some((at, u.toks[at].payload.as_deref()?)));
     if u.has(&["OPEN"]) {
         return match engine {
             Some((at, "youtube")) => played_once_open(u, at),

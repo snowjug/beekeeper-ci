@@ -155,9 +155,44 @@ describe('a browser named in Hindi and Hinglish', () => {
       'web-search',
       { query: 'firefox ke features', browser: 'chrome' },
     ],
+    // An app named in what is searched for is no app to start, and the browser stays.
+    [
+      'brave kholo aur firefox ke features search karo',
+      'web-search',
+      { query: 'firefox ke features', browser: 'brave' },
+    ],
+    ['youtube kholo aur chrome tutorial chalao', 'youtube', { query: 'chrome tutorial' }],
+    [
+      'brave kholo aur youtube pe firefox review chalao',
+      'youtube',
+      { query: 'firefox review', browser: 'brave' },
+    ],
+    // Nor does politeness or a "chalo" before the request change what it is.
+    ['chalo youtube kholo aur lofi chalao', 'youtube', { query: 'lofi' }],
+    ['ek kaam karo youtube kholo aur lofi chalao', 'youtube', { query: 'lofi' }],
+    ['kya aap youtube khol ke lofi chala do', 'youtube', { query: 'lofi' }],
+    ['please brave kholo aur youtube chalao', 'open-website', { url: youtube, browser: 'brave' }],
     // A browser on its own is opened, whatever the words around it say.
     ['chrome mein kholo', 'open-app', { query: 'chrome' }],
   ]);
+  // Both are opened, one after the other: as said, it would be a search of the first site.
+  it.each([
+    ['youtube kholo aur github.com chalao', 'open youtube and open github.com'],
+    ['youtube kholo aur github dot com kholo', 'open youtube and open github.com'],
+    ['google kholo aur github.com chalao', 'open google and open github.com'],
+    ['youtube kholo aur chrome chalao', 'open youtube and open chrome'],
+    ['youtube khol ke chrome aur notepad kholo', 'open youtube and open chrome and open notepad'],
+    ['यूट्यूब खोलो और क्रोम चलाओ', 'open youtube and open chrome'],
+  ])('reads %s as two things to open', (phrase, english) => {
+    const { normalized, intent } = understand(phrase);
+    expect(normalized.text).toBe(english);
+    expect(intent?.command.id).not.toBe('youtube');
+  });
+  it('leaves a second app to open, not to search for, alone', () => {
+    for (const phrase of ['chrome kholo aur notepad kholo aur cats search karo']) {
+      expect(normalizeUtterance(phrase).changed, phrase).toBe(false);
+    }
+  });
   it('does not search for the browser when there is nothing to search', () => {
     expect(normalizeUtterance('brave mein youtube search karo').text).not.toBe(
       'search youtube for brave',
