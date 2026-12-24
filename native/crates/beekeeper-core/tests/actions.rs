@@ -3640,16 +3640,69 @@ fn read_only_switched_on_while_a_change_waits_stops_it() {
     assert_eq!(kept.timers.lock().unwrap().list(NOW).len(), 1);
 }
 
+/// The Electron app's files of one workflow of these steps, run by "morning routine".
+fn saved_morning(steps: Value) -> (String, String) {
+    let records = json!([{ "id": "w1", "workflow": {
+        "name": "Morning", "params": [{ "name": "level", "default": 30 }], "steps": steps } }]);
+    (
+        json!({ "version": 1, "records": records }).to_string(),
+        json!({ "version": 1, "phrases": { "w1": "Morning routine, please" } }).to_string(),
+    )
+}
+
+#[test]
+fn a_workflow_question_says_how_much_and_on_which_day() {
+    let asked = |tool: &str, args: Value| {
+        let step = json!({ "id": tool, "tool": tool, "args": args, "maxRisk": "low" });
+        let fake = Fake {
+            workflows: Some(saved_morning(json!([step]))),
+            ..Fake::default()
+        };
+        let on = json!({ "workflows": { "enabled": true } });
+        send(&fake, &Kept::default(), "morning routine", &on);
+        let log = fake.log.take();
+        log[0]
+            .strip_prefix("ask Run \"Morning\"? ")
+            .unwrap()
+            .to_string()
+    };
+    for (amount, said) in [
+        (1, "1. turn the volume up by 1%"),
+        (100, "1. turn the volume up by 100%"),
+    ] {
+        let question = asked("set_volume", json!({ "action": "up", "amount": amount }));
+        assert_eq!(question, said);
+    }
+    for (at, said) in [
+        (
+            "2026-06-22T11:00:00Z",
+            "1. set an alarm for Mon 22 Jun 11:00",
+        ),
+        (
+            "2026-07-20T11:00:00Z",
+            "1. set an alarm for Mon 20 Jul 11:00",
+        ),
+        (
+            "2027-06-21T11:00:00Z",
+            "1. set an alarm for Mon 21 Jun 2027 11:00",
+        ),
+    ] {
+        assert_eq!(asked("set_alarm", json!({ "at": at })), said);
+    }
+    let repeating = json!({ "at": "2026-06-22T07:00:00Z", "repeating": true });
+    assert_eq!(
+        asked("set_alarm", repeating),
+        "1. set an alarm for Mon 22 Jun 07:00, once only"
+    );
+    assert_eq!(
+        asked("calculate", json!({ "expression": "17 * 23" })),
+        "1. calculate 17 * 23"
+    );
+}
+
 #[test]
 fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
-    let saved = |steps: Value| {
-        let records = json!([{ "id": "w1", "workflow": {
-            "name": "Morning", "params": [{ "name": "level", "default": 30 }], "steps": steps } }]);
-        (
-            json!({ "version": 1, "records": records }).to_string(),
-            json!({ "version": 1, "phrases": { "w1": "Morning routine, please" } }).to_string(),
-        )
-    };
+    let saved = saved_morning;
     let step = |tool: &str, args: Value| json!({ "id": tool, "tool": tool, "args": args, "maxRisk": "low" });
     let volume = step(
         "set_volume",

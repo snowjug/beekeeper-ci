@@ -105,6 +105,14 @@ fn length(ms: i64) -> String {
 pub fn describe(intent: &Intent, when: impl Fn(i64) -> String) -> String {
     let slot = |name: &str| intent.slots[name].as_str().unwrap_or_default();
     let time = || when(intent.slots["at"].as_i64().unwrap_or_default());
+    // Alarms and reminders here ring once, whatever a workflow asks.
+    let once = || {
+        if intent.slots["repeating"] == true {
+            ", once only"
+        } else {
+            ""
+        }
+    };
     let action = slot("action");
     let browser = intent.slots["browser"]
         .as_str()
@@ -123,7 +131,15 @@ pub fn describe(intent: &Intent, when: impl Fn(i64) -> String) -> String {
                     let percent = intent.slots["percent"].as_f64().unwrap_or_default();
                     format!("set the {what} to {percent:.0}%")
                 }
-                "step" => format!("turn the {what} {}", slot("direction")),
+                "step" => {
+                    // "turn it down" is 10%: only another step is said.
+                    let by = intent.slots["amount"]
+                        .as_u64()
+                        .filter(|&by| by != 10)
+                        .map_or_else(String::new, |by| format!(" by {by}%"));
+                    format!("turn the {what} {}{by}", slot("direction"))
+                }
+                "get" => format!("check the {what}"),
                 other => format!("{other} the sound"),
             }
         }
@@ -152,8 +168,14 @@ pub fn describe(intent: &Intent, when: impl Fn(i64) -> String) -> String {
             };
             format!("start a {} timer{what_for}", length(ms))
         }
-        "alarm" => format!("set an alarm for {}", time()),
-        "reminder" => format!("remind you \"{}\" on {}", slot("text"), time()),
+        "alarm" => format!("set an alarm for {}{}", time(), once()),
+        "reminder" => format!("remind you \"{}\" on {}{}", slot("text"), time(), once()),
+        "calculate" => format!("calculate {}", slot("source")),
+        "convert" => {
+            let value = intent.slots["value"].as_f64().unwrap_or_default();
+            format!("convert {value} {} to {}", slot("from"), slot("to"))
+        }
+        "datetime" => format!("tell the {}", slot("focus")),
         "weather" => match intent.slots["place"].as_str() {
             Some(place) => format!("look up the weather in {place}"),
             None => "look up the weather".to_string(),
