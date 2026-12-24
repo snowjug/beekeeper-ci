@@ -167,6 +167,8 @@ pub struct Bar {
     /// A reply was made for the page and not yet said to its end, and whether the page says one.
     reply_started: bool,
     speaking: bool,
+    /// How many of its own doings hold it up while they take the keys.
+    held: u32,
 }
 
 impl Bar {
@@ -203,9 +205,22 @@ impl Bar {
         !self.visible && self.turn == hide
     }
 
-    /// Whether a loss of focus hides it: not while it is pinned, nor right after it was shown.
+    /// Whether a loss of focus hides it: not while it is pinned or held, nor right after it was shown.
     pub fn blur_hides(&self, now: u64) -> bool {
-        self.visible && !self.pinned && now.saturating_sub(self.shown_at) >= BLUR_GRACE_MS
+        self.visible
+            && !self.pinned
+            && self.held == 0
+            && now.saturating_sub(self.shown_at) >= BLUR_GRACE_MS
+    }
+
+    /// Something that it did takes the keys (arranged windows, a question of the system): losing them does not hide it
+    /// until each hold is released.
+    pub fn hold(&mut self) {
+        self.held += 1;
+    }
+
+    pub fn release(&mut self) {
+        self.held = self.held.saturating_sub(1);
     }
 
     pub fn set_pinned(&mut self, pinned: bool) {

@@ -118,6 +118,13 @@ fn a_loss_of_focus_hides_it_only_when_it_is_up_unpinned_and_not_just_shown() {
         bar.blur_hides(9_000 + BLUR_GRACE_MS),
         "a new showing is not pinned"
     );
+    // While something of its own has the keys (arranged windows, a question of the system).
+    bar.hold();
+    bar.hold();
+    bar.release();
+    assert!(!bar.blur_hides(20_000));
+    bar.release();
+    assert!(bar.blur_hides(20_000));
 }
 
 #[test]

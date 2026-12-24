@@ -77,8 +77,6 @@ pub struct Shell {
     looks: AtomicU64,
     /// The bar is off the screen for a picture: losing the keys does not close it.
     aside: AtomicBool,
-    /// A question in a window of the system is open over the bar: losing the keys to it does not close it.
-    asking: AtomicBool,
     /// A private session is on: nothing that is asked is saved in the history.
     private: AtomicBool,
     /// The Electron app's settings file, where there is a folder for it.
@@ -144,7 +142,6 @@ impl Shell {
             pages: Mutex::new(HashMap::new()),
             looks: AtomicU64::new(1),
             aside: AtomicBool::new(false),
-            asking: AtomicBool::new(false),
             private: AtomicBool::new(false),
             replying: AtomicUsize::new(0),
             renewing: AtomicBool::new(false),
@@ -677,18 +674,34 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if matches!(event, WindowEvent::Focused(false)) {
         let app = window.app_handle();
         let shell = app.state::<Shell>();
-        let away = shell.aside.load(Ordering::SeqCst) || shell.asking.load(Ordering::SeqCst);
-        let hides = !away && lock(&shell.bar).blur_hides(shell.now());
+        let hides = !shell.aside.load(Ordering::SeqCst) && lock(&shell.bar).blur_hides(shell.now());
         if hides {
             hide(app, HideReason::Blur);
         }
     }
 }
 
+/// Keeps the bar up while something of its own takes the keys; what it returns gives them back to it.
+fn keep_bar(app: &AppHandle) -> Box<dyn FnOnce()> {
+    lock(&app.state::<Shell>().bar).hold();
+    let app = app.clone();
+    Box::new(move || {
+        let back = app.clone();
+        // Behind the loss of the keys that was told meanwhile, which is on the main thread's queue first.
+        let _ = app.run_on_main_thread(move || {
+            if let Some(bar) = back.get_webview_window(ASSISTANT)
+                && bar.is_visible().unwrap_or(false)
+            {
+                let _ = bar.set_focus();
+            }
+            lock(&back.state::<Shell>().bar).release();
+        });
+    })
+}
+
 /// Asks in a window of the system, which no page can press, whether to run these steps. The bar stays under it.
 fn ask_in_a_window(app: &AppHandle, question: &str, steps: &str) -> bool {
-    let shell = app.state::<Shell>();
-    shell.asking.store(true, Ordering::SeqCst);
+    let release = keep_bar(app);
     #[cfg(windows)]
     let yes = beekeeper_platform::ask_ok_cancel(
         "Beekeeper",
@@ -706,10 +719,7 @@ fn ask_in_a_window(app: &AppHandle, question: &str, steps: &str) -> bool {
             .blocking_show_with_result();
         pressed == MessageDialogResult::Custom(run)
     };
-    shell.asking.store(false, Ordering::SeqCst);
-    if let Some(bar) = app.get_webview_window(ASSISTANT) {
-        let _ = bar.set_focus();
-    }
+    release();
     yes
 }
 
@@ -1240,6 +1250,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let asks = app.clone();
     app.state::<SystemPlatform>()
         .asks_with(move |question, steps| ask_in_a_window(&asks, question, steps));
+    let arranging = app.clone();
+    app.state::<SystemPlatform>()
+        .hold_while_arranging(move || keep_bar(&arranging));
     register_shortcut(app);
     create_tray(app)?;
     follow_login(app, &app.state::<Shell>().settings());

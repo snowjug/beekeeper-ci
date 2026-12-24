@@ -187,6 +187,7 @@ pub struct SystemPlatform {
     /// The Electron app's folder, whose saved workflows run by their voice commands.
     workflows: Option<PathBuf>,
     ask: OnceLock<Ask>,
+    hold: OnceLock<StepAside>,
 }
 
 /// The most that a file of the saved workflows may weigh.
@@ -218,6 +219,7 @@ impl SystemPlatform {
             front: Mutex::default(),
             workflows: None,
             ask: OnceLock::new(),
+            hold: OnceLock::new(),
         }
     }
 
@@ -296,6 +298,25 @@ impl SystemPlatform {
     /// Set once, by the app that can ask in a window of the system before steps run.
     pub fn asks_with(&self, ask: impl Fn(&str, &str) -> bool + Send + Sync + 'static) {
         let _ = self.ask.set(Box::new(ask));
+    }
+
+    /// Set once, by the app whose bar closes as it loses the keys, which arranging windows takes: what `hold` returns
+    /// gives them back.
+    pub fn hold_while_arranging(
+        &self,
+        hold: impl Fn() -> Box<dyn FnOnce()> + Send + Sync + 'static,
+    ) {
+        let _ = self.hold.set(Box::new(hold));
+    }
+
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn holding_the_bar<T>(&self, act: impl FnOnce() -> T) -> T {
+        let release = self.hold.get().map(|hold| hold());
+        let result = act();
+        if let Some(release) = release {
+            release();
+        }
+        result
     }
 
     /// The captures for Capture Studio, whose numbers each picture notes.
@@ -512,12 +533,12 @@ impl Platform for SystemPlatform {
 
     #[cfg(windows)]
     fn arrange_windows(&self, moves: &[Move]) -> Result<usize, SystemError> {
-        windows_arrange::arrange(moves)
+        self.holding_the_bar(|| windows_arrange::arrange(moves))
     }
 
     #[cfg(windows)]
     fn undo_arrange(&self) -> Result<usize, SystemError> {
-        windows_arrange::undo()
+        self.holding_the_bar(windows_arrange::undo)
     }
 
     fn saved_workflows(&self) -> Option<(String, String)> {
