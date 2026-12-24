@@ -494,9 +494,6 @@ fn step_aside(app: &AppHandle) -> Box<dyn FnOnce()> {
 pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_global_shortcut::Builder::new()
         .with_handler(|app, pressed, event| {
-            if event.state() != ShortcutState::Pressed {
-                return;
-            }
             let settings = app.state::<Shell>().settings();
             let is_pressed = |accelerator: &str| {
                 accelerator
@@ -504,11 +501,24 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                     .is_ok_and(|shortcut| shortcut == *pressed)
             };
             // Esc is registered only while a dictation can be cancelled.
-            if dictation::is_escape(pressed) {
+            let escape = dictation::is_escape(pressed);
+            let dictating = dictation::shortcut(&settings).as_ref() == Some(pressed);
+            let screenshot = takes_screenshot(&settings, is_pressed);
+            if event.state() == ShortcutState::Released {
+                // Push-to-talk: the key that opened the bar was let go.
+                if !(escape || dictating || screenshot) && settings["voice"]["pushToTalk"] == true {
+                    on_main(app, |app| {
+                        if visible(app) {
+                            let submit = json!({ "submit": true });
+                            send(app, ASSISTANT, "assistant:stopListening", submit);
+                        }
+                    });
+                }
+            } else if escape {
                 dictation::cancel(app, Cancel::Escape);
-            } else if dictation::shortcut(&settings).as_ref() == Some(pressed) {
+            } else if dictating {
                 dictation::toggle(app, Source::Hotkey);
-            } else if takes_screenshot(&settings, is_pressed) {
+            } else if screenshot {
                 capture(app);
             } else {
                 on_main(app, |app| toggle(app, "hotkey"));
