@@ -37,6 +37,9 @@ pub fn can_receive(role: &str, channel: &str) -> bool {
         .is_some_and(|event| event.roles.iter().any(|each| each == role))
 }
 
+/// The windows besides the bar's that are kept, which hear of the settings and the look while they are there.
+pub const KEPT_PAGES: [&str; 5] = ["studio", "circle", "onboarding", "settings", "dictation"];
+
 /// The events that a window of this role receives, each with whether it is kept while no one listens yet.
 pub fn events_of(role: &str) -> Vec<(&'static str, bool)> {
     CHANNELS

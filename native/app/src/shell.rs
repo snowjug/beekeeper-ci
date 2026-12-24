@@ -45,7 +45,7 @@ use crate::microphone;
 use crate::onboarding::{self, ONBOARDING};
 use crate::preferences::{self, SETTINGS};
 use crate::speech::Speech;
-use crate::studio::{self, STUDIO, Studio};
+use crate::studio::{self, Studio};
 use crate::wake::Wake;
 use crate::watch;
 
@@ -475,10 +475,8 @@ fn repaint(app: &AppHandle) {
     }
 }
 
-/// The windows besides the bar's that hear of the settings and the look while they are there (`send` drops what a page
-/// may not hear).
 fn other_pages(app: &AppHandle) -> impl Iterator<Item = &'static str> {
-    [STUDIO, ONBOARDING, SETTINGS, dictation::PILL]
+    ipc::KEPT_PAGES
         .into_iter()
         .filter(|page| app.get_webview_window(page).is_some())
 }
