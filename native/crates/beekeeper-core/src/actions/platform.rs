@@ -12,6 +12,8 @@ pub enum ErrorKind {
     NotFound,
     Timeout,
     InvalidArgument,
+    /// Read-only mode was switched on before the change was made.
+    ReadOnly,
 }
 
 /// Why something could not be done, in words that are shown to the user.

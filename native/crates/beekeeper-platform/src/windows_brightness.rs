@@ -16,6 +16,7 @@ use windows::Win32::System::Wmi::{
 };
 use windows::core::{BSTR, PCWSTR, w};
 
+use crate::process::check_change;
 use crate::windows_com::Com;
 
 /// The panel's brightness, and None where no display has software brightness.
@@ -35,7 +36,10 @@ pub(crate) fn set(percent: u8) -> Result<u8, SystemError> {
         return Err(unsupported());
     }
     for panel in panels {
-        set_one(&services, &panel, percent).map_err(failed)?;
+        let (path, parameters) = prepare(&services, &panel, percent).map_err(failed)?;
+        // Looking for the panel took a while: nothing is set for a request that was stopped meanwhile.
+        check_change()?;
+        set_one(&services, &path, &parameters).map_err(failed)?;
     }
     let level = current(&services).ok_or_else(unsupported)?;
     if level == percent {
@@ -136,11 +140,12 @@ fn current(services: &IWbemServices) -> Option<u8> {
     Some(level.clamp(0, 100) as u8)
 }
 
-fn set_one(
+/// The panel's `WmiSetBrightness` and its parameters, ready to be run.
+fn prepare(
     services: &IWbemServices,
     panel: &IWbemClassObject,
     percent: u8,
-) -> windows::core::Result<()> {
+) -> windows::core::Result<(BSTR, IWbemClassObject)> {
     let path = property(panel, w!("__PATH"), |value| {
         // SAFETY: the path is a string, which the union holds as a BSTR.
         Ok(unsafe { BSTR::clone(&value.Anonymous.Anonymous.Anonymous.bstrVal) })
@@ -172,12 +177,23 @@ fn set_one(
         parameters.Put(w!("Timeout"), 0, &timeout, 0)?;
         let brightness = number(VT_UI1, i32::from(percent.min(100)));
         parameters.Put(w!("Brightness"), 0, &brightness, 0)?;
+        Ok((path, parameters))
+    }
+}
+
+fn set_one(
+    services: &IWbemServices,
+    path: &BSTR,
+    parameters: &IWbemClassObject,
+) -> windows::core::Result<()> {
+    // SAFETY: a COM call with strings and objects that live through it.
+    unsafe {
         services.ExecMethod(
-            &path,
+            path,
             &BSTR::from("WmiSetBrightness"),
             WBEM_GENERIC_FLAG_TYPE(0),
             None,
-            &parameters,
+            parameters,
             None,
             None,
         )

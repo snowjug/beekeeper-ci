@@ -52,7 +52,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 
-use crate::process::{empty_counted, run, spawn, stopped};
+use crate::process::{check_change, empty_counted, may_change, run, spawn, stopped};
 use crate::typing::TypingSystem;
 use crate::windows_audio::{self, Change};
 use crate::windows_com::Com;
@@ -131,17 +131,17 @@ pub(crate) fn open_file(path: &Path) -> bool {
 pub(crate) fn reveal(path: &Path) -> bool {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     // Explorer reads "/select," and the quoted path as they are written.
-    !stopped()
+    may_change()
         && Command::new(PathBuf::from(root).join("explorer.exe"))
             .raw_arg(format!("/select,\"{}\"", path.display()))
             .spawn()
             .is_ok()
 }
 
-/// Opens `target` as a double-click does, a program in `directory` when one is given; false when Windows refused, and
-/// for a stopped request.
+/// Opens `target` as a double-click does, a program in `directory` when one is given; false when Windows refused, for a
+/// stopped request and in read-only mode.
 fn shell_open(target: &str, directory: Option<&str>) -> bool {
-    if stopped() {
+    if !may_change() {
         return false;
     }
     // Some shell extensions need COM on the thread that opens.
@@ -343,6 +343,8 @@ pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
                 .into_owned()
         }
     };
+    // Reading the shortcut and finding the program take a while.
+    check_change()?;
     let opened = if elevated() && directory.is_none() {
         let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
         // Explorer's exit code says nothing of whether the app started.
@@ -364,15 +366,13 @@ pub(crate) fn control_media(
 ) -> Result<MediaOutcome, SystemError> {
     let key = match action {
         MediaAction::Play | MediaAction::Pause => {
-            if stopped() {
-                return Err(failed("Stopped."));
-            }
             return windows_media::play_or_pause(action == MediaAction::Play);
         }
         MediaAction::Stop => VK_MEDIA_STOP,
         MediaAction::Next => VK_MEDIA_NEXT_TRACK,
         MediaAction::Previous => VK_MEDIA_PREV_TRACK,
     };
+    check_change()?;
     let event = |flags| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
@@ -475,6 +475,7 @@ pub(crate) fn close_front(front: &Front) -> Result<(), SystemError> {
             "That window is gone.",
         ));
     }
+    check_change()?;
     // SAFETY: a message without pointers.
     if unsafe { PostMessageW(window, WM_SYSCOMMAND, SC_CLOSE as usize, 0) } == 0 {
         return Err(SystemError::new(
@@ -604,6 +605,7 @@ pub(crate) fn activate(_: &SystemPlatform, program: &RunningProcess) -> Result<(
             "That window is gone.",
         ));
     }
+    check_change()?;
     // SAFETY: a window handle, which these answer even when it is gone. The bar has the keys, so it may give them away.
     let front = unsafe {
         if IsIconic(search.window) != 0 {
@@ -661,9 +663,6 @@ pub(crate) fn close_windows(
     _: &SystemPlatform,
     programs: &[RunningProcess],
 ) -> Result<Vec<u32>, SystemError> {
-    if stopped() {
-        return Err(failed("Stopped."));
-    }
     // A pid is used again once its program ends: only the program that was checked is asked.
     let checked: Vec<u32> = programs
         .iter()
@@ -672,7 +671,9 @@ pub(crate) fn close_windows(
         })
         .map(|program| program.pid)
         .collect();
-    for window in app_windows() {
+    let windows = app_windows();
+    check_change()?;
+    for window in windows {
         if checked.contains(&app_pid(window)) {
             // SAFETY: a message without pointers. A window of an elevated program refuses it, and stays.
             unsafe { PostMessageW(window, WM_CLOSE, 0, 0) };
@@ -695,9 +696,7 @@ pub(crate) fn close_windows(
 
 /// Ends the process if it is still the program that was checked (pids are used again); one that is gone is done.
 pub(crate) fn end_process(program: &RunningProcess) -> Result<(), SystemError> {
-    if stopped() {
-        return Err(failed("Stopped."));
-    }
+    check_change()?;
     let refused = || {
         SystemError::new(
             ErrorKind::Failed,
@@ -727,28 +726,18 @@ pub(crate) fn volume(_: &SystemPlatform) -> Result<Volume, SystemError> {
 }
 
 pub(crate) fn set_volume(_: &SystemPlatform, percent: u8) -> Result<Volume, SystemError> {
-    change_audio(Change::Set(percent))
+    windows_audio::audio(Change::Set(percent))
 }
 
 pub(crate) fn adjust_volume(_: &SystemPlatform, delta: i16) -> Result<Volume, SystemError> {
-    change_audio(Change::Adjust(delta))
+    windows_audio::audio(Change::Adjust(delta))
 }
 
 pub(crate) fn set_muted(_: &SystemPlatform, muted: bool) -> Result<Volume, SystemError> {
-    change_audio(Change::Mute(muted))
-}
-
-fn change_audio(change: Change) -> Result<Volume, SystemError> {
-    if stopped() {
-        return Err(failed("Stopped."));
-    }
-    windows_audio::audio(change)
+    windows_audio::audio(Change::Mute(muted))
 }
 
 pub(crate) fn set_dark_mode(_: &SystemPlatform, dark: Option<bool>) -> Result<bool, SystemError> {
-    if stopped() {
-        return Err(failed("Stopped."));
-    }
     windows_theme::set(dark)
 }
 
@@ -757,9 +746,6 @@ pub(crate) fn brightness(_: &SystemPlatform) -> Result<Option<u8>, SystemError> 
 }
 
 pub(crate) fn set_brightness(_: &SystemPlatform, percent: u8) -> Result<u8, SystemError> {
-    if stopped() {
-        return Err(failed("Stopped."));
-    }
     windows_brightness::set(percent)
 }
 
@@ -782,6 +768,7 @@ pub(crate) fn battery(_: &SystemPlatform) -> Result<Battery, SystemError> {
 }
 
 pub(crate) fn lock() -> Result<(), SystemError> {
+    check_change()?;
     // SAFETY: the call takes no arguments.
     if unsafe { LockWorkStation() } == 0 {
         return Err(SystemError::new(
@@ -821,9 +808,7 @@ pub(crate) fn power(action: PowerAction) -> Result<(), SystemError> {
         PowerAction::Shutdown => "/s",
         PowerAction::Restart => "/r",
         PowerAction::Sleep => {
-            if stopped() {
-                return Err(failed("Stopped."));
-            }
+            check_change()?;
             // Returns once the PC woke up again. SAFETY: no pointers.
             return if unsafe { SetSuspendState(false, false, false) } {
                 Ok(())
@@ -834,6 +819,7 @@ pub(crate) fn power(action: PowerAction) -> Result<(), SystemError> {
     };
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     let shutdown = PathBuf::from(root).join("System32\\shutdown.exe");
+    check_change()?;
     let ran = run(&shutdown.to_string_lossy(), &[switch, "/t", "0"], TIMEOUT)?;
     if ran.success {
         Ok(())

@@ -7,6 +7,7 @@ use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eMul
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance};
 use windows::core::HRESULT;
 
+use crate::process::check_change;
 use crate::windows_com::Com;
 
 pub(crate) enum Change {
@@ -20,7 +21,7 @@ pub(crate) enum Change {
 /// Makes the change, if any, and says how the device is then.
 pub(crate) fn audio(change: Change) -> Result<Volume, SystemError> {
     let _com = Com::new(COINIT_MULTITHREADED);
-    apply(change).map_err(|error| {
+    let failed = |error: windows::core::Error| {
         if error.code() == HRESULT::from_win32(ERROR_NOT_FOUND.0) {
             SystemError::new(
                 ErrorKind::Unsupported,
@@ -32,15 +33,27 @@ pub(crate) fn audio(change: Change) -> Result<Volume, SystemError> {
                 format!("Windows refused: {}", error.message()),
             )
         }
-    })
+    };
+    let endpoint = endpoint().map_err(failed)?;
+    if !matches!(change, Change::None) {
+        // Looking for the device takes a moment: nothing changes for a request that was stopped meanwhile.
+        check_change()?;
+    }
+    apply(&endpoint, change).map_err(failed)
 }
 
-fn apply(change: Change) -> windows::core::Result<Volume> {
+fn endpoint() -> windows::core::Result<IAudioEndpointVolume> {
     // SAFETY: COM is initialized on this thread, and every out value is read only after its call succeeded.
     unsafe {
         let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
         let device = devices.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
-        let endpoint: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None)?;
+        device.Activate(CLSCTX_ALL, None)
+    }
+}
+
+fn apply(endpoint: &IAudioEndpointVolume, change: Change) -> windows::core::Result<Volume> {
+    // SAFETY: a live endpoint, and every out value is read only after its call succeeded.
+    unsafe {
         let read = || -> windows::core::Result<Volume> {
             let percent = (endpoint.GetMasterVolumeLevelScalar()? * 100.0).round();
             Ok(Volume {
