@@ -12,6 +12,7 @@ pub mod ocr;
 pub mod parse;
 mod process;
 pub mod screen;
+pub mod seal;
 pub mod shortcut;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod sound;
@@ -407,6 +408,14 @@ impl Platform for SystemPlatform {
     fn note_front(&self) {
         let noted = os::front_window().map(|front| (front, Instant::now()));
         *self.front.lock().unwrap_or_else(PoisonError::into_inner) = noted;
+    }
+
+    fn front_app(&self) -> Option<String> {
+        let front = self.front.lock().unwrap_or_else(PoisonError::into_inner);
+        front
+            .as_ref()
+            .filter(|(_, noted)| noted.elapsed() < NOTE_LIFETIME)
+            .map(|(front, _)| front.name.trim_end_matches(".exe").to_string())
     }
 
     fn close_noted(&self) -> Result<String, SystemError> {

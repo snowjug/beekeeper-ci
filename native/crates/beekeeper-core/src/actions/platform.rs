@@ -234,6 +234,10 @@ pub trait Platform {
     }
     /// Notes the window that has the keys, before the bar takes them: "this window" is it.
     fn note_front(&self) {}
+    /// The program of the noted window, while the note is fresh: a model is told what the user was looking at.
+    fn front_app(&self) -> Option<String> {
+        None
+    }
     /// Asks the noted window to close, as its close button does: its program's name. The error says why not.
     fn close_noted(&self) -> Result<String, SystemError> {
         Err(SystemError::new(

@@ -1,9 +1,13 @@
 //! Requests and the buttons of cards: they can take a while, so they run off the main thread.
 
+use std::sync::PoisonError;
 use std::time::Duration;
 
 use beekeeper_core::actions::{self, Machine, Platform, Ticket};
+use beekeeper_core::memory::book::TEXT_CHARS;
+use beekeeper_core::memory::typed::typed_of;
 use beekeeper_core::security::safe_url;
+use beekeeper_core::text::js_trim;
 use beekeeper_platform::{SystemPlatform, copy_text, holding, stopping};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
@@ -11,6 +15,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::circle;
 use crate::desk::{self, Desk};
+use crate::preferences;
 use crate::shell::{self, ASSISTANT, Shell};
 use crate::studio;
 
@@ -24,6 +29,7 @@ fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machin
     let shell = app.state::<Shell>();
     let read_only_now = || shell.read_only();
     let keeps_history = || shell.keeps_history();
+    let private_now = || shell.private();
     let machine = Machine {
         now: Utc::now().timestamp_millis(),
         zone: &Local,
@@ -37,6 +43,9 @@ fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machin
         keeps_history: &keeps_history,
         turns: &desk.turns,
         last_answer: &desk.last_answer,
+        recent: &desk.recent,
+        memory: &desk.memory,
+        private_now: &private_now,
         save: &save,
         read_only_now: &read_only_now,
         confirms: &desk.confirms,
@@ -63,9 +72,22 @@ fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machin
 fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
     // A newer request, Esc or "stop" ends this one.
     let ticket = app.state::<Desk>().stops.request();
-    with_machine(app, &ticket, |machine| {
+    let saves = || {
+        let desk = app.state::<Desk>();
+        let memory = desk.memory.lock().unwrap_or_else(PoisonError::into_inner);
+        memory.book.saves()
+    };
+    let before = saves();
+    let answered = with_machine(app, &ticket, |machine| {
         actions::submit(input, &app.state::<Shell>().settings(), machine)
-    })
+    });
+    // What the request kept or forgot, the settings page shows.
+    if saves() != before
+        && let Ok(view) = memory(app, "memory:view", &Value::Null)
+    {
+        shell::send(app, preferences::SETTINGS, "memory:changed", view);
+    }
+    answered
 }
 
 /// Does what was agreed to when its countdown ends, unless it was cancelled meanwhile, and puts what came of it in the
@@ -89,10 +111,59 @@ fn open(app: &AppHandle, url: Option<&str>) -> bool {
         .is_some_and(|url| app.state::<SystemPlatform>().open_url(&url))
 }
 
+/// The settings page's memory (`memory:*`), and what changed is sent to it. The user there is not held by the switch
+/// or read-only mode, as in the Electron app; a private session changes nothing.
+fn memory(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, String> {
+    let shell = app.state::<Shell>();
+    let enabled = shell.settings()["memory"]["enabled"] == true;
+    let private = shell.private();
+    let desk = app.state::<Desk>();
+    let mut memory = desk.memory.lock().unwrap_or_else(PoisonError::into_inner);
+    let book = &mut memory.book;
+    if channel == "memory:view" {
+        return Ok(book.view(enabled, private));
+    }
+    let invalid = || format!("Invalid input for {channel}");
+    let id = || input["id"].as_str().ok_or_else(invalid);
+    let version = || {
+        let version = input["version"].as_u64().ok_or_else(invalid)?;
+        u32::try_from(version).map_err(|_| invalid())
+    };
+    let confirmed = input["confirm"] == true;
+    let result = match channel {
+        "memory:edit" => {
+            let text = input["text"]
+                .as_str()
+                .map(js_trim)
+                .filter(|text| !text.is_empty() && text.chars().count() <= TEXT_CHARS)
+                .ok_or_else(invalid)?;
+            let now = Utc::now().timestamp_millis();
+            book.edit(id()?, version()?, text, now, private, typed_of)
+                .map(|item| json!({ "ok": true, "item": item }))
+        }
+        "memory:forget" => book
+            .forget(id()?, version()?, private)
+            .map(|()| json!({ "ok": true })),
+        "memory:forgetAll" if confirmed => book
+            .forget_all(input["snapshot"].as_str().ok_or_else(invalid)?, private)
+            .map(|()| json!({ "ok": true })),
+        "memory:startFresh" if confirmed => {
+            book.start_fresh(private).map(|()| json!({ "ok": true }))
+        }
+        _ => return Err(invalid()),
+    };
+    let answer = result.unwrap_or_else(|why| json!({ "ok": false, "reason": why.reason() }));
+    let view = book.view(enabled, private);
+    drop(memory);
+    shell::send(app, preferences::SETTINGS, "memory:changed", view);
+    Ok(answer)
+}
+
 /// The channels of `ipc_slow`, already allowed for the window.
 pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, String> {
     Ok(match channel {
         "assistant:submit" => submit(app, input)?,
+        channel if channel.starts_with("memory:") => memory(app, channel, input)?,
         "assistant:cancelTimer" => {
             let id = input["id"]
                 .as_str()

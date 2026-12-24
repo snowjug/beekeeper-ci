@@ -87,7 +87,6 @@ export function measures(request, speechEndMs) {
   return {
     shown: request.shown ?? null,
     listening: request.listening ?? null,
-    early: minus(request.early, spoken),
     endOfSpeech: minus(request.heard, spoken),
     recognition: minus(request.recognized, request.heard),
     action: minus(request.acted, request.asked),
@@ -98,7 +97,6 @@ export function measures(request, speechEndMs) {
 const ROWS = [
   ['shown', 'bar shown'],
   ['listening', 'listening'],
-  ['early', 'early start, from the last word'],
   ['endOfSpeech', 'silence waited'],
   ['recognition', 'recognition'],
   ['action', 'action'],
@@ -106,16 +104,17 @@ const ROWS = [
 ];
 
 function report(log, speechEndMs) {
-  // The requests of the CI step, in order.
-  const names = ['first', 'after idle', 'warm'];
+  // The requests of the CI step, in order: spoken ones, then typed ones.
+  const names = ['first', 'after idle', 'warm', 'typed', 'typed app'];
   const found = requests(log).map((request) => measures(request, speechEndMs));
+  const columns = names.slice(0, Math.max(3, Math.min(names.length, found.length)));
   const cell = (value) => (value === null || value === undefined ? '-' : `${value}`);
   const lines = [
-    `| ms | ${names.join(' | ')} | budget |`,
-    `|---|${names.map(() => '---|').join('')}---|`,
+    `| ms | ${columns.join(' | ')} | budget |`,
+    `|---|${columns.map(() => '---|').join('')}---|`,
     ...ROWS.map(
       ([key, label]) =>
-        `| ${label} | ${names.map((_, i) => cell(found[i]?.[key])).join(' | ')} | ${cell(TARGETS[key])} |`,
+        `| ${label} | ${columns.map((_, i) => cell(found[i]?.[key])).join(' | ')} | ${cell(TARGETS[key])} |`,
     ),
   ];
   console.log(lines.join('\n'));
