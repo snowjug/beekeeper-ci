@@ -3,6 +3,18 @@
 
 use std::path::Path;
 
+/// Runs `close` before the Electron app's books are first copied into `data`, so that it saves what it holds back
+/// first; once, as a marker kept there says.
+pub fn before_the_first_copy(data: &Path, close: impl FnOnce()) -> std::io::Result<()> {
+    let done = data.join("taken-over");
+    if done.exists() {
+        return Ok(());
+    }
+    close();
+    std::fs::create_dir_all(data)?;
+    std::fs::write(done, "")
+}
+
 /// Whether the program at `path` is the Electron app, not this one: `Beekeeper.exe` with the app's code beside it.
 pub fn is_electron_app(path: &Path, own: &Path) -> bool {
     path != own
@@ -17,7 +29,7 @@ mod windows {
     use std::path::Path;
 
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HWND, LPARAM};
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteKeyValueW};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetWindowThreadProcessId, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_ENDSESSION,
@@ -75,13 +87,16 @@ mod windows {
         1
     }
 
-    /// The Electron app's start at sign-in, under its app id.
+    /// The Electron app's start at sign-in, under its app id (`app.setAppUserModelId`, which Electron names it by).
     pub fn remove_electron_login() {
         let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
         let key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
         let value = wide("com.atharv.beekeeper");
         // SAFETY: two strings that end with a 0; a value that is not there is no harm.
-        unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr()) };
+        let done = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr()) };
+        if done != ERROR_SUCCESS && done != ERROR_FILE_NOT_FOUND {
+            eprintln!("The old app still starts at sign-in: error {done}");
+        }
     }
 }
 

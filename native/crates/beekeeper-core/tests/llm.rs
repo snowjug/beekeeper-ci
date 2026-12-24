@@ -1,4 +1,5 @@
 use beekeeper_core::llm::{Provider, base_url, providers};
+use beekeeper_core::local_model::local_model;
 use beekeeper_core::settings::{defaults, patched};
 use serde_json::{Value, json};
 
@@ -89,6 +90,44 @@ fn the_models_are_asked_in_order_each_with_its_own_key() {
         .map(|p| p.id)
         .collect();
     assert_eq!(here, ["local", "ollama"]);
+}
+
+#[test]
+fn the_local_model_is_the_servers_archive_and_the_model_of_each_system() {
+    for (os, arch, archive, server) in [
+        ("windows", "x86_64", "runtime.zip", "llama-server.exe"),
+        ("windows", "aarch64", "runtime.zip", "llama-server.exe"),
+        (
+            "macos",
+            "aarch64",
+            "runtime.tar.gz",
+            "llama-b13368/llama-server",
+        ),
+        (
+            "linux",
+            "x86_64",
+            "runtime.tar.gz",
+            "llama-b13368/llama-server",
+        ),
+    ] {
+        let local = local_model(os, arch).unwrap();
+        assert_eq!(
+            (local.archive.as_str(), local.server.as_str()),
+            (archive, server)
+        );
+        let files: Vec<&str> = local.pack.files.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(files, [archive, local.file.as_str()]);
+        assert_eq!(
+            local.pack.size_bytes,
+            local.pack.files.iter().map(|f| f.bytes).sum::<u64>()
+        );
+        // Each file is fetched over https and checked against its own SHA-256.
+        for file in &local.pack.files {
+            assert!(file.url.starts_with("https://"), "{}", file.url);
+            assert_eq!(file.sha256.len(), 64, "{}", file.name);
+        }
+    }
+    assert!(local_model("linux", "riscv64").is_none());
 }
 
 #[test]

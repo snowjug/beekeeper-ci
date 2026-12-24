@@ -16,6 +16,7 @@ pub mod ipc;
 pub mod listener;
 pub mod listening;
 pub mod llm;
+pub mod local_model;
 pub mod login;
 pub mod pace;
 pub mod packs;
