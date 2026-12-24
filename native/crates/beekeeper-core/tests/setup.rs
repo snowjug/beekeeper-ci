@@ -106,6 +106,15 @@ fn letting_the_model_act_writes_the_switch_and_only_the_confirming_that_was_pick
         open,
         json!({ "ai": { "agentEnabled": false, "localOnly": false } })
     );
+    // Another switch writes nothing about whether the model may act (c-adv 120855 F1).
+    assert_eq!(
+        act_patch(&json!({ "localOnly": true })),
+        Some(json!({ "ai": { "localOnly": true } }))
+    );
+    assert_eq!(
+        act_patch(&json!({ "confirm": "ask" })),
+        Some(json!({ "guardian": { "autonomy": "ask" } }))
+    );
     // The setup offers no level that runs more.
     for input in [
         json!({}),

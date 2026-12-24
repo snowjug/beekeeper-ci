@@ -879,6 +879,13 @@ fn register_shortcut(app: &AppHandle) {
     }
 }
 
+/// Says which shortcuts could not be had, if any.
+fn tell_taken(app: &AppHandle) {
+    if let Some(words) = hotkeys::taken_notice(&hotkey_status(app)) {
+        desk::notify(app, "Shortcut not working", &words);
+    }
+}
+
 /// Lets go of the shortcuts of these settings.
 fn unregister_shortcuts(app: &AppHandle, settings: &Value) {
     for name in SHORTCUTS {
@@ -1025,7 +1032,8 @@ fn take_over(app: &AppHandle) {
         let mut told = false;
         for wait in [0, 15, 60] {
             std::thread::sleep(Duration::from_secs(wait));
-            if electron_runs() {
+            let old = electron_runs();
+            if old {
                 if !told {
                     let why = "The old Beekeeper is still running. Quit it: right-click its icon by the clock, then Quit.";
                     desk::notify(&app, "Beekeeper", why);
@@ -1036,7 +1044,13 @@ fn take_over(app: &AppHandle) {
                 }
             }
             // Also where it was quit before this looked: it may have held them while this app started (c-cor 081924 F2).
-            on_main(&app, register_shortcut);
+            on_main(&app, move |app| {
+                register_shortcut(app);
+                // What another app holds is said at the first look, and after the old one that held some is quit.
+                if wait == 0 || old {
+                    tell_taken(app);
+                }
+            });
         }
     });
 }
@@ -1307,6 +1321,10 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.state::<SystemPlatform>()
         .asks_with(move |question, steps| ask_in_a_window(&asks, question, steps));
     register_shortcut(app);
+    // Where the old app may hold them, `take_over` says it instead.
+    if !takes_over() {
+        tell_taken(app);
+    }
     create_tray(app)?;
     follow_login(app, &app.state::<Shell>().settings());
     take_over(app);

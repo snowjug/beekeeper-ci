@@ -216,7 +216,7 @@ function ActPanel({ setup, status }: { setup: SmartSetupController; status: LlmS
             variant="secondary"
             size="sm"
             disabled={setup.busy}
-            onClick={() => setup.act({ on: true, confirm: 'ask' })}
+            onClick={() => setup.act({ confirm: 'ask' })}
           >
             Ask every step
           </Button>
@@ -224,7 +224,7 @@ function ActPanel({ setup, status }: { setup: SmartSetupController; status: LlmS
             variant="secondary"
             size="sm"
             disabled={setup.busy}
-            onClick={() => setup.act({ on: true, confirm: 'ask-risky' })}
+            onClick={() => setup.act({ confirm: 'ask-risky' })}
           >
             Ask for risky steps
           </Button>
@@ -243,7 +243,7 @@ function ActPanel({ setup, status }: { setup: SmartSetupController; status: LlmS
               { value: 'ask-risky', label: 'Risky steps only' },
             ]}
             onChange={(confirm) => {
-              if (confirm === 'ask' || confirm === 'ask-risky') setup.act({ on: true, confirm });
+              if (confirm === 'ask' || confirm === 'ask-risky') setup.act({ confirm });
             }}
           />
         </div>
@@ -269,7 +269,7 @@ function LocalOnly({ setup, status }: { setup: SmartSetupController; status: Llm
         label="Keep questions on this PC"
         checked={status.localOnly}
         disabled={setup.busy}
-        onChange={(localOnly) => setup.act({ on: status.acts, localOnly })}
+        onChange={(localOnly) => setup.act({ localOnly })}
       />
     </div>
   );

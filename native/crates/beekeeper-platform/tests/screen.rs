@@ -126,6 +126,30 @@ fn sensitive_programs_are_painted_black_in_a_picture() {
 }
 
 #[test]
+fn a_screen_encoded_on_several_threads_reads_back_as_it_was() {
+    for (width, height) in [(1u32, 1u32), (3, 1), (5, 127), (7, 1031)] {
+        // Every value a byte can have, so that the sums wrap, and rows that differ from the one above.
+        let pixels: Vec<u8> = (0..width * height * 4)
+            .map(|at| (at.wrapping_mul(2_654_435_761) >> 13) as u8)
+            .collect();
+        let picture = from_bgrx(width, height, &pixels).unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(&picture.png))
+            .read_info()
+            .unwrap();
+        let mut rgb = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut rgb).unwrap();
+        reader.finish().unwrap();
+        let expected: Vec<u8> = pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|pixel| [pixel[2], pixel[1], pixel[0]])
+            .collect();
+        assert_eq!(rgb, expected, "{width}x{height}");
+    }
+}
+
+#[test]
 fn a_picture_has_the_colours_of_the_screen() {
     // One red and one blue pixel, blue first as the screen gives them.
     let picture = from_bgrx(2, 1, &[0, 0, 255, 0, 255, 0, 0, 0]).unwrap();
