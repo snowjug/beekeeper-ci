@@ -8,10 +8,12 @@ pub mod documents;
 mod http;
 pub mod keys;
 pub mod llm_server;
+mod model;
 pub mod ocr;
 pub mod parse;
 mod process;
 pub mod screen;
+pub mod seal;
 pub mod shortcut;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod sound;
@@ -36,6 +38,8 @@ mod windows_com;
 mod windows_media;
 #[cfg(windows)]
 mod windows_scroll;
+#[cfg(windows)]
+mod windows_selection;
 #[cfg(windows)]
 mod windows_shell;
 #[cfg(windows)]
@@ -62,6 +66,7 @@ use beekeeper_core::apps::{InstalledApp, merge_apps};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::scroll::service::{ScrollSystem, picture_shown};
 use beekeeper_core::scroll::stitch::Frame;
+use beekeeper_core::smart::Post;
 use beekeeper_core::studio::Captures;
 
 pub use clipboard::copy_text;
@@ -130,6 +135,9 @@ pub(crate) struct Front {
     pub pid: u32,
     /// Its program's name.
     pub name: String,
+    /// The window inside it that had the keys (Windows: an edit box, say), else `id`.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub focus: u64,
 }
 
 /// Takes Beekeeper's own windows off the screen while a picture is taken; what it returns brings them back.
@@ -294,9 +302,23 @@ fn is_web(url: &str) -> bool {
         && !url.chars().any(char::is_control)
 }
 
+/// Only a `mailto:` of an address alone is handed to the mail app: no subject, copies or body come with it.
+fn is_mail(link: &str) -> bool {
+    link.strip_prefix("mailto:").is_some_and(|address| {
+        address.contains('@')
+            && !address
+                .chars()
+                .any(|c| c.is_control() || c.is_whitespace() || c == '?' || c == '&')
+    })
+}
+
 impl Platform for SystemPlatform {
     fn open_url(&self, url: &str) -> bool {
         is_web(url) && os::open_url(url)
+    }
+
+    fn open_mail(&self, link: &str) -> bool {
+        is_mail(link) && os::open_url(link)
     }
 
     fn open_in(&self, browser: Browser, url: &str) -> bool {
@@ -305,6 +327,14 @@ impl Platform for SystemPlatform {
 
     fn get_json(&self, url: &str, timeout_ms: u64) -> Result<serde_json::Value, FetchError> {
         http::get_json(url, Duration::from_millis(timeout_ms))
+    }
+
+    fn post_lines(
+        &self,
+        post: &Post,
+        line: &mut dyn FnMut(&str) -> bool,
+    ) -> Result<u16, FetchError> {
+        model::post_lines(post, line)
     }
 
     fn volume(&self) -> Result<Volume, SystemError> {
@@ -393,6 +423,25 @@ impl Platform for SystemPlatform {
     fn note_front(&self) {
         let noted = os::front_window().map(|front| (front, Instant::now()));
         *self.front.lock().unwrap_or_else(PoisonError::into_inner) = noted;
+    }
+
+    fn front_app(&self) -> Option<String> {
+        let front = self.front.lock().unwrap_or_else(PoisonError::into_inner);
+        front
+            .as_ref()
+            .filter(|(_, noted)| noted.elapsed() < NOTE_LIFETIME)
+            .map(|(front, _)| front.name.trim_end_matches(".exe").to_string())
+    }
+
+    fn selected_text(&self) -> Option<String> {
+        let (window, focus) = {
+            let front = self.front.lock().unwrap_or_else(PoisonError::into_inner);
+            front
+                .as_ref()
+                .filter(|(_, noted)| noted.elapsed() < NOTE_LIFETIME)
+                .map(|(front, _)| (front.id, front.focus))?
+        };
+        os::selected_text(window, focus)
     }
 
     fn close_noted(&self) -> Result<String, SystemError> {
@@ -574,6 +623,22 @@ mod tests {
     use beekeeper_core::apps::AppKind;
 
     use super::*;
+
+    #[test]
+    fn only_a_bare_address_goes_to_the_mail_app() {
+        assert!(is_mail("mailto:a.b%25c@example.co.uk"));
+        for no in [
+            "mailto:a@b.com?bcc=c@d.com",
+            "mailto:a@b.com&body=x",
+            "mailto:a@b.com\r\nBcc:c@d.com",
+            "mailto:",
+            "https://example.com",
+            "file:///etc/passwd",
+        ] {
+            assert!(!is_mail(no), "{no}");
+        }
+        assert!(!is_web("mailto:a@b.com"));
+    }
 
     #[test]
     fn the_store_apps_listed_before_stay_and_apps_never_listed_are_told_missing() {

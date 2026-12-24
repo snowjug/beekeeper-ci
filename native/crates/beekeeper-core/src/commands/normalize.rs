@@ -58,6 +58,30 @@ fn collapse(text: &str) -> String {
         .join(" ")
 }
 
+/// `raw` without the wake phrase and the fillers before a request ("hey beekeeper, um, …"), in the case as written;
+/// "can you" stays, as it makes the request a question.
+pub fn after_wake(raw: &str) -> &str {
+    let mut rest = raw.trim_start();
+    'strip: loop {
+        let lower = rest.to_lowercase();
+        let [fillers, _, to, i_want, go_ahead] = &*LEADING_FILLERS;
+        for pattern in [&*WAKE_PREFIX, fillers, to, i_want, go_ahead] {
+            if let Ok(Some(found)) = pattern.find(&lower)
+                && found.end() > 0
+            {
+                // The same characters of the words as written: what is stripped lowercases one for one.
+                let cut = lower[..found.end()].chars().count();
+                rest = rest
+                    .char_indices()
+                    .nth(cut)
+                    .map_or("", |(at, _)| &rest[at..]);
+                continue 'strip;
+            }
+        }
+        return rest;
+    }
+}
+
 pub fn normalize(raw: &str) -> Input {
     let folded: String = ComposingNormalizerBorrowed::new_nfkc()
         .normalize(raw)

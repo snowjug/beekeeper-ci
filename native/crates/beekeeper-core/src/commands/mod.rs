@@ -7,7 +7,6 @@
 
 pub mod assistant;
 pub mod datetime;
-pub mod early;
 pub mod hindi;
 pub mod info;
 pub mod normalize;
@@ -189,6 +188,10 @@ pub fn warm_up() {
     ] {
         parse(text, &context);
     }
+    // The Hindi words and the readings of other scripts.
+    for text in ["volume badha do", "नोटपैड खोलो"] {
+        understand(text, &context);
+    }
 }
 
 /// How long a question of a command waits for its answer.
@@ -229,8 +232,55 @@ impl Candidate {
     }
 }
 
+/// Commands that take the words in quotes letter for letter, so that quoted words are not rewritten for them.
+const READS_QUOTED_TEXT: [&str; 4] = [
+    "clipboard-history",
+    "rename-files",
+    "search-everything",
+    "summarize-document",
+];
+
+patterns! {
+    QUOTED_TEXT = r#"["“”][^"“”]+["“”]"#;
+}
+
+/// What a request means, as the app's `matchOf` reads it: the command of its English rewriting when the words are Hindi
+/// or Hinglish, else of the words as said. The rewritten words are given too, for what reads the words again.
+pub fn understand(text: &str, context: &Context) -> (Option<Intent>, Option<String>) {
+    // Latin words that were heard are not rewritten by their likeness to a Hindi word; Devanagari keeps the slack.
+    let spoken = words::exactly(context.heard && !hindi::has_devanagari(text), || {
+        hindi::normalize_utterance(text)
+    });
+    if !spoken.changed {
+        return (parse(text, context), None);
+    }
+    // The rewriting drops words that say whose a thing is: what the words as said keep to this PC, both readings keep.
+    let keep = this_pc::keeps_said(text);
+    let rewritten = || parse_keeping(&spoken.text, context, keep);
+    let intent = if js::test(&QUOTED_TEXT, text) {
+        let said = parse(text, context);
+        if said
+            .as_ref()
+            .is_some_and(|said| READS_QUOTED_TEXT.contains(&said.id))
+        {
+            said
+        } else {
+            rewritten().or(said)
+        }
+    } else {
+        // The words as said are read only when the rewriting reads nothing: reading Devanagari takes longer.
+        rewritten().or_else(|| parse(text, context))
+    };
+    (intent, Some(spoken.text))
+}
+
 /// The command of a request, or None (the fallback's).
 pub fn parse(text: &str, context: &Context) -> Option<Intent> {
+    parse_keeping(text, context, false)
+}
+
+/// `parse`, where `keep` says that the words keep to this PC whatever this reading of them says.
+fn parse_keeping(text: &str, context: &Context, keep: bool) -> Option<Intent> {
     let input = normalize::normalize(text);
     // Words that are only politeness ("okay", "thank you") are no command, but they may be the words that a command asked
     // for: it alone is given them.
@@ -241,7 +291,7 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
         return None;
     }
     // A search of the user's own things on this PC is never taken by a command that sends words out of it.
-    let local = this_pc::keeps_said(&input.raw);
+    let local = keep || this_pc::keeps_said(&input.raw);
     let read = |input: &Input, only: Option<&str>| {
         words::exactly(context.heard, || {
             if let Some(found) = web::apps::offered_choice(input, context) {

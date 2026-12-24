@@ -1,0 +1,166 @@
+//! What a request may point at: words like "that" put back, and what is kept of the latest requests.
+
+use std::cell::Cell;
+use std::collections::HashSet;
+
+use beekeeper_core::commands::{Context, Turn, parse};
+use beekeeper_core::context::{ActiveApp, RECENT, Recent, Snapshot, points_at_screen, refer_back};
+use chrono::Utc;
+use serde_json::json;
+
+/// The turn that the parser's intent for `words` leaves.
+fn turn(words: &str) -> Turn {
+    let context = Context {
+        now: 0,
+        zone: &Utc,
+        heard: false,
+        turns: &[],
+    };
+    let intent = parse(words, &context).unwrap_or_else(|| panic!("{words}"));
+    Turn {
+        command_id: Some(intent.id.to_string()),
+        slots: intent.slots,
+        context: serde_json::Value::Null,
+        at: 0,
+        request: 0,
+    }
+}
+
+/// What `words` stand for after the requests `before`, parsed: the command and its slots.
+fn after(before: &[&str], words: &str) -> Option<(&'static str, serde_json::Value)> {
+    let turns: Vec<Turn> = before.iter().map(|words| turn(words)).collect();
+    let written = refer_back(words, &turns)?;
+    let context = Context {
+        now: 0,
+        zone: &Utc,
+        heard: false,
+        turns: &turns,
+    };
+    let intent = parse(&written, &context).unwrap_or_else(|| panic!("{written}"));
+    Some((intent.id, intent.slots))
+}
+
+#[test]
+fn that_is_what_was_just_searched_played_or_opened() {
+    let (id, slots) = after(&["search for lofi beats"], "open that in brave").unwrap();
+    assert_eq!(id, "web-search");
+    assert_eq!(slots["query"], "lofi beats");
+    assert_eq!(slots["browser"], "brave");
+
+    // The engine stays, and a command that opens nothing is passed over.
+    let (id, slots) = after(
+        &["search google for rust traits", "what time is it"],
+        "do the same in chrome",
+    )
+    .unwrap();
+    assert_eq!(
+        (id, slots["engine"].as_str()),
+        ("web-search", Some("google"))
+    );
+    assert_eq!(slots["query"], "rust traits");
+
+    let (id, slots) = after(&["search for lofi"], "play that on youtube").unwrap();
+    assert_eq!((id, slots["query"].as_str()), ("youtube", Some("lofi")));
+
+    let (id, slots) = after(&["play jazz on youtube"], "open it in edge").unwrap();
+    assert_eq!(id, "youtube");
+    assert_eq!(slots["browser"], "edge");
+
+    let (id, slots) = after(&["open github.com/anthropics"], "open that in firefox").unwrap();
+    assert_eq!(id, "open-website");
+    assert_eq!(slots["url"], "https://github.com/anthropics");
+
+    let (id, slots) = after(&["open gmail"], "open it in brave").unwrap();
+    assert_eq!(id, "open-website");
+    assert_eq!(slots["host"], "mail.google.com");
+}
+
+#[test]
+fn other_words_are_left_as_they_are() {
+    assert_eq!(after(&["search for lofi"], "open notepad in brave"), None);
+    assert_eq!(after(&["search for lofi"], "open that"), None);
+    assert_eq!(after(&["what time is it"], "open that in brave"), None);
+    // Nothing to open in a browser: an app that is no site.
+    assert_eq!(after(&["open notepad"], "open that in brave"), None);
+    assert_eq!(refer_back("open that in brave", &[]), None);
+}
+
+#[test]
+fn the_latest_exchanges_are_kept_in_the_order_asked() {
+    let mut recent = Recent::default();
+    let card = json!([{ "kind": "text", "title": "Done", "sensitive": false }]);
+    let cards = card.as_array().unwrap();
+    for request in [2, 1, 3] {
+        recent.push(request, &format!("request {request}"), cards);
+    }
+    let said: Vec<String> = recent.exchanges().into_iter().map(|row| row.said).collect();
+    assert_eq!(said, ["request 1", "request 2", "request 3"]);
+    for request in 4..=20 {
+        recent.push(request, "more", cards);
+    }
+    assert_eq!(recent.exchanges().len(), RECENT);
+
+    let private = json!([{ "kind": "text", "title": "Secret", "sensitive": true }]);
+    recent.push(
+        21,
+        "Search my PC for the payroll file",
+        private.as_array().unwrap(),
+    );
+    let last = recent.exchanges().pop().unwrap();
+    assert_eq!((last.answered.as_str(), last.keeps_here), ("", true));
+
+    recent.forget(&HashSet::from([21]));
+    assert_eq!(recent.exchanges().pop().unwrap().said, "more");
+    let cleared = recent.cleared();
+    recent.clear();
+    assert!(recent.exchanges().is_empty());
+    assert_ne!(recent.cleared(), cleared);
+}
+
+#[test]
+fn a_password_manager_in_front_is_not_named() {
+    let recent = Recent::default();
+    for front in ["KeePassXC", "1Password.exe", "Bitwarden"] {
+        assert_eq!(ActiveApp::new(front), None, "{front}");
+    }
+    let shot = Snapshot::take(Some("Code"), &recent);
+    assert_eq!(shot.app.map(|app| app.name), Some("Code".to_string()));
+    assert_eq!(Snapshot::take(None, &recent).app, None);
+}
+
+#[test]
+fn the_selection_is_read_only_when_the_words_point_at_the_screen() {
+    for words in [
+        "what does this mean?",
+        "summarise the selected text",
+        "isko translate karo",
+        "इसे हिंदी में बताओ।",
+        "translate that",
+    ] {
+        assert!(points_at_screen(words, false), "{words}");
+    }
+    for words in [
+        "what's the weather this week",
+        "shut down this pc",
+        "open youtube",
+    ] {
+        assert!(!points_at_screen(words, false), "{words}");
+    }
+    // Something was said before: "that" means it, not the screen.
+    assert!(!points_at_screen("open that in brave", true));
+
+    let read = |front: &str, words: &str| {
+        let calls = Cell::new(0);
+        let shot = Snapshot::take(Some(front), &Recent::default()).with_selection(words, || {
+            calls.set(calls.get() + 1);
+            Some("bonjour".to_string())
+        });
+        (calls.get(), shot.selection)
+    };
+    assert_eq!(
+        read("Code", "what does this mean"),
+        (1, Some("bonjour".into()))
+    );
+    assert_eq!(read("Code", "open youtube"), (0, None));
+    assert_eq!(read("KeePassXC", "what does this mean"), (0, None));
+}

@@ -144,6 +144,10 @@ fn ask_about(
         confirms: &Mutex::default(),
         ticket: &Stops::default().request(),
         last_answer: None,
+        recent: &Mutex::default(),
+        conversation: 0,
+        memory: &Mutex::default(),
+        memory_on: false,
     };
     answer(id, Some(&intent), &run)
 }

@@ -103,6 +103,8 @@ enum Control {
     Gone(u64),
     Chunk(u64, Vec<f32>),
     Lost(u64, String),
+    /// The hub is dropped.
+    Stop,
 }
 
 /// One listener's audio; dropping it stops it.
@@ -132,6 +134,12 @@ impl Drop for Guard {
 
 pub struct Hub {
     control: Sender<Control>,
+}
+
+impl Drop for Hub {
+    fn drop(&mut self) {
+        let _ = self.control.send(Control::Stop);
+    }
 }
 
 impl Hub {
@@ -237,6 +245,7 @@ impl<S: Source> Running<S> {
                         self.close();
                     }
                 }
+                Ok(Control::Stop) => return,
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }

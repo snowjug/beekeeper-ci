@@ -1875,6 +1875,11 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   that it or the Electron app downloaded and checked. A page's recording is taken only while the microphone is allowed,
   at most a minute of it, and is not kept or written anywhere.
 - A page is given the microphone only while it is allowed and you see it listen: the bar while it is shown, the
+  dictation pill while a dictation records, and the first-run screen's microphone test; never a camera or the screen.
+  The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded, so nothing it records
+  outlives the dictation. The bar's page, once given the microphone, is loaded anew after the bar is hidden and its
+  reply has been said, at the latest after a minute, which ends any stream it kept. Switching the microphone off hides
+  the bar and loads these pages anew at once, which ends a recording.
   dictation pill while a dictation records, and the microphone tests of the first-run screen and the settings; never a
   camera or the screen. The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded,
   so nothing it records outlives the dictation. Switching the microphone off hides the bar and loads these pages anew,
@@ -1890,7 +1895,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   of its list of known sites by name, or the http(s) address that a request names ("open example.com"), in the default
   browser or the one that the request names, whose own program is started with the address. While it runs as
   administrator, the desktop's Explorer, which runs as the user, is asked to open apps (built-in programs too),
-  addresses, files and the named browser, so that they do not run as administrator.
+  addresses, files and the named browser, so that they do not run as administrator; where it cannot be asked, nothing
+  is opened.
 - On Windows it calls the system itself: Core Audio for the volume, WMI for the brightness, the registry for the theme,
   the media session, the windows and the Start menu. No script or program is started to carry out a command, except
   `shutdown.exe` to shut down or restart.
@@ -1905,6 +1911,15 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   done in read-only mode.
 - It saves the last 200 requests, with a line of each answer, in its own `history.json`, only while "Save conversation
   history" is on and no private session is, at both the start and the end of the request; the bar may list, delete and
+  clear them and bring one back with the Up arrow. What a cleared history or a deleted row said, and what was said in a
+  private session once it ends, is forgotten by the follow-ups too ("copy that", "repeat that", a question that waits).
+- "Remember that …" keeps one sentence, never a password, PIN, key or token (the Electron app's check), in its own
+  `memory.bin`, sealed for your Windows user (DPAPI); on Windows only for now, only while Settings > Memory is on, and
+  not in a private session or read-only mode. What is said to the memory goes to no history, follow-up, search or model,
+  and what it holds is never read aloud.
+- It starts at sign-in only when you tick that in its tray, under its own name ("Beekeeper Rust"): in your Run key on
+  Windows, in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; unticked, the entry is removed. No page can ask
+  for it.
   clear them and bring one back with the Up arrow, and the settings window may clear them. What a cleared history or a
   deleted row said, and what was said in a private session once it ends, is forgotten by the follow-ups too ("copy that",
   "repeat that", a question that waits). The Clear buttons of the history (in the bar and in Settings > Privacy) and of
@@ -1931,7 +1946,12 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   written. None is taken while "Black out sensitive programs" is on, which this version cannot do yet.
 - Capture Studio gets the picture in memory and may only act on it: copy it, save it or its edit into the screenshots
   folder (an edit never over the picture as taken), move those files to the bin, and set it as the wallpaper (never in
-  read-only mode; a copy that did not become the wallpaper is not kept).
+  read-only mode; a copy that did not become the wallpaper is not kept). A button pressed while the capture still writes
+  its files does nothing if "stop" comes while it waits.
+- Circle to Search reads the picture of the screen on this PC. Its actions, the automatic one of the settings too, copy,
+  save (into Pictures/Beekeeper), open Bing or a link, and set a reminder only as long as the overlay is open and no Esc
+  or "stop" came since it was asked for; in read-only mode none of them does (a sum is still shown, not copied). A link
+  in the text opens only as a web address, an e-mail address only as a draft to that address alone.
 - "Scroll capture" turns the mouse wheel only over the window of the picture, brought to the front, and takes only that
   window's part of the screen. It never scrolls a program of the built-in list (password managers, shells, the registry
   editor) or one that a rule says "never" (its title words matched as the Electron app matches them, and held to be

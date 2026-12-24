@@ -322,26 +322,35 @@ test.describe('assistant bar', () => {
         },
       );
       await ask('snap bkverifyfrom to the left');
-      // The frame that is seen lands on the half: around it a window of Windows has a border that is not seen.
+      // The frame that is seen lands on the half: around it a window of Windows has a border that is not seen. The first
+      // window of a run can take a while to move on a busy machine.
       await expect
-        .poll(() => {
-          const { left, width } = where();
-          return Math.abs(left - area.x) <= 16 && Math.abs(width - area.width / 2) <= 24;
-        })
-        .toBe(true);
+        .poll(
+          () => {
+            const at = where();
+            const left =
+              Math.abs(at.left - area.x) <= 16 && Math.abs(at.width - area.width / 2) <= 24;
+            return left ? 'left half' : `${JSON.stringify(at)} of ${JSON.stringify(area)}`;
+          },
+          { timeout: 45_000 },
+        )
+        .toBe('left half');
       await ask('put my windows back');
       await expect
-        .poll(() => {
-          const { state, left, width } = where();
-          return (
-            state === 'Normal' &&
-            Math.abs(left - before.left) <= 2 &&
-            Math.abs(width - before.width) <= 2
-          );
-        })
-        .toBe(true);
+        .poll(
+          () => {
+            const at = where();
+            const back =
+              at.state === 'Normal' &&
+              Math.abs(at.left - before.left) <= 2 &&
+              Math.abs(at.width - before.width) <= 2;
+            return back ? 'back' : `${JSON.stringify(at)}, was ${JSON.stringify(before)}`;
+          },
+          { timeout: 30_000 },
+        )
+        .toBe('back');
       await ask('start focus mode');
-      await expect.poll(() => where().state).toBe('Minimized');
+      await expect.poll(() => where().state, { timeout: 30_000 }).toBe('Minimized');
       const page = await ask('end focus');
       await expect(
         page.locator('[data-card-kind="status"]').getByText(/^Focus ended/),

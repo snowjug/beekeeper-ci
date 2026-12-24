@@ -3,8 +3,10 @@
 
 use crate::actions::Ticket;
 use crate::apps::InstalledApp;
+use crate::llm::Provider;
 use crate::processes::RunningProcess;
 use crate::scroll::service::Shown;
+use crate::smart::Post;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
@@ -110,6 +112,27 @@ impl Browser {
 pub trait Platform {
     /// Opens an http(s) address in the default browser; false when it could not.
     fn open_url(&self, url: &str) -> bool;
+    /// The saved key of a model server ("openai" or "llm:<id>") for its address.
+    fn model_key(&self, _name: &str, _address: &str) -> Option<String> {
+        None
+    }
+    /// The model server that the app runs itself, while it does.
+    fn own_model(&self) -> Option<Provider> {
+        None
+    }
+    /// Posts the request and gives each line of the answer to `line` as it comes, until it says false or the request is
+    /// stopped; the HTTP status.
+    fn post_lines(
+        &self,
+        _post: &Post,
+        _line: &mut dyn FnMut(&str) -> bool,
+    ) -> Result<u16, FetchError> {
+        Err(FetchError::Network)
+    }
+    /// Opens a draft in the mail app: `link` is a `mailto:` of an address alone; false when it could not.
+    fn open_mail(&self, _link: &str) -> bool {
+        false
+    }
     /// Opens an http(s) address in the named browser; false when it is not on this PC or did not start.
     fn open_in(&self, _browser: Browser, _url: &str) -> bool {
         false
@@ -230,6 +253,14 @@ pub trait Platform {
     }
     /// Notes the window that has the keys, before the bar takes them: "this window" is it.
     fn note_front(&self) {}
+    /// The program of the noted window, while the note is fresh: a model is told what the user was looking at.
+    fn front_app(&self) -> Option<String> {
+        None
+    }
+    /// The text selected in the noted window, while the note is fresh; the clipboard is not touched.
+    fn selected_text(&self) -> Option<String> {
+        None
+    }
     /// Asks the noted window to close, as its close button does: its program's name. The error says why not.
     fn close_noted(&self) -> Result<String, SystemError> {
         Err(SystemError::new(

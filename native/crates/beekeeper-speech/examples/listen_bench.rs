@@ -17,6 +17,7 @@ use beekeeper_core::commands::{self, Context};
 use beekeeper_core::hotwords::hotwords;
 use beekeeper_core::listener::WakeListener;
 use beekeeper_core::listening::{Event, Listening, Mode, judge};
+use beekeeper_speech::engine::threads;
 use beekeeper_speech::online::Online;
 use beekeeper_speech::vosk::{Model, Vosk};
 use chrono::Utc;
@@ -33,7 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     };
     let loading = Instant::now();
-    let online = Online::load(Path::new(library), Path::new(folder), 4)?;
+    let online = Online::load(Path::new(library), Path::new(folder), threads())?;
     let wake = match rest {
         [library, model] => Some(Vosk::load(Path::new(library))?.model(Path::new(model))?),
         _ => None,
@@ -45,41 +46,51 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     names.extend(site_names().map(|name| name as &str));
     let hotwords = hotwords(names);
     let mut ends = Vec::new();
-    println!("wake_ms\tpartial_ms\tlikely_ms\tend_ms\tcommand\twords\tfile");
+    let mut waits = Vec::new();
+    let mut decodes = Vec::new();
+    println!("wake_ms\tpartial_ms\tlikely_ms\tend_ms\twait_ms\tdecode_ms\tcommand\twords\tfile");
     for line in std::io::stdin().lock().lines() {
         let file = PathBuf::from(line?);
         let (audio, rate) = read(&file)?;
         let timed = time(&audio, rate, &online, wake.as_ref(), &hotwords)?;
         let id = command(&timed.words);
-        if let (Some(_), Some(end)) = (id, timed.end) {
+        if let (Some(_), Some(end), Some(wait)) = (id, timed.end, timed.wait) {
             ends.push(end);
+            waits.push(wait);
+            decodes.push(timed.decode);
         }
         let ms = |value: Option<i64>| value.map_or("-".to_string(), |v| v.to_string());
         println!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             ms(timed.wake),
             ms(timed.partial),
             ms(timed.likely),
             ms(timed.end),
+            ms(timed.wait),
+            timed.decode,
             id.unwrap_or("-"),
             timed.words,
             file.display()
         );
     }
-    ends.sort_unstable();
-    let Some(&median) = ends.get(ends.len() / 2) else {
+    if ends.is_empty() {
         eprintln!("no command was heard");
         std::process::exit(1);
-    };
-    let p90 = ends[ends.len() * 9 / 10];
+    }
+    let ends_count = ends.len();
+    let [end, wait, decode] = [ends, waits, decodes].map(|mut times| {
+        times.sort_unstable();
+        (times[times.len() / 2], times[times.len() * 9 / 10])
+    });
     println!(
-        "last word to decision, {} commands: median {median} ms, p90 {p90} ms",
-        ends.len()
+        "{} commands, median and p90: last word to decision {} and {} ms; of it, silence waited for {} and {} ms; longest \
+         decode {} and {} ms",
+        ends_count, end.0, end.1, wait.0, wait.1, decode.0, decode.1
     );
     if let Some(budget) = std::env::var("BEEKEEPER_LATENCY_BUDGET_MS")
         .ok()
         .and_then(|b| b.parse::<i64>().ok())
-        && median > budget
+        && end.0 > budget
     {
         eprintln!("over the budget of {budget} ms");
         std::process::exit(1);
@@ -139,6 +150,10 @@ struct Timed {
     likely: Option<i64>,
     /// From the last word to the decision.
     end: Option<i64>,
+    /// The same without the time decoding took: the silence waited for.
+    wait: Option<i64>,
+    /// The longest time one chunk of audio took (a flush, mostly).
+    decode: i64,
     words: String,
 }
 
@@ -188,7 +203,9 @@ fn time(
         clock = f64::max(clock, arrived);
         let reading = Instant::now();
         let events = listening.push(chunk, rate, &judge);
-        clock += reading.elapsed().as_secs_f64();
+        let took = reading.elapsed().as_secs_f64();
+        clock += took;
+        timed.decode = timed.decode.max(ms(took));
         for event in events {
             match event {
                 Event::Partial(words) if !words.is_empty() && timed.partial.is_none() => {
@@ -197,6 +214,7 @@ fn time(
                 Event::Likely(_) => timed.likely = Some(ms(clock - end)),
                 Event::Final(words) => {
                     timed.end = Some(ms(clock - end));
+                    timed.wait = Some(ms(arrived - end));
                     timed.words = words;
                 }
                 _ => {}

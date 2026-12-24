@@ -133,6 +133,7 @@ const NATIVE_PAGES: ReadonlySet<SettingsPage> = new Set<SettingsPage>([
   'capture',
   'dictation',
   'ai',
+  'memory',
   'privacy',
   'guardian',
   'about',

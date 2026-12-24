@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { NetworkList } from '@renderer/settings/sections/privacy/NetworkList';
 import { DESKDIVE_WINDOWS_X64 } from '@shared/hive/engine';
 
@@ -25,6 +25,7 @@ const TITLE_OF: Readonly<Record<string, string>> = {
   Dictionary: 'Dictionary',
   'Natural voice': 'Natural voice download',
   'Whisper recognition': 'Whisper speech models',
+  'Live listening (Rust app)': 'Listening model download',
   'Light voice model': 'Voice model download',
   'Screen engine': 'Screen engine download',
   'Web search / translate': 'Web search, Translate and websites',
@@ -65,12 +66,20 @@ describe('the list of what can use the internet, in Settings > Privacy', () => {
   it('has an entry for every row of the table of PRIVACY.md, and a row that has none fails here', () => {
     const rows = privacyRows();
     expect(rows.length).toBeGreaterThan(10);
-    const titles = titlesOf(shown());
-    for (const row of rows) {
+    const listed = (row: string, titles: string[]): void => {
       const title = TITLE_OF[row];
       expect(title, `PRIVACY.md lists "${row}" and the page has no name for it`).toBeDefined();
       expect(titles, `the page does not list "${title ?? row}"`).toContain(title);
-    }
+    };
+    const rustOnly = rows.filter((row) => row.endsWith('(Rust app)'));
+    const titles = titlesOf(shown());
+    for (const row of rows.filter((row) => !rustOnly.includes(row))) listed(row, titles);
+    // What the Rust app alone does is on its page.
+    cleanup();
+    vi.stubEnv('VITE_NATIVE', '1');
+    const native = titlesOf(shown());
+    for (const row of rustOnly) listed(row, native);
+    vi.unstubAllEnvs();
   });
 
   it('says that a language model that the user adds is sent the question, the instructions and the circled image, and that a model in the cloud is not asked when the questions are kept on this PC', () => {
