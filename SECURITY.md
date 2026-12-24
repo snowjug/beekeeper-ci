@@ -1866,7 +1866,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - A page is given the microphone only while it is allowed and you see it listen: the bar while it is shown, the
   dictation pill while a dictation records, and the first-run screen's microphone test; never a camera or the screen.
   The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded, so nothing it records
-  outlives the dictation. Switching the microphone off hides the bar and loads these pages anew, which ends a recording.
+  outlives the dictation. The bar's page, once given the microphone, is loaded anew after the bar is hidden and its
+  reply has been said, at the latest after a minute, which ends any stream it kept. Switching the microphone off hides
+  the bar and loads these pages anew at once, which ends a recording.
 - Dictation types only into the window that had the keyboard when it started, never into Beekeeper, stops when that
   changes or the microphone is switched off, and waits for the shortcut's keys to be let go; what it may not type is left
   on the clipboard (nothing once the microphone is off). It types into no elevated window, unless Beekeeper itself runs

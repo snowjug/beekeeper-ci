@@ -126,9 +126,16 @@ pub async fn ipc_slow(
             }
             "assistant:submit" => {
                 latency::reached("asked");
+                let shell = app.state::<Shell>();
+                let _replying = shell.replying();
                 let answered = ask::answer(&app, &channel, &input);
                 latency::reached("acted");
                 answered
+            }
+            "assistant:confirm" => {
+                let shell = app.state::<Shell>();
+                let _replying = shell.replying();
+                ask::answer(&app, &channel, &input)
             }
             _ => ask::answer(&app, &channel, &input),
         }
@@ -146,9 +153,13 @@ pub async fn speech_synthesize(
 ) -> Result<Response, String> {
     allow(window.label(), "speech:synthesize")?;
     let request = speak_request(&input).ok_or("Invalid input for speech:synthesize")?;
-    let audio = tauri::async_runtime::spawn_blocking(move || speech::synthesize(&app, &request))
-        .await
-        .map_err(|_| "The request did not finish".to_string())??;
+    let audio = tauri::async_runtime::spawn_blocking(move || {
+        let shell = app.state::<Shell>();
+        let _replying = shell.replying();
+        speech::synthesize(&app, &request)
+    })
+    .await
+    .map_err(|_| "The request did not finish".to_string())??;
     Ok(Response::new(audio))
 }
 
@@ -316,7 +327,10 @@ pub fn ipc(
             shell.set_pinned(input["pinned"].as_bool().unwrap_or(false));
             Value::Null
         }
-        "assistant:setSpeaking" => Value::Null,
+        "assistant:setSpeaking" => {
+            shell.set_speaking(input["speaking"] == true);
+            Value::Null
+        }
         "voice:micActive" => {
             if input["active"] == true {
                 latency::reached("listening");
