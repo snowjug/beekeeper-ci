@@ -25,9 +25,10 @@ All notable changes to Beekeeper are documented here. The format follows
   can go to a model (your own key, kept in the system's key store, Ollama, or a small one on your PC), chosen in its
   first-run screen or Settings > AI, which acts only while "Plan tasks" is on and as Guardian allows. A command you often
   say as it stands runs as soon as you stop (read from your saved history, so private sessions and Clear forget it). A
-  release adds its own installer (`Beekeeper-Rust-Setup`), which takes the Electron app's place and updates itself. Much
-  is not ported yet, and the Electron installer still ships that app; what works and what does not is in
-  [native/PARITY.md](native/PARITY.md). Unit-tested and smoke-tested on Linux; not tried by a person.
+  release adds its own installer (`Beekeeper-Rust-Setup`), which takes the Electron app's place (its settings, notes and
+  saved keys come along) and updates itself. Much is not ported yet, and the Electron installer still ships that app; what
+  works and what does not is in [native/PARITY.md](native/PARITY.md). Unit-tested and smoke-tested on Linux; not tried by
+  a person.
 - **Extend a screenshot.** Capture Studio has a **Scroll capture** button: it scrolls the window under the picture and stitches what comes next into one long picture (a sticky header appears once), until the page ends,
   you press Esc, move the mouse or press a key; when something else ends it, it says **Not the whole page**. The edges of the preview can now be dragged (or moved with the arrow keys): cut it narrower, or widen and
   heighten it again up to the whole screen that was taken. A long picture is edited at a readable width, scrolled in. Scroll capture is unit-tested and has

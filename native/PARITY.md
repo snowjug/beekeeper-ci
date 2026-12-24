@@ -91,7 +91,9 @@ quit (the released 1.1.1 saves nothing when told that the session ends). On its 
 runs, it copies nothing, asks you to quit it (right-click its tray icon, then Quit) and starts by itself once it is
 gone. It then removes the Electron app's start at sign-in (once this app's is registered, if the setting wants one); an
 Electron app that runs anyway is named in a notice, and the shortcuts are taken once it is quit. The settings file is
-shared; notes, timers and history are copied once, from the files the Electron app left. The Clear buttons of the
+shared; notes, timers and history are copied once, from the files the Electron app left. So are the saved keys of your
+models (Azure and the ones you added): Windows opens them for you, and they go into the Credential Manager, each for the
+address it was saved for (a key added to the Electron app later isn't copied). The Clear buttons of the
 history (bar and Settings) and of the notes (Settings) also delete the Electron app's copy.
 
 ## Settings
