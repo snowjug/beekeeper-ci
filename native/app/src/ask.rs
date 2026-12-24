@@ -29,6 +29,7 @@ fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machin
     let shell = app.state::<Shell>();
     let read_only_now = || shell.read_only();
     let keeps_history = || shell.keeps_history();
+    let private_now = || shell.private();
     let machine = Machine {
         now: Utc::now().timestamp_millis(),
         zone: &Local,
@@ -44,7 +45,7 @@ fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machin
         last_answer: &desk.last_answer,
         recent: &desk.recent,
         memory: &desk.memory,
-        private: shell.private(),
+        private_now: &private_now,
         save: &save,
         read_only_now: &read_only_now,
         confirms: &desk.confirms,

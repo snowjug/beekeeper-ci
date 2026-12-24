@@ -331,8 +331,8 @@ pub struct Machine<'a> {
     pub recent: &'a Mutex<Recent>,
     /// What the user asked to be remembered.
     pub memory: &'a Mutex<Memory>,
-    /// A private session is on.
-    pub private: bool,
+    /// A private session is on now: one may begin while a request waits.
+    pub private_now: &'a dyn Fn() -> bool,
     /// Writes what changed of the timers and notes; false when some of it is not on the disk.
     pub save: &'a dyn Fn() -> bool,
     /// Read-only mode as the settings are now: it may be switched on while a request waits.
@@ -505,26 +505,25 @@ fn remembered(
     {
         return None;
     }
-    let ticket = machine.ticket;
-    let answer = lock(machine.memory).answer(
+    let mut memory = lock(machine.memory);
+    // Looked at now that its turn has come: it may have waited behind another change.
+    let answer = memory.answer(
         &request,
         &memory::Asked {
             now: machine.now,
             enabled: settings["memory"]["enabled"] == true,
-            private: machine.private,
+            private: (machine.private_now)(),
             read_only: read_only(),
             new_id: machine.new_id,
+            ended: &|| machine.ticket.ended(),
         },
     )?;
-    let outcome = if ticket.ended() {
-        Outcome::default()
-    } else {
-        Outcome {
-            cards: answer.cards,
-            speech: Some(answer.speech),
-            ..Outcome::default()
-        }
+    drop(memory);
+    let mut outcome = Outcome {
+        cards: answer.cards,
+        ..Outcome::default()
     };
+    outcome.speech = (!answer.speech.is_empty()).then_some(answer.speech);
     Some(outcome.into_submit_result(&(machine.new_id)()))
 }
 

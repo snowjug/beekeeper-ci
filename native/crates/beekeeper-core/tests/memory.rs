@@ -93,9 +93,42 @@ fn asked(memory: &mut Memory, words: &str, now: i64) -> Option<String> {
             private: false,
             read_only: false,
             new_id: &new_id,
+            ended: &|| false,
         },
     )?;
     Some(answer.cards[0].to_string())
+}
+
+#[test]
+fn a_request_stopped_while_it_waited_changes_and_shows_nothing() {
+    let file = Held::default();
+    let mut memory = Memory::new(Box::new(file.clone()));
+    asked(&mut memory, "remember that A is one", 1);
+    asked(&mut memory, "what do you remember", 2);
+    let kept = file.0.lock().unwrap().bytes.clone();
+    for words in [
+        "forget number 1",
+        "remember that B is two",
+        "what do you remember",
+    ] {
+        let answer = memory.answer(
+            &parse(words).unwrap(),
+            &Asked {
+                now: 3,
+                enabled: true,
+                private: false,
+                read_only: false,
+                new_id: &|| "1".to_string(),
+                ended: &|| true,
+            },
+        );
+        assert_eq!(
+            answer.map(|answer| answer.cards),
+            Some(Vec::new()),
+            "{words}"
+        );
+    }
+    assert_eq!(file.0.lock().unwrap().bytes, kept);
 }
 
 #[test]

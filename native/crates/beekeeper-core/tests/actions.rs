@@ -607,7 +607,7 @@ fn with_machine<T>(
         last_answer: &kept.last_answer,
         recent: &kept.recent,
         memory: &kept.memory.0,
-        private: kept.private,
+        private_now: &|| kept.private,
         save: &|| !kept.full_disk && !kept.held_once.replace(false),
         read_only_now,
         confirms: &kept.confirms,
@@ -785,6 +785,18 @@ fn what_is_said_to_the_memory_goes_nowhere_else() {
     // Off: nothing is kept or shown.
     let off = send(&fake, &kept, "remember that tea is at five", &json!({}));
     assert_eq!(off["cards"][0]["title"], "Memory is off");
+
+    // Ended while it waited for the memory (Esc, or a newer request): nothing is forgotten.
+    let ticket = kept.stops.request();
+    kept.stops.stop();
+    let words = json!({ "text": "forget number 1", "source": "text" });
+    let late = with_machine(&fake, &kept, &ticket, &|| false, |machine| {
+        submit(&words, &on, machine)
+    })
+    .unwrap();
+    assert_eq!(late["cards"], json!([]), "{late}");
+    let still = send(&fake, &kept, "what do you remember", &on);
+    assert!(still.to_string().contains("kettle"), "{still}");
 }
 
 #[test]

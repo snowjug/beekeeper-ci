@@ -17,7 +17,7 @@ const SHOWN_FOR_MS: i64 = 5 * 60_000;
 /// How many memories one card lists; the rest are in the settings.
 const LISTED: usize = 10;
 
-/// What a request is answered under, as it is asked.
+/// What a request is answered under, as it is asked: looked at once its turn at the memory has come.
 pub struct Asked<'a> {
     pub now: i64,
     /// Settings > Memory.
@@ -25,9 +25,11 @@ pub struct Asked<'a> {
     pub private: bool,
     pub read_only: bool,
     pub new_id: &'a dyn Fn() -> String,
+    /// Esc, "stop" or a newer request ended this one.
+    pub ended: &'a dyn Fn() -> bool,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Answer {
     pub cards: Vec<Value>,
     /// Never what is remembered: a voice may be a service in the cloud.
@@ -231,10 +233,17 @@ impl Memory {
     }
 
     /// The answer, or None when it is not the memory's to give: "forget that" with nothing of it shown is left to what
-    /// dismisses the bar.
+    /// dismisses the bar. A request that was ended while it waited changes nothing and says nothing, and one that ends
+    /// after its change is not what "that" or a number may mean.
     pub fn answer(&mut self, request: &Request, asked: &Asked) -> Option<Answer> {
+        if (asked.ended)() {
+            return Some(Answer::default());
+        }
         let mut said = Said::default();
         let answer = self.dispatch(request, asked, &mut said);
+        if (asked.ended)() {
+            return Some(Answer::default());
+        }
         if let Some(listed) = said.listed {
             self.listed = listed;
         }
