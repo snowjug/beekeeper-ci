@@ -1,6 +1,7 @@
-//! Typing into the window that has the keyboard on X11: its characters are put on unused keys, whatever the layout, and
-//! pressed through XTest.
+//! Typing into the window that has the keyboard on X11, through XTest: with the layout's own keys where it gives a
+//! character, and with that character put on an unused key where it does not.
 
+use std::collections::HashMap;
 use std::thread;
 use std::time::Duration;
 
@@ -8,8 +9,10 @@ use beekeeper_core::dictation::controller::Target;
 use beekeeper_core::dictation::{Key, keys, privileged};
 use x11rb::connection::Connection;
 use x11rb::protocol::res::{ClientIdMask, ClientIdSpec, ConnectionExt as _};
+use x11rb::protocol::xkb::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ConnectionExt as _, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, Keycode, Window,
+    Atom, AtomEnum, ConnectionExt as _, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, Keycode, ModMask,
+    Window,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -24,6 +27,8 @@ const HELD_LOOK_MS: u64 = 25;
 /// Time for the window to take a new keyboard mapping, and between two keys.
 const MAPPED: Duration = Duration::from_millis(12);
 const BETWEEN: Duration = Duration::from_millis(2);
+/// Time for the window to read the keys of a mapping before it changes.
+const READ: Duration = Duration::from_millis(60);
 
 pub(crate) struct X11Typing {
     connection: RustConnection,
@@ -32,6 +37,9 @@ pub(crate) struct X11Typing {
     pid: Atom,
     /// Whether the server tells a client's process (XRes 1.2).
     client_ids: bool,
+    /// Whether the server tells the layout in use (XKB).
+    xkb: bool,
+    shift: Option<Keycode>,
     /// Shift, Control, Mod1 and Mod4: what would turn typing into shortcuts.
     modifiers: Vec<Keycode>,
 }
@@ -53,8 +61,19 @@ impl X11Typing {
             .ok()
             .and_then(|c| c.reply().ok())
             .is_some_and(|version| (version.server_major, version.server_minor) >= (1, 2));
+        let xkb = connection
+            .xkb_use_extension(1, 0)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .is_some_and(|reply| reply.supported);
         let mapping = connection.get_modifier_mapping().ok()?.reply().ok()?;
         let each = usize::from(mapping.keycodes_per_modifier());
+        let shift = mapping
+            .keycodes
+            .iter()
+            .take(each)
+            .copied()
+            .find(|&code| code != 0);
         // Of the eight modifiers: Shift (0), Control (2), Mod1 (3, Alt) and Mod4 (6, Super).
         let modifiers = [0, 2, 3, 6]
             .iter()
@@ -68,6 +87,8 @@ impl X11Typing {
             active,
             pid,
             client_ids,
+            xkb,
+            shift,
             modifiers,
         })
     }
@@ -190,13 +211,60 @@ impl X11Typing {
         Some(())
     }
 
-    fn press(&self, code: Keycode) -> Option<()> {
-        for event in [KEY_PRESS_EVENT, KEY_RELEASE_EVENT] {
+    fn press(&self, code: Keycode, shift: Option<Keycode>) -> Option<()> {
+        let down = shift.map(|shift| (KEY_PRESS_EVENT, shift));
+        let up = shift.map(|shift| (KEY_RELEASE_EVENT, shift));
+        let keys = [(KEY_PRESS_EVENT, code), (KEY_RELEASE_EVENT, code)];
+        for (event, code) in down.into_iter().chain(keys).chain(up) {
             self.connection
                 .xtest_fake_input(event, code, 0, x11rb::NONE, 0, 0, 0)
                 .ok()?;
         }
         self.connection.flush().ok()
+    }
+
+    /// Whether the first layout is the one in use and Caps Lock is off; false where that cannot be asked.
+    fn first_layout(&self) -> bool {
+        self.xkb
+            && self
+                .connection
+                .xkb_get_state(u16::from(xkb::ID::USE_CORE_KBD))
+                .ok()
+                .and_then(|c| c.reply().ok())
+                .is_some_and(|state| {
+                    state.group == xkb::Group::M1 && !state.locked_mods.contains(ModMask::LOCK)
+                })
+    }
+
+    /// The keys of the layout that give their symbol with no new mapping, unshifted or shifted, so that a window that
+    /// reads its keys late reads them right. Empty where that cannot be told.
+    fn layout(&self) -> HashMap<u32, (Keycode, bool)> {
+        let mut keys = HashMap::new();
+        if !self.first_layout() {
+            return keys;
+        }
+        let setup = self.connection.setup();
+        let (first, last) = (setup.min_keycode, setup.max_keycode);
+        let Some(mapping) = self
+            .connection
+            .get_keyboard_mapping(first, last - first + 1)
+            .ok()
+            .and_then(|c| c.reply().ok())
+        else {
+            return keys;
+        };
+        let each = usize::from(mapping.keysyms_per_keycode).max(1);
+        // Unshifted first, so that nothing takes Shift where a key gives it without.
+        for level in 0..each.min(2) {
+            for (code, symbols) in (first..=last).zip(mapping.keysyms.chunks(each)) {
+                if let Some(&symbol) = symbols.get(level)
+                    && symbol != 0
+                {
+                    keys.entry(symbol).or_insert((code, level == 1));
+                }
+            }
+        }
+        keys
     }
 }
 
@@ -255,40 +323,77 @@ impl TypingSystem for X11Typing {
         let Some((spare, each)) = self.spare() else {
             return 0;
         };
+        let layout = self.shift.map(|_| self.layout()).unwrap_or_default();
         let keys = keys(text);
-        let mut typed = 0;
-        // As many at once as there are spare keys: the window takes the new mapping once.
-        for batch in keys.chunks(spare.len()) {
-            if !go_on() {
-                break;
+        let (mut typed, mut at, mut used) = (0, 0, 0);
+        while at < keys.len() && go_on() {
+            let (length, needed) = batch(&keys[at..], &layout, spare.len());
+            let batch = &keys[at..at + length];
+            at += length;
+            if !needed.is_empty() {
+                // The window reads the keys of the last mapping before their symbols change.
+                if used > 0 {
+                    thread::sleep(READ);
+                }
+                used = used.max(needed.len());
+                let mapped = needed
+                    .iter()
+                    .zip(&spare)
+                    .try_for_each(|(&symbol, &code)| self.map(code, symbol, each));
+                if mapped.and_then(|()| self.synced()).is_none() {
+                    break;
+                }
+                thread::sleep(MAPPED);
             }
-            let mapped = batch.iter().zip(&spare).try_for_each(|((key, _), &code)| {
-                key.map_or(Some(()), |key| self.map(code, symbol(key), each))
-            });
-            if mapped.and_then(|()| self.synced()).is_none() {
-                break;
-            }
-            thread::sleep(MAPPED);
             // The window or the microphone may change within a batch: asked again before every key.
             let pressed = press_each(
                 batch,
                 go_on,
-                |at| {
-                    self.press(spare[at])?;
+                |n| {
+                    let symbol = symbol(batch[n].0?);
+                    let (code, shifted) = layout.get(&symbol).copied().or_else(|| {
+                        let spare_at = needed.iter().position(|&s| s == symbol)?;
+                        Some((spare[spare_at], false))
+                    })?;
+                    self.press(code, self.shift.filter(|_| shifted))?;
                     thread::sleep(BETWEEN);
                     Some(())
                 },
                 &mut typed,
             );
-            thread::sleep(MAPPED);
             if pressed.is_none() {
                 break;
             }
         }
-        for &code in spare.iter().take(keys.len()) {
-            let _ = self.map(code, 0, each);
+        if used > 0 {
+            thread::sleep(READ);
+            for &code in spare.iter().take(used) {
+                let _ = self.map(code, 0, each);
+            }
         }
         let _ = self.connection.flush();
         typed
     }
+}
+
+/// How many of the first `keys` are typed with at most `room` new mappings of spare keys, and the symbols that need one.
+fn batch(
+    keys: &[(Option<Key>, usize)],
+    layout: &HashMap<u32, (Keycode, bool)>,
+    room: usize,
+) -> (usize, Vec<u32>) {
+    let mut needed = Vec::new();
+    for (at, (key, _)) in keys.iter().enumerate() {
+        let Some(symbol) = key.map(symbol) else {
+            continue;
+        };
+        if layout.contains_key(&symbol) || needed.contains(&symbol) {
+            continue;
+        }
+        if needed.len() == room {
+            return (at, needed);
+        }
+        needed.push(symbol);
+    }
+    (keys.len(), needed)
 }
