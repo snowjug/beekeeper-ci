@@ -84,9 +84,22 @@ const inBrowser =
 // Open and close: "यूट्यूब खोलो", "ओपन क्रोम", "क्रोम बंद करो", "github.com खोलो"
 // ---------------------------------------------------------------------------
 
+/** "chrome pe switch karo": that app is brought to the front. */
+function switchedTo(u: Utterance): string | null {
+  const at = u.toks.findIndex((token) => /^(?:switch|स्विच)$/i.test(token.text));
+  if (at < 0 || !u.has('ON', 'KO')) return null;
+  const apps = u.toks.filter((token) => token.sym === 'APP');
+  const rest = u.toks.filter((token, i) => i !== at && token.sym !== 'APP');
+  if (rest.some((t) => !NOISE.has(t.sym) && !OBJECT_GLUE.includes(t.sym))) return null;
+  return apps.length === 1 ? `switch to ${apps[0]?.payload ?? ''}` : null;
+}
+
 const openTarget: Rule = (u) => {
   const goes = u.has('GO') && u.has('ON', 'KO');
-  if (u.has('NO', 'PAST') || !(u.has('OPEN', 'START', 'PLAY') || goes)) return null;
+  if (u.has('NO', 'PAST')) return null;
+  const switched = switchedTo(u);
+  if (switched !== null) return switched;
+  if (!(u.has('OPEN', 'START', 'PLAY') || goes)) return null;
   const apps = u.toks.filter((token) => token.sym === 'APP');
   const words = u.toks.filter((token) => token.sym === 'W');
   const allowed = [
@@ -213,6 +226,9 @@ function playedOnceOpen(u: Utterance, engineAt: number): string | null {
 
 const searchWords: Rule = (u) => {
   if (u.has('NO', 'PAST')) return null;
+  // "youtube band karo" stops or closes it: not a search for "band" ("band baaja baraat chalao" plays).
+  const off = u.toks.some((token, i) => token.sym === 'OFF' && u.toks[i + 1]?.sym === 'DO');
+  if (off && !u.has('PLAY', 'SEARCH')) return null;
   const engineAt = u.toks.findIndex(
     (token) => token.sym === 'APP' && ['youtube', 'google', 'bing'].includes(token.payload ?? ''),
   );

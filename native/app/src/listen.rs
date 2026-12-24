@@ -469,6 +469,7 @@ fn run(
                 }
                 Event::Likely(words) => heard(Heard::Likely(words)),
                 Event::Final(words) => {
+                    latency::reached("decoded");
                     let dictating = mode == Mode::Dictation;
                     let (text, lang) = settle(app, dictating, &words, said.take(rate));
                     // Reading it again takes a while: it may be unwanted by now.
@@ -516,6 +517,7 @@ fn settle(
         && let Some(audio) = audio
         && let Some(again) = app.state::<Speech>().reread(&audio, &settings)
     {
+        latency::reached("reread");
         return again;
     }
     (words.to_string(), "en".to_string())
