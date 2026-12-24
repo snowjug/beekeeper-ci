@@ -1072,8 +1072,20 @@ fn open_tour(app: &AppHandle) {
     });
 }
 
+/// Settings > Updates, which shows where a look for a newer version stands.
+fn check_for_updates(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = preferences::open(&app, Some("updates")) {
+            eprintln!("The settings could not be opened: {error}");
+        }
+        updates::check(&app);
+    });
+}
+
 fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
+    let search = MenuItem::with_id(app, "circle", "Circle to Search", true, None::<&str>)?;
     let screenshot = MenuItem::with_id(app, "capture", "Capture screen", true, None::<&str>)?;
     let dictate = MenuItem::with_id(app, "dictate", "Start dictation", true, None::<&str>)?;
     let settings = app.state::<Shell>().settings();
@@ -1101,11 +1113,13 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         starts_at_login(&settings),
         None::<&str>,
     )?;
+    let newer = MenuItem::with_id(app, "updates", "Check for updates", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[
             &open,
+            &search,
             &screenshot,
             &dictate,
             &PredefinedMenuItem::separator(app)?,
@@ -1115,6 +1129,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             &settings_item,
             &tour,
             &at_login,
+            &newer,
             &PredefinedMenuItem::separator(app)?,
             &quit,
         ],
@@ -1129,6 +1144,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
             "open" => toggle(app, "tray"),
+            "circle" => circle::toggle(app),
             "capture" => capture(app),
             "dictate" => dictation::toggle(app, Source::Tray),
             list @ ("notes" | "timers") => show_view(app, "tray", Some(list)),
@@ -1138,6 +1154,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
             }
             "settings" => open_settings(app, None),
             "tour" => open_tour(app),
+            "updates" => check_for_updates(app),
             "autostart" => {
                 let login = &app.state::<TraySwitches>().login;
                 switch_setting(app, login, "general", "startWithWindows");
