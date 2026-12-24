@@ -1,9 +1,9 @@
 //! Rules for apps and the web: open or close an app or site, web search and YouTube (`rules/apps.ts`).
 
 use super::super::pipeline::Tok;
-use super::super::script::RawKind;
+use super::super::script::{RawKind, light_key};
 use super::super::utterance::{NOISE, Utterance};
-use super::common::{accounted, is_statement, name_of, words_of};
+use super::common::{SONG, accounted, among, is_statement, name_of, words_of};
 use crate::apps::known_site;
 use crate::commands::web::js;
 
@@ -239,7 +239,22 @@ fn switched_to(u: &Utterance) -> Option<String> {
     }
 }
 
+/// The words with a song word ("gaana kholo") read as a name: its sound makes it a unit or a sum in the vocabulary.
+fn song_named(u: &Utterance) -> Utterance {
+    let toks = u.toks.iter().map(|token| {
+        let mut token = token.clone();
+        if among(SONG, &light_key(&token.text.to_lowercase())) {
+            token.sym = "W";
+        }
+        token
+    });
+    Utterance {
+        toks: toks.collect(),
+    }
+}
+
 fn open_target(u: &Utterance) -> Option<String> {
+    let u = &song_named(u);
     let goes = u.has(&["GO"]) && u.has(&["ON", "KO"]);
     if u.has(&["NO", "PAST"]) {
         return None;
@@ -296,6 +311,7 @@ fn open_target(u: &Utterance) -> Option<String> {
 }
 
 pub fn close(u: &Utterance) -> Option<String> {
+    let u = &song_named(u);
     if u.has(&["NO", "PAST"]) || is_statement(u) || !u.has(&["OFF"]) {
         return None;
     }

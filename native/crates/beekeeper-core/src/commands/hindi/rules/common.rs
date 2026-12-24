@@ -1,8 +1,17 @@
 //! Shared pieces of the command rules (`rules/common.ts`).
 
 use super::super::pipeline::Tok;
-use super::super::script::RawKind;
+use super::super::script::{RawKind, light_key};
 use super::super::utterance::{NOISE, Utterance, latin_name};
+
+/// A song, a track or a video: a media key's where it is stopped or skipped, and a name where it is opened or closed.
+pub const SONG: &str =
+    "गाना गाने गीत संगीत म्यूज़िक सॉन्ग ट्रैक वीडियो gaana gaane gane geet sangeet music song track video";
+
+/// Whether `key` (a `light_key`) is one of the space-separated `words`, which are matched as spelled, not as concepts.
+pub fn among(words: &str, key: &str) -> bool {
+    words.split(' ').any(|word| light_key(word) == key)
+}
 
 /// The English spelling of a name token: the known city or app, a Latin word, or romanised Devanagari.
 pub fn name_of(token: &Tok) -> String {

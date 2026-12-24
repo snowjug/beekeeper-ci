@@ -1231,6 +1231,9 @@
     "youtube khol ke chrome aur notepad kholo": "open youtube and open chrome and open notepad",
     "यूट्यूब खोलो और क्रोम चलाओ": "open youtube and open chrome",
     "translate youtube kholo aur github.com chalao": "translate youtube open github.com play",
+    "gaana kholo": "open gaana",
+    "गाना खोलो": "open gana",
+    "gaana band karo": "close gaana",
     "music band karo": "close music",
     "video kholo": "open video",
     "gaana roko": "pause",
@@ -4532,7 +4535,7 @@
     "netflix दें सुनाइए": "open netflix",
     "वन नोटड ोट कॉम photo . एप्स": "notes ोट कॉम",
     "mai सुनाइए mom": "play mom",
-    "ऑन एप्स गाने dot com रेसिपी पर": "start .com रेसिपी",
+    "ऑन एप्स गाने dot com रेसिपी पर": "open ganeresipi.com",
     "kochi जूम aur launch germany जूम": "kochi zoom open germany zoom",
     "वीएस कोड जाइए ko खोलिये बजाइये हा": "open visual studio code",
     "चलाना कैल्कुलेटर तस्वीर cmd": "play calculator command prompt",
@@ -9711,9 +9714,6 @@
       "what is the translation of youtube kholo aur lofi chalao",
       "translate brave kholo aur youtube chalao",
       "ट्रांसलेट यूट्यूब खोलो और लोफी चलाओ",
-      "gaana kholo",
-      "गाना खोलो",
-      "gaana band karo",
       "volume badha do                                                                                                                                                                                                                                                                                                                                                                                                  ",
       "volume badha do                                                                                                                                                                                                                                                                                                                                                                                                😀",
       "5 मिनट का टाइमर                                                                                                                                                                                                                                                                                                                                                                                              \"a\"",
@@ -11943,11 +11943,6 @@
       "वन नोटड ोट कॉम photo . एप्स",
       "hi",
       false
-    ],
-    "ऑन एप्स गाने dot com रेसिपी पर": [
-      "open ganeresipi.com",
-      "hi",
-      true
     ],
     "नोटपेड मीटिंग chalu जाइए": [
       "notepad मीटिंग start",

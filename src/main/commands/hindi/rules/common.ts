@@ -1,9 +1,19 @@
 /** Shared pieces of the command rules. */
 import type { Tok } from '../pipeline';
+import { lightKey } from '../script';
 import { latinName, NOISE, type Utterance } from '../utterance';
 
 /** A rule turns a Hindi / Hinglish utterance into the English command it means, or null. */
 export type Rule = (u: Utterance) => string | null;
+
+/** Words matched as spelled, not as concepts. */
+export const spoken = (words: string): ReadonlySet<string> =>
+  new Set(words.split(' ').map(lightKey));
+
+/** A song, a track or a video: a media key's where it is stopped or skipped, and a name where it is opened or closed. */
+export const SONG = spoken(
+  'गाना गाने गीत संगीत म्यूज़िक सॉन्ग ट्रैक वीडियो gaana gaane gane geet sangeet music song track video',
+);
 
 /** English spelling of a name token: the known city / app, a Latin word, or romanised Devanagari. */
 export function nameOf(token: Tok): string {

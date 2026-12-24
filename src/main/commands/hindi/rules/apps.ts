@@ -1,8 +1,9 @@
 /** Rules for apps and the web: open / close an app or site, web search, YouTube. */
 import { findKnownSite } from '../../apps-web/sites';
 import type { Tok } from '../pipeline';
+import { lightKey } from '../script';
 import { NOISE, Utterance } from '../utterance';
-import { accounted, isStatement, nameOf, type Rule } from './common';
+import { accounted, isStatement, nameOf, SONG, type Rule } from './common';
 
 const OBJECT_GLUE = ['KO', 'KA', 'ME', 'MY', 'ON', 'IN', 'FOR', 'NOW', 'THAT', 'PUT'];
 
@@ -171,7 +172,17 @@ function switchedTo(u: Utterance): string | null {
   return apps.length === 1 ? `switch to ${apps[0]?.payload ?? ''}` : null;
 }
 
-const openTarget: Rule = (u) => {
+/** The words with a song word ("gaana kholo") read as a name: its sound makes it a unit or a sum in the vocabulary. */
+function songNamed(u: Utterance): Utterance {
+  return new Utterance(
+    u.toks.map((token) =>
+      SONG.has(lightKey(token.text.toLowerCase())) ? { ...token, sym: 'W' } : token,
+    ),
+  );
+}
+
+const openTarget: Rule = (raw) => {
+  const u = songNamed(raw);
   const goes = u.has('GO') && u.has('ON', 'KO');
   if (u.has('NO', 'PAST')) return null;
   const switched = switchedTo(u);
@@ -210,7 +221,8 @@ const openTarget: Rule = (u) => {
   return null;
 };
 
-export const closeRule: Rule = (u) => {
+export const closeRule: Rule = (raw) => {
+  const u = songNamed(raw);
   if (u.has('NO', 'PAST') || isStatement(u) || !u.has('OFF')) return null;
   const apps = u.toks.filter((token) => token.sym === 'APP');
   const words = u.toks.filter((token) => token.sym === 'W');

@@ -64,6 +64,12 @@ describe('media and pointing words', () => {
     ['music खोलो', 'open music', 'open-app'],
     ['म्यूजिक रोको', 'pause', 'media'],
     ['next gaana', 'next song', 'media'],
+    ['gaana kholo', 'open gaana', 'open-app'],
+    ['गाना खोलो', 'open gana', 'open-app'],
+    ['gaana band karo', 'close gaana', 'close-app'],
+    ['music band karo', 'close music', 'close-app'],
+    ['video kholo', 'open video', 'open-app'],
+    ['gaana roko', 'pause', 'media'],
   ])('%s -> %s', (hindi, english, command) => {
     const { spoken, intent } = understand(hindi);
     expect(spoken.text).toBe(english);

@@ -1,7 +1,7 @@
 /** Rules for the PC controls: volume, brightness, theme, screenshot, lock, power, recycle bin, settings. */
 import { lightKey } from '../script';
 import type { Utterance } from '../utterance';
-import { accounted, isStatement, type Rule } from './common';
+import { accounted, isStatement, SONG, spoken, type Rule } from './common';
 
 // ---------------------------------------------------------------------------
 // Volume and brightness: "आवाज़ बढ़ाओ", "ब्राइटनेस 70 प्रतिशत करो", "म्यूट करो"
@@ -112,10 +112,6 @@ const MEDIA_ALLOWED = [
   'GO',
 ];
 /** Media words are matched as words, not concepts: elsewhere they are names ("music kholo", "gaana band karo"). */
-const spoken = (words: string): ReadonlySet<string> => new Set(words.split(' ').map(lightKey));
-const SONG = spoken(
-  'गाना गाने गीत संगीत म्यूज़िक सॉन्ग ट्रैक वीडियो gaana gaane gane geet sangeet music song track video',
-);
 const NEXT_ONE = spoken('अगला अगली अगले नेक्स्ट agla agli agle next');
 const PAUSE = spoken('पॉज़ pause');
 /** "पिछला गाना" goes back; "latest gaane" (also LAST) asks for new songs, not the one before. */

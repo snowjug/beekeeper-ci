@@ -3,7 +3,7 @@
 
 use super::super::script::light_key;
 use super::super::utterance::Utterance;
-use super::common::{accounted, is_statement};
+use super::common::{SONG, accounted, among, is_statement};
 use crate::commands::words::js_string;
 
 fn said(command: &str) -> Option<String> {
@@ -110,16 +110,10 @@ const MEDIA_ALLOWED: &[&str] = &[
     "GO",
 ];
 // Media words are matched as words, not concepts: elsewhere they are names ("music kholo", "gaana band karo").
-const SONG: &str =
-    "गाना गाने गीत संगीत म्यूज़िक सॉन्ग ट्रैक वीडियो gaana gaane gane geet sangeet music song track video";
 const NEXT_ONE: &str = "अगला अगली अगले नेक्स्ट agla agli agle next";
 const PAUSE: &str = "पॉज़ pause";
 /// "पिछला गाना" goes back; "latest gaane" (also LAST) asks for new songs, not the one before.
 const PREVIOUS: &str = "पिछला पिछली पिछले pichla pichhla pichli previous";
-
-fn among(words: &str, key: &str) -> bool {
-    words.split(' ').any(|word| light_key(word) == key)
-}
 
 pub fn media(u: &Utterance) -> Option<String> {
     if u.has(&["NO", "PAST"]) || is_statement(u) {
