@@ -1835,9 +1835,13 @@ architecture is built around "renderers cannot do anything the main process has 
 
 ## The Rust app (`native/`)
 
-A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The installer does not ship it yet
-(`native/PARITY.md`). Its boundary:
+A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. A release adds its own installer, apart from
+the Electron app's (`native/PARITY.md`). Its boundary:
 
+- The keys of your models are kept by the system (Windows Credential Manager, the macOS Keychain, else a file that only
+  you can read), each with the origin of the address it was saved for, and sent only there. On its first start a release
+  build opens the Electron app's saved model keys with Windows (DPAPI, then AES-256-GCM as Electron's `safeStorage`
+  seals them), reading `secrets.json` and `Local State` and writing neither.
 - The page calls one command, which checks the channel against the window's role with the same table as the Electron app
   and refuses channels that are not ported. It does not run the zod schemas: each handler reads only the fields that it
   uses, and `app:log` keeps the schema's bounds and writes only a failure's listed words.
@@ -1873,19 +1877,11 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   archive is checked again before it is unpacked.
 - It opens the microphone only while the microphone is allowed and the wake word is on, the bar listens or a dictation
   runs, and lets it go a couple of seconds after; the sound stays in memory, is heard on this PC, and is not kept.
-  Whisper packs from huggingface.co (redirected to its CDN), the natural voice from the releases of `k2-fsa/sherpa-onnx`
-  on github.com (redirected to githubusercontent.com), and the wake word's model from ccoreilly.github.io or
-  raw.githubusercontent.com. Over https only, redirects too, with the system's certificates. A file takes its name only
-  when its size and SHA-256 are the ones pinned in the source (a part is kept to resume; a whole file that does not match
-  is deleted). The voice's archive is unpacked keeping only its listed files: an entry that points outside refuses the
-  archive, and no link is made. A wake word's archive is checked again before it is unpacked.
 - The app's own model runs in llama.cpp's `llama-server`, a pinned release whose archive is checked against its SHA-256
   and unpacked anew before each start. It listens on 127.0.0.1 alone, on a port that it picks and holds itself, and
   answers only with a random key of that run, which it is given in its environment, not on its command line. Its log is
   read for that port and never kept. It ends with the app (on Windows, also when the app crashes), and stops at once
   when the setup chooses something else.
-- It opens the microphone only while the wake word is on and the microphone is allowed, and lets it go within a second
-  or two of either being turned off; the sound stays in memory, is heard on this PC, and is not kept.
 - Speech runs on this PC: sherpa-onnx (2.0.1, loaded from beside the program or `BEEKEEPER_SHERPA_LIB`) with the packs
   that it or the Electron app downloaded and checked. A page's recording is taken only while the microphone is allowed,
   at most a minute of it, and is not kept or written anywhere.

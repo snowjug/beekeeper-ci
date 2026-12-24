@@ -234,7 +234,9 @@ history (in the bar and in Settings
 nothing in the other. A private session (the bar's lock) saves nothing of what you ask. What you ask it to remember is
 kept in its own sealed file (on Windows), apart from the app's memory, and is sent nowhere. A key you give its setup
 is kept in the Windows Credential Manager (the Keychain on macOS, elsewhere a file in its data folder that only you can
-read), never in the settings file, and is sent only to the service it was saved for. A request that no command
+read), never in the settings file, and is sent only to the service it was saved for. On its first start a release build
+copies the model keys that the app had saved (Azure's and your added models') into the Credential Manager, each for the
+address it was saved for; the app's `secrets.json` is only read. A request that no command
 reads goes to the model that you chose in its setup, or to one that you added: the words, the day and time, the program
 in front and up to three earlier exchanges. With its own model on this PC, or "Keep questions on this PC" on, they stay
 here; a model off this PC gets them only with that off, and never words about your own things or an earlier exchange
