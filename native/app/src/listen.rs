@@ -339,6 +339,8 @@ fn run(
             CANCEL => return Ok(()),
             // What was said before the key was let go is still on its way.
             FINISH => {
+                // All of it has been said: nothing is let go of as a lead any more.
+                said.worded();
                 let mut events = Vec::new();
                 while !listening.is_over()
                     && let Ok(Audio::Chunk(chunk)) = audio.try_recv()
