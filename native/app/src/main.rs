@@ -13,6 +13,7 @@ mod glow;
 mod latency;
 mod listen;
 mod microphone;
+mod models;
 mod onboarding;
 mod preferences;
 mod shell;
@@ -55,11 +56,14 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Beekeeper could not start")
         .run(|app, event| {
-            // However the app ends, what is not on the disk yet is tried once more.
-            if let tauri::RunEvent::Exit = event
-                && let Some(desk) = app.try_state::<desk::Desk>()
-            {
-                desk.save();
+            // However the app ends, what is not on the disk yet is tried once more, and its model server ends.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(desk) = app.try_state::<desk::Desk>() {
+                    desk.save();
+                }
+                if let Some(models) = app.try_state::<models::Models>() {
+                    models.stop();
+                }
             }
         });
 }

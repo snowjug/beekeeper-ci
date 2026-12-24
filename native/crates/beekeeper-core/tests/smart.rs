@@ -10,13 +10,30 @@ use beekeeper_core::actions::{
     SystemError, TimerBook, Volume, WeatherCache, submit,
 };
 use beekeeper_core::commands::Context;
+use beekeeper_core::context::{ActiveApp, Exchange, Recent, Snapshot};
 use beekeeper_core::llm::Provider;
-use beekeeper_core::smart::{self, Exchange, Post, Reply, Snapshot, tools};
+use beekeeper_core::memory::{Keep, Memory, Stored};
+use beekeeper_core::smart::{self, Post, Reply, tools};
 use chrono::Utc;
 use serde_json::{Value, json};
 
 /// 2026-06-15 10:30 UTC, a Monday.
 const NOW: i64 = 1_781_519_400_000;
+
+/// Nothing remembered.
+struct Forgetful;
+
+impl Keep for Forgetful {
+    fn load(&mut self) -> Stored {
+        Stored::Absent
+    }
+    fn save(&mut self, _: &[u8]) -> bool {
+        true
+    }
+    fn set_aside(&mut self) -> bool {
+        true
+    }
+}
 
 #[derive(Default)]
 struct Fake {
@@ -137,6 +154,8 @@ fn say(fake: &Fake, text: &str, settings: &Value) -> Value {
         Mutex::new(HistoryBook::default()),
     );
     let (turns, last_answer) = (Mutex::default(), Mutex::default());
+    let recent = Mutex::new(Recent::default());
+    let memory = Mutex::new(Memory::new(Box::new(Forgetful)));
     let confirms: std::sync::Arc<Mutex<Confirmations>> = Default::default();
     let machine = Machine {
         now: NOW,
@@ -154,6 +173,9 @@ fn say(fake: &Fake, text: &str, settings: &Value) -> Value {
         keeps_history: &|| false,
         turns: &turns,
         last_answer: &last_answer,
+        recent: &recent,
+        memory: &memory,
+        private_now: &|| false,
         save: &|| true,
         read_only_now: &|| false,
         confirms: &confirms,
@@ -352,7 +374,7 @@ fn a_whole_answer_that_was_not_streamed_is_read_too() {
 #[test]
 fn a_model_off_this_pc_is_given_less() {
     let snapshot = Snapshot {
-        app: Some("chrome".into()),
+        app: ActiveApp::new("chrome"),
         recent: vec![Exchange {
             said: "take a note my pin is 1234".into(),
             answered: "Saved.".into(),

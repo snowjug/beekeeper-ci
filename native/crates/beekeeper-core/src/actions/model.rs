@@ -3,11 +3,12 @@
 
 use serde_json::{Value, json};
 
-use super::{Outcome, Run, answer, web};
+use super::{Outcome, Run, answer, lock, web};
 use crate::commands::Intent;
 use crate::commands::this_pc::keeps_said;
+use crate::context::Snapshot;
 use crate::llm::{self, Provider};
-use crate::smart::{self, Reply, Snapshot, tools};
+use crate::smart::{self, Reply, tools};
 
 /// A model that runs away is stopped after this many calls.
 const MAX_CALLS: usize = 5;
@@ -66,7 +67,9 @@ pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, 
 fn ask(provider: &Provider, text: &str, run: &Run) -> Answered {
     let now = run.context.zone.local(run.context.now);
     let now = now.format("%A %Y-%m-%d %H:%M").to_string();
-    let post = smart::request(provider, text, &now, &Snapshot::default());
+    let front = run.platform.front_app();
+    let snapshot = Snapshot::take(front.as_deref(), &lock(run.recent));
+    let post = smart::request(provider, text, &now, &snapshot);
     let mut reply = Reply::default();
     let mut done = Vec::new();
     let sent = run.platform.post_lines(&post, &mut |line| {

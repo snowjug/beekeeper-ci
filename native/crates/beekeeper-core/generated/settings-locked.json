@@ -103,6 +103,7 @@
     "preferredFast": "",
     "preferredDeliberate": "",
     "localOnly": true,
+    "localModel": false,
     "monthlyLimitUsd": null,
     "personality": "balanced",
     "instructions": "",

@@ -1,31 +1,12 @@
 //! The smart path: what no command takes is put to a language model, with the commands as its tools. This half only
-//! writes the request and reads the streamed answer; `actions::smart` does what is called and the platform sends.
+//! writes the request and reads the streamed answer; `actions::model` does what is called and the platform sends.
 
 pub mod tools;
 
 use serde_json::{Value, json};
 
+use crate::context::Snapshot;
 use crate::llm::Provider;
-
-/// An earlier request and what came of it, for a reference such as "open that".
-#[derive(Debug, Clone, Default)]
-pub struct Exchange {
-    pub said: String,
-    pub answered: String,
-    /// Words about the user's own things, which go to no model off this PC.
-    pub keeps_here: bool,
-}
-
-/// What goes with the words.
-#[derive(Debug, Clone, Default)]
-pub struct Snapshot {
-    /// The program in front.
-    pub app: Option<String>,
-    /// The oldest first.
-    pub recent: Vec<Exchange>,
-    /// Words selected on the screen, given only to a model on this PC.
-    pub selection: Option<String>,
-}
 
 /// An HTTP request with a JSON body.
 pub struct Post {
@@ -64,7 +45,7 @@ pub fn request(provider: &Provider, words: &str, now: &str, snapshot: &Snapshot)
     }
     let mut said = format!("[Now: {now}");
     if let Some(app) = &snapshot.app {
-        said.push_str(&format!("; program in front: {}", cut(app, 100)));
+        said.push_str(&format!("; program in front: {}", cut(&app.name, 100)));
     }
     said.push_str("]\n");
     if let Some(selection) = snapshot.selection.as_deref().filter(|_| provider.local) {

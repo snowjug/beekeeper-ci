@@ -386,6 +386,18 @@
     "voice:endListen": [
       "assistant"
     ],
+    "llm:status": [
+      "settings",
+      "onboarding"
+    ],
+    "llm:use": [
+      "settings",
+      "onboarding"
+    ],
+    "llm:cancel": [
+      "settings",
+      "onboarding"
+    ],
     "context:status": [
       "settings"
     ],
@@ -771,6 +783,13 @@
     "voice:heard": {
       "roles": [
         "assistant"
+      ],
+      "backlog": true
+    },
+    "llm:state": {
+      "roles": [
+        "settings",
+        "onboarding"
       ],
       "backlog": true
     },
