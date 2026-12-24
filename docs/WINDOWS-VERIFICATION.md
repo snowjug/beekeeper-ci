@@ -3909,8 +3909,8 @@ wake word).
 3. In a Notepad window press Alt+Shift+D and say two sentences with a short pause between them: the pill shows the words
    and both are typed. Say "full", pause, "stop": a full stop is typed. Esc stops it while it types.
 4. Dictate a long sentence into a browser text box while the PC is busy: no character is missing or wrong.
-5. With the voice language English and dictation Auto, dictate in Hindi: it is typed in Hindi (the pill records it and
-   Whisper reads it).
+5. With the voice language English, dictation Auto and a Whisper model, dictate in Hindi: it is typed in Hindi (the pill
+   records it and Whisper reads it).
 6. With only the listening model (no Whisper), turn on talking over answers, ask something and talk over the reply: the
    bar goes on listening and offers no download.
 ## The Rust app: Capture Studio
