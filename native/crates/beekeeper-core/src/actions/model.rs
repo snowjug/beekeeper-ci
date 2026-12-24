@@ -167,7 +167,12 @@ fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run) -> Answered
             None => Answered::Nothing,
         }
     } else {
-        merged(doing.done)
+        let mut all = merged(doing.done);
+        // What the model said before the connection broke stands; that there may have been more is said.
+        if !answered && let Answered::Done(done) = &mut all {
+            cut_off(&mut done.0, run);
+        }
+        all
     };
     if keeps_here && let Answered::Done(done) = &mut result {
         done.0.keeps_here = true;
@@ -427,6 +432,18 @@ fn merged(done: Vec<(Intent, Outcome)>) -> Answered {
     all.close_now &= !all.pin;
     all.speech = (!speech.is_empty()).then(|| speech.join(" "));
     done_with(all, last)
+}
+
+fn cut_off(outcome: &mut Outcome, run: &Run) {
+    let detail = "Your model's answer broke off, so the rest of what you asked may not be done.";
+    let card = run.status("warning", "warning", "Cut off", Some(detail));
+    outcome.cards.push(card);
+    outcome.speech = Some(match outcome.speech.take() {
+        Some(speech) => format!("{speech} {detail}"),
+        None => detail.to_string(),
+    });
+    outcome.close_now = false;
+    outcome.auto_close_ms = None;
 }
 
 /// An answer in words.

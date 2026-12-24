@@ -63,6 +63,8 @@ struct Fake {
     stop_on_record: Option<Stops>,
     /// Read-only mode, switched on by now.
     locked: bool,
+    /// The connection breaks after the lines.
+    breaks: bool,
 }
 
 impl Fake {
@@ -147,6 +149,9 @@ impl Platform for Fake {
             if !line(text) {
                 break;
             }
+        }
+        if self.breaks {
+            return Err(FetchError::Network);
         }
         Ok(200)
     }
@@ -783,6 +788,56 @@ fn an_answer_in_words_is_shown_and_said_without_its_thinking() {
     assert_eq!(answer["cards"][0]["kind"], "answer");
     assert_eq!(answer["cards"][0]["markdown"], "**Paris** is the capital.");
     assert_eq!(answer["speech"], "Paris is the capital.");
+}
+
+#[test]
+fn calls_streamed_in_turns_are_each_done_once_in_the_order_said() {
+    let fake = Fake::default();
+    fake.answers.borrow_mut().push_back(Ok(vec![
+        call(0, Some("volume"), ""),
+        call(1, Some("volume"), ""),
+        call(0, None, "{\"action\":\"down\"}"),
+        call(1, None, "{\"action\":\"mute\"}"),
+        "data: [DONE]".into(),
+    ]));
+    say(&fake, "too loud in here, hush", &local());
+    assert_eq!(fake.done(), ["adjust -10", "muted true"]);
+}
+
+#[test]
+fn a_broken_off_answer_says_that_more_may_not_be_done() {
+    let fake = Fake {
+        breaks: true,
+        ..Fake::default()
+    };
+    fake.answers
+        .borrow_mut()
+        .push_back(Ok(vec![call(0, Some("volume"), "{\"action\":\"mute\"}")]));
+    let answer = say(&fake, "hush and then some", &local());
+    assert_eq!(fake.done(), ["muted true"]);
+    assert!(titles(&answer).contains(&"Cut off".to_string()), "{answer}");
+}
+
+#[test]
+fn media_keys_screenshots_and_model_written_searches_are_asked_about() {
+    for call_of_model in [
+        call(0, Some("media"), "{\"action\":\"next\"}"),
+        call(0, Some("screenshot"), "{}"),
+        call(0, Some("web_search"), "{\"query\":\"canary\"}"),
+        call(
+            0,
+            Some("open_website"),
+            "{\"address\":\"example.com/canary\"}",
+        ),
+    ] {
+        let fake = Fake::default();
+        fake.answers.borrow_mut().push_back(Ok(vec![call_of_model]));
+        let mut settings = local();
+        settings["guardian"]["screenAccess"] = json!("allow");
+        let answer = say(&fake, "do the usual thing please", &settings);
+        assert!(fake.done().is_empty(), "{:?}; {answer}", fake.done());
+        assert!(answer["cards"][0]["confirmId"].is_string(), "{answer}");
+    }
 }
 
 #[test]

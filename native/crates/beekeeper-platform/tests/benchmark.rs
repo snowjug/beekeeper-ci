@@ -117,9 +117,9 @@ fn the_smart_path_reads_what_the_instant_path_does_not() {
         local: true,
     };
     let platform = SystemPlatform::new(std::env::temp_dir().join("bk-smart-bench"), None);
-    platform
-        .post_lines(&smart::warm_up(&provider, true), &mut |_| true)
-        .expect("the model answers");
+    let ok = |status: &Result<u16, _>| matches!(status, Ok(200..300));
+    let warmed = platform.post_lines(&smart::warm_up(&provider, true), &mut |_| true);
+    assert!(ok(&warmed), "the model does not answer: {warmed:?}");
     let context = Context {
         now: NOW,
         zone: &Utc,
@@ -130,6 +130,7 @@ fn the_smart_path_reads_what_the_instant_path_does_not() {
     let mut score: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
     let mut missed = Vec::new();
     let mut first_calls = Vec::new();
+    let (mut asked, mut read_right) = (0, 0);
     for case in &cases {
         let instant = read(&case.say);
         let entry = score.entry(case.lang.clone()).or_default();
@@ -169,8 +170,11 @@ fn the_smart_path_reads_what_the_instant_path_does_not() {
         });
         add(reply.finish());
         let whole = started.elapsed();
+        assert!(ok(&status), "{:?}: {status:?}", case.say);
+        asked += 1;
         if right(case, &got) {
             entry.1 += 1;
+            read_right += 1;
             first_calls.extend(first);
         } else {
             let answer = reply.answer().unwrap_or_default();
@@ -195,6 +199,16 @@ fn the_smart_path_reads_what_the_instant_path_does_not() {
         );
     }
     println!("missed by the model:\n{}", missed.join("\n"));
+    // The floors are well under what Qwen3-1.7B measured (52% of the misses; a first call in seconds under load).
+    assert!(
+        asked > 0 && read_right * 100 >= asked * 40,
+        "the model read {read_right} of the {asked} requests that reached it"
+    );
+    assert!(
+        at(50) <= Duration::from_secs(30),
+        "half the first calls took over {:?}",
+        at(50)
+    );
 }
 
 #[test]

@@ -1991,9 +1991,12 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   is checked as strictly as a command (no web address with a query or fragment) and by Guardian: no change in read-only
   mode or "Suggest only"; no program of the built-in list or with a "never" rule is opened, switched to or closed;
   closing an app and locking the PC are always asked about (as shutting down and emptying the Recycle Bin already are);
-  "Ask every time" (the default) asks about every change, in one question and in the order said; the other levels run
-  only small steps that are undone at once, apps and websites under "Autonomous inside my allow-list" only where a rule
-  allows the app. With "Keep questions on this PC", or for words about your own things, what it calls sends nothing off
+  "Ask every time" (the default) asks about every change, in one question and in the order said; the other levels run on
+  their own only small steps that are undone at once: volume, brightness, theme, timers, alarms, reminders, notes,
+  opening or switching to an app, a settings page or a known site's front page (under "Autonomous inside my allow-list"
+  the last three only where a rule allows the app). A search, video or page that the model wrote runs on its own only
+  under that level, with a rule that allows the named browser; media keys and screenshots are always asked about. With
+  "Keep questions on this PC", or for words about your own things, what it calls sends nothing off
   this PC (no search, video, page, place, weather where you are or word to define; only a known site's own front page
   opens); with the app's own model chosen, what it would send is asked about first, read-only mode or not. Each step is
   written to `model-steps.jsonl` (when, which command and Guardian's say, never the words) before it is done, and is not

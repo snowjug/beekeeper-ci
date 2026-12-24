@@ -175,14 +175,25 @@ impl Reply {
             }
             if index >= self.calls.len() {
                 self.calls.resize_with(index + 1, Call::default);
-                // A new call ends the ones before it.
-                ready.extend(self.calls[..index].iter_mut().filter_map(take_rest));
             }
             self.add(index, &call["function"]);
-            ready.extend(take_complete(&mut self.calls[index]));
+            ready.extend(self.complete());
         }
         if choice["finish_reason"].is_string() {
             ready.extend(self.finish());
+        }
+        ready
+    }
+
+    /// The calls that are whole, in the order the model said them: one whose arguments are still to come holds back
+    /// those after it, as several calls may be streamed in turns.
+    fn complete(&mut self) -> Vec<(String, Value)> {
+        let mut ready = Vec::new();
+        for call in self.calls.iter_mut().filter(|call| !call.taken) {
+            match take_complete(call) {
+                Some(one) => ready.push(one),
+                None => break,
+            }
         }
         ready
     }
