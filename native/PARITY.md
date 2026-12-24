@@ -18,7 +18,8 @@ can't be read.
 | 5    | Edge glow while the bar listens                 | done               |
 | 5    | Circle to Search                                | not yet            |
 | 5    | History and private session                     | done               |
-| 5    | Memory, workflows, bees, guardian               | not yet            |
+| 5    | Memory ("remember that …")                      | partly: Windows    |
+| 5    | Workflows, bees, guardian                       | not yet            |
 | 5    | Focus mode                                      | not yet            |
 | 5    | Start at sign-in (its tray)                     | done               |
 | 5    | Installer, updates                              | not yet            |
@@ -41,6 +42,10 @@ nothing and copies instead, unless on Windows Beekeeper itself runs as administr
 
 History keeps the last 200 requests in the app's own `history.json`, copied from the Electron app's on the first start
 while "Save conversation history" is on; after that the two are apart. A private session (the bar's lock) saves none.
+
+"Remember that …", "what do you remember" and "forget …" answer as the Electron app does, with its refusals of secrets,
+on Windows only for now: the memory is the Rust app's own `memory.bin`, sealed with DPAPI, not the Electron app's. It is
+on when Settings > Memory is. The settings page does not list or edit it yet.
 
 ## Taking over from the Electron app
 

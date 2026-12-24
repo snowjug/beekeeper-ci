@@ -13,6 +13,7 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::context::Recent;
+use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::studio::{
     Captures, Delivered, Delivery, Dismiss, Preview, Session, capture_folder, save_chosen,
@@ -497,6 +498,32 @@ enum Meanwhile {
     Clear,
 }
 
+/// A memory kept in the test.
+struct Remembered(Mutex<Memory>);
+
+impl Default for Remembered {
+    fn default() -> Self {
+        Self(Mutex::new(Memory::new(Box::new(Held::default()))))
+    }
+}
+
+#[derive(Default)]
+struct Held(Option<Vec<u8>>);
+
+impl Keep for Held {
+    fn load(&mut self) -> Stored {
+        self.0.clone().map_or(Stored::Absent, Stored::File)
+    }
+    fn save(&mut self, file: &[u8]) -> bool {
+        self.0 = Some(file.to_vec());
+        true
+    }
+    fn set_aside(&mut self) -> bool {
+        self.0 = None;
+        true
+    }
+}
+
 /// What the app keeps between requests.
 #[derive(Default)]
 struct Kept {
@@ -512,6 +539,9 @@ struct Kept {
     turns: Mutex<Vec<Turn>>,
     last_answer: Mutex<Option<(u64, String)>>,
     recent: Mutex<Recent>,
+    memory: Remembered,
+    /// A private session is on.
+    private: bool,
     /// A private session ends while the next request is answered.
     forgotten_during: Cell<bool>,
     confirms: Arc<Mutex<Confirmations>>,
@@ -572,6 +602,8 @@ fn with_machine<T>(
         turns: &kept.turns,
         last_answer: &kept.last_answer,
         recent: &kept.recent,
+        memory: &kept.memory.0,
+        private: kept.private,
         save: &|| !kept.full_disk && !kept.held_once.replace(false),
         read_only_now,
         confirms: &kept.confirms,
@@ -708,6 +740,39 @@ fn a_deleted_row_takes_its_turn_and_its_answer_with_it() {
     assert!(kept.recent.lock().unwrap().exchanges().is_empty());
     let copied = send(&fake, &kept, "copy that", &json!({}));
     assert_eq!(copied["cards"][0]["title"], "Nothing to copy yet");
+}
+
+#[test]
+fn what_is_said_to_the_memory_goes_nowhere_else() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let on = json!({ "memory": { "enabled": true } });
+    let saved = send(&fake, &kept, "remember that I park on level B2", &on);
+    assert_eq!(saved["cards"][0]["title"], "Remembered", "{saved}");
+    let shown = send(&fake, &kept, "what do you remember", &on);
+    assert!(
+        shown["cards"][0]["markdown"]
+            .as_str()
+            .unwrap()
+            .contains("I park on level B2"),
+        "{shown}"
+    );
+    assert!(kept.turns.lock().unwrap().is_empty());
+    assert!(kept.recent.lock().unwrap().exchanges().is_empty());
+    assert!(kept.history.lock().unwrap().list(None, None).0.is_empty());
+    // "forget that" is about the list of one; it is also "stop", which a question that waits gets first.
+    let forgot = send(&fake, &kept, "forget that", &on);
+    assert_eq!(forgot["cards"][0]["title"], "Forgotten", "{forgot}");
+    send(&fake, &kept, "remember that the kettle is blue", &on);
+    let asked = send(&fake, &kept, "shut down", &on);
+    let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+    send(&fake, &kept, "forget that", &on);
+    assert_eq!(yes(&fake, &kept, id, false)["status"], "unknown");
+    let still = send(&fake, &kept, "what do you remember", &on);
+    assert!(still.to_string().contains("kettle"), "{still}");
+    // Off: nothing is kept or shown.
+    let off = send(&fake, &kept, "remember that tea is at five", &json!({}));
+    assert_eq!(off["cards"][0]["title"], "Memory is off");
 }
 
 #[test]

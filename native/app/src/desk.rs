@@ -12,7 +12,9 @@ use beekeeper_core::actions::{
 };
 use beekeeper_core::commands::Turn;
 use beekeeper_core::context::Recent;
+use beekeeper_core::memory::Memory;
 use beekeeper_platform::documents;
+use beekeeper_platform::seal::SealedFile;
 use chrono::Utc;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
@@ -33,6 +35,7 @@ pub struct Desk {
     pub turns: Mutex<Vec<Turn>>,
     pub last_answer: Mutex<Option<(u64, String)>>,
     pub recent: Mutex<Recent>,
+    pub memory: Mutex<Memory>,
     pub confirms: Mutex<Confirmations>,
     /// The user's stops and requests.
     pub stops: Stops,
@@ -110,6 +113,9 @@ impl Desk {
             turns: Mutex::default(),
             last_answer: Mutex::default(),
             recent: Mutex::default(),
+            memory: Mutex::new(Memory::new(Box::new(SealedFile::new(
+                data.join("memory.bin"),
+            )))),
             confirms: Mutex::default(),
             stops: Stops::default(),
             timers_file,

@@ -15,6 +15,7 @@ pub mod ipc;
 pub mod listener;
 pub mod llm;
 pub mod login;
+pub mod memory;
 pub mod packs;
 pub mod processes;
 pub mod schema;

@@ -277,6 +277,14 @@ impl Confirmations {
         }
     }
 
+    /// Whether a question waits for a yes, or a countdown or an action that was agreed to runs.
+    pub fn waiting(&self, now: i64) -> bool {
+        self.entries.iter().any(|entry| {
+            entry.done.is_none()
+                && (entry.running.is_some() || entry.counting.is_some() || now < entry.expires)
+        })
+    }
+
     /// Drops the question `id`, or all of them, and ends the run of one that is being run; how many that was.
     pub fn cancel(&mut self, id: Option<&str>) -> usize {
         let mut cancelled = 0;

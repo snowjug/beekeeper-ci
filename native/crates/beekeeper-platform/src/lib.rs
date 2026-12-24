@@ -9,6 +9,7 @@ mod http;
 pub mod parse;
 mod process;
 pub mod screen;
+pub mod seal;
 pub mod shortcut;
 mod system_info;
 pub mod takeover;

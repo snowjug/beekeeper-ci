@@ -1894,6 +1894,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   history" is on and no private session is, at both the start and the end of the request; the bar may list, delete and
   clear them and bring one back with the Up arrow. What a cleared history or a deleted row said, and what was said in a
   private session once it ends, is forgotten by the follow-ups too ("copy that", "repeat that", a question that waits).
+- "Remember that …" keeps one sentence, never a password, PIN, key or token (the Electron app's check), in its own
+  `memory.bin`, sealed for your Windows user (DPAPI); on Windows only for now, only while Settings > Memory is on, and
+  not in a private session or read-only mode. What is said to the memory goes to no history, follow-up, search or model,
+  and what it holds is never read aloud.
 - It starts at sign-in only when you tick that in its tray, under its own name ("Beekeeper Rust"): in your Run key on
   Windows, in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; unticked, the entry is removed. No page can ask
   for it.

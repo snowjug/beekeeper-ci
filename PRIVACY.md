@@ -226,7 +226,8 @@ system keeps reading it. It writes no log file; of a failure that its window rep
 listed kind, never a message. Started with `BEEKEEPER_LATENCY=1`, to measure its speed, it also prints how long each
 step of a request took, never its words. It keeps its own notes, timers and history (the last 200 requests) in its data
 folder, copied from the app's on its first start (history only while "Save conversation history" is on); deleting in one
-of the two apps deletes nothing in the other. A private session (the bar's lock) saves nothing of what you ask.
+of the two apps deletes nothing in the other. A private session (the bar's lock) saves nothing of what you ask. What you
+ask it to remember is kept in its own sealed file (on Windows), apart from the app's memory, and is sent nowhere.
 
 ## What can use the network
 

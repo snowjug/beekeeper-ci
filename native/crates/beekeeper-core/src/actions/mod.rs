@@ -42,6 +42,7 @@ use serde_json::{Map, Value, json};
 
 use crate::commands::{self, Context, Intent, Turn, Zone};
 use crate::context::{self, Recent};
+use crate::memory::{self, Memory};
 use crate::text::js_trim;
 
 /// The app's `CommandResult`, as far as the bar reads it.
@@ -327,6 +328,10 @@ pub struct Machine<'a> {
     pub last_answer: &'a Mutex<Option<(u64, String)>>,
     /// What was asked and answered lately, for a model (`context`); also the count of the times it was forgotten.
     pub recent: &'a Mutex<Recent>,
+    /// What the user asked to be remembered.
+    pub memory: &'a Mutex<Memory>,
+    /// A private session is on.
+    pub private: bool,
     /// Writes what changed of the timers and notes; false when some of it is not on the disk.
     pub save: &'a dyn Fn() -> bool,
     /// Read-only mode as the settings are now: it may be switched on while a request waits.
@@ -403,9 +408,12 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         heard: source == "voice",
         turns: &turns,
     };
-    let mut intent = commands::parse(text, &context);
     let read_only_at_start = settings["guardian"]["readOnly"] == true;
     let read_only = || read_only_at_start || (machine.read_only_now)();
+    if let Some(answer) = remembered(asked, settings, &context, &read_only, machine) {
+        return Ok(answer);
+    }
+    let mut intent = commands::parse(text, &context);
     let run = machine.run(&context, &read_only, settings);
     // "search for cats and close Discord" does both.
     let two = steps::search_and_step(text, intent.as_ref(), &context)
@@ -479,6 +487,44 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         }
     }
     Ok(outcome.into_submit_result(&(machine.new_id)()))
+}
+
+/// The memory's answer to what is said to it. It goes nowhere else: not to the commands, the history, a follow-up or a
+/// model's context. "forget that" is also "stop", and then a question or a countdown that waits is stopped first.
+fn remembered(
+    asked: &str,
+    settings: &Value,
+    context: &Context,
+    read_only: &dyn Fn() -> bool,
+    machine: &Machine,
+) -> Option<Value> {
+    let request = memory::parse(asked)?;
+    if lock(machine.confirms).waiting(machine.now)
+        && commands::parse(asked, context).is_some_and(|intent| intent.id == "stop")
+    {
+        return None;
+    }
+    let ticket = machine.ticket;
+    let answer = lock(machine.memory).answer(
+        &request,
+        &memory::Asked {
+            now: machine.now,
+            enabled: settings["memory"]["enabled"] == true,
+            private: machine.private,
+            read_only: read_only(),
+            new_id: machine.new_id,
+        },
+    )?;
+    let outcome = if ticket.ended() {
+        Outcome::default()
+    } else {
+        Outcome {
+            cards: answer.cards,
+            speech: Some(answer.speech),
+            ..Outcome::default()
+        }
+    };
+    Some(outcome.into_submit_result(&(machine.new_id)()))
 }
 
 /// What was said of these requests is forgotten: their rows were deleted from the history.

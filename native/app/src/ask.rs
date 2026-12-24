@@ -37,6 +37,8 @@ fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machin
         turns: &desk.turns,
         last_answer: &desk.last_answer,
         recent: &desk.recent,
+        memory: &desk.memory,
+        private: shell.private(),
         save: &save,
         read_only_now: &read_only_now,
         confirms: &desk.confirms,
