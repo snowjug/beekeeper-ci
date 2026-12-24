@@ -182,7 +182,15 @@ function OllamaPanel({ setup, status }: { setup: SmartSetupController; status: L
           onChange={(model) => void setup.use({ kind: 'ollama', model })}
         />
       ) : null}
-      {status.chosen === 'ollama' && !setup.busy ? <Done>Ready.</Done> : null}
+      {status.chosen === 'ollama' && !setup.busy ? (
+        configured && status.ollama.includes(configured) ? (
+          <Done>Ready.</Done>
+        ) : (
+          <p role="status" className="text-[12.5px] text-warning-text">
+            {status.ollama.length === 0 ? 'Ollama isn’t running.' : 'That model isn’t on this PC.'}
+          </p>
+        )
+      ) : null}
     </div>
   );
 }

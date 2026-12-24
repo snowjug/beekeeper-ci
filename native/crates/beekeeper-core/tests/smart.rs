@@ -1131,6 +1131,33 @@ fn the_warm_up_reads_what_every_request_begins_with() {
 }
 
 #[test]
+fn openai_models_that_take_tools_only_without_reasoning_are_asked_without_it() {
+    let effort = |base: &str, model: &str, may_act: bool| {
+        let provider = Provider {
+            id: "m".into(),
+            base_url: base.into(),
+            model: model.into(),
+            key: None,
+            local: false,
+        };
+        let post = smart::request(
+            &provider,
+            "open that",
+            "Monday",
+            &Snapshot::default(),
+            may_act,
+        );
+        serde_json::from_str::<Value>(&post.body).unwrap()["reasoning_effort"].clone()
+    };
+    let openai = "https://api.openai.com/v1";
+    assert_eq!(effort(openai, "gpt-6-luna", true), "none");
+    assert_eq!(effort(openai, "gpt-6-luna", false), Value::Null);
+    assert_eq!(effort(openai, "gpt-4.1-mini", true), Value::Null);
+    let claude = effort("https://api.anthropic.com/v1", "claude-haiku-5-5", true);
+    assert_eq!(claude, Value::Null);
+}
+
+#[test]
 fn a_whole_answer_that_was_not_streamed_is_read_too() {
     let mut reply = Reply::default();
     let whole = json!({ "choices": [{ "message": { "content": null, "tool_calls": [

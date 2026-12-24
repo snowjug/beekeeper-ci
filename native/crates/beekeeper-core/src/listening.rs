@@ -208,20 +208,30 @@ const FEED_CHUNK: usize = 320;
 const FEED_WAITING: usize = 1500;
 
 /// Audio that a listening is given, as by the bar's page, rather than takes from the microphone.
-pub struct Feed(SyncSender<Audio>);
+pub struct Feed {
+    to: SyncSender<Audio>,
+    /// What does not yet make a whole piece.
+    rest: Vec<f32>,
+}
 
 /// A feed, and what the listening reads of it.
 pub fn feed() -> (Feed, Receiver<Audio>) {
     let (to, audio) = sync_channel(FEED_WAITING);
-    (Feed(to), audio)
+    let rest = Vec::with_capacity(FEED_CHUNK);
+    (Feed { to, rest }, audio)
 }
 
 impl Feed {
-    /// More of it, at `FEED_RATE`. What one far ahead of the recogniser gives beyond what may wait is lost.
-    pub fn push(&self, samples: &[f32]) {
-        for chunk in samples.chunks(FEED_CHUNK) {
-            let _ = self.0.try_send(Audio::Chunk(chunk.to_vec()));
+    /// More of it, at `FEED_RATE`, however it is cut: it goes on in whole pieces, as the listening counts time by them.
+    /// What one far ahead of the recogniser gives beyond what may wait is lost.
+    pub fn push(&mut self, samples: &[f32]) {
+        self.rest.extend_from_slice(samples);
+        let (pieces, left) = self.rest.as_chunks::<FEED_CHUNK>();
+        let whole = self.rest.len() - left.len();
+        for piece in pieces {
+            let _ = self.to.try_send(Audio::Chunk(piece.to_vec()));
         }
+        self.rest.drain(..whole);
     }
 }
 
@@ -288,7 +298,10 @@ fn goes_on_from(old: &str, new: &str) -> bool {
     if new.starts_with(&old) {
         return true;
     }
-    if new.len() <= old.len() || old.len() < 3 || ONLY_GOES_ON.contains(&old[0].as_str()) {
+    if new.len() <= old.len()
+        || old.len() < 3
+        || old.iter().any(|word| ONLY_GOES_ON.contains(&word.as_str()))
+    {
         return false;
     }
     let kept = kept_in_order(&old, &new);
@@ -299,8 +312,11 @@ fn goes_on_from(old: &str, new: &str) -> bool {
     lost.len() <= (old.len() / 5).max(1) && lost.iter().all(|word| heard_better(word, &new))
 }
 
-/// Commands that act on what they name, at once and for good.
-const ONLY_GOES_ON: &[&str] = &["close", "delete", "exit", "kill", "quit", "remove"];
+/// Words of commands that act on what they name, at once or for good.
+#[rustfmt::skip]
+const ONLY_GOES_ON: &[&str] = &[
+    "cancel", "clear", "close", "delete", "empty", "end", "exit", "kill", "quit", "remove", "shut",
+];
 /// Words before which "a" or "an" is a quantity or a time of day, not an article.
 #[rustfmt::skip]
 const COUNTED: &[&str] = &[

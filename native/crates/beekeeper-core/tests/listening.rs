@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::mpsc::Receiver;
 
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::listener::Audio;
@@ -323,6 +324,7 @@ fn a_reading_that_is_no_longer_reading_leaves_the_words() {
         ("set an alarm at 7 a m", "set an alarm at 7 p m please"),
         ("close notepad now", "close chrome now please"),
         ("close notepad now", "close notes now please"),
+        ("please close notepad now", "please close notes now thanks"),
     ] {
         let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
         let mut clock = 0;
@@ -550,17 +552,31 @@ fn audio_is_brought_to_16_khz_for_whisper() {
 
 #[test]
 fn a_feed_keeps_at_most_half_a_minute_waiting() {
-    let (page, audio) = page_feed();
+    let (mut page, audio) = page_feed();
     page.push(&vec![0.5; 16_000 * 40]);
-    let chunks: Vec<usize> = audio
+    let chunks = lengths(&audio);
+    assert_eq!(chunks.len(), 1500);
+    assert!(chunks.iter().all(|&length| length == 320));
+}
+
+#[test]
+fn a_feed_gives_whole_pieces_however_its_audio_is_cut() {
+    let (mut page, audio) = page_feed();
+    for piece in [1, 319, 321, 100] {
+        page.push(&vec![0.5; piece]);
+    }
+    // 741 samples: two pieces of 20 ms, and the rest waits for what comes next.
+    assert_eq!(lengths(&audio), [320, 320]);
+}
+
+fn lengths(audio: &Receiver<Audio>) -> Vec<usize> {
+    audio
         .try_iter()
         .map(|heard| match heard {
             Audio::Chunk(chunk) => chunk.len(),
             Audio::Lost(why) => panic!("{why}"),
         })
-        .collect();
-    assert_eq!(chunks.len(), 1500);
-    assert!(chunks.iter().all(|&length| length == 320));
+        .collect()
 }
 
 #[test]
