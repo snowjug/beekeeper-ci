@@ -26,8 +26,8 @@ use confirm::Done;
 pub use confirm::{Confirmations, Pending, confirm, counted_down};
 pub use notes::{Note, NoteBook};
 pub use platform::{
-    Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, PowerAction,
-    SettingsPage, SystemError, SystemInfo, Volume,
+    Battery, Browser, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform,
+    PowerAction, SettingsPage, SystemError, SystemInfo, Volume,
 };
 pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
