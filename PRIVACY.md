@@ -222,7 +222,9 @@ timers and reminders are saved on this PC with their words. What you dictate is 
 where you were. “Set as wallpaper” keeps the picture in its own data folder (`wallpaper/`, the newest three), since the
 system keeps reading it. It writes no log file; of a failure that its window reports, it prints to its console only the
 listed kind, never a message. Started with `BEEKEEPER_LATENCY=1`, to measure its speed, it also prints how long each
-step of a request took, never its words.
+step of a request took, never its words. It keeps its own notes, timers and history (the last 200 requests) in its data
+folder, copied from the app's on its first start (history only while "Save conversation history" is on); deleting in one
+of the two apps deletes nothing in the other. A private session (the bar's lock) saves nothing of what you ask.
 
 ## What can use the network
 

@@ -1881,6 +1881,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - It shuts down, restarts or puts the PC to sleep only after a yes within two minutes, and then ten seconds later, so
   that the card's Cancel, Esc or "stop" can still end it. The Recycle Bin is emptied only after such a yes. Neither is
   done in read-only mode.
+- It saves the last 200 requests, with a line of each answer, in its own `history.json`, only while "Save conversation
+  history" is on and no private session is, at both the start and the end of the request; the bar may list, delete and
+  clear them and bring one back with the Up arrow. What a cleared history or a deleted row said, and what was said in a
+  private session once it ends, is forgotten by the follow-ups too ("copy that", "repeat that", a question that waits).
 - It starts at sign-in only when you tick that in its tray, under its own name ("Beekeeper Rust"): in your Run key on
   Windows, in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; unticked, the entry is removed. No page can ask
   for it.

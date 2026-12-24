@@ -8,7 +8,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use beekeeper_core::actions::{
-    Confirmations, Fired, NoteBook, Stops, TimerBook, TimerKind, WeatherCache,
+    Confirmations, Fired, HistoryBook, NoteBook, Stops, TimerBook, TimerKind, WeatherCache, forget,
 };
 use beekeeper_core::commands::Turn;
 use beekeeper_platform::documents;
@@ -28,6 +28,7 @@ pub struct Desk {
     pub weather: Mutex<WeatherCache>,
     pub timers: Mutex<TimerBook>,
     pub notes: Mutex<NoteBook>,
+    pub history: Mutex<HistoryBook>,
     pub turns: Mutex<Vec<Turn>>,
     pub last_answer: Mutex<Option<(u64, String)>>,
     pub confirms: Mutex<Confirmations>,
@@ -35,6 +36,7 @@ pub struct Desk {
     pub stops: Stops,
     timers_file: PathBuf,
     notes_file: PathBuf,
+    history_file: PathBuf,
     /// The Electron app's data folder, whose books are copied once.
     electron: Option<PathBuf>,
     /// Wakes the clock after a change.
@@ -68,6 +70,16 @@ fn load_notes(file: &Path, earlier: Option<&Path>) -> NoteBook {
     documents::open(file, earlier, now(), NoteBook::load, NoteBook::unreadable)
 }
 
+fn load_history(file: &Path, earlier: Option<&Path>) -> HistoryBook {
+    documents::open(
+        file,
+        earlier,
+        now(),
+        HistoryBook::load,
+        HistoryBook::unreadable,
+    )
+}
+
 fn write(file: &Path, revision: u64, text: &str) -> Option<u64> {
     match documents::write(file, text) {
         Ok(()) => Some(revision),
@@ -79,22 +91,27 @@ fn write(file: &Path, revision: u64, text: &str) -> Option<u64> {
 }
 
 impl Desk {
-    /// The books of the app's data folder; the Electron app's are copied there the first time.
-    pub fn open(data: &Path, electron: Option<&Path>) -> (Desk, Receiver<()>) {
+    /// The books of the app's data folder; the Electron app's are copied there the first time, its history only when
+    /// `keeps_history` says that history is saved.
+    pub fn open(data: &Path, electron: Option<&Path>, keeps_history: bool) -> (Desk, Receiver<()>) {
         let timers_file = data.join("timers.json");
         let notes_file = data.join("notes.json");
+        let history_file = data.join("history.json");
         let earlier = |name: &str| electron.map(|folder| folder.join(name));
+        let earlier_history = earlier("history.json").filter(|_| keeps_history);
         let (clock, wake) = channel();
         let desk = Desk {
             weather: Mutex::default(),
             timers: Mutex::new(load_timers(&timers_file, earlier("timers.json").as_deref())),
             notes: Mutex::new(load_notes(&notes_file, earlier("notes.json").as_deref())),
+            history: Mutex::new(load_history(&history_file, earlier_history.as_deref())),
             turns: Mutex::default(),
             last_answer: Mutex::default(),
             confirms: Mutex::default(),
             stops: Stops::default(),
             timers_file,
             notes_file,
+            history_file,
             electron: electron.map(Path::to_path_buf),
             clock,
             started: now(),
@@ -125,6 +142,12 @@ impl Desk {
         if !notes.readable() {
             *notes = load_notes(&self.notes_file, earlier("notes.json").as_deref());
         }
+        drop(notes);
+        let mut history = lock(&self.history);
+        if !history.readable() {
+            // What was not copied at the start stays in the Electron app.
+            *history = load_history(&self.history_file, None);
+        }
     }
 
     fn save_books(&self) -> bool {
@@ -141,6 +164,14 @@ impl Desk {
         if let Some((revision, text)) = notes.unsaved() {
             match write(&self.notes_file, revision, &text) {
                 Some(revision) => notes.saved(revision),
+                None => saved = false,
+            }
+        }
+        drop(notes);
+        let mut history = lock(&self.history);
+        if let Some((revision, text)) = history.unsaved() {
+            match write(&self.history_file, revision, &text) {
+                Some(revision) => history.saved(revision),
                 None => saved = false,
             }
         }
@@ -177,6 +208,55 @@ impl Desk {
     /// Drops the question, or all of them; how many.
     pub fn cancel_pending(&self, id: Option<&str>) -> usize {
         lock(&self.confirms).cancel(id)
+    }
+
+    /// `assistant:history`.
+    pub fn history_list(&self, input: &Value) -> Value {
+        let query = input["query"].as_str();
+        let limit = input["limit"].as_u64().map(|limit| limit.min(200) as usize);
+        let (entries, total) = lock(&self.history).list(query, limit);
+        json!({ "entries": entries, "total": total })
+    }
+
+    /// `assistant:recall`: what the Up arrow brings back.
+    pub fn recall(&self, input: &Value) -> Value {
+        let offset = input["offset"].as_u64().unwrap_or_default() as usize;
+        json!(lock(&self.history).recall(offset))
+    }
+
+    /// `assistant:clearHistory`: how many rows there were.
+    pub fn clear_history(&self) -> Result<usize, String> {
+        let count = lock(&self.history)
+            .clear()
+            .ok_or("The history could not be read.")?;
+        self.forget_conversation();
+        if self.changed() {
+            Ok(count)
+        } else {
+            Err("The history could not be saved.".to_string())
+        }
+    }
+
+    /// `assistant:deleteHistory`.
+    pub fn delete_history(&self, input: &Value) -> Result<Value, String> {
+        let ids: Vec<&str> = input["ids"]
+            .as_array()
+            .map(|ids| ids.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        let (removed, requests) = lock(&self.history)
+            .remove(&ids)
+            .ok_or("The history could not be read.")?;
+        forget(&self.turns, &self.last_answer, &requests);
+        lock(&self.confirms).cancel(None);
+        Ok(json!({ "removed": removed, "saved": self.changed() }))
+    }
+
+    /// The turns, the last answer and a question that waits are dropped: a cleared history or an ended private session
+    /// leaves nothing for a follow-up.
+    pub fn forget_conversation(&self) {
+        lock(&self.turns).clear();
+        *lock(&self.last_answer) = None;
+        lock(&self.confirms).cancel(None);
     }
 
     pub fn running(&self) -> Value {

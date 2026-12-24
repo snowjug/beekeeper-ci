@@ -151,16 +151,6 @@ describe('the private session in the input bar', () => {
     );
   });
 
-  it('offers neither a private session nor the History in the Rust app, which keeps no history', () => {
-    vi.stubEnv('VITE_NATIVE', '1');
-    renderBar();
-    openMore();
-    expect(screen.queryByRole('button', { name: 'Start a private session' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'History' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
-    vi.unstubAllEnvs();
-  });
-
   it('switches the session when the button is pressed', async () => {
     const user = userEvent.setup();
     const controller = renderBar();
