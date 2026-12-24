@@ -16,6 +16,7 @@ const TASKS =
 export function WindowsGroup() {
   const { tools } = useView();
   const windows = useToolsSwitch('windows');
+  // The Rust app has no workspaces or tasks.
   const native = inNativeApp();
 
   return (

@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import type { ElectronApplication } from '@playwright/test';
-import { expect, launchApp, pageFor, projectRoot, test } from './fixtures';
+import { expect, launchApp, pageFor, projectRoot, test, type Launched } from './fixtures';
 
 const run = promisify(execFile);
 const SHOTS = join(projectRoot, 'ci-out', 'shots');
@@ -135,22 +135,26 @@ async function scrollCapture(
 }
 
 /**
- * Runs `check`; where it fails, keeps in ci-out/shots the error, what was taken and what the screen shows, so that the
- * next run's pictures say why. A picture that passes leaves only the long one there.
+ * Runs `check`; where it fails, keeps in ci-out/shots the error, the app's log, what was taken and what the screen
+ * shows, so that the next run's pictures say why. A picture that passes leaves only the long one there.
  */
 async function withPicturesOfFailure(
-  app: ElectronApplication,
+  launched: Launched,
   folder: string,
   name: string,
   check: () => Promise<void>,
 ): Promise<void> {
+  const { app, userData } = launched;
   try {
     await check();
   } catch (error) {
     const to = (what: string, type = 'png') =>
       join(SHOTS, `scroll-${name}-failed-${test.info().retry}-${what}.${type}`);
     mkdirSync(SHOTS, { recursive: true });
-    writeFileSync(to('error', 'txt'), String((error as Error).stack ?? error));
+    // CI keeps only pictures from a test that passes on a retry: texts are named as pictures, to be kept too.
+    writeFileSync(to('error', 'txt.png'), String((error as Error).stack ?? error));
+    const log = join(userData, 'logs', 'main.log');
+    if (existsSync(log)) copyFileSync(log, to('log', 'txt.png'));
     if (existsSync(folder)) {
       readdirSync(folder).forEach((file, at) =>
         copyFileSync(join(folder, file), to(`taken-${at}`)),
@@ -265,7 +269,7 @@ test.describe('Capture Studio: scroll capture', () => {
         ],
         { stdio: 'ignore' },
       );
-      await withPicturesOfFailure(app, join(work, 'shots'), 'edge', async () => {
+      await withPicturesOfFailure(launched, join(work, 'shots'), 'edge', async () => {
         await windowShown('msedge', 'Beekeeper scroll test');
         const png = await scrollCapture(app, join(work, 'shots'), 'edge');
         const { numbers, text } = await rowsRead(app, png);
@@ -316,7 +320,7 @@ test.describe('Capture Studio: scroll capture', () => {
         await pageFor(app, 'assistant');
         test.skip(!(await screenCanBeCaptured(app)), 'This session cannot capture the screen');
         mkdirSync(join(work, 'shots'), { recursive: true });
-        await withPicturesOfFailure(app, join(work, 'shots'), 'notepad', async () => {
+        await withPicturesOfFailure(launched, join(work, 'shots'), 'notepad', async () => {
           bystander = openNotepad(other, '/min');
           await windowShown('notepad', 'beekeeper-work-notes');
           // The process that shows the user's notes: it must outlive the test's cleanup.

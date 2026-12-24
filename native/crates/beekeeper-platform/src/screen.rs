@@ -11,6 +11,8 @@ use beekeeper_core::scroll::engine::Area;
 #[cfg(any(windows, target_os = "linux"))]
 use beekeeper_core::scroll::service::Shown;
 
+use crate::process::Gate;
+
 /// Names that are tried for one picture ("… (2).png").
 const NAME_ATTEMPTS: u32 = 50;
 
@@ -78,8 +80,11 @@ pub fn png_size(png: &[u8]) -> Option<(u32, u32)> {
 }
 
 /// Writes `png` to a new file "`stem`.png" in `folder`, with a number after the name when it is taken. A file that is
-/// there is never written over, and no half of a picture is left.
+/// there is never written over, and no half of a picture is left. Inside `guarded`, its gate is asked before each change:
+/// a folder on a share that hangs may answer, or fail so that the next one is tried, long after a stop.
 pub fn save(folder: &Path, stem: &str, png: &[u8]) -> Result<PathBuf, SystemError> {
+    let gate = Gate::current();
+    gate.check()?;
     fs::create_dir_all(folder)
         .map_err(|_| failed("Could not make the Pictures/Beekeeper folder."))?;
     for attempt in 1..=NAME_ATTEMPTS {
@@ -89,10 +94,16 @@ pub fn save(folder: &Path, stem: &str, png: &[u8]) -> Result<PathBuf, SystemErro
             format!("{stem} ({attempt}).png")
         };
         let path = folder.join(name);
+        gate.check()?;
         match OpenOptions::new().write(true).create_new(true).open(&path) {
             Err(error) if error.kind() == IoKind::AlreadyExists => continue,
             Err(_) => break,
             Ok(mut file) => {
+                if let Err(why) = gate.check() {
+                    drop(file);
+                    let _ = fs::remove_file(&path);
+                    return Err(why);
+                }
                 if file.write_all(png).and_then(|()| file.sync_all()).is_ok() {
                     return Ok(path);
                 }
@@ -218,14 +229,22 @@ pub fn png_of(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     Some(png)
 }
 
-/// Replaces the content of a file of `folder` by `png`, never leaving half of it.
+/// Replaces the content of a file of `folder` by `png`, never leaving half of it. Inside `guarded`, its gate is asked
+/// before each change.
 pub fn overwrite(folder: &Path, path: &Path, png: &[u8]) -> Result<(), SystemError> {
     let not_saved = || failed("Could not save the screenshot.");
     if !inside(folder, path) {
         return Err(not_saved());
     }
+    let gate = Gate::current();
+    gate.check()?;
     let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-    let written = fs::write(&temporary, png).and_then(|()| fs::rename(&temporary, path));
+    let written = fs::write(&temporary, png);
+    if let Err(why) = gate.check() {
+        let _ = fs::remove_file(&temporary);
+        return Err(why);
+    }
+    let written = written.and_then(|()| fs::rename(&temporary, path));
     if written.is_err() {
         let _ = fs::remove_file(&temporary);
     }

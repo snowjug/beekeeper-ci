@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use beekeeper_core::apps::{AppKind, InstalledApp};
-use beekeeper_core::listening::{Event, Listening, Mode, Recorded, Streaming, from_16k, to_16k};
+use beekeeper_core::listening::{Event, Listening, Mode, Recorded, Streaming, to_16k};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::reflex::Habits;
 use serde_json::{Value, json};
@@ -277,20 +277,30 @@ fn a_quiet_word_begun_just_before_the_end_is_heard_out() {
 
 #[test]
 fn a_word_taken_back_when_more_is_heard_keeps_what_follows() {
-    let before = "set a timer for five minutes";
-    let after = "set the timer for five minutes and ten seconds";
-    let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
-    let mut clock = 0;
-    feed(&mut listening, true, 600, &mut clock);
-    feed(&mut listening, false, 100, &mut clock);
-    for _ in 0..8 {
-        listening.push(&[0.01; CHUNK], RATE, &judge);
+    for (before, after) in [
+        (
+            "set a timer for five minutes",
+            "set the timer for five minutes and ten seconds",
+        ),
+        ("open the visual studio", "open visual studio code"),
+        (
+            "set the volume to fifty",
+            "set the volume to fifteen percent",
+        ),
+    ] {
+        let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
+        let mut clock = 0;
+        feed(&mut listening, true, 600, &mut clock);
+        feed(&mut listening, false, 100, &mut clock);
+        for _ in 0..8 {
+            listening.push(&[0.01; CHUNK], RATE, &judge);
+        }
+        let end = feed(&mut listening, false, 3000, &mut clock);
+        assert_eq!(
+            end.last().map(|(_, event)| event.clone()),
+            Some(Event::Final(after.into()))
+        );
     }
-    let end = feed(&mut listening, false, 3000, &mut clock);
-    assert_eq!(
-        end.last().map(|(_, event)| event.clone()),
-        Some(Event::Final(after.into()))
-    );
 }
 
 #[test]
@@ -484,17 +494,6 @@ fn audio_is_brought_to_16_khz_for_whisper() {
     assert_eq!(out.len(), 16);
     assert!(out.iter().all(|&s| (s - 1.0).abs() < 1e-6), "{out:?}");
     assert_eq!(to_16k(&[0.5; 441], 44_100).len(), 160);
-}
-
-#[test]
-fn audio_at_16_khz_is_brought_to_the_microphones_rate() {
-    let out = from_16k(&[0.0, 0.9, 0.0], 48_000);
-    let expected = [0.0, 0.3, 0.6, 0.9, 0.6, 0.3, 0.0, 0.0, 0.0];
-    assert_eq!(out.len(), expected.len());
-    let close = out.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-6);
-    assert!(close, "{out:?}");
-    assert_eq!(from_16k(&[0.5; 160], 44_100).len(), 441);
-    assert!(from_16k(&[], 48_000).is_empty());
 }
 
 #[test]

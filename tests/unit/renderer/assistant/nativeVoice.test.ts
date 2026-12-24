@@ -257,6 +257,7 @@ describe('listening in the Rust app', () => {
       'speech:status': () => speechState(['supertonic-3']),
       'voice:modelStatus': () => modelStatus('missing'),
       'voice:listen': () => (++listenings === 1 ? { session: 1 } : second()),
+      'voice:feed': () => undefined,
       'voice:endListen': () => undefined,
       'assistant:awaitsAnswer': () => false,
       'glow:set': () => undefined,
@@ -312,18 +313,34 @@ describe('listening in the Rust app', () => {
   }
 
   it('takes over with the app when a voice cuts an answer that the page has no model to read', async () => {
-    const { mic, fake, cut } = await bargeBed();
+    let answered: (value: { session: number }) => void = () => undefined;
+    const { mic, fake, cut } = await bargeBed(() => new Promise((resolve) => (answered = resolve)));
     cut();
     await settle();
-    expect(fake.inputsOf('voice:listen')).toHaveLength(2);
-    // What cut the answer goes to the app, which reads it before what its microphone hears.
-    const handed = fake.inputsOf('voice:listen')[1] as { audio: number[] };
-    expect(handed.audio.length).toBeGreaterThanOrEqual(1_600);
-    expect(handed.audio[0]).toBeCloseTo(0.1);
-    expect(mic.stop).toHaveBeenCalled();
+    // Heard while the app is asked, and after it answered.
+    mic.feed(new Float32Array(1_600).fill(0.2));
+    answered({ session: 2 });
+    await settle();
+    mic.feed(new Float32Array(1_600).fill(0.3));
+    await settle();
+    // The page's microphone is the app's ears: what cut the answer, then every frame, each once and in order.
+    const asked = fake.inputsOf('voice:listen')[1] as { audio: number[] };
+    const fed = fake.inputsOf('voice:feed') as { session: number; audio: number[] }[];
+    expect(fed.map((input) => input.session)).toEqual([2, 2]);
+    const heard = [...asked.audio, ...fed.flatMap((input) => input.audio)];
+    expect(heard).toHaveLength(4_800);
+    expect([heard[0], heard[1_600], heard[3_200]].map((s) => s?.toFixed(1))).toEqual([
+      '0.1',
+      '0.2',
+      '0.3',
+    ]);
+    expect(mic.stop).not.toHaveBeenCalled();
     expect(store().notice?.text ?? '').not.toContain('download');
     expect(store().conversation).toBe(true);
     expect(store().listening).toBe(true);
+    fake.emit('voice:heard', { session: 2, kind: 'final', text: 'and tomorrow', lang: 'en' });
+    await settle();
+    expect(mic.stop).toHaveBeenCalled();
   });
 
   it('asks the app for nothing once a barge-in was stopped', async () => {

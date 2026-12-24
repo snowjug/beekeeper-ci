@@ -78,6 +78,10 @@ fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machin
 pub fn prepare(app: &AppHandle, words: String, ticket: Ticket) {
     let app = app.clone();
     std::thread::spawn(move || {
+        // Most words need nothing: the books are not read again for them while the last words are recognised.
+        if actions::to_prepare(&words, Utc::now().timestamp_millis(), &Local).is_none() {
+            return;
+        }
         let settings = app.state::<Shell>().settings();
         with_machine(&app, &ticket, |machine| {
             actions::prepare(&words, &settings, machine);

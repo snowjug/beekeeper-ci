@@ -35,7 +35,7 @@ pub use platform::{
     Battery, Browser, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform,
     PowerAction, SettingsPage, SystemError, SystemInfo, Volume,
 };
-pub use prepare::prepare;
+pub use prepare::{prepare, to_prepare};
 pub use steps::commands_in_turn;
 pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};

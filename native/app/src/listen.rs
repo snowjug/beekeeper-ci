@@ -2,10 +2,9 @@
 //! with hot words, and an end of speech that depends on what was said (`beekeeper_core::listening`). The glue of the bar
 //! (voice.rs) and of dictation ask for a listening and are told its words as they come.
 
-use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::mpsc::RecvTimeoutError;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -15,7 +14,7 @@ use beekeeper_core::apps::{InstalledApp, site_names};
 use beekeeper_core::dictation::reads_again;
 use beekeeper_core::hotwords::{PastNames, hotwords};
 use beekeeper_core::listener::Audio;
-use beekeeper_core::listening::{Event, Listening, Recorded, from_16k, judge};
+use beekeeper_core::listening::{Event, Listening, Recorded, judge};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::packs::Packs;
 use beekeeper_core::reflex::Habits;
@@ -306,14 +305,40 @@ pub fn available(app: &AppHandle) -> bool {
 
 /// Listens, and tells `heard` of it on its own thread, which must not be kept waiting.
 pub fn start(app: &AppHandle, mode: Mode, heard: impl Fn(Heard) + Send + 'static) -> Session {
-    start_after(app, mode, Vec::new(), heard)
+    spawn(app, mode, None, heard)
 }
 
-/// As `start`, reading first `already`: what the bar's page heard, at 16 kHz, of a voice that cut an answer.
-pub fn start_after(
+/// As `start`, hearing what the bar's page feeds it instead of the microphone: what it heard of a voice that cut an
+/// answer, and what follows, so that nothing falls between the page's microphone and the app's.
+pub fn start_fed(
     app: &AppHandle,
     mode: Mode,
-    already: Vec<f32>,
+    heard: impl Fn(Heard) + Send + 'static,
+) -> (Session, Feed) {
+    let (feed, audio) = mpsc::channel();
+    (spawn(app, mode, Some(audio), heard), Feed(feed))
+}
+
+/// The rate of what the page feeds.
+const PAGE_RATE: u32 = 16_000;
+
+/// Where the page's audio goes, for a listening that hears it.
+pub struct Feed(Sender<Audio>);
+
+impl Feed {
+    /// More of it, in chunks as the microphone gives them.
+    pub fn push(&self, samples: &[f32]) {
+        for chunk in samples.chunks((PAGE_RATE * CHUNK_MS / 1000) as usize) {
+            // A listening that is over takes no more.
+            let _ = self.0.send(Audio::Chunk(chunk.to_vec()));
+        }
+    }
+}
+
+fn spawn(
+    app: &AppHandle,
+    mode: Mode,
+    fed: Option<Receiver<Audio>>,
     heard: impl Fn(Heard) + Send + 'static,
 ) -> Session {
     let control = Arc::new(AtomicU8::new(RUN));
@@ -327,7 +352,7 @@ pub fn start_after(
     let spawned = thread::Builder::new()
         .name("listening".into())
         .spawn(move || {
-            if let Err(why) = run(&app, mode, &already, &control, &*tell) {
+            if let Err(why) = run(&app, mode, fed, &control, &*tell) {
                 tell(Heard::Failed(why));
             }
         });
@@ -347,7 +372,7 @@ const MICROPHONE_OFF: &str = "The microphone is off in Settings > Guardian.";
 fn run(
     app: &AppHandle,
     mode: Mode,
-    already: &[f32],
+    fed: Option<Receiver<Audio>>,
     control: &AtomicU8,
     heard: &(dyn Fn(Heard) + Send + Sync),
 ) -> Result<(), String> {
@@ -355,18 +380,19 @@ fn run(
         return Err(MICROPHONE_OFF.to_string());
     }
     let ears = app.state::<Ears>();
-    // What the page heard comes before what the microphone hears from now on.
-    let back = match mode {
-        _ if !already.is_empty() => 0,
-        Mode::Command => ears.back(),
-        _ => BEFORE_MS,
-    };
     // The microphone first: what is said while the recogniser still loads is kept.
-    let (audio, rate, _guard) = ears.tap(CHUNK_MS, back)?.split();
-    let mut before: VecDeque<Vec<f32>> = from_16k(already, rate)
-        .chunks((rate * CHUNK_MS / 1000).max(1) as usize)
-        .map(<[f32]>::to_vec)
-        .collect();
+    let (audio, rate, _guard) = match fed {
+        Some(audio) => (audio, PAGE_RATE, None),
+        None => {
+            let back = if mode == Mode::Command {
+                ears.back()
+            } else {
+                BEFORE_MS
+            };
+            let (audio, rate, guard) = ears.tap(CHUNK_MS, back)?.split();
+            (audio, rate, Some(guard))
+        }
+    };
     let Some(recogniser) = ears.loaded(control) else {
         if control.load(Ordering::Acquire) == CANCEL {
             return Ok(());
@@ -384,7 +410,7 @@ fn run(
     let mut said = Recorded::default();
     let habits = habits_of(app);
     let judge = |words: &str| judge_now(mode, words, &habits, &apps);
-    let mut heard_first = false;
+    let mut first_chunk = None;
     let mut looked = Instant::now();
     let mut levels = 0u32;
     loop {
@@ -396,10 +422,7 @@ fn run(
                 said.worded();
                 let mut events = Vec::new();
                 while !listening.is_over()
-                    && let Some(chunk) = before.pop_front().or_else(|| match audio.try_recv() {
-                        Ok(Audio::Chunk(chunk)) => Some(chunk),
-                        _ => None,
-                    })
+                    && let Ok(Audio::Chunk(chunk)) = audio.try_recv()
                 {
                     said.push(&chunk, rate);
                     events.extend(listening.push(&chunk, rate, &judge));
@@ -407,12 +430,10 @@ fn run(
                 events.extend(listening.finish(rate));
                 events
             }
-            _ => match before.pop_front().map_or_else(
-                || audio.recv_timeout(Duration::from_millis(100)),
-                |chunk| Ok(Audio::Chunk(chunk)),
-            ) {
+            _ => match audio.recv_timeout(Duration::from_millis(100)) {
                 Ok(Audio::Chunk(chunk)) => {
-                    if !std::mem::replace(&mut heard_first, true) {
+                    if first_chunk.is_none() {
+                        first_chunk = Some(Instant::now());
                         latency::reached("listening");
                     }
                     said.push(&chunk, rate);
@@ -449,6 +470,7 @@ fn run(
                 }
                 Event::Likely(words) => heard(Heard::Likely(words)),
                 Event::Final(words) => {
+                    latency::reached("decoded");
                     let dictating = mode == Mode::Dictation;
                     let (text, lang) = settle(app, dictating, &words, said.take(rate));
                     // Reading it again takes a while: it may be unwanted by now.
@@ -458,6 +480,11 @@ fn run(
                     if microphone_off(app) {
                         return Err(MICROPHONE_OFF.to_string());
                     }
+                    // For the latency log: what was waited for, and how far behind the audio this thread is.
+                    let behind = first_chunk.map_or(0, |first| {
+                        first.elapsed().as_millis() as i64 - i64::from(listening.heard_ms())
+                    });
+                    latency::reached(&format!("ended-{:?}-behind{behind}", listening.pace()));
                     latency::reached("recognized");
                     heard(Heard::Final { text, lang });
                 }
@@ -496,6 +523,7 @@ fn settle(
         && let Some(audio) = audio
         && let Some(again) = app.state::<Speech>().reread(&audio, &settings)
     {
+        latency::reached("reread");
         return again;
     }
     (words.to_string(), "en".to_string())

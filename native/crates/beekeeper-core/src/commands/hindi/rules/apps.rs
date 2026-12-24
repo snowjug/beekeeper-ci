@@ -4,6 +4,7 @@ use super::super::pipeline::Tok;
 use super::super::script::RawKind;
 use super::super::utterance::{NOISE, Utterance};
 use super::common::{accounted, is_statement, name_of, words_of};
+use crate::apps::known_site;
 use crate::commands::web::js;
 
 /// Words that may stand beside an app, a site or what is searched for.
@@ -23,13 +24,60 @@ fn browser_of(token: &Tok) -> Option<&str> {
     (token.text.to_lowercase() == "edge").then_some("edge")
 }
 
+/// The last word of "kholo", "khol ke" or "open karo aur phir" before what follows ("phir bhi …" is a title).
+fn past_glue(u: &Utterance, open: usize) -> usize {
+    let mut end = open;
+    while let Some(next) = u.toks.get(end + 1) {
+        let title = u
+            .toks
+            .get(end + 2)
+            .is_some_and(|after| matches!(after.text.to_lowercase().as_str(), "bhi" | "भी"));
+        let then = matches!(next.text.to_lowercase().as_str(), "phir" | "fir" | "फिर") && !title;
+        if !(NOISE.contains(&next.sym) || matches!(next.sym, "AND" | "KA") || then) {
+            break;
+        }
+        end += 1;
+    }
+    end
+}
+
+/// "brave kholo aur youtube chalao", "chrome khol ke … search karo": the browser is opened for the web page or search that
+/// follows, so it is read as that in the browser. Not for another app ("chrome kholo aur notepad kholo" is two commands).
+fn opened_first(u: &Utterance) -> Option<(&str, Utterance)> {
+    let (at, browser) = u
+        .toks
+        .iter()
+        .enumerate()
+        .find_map(|(at, token)| Some((at, browser_of(token)?)))?;
+    let open = at + if is_browser_word(u, at + 1) { 2 } else { 1 };
+    if u.sym(open) != "OPEN" {
+        return None;
+    }
+    let rest = &u.toks[past_glue(u, open) + 1..];
+    let site = |token: &Tok| token.payload.as_deref().and_then(known_site).is_some();
+    let web = rest.iter().any(|token| {
+        matches!(token.sym, "SEARCH" | "DOMAIN") || (token.sym == "APP" && site(token))
+    });
+    if !web || rest.iter().any(|token| token.sym == "APP" && !site(token)) {
+        return None;
+    }
+    let toks = u.toks[..at].iter().chain(rest).cloned().collect();
+    Some((browser, Utterance { toks }))
+}
+
+/// Whether the word at `at` is "browser".
+fn is_browser_word(u: &Utterance, at: usize) -> bool {
+    u.toks
+        .get(at)
+        .is_some_and(|token| matches!(token.text.as_str(), "browser" | "ब्राउज़र" | "ब्राउजर"))
+}
+
 /// What `rule` reads of the words without "<browser> mein/par", in that browser; else what it reads of all of them.
 fn in_browser(u: &Utterance, rule: fn(&Utterance) -> Option<String>) -> Option<String> {
-    let after = |at: usize| {
-        let word = u.toks.get(at + 1).map_or("", |token| token.text.as_str());
-        let named = matches!(word, "browser" | "ब्राउज़र" | "ब्राउजर");
-        at + if named { 2 } else { 1 }
-    };
+    if let Some((browser, rest)) = opened_first(u) {
+        return rule(&rest).map(|read| format!("{read} in {browser}"));
+    }
+    let after = |at: usize| at + if is_browser_word(u, at + 1) { 2 } else { 1 };
     // The first browser that a place follows: "firefox ke features chrome mein …" is Chrome.
     let Some((at, browser)) = u.toks.iter().enumerate().find_map(|(at, token)| {
         let browser = browser_of(token)?;
@@ -62,9 +110,39 @@ fn of_sym<'a>(u: &'a Utterance, sym: &str) -> Vec<&'a Tok> {
     u.toks.iter().filter(|token| token.sym == sym).collect()
 }
 
+/// "chrome pe switch karo": that app is brought to the front.
+fn switched_to(u: &Utterance) -> Option<String> {
+    let at = u
+        .toks
+        .iter()
+        .position(|token| matches!(token.text.to_lowercase().as_str(), "switch" | "स्विच"))?;
+    if !u.has(&["ON", "KO"]) {
+        return None;
+    }
+    let apps = of_sym(u, "APP");
+    let rest = u.toks.iter().enumerate();
+    let mut rest = rest.filter(|(index, token)| *index != at && token.sym != "APP");
+    if rest.any(|(_, token)| !NOISE.contains(&token.sym) && !OBJECT_GLUE.contains(&token.sym)) {
+        return None;
+    }
+    match apps.as_slice() {
+        [app] => Some(format!(
+            "switch to {}",
+            app.payload.as_deref().unwrap_or("")
+        )),
+        _ => None,
+    }
+}
+
 fn open_target(u: &Utterance) -> Option<String> {
     let goes = u.has(&["GO"]) && u.has(&["ON", "KO"]);
-    if u.has(&["NO", "PAST"]) || !(u.has(&["OPEN", "START", "PLAY"]) || goes) {
+    if u.has(&["NO", "PAST"]) {
+        return None;
+    }
+    if let Some(switched) = switched_to(u) {
+        return Some(switched);
+    }
+    if !(u.has(&["OPEN", "START", "PLAY"]) || goes) {
         return None;
     }
     let apps = of_sym(u, "APP");
@@ -192,12 +270,21 @@ fn played_once_open(u: &Utterance, engine_at: usize) -> Option<String> {
     {
         return None;
     }
-    let query = query_of(u, |at| at <= open_at)?;
+    let past = past_glue(u, open_at);
+    let query = query_of(u, |at| at <= past)?;
     Some(format!("play {query} on youtube"))
 }
 
 fn search_words(u: &Utterance) -> Option<String> {
     if u.has(&["NO", "PAST"]) {
+        return None;
+    }
+    // "youtube band karo" stops or closes it: not a search for "band" ("band baaja baraat chalao" plays).
+    let off = u
+        .toks
+        .windows(2)
+        .any(|pair| pair[0].sym == "OFF" && pair[1].sym == "DO");
+    if off && !u.has(&["PLAY", "SEARCH"]) {
         return None;
     }
     let engine = u.toks.iter().enumerate().find_map(|(at, token)| {

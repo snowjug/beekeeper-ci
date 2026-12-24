@@ -1247,12 +1247,18 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     }
     let (desk, wake_clock) = Desk::open(&data, electron_data().as_deref(), keeps_history);
     if takes_over() {
+        let first = !takeover::taken_over(&data);
         let electron = electron_data();
         let books = desk::copied(keeps_history);
         if let Err(error) = takeover::mark_taken_over(&data, electron.as_deref(), books) {
             eprintln!("The old app is waited for again at the next start: {error}");
         }
-        import_keys(&data, electron.as_deref(), &app.state::<Shell>().settings());
+        let settings = app.state::<Shell>().settings();
+        import_keys(&data, electron.as_deref(), &settings);
+        // Once: without a window or a tour, the install would seem to have done nothing.
+        if first && let Some(words) = beekeeper_core::setup::welcome(&settings) {
+            desk::notify(app, "Beekeeper", words);
+        }
     }
     let pictures = app
         .path()

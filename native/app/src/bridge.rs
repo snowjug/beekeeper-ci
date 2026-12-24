@@ -408,6 +408,11 @@ pub fn ipc(
             let mode = input["mode"].as_str().unwrap_or_default();
             voice::listen(&app, mode, &input["audio"])?
         }
+        "voice:feed" => {
+            let session = input["session"].as_u64().unwrap_or_default();
+            voice::feed(&app, session, &input["audio"]);
+            Value::Null
+        }
         "voice:endListen" => {
             let session = input["session"].as_u64().unwrap_or_default();
             voice::end_listen(&app, session, input["submit"] == true);
@@ -447,6 +452,8 @@ pub fn ipc(
         | "circle:stopTranslate" => {
             circle::quick(app.app_handle(), &channel, &input).unwrap_or(Value::Null)
         }
+        // Here, so that its turn is taken in the order it came: a stop or a later question ends it.
+        "circle:askAi" => circle::ask_ai(app.app_handle(), &input)?,
         "dictation:ready" => {
             dictation::ready(app.app_handle());
             Value::Null

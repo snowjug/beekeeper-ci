@@ -1,6 +1,7 @@
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
 import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useView } from '@renderer/settings/context';
+import { useWorkflowsSwitch } from '@renderer/settings/sections/WorkflowsSection';
 import { SectionPage } from '@renderer/settings/ui/SectionPage';
 import { ClipboardGroup } from './ClipboardGroup';
 import { DownloadRulesGroup } from './DownloadRulesGroup';
@@ -12,6 +13,30 @@ import { WorkspacesGroup } from './WorkspacesGroup';
 
 /** Settings > Tools: what the everyday tools of this PC may do. Every switch is off until it is turned on. */
 export function ToolsSection() {
+  return inNativeApp() ? <NativeTools /> : <AllTools />;
+}
+
+/** The Rust app arranges windows and runs saved workflows by voice, and has none of the other tools. */
+function NativeTools() {
+  const { workflows } = useView();
+  const run = useWorkflowsSwitch('enabled');
+  return (
+    <SectionPage section="tools">
+      <WindowsGroup />
+      <SettingsGroup title="Workflows">
+        <ToggleRow
+          label="Run saved workflows by voice"
+          description="A window lists every step first."
+          checked={workflows.enabled}
+          onChange={run.change}
+          below={run.notice}
+        />
+      </SettingsGroup>
+    </SectionPage>
+  );
+}
+
+function AllTools() {
   const { tools } = useView();
   const files = useToolsSwitch('files');
   const fileChanges = useToolsSwitch('fileChanges');
@@ -23,15 +48,6 @@ export function ToolsSection() {
   const routines = useToolsSwitch('routines');
   const palette = useToolsSwitch('palette');
   const paletteFiles = useToolsSwitch('paletteFiles');
-
-  // The Rust app has only the arranging of windows of these so far.
-  if (inNativeApp()) {
-    return (
-      <SectionPage section="tools">
-        <WindowsGroup />
-      </SectionPage>
-    );
-  }
 
   return (
     <SectionPage section="tools">
