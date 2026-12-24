@@ -1,0 +1,49 @@
+{
+  "source": "d666cc49c1cc82e04325b4bc1104f8d103e59cf6",
+  "mode": "full",
+  "ok": false,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "success",
+    "windows": "success",
+    "installer": "success",
+    "e2e": "failure"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51462994423",
+  "failures": [
+    {
+      "step": "e2e",
+      "file": "tests/e2e/basics.spec.ts",
+      "count": 1,
+      "tests": [
+        "\"set volume to thirty\" sets it: Error: The effect did not come. The bar showed: “said volume two thirty” Search “said volume two thirty”"
+      ]
+    },
+    {
+      "step": "e2e",
+      "file": "tests/e2e/basics.spec.ts",
+      "count": 1,
+      "tests": [
+        "\"set brightness to forty\" sets it: Error: The effect did not come. The bar showed: “said brightness to forty” Search “said brightness to forty”"
+      ]
+    }
+  ],
+  "e2e": {
+    "startTime": "2026-12-23T23:41:02.923Z",
+    "duration": 1468283.6609999998,
+    "expected": 148,
+    "skipped": 2,
+    "unexpected": 2,
+    "flaky": 0
+  },
+  "skipped": [
+    "basics.spec.ts: sets, raises, mutes and unmutes the volume (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: sets the brightness (This screen has no software brightness)"
+  ],
+  "native": [
+    "- Linux: present=yes pages=success contract=failure clippy=success test=failure build=success photo=skipped vosk=success sherpa=success bundle=skipped\n    test names_mean_the_programs_that_the_app_takes_them_for ... FAILED\n    \n    failures:\n    \n    ---- names_mean_the_programs_that_the_app_takes_them_for stdout ----\n    \n    thread 'names_mean_the_programs_that_the_app_takes_them_for' (5750) panicked at crates/beekeeper-core/tests/processes.rs:78:5:\n    1 wrong:\n    [\"powershell\",[115],null] / [\"powershell\",[],null]\n    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n    \n    \n    failures:\n        names_mean_the_programs_that_the_app_takes_them_for\n    \n    test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s\n    \n    error: test failed, to rerun pass `-p beekeeper-core --test processes`\n    total 25404\n    drwxr-xr-x 2 runner runner     4096 Dec 14  2022 .\n    drwxr-xr-x 4 runner runner     4096 Dec 23 23:27 ..\n    -rwxr-xr-x 1 runner runner 25986496 Dec 14  2022 libvosk.so\n    -rw-r--r-- 1 runner runner    12445 Dec 14  2022 vosk_api.h",
+    "- macOS: present=yes pages=success contract=skipped clippy=success test=success build=success photo=success vosk=success sherpa=success bundle=skipped",
+    "- Windows: present=yes pages=success contract=skipped clippy=success test=success build=success photo=success vosk=success sherpa=success bundle=success"
+  ]
+}
