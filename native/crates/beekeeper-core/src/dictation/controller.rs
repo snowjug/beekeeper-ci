@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use super::text::{join_phrases, post_process, unfinished_command};
 use super::{AudioFacts, abort_message, analyze_audio, messages, transcribe_error_message};
+use crate::listening::Voice;
 use crate::speech::WHISPER_SAMPLE_RATE;
 
 /// Longest recording of one dictation.
@@ -39,6 +40,8 @@ const READ_MS: u64 = 5000;
 const CATCH_UP_MS: u64 = 800;
 /// The app reads the last of it within this after a stop.
 const HEARD_STOP_MS: u64 = 15_000;
+/// How often the app tells the level of what it hears.
+const LEVEL_MS: u32 = 40;
 
 /// The window that the words go to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,6 +188,8 @@ struct Session {
     unread: bool,
     /// The silence does not end it before this.
     not_before: u64,
+    /// Whether someone speaks, by the level of what the app hears.
+    voice: Voice,
     /// What the app heard, as it was heard, and as it is written: the next phrase is formatted on from these.
     raw: String,
     written: String,
@@ -397,6 +402,7 @@ impl<P: Ports> Dictation<P> {
                 silence_ms: 0,
                 unread: false,
                 not_before: 0,
+                voice: Voice::default(),
                 raw: String::new(),
                 written: String::new(),
                 held: String::new(),
@@ -566,16 +572,20 @@ impl<P: Ports> Dictation<P> {
         self.request_stop(None);
     }
 
-    /// How loud the app hears it, for the pill's waveform.
+    /// How loud the app hears it, for the pill's waveform and for the silence that ends it.
     pub fn heard_level(&self, id: u64, level: f32) {
         let mut state = self.lock();
-        if state
-            .live(id)
-            .is_some_and(|s| s.hearing && !s.stop_requested)
-        {
-            self.ports
-                .pill_status(json!({ "phase": "listening", "level": level }));
+        let now = self.ports.now();
+        let Some(session) = state.live(id).filter(|s| s.hearing && !s.stop_requested) else {
+            return;
+        };
+        session.voice.push(level, LEVEL_MS);
+        // Words come a chunk of the recogniser late: speech that goes on after them is heard by its level.
+        if session.voice.speaking() && session.heard_at.is_some() {
+            session.heard_at = Some(now);
         }
+        self.ports
+            .pill_status(json!({ "phase": "listening", "level": level }));
     }
 
     /// The words of the phrase being said, so far.

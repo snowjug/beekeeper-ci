@@ -751,6 +751,27 @@ fn a_phrase_that_takes_a_while_to_read_does_not_end_the_dictation() {
 }
 
 #[test]
+fn speech_heard_by_its_level_keeps_a_dictation_while_its_words_are_late() {
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_partial(heard, "one");
+    dictation.heard_phrase(heard, "one");
+    // Speaking again: loud at once, its words a chunk of the recogniser later.
+    for at in 0..5 {
+        dictation.ports().now.set(1900 + at * 40);
+        dictation.heard_level(heard, 0.2);
+    }
+    let (_, quiet) = last(&dictation, Timer::Quiet);
+    dictation.ports().now.set(2100);
+    dictation.expired(quiet);
+    assert!(!dictation.ports().has("finish listening"));
+    // Silent from then on: it ends after the silence of the settings.
+    let (_, quiet) = last(&dictation, Timer::Quiet);
+    dictation.ports().now.set(4100);
+    dictation.expired(quiet);
+    assert!(dictation.ports().has("finish listening"));
+}
+
+#[test]
 fn an_app_that_never_ends_the_hearing_is_given_up_on_with_what_it_typed() {
     let (dictation, heard) = heard_by_the_app();
     dictation.heard_phrase(heard, "kept");
