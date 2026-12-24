@@ -10,7 +10,7 @@ export function TopBar() {
   const assist = useStudio((state) => state.actions.assist);
   // While the picture is being changed, what is found in it would be where it was, not where it is.
   const changing = useStudio((state) => state.actions.edit === 'busy');
-  // The Rust app has no Photo assist or "Save as" yet.
+  // The Rust app has no Photo assist yet.
   const native = inNativeApp();
 
   const assistEntries: MenuEntry[] = [
@@ -29,16 +29,12 @@ export function TopBar() {
   ];
 
   const moreEntries: MenuEntry[] = [
-    ...(native
-      ? []
-      : [
-          {
-            id: 'save-as',
-            label: 'Save as…',
-            icon: 'download' as const,
-            onSelect: () => void controller.save(true),
-          },
-        ]),
+    {
+      id: 'save-as',
+      label: 'Save as…',
+      icon: 'download',
+      onSelect: () => void controller.save(true),
+    },
     {
       id: 'open-folder',
       label: 'Open screenshots folder',

@@ -65,7 +65,7 @@ describe('the preview', () => {
     expect(screen.queryByRole('menuitem', { name: 'Email…' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'More options' }));
     expect(screen.getByRole('menuitem', { name: 'Capture again' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Save as…' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Save as…' })).toBeInTheDocument();
     vi.unstubAllEnvs();
   });
 

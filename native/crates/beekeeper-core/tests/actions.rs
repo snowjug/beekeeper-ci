@@ -13,7 +13,8 @@ use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::studio::{
-    Captures, Dismiss, Session, Taken, hand_over, keep_long, new_capture,
+    Captures, Dismiss, Session, Taken, capture_folder, hand_over, keep_long, new_capture,
+    save_chosen,
 };
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -24,6 +25,8 @@ const NOW: i64 = 1_781_519_400_000;
 #[derive(Default)]
 struct Fake {
     log: RefCell<Vec<String>>,
+    /// How many pictures were saved for Capture Studio (`save_capture`).
+    studio_saves: Cell<usize>,
     /// Esc, pressed while the apps are listed, the windows asked to close or the first program is ended.
     esc: Option<Stops>,
     /// The card's Cancel, pressed while the question "c" ends a program.
@@ -176,6 +179,10 @@ impl Platform for Fake {
         ));
         Ok(())
     }
+    fn save_picture_at(&self, path: &str, _: &[u8]) -> Result<(), SystemError> {
+        self.note(format!("write {path}"));
+        Ok(())
+    }
     fn open_setup(&self) -> bool {
         self.note("setup".into());
         true
@@ -231,6 +238,10 @@ impl Platform for Fake {
             stops.stop();
         }
         Ok(format!("/pictures/{stem}.png"))
+    }
+    fn save_capture(&self, stem: &str, png: &[u8]) -> Result<String, SystemError> {
+        self.studio_saves.set(self.studio_saves.get() + 1);
+        self.save_picture(stem, png)
     }
     fn overwrite_picture(&self, path: &str, _png: &[u8]) -> Result<(), SystemError> {
         self.note(format!("overwrite {path}"));
@@ -1183,6 +1194,46 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
         false
     );
     assert_eq!(fake.log.borrow()[4..], ["wallpaper now 3"]);
+    // "Save as" offers the file of the version shown, and writes only a .png that was chosen.
+    assert_eq!(session.written(false), None);
+    let shown = session.shown(Some(&png(4))).unwrap();
+    assert_eq!(save_chosen(&shown, "/home/me/a.PNG", &fake)["ok"], true);
+    assert_eq!(save_chosen(&shown, "/home/me/a.jpg", &fake)["ok"], false);
+    assert_eq!(session.shown(Some(b"GIF89a")), None);
+    assert_eq!(fake.log.borrow()[5..], ["write /home/me/a.PNG"]);
+}
+
+#[test]
+fn capture_studio_saves_into_the_folder_set_for_screenshots_and_the_command_does_not() {
+    let fake = Fake::default();
+    send(&fake, &Kept::default(), "take a screenshot", &json!({}));
+    assert_eq!(fake.studio_saves.get(), 0);
+    let picture = || Picture {
+        png: b"\x89PNG\r\n\x1a\n".to_vec(),
+        width: 1,
+        height: 1,
+        shows: None,
+        asked: 0,
+    };
+    new_capture(&json!({}), &fake, "Shot", &|| false, &|| false).unwrap();
+    keep_long(&json!({}), &fake, "Long", &picture(), &|| false);
+    let mut session = Session::new("s".to_string(), picture(), None, NOW);
+    session.save(None, "Beekeeper", &fake);
+    session.save(Some(&picture().png), "Beekeeper", &fake);
+    assert_eq!(fake.studio_saves.get(), 4);
+
+    // The folder of the settings is taken only when it is a usable absolute path.
+    let folder = |text: &str| capture_folder(&json!({ "capture": { "saveFolder": text } }));
+    let root = std::env::temp_dir();
+    let shots = root.join("Shots");
+    let spaced = format!(" {}{} ", shots.display(), std::path::MAIN_SEPARATOR);
+    assert_eq!(folder(&spaced), Some(shots.clone()));
+    let roundabout = root.join("a").join("..").join("Shots");
+    assert_eq!(folder(&roundabout.display().to_string()), Some(shots));
+    let control = format!("{}\u{1}x", root.join("a").display());
+    for unusable in ["", "Shots", "..", control.as_str()] {
+        assert_eq!(folder(unusable), None, "{unusable}");
+    }
 }
 
 #[test]
