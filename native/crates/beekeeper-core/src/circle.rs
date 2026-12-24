@@ -5,7 +5,7 @@
 use chrono::{NaiveDate, NaiveDateTime, TimeZone};
 use serde_json::{Value, json};
 
-use crate::actions::{Platform, SystemError, encode_component};
+use crate::actions::{Platform, Ticket, encode_component};
 use crate::bar::Rect;
 use crate::commands::info::math::{self, Read};
 use crate::commands::words::format_number;
@@ -400,20 +400,109 @@ fn reminder_time<Z: TimeZone>(iso: &str, now: i64, zone: &Z) -> Option<i64> {
     (at > now).then_some(at)
 }
 
+/// Why an action of the overlay does not go on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    Stopped,
+    Closed,
+    ReadOnly,
+}
+
+impl Refusal {
+    pub fn message(self) -> &'static str {
+        match self {
+            Refusal::Stopped => "Stopped",
+            Refusal::Closed => "Circle to Search was closed",
+            Refusal::ReadOnly => "Read-only mode is on",
+        }
+    }
+}
+
+/// What the overlay's actions may still do, asked right before each thing that they do: nothing once Esc or "stop" came
+/// since the overlay was asked for or once it closed, and in read-only mode nothing is opened, copied, saved or set.
+pub struct Gate<'a> {
+    pub stop: &'a Ticket,
+    /// Whether the overlay that the action is of is still open.
+    pub open: &'a dyn Fn() -> bool,
+    pub read_only: &'a dyn Fn() -> bool,
+}
+
+impl Gate<'_> {
+    pub fn pass(&self) -> Result<(), Refusal> {
+        if self.stop.ended() {
+            Err(Refusal::Stopped)
+        } else if !(self.open)() {
+            Err(Refusal::Closed)
+        } else if (self.read_only)() {
+            Err(Refusal::ReadOnly)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn check(&self) -> Result<(), String> {
+        self.pass().map_err(|refusal| refusal.message().to_string())
+    }
+}
+
+/// "Copy image".
+pub fn copy_image(platform: &dyn Platform, gate: &Gate<'_>, png: &[u8]) -> Result<(), String> {
+    gate.check()?;
+    platform.copy_image(png).map_err(|error| error.message)
+}
+
+/// "Copy text", of what was read.
+pub fn copy_text(platform: &dyn Platform, gate: &Gate<'_>, text: &str) -> Result<(), String> {
+    gate.check()?;
+    match platform.copy_text(text) {
+        true => Ok(()),
+        false => Err("The text could not be copied".to_string()),
+    }
+}
+
 /// "Save image": into Pictures/Beekeeper, as the overlay and PRIVACY.md say, not into the folder set for screenshots.
 /// The path it was saved at.
 pub fn save_image(
     platform: &dyn Platform,
+    gate: &Gate<'_>,
     png: &[u8],
     now: NaiveDateTime,
-) -> Result<String, SystemError> {
-    platform.save_picture(&format!("Circle-{}", now.format("%Y-%m-%d-%H-%M-%S")), png)
+) -> Result<String, String> {
+    gate.check()?;
+    platform
+        .save_picture(&format!("Circle-{}", now.format("%Y-%m-%d-%H-%M-%S")), png)
+        .map_err(|error| error.message)
+}
+
+/// "Search with image": Bing's visual search takes no file from an app, so the part is copied, to be pasted there.
+/// Whether the browser opened.
+pub fn search_image(platform: &dyn Platform, gate: &Gate<'_>, png: &[u8]) -> Result<bool, String> {
+    copy_image(platform, gate, png)?;
+    gate.check()?;
+    Ok(platform.open_url(VISUAL_SEARCH))
+}
+
+/// "Search" or "Translate" for what was read. Whether the browser opened.
+pub fn open_text(
+    platform: &dyn Platform,
+    gate: &Gate<'_>,
+    kind: &str,
+    text: &str,
+) -> Result<bool, String> {
+    let Some(link) = text_link(kind, text) else {
+        return Ok(false);
+    };
+    gate.check()?;
+    Ok(platform.open_url(&link))
 }
 
 /// What one of the smart actions found in the text does.
 #[derive(Debug, PartialEq)]
 pub enum Smart {
+    /// A web address, for the browser.
     Open(String),
+    /// A `mailto:` of a validated address, for the mail app.
+    Mail(String),
     CopyPhone(String),
     /// A reminder at this time, in ms since the epoch.
     Remind(i64),
@@ -425,6 +514,47 @@ pub enum Smart {
     Refused(&'static str),
 }
 
+/// Does `smart`, as the page is told (`SmartActionResult`); `remind` schedules the reminder. A calculation that may not
+/// be copied (read-only mode) is still shown.
+pub fn perform(
+    platform: &dyn Platform,
+    gate: &Gate<'_>,
+    smart: Smart,
+    remind: impl FnOnce(i64) -> bool,
+) -> Value {
+    let done = |ok: bool, message: &str| json!({ "ok": ok, "message": message });
+    let refused = gate.pass().err();
+    match (smart, refused) {
+        (Smart::Refused(message), _) => done(false, message),
+        (Smart::Calculated { result, message }, None | Some(Refusal::ReadOnly)) => {
+            let copied = refused.is_none() && platform.copy_text(&result);
+            let message = if copied {
+                format!("{message} (copied)")
+            } else {
+                message
+            };
+            json!({ "ok": true, "message": message, "resultText": result })
+        }
+        (_, Some(refusal)) => done(false, refusal.message()),
+        (Smart::Open(link), None) => match platform.open_url(&link) {
+            true => json!({ "ok": true }),
+            false => done(false, "It could not be opened."),
+        },
+        (Smart::Mail(link), None) => match platform.open_mail(&link) {
+            true => json!({ "ok": true }),
+            false => done(false, "No mail app could be opened."),
+        },
+        (Smart::CopyPhone(number), None) => match platform.copy_text(&number) {
+            true => done(true, "Phone number copied."),
+            false => done(false, "It could not be copied."),
+        },
+        (Smart::Remind(at), None) => match remind(at) {
+            true => done(true, "Reminder added."),
+            false => done(false, "The reminder could not be saved."),
+        },
+    }
+}
+
 pub fn smart_action<Z: TimeZone>(kind: &str, value: &str, now: i64, zone: &Z) -> Smart {
     match kind {
         // Web addresses only: a mailto: here would carry headers that nobody validated (see "email").
@@ -433,7 +563,7 @@ pub fn smart_action<Z: TimeZone>(kind: &str, value: &str, now: i64, zone: &Z) ->
             None => Smart::Refused("That link cannot be opened."),
         },
         "email" => match mailto(value) {
-            Some(link) => Smart::Open(link),
+            Some(link) => Smart::Mail(link),
             None => Smart::Refused("That e-mail address looks invalid."),
         },
         "phone" => Smart::CopyPhone(value.to_string()),
@@ -445,7 +575,7 @@ pub fn smart_action<Z: TimeZone>(kind: &str, value: &str, now: i64, zone: &Z) ->
             Read::Value { value: total, .. } => {
                 let result = format_number(total, 10);
                 Smart::Calculated {
-                    message: format!("{value} = {result} (copied)"),
+                    message: format!("{value} = {result}"),
                     result,
                 }
             }

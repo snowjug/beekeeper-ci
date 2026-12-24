@@ -129,6 +129,10 @@ pub trait Platform {
     ) -> Result<u16, FetchError> {
         Err(FetchError::Network)
     }
+    /// Opens a draft in the mail app: `link` is a `mailto:` of an address alone; false when it could not.
+    fn open_mail(&self, _link: &str) -> bool {
+        false
+    }
     /// Opens an http(s) address in the named browser; false when it is not on this PC or did not start.
     fn open_in(&self, _browser: Browser, _url: &str) -> bool {
         false

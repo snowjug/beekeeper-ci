@@ -17,8 +17,8 @@ use beekeeper_core::scroll::engine::ScrollEnd;
 use beekeeper_core::scroll::service::{Outcome, Shown, Target, capture};
 use beekeeper_core::security::own_page;
 use beekeeper_core::studio::{
-    Asked, Delivered, Delivery, Dismiss, Preview, Session, cancellation, result, save_chosen,
-    take_picture,
+    Asked, Button, Delivered, Delivery, Dismiss, Press, Preview, Session, cancellation, result,
+    save_chosen, take_picture,
 };
 use beekeeper_platform::{SystemPlatform, picture_of, stopping};
 use chrono::{Local, Utc};
@@ -674,6 +674,8 @@ fn stem() -> String {
 /// "Save as": the system's dialog, on top of the preview, which does not close meanwhile. The Studio is not locked while
 /// it is open.
 fn save_as(app: &AppHandle, input: &Value) -> Value {
+    // Esc or "stop" while it waits for the preview's files, or while the dialog is open, ends the saving.
+    let ticket: Ticket = app.state::<Desk>().stops.confirmed();
     let Some(files) = files_of(app, input) else {
         return result(false, "That screenshot is closed.");
     };
@@ -686,9 +688,10 @@ fn save_as(app: &AppHandle, input: &Value) -> Value {
         let written = session.written(edit.is_some()).map(PathBuf::from);
         (png, written)
     };
+    if ticket.ended() {
+        return json!({ "ok": false });
+    }
     let _held = Held::new(app);
-    // Esc or "stop" while the dialog is open ends the saving.
-    let ticket: Ticket = app.state::<Desk>().stops.confirmed();
     let suggested = written.or_else(|| {
         let folders = app.state::<SystemPlatform>().capture_folders();
         Some(folders.first()?.join(format!("{}.png", stem())))
@@ -738,35 +741,30 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
         }),
         "studio:save" if input["saveAs"] == true => save_as(app, input),
         "studio:copy" | "studio:save" | "studio:delete" | "studio:share" | "studio:wallpaper" => {
+            // Taken before it waits for the preview's files: "stop" from here on cancels it.
+            let stop = app.state::<Desk>().stops.confirmed();
             let Some(files) = files_of(app, input) else {
                 return Ok(result(false, "That screenshot is closed."));
             };
-            let mut session = lock_files(&files);
             let edit = edit(input);
             let stem = stem();
-            match channel {
-                // In turn with the captures' own copies, and only while this preview is still the one that is open: one
-                // that replaced it keeps the clipboard.
-                "studio:copy" => platform
-                    .captures()
-                    .copy_if(
-                        || files_of(app, input).is_some(),
-                        || session.copy(edit.as_deref(), platform.inner()),
-                    )
-                    .unwrap_or_else(|| result(false, "That screenshot is closed.")),
-                "studio:save" => session.save(edit.as_deref(), &stem, platform.inner()),
-                "studio:delete" => session.delete(platform.inner()),
-                "studio:wallpaper" => {
-                    let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
-                    session.wallpaper(edit.as_deref(), &stamp, platform.inner(), &|| {
-                        app.state::<Shell>().read_only()
-                    })
-                }
-                _ if input["target"] == "reveal" => {
-                    session.reveal(edit.as_deref(), &stem, platform.inner())
-                }
-                _ => not_yet(),
+            let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
+            let button = match channel {
+                "studio:copy" => Button::Copy,
+                "studio:save" => Button::Save { stem: &stem },
+                "studio:delete" => Button::Delete,
+                "studio:wallpaper" => Button::Wallpaper { stamp: &stamp },
+                _ if input["target"] == "reveal" => Button::Reveal { stem: &stem },
+                _ => return Ok(not_yet()),
+            };
+            Press {
+                platform: platform.inner(),
+                captures: platform.captures(),
+                stop,
+                open: &|| files_of(app, input).is_some(),
+                read_only: &|| app.state::<Shell>().read_only(),
             }
+            .run(button, &files, edit.as_deref())
         }
         "studio:scroll" => scroll(app, input),
         "studio:pin" | "studio:copyText" | "studio:searchText" => not_yet(),

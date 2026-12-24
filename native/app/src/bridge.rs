@@ -131,6 +131,10 @@ pub async fn ipc_slow(
                 latency::reached("acted");
                 answered
             }
+            // What the overlay copies is held back as its other actions are.
+            "app:copyText" if window.label() == circle::CIRCLE => {
+                circle::answer(&app, &channel, &input)
+            }
             _ => ask::answer(&app, &channel, &input),
         }
     })
