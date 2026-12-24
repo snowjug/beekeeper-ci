@@ -1,10 +1,13 @@
 //! One listening: the words as a streaming recogniser gives them, when the speaker is done (which depends on what was
 //! said, see `pace`), and what may be got ready before. No audio device and no model here: the app gives both.
 
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+
 use serde_json::Value;
 
 use crate::apps::InstalledApp;
 use crate::commands::{self, Context, Zone};
+use crate::listener::Audio;
 use crate::pace::{Pace, names_one_app, pace};
 use crate::reflex::Habits;
 
@@ -196,6 +199,37 @@ pub fn to_16k(samples: &[f32], rate: u32) -> Vec<f32> {
         .collect()
 }
 
+/// How far behind the live audio a listening is, for the latency log: `since_ms` after it started it has taken
+/// `heard_ms` of audio, of which `before_ms` was already there when it started.
+pub fn lag_ms(since_ms: u64, heard_ms: u32, before_ms: u32) -> i64 {
+    i64::try_from(since_ms).unwrap_or(i64::MAX) + i64::from(before_ms) - i64::from(heard_ms)
+}
+
+/// The rate of the audio that a listening is fed (`Feed`).
+pub const FEED_RATE: u32 = 16_000;
+/// The pieces it comes in, as from the microphone: 20 ms.
+const FEED_CHUNK: usize = 320;
+/// The most of them that wait to be read: 30 s, as of the microphone's.
+const FEED_WAITING: usize = 1500;
+
+/// Audio that a listening is given, as by the bar's page, rather than takes from the microphone.
+pub struct Feed(SyncSender<Audio>);
+
+/// A feed, and what the listening reads of it.
+pub fn feed() -> (Feed, Receiver<Audio>) {
+    let (to, audio) = sync_channel(FEED_WAITING);
+    (Feed(to), audio)
+}
+
+impl Feed {
+    /// More of it, at `FEED_RATE`. What one far ahead of the recogniser gives beyond what may wait is lost.
+    pub fn push(&self, samples: &[f32]) {
+        for chunk in samples.chunks(FEED_CHUNK) {
+            let _ = self.0.try_send(Audio::Chunk(chunk.to_vec()));
+        }
+    }
+}
+
 /// The longest audio that is read again (Whisper takes 30 s at once).
 const MOST_REREAD_MS: u64 = 30_000;
 /// What is kept of the audio before the words are first heard, which lag behind the speech.
@@ -246,17 +280,25 @@ fn same_words(a: &str, b: &str) -> bool {
     words_of(a) == words_of(b)
 }
 
-/// Whether `new` says all that `old` does, and maybe more, articles aside (a recogniser takes them back and adds them as
-/// it hears on): its words as they were, or, where it has more of them, all but one in five of them in their order.
+/// Whether `new` says all that `old` does, and maybe more: its words as they were, or, where it has more of them, in their
+/// order but for one of three or more (one in five of long ones). "the" aside, which a recogniser takes back and adds as it
+/// hears on ("a" and "an" count: they are a quantity and a time of day too).
 fn goes_on_from(old: &str, new: &str) -> bool {
-    let bare = |text| {
-        let mut words = words_of(text);
-        words.retain(|word| !matches!(word.as_str(), "a" | "an" | "the"));
-        words
+    let (heard, again) = (words_of(old), words_of(new));
+    let bare = |words: &[String]| {
+        let words = words.iter().filter(|word| *word != "the");
+        words.cloned().collect::<Vec<_>>()
     };
-    let (old, new) = (bare(old), bare(new));
+    let (old, new) = (bare(&heard), bare(&again));
+    if old.is_empty() {
+        return again.starts_with(&heard);
+    }
+    let taken_back = match old.len() {
+        ..3 => 0,
+        length => (length / 5).max(1),
+    };
     new.starts_with(&old)
-        || (new.len() > old.len() && in_order(&old, &new) >= old.len() - old.len() / 5)
+        || (new.len() > old.len() && in_order(&old, &new) + taken_back >= old.len())
 }
 
 /// How many words of `old` stand in `new` in the same order.
@@ -340,6 +382,16 @@ impl<R: Streaming> Listening<R> {
     /// Whether it has ended: no more audio is wanted.
     pub fn is_over(&self) -> bool {
         self.over
+    }
+
+    /// How the end of the words so far is waited for.
+    pub fn pace(&self) -> Pace {
+        self.judged.1
+    }
+
+    /// How much audio it has taken, in milliseconds.
+    pub fn heard_ms(&self) -> u32 {
+        self.elapsed_ms
     }
 
     /// Takes a chunk of audio, a few tens of milliseconds long.

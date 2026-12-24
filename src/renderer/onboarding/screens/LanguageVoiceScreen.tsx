@@ -83,11 +83,7 @@ export function LanguageVoiceScreen({
           Pick your <span className="bk-brand-text">language &amp; voice</span>
         </>
       }
-      description={
-        inNativeApp()
-          ? 'Commands are read in English; dictation also types Hindi.'
-          : 'Hindi, English and Hinglish.'
-      }
+      description="Hindi, English and Hinglish."
     >
       <Reveal className="mt-3 w-full text-left">
         <h2

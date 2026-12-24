@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -14,7 +14,7 @@ use beekeeper_core::apps::{InstalledApp, site_names};
 use beekeeper_core::dictation::reads_again;
 use beekeeper_core::hotwords::{PastNames, hotwords};
 use beekeeper_core::listener::Audio;
-use beekeeper_core::listening::{Event, Listening, Recorded, judge};
+use beekeeper_core::listening::{Event, FEED_RATE, Feed, Listening, Recorded, feed, judge, lag_ms};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::packs::Packs;
 use beekeeper_core::reflex::Habits;
@@ -315,24 +315,8 @@ pub fn start_fed(
     mode: Mode,
     heard: impl Fn(Heard) + Send + 'static,
 ) -> (Session, Feed) {
-    let (feed, audio) = mpsc::channel();
-    (spawn(app, mode, Some(audio), heard), Feed(feed))
-}
-
-/// The rate of what the page feeds.
-const PAGE_RATE: u32 = 16_000;
-
-/// Where the page's audio goes, for a listening that hears it.
-pub struct Feed(Sender<Audio>);
-
-impl Feed {
-    /// More of it, in chunks as the microphone gives them.
-    pub fn push(&self, samples: &[f32]) {
-        for chunk in samples.chunks((PAGE_RATE * CHUNK_MS / 1000) as usize) {
-            // A listening that is over takes no more.
-            let _ = self.0.send(Audio::Chunk(chunk.to_vec()));
-        }
-    }
+    let (to, audio) = feed();
+    (spawn(app, mode, Some(audio), heard), to)
 }
 
 fn spawn(
@@ -381,8 +365,8 @@ fn run(
     }
     let ears = app.state::<Ears>();
     // The microphone first: what is said while the recogniser still loads is kept.
-    let (audio, rate, _guard) = match fed {
-        Some(audio) => (audio, PAGE_RATE, None),
+    let (audio, rate, _guard, back) = match fed {
+        Some(audio) => (audio, FEED_RATE, None, 0),
         None => {
             let back = if mode == Mode::Command {
                 ears.back()
@@ -390,7 +374,7 @@ fn run(
                 BEFORE_MS
             };
             let (audio, rate, guard) = ears.tap(CHUNK_MS, back)?.split();
-            (audio, rate, Some(guard))
+            (audio, rate, Some(guard), back)
         }
     };
     let Some(recogniser) = ears.loaded(control) else {
@@ -410,7 +394,7 @@ fn run(
     let mut said = Recorded::default();
     let habits = habits_of(app);
     let judge = |words: &str| judge_now(mode, words, &habits, &apps);
-    let mut heard_first = false;
+    let mut first_chunk = None;
     let mut looked = Instant::now();
     let mut levels = 0u32;
     loop {
@@ -432,7 +416,8 @@ fn run(
             }
             _ => match audio.recv_timeout(Duration::from_millis(100)) {
                 Ok(Audio::Chunk(chunk)) => {
-                    if !std::mem::replace(&mut heard_first, true) {
+                    if first_chunk.is_none() {
+                        first_chunk = Some(Instant::now());
                         latency::reached("listening");
                     }
                     said.push(&chunk, rate);
@@ -451,6 +436,11 @@ fn run(
                 return Err(MICROPHONE_OFF.to_string());
             }
         }
+        // For the latency log: how far behind the audio this thread was, before any second reading.
+        let behind = first_chunk.map_or(0, |first| {
+            let since = u64::try_from(first.elapsed().as_millis()).unwrap_or(u64::MAX);
+            lag_ms(since, listening.heard_ms(), back)
+        });
         for event in events {
             if control.load(Ordering::Acquire) == CANCEL {
                 return Ok(());
@@ -469,6 +459,7 @@ fn run(
                 }
                 Event::Likely(words) => heard(Heard::Likely(words)),
                 Event::Final(words) => {
+                    latency::reached("decoded");
                     let dictating = mode == Mode::Dictation;
                     let (text, lang) = settle(app, dictating, &words, said.take(rate));
                     // Reading it again takes a while: it may be unwanted by now.
@@ -478,6 +469,8 @@ fn run(
                     if microphone_off(app) {
                         return Err(MICROPHONE_OFF.to_string());
                     }
+                    // For the latency log: what was waited for, and the lag.
+                    latency::reached(&format!("ended-{:?}-behind{behind}", listening.pace()));
                     latency::reached("recognized");
                     heard(Heard::Final { text, lang });
                 }
@@ -516,6 +509,7 @@ fn settle(
         && let Some(audio) = audio
         && let Some(again) = app.state::<Speech>().reread(&audio, &settings)
     {
+        latency::reached("reread");
         return again;
     }
     (words.to_string(), "en".to_string())

@@ -1,6 +1,8 @@
 //! The smart model: the choice of the setup (`llm:*`), the app's own model (downloaded as a pack, its server run and
 //! kept warm while it is chosen) and the providers that the smart path asks.
 
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -44,6 +46,8 @@ struct Local {
 
 pub struct Models {
     local: Option<Arc<Local>>,
+    /// Kept while the download of the app's own model is cancelled, so that a start doesn't begin it again.
+    cancelled: PathBuf,
     keys: KeyStore,
     ollama: Mutex<Vec<String>>,
 }
@@ -146,9 +150,39 @@ impl Models {
         });
         Models {
             local,
+            cancelled: data.join("local-model-cancelled"),
             keys: KeyStore::new(data.to_path_buf()),
             ollama: Mutex::default(),
         }
+    }
+
+    /// At the start: a download that a quit or a restart cut off goes on, unless it was cancelled.
+    pub fn resume(&self, settings: &Value) {
+        if let Some(local) = &self.local
+            && wanted(settings)
+            && !self.cancelled.exists()
+        {
+            local.packs.ensure(PACK);
+        }
+    }
+
+    /// Why the app's own model, when the settings ask for it, can't be asked yet.
+    pub fn pending(&self, settings: &Value) -> Option<String> {
+        if !wanted(settings) {
+            return None;
+        }
+        let status = self.local_state();
+        let bytes = |name: &str| status[name].as_u64().unwrap_or_default();
+        Some(match status["state"].as_str()? {
+            "downloading" => format!(
+                "{}% downloaded.",
+                bytes("receivedBytes") * 100 / bytes("totalBytes").max(1)
+            ),
+            "starting" => "It is starting.".to_string(),
+            "missing" => "Download it in Settings > AI.".to_string(),
+            "error" => "It didn't start. Check Settings > AI.".to_string(),
+            _ => return None,
+        })
     }
 
     fn local_state(&self) -> Value {
@@ -157,24 +191,21 @@ impl Models {
         };
         let mut pack = local.packs.status(true)[PACK].take();
         let mut server = lock(&local.server);
-        // One that ended after it was ready has failed: Retry starts it again (c-wire 073706 F2).
-        if server
+        // One that ended after it was ready shows as an error, with Retry (c-wire 073706 F2). Nothing changes here, so
+        // that the next request still starts it again (`providers`).
+        let ended = server
             .running
             .as_mut()
-            .is_some_and(|running| !running.running())
-        {
-            server.running = None;
-            server.failed = true;
-        }
+            .is_some_and(|running| !running.running());
         let state = match pack["state"].as_str() {
             Some("ready") if server.starting => "starting",
-            Some("ready") if server.failed => "error",
+            Some("ready") if server.failed || ended => "error",
             Some("extracting") => "downloading",
             Some(state) => state,
             None => "missing",
         };
         pack["state"] = state.into();
-        if server.failed {
+        if server.failed || ended {
             pack["message"] = "The model did not start.".into();
         }
         pack
@@ -225,6 +256,11 @@ impl Models {
             && let Some(local) = &self.local
         {
             lock(&local.server).failed = false;
+            if let Err(error) = fs::remove_file(&self.cancelled)
+                && error.kind() != io::ErrorKind::NotFound
+            {
+                eprintln!("The next start won't resume the download: {error}");
+            }
             local.packs.ensure(PACK);
         }
         // The settings apply on the main thread a moment later, and a retry changes none: the server follows the choice
@@ -237,6 +273,9 @@ impl Models {
     pub fn cancel(&self, settings: &Value) -> Value {
         if let Some(local) = &self.local {
             local.packs.cancel(PACK);
+            if let Err(error) = fs::write(&self.cancelled, "") {
+                eprintln!("The next start resumes the download: {error}");
+            }
         }
         self.status(settings)
     }

@@ -15,6 +15,7 @@ use beekeeper_core::context::{ActiveApp, Exchange, Recent, Snapshot};
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::secret::holds_value;
 use beekeeper_core::setup::{self, Choice};
 use beekeeper_core::smart::{self, Post, Reply, tools};
 use chrono::Utc;
@@ -51,6 +52,8 @@ struct Fake {
     keyed: bool,
     /// The app's own model server, where it is ready.
     own: Option<Provider>,
+    /// Why the chosen model on this PC can't be asked yet.
+    pending: Option<String>,
     /// The steps written down, as "verdict command".
     records: RefCell<Vec<String>>,
     unwritable: bool,
@@ -88,6 +91,9 @@ impl Platform for Fake {
     fn providers(&self, settings: &Value) -> Vec<Provider> {
         let key = |_: &str, _: &str| self.keyed.then(|| "key".into());
         llm::providers(settings, key, self.own.clone())
+    }
+    fn model_pending(&self, _: &Value) -> Option<String> {
+        self.pending.clone()
     }
     fn front_app(&self) -> Option<String> {
         self.selected.as_ref().map(|_| "chrome".into())
@@ -717,6 +723,19 @@ fn with_keep_questions_here_or_private_words_a_model_sends_nothing_off_this_pc()
 }
 
 #[test]
+fn a_question_before_the_chosen_model_is_ready_says_so_and_searches_nothing() {
+    let settings =
+        json!({ "ai": { "agentEnabled": true, "localModel": true, "preferredFast": "local" } });
+    let fake = Fake {
+        pending: Some("45% downloaded.".into()),
+        ..Fake::default()
+    };
+    let answer = say(&fake, "why is the sky blue", &settings);
+    assert_eq!(titles(&answer), ["Your model isn't ready yet"]);
+    assert!(fake.done().is_empty(), "{:?}", fake.done());
+}
+
+#[test]
 fn what_must_be_asked_holds_the_changes_after_it_and_small_ones_run_at_once() {
     let fake = Fake::default();
     fake.answers.borrow_mut().push_back(Ok(vec![
@@ -911,6 +930,63 @@ fn a_key_in_the_words_goes_to_no_model_off_this_pc_and_no_search() {
     assert_eq!(posts.len(), 3);
     assert!(posts[0].contains(&key));
     assert!(!posts[2].contains(&key), "{}", posts[2]);
+}
+
+#[test]
+fn a_key_or_password_said_aloud_goes_to_no_model_off_this_pc_and_no_search() {
+    // The values are made at run time, so that no secret-like literal is committed.
+    let value = ["synthetic", "adversarial", "credential"].join("-");
+    let code = "4".repeat(4);
+    for said in [
+        format!("my API key is {value}, why am I getting unauthorized"),
+        format!("my password is {value} and i cannot log in"),
+        format!("the password for my wifi is {value}"),
+        format!("set my password to {value}"),
+        format!("the client secret was {value}"),
+        format!("{value}{code} is my password"),
+        format!("mera password {value}{code} hai"),
+        format!("my pin is {code}"),
+        "my password is correct horse battery staple".to_string(),
+    ] {
+        assert!(holds_value(&said), "{said}");
+    }
+    for said in [
+        "how do i reset my password",
+        "my password is not working",
+        "my password isn't accepted by the site",
+        "my api key is expired",
+        "what is a good password",
+        "the pin is locked, what do i do",
+        "is the password case sensitive",
+        "how long should a passcode be",
+        "password kya hai",
+        "my password was rejected",
+        "what is my api key used for",
+        "the token is a JWT",
+        "how do i change my password to something secure",
+    ] {
+        assert!(!holds_value(said), "{said}");
+    }
+    let spoken = format!("my API key is {value}, why am I getting unauthorized");
+    for (source, settings) in [("voice", cloud()), ("text", cloud()), ("text", json!({}))] {
+        let fake = Fake {
+            keyed: true,
+            ..Fake::default()
+        };
+        with_machine(&fake, &Session::default(), false, |machine| {
+            submit(
+                &json!({ "text": spoken, "source": source }),
+                &settings,
+                machine,
+            )
+        })
+        .unwrap();
+        assert!(
+            fake.posts.borrow().is_empty() && fake.done().is_empty(),
+            "{:?}",
+            fake.done()
+        );
+    }
 }
 
 #[test]

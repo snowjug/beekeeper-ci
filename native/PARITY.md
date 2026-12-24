@@ -85,7 +85,8 @@ app; it is unsigned, so SmartScreen warns on its first run. A release build upda
 asks GitHub shortly after starting and every six hours (Settings > Updates, "Update automatically") or when you press
 "Check for updates", downloads a newer installer, checks its size and SHA-256 against what GitHub lists, and runs it when
 you press "Restart to update", once your notes, timers and history are saved. Unlike the Electron app it installs
-nothing by itself when you quit. The CI's "Rust Preview" and development builds don't update themselves.
+nothing by itself when you quit. The CI's "Rust Preview" and development builds don't update themselves. The tray's
+**Check for updates** opens Settings > Updates and checks.
 
 ## Taking over from the Electron app
 
@@ -93,11 +94,13 @@ On Windows a release build never ends a running Electron app, as what it holds b
 quit (the released 1.1.1 saves nothing when told that the session ends). On its first start, while the Electron app
 runs, it copies nothing, asks you to quit it (right-click its tray icon, then Quit) and starts by itself once it is
 gone. It then removes the Electron app's start at sign-in (once this app's is registered, if the setting wants one); an
-Electron app that runs anyway is named in a notice, and the shortcuts are taken once it is quit. The settings file is
-shared; notes, timers and history are copied once, from the files the Electron app left. So are the saved keys of your
-models (Azure and the ones you added): Windows opens them for you, and they go into the Credential Manager, each for the
-address it was saved for (a key added to the Electron app later isn't copied). The Clear buttons of the
-history (bar and Settings) and of the notes (Settings) also delete the Electron app's copy.
+Electron app that runs anyway is named in a notice, and the shortcuts are taken once it is quit. A shortcut that another
+app holds is named in a notification. The settings file is shared; notes, timers and history are copied once, from the
+files the Electron app left. So are the saved keys of your models (Azure and the ones you added): Windows opens them for
+you, and they go into the Credential Manager, each for the address it was saved for (a key added to the Electron app
+later isn't copied). A notification then says that it is running, and, where no model is set up yet, that one is chosen
+in Settings > AI. The Clear buttons of the history (bar and Settings) and of the notes (Settings) also delete the
+Electron app's copy.
 
 ## Settings
 
@@ -112,23 +115,24 @@ shown.
 
 ## The first-run screen
 
-It opens at the start until the settings say that it was finished or skipped, and shows the Electron app's screens
-without what the Rust app lacks: no "Light" voice and, for now, no mention of Hindi commands, and one screen
-more, **Smart answers**. The tray's **Welcome tour** and the settings' **Replay** open it again, and the tray's **Listen
-for the wake word** switches the wake word; turned on, its model is downloaded. The tray's **Start with Windows**
-("Start at login" elsewhere) and the settings' switch are one setting, `general.startWithWindows`, shared with the
-Electron app: a release build registers itself with the system to match it.
+It opens at the start until the settings say that it was finished or skipped, and shows the Electron app's screens,
+without the "Light" voice (the Rust app has none) and with one screen more, **Smart answers**. The tray's **Welcome
+tour** and the settings' **Replay** open it again, and the tray's **Listen for the wake word** switches the wake word;
+turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login" elsewhere) and the settings'
+switch are one setting, `general.startWithWindows`, shared with the Electron app: a release build registers itself with
+the system to match it.
 
 ## Smart answers
 
 What no command reads goes to the model chosen in the first-run screen or Settings > AI: the app's own model on this PC
-(downloaded once, about 1.7 GB), your key for OpenAI, Gemini, Claude or Azure, an Ollama on this PC, or none. While the
-model on this PC is chosen, or "Keep questions on this PC" is on, no model off this PC is asked and no search is opened
-for words that nothing read. With the toggle on, a model's call sends nothing off the PC; with the model on this PC,
-what a model would send (a search, a video, a place, a page) is asked about first, with the words in the question; a
-weather question with no place names the saved city, or says that it finds the PC from its internet address. The setup's
-**Do what you ask** (`ai.agentEnabled`) lets the model act through Guardian, asking about each step or only the risky
-ones.
+(downloaded once, about 1.7 GB; a quit or restart that cuts the download off is made up at the next start, a Cancel is
+not), your key for OpenAI, Gemini, Claude or Azure, an Ollama on this PC, or none. A question asked while the model on
+this PC downloads or starts says so. While the model on this PC is chosen, or "Keep questions on this PC" is on, no model
+off this PC is asked and no search is opened for words that nothing read. With the toggle on, a model's call sends
+nothing off the PC; with the model on this PC, what a model would send (a search, a video, a place, a page) is asked
+about first, with the words in the question; a weather question with no place names the saved city, or says that it finds
+the PC from its internet address. The setup's **Do what you ask** (`ai.agentEnabled`) lets the model act through
+Guardian, asking about each step or only the risky ones.
 
 ## Speech models
 

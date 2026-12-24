@@ -4,7 +4,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use beekeeper_core::apps::{AppKind, InstalledApp};
-use beekeeper_core::listening::{Event, Listening, Mode, Recorded, Streaming, to_16k};
+use beekeeper_core::listener::Audio;
+use beekeeper_core::listening::{
+    Event, Listening, Mode, Recorded, Streaming, feed as page_feed, lag_ms, to_16k,
+};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::reflex::Habits;
 use serde_json::{Value, json};
@@ -283,6 +286,11 @@ fn a_word_taken_back_when_more_is_heard_keeps_what_follows() {
             "set the timer for five minutes and ten seconds",
         ),
         ("open the visual studio", "open visual studio code"),
+        (
+            "set the volume to fifty",
+            "set the volume to fifteen percent",
+        ),
+        ("set volume to fifty", "set volume to fifteen percent"),
     ] {
         let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
         let mut clock = 0;
@@ -295,6 +303,29 @@ fn a_word_taken_back_when_more_is_heard_keeps_what_follows() {
         assert_eq!(
             end.last().map(|(_, event)| event.clone()),
             Some(Event::Final(after.into()))
+        );
+    }
+}
+
+#[test]
+fn a_reading_that_is_no_longer_reading_leaves_the_words() {
+    // "a" is one minute and "a m" the morning; an article alone says nothing to go on from.
+    for (before, after) in [
+        ("set a timer for a minute", "set a timer for five minute"),
+        ("set an alarm at 7 a m", "set an alarm at 7 p m"),
+        ("the", "open chrome"),
+    ] {
+        let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
+        let mut clock = 0;
+        feed(&mut listening, true, 600, &mut clock);
+        feed(&mut listening, false, 100, &mut clock);
+        for _ in 0..8 {
+            listening.push(&[0.01; CHUNK], RATE, &judge);
+        }
+        let end = feed(&mut listening, false, 3000, &mut clock);
+        assert_eq!(
+            end.last().map(|(_, event)| event.clone()),
+            Some(Event::Final(before.into()))
         );
     }
 }
@@ -484,12 +515,33 @@ fn opening_an_app_ends_at_once_only_when_no_longer_name_goes_on_from_it() {
 }
 
 #[test]
+fn the_lag_counts_the_audio_from_before_the_start() {
+    // 1 s of audio from before the start and 500 ms heard live, 600 ms after it: 100 ms behind.
+    assert_eq!(lag_ms(600, 1500, 1000), 100);
+}
+
+#[test]
 fn audio_is_brought_to_16_khz_for_whisper() {
     let samples: Vec<f32> = (0..48).map(|i| (i % 3) as f32).collect();
     let out = to_16k(&samples, 48_000);
     assert_eq!(out.len(), 16);
     assert!(out.iter().all(|&s| (s - 1.0).abs() < 1e-6), "{out:?}");
     assert_eq!(to_16k(&[0.5; 441], 44_100).len(), 160);
+}
+
+#[test]
+fn a_feed_keeps_at_most_half_a_minute_waiting() {
+    let (page, audio) = page_feed();
+    page.push(&vec![0.5; 16_000 * 40]);
+    let chunks: Vec<usize> = audio
+        .try_iter()
+        .map(|heard| match heard {
+            Audio::Chunk(chunk) => chunk.len(),
+            Audio::Lost(why) => panic!("{why}"),
+        })
+        .collect();
+    assert_eq!(chunks.len(), 1500);
+    assert!(chunks.iter().all(|&length| length == 320));
 }
 
 #[test]
