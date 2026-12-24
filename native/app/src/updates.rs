@@ -11,12 +11,12 @@ use std::time::Duration;
 
 use beekeeper_core::actions::Platform as _;
 use beekeeper_core::download::{self, Wanted};
-use beekeeper_core::update::{self, Installer};
+use beekeeper_core::update::{self, Installer, NotInstalled};
 use beekeeper_platform::{Https, SystemPlatform};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
-use crate::desk;
+use crate::desk::{self, Desk};
 use crate::preferences::SETTINGS;
 use crate::shell::{self, ASSISTANT, Shell};
 
@@ -268,32 +268,44 @@ fn announce(app: &AppHandle, version: &str) {
     desk::notify(app, "Update ready", "Restart Beekeeper to install it.");
 }
 
-/// "Restart to update": the downloaded installer runs, and the app ends for it.
+/// "Restart to update": the downloaded installer runs and the app ends for it, once all it holds is on the disk.
 pub fn install(app: &AppHandle) {
     let updates = app.state::<Updates>();
     let Some(installer) = lock(&updates.inner).ready.clone() else {
         return;
     };
     let target = updates.folder.join(installer.file_name());
-    // Checked again: the file may have changed since.
-    let ran = download::verified(&target, installer.bytes, &installer.sha256)
+    let done = update::install(
+        // Checked again: the file may have changed since.
+        || download::verified(&target, installer.bytes, &installer.sha256),
+        // As Quit does: the installer ends the app, so what is not written yet must be first.
+        || app.state::<Desk>().save(),
         // Only its progress is shown, the shortcuts are kept and the app starts again.
-        && match Command::new(&target).args(["/P", "/R", "/UPDATE"]).spawn() {
+        || match Command::new(&target).args(["/P", "/R", "/UPDATE"]).spawn() {
             Ok(_) => true,
             Err(error) => {
                 eprintln!("The update could not be started: {error}");
                 false
             }
-        };
-    if ran {
+        },
+    );
+    let Err(why) = done else {
         app.exit(0);
         return;
+    };
+    let said = match why {
+        NotInstalled::Changed => "The update could not be installed. Check for updates again.",
+        NotInstalled::Unsaved => {
+            "Your notes, timers or history are not saved yet. Restart to update once they are."
+        }
+        NotInstalled::NotStarted => "The update could not be started. Try again.",
+    };
+    // The installer stays ready but for one that changed.
+    if why == NotInstalled::Changed {
+        let mut inner = lock(&updates.inner);
+        inner.ready = None;
+        tell(app, &mut inner, failed(said));
     }
-    let mut inner = lock(&updates.inner);
-    inner.ready = None;
-    tell(
-        app,
-        &mut inner,
-        failed("The update could not be installed. Check for updates again."),
-    );
+    // In a notification: the bar's Restart is pressed with Settings closed.
+    desk::notify(app, "Not updated", said);
 }

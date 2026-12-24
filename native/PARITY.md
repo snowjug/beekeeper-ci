@@ -57,7 +57,9 @@ CC-BY-SA, Banafo) comes with a Whisper download or when the wake word is turned 
 set, the page records as before. It runs on the CPU (the sherpa-onnx builds have no DirectML, only CUDA, and it needs a
 small part of real time), stays loaded (about 200 MB), and Whisper and the voice stay loaded while the wake word is on
 or the PC is on mains power (about 1.2 GB with Whisper small, as the Electron app's README measures).
-`examples/listen_bench.rs` times the whole path on recordings.
+`examples/listen_bench.rs` times the whole path on recordings. Talking over a reply (Settings > Voice > Interrupt by
+talking: off at first, with the natural voice) works as in the Electron app; without a Whisper model the app hears what
+was said over the reply, from its first word.
 
 History keeps the last 200 requests in the app's own `history.json`, copied from the Electron app's on the first start
 while "Save conversation history" is on; after that the two are apart. A private session (the bar's lock) saves none.
@@ -79,8 +81,8 @@ A release adds `Beekeeper-Rust-Setup-<version>.exe` (Windows, x64) to the Electr
 app; it is unsigned, so SmartScreen warns on its first run. A release build updates itself as the Electron app does: it
 asks GitHub shortly after starting and every six hours (Settings > Updates, "Update automatically") or when you press
 "Check for updates", downloads a newer installer, checks its size and SHA-256 against what GitHub lists, and runs it when
-you press "Restart to update". Unlike the Electron app it installs nothing by itself when you quit. The CI's "Rust
-Preview" and development builds don't update themselves.
+you press "Restart to update", once your notes, timers and history are saved. Unlike the Electron app it installs
+nothing by itself when you quit. The CI's "Rust Preview" and development builds don't update themselves.
 
 ## Taking over from the Electron app
 
@@ -211,7 +213,8 @@ under 1 s on the owner's budget; `ready` once the bar's page has its settings an
 Measured on real Windows (CI, 2026-12-24): the bar is shown 16–26 ms after the shortcut (budget 100); a typed request
 acts 47 ms after Enter for a command and 82 ms for starting an app. With synthesized speech the wake word fired 433 ms
 after the phrase (budget 300), and from the last word to the decision took 310 ms, all of it silence waited (budget 150).
-The time from the shortcut to listening is measured from the next run on. The voice path is timed by itself, stage by
+The next run (hive-all `0c9e7e1`) heard from 48 to 107 ms after the shortcut (budget 300), the first time the slowest,
+and acted 291 to 338 ms after the last word, 650 ms for the first request. The voice path is timed by itself, stage by
 stage (`beekeeper-speech`'s `listen_bench`: wake, first words, last word to the decision), in CI with a budget of 700 ms
 for the median. On the Linux build machine (31 spoken requests, processors shared with other builds) the last word to the
 decision took 432 ms in the median and 1.2 s for the slowest tenth, about 0.3 s of it waiting for silence.

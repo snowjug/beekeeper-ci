@@ -161,14 +161,31 @@ impl X11Typing {
         )
     }
 
-    /// Whether Shift, Control, Alt, Super or AltGr is down; none where that cannot be read.
+    /// The layout in use and the modifiers in effect, latched and locked ones too (Sticky Keys); none where XKB does
+    /// not tell.
+    fn state(&self) -> Option<xkb::GetStateReply> {
+        if !self.xkb {
+            return None;
+        }
+        self.connection
+            .xkb_get_state(u16::from(xkb::ID::USE_CORE_KBD))
+            .ok()?
+            .reply()
+            .ok()
+    }
+
+    /// Whether Shift, Control, Alt, Super or AltGr is down, or Control, Alt or Super is latched or locked: what is typed
+    /// would be a shortcut or something else. None where that cannot be read.
     fn held(&self) -> Option<bool> {
         let keymap = self.connection.query_keymap().ok()?.reply().ok()?;
-        Some(
-            self.modifiers
-                .iter()
-                .any(|&code| keymap.keys[usize::from(code / 8)] & (1 << (code % 8)) != 0),
-        )
+        let down = self
+            .modifiers
+            .iter()
+            .any(|&code| keymap.keys[usize::from(code / 8)] & (1 << (code % 8)) != 0);
+        let stuck = self
+            .state()
+            .is_some_and(|state| any_of(state.mods, ModMask::CONTROL | ModMask::M1 | ModMask::M4));
+        Some(down || stuck)
     }
 
     /// The keys that have no symbol, and how many symbols each may have.
@@ -219,24 +236,20 @@ impl X11Typing {
         self.connection.flush().ok()
     }
 
-    /// Whether the first layout is the one in use and Caps Lock is off; false where that cannot be asked.
-    fn first_layout(&self) -> bool {
-        self.xkb
-            && self
-                .connection
-                .xkb_get_state(u16::from(xkb::ID::USE_CORE_KBD))
-                .ok()
-                .and_then(|c| c.reply().ok())
-                .is_some_and(|state| {
-                    state.group == xkb::Group::M1 && !state.locked_mods.contains(ModMask::LOCK)
-                })
+    /// Whether the first layout is the one in use and its keys give their own symbols: no Shift, AltGr or Caps Lock in
+    /// effect. False where that cannot be asked.
+    fn plain(&self) -> bool {
+        self.state().is_some_and(|state| {
+            state.group == xkb::Group::M1
+                && !any_of(state.mods, ModMask::SHIFT | ModMask::LOCK | ModMask::M5)
+        })
     }
 
     /// The keys of the layout that give their symbol with no new mapping, unshifted or shifted, so that a window that
     /// reads its keys late reads them right. Empty where that cannot be told.
     fn layout(&self) -> HashMap<u32, (Keycode, bool)> {
         let mut keys = HashMap::new();
-        if !self.first_layout() {
+        if !self.plain() {
             return keys;
         }
         let setup = self.connection.setup();
@@ -262,6 +275,10 @@ impl X11Typing {
         }
         keys
     }
+}
+
+fn any_of(mods: ModMask, of: ModMask) -> bool {
+    u16::from(mods) & u16::from(of) != 0
 }
 
 fn symbol(key: Key) -> u32 {
@@ -351,12 +368,14 @@ impl TypingSystem for X11Typing {
                 go_on,
                 |n| {
                     let symbol = symbol(batch[n].0?);
-                    // Nothing more once a modifier is down: it would make shortcuts of what is typed.
+                    // Nothing more once a modifier is down: it would make shortcuts of what is typed. A layout's key
+                    // gives its symbol only while nothing is latched or locked.
                     let held = self.held();
-                    if held == Some(true) || (held.is_none() && layout.contains_key(&symbol)) {
+                    let own = layout.get(&symbol).copied();
+                    if held == Some(true) || (own.is_some() && (held.is_none() || !self.plain())) {
                         return None;
                     }
-                    let (code, shifted) = layout.get(&symbol).copied().or_else(|| {
+                    let (code, shifted) = own.or_else(|| {
                         let spare_at = needed.iter().position(|&s| s == symbol)?;
                         Some((spare[spare_at], false))
                     })?;
