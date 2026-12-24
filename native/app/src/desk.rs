@@ -8,7 +8,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use beekeeper_core::actions::{
-    Confirmations, Fired, HistoryBook, NoteBook, Stops, TimerBook, TimerKind, WeatherCache, forget,
+    Confirmations, Fired, HistoryBook, NoteBook, Stops, Ticket, TimerBook, TimerKind, WeatherCache,
+    forget,
 };
 use beekeeper_core::commands::Turn;
 use beekeeper_core::context::Recent;
@@ -246,7 +247,7 @@ impl Desk {
     }
 
     /// See `Confirmations::claim_countdown`.
-    pub fn claim_countdown(&self, id: &str) -> bool {
+    pub fn claim_countdown(&self, id: &str) -> Option<Ticket> {
         lock(&self.confirms).claim_countdown(id)
     }
 

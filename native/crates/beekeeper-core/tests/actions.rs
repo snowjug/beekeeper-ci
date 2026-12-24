@@ -1107,8 +1107,33 @@ fn a_repeated_yes_starts_no_second_wait_for_a_countdown() {
     let (id, _) = shut_down(&fake, &kept);
     assert_eq!(yes(&fake, &kept, &id, false)["status"], "countdown");
     let mut confirms = kept.confirms.lock().unwrap();
-    assert!(confirms.claim_countdown(&id));
-    assert!(!confirms.claim_countdown(&id));
+    assert!(confirms.claim_countdown(&id).is_some());
+    assert!(confirms.claim_countdown(&id).is_none());
+}
+
+#[test]
+fn a_cancel_after_a_second_yes_stops_the_countdown_that_is_waited_out() {
+    // The button pressed twice, and the second press is the one that waits.
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let (id, _) = shut_down(&fake, &kept);
+    assert_eq!(yes(&fake, &kept, &id, false)["status"], "countdown");
+    let waiting = kept.confirms.lock().unwrap().claim_countdown(&id).unwrap();
+    // Cancelled once the countdown is over, at the last look before the PC would be shut down.
+    let cancel = || {
+        if let Ok(mut confirms) = kept.confirms.try_lock() {
+            confirms.cancel(Some(&id));
+        }
+        false
+    };
+    let answer = with_machine(&fake, &kept, &waiting, &cancel, |machine| {
+        counted_down(&id, machine)
+    });
+    assert_eq!(answer["title"], "Stopped", "{answer}");
+    assert!(
+        !fake.log.take().iter().any(|line| line.starts_with("power")),
+        "the PC was shut down"
+    );
 }
 
 #[test]
