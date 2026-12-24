@@ -8,6 +8,7 @@ mod guards;
 pub(crate) mod js;
 mod search;
 
+pub(crate) use domain::parse_website;
 pub(crate) use guards::follows_list;
 pub use search::{Split, asks_how, split_step};
 

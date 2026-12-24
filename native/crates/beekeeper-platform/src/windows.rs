@@ -53,7 +53,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 
-use crate::process::{check_change, empty_counted, may_change, run, spawn, stopped};
+use crate::process::{after_looking, check_change, empty_counted, may_change, run, spawn, stopped};
 use crate::sound::Change;
 use crate::typing::TypingSystem;
 use crate::windows_audio;
@@ -142,17 +142,18 @@ pub(crate) fn open_file(path: &Path) -> bool {
 
 pub(crate) fn reveal(path: &Path) -> bool {
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let explorer = PathBuf::from(root).join("explorer.exe");
     // Explorer reads "/select," and the quoted path as they are written.
-    may_change()
-        && Command::new(PathBuf::from(root).join("explorer.exe"))
-            .raw_arg(format!("/select,\"{}\"", path.display()))
-            .spawn()
-            .is_ok()
+    let select = format!("/select,\"{}\"", path.display());
+    if elevated() {
+        return may_change() && open_as_user(&explorer.to_string_lossy(), &select, None);
+    }
+    may_change() && Command::new(explorer).raw_arg(select).spawn().is_ok()
 }
 
 /// Opens `target` as a double-click does, a program in `directory` when one is given; false when Windows refused, for a
-/// stopped request and in read-only mode. While Beekeeper runs as administrator, Explorer is asked to instead, so that
-/// what opens does not.
+/// stopped request and in read-only mode. While Beekeeper runs as administrator, the desktop's Explorer is asked to
+/// instead, so that what opens does not.
 fn shell_open(target: &str, directory: Option<&str>) -> bool {
     if !may_change() {
         return false;
@@ -373,17 +374,10 @@ pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
     }
 }
 
-fn explorer() -> PathBuf {
-    PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
-        .join("explorer.exe")
-}
-
-/// While Beekeeper runs as administrator, the desktop's Explorer, which runs as the user, opens `target`. Where it
-/// cannot be asked, an Explorer is started with it instead, which takes no arguments: a program that needs them is not
-/// started.
+/// While Beekeeper runs as administrator, the desktop's Explorer, which runs as the user, opens `target`; where it
+/// cannot be asked, nothing is opened, since anything that Beekeeper started itself would run as administrator too.
 fn open_as_user(target: &str, arguments: &str, directory: Option<&str>) -> bool {
     windows_unelevated::execute(target, arguments, directory.unwrap_or_default()).is_ok()
-        || arguments.is_empty() && spawn(&explorer().to_string_lossy(), &[target])
 }
 
 /// Starts a program with one argument, as the user even while Beekeeper runs as administrator.
@@ -754,9 +748,19 @@ pub(crate) fn end_process(program: &RunningProcess) -> Result<(), SystemError> {
         if process.is_null() {
             return if same() { Err(refused()) } else { Ok(()) };
         }
-        let ended = !same() || TerminateProcess(process, 1) != 0;
+        // Telling which program it is takes a moment: the gate is asked again right before it is ended.
+        let ended = after_looking(
+            || Ok(same()),
+            |same| {
+                if !same || TerminateProcess(process, 1) != 0 {
+                    Ok(())
+                } else {
+                    Err(refused())
+                }
+            },
+        );
         CloseHandle(process);
-        if ended { Ok(()) } else { Err(refused()) }
+        ended
     }
 }
 
