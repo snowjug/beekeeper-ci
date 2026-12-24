@@ -109,6 +109,16 @@ const LEAD_INS: &[&str] = &[
     "number",
     "word",
     "phrase",
+    "um",
+    "uh",
+    "er",
+    "erm",
+    "hmm",
+    "like",
+    "well",
+    "so",
+    "okay",
+    "ok",
 ];
 
 /// A word that is said after a name without being its value ("my password is wrong").
@@ -312,21 +322,48 @@ fn says_a_value(text: &str) -> bool {
                 let value = js::captures(pattern, &text[start..end])
                     .and_then(|groups| groups.get(1).copied().flatten())
                     .unwrap_or_default();
-                let value = after_lead_ins(value, &text[end..]);
-                let word = value.trim_end_matches(SENTENCE_MARKS).to_lowercase();
-                value.trim_end_matches(['.', ',']).chars().count() >= 3
-                    && !NOT_VALUES.contains(&word.as_str())
+                gives_a_value(value, &text[end..])
             })
     })
 }
 
-/// The word said as the value: after the words that lead up to it ("the number 4821").
-fn after_lead_ins<'a>(first: &'a str, rest: &'a str) -> &'a str {
-    std::iter::once(first)
-        .chain(rest.split_whitespace())
-        .take(4)
-        .find(|word| !LEAD_INS.contains(&word.to_lowercase().as_str()))
-        .unwrap_or_default()
+/// Whether the words from `first` on give the value: the first that does not only lead up to one ("the number 4821"), or
+/// a later one of the same sentence that looks like one ("my pin is not working, it was 4938").
+fn gives_a_value(first: &str, rest: &str) -> bool {
+    let words = || std::iter::once(first).chain(rest.split_whitespace());
+    let said = words().find(|word| !leads_up(word)).unwrap_or_default();
+    let word = said.trim_end_matches(SENTENCE_MARKS).to_lowercase();
+    if said.trim_end_matches(['.', ',']).chars().count() >= 3
+        && !NOT_VALUES.contains(&word.as_str())
+    {
+        return true;
+    }
+    for word in words() {
+        if looks_like_value(word) {
+            return true;
+        }
+        if word.ends_with(['.', '?', '!']) {
+            break;
+        }
+    }
+    false
+}
+
+fn leads_up(word: &str) -> bool {
+    let word = word.trim_matches(|c| SENTENCE_MARKS.contains(&c) || matches!(c, '“' | '‘' | '-'));
+    word.is_empty() || LEAD_INS.contains(&word.to_lowercase().as_str())
+}
+
+/// A PIN ("4938") or letters with digits or signs ("hunter2"); "401" after "error" is neither.
+fn looks_like_value(word: &str) -> bool {
+    let word = word.trim_matches(|c| SENTENCE_MARKS.contains(&c) || matches!(c, '“' | '‘' | '-'));
+    let count = word.chars().count();
+    let digits = word.chars().filter(char::is_ascii_digit).count();
+    let mixed = word.chars().any(char::is_alphabetic)
+        && word
+            .chars()
+            .any(|c| c.is_ascii_digit() || "@#$%^&*".contains(c));
+    (digits >= 4 && digits == count) || (mixed && count >= 5)
 }
 
 /// Whether the text, as a person reads it, has a token, a header or a name of a credential with its value.

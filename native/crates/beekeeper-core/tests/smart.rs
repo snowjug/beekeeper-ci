@@ -1160,6 +1160,11 @@ fn a_key_or_password_said_aloud_goes_to_no_model_off_this_pc_and_no_search() {
         format!("my password is the {value}"),
         format!("my pin is the number {code}"),
         format!("my password is now {value}"),
+        format!("my pin is actually just the number {code}"),
+        format!("my password is the, {value}"),
+        format!("my password is now, {value}"),
+        format!("my pin is, um, like, {code}"),
+        format!("my pin is not working, it was {code}"),
     ] {
         assert!(holds_value(&said), "{said}");
     }
@@ -1185,6 +1190,9 @@ fn a_key_or_password_said_aloud_goes_to_no_model_off_this_pc_and_no_search() {
         "my password is still wrong",
         "my pin is now locked",
         "i think my password is that!",
+        "my password is so weak",
+        "my password is not accepted, it says error 401",
+        "my password is wrong. call 5551234 for help",
     ] {
         assert!(!holds_value(said), "{said}");
     }
@@ -1192,6 +1200,8 @@ fn a_key_or_password_said_aloud_goes_to_no_model_off_this_pc_and_no_search() {
         format!("my API key is {value}, why am I getting unauthorized"),
         format!("my password is !{value} and I cannot log in"),
         format!("my password is ab!{value}"),
+        format!("my pin is actually just the number {code}"),
+        format!("my password is the, {value}"),
     ] {
         for (source, settings) in [("voice", cloud()), ("text", cloud()), ("text", json!({}))] {
             let fake = Fake {
