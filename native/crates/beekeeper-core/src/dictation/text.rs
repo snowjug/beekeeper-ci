@@ -395,7 +395,12 @@ fn begins_command(chunks: &[Chunk], from: usize) -> bool {
 /// The words at the end of `words` that could begin a spoken command which the next words complete, a pause having
 /// split it ("full", before "stop"): how many.
 pub fn unfinished_command(words: &str) -> usize {
-    let chunks = parse_chunks(words);
+    let all = parse_chunks(words);
+    // Punctuation on its own, as a hesitation leaves it, is no word.
+    let chunks: Vec<Chunk> = parse_chunks(words)
+        .into_iter()
+        .filter(|chunk| !chunk.core.is_empty())
+        .collect();
     let held = (1..=chunks.len())
         .rev()
         .find(|&count| begins_command(&chunks, chunks.len() - count))
@@ -405,7 +410,37 @@ pub fn unfinished_command(words: &str) -> usize {
         .len()
         .checked_sub(held + 1)
         .is_some_and(|at| chunks[at].key == "literal" && chunks[at].trail.is_empty());
-    held + usize::from(literal)
+    let Some(first) = (held + usize::from(literal)).checked_sub(1) else {
+        return 0;
+    };
+    let from = all
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, chunk)| !chunk.core.is_empty())
+        .nth(first)
+        .map_or(0, |(at, _)| at);
+    all.len() - from
+}
+
+/// `words` without their hesitations ("um"), which `post_process` leaves out wherever they are.
+pub fn unhesitating(words: &str) -> String {
+    collapse(&strip_fillers(words))
+}
+
+/// `post_process` of what more words may follow: without the punctuation that the recogniser put at its end, and any
+/// comma or colon, which a spoken mark said next takes the place of ("Hello." then "comma" is "Hello,").
+pub fn post_process_unfinished(raw: &str, spoken_punctuation: bool) -> String {
+    let mut text = post_process(raw, spoken_punctuation, None);
+    if spoken_punctuation {
+        let recognised = &raw[raw.trim_end_matches(is_sentence_punctuation).len()..];
+        if !recognised.is_empty() && text.ends_with(recognised) {
+            text.truncate(text.len() - recognised.len());
+        }
+        let kept = text.trim_end_matches([',', ';', ':']).len();
+        text.truncate(kept);
+    }
+    text
 }
 
 /// The words held back at a pause and what was said after it; where a spoken command spans them, without the

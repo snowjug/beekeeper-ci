@@ -53,6 +53,8 @@ struct App {
     restart_while_typing: Cell<bool>,
     /// While a phrase is typed: stopped, the wait for the end of it runs out, and Esc is pressed.
     stop_then_esc_while_typing: Cell<bool>,
+    /// While a phrase is typed: the hearing ends once more, and Esc is pressed.
+    end_again_while_typing: Cell<bool>,
     me: RefCell<Weak<Dictation<App>>>,
 }
 
@@ -200,6 +202,15 @@ impl Ports for App {
             me.finish();
             let (_, stop) = last(&me, Timer::Stop);
             me.expired(stop);
+            me.cancel(Cancel::Escape);
+            if !go_on() {
+                return Typed::Stopped(0);
+            }
+        }
+        if self.end_again_while_typing.replace(false)
+            && let Some(me) = self.me.borrow().upgrade()
+        {
+            me.heard_end(self.listening.get(), Ok(()));
             me.cancel(Cancel::Escape);
             if !go_on() {
                 return Typed::Stopped(0);
@@ -816,6 +827,10 @@ fn phrases_read_as_one_text_however_they_are_paused() {
         // A command that the pause splits.
         &["full", "stop"],
         &["new", "line hello"],
+        // A hesitation between the halves changes nothing.
+        &["hello full um", "stop"],
+        // The mark said takes the place of what the recogniser put at the pause.
+        &["Hello.", "comma how are you?"],
     ] {
         let (dictation, heard) = heard_by_the_app();
         for phrase in phrases {
@@ -834,6 +849,80 @@ fn phrases_read_as_one_text_however_they_are_paused() {
             "{phrases:?}"
         );
     }
+}
+
+/// Words and spoken commands, some of which begin others, and words that change how a command is read.
+const WORDS: &[&str] = &[
+    "hello",
+    "world",
+    "the",
+    "a",
+    "full",
+    "stop",
+    "new",
+    "line",
+    "open",
+    "close",
+    "quote",
+    "bracket",
+    "comma",
+    "question",
+    "mark",
+    "colon",
+    "literal",
+    "next",
+    "paragraph",
+    "hyphen",
+    "um",
+];
+
+#[test]
+fn any_pauses_give_the_text_of_the_whole_utterance() {
+    let seed = 0x5eed_u64;
+    let mut random = seed;
+    let mut below = move |n: usize| {
+        random = random
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        usize::try_from(random >> 33).expect("small") % n
+    };
+    for round in 0..2000 {
+        let phrases: Vec<String> = (0..2 + below(3))
+            .map(|_| {
+                (0..1 + below(3))
+                    .map(|_| WORDS[below(WORDS.len())])
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect();
+        let (dictation, heard) = heard_by_the_app();
+        for phrase in &phrases {
+            dictation.heard_phrase(heard, phrase);
+        }
+        dictation.heard_end(heard, Ok(()));
+        let typed: String = written(&dictation)
+            .iter()
+            .map(|line| {
+                serde_json::from_str::<String>(&line["type 7 ".len()..]).expect("what was typed")
+            })
+            .collect();
+        assert_eq!(
+            typed,
+            post_process(&phrases.join(" "), true, None),
+            "seed {seed:#x}, round {round}: {phrases:?}"
+        );
+    }
+}
+
+#[test]
+fn a_second_end_of_a_hearing_does_not_take_esc_from_the_first() {
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_phrase(heard, "What is next");
+    dictation.ports().end_again_while_typing.set(true);
+    // The words that were held are typed at the end; the hearing ends again meanwhile, and Esc is pressed.
+    dictation.heard_end(heard, Ok(()));
+    assert!(dictation.ports().has("status cancelled"));
+    assert!(!dictation.ports().has("status done"));
 }
 
 #[test]
