@@ -25,6 +25,8 @@ export interface SpeechState {
   engine: 'idle' | 'loading' | 'ready' | 'error';
   engineMessage?: string;
   loaded: { tts: boolean; stt: 'small' | 'base' | null };
+  /** The Rust app's listening model is installed, which reads English dictation without Whisper. */
+  listening?: boolean;
 }
 
 export interface SynthesizeResult {
