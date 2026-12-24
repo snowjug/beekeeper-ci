@@ -316,6 +316,14 @@ describe('a greeting before a request, and "now" after it', () => {
     expect(greeted?.slots).toEqual(plain?.slots);
   });
 
+  it.each([
+    ['mute please now', { action: 'mute' }],
+    ['mute, now', { action: 'mute' }],
+    ['set volume to thirty please now', { action: 'set', percent: 30 }],
+  ])('take "now" off "%s" with the filler before it (c-cor 015359 F2)', (text, slots) => {
+    expect(engine.parse(text, heard)).toMatchObject({ command: { id: 'volume' }, slots });
+  });
+
   it('stay in words that a command takes as they are', () => {
     expect(engine.parse('take a note call mom now', heard)?.slots).toMatchObject({
       text: 'call mom now',
