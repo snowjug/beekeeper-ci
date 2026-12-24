@@ -200,21 +200,34 @@ fn a_restriction_holds_while_another_program_holds_the_file() {
 fn clearing_removes_only_that_file_of_the_electron_app() {
     let (ours, electron) = (folder("clear-ours"), folder("clear-electron"));
     fs::write(ours.join("notes.json"), "native").unwrap();
-    for name in ["notes.json", "history.json", "settings.json"] {
+    let files = [
+        "notes.json",
+        "notes.json.tmp",
+        "notes.json.exit.tmp",
+        "history.json",
+        "settings.json",
+    ];
+    for name in files {
         fs::write(electron.join(name), "electron").unwrap();
     }
     documents::remove_copy(&electron, "notes.json").unwrap();
     // Once it is gone, there is nothing to remove.
     documents::remove_copy(&electron, "notes.json").unwrap();
-    let left: Vec<bool> = ["notes.json", "history.json", "settings.json"]
+    let left: Vec<bool> = files
         .iter()
         .map(|name| electron.join(name).exists())
         .collect();
-    assert_eq!(left, [false, true, true]);
+    assert_eq!(left, [false, false, false, true, true]);
     assert_eq!(
         fs::read_to_string(ours.join("notes.json")).unwrap(),
         "native"
     );
+    // A copy that cannot be removed is said, after the others are.
+    fs::write(electron.join("history.json.exit.tmp"), "electron").unwrap();
+    fs::create_dir(electron.join("history.json.tmp")).unwrap();
+    assert!(documents::remove_copy(&electron, "history.json").is_err());
+    assert!(!electron.join("history.json").exists());
+    assert!(!electron.join("history.json.exit.tmp").exists());
     fs::remove_dir_all(ours).unwrap();
     fs::remove_dir_all(electron).unwrap();
 }

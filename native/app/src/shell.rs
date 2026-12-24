@@ -21,7 +21,6 @@ use beekeeper_core::studio::capture_folder;
 use beekeeper_core::{commands, ipc, settings};
 use beekeeper_platform::SystemPlatform;
 use beekeeper_platform::documents::SettingsFile;
-#[cfg(windows)]
 use beekeeper_platform::takeover;
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -805,11 +804,23 @@ fn follow_login(app: &AppHandle, settings: &Value) {
     }
 }
 
-/// Release builds on Windows take the Electron app's place: it is not left to start at sign-in (once this app does, if it
-/// is to), it is closed if it runs, and the shortcuts it held are taken. Looked at again, as it may start after this one.
+/// Release builds on Windows take the Electron app's place; its books are copied only once it has saved them.
+fn takes_over() -> bool {
+    cfg!(windows) && !cfg!(debug_assertions)
+}
+
+/// The Electron app saves what it holds back and ends; how many of its processes there were.
+#[cfg(windows)]
+fn close_electron_app() -> usize {
+    let own = std::env::current_exe().unwrap_or_default();
+    takeover::close(|path| takeover::is_electron_app(path, &own))
+}
+
+/// The Electron app is not left to start at sign-in (once this app does, if it is to), it is closed if it runs, and the
+/// shortcuts it held are taken. Looked at again, as it may start after this one.
 #[cfg(windows)]
 fn take_over(app: &AppHandle) {
-    if cfg!(debug_assertions) {
+    if !takes_over() {
         return;
     }
     let app = app.clone();
@@ -818,14 +829,18 @@ fn take_over(app: &AppHandle) {
         if !starts_at_login(&settings) || SignIn(&app).is_on() {
             takeover::remove_electron_login();
         }
-        let own = std::env::current_exe().unwrap_or_default();
         for wait in [0, 15, 60] {
             std::thread::sleep(Duration::from_secs(wait));
-            if takeover::close(|path| takeover::is_electron_app(path, &own)) > 0 {
+            if close_electron_app() > 0 {
                 on_main(&app, register_shortcut);
             }
         }
     });
+}
+
+#[cfg(not(windows))]
+fn close_electron_app() -> usize {
+    0
 }
 
 #[cfg(not(windows))]
@@ -994,6 +1009,14 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     // Where the app downloads and unpacks the speech models.
     let models = data.join("models");
     let keeps_history = app.state::<Shell>().keeps_history();
+    // The Electron app saves what it holds back before its books are copied.
+    if takes_over()
+        && let Err(error) = takeover::before_the_first_copy(&data, || {
+            close_electron_app();
+        })
+    {
+        eprintln!("The old app is looked for again at the next start: {error}");
+    }
     let (desk, wake_clock) = Desk::open(&data, electron_data().as_deref(), keeps_history);
     let pictures = app
         .path()

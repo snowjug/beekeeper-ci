@@ -6,6 +6,8 @@ mod browsers;
 mod clipboard;
 pub mod documents;
 mod http;
+pub mod keys;
+pub mod llm_server;
 mod model;
 pub mod ocr;
 pub mod parse;
