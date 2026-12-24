@@ -3702,6 +3702,27 @@ fn focus_begins_is_asked_about_extended_and_ended_by_words() {
     let refused = send(&fake, &kept, "start focus mode", &locked);
     assert_eq!(title(&refused), "Read-only mode is on");
     assert!(kept.focus.lock().unwrap().view().is_none());
+
+    // A request that Esc ended begins no focus.
+    let stopped = kept.stops.request();
+    kept.stops.stop();
+    let none = with_machine(&fake, &kept, &stopped, &|| false, |machine| {
+        submit(
+            &json!({ "text": "focus for 25 minutes", "source": "text" }),
+            &on,
+            machine,
+        )
+    })
+    .unwrap();
+    assert!(kept.focus.lock().unwrap().view().is_none(), "{none}");
+
+    // "never mind" closes the bar; "stop" ends the keeping.
+    send(&fake, &kept, "focus for 25 minutes", &on);
+    send(&fake, &kept, "never mind", &on);
+    assert!(kept.focus.lock().unwrap().keeping_of().is_some());
+    send(&fake, &kept, "stop", &on);
+    assert!(kept.focus.lock().unwrap().keeping_of().is_none());
+    assert!(kept.focus.lock().unwrap().view().is_some());
     assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
 }
 

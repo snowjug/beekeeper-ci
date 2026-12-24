@@ -77,9 +77,10 @@ pub enum Notice {
 }
 
 /// A window, by its handle and process: a new window given the handle of a closed one is another one.
-type Key = (u64, u32);
+pub type Key = (u64, u32);
 
 struct Session {
+    number: u64,
     started: i64,
     ends: i64,
     apps: Vec<String>,
@@ -97,6 +98,22 @@ struct Session {
 #[derive(Default)]
 pub struct Focus {
     session: Option<Session>,
+    /// How many have begun.
+    sessions: u64,
+}
+
+/// Minimizes them one at a time, looking before each that they may still be: a stop, read-only mode or the end of the
+/// focus ends it between two. How many were.
+pub fn keep(
+    windows: &[Key],
+    go: impl Fn() -> bool,
+    mut minimize: impl FnMut(Key) -> bool,
+) -> usize {
+    windows
+        .iter()
+        .take_while(|_| go())
+        .filter(|&&window| minimize(window))
+        .count()
 }
 
 /// A program as the list of focus names it: "Slack.exe" and " slack " are one.
@@ -138,7 +155,9 @@ impl Focus {
             (false, false) => Keeping::WindowsOff,
             (false, true) => Keeping::Keeping,
         };
+        self.sessions += 1;
         self.session = Some(Session {
+            number: self.sessions,
             started: now,
             ends: now + length,
             apps,
@@ -194,7 +213,8 @@ impl Focus {
         let long = session.ends - session.started > WARN_ABOVE_MS;
         if !session.warned && long && left <= MINUTE {
             session.warned = true;
-            return Some(Notice::OneMinuteLeft);
+            // A focus that was on while a private session was on says nothing to the PC.
+            return (!session.private).then_some(Notice::OneMinuteLeft);
         }
         None
     }
@@ -231,8 +251,16 @@ impl Focus {
         }
     }
 
+    /// Which focus keeps windows now, if one does: a list of its windows holds only while this stays the same.
+    pub fn keeping_of(&self) -> Option<u64> {
+        self.session
+            .as_ref()
+            .filter(|session| session.keeping == Keeping::Keeping)
+            .map(|session| session.number)
+    }
+
     /// The windows of the named programs to minimize now. One that was minimized when focus began, or that the person
-    /// brings back, is left alone.
+    /// brings back, is left alone, also after it has been out of sight (hidden, or on another desktop).
     pub fn to_minimize(&mut self, windows: &[Window]) -> Vec<Key> {
         let Some(session) = self.session.as_mut() else {
             return Vec::new();
@@ -241,9 +269,6 @@ impl Focus {
             return Vec::new();
         }
         let names: HashSet<String> = session.apps.iter().map(|name| program(name)).collect();
-        let present: HashSet<Key> = windows.iter().map(|w| (w.id, w.pid)).collect();
-        session.handled.retain(|key| present.contains(key));
-        session.released.retain(|key| present.contains(key));
         let mut minimize = Vec::new();
         for window in windows {
             let key = (window.id, window.pid);

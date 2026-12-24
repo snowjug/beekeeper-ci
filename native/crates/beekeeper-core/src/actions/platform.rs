@@ -301,10 +301,10 @@ pub trait Platform {
     fn undo_arrange(&self) -> Result<usize, SystemError> {
         Ok(0)
     }
-    /// Minimizes these windows (by handle and process) without taking the keyboard from anyone, and notes nothing to
-    /// put back; how many.
-    fn keep_minimized(&self, _windows: &[(u64, u32)]) -> usize {
-        0
+    /// Minimizes this window (by handle and process) without taking the keyboard from anyone, and notes nothing to put
+    /// back; false when it was left or did not go.
+    fn keep_minimized(&self, _window: (u64, u32)) -> bool {
+        false
     }
     /// The Electron app's saved workflows and their voice commands, as their files say: `workflows.json` and
     /// `workflow-phrases.json`.

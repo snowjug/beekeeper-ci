@@ -539,8 +539,8 @@ impl Platform for SystemPlatform {
     }
 
     #[cfg(windows)]
-    fn keep_minimized(&self, windows: &[(u64, u32)]) -> usize {
-        windows_arrange::keep_minimized(windows)
+    fn keep_minimized(&self, window: (u64, u32)) -> bool {
+        windows_arrange::keep_minimized(window)
     }
 
     fn saved_workflows(&self) -> Option<(String, String)> {

@@ -245,11 +245,11 @@ impl Desk {
         saved
     }
 
-    /// Esc: what runs is stopped, focus keeps no more windows, and what waits for a yes is dropped.
+    /// Esc: what runs is stopped, and what waits for a yes is dropped. Focus goes on, as Esc is also how the bar is
+    /// closed.
     pub fn stop(&self) {
         self.stops.stop();
         lock(&self.confirms).cancel(None);
-        lock(&self.focus).stop_keeping();
     }
 
     /// The bar was put away: see `Confirmations::disarm_power`.

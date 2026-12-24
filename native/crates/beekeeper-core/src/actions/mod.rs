@@ -735,6 +735,10 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
     if (run.read_only)() && changes(intent.id, slots) {
         return run.read_only_answer();
     }
+    // A request that Esc, "stop" or a newer one ended changes nothing more.
+    if run.ticket.ended() && changes(intent.id, slots) {
+        return Outcome::default();
+    }
     match intent.id {
         "datetime" => info::datetime(slots, run),
         "briefing" => briefing::briefing(run),
@@ -759,7 +763,10 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "stop" => {
             run.ticket.stop_all();
             lock(run.confirms).cancel(None);
-            lock(run.focus).stop_keeping();
+            // "never mind" only closes the bar: focus keeps its windows.
+            if slots["dismissal"] != true {
+                lock(run.focus).stop_keeping();
+            }
             system::stop()
         }
         "web-search" => web::search(slots, run),

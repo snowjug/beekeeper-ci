@@ -4,7 +4,7 @@ use std::sync::{MutexGuard, PoisonError};
 use std::time::Duration;
 
 use beekeeper_core::actions::Platform;
-use beekeeper_core::focus::{Focus, Keeping, Notice, Reason, ended_words};
+use beekeeper_core::focus::{self, Focus, Keeping, Notice, Reason, ended_words};
 use beekeeper_platform::SystemPlatform;
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -92,7 +92,7 @@ fn tick(app: &AppHandle) {
     let now = Utc::now().timestamp_millis();
     let notice = lock(&desk).tick(now, refused, shell.private());
     match notice {
-        Some(Notice::OneMinuteLeft) if !shell.private() => desk::notify(
+        Some(Notice::OneMinuteLeft) => desk::notify(
             app,
             "Focus has 1 minute left",
             "Say \"extend focus by 10 minutes\" to keep going.",
@@ -121,10 +121,12 @@ fn keep(app: &AppHandle, settings: &Value) {
     let mut focus = lock(&desk);
     focus.keeping(windows_on, desktop.is_some());
     let minimize = desktop.map_or_else(Vec::new, |desktop| focus.to_minimize(&desktop.windows));
+    let keeping = focus.keeping_of();
     drop(focus);
-    if !minimize.is_empty() && !app.state::<Shell>().read_only() {
-        platform.keep_minimized(&minimize);
-    }
+    // Looked at again before each window: a stop, read-only mode or another focus ends it between two.
+    let shell = app.state::<Shell>();
+    let go = || !shell.read_only() && keeping.is_some() && lock(&desk).keeping_of() == keeping;
+    focus::keep(&minimize, go, |window| platform.keep_minimized(window));
 }
 
 pub fn run(app: AppHandle) {
