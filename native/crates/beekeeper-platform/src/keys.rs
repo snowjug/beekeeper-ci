@@ -68,6 +68,7 @@ impl KeyStore {
             .and_then(|state| electron_keys::sealed_master_key(&state))
             .and_then(|sealed| unseal(&sealed));
         let mut saved = 0;
+        let mut unopened = Vec::new();
         for key in wanted {
             let plain = if key.value.starts_with(b"v10") {
                 master
@@ -82,10 +83,17 @@ impl KeyStore {
                         .map_err(io::Error::other)?;
                     saved += 1;
                 }
-                None => eprintln!("The old app's key {} could not be opened.", key.name),
+                None => unopened.push(key.name),
             }
         }
-        Ok(saved)
+        if unopened.is_empty() {
+            Ok(saved)
+        } else {
+            let names = unopened.join(", ");
+            Err(io::Error::other(format!(
+                "these could not be opened: {names}"
+            )))
+        }
     }
 }
 
@@ -112,8 +120,11 @@ mod tests {
         let settings = json!({ "ai": { "openAiEndpoint": "https://mine.openai.azure.com" } });
         let store = KeyStore::new(new);
         let unseal = |sealed: &[u8]| (sealed == b"sealed").then(|| (0..32).collect());
-        assert_eq!(store.import_electron(&old, &settings, unseal).unwrap(), 1);
         let base = "https://mine.openai.azure.com/openai/v1";
+        // One that cannot be opened now fails the import, which the next start tries again.
+        assert!(store.import_electron(&old, &settings, |_| None).is_err());
+        assert_eq!(store.get("openai", base), None);
+        assert_eq!(store.import_electron(&old, &settings, unseal).unwrap(), 1);
         assert_eq!(
             store.get("openai", base).as_deref(),
             Some("sk-from-electron")
