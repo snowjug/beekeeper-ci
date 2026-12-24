@@ -11,7 +11,7 @@ use beekeeper_core::actions::{
     counted_down, forget, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
-use beekeeper_core::arrange::{Desktop, Monitor, Move, Window};
+use beekeeper_core::arrange::{Arranged, Desktop, Monitor, Move, Window};
 use beekeeper_core::bar::Rect;
 use beekeeper_core::circle::{
     Gate, Line, Smart, Word, copy_image, copy_text, open_link, open_text, perform, save_image,
@@ -73,12 +73,21 @@ struct Fake {
     desktop: Option<Desktop>,
     /// A window that Windows does not let be moved.
     refused_window: Option<u64>,
+    /// The refused window moves, but not to the size it was sent.
+    keeps_size: bool,
     /// Apps do not start.
     launch_fails: bool,
     /// The screen and its windows, as they are told while a picture is taken of it.
     on_screen: Option<(Area, Vec<ScreenWindow>)>,
     /// The folders that a file search looks in.
     files: Option<Files>,
+    /// Looking for files is switched off while the files are looked at.
+    switched_off_while_looking: bool,
+    files_off: Cell<bool>,
+    /// How long an app takes to start.
+    launch_ms: u64,
+    /// One more installed app, by this name.
+    extra_app: Option<&'static str>,
 }
 
 impl Fake {
@@ -101,7 +110,13 @@ impl Fake {
 
 impl Platform for Fake {
     fn user_files(&self) -> Files {
+        if self.switched_off_while_looking {
+            self.files_off.set(true);
+        }
         self.files.clone().unwrap_or_default()
+    }
+    fn may_use_files(&self) -> bool {
+        !self.files_off.get()
     }
     fn open_found(&self, path: &std::path::Path) -> bool {
         let name = path.file_name().unwrap().to_string_lossy();
@@ -136,14 +151,19 @@ impl Platform for Fake {
     fn desktop(&self) -> Result<Desktop, SystemError> {
         Ok(self.desktop.clone().unwrap_or_default())
     }
-    fn arrange_windows(&self, moves: &[Move]) -> Result<usize, SystemError> {
+    fn arrange_windows(&self, moves: &[Move]) -> Result<Arranged, SystemError> {
         for Move { id, target } in moves {
             self.note(format!("move {id} {target:?}"));
         }
-        Ok(moves
+        let fit = moves
             .iter()
             .filter(|m| Some(m.id) != self.refused_window)
-            .count())
+            .count();
+        Ok(Arranged {
+            fit,
+            // A refused window moves in part when it keeps a size of its own.
+            changed: fit + usize::from(self.keeps_size),
+        })
     }
     fn undo_arrange(&self) -> Result<usize, SystemError> {
         self.note("undo".into());
@@ -433,6 +453,9 @@ impl Platform for Fake {
         if self.browser_app {
             apps.push(shortcut("Browser"));
         }
+        if let Some(name) = self.extra_app {
+            apps.push(shortcut(name));
+        }
         if self.long_named_apps {
             apps.push(shortcut("Review Suite Dashboard Enterprise Alpha"));
             apps.push(shortcut("Review Suite Dashboard Enterprise Beta"));
@@ -445,6 +468,7 @@ impl Platform for Fake {
     }
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
         self.note(format!("launch {}", app.target));
+        std::thread::sleep(std::time::Duration::from_millis(self.launch_ms));
         if self.launch_fails {
             return Err(SystemError::new(ErrorKind::Failed, "It did not start."));
         }
@@ -997,6 +1021,14 @@ fn in_my_browser_is_the_remembered_one_and_it_is_never_said() {
         let said = answer["speech"].as_str().unwrap();
         assert!(!said.contains("Edge"), "{answer}");
     }
+    // Their cards name it, so neither goes to a model off this PC.
+    let exchanges = kept.recent.lock().unwrap().exchanges();
+    assert!(
+        exchanges[exchanges.len() - 2..]
+            .iter()
+            .all(|exchange| exchange.keeps_here),
+        "{exchanges:?}"
+    );
 
     let broken = Fake {
         launch_fails: true,
@@ -1009,6 +1041,7 @@ fn in_my_browser_is_the_remembered_one_and_it_is_never_said() {
         failed["speech"], "Sorry, I couldn't open your browser.",
         "{failed}"
     );
+    assert!(kept.recent.lock().unwrap().exchanges()[0].keeps_here);
 }
 
 #[test]
@@ -1183,9 +1216,35 @@ fn a_search_first_request_and_a_replay_lose_none_of_their_commands() {
         &json!({}),
     );
     assert_eq!(fake.log.take().len(), 1);
-    // "Run again" replays both commands.
+    // "Run again" replays both commands, a search and what follows it too.
     send_from(&fake, &kept, "chip", "mute and lock my pc", &json!({}));
     assert_eq!(fake.log.take(), ["set_muted true", "lock"]);
+    let again = "search for cats and mute and lock my pc";
+    send_from(&fake, &kept, "chip", again, &json!({}));
+    assert_eq!(fake.log.take(), [found, "set_muted true", "lock"]);
+    // A quoted term leaves the commands after it, and stays one search whatever words it holds.
+    for (said, searched, done) in [
+        ("search for \"cats\" and mute and lock my pc", "cats", 3),
+        (
+            "search for \"mute and lock my pc\" and mute",
+            "mute%20and%20lock",
+            2,
+        ),
+    ] {
+        send(&fake, &kept, said, &json!({}));
+        let log = fake.log.take();
+        assert_eq!(log.len(), done, "{said}: {log:?}");
+        assert!(log[0].contains(searched), "{said}: {log:?}");
+        assert_eq!(log[1], "set_muted true", "{said}: {log:?}");
+    }
+    // A button's own search, never asked before, only searches, however often it is pressed.
+    for _ in 0..2 {
+        let button = "search for dogs and mute and lock my pc";
+        send_from(&fake, &kept, "chip", button, &json!({}));
+        let done = fake.log.take();
+        assert_eq!(done.len(), 1, "{done:?}");
+        assert!(done[0].contains("dogs%20and%20mute"), "{done:?}");
+    }
 }
 
 #[test]
@@ -3617,16 +3676,124 @@ fn read_only_switched_on_while_a_change_waits_stops_it() {
     assert_eq!(kept.timers.lock().unwrap().list(NOW).len(), 1);
 }
 
+/// The Electron app's files of one workflow of these steps, run by "morning routine".
+fn saved_morning(steps: Value) -> (String, String) {
+    let records = json!([{ "id": "w1", "workflow": {
+        "name": "Morning", "params": [{ "name": "level", "default": 30 }], "steps": steps } }]);
+    (
+        json!({ "version": 1, "records": records }).to_string(),
+        json!({ "version": 1, "phrases": { "w1": "Morning routine, please" } }).to_string(),
+    )
+}
+
+#[test]
+fn a_stopped_workflow_asks_nothing_and_leaves_no_skipped_step_to_follow() {
+    let step = |tool: &str, args: Value| json!({ "id": tool, "tool": tool, "args": args, "maxRisk": "low" });
+    let open = step("open_app", json!({ "name": "chrome" }));
+    let on = json!({ "workflows": { "enabled": true } });
+
+    // Stopped while the steps were judged: the window never comes up.
+    let kept = Kept::default();
+    let fake = Fake {
+        workflows: Some(saved_morning(json!([open.clone()]))),
+        yes_in_window: true,
+        esc: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    send(&fake, &kept, "morning routine", &on);
+    assert!(fake.log.take().is_empty());
+
+    // Stopped by the first step: the second is nothing for "open that in brave" to open.
+    let kept = Kept::default();
+    let search = step("search_web", json!({ "query": "unreached tail" }));
+    let fake = Fake {
+        workflows: Some(saved_morning(json!([open, search]))),
+        yes_in_window: true,
+        launch_stopped: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    send(&fake, &kept, "morning routine", &on);
+    send(&fake, &kept, "open that in brave", &on);
+    // Asked about, and only the launch was done: the skipped search is nothing to open.
+    assert_eq!(fake.log.take()[1..], ["launch Google Chrome.lnk"]);
+}
+
+#[test]
+fn a_timer_of_a_later_step_starts_when_the_step_is_reached() {
+    let step = |tool: &str, args: Value| json!({ "id": tool, "tool": tool, "args": args, "maxRisk": "low" });
+    let kept = Kept::default();
+    let fake = Fake {
+        workflows: Some(saved_morning(json!([
+            step("open_app", json!({ "name": "chrome" })),
+            step("start_timer", json!({ "seconds": 60 })),
+        ]))),
+        yes_in_window: true,
+        launch_ms: 60,
+        ..Fake::default()
+    };
+    let on = json!({ "workflows": { "enabled": true } });
+    send(&fake, &kept, "morning routine", &on);
+    let timer = kept.timers.lock().unwrap().list(NOW).remove(0);
+    assert!(
+        timer.ends_at >= (NOW + 60 + 60_000) as f64,
+        "{}",
+        timer.ends_at
+    );
+}
+
+#[test]
+fn a_workflow_question_says_how_much_and_on_which_day() {
+    let asked = |tool: &str, args: Value| {
+        let step = json!({ "id": tool, "tool": tool, "args": args, "maxRisk": "low" });
+        let fake = Fake {
+            workflows: Some(saved_morning(json!([step]))),
+            ..Fake::default()
+        };
+        let on = json!({ "workflows": { "enabled": true } });
+        send(&fake, &Kept::default(), "morning routine", &on);
+        let log = fake.log.take();
+        log[0]
+            .strip_prefix("ask Run \"Morning\"? ")
+            .unwrap()
+            .to_string()
+    };
+    for (amount, said) in [
+        (1, "1. turn the volume up by 1%"),
+        (100, "1. turn the volume up by 100%"),
+    ] {
+        let question = asked("set_volume", json!({ "action": "up", "amount": amount }));
+        assert_eq!(question, said);
+    }
+    for (at, said) in [
+        (
+            "2026-06-22T11:00:00Z",
+            "1. set an alarm for Mon 22 Jun 11:00",
+        ),
+        (
+            "2026-07-20T11:00:00Z",
+            "1. set an alarm for Mon 20 Jul 11:00",
+        ),
+        (
+            "2027-06-21T11:00:00Z",
+            "1. set an alarm for Mon 21 Jun 2027 11:00",
+        ),
+    ] {
+        assert_eq!(asked("set_alarm", json!({ "at": at })), said);
+    }
+    let repeating = json!({ "at": "2026-06-22T07:00:00Z", "repeating": true });
+    assert_eq!(
+        asked("set_alarm", repeating),
+        "1. set an alarm for Mon 22 Jun 07:00, once only"
+    );
+    assert_eq!(
+        asked("calculate", json!({ "expression": "17 * 23" })),
+        "1. calculate 17 * 23"
+    );
+}
+
 #[test]
 fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
-    let saved = |steps: Value| {
-        let records = json!([{ "id": "w1", "workflow": {
-            "name": "Morning", "params": [{ "name": "level", "default": 30 }], "steps": steps } }]);
-        (
-            json!({ "version": 1, "records": records }).to_string(),
-            json!({ "version": 1, "phrases": { "w1": "Morning routine, please" } }).to_string(),
-        )
-    };
+    let saved = saved_morning;
     let step = |tool: &str, args: Value| json!({ "id": tool, "tool": tool, "args": args, "maxRisk": "low" });
     let volume = step(
         "set_volume",
@@ -3890,6 +4057,38 @@ fn windows_are_arranged_while_that_is_on() {
         partly["cards"][0]["title"], "Moved 1 of 2 windows",
         "{partly}"
     );
+
+    let refusing = Fake {
+        refused_window: Some(2),
+        ..elevated
+    };
+    let none = send(&refusing, &kept, "snap this window left", &on);
+    assert_eq!(none["cards"][0]["title"], "Windows did not let me move it");
+
+    // One that moved only in part is offered back, though none went where it was sent.
+    let stubborn = Fake {
+        keeps_size: true,
+        ..refusing
+    };
+    let one = send(&stubborn, &kept, "snap this window left", &on);
+    assert_eq!(
+        one["cards"][0]["title"], "I could not put it where you asked",
+        "{one}"
+    );
+    assert_eq!(one["cards"][0]["actions"][0]["text"], "put my windows back");
+
+    // A named program with no window is said, though the rest was done.
+    let missed = send(&stubborn, &kept, "put chrome and word side by side", &on);
+    let note = "There is no window of word to arrange.";
+    assert!(missed["cards"].to_string().contains(note), "{missed}");
+    let spoken = missed["speech"].as_str().unwrap();
+    assert!(spoken.ends_with("I found no window of word."), "{missed}");
+
+    let absent = send(&stubborn, &kept, "put word and excel side by side", &on);
+    assert_eq!(
+        absent["cards"][0]["title"], "I found no window of word or excel",
+        "{absent}"
+    );
 }
 
 #[test]
@@ -3961,6 +4160,49 @@ impl Drop for Home {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn files_switched_off_while_they_are_looked_at_are_neither_shown_nor_opened() {
+    let home = Home::new("withdrawn", &["Documents/Resume.pdf"]);
+    let on = json!({ "tools": { "files": true } });
+    let fake = Fake {
+        files: Some(home.files()),
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    send(&fake, &kept, "find files named resume", &on);
+    let fake = Fake {
+        switched_off_while_looking: true,
+        ..fake
+    };
+    for words in ["open 1", "find files named resume"] {
+        fake.files_off.set(false);
+        let answer = send(&fake, &kept, words, &on);
+        assert_eq!(
+            answer["cards"][0]["title"], "Looking for files is off",
+            "{words}: {answer}"
+        );
+        assert_eq!(answer["cards"].as_array().unwrap().len(), 1);
+    }
+    assert!(fake.log.take().is_empty());
+}
+
+#[test]
+fn a_buttons_app_name_is_never_split_into_commands() {
+    // "Open Chrome & lock", pressed once its question is gone, says the key of the app.
+    let fake = Fake {
+        extra_app: Some("Chrome & lock"),
+        ..Fake::default()
+    };
+    send_from(
+        &fake,
+        &Kept::default(),
+        "chip",
+        "open chrome and lock",
+        &json!({}),
+    );
+    assert_eq!(fake.log.take(), ["launch Chrome & lock.lnk"]);
 }
 
 #[test]
@@ -4078,6 +4320,10 @@ fn files_are_found_and_shown_or_opened_by_their_number() {
         exchanges.iter().all(|exchange| exchange.keeps_here),
         "{exchanges:?}"
     );
+    // As part of a request of several commands too.
+    let kept = Kept::default();
+    send(&fake, &kept, "find files named resume and mute", &on);
+    assert!(kept.recent.lock().unwrap().exchanges()[0].keeps_here);
 }
 
 #[test]

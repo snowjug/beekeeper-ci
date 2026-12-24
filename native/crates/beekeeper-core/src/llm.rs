@@ -114,6 +114,8 @@ enum Needs {
     Tools,
     /// A look at a picture.
     Vision,
+    /// An answer in words: any model.
+    Words,
 }
 
 /// The models to ask, in the order to try them: the preferred one, Azure, the others as they are listed and `local` (the
@@ -136,6 +138,15 @@ pub fn vision_providers(
     listed(settings, key, None, Needs::Vision)
 }
 
+/// The models that answer in words, in the order of `providers`, also those that cannot call tools.
+pub fn word_providers(
+    settings: &Value,
+    key: impl Fn(&str, &str) -> Option<String>,
+    local: Option<Provider>,
+) -> Vec<Provider> {
+    listed(settings, key, local, Needs::Words)
+}
+
 fn listed(
     settings: &Value,
     key: impl Fn(&str, &str) -> Option<String>,
@@ -151,7 +162,7 @@ fn listed(
     let saved = |name: &str, base: &str| key(name, base).filter(|key| !key.is_empty());
     let mut found = Vec::new();
     if ai["useAzureOpenAi"] == true
-        && (needs == Needs::Tools || ai["azureVision"] != false)
+        && (needs != Needs::Vision || ai["azureVision"] != false)
         && let Some(endpoint) = base_url(&text(&ai["openAiEndpoint"]))
         && endpoint.starts_with("https://")
         && let Some(base) = azure_base(&endpoint)
@@ -173,6 +184,7 @@ fn listed(
         let able = match needs {
             Needs::Tools => entry["tools"] != false,
             Needs::Vision => entry["vision"] == true,
+            Needs::Words => true,
         };
         if entry["enabled"] == false || !able {
             continue;

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::actions::Ticket;
 use crate::apps::InstalledApp;
-use crate::arrange::{Desktop, Move};
+use crate::arrange::{Arranged, Desktop, Move};
 use crate::file_search::Files;
 use crate::llm::{self, Provider};
 use crate::processes::RunningProcess;
@@ -289,8 +289,8 @@ pub trait Platform {
             "Windows can't be arranged here yet.",
         ))
     }
-    /// Does the moves, noting where each window was so that it can be put back; how many were done.
-    fn arrange_windows(&self, _moves: &[Move]) -> Result<usize, SystemError> {
+    /// Does the moves, noting where each window was so that it can be put back.
+    fn arrange_windows(&self, _moves: &[Move]) -> Result<Arranged, SystemError> {
         Err(SystemError::new(
             ErrorKind::Unsupported,
             "Windows can't be arranged here yet.",
@@ -312,6 +312,10 @@ pub trait Platform {
     /// The user's folders that a file search looks in, and the places that it never looks into.
     fn user_files(&self) -> Files {
         Files::default()
+    }
+    /// Whether the files tools may be used as the settings are now: asked again before a file is handed on.
+    fn may_use_files(&self) -> bool {
+        true
     }
     /// Opens a file that a search found, as a double-click does; false when it could not.
     fn open_found(&self, _path: &Path) -> bool {

@@ -24,6 +24,10 @@ for (const [name, value] of Object.entries(module.default)) {
         ? lines(value)
         : name === 'calc-cases'
           ? `{"now":${value.now},"sentences":${lines(value.sentences)},"slots":${lines(value.slots)}}`
-          : JSON.stringify(value, null, 2);
+          : name === 'translation-cases'
+            ? `{${Object.entries(value)
+                .map(([group, cases]) => `"${group}":${lines(cases)}`)
+                .join(',\n')}}`
+            : JSON.stringify(value, null, 2);
   writeFileSync(join(out, `${name}.json`), `${text}\n`);
 }

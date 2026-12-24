@@ -228,7 +228,7 @@ pub fn ask(
 }
 
 /// Why a model did not answer, as the Electron app words a switch.
-fn reason(sent: Result<u16, FetchError>) -> &'static str {
+pub(crate) fn reason(sent: Result<u16, FetchError>) -> &'static str {
     match sent {
         Ok(200..300) => "it gave no answer",
         Ok(401 | 403) => "it rejected the key",
@@ -243,8 +243,8 @@ fn reason(sent: Result<u16, FetchError>) -> &'static str {
 
 /// A chat completion, streamed as server-sent events or whole.
 #[derive(Default)]
-struct Answer {
-    content: String,
+pub(crate) struct Answer {
+    pub(crate) content: String,
     /// The lines of an answer that was not streamed.
     whole: String,
     /// The data of the server-sent event that its blank line has not ended yet.
@@ -252,22 +252,32 @@ struct Answer {
     /// How much of the words that are seen was told.
     told: usize,
     /// The model's end of the answer came: a reason it finished, or the stream's end mark.
-    finished: bool,
+    pub(crate) finished: bool,
     /// Nothing after the stream's end mark is read.
     closed: bool,
     /// Cut off for want of room.
-    cut: bool,
+    pub(crate) cut: bool,
     /// Longer than is read: what came after is left out, all of it.
-    full: bool,
+    pub(crate) full: bool,
+    /// The most bytes of words that are read; 0 for `MAX_ANSWER`.
+    room: usize,
     /// The model would not answer.
-    refused: bool,
+    pub(crate) refused: bool,
     /// The server said that it failed, or sent what cannot be read.
-    failed: bool,
+    pub(crate) failed: bool,
 }
 
 impl Answer {
+    /// Reads at most `room` bytes of words instead of `MAX_ANSWER`.
+    pub(crate) fn with_room(room: usize) -> Self {
+        Answer {
+            room,
+            ..Answer::default()
+        }
+    }
+
     /// Reads a line; what it adds to the words that are seen.
-    fn line(&mut self, line: &str) -> Option<String> {
+    pub(crate) fn line(&mut self, line: &str) -> Option<String> {
         if self.closed {
             return None;
         }
@@ -328,7 +338,7 @@ impl Answer {
     }
 
     /// The rest at the end: an event without its blank line, or the whole answer of a server that does not stream.
-    fn finish(&mut self) -> Option<String> {
+    pub(crate) fn finish(&mut self) -> Option<String> {
         let mut rest = self.event().unwrap_or_default();
         let whole = std::mem::take(&mut self.whole);
         if !whole.is_empty() {
@@ -345,7 +355,11 @@ impl Answer {
     }
 
     fn add(&mut self, content: &str) {
-        self.full |= self.content.len() + content.len() > MAX_ANSWER;
+        let room = match self.room {
+            0 => MAX_ANSWER,
+            room => room,
+        };
+        self.full |= self.content.len() + content.len() > room;
         if !self.full {
             self.content.push_str(content);
         }

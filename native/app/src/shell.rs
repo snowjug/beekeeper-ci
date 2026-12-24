@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::actions::{Platform, Ticket};
+use beekeeper_core::actions::{Platform, Ticket, files_allowed};
 use beekeeper_core::bar::{
     Bar, HIDE_FALLBACK_MS, HideReason, Rect, Work, accent_hex, assistant_bounds, numbered,
     own_voice, pick_screen, theme,
@@ -1400,6 +1400,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let arranging = app.clone();
     app.state::<SystemPlatform>()
         .hold_while_arranging(move || keep_bar(&arranging));
+    let files = app.clone();
+    app.state::<SystemPlatform>()
+        .files_allowed_while(move || files_allowed(&files.state::<Shell>().settings()));
     register_shortcut(app);
     // Where the old app may hold them, `take_over` says it instead.
     if !takes_over() {

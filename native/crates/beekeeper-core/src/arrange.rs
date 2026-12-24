@@ -55,6 +55,15 @@ pub struct Move {
     pub target: Target,
 }
 
+/// What came of the moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Arranged {
+    /// Windows that ended as they were sent.
+    pub fit: usize,
+    /// Windows that changed, fully or in part, and can be put back.
+    pub changed: usize,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Failure {
     NoWindows,
