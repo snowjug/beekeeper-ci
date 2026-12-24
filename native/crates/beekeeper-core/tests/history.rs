@@ -1,6 +1,6 @@
 //! The saved requests (`history.json`), as the Electron app keeps them.
 
-use beekeeper_core::actions::{HistoryBook, summarize};
+use beekeeper_core::actions::{HistoryBook, Row, summarize};
 use serde_json::json;
 
 fn saved() -> HistoryBook {
@@ -18,6 +18,25 @@ fn saved() -> HistoryBook {
         .to_string(),
     )
     .unwrap()
+}
+
+#[test]
+fn a_slow_answer_does_not_become_the_latest_request() {
+    let mut book = saved();
+    let row = |id: &str, at: i64, text: &'static str| Row {
+        id: id.to_string(),
+        at,
+        text,
+        source: "text",
+        command_id: None,
+        cards: &[],
+    };
+    // The second request was answered before the first; the clock was set back meanwhile.
+    book.add(2, row("n", 1, "mute"));
+    book.add(1, row("s", 5, "define serendipity"));
+    assert_eq!(book.recall(0).as_deref(), Some("mute"));
+    assert_eq!(book.recall(1).as_deref(), Some("define serendipity"));
+    assert_eq!(book.recall(2).as_deref(), Some("open Chrome"));
 }
 
 #[test]

@@ -494,6 +494,10 @@ pub fn finish_hide(app: &AppHandle) {
 
 pub fn toggle(app: &AppHandle, source: &str) {
     if visible(app) {
+        // The Cancel of a countdown goes with the bar, so nothing that counts down to a shutdown stays armed.
+        if let Some(desk) = app.try_state::<Desk>() {
+            desk.disarm_power();
+        }
         hide(app, HideReason::Hotkey);
     } else {
         show(app, source);
@@ -1045,6 +1049,11 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
         && let Some(models) = app.try_state::<Models>()
     {
         models.follow(app, &settings);
+    }
+    if old["memory"]["enabled"] != settings["memory"]["enabled"]
+        && let Some(desk) = app.try_state::<Desk>()
+    {
+        desk.forget_shown_memories();
     }
     if starts_at_login(&old) != starts_at_login(&settings) {
         follow_login(app, &settings);
