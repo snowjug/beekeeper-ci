@@ -95,6 +95,10 @@ const COMPUTER_WORDS: ReadonlySet<string> = new Set([
   'everything',
 ]);
 
+/** "shut down in 30 minutes" or "at 10 pm" names a time, not an app ("close in design" is one). */
+const A_TIME =
+  /^(?:(?:in|after)\s+(?:\d+|an?|one|two|three|four|five|ten|fifteen|twenty|thirty|forty|fifty|sixty|half)\b.*\b(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)|at\s+\d{1,2}(?::\d{2})?(?:\s*[ap]\.?\s*m\.?)?)$/;
+
 function cleanQuery(rest: string): string {
   let query = stripArticles(rest).replace(/^down\s+/, '');
   if (/^task\s+(?!manager$|mgr$)\S/.test(query)) query = query.replace(/^task\s+/, '');
@@ -128,6 +132,7 @@ export const closeAppCommand = defineCommand<CloseAppSlots>({
     if (query === '' || query.split(' ').length > MAX_QUERY_WORDS || NOT_AN_APP.has(query)) {
       return null;
     }
+    if (A_TIME.test(query)) return null;
     if (verb.verb === 'shut down' && COMPUTER_WORDS.has(query)) return null;
 
     const known = matchAliases(queryVariants(query)).length > 0;

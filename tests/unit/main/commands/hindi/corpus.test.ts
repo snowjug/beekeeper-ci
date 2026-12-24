@@ -119,6 +119,13 @@ describe('a browser named in Hindi and Hinglish', () => {
     ['ब्रेव ब्राउज़र में यूट्यूब खोलो', 'open-website', { url: youtube, browser: 'brave' }],
     ['क्रोम पर गिटहब खोलो', 'open-website', { host: 'github.com', browser: 'chrome' }],
     ['edge mein youtube par lofi chalao', 'youtube', { query: 'lofi', browser: 'edge' }],
+    ['youtube kholo aur lofi chalao', 'youtube', { query: 'lofi' }],
+    ['यूट्यूब खोलो और पुराने गाने चलाओ', 'youtube', { query: 'पुराने गाने' }],
+    [
+      'brave mein youtube khol ke arijit singh ke gaane bajao',
+      'youtube',
+      { query: 'arijit singh ke gaane', browser: 'brave' },
+    ],
     ['firefox mein cats search karo', 'web-search', { query: 'cats', browser: 'firefox' }],
     [
       'firefox ke features chrome mein search karo',
