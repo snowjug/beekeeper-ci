@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use beekeeper_core::actions::Platform;
 use beekeeper_core::packs::Packs;
-use beekeeper_core::speech::{SpeakRequest, Told, catalog, pack_asked, voice_sid};
+use beekeeper_core::speech::{
+    LISTENING_PACK, Pack, SpeakRequest, Told, catalog, listening_catalog, pack_asked, voice_sid,
+};
 use beekeeper_platform::{Https, SystemPlatform};
 use beekeeper_speech::engine::{Engine, idle_after, threads};
 use beekeeper_speech::sherpa::LIBRARY_NAME;
@@ -23,6 +25,8 @@ pub struct Speech {
     engine: Arc<Engine>,
     packs: Arc<Packs>,
     told: Mutex<Told>,
+    /// The listening model (`listen`) and where it is, which reads English dictation without Whisper.
+    listening: Option<(Pack, PathBuf)>,
 }
 
 /// The pages hear how the downloads of the packs go.
@@ -78,6 +82,11 @@ impl Speech {
             move || shell::on_main(&pages, tell_pages),
         ));
         let idle = std::env::var("BEEKEEPER_SPEECH_IDLE_MS").ok();
+        let listening = library.is_file().then(|| {
+            listening_catalog()
+                .remove(LISTENING_PACK)
+                .map(|pack| (pack, models.join("speech").join(LISTENING_PACK)))
+        });
         let engine = Arc::new(Engine::new(
             library,
             Arc::clone(&packs),
@@ -105,6 +114,7 @@ impl Speech {
             engine,
             packs,
             told: Mutex::default(),
+            listening: listening.flatten(),
         }
     }
 
@@ -112,9 +122,19 @@ impl Speech {
         self.told.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn state(&self) -> Value {
+        let mut state = self.engine.status();
+        state["listening"] = self
+            .listening
+            .as_ref()
+            .is_some_and(|(pack, folder)| pack.installed_in(folder))
+            .into();
+        state
+    }
+
     /// `speech:status`, which `page` asked for.
     pub fn status_for(&self, page: &str) -> Value {
-        let state = self.engine.status();
+        let state = self.state();
         self.told().heard(page, &state);
         state
     }
@@ -146,7 +166,7 @@ impl Speech {
     /// The state to send `page`, when it changed since the page heard of it: packs that are downloaded or removed, by
     /// this app or the Electron app, while Beekeeper runs.
     pub fn news_for(&self, page: &str) -> Option<Value> {
-        self.told().news(page, self.engine.status())
+        self.told().news(page, self.state())
     }
 
     /// Whether what is said to the bar can be turned into text.
