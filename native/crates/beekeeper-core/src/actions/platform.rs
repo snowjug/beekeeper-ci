@@ -137,6 +137,13 @@ pub trait Platform {
     fn apps_unlisted(&self) -> Option<SystemError> {
         None
     }
+    /// Writes a file that the user chose in the system's own "Save as" dialog, over one that is there.
+    fn save_picture_at(&self, _path: &str, _png: &[u8]) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "A file can't be written here.",
+        ))
+    }
     /// Makes the picture the desktop's background ("Set as wallpaper"); `stamp` ("20261224-153000") names the file that
     /// is kept of it.
     fn set_wallpaper(&self, _png: &[u8], _stamp: &str) -> Result<(), SystemError> {

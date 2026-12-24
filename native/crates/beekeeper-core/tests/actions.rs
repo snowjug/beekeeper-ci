@@ -13,7 +13,7 @@ use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::studio::{
-    Captures, Dismiss, Session, Taken, hand_over, keep_long, new_capture,
+    Captures, Dismiss, Session, Taken, hand_over, keep_long, new_capture, save_chosen,
 };
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -174,6 +174,10 @@ impl Platform for Fake {
             "wallpaper {stamp} {}",
             png.last().copied().unwrap_or(0)
         ));
+        Ok(())
+    }
+    fn save_picture_at(&self, path: &str, _: &[u8]) -> Result<(), SystemError> {
+        self.note(format!("write {path}"));
         Ok(())
     }
     fn open_setup(&self) -> bool {
@@ -1183,6 +1187,13 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
         false
     );
     assert_eq!(fake.log.borrow()[4..], ["wallpaper now 3"]);
+    // "Save as" offers the file of the version shown, and writes only a .png that was chosen.
+    assert_eq!(session.written(false), None);
+    let shown = session.shown(Some(&png(4))).unwrap();
+    assert_eq!(save_chosen(&shown, "/home/me/a.PNG", &fake)["ok"], true);
+    assert_eq!(save_chosen(&shown, "/home/me/a.jpg", &fake)["ok"], false);
+    assert_eq!(session.shown(Some(b"GIF89a")), None);
+    assert_eq!(fake.log.borrow()[5..], ["write /home/me/a.PNG"]);
 }
 
 #[test]

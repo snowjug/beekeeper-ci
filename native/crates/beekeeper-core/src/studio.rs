@@ -324,6 +324,17 @@ impl Session {
         }
     }
 
+    /// The bytes of the picture as the page shows it, for "Save as"; none for what is no picture.
+    pub fn shown(&self, edit: Option<&[u8]>) -> Option<Vec<u8>> {
+        let png = edit.unwrap_or(&self.picture.png);
+        png.starts_with(PNG_START).then(|| png.to_vec())
+    }
+
+    /// The file that the picture as taken, or as edited, was written to: what "Save as" offers first.
+    pub fn written(&self, edited: bool) -> Option<&str> {
+        if edited { &self.edited } else { &self.saved }.as_deref()
+    }
+
     /// "Set as wallpaper": the picture as the page shows it.
     pub fn wallpaper(&self, edit: Option<&[u8]>, stamp: &str, platform: &dyn Platform) -> Value {
         let png = edit.unwrap_or(&self.picture.png);
@@ -397,6 +408,17 @@ impl Session {
             }
         }
         result(true, "Moved to the Recycle Bin")
+    }
+}
+
+/// "Save as": the picture goes into the file that the user chose in the system's dialog, a .png.
+pub fn save_chosen(png: &[u8], path: &str, platform: &dyn Platform) -> Value {
+    if !path.to_ascii_lowercase().ends_with(".png") {
+        return result(false, "Pick a file name that ends with .png.");
+    }
+    match platform.save_picture_at(path, png) {
+        Ok(()) => json!({ "ok": true, "path": path, "message": "Saved" }),
+        Err(error) => result(false, &error.message),
     }
 }
 

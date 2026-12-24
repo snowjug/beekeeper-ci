@@ -206,6 +206,11 @@ impl SystemPlatform {
             .is_some_and(|folder| std::fs::create_dir_all(folder).is_ok() && os::open_file(folder))
     }
 
+    /// Where screenshots are saved, when there is a Pictures folder.
+    pub fn pictures_folder(&self) -> Option<&Path> {
+        self.pictures.as_deref()
+    }
+
     fn pictures(&self) -> Result<&Path, SystemError> {
         self.pictures
             .as_deref()
@@ -384,6 +389,11 @@ impl Platform for SystemPlatform {
 
     fn save_picture(&self, stem: &str, png: &[u8]) -> Result<String, SystemError> {
         screen::save(self.pictures()?, stem, png).map(|path| path.to_string_lossy().into_owned())
+    }
+
+    fn save_picture_at(&self, path: &str, png: &[u8]) -> Result<(), SystemError> {
+        std::fs::write(path, png)
+            .map_err(|_| screen::failed("The picture could not be saved there."))
     }
 
     fn overwrite_picture(&self, path: &str, png: &[u8]) -> Result<(), SystemError> {
