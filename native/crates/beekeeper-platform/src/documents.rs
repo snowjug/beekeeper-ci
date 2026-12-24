@@ -193,6 +193,15 @@ impl SettingsFile {
     }
 }
 
+/// Removes the copy of `name` that the Electron app keeps in its `folder`, when what it holds was cleared; one that is
+/// not there is done.
+pub fn remove_copy(folder: &Path, name: &str) -> std::io::Result<()> {
+    match fs::remove_file(folder.join(name)) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
 /// `next` written over what the file held, so that what a newer version wrote and this one does not know stays.
 fn written_over(stored: Option<Value>, next: &Value) -> Value {
     let Some(Value::Object(mut file)) = stored else {
