@@ -22,7 +22,7 @@ pub fn read_text(png: &[u8], crop: Crop, factor: f64) -> Result<(Vec<Line>, f64)
         eprintln!("The text could not be read: {error}");
         screen::failed("Windows could not read the text here.")
     })?;
-    Ok((lines, factor))
+    Ok((beekeeper_core::circle::joined(lines), factor))
 }
 
 /// `read` on a thread of its own in the multithreaded apartment: WinRT needs an apartment, and a worker that opened
