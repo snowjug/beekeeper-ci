@@ -326,14 +326,19 @@ export class StudioController implements SessionAccess {
         ? { ok: false }
         : { ok: false, message: SCROLL_MESSAGES[outcome.status] };
     }
-    await this.openLong(record, outcome);
-    return { ok: true, ...(PARTIAL_ENDS.has(outcome.end) ? { message: PARTIAL_MESSAGE } : {}) };
+    const opened = await this.openLong(record, outcome);
+    return {
+      ok: true,
+      opened,
+      ...(PARTIAL_ENDS.has(outcome.end) ? { message: PARTIAL_MESSAGE } : {}),
+    };
   }
 
+  /** The id of the long picture, which opens as a new screenshot. */
   private async openLong(
     from: SessionRecord,
     picture: Extract<ScrollOutcome, { status: 'ok' }>,
-  ): Promise<void> {
+  ): Promise<string> {
     const token = this.begin();
     const settings = this.deps.settings();
     const record = this.newRecord(picture.png, picture, from.display, from.source, null, null);
@@ -345,6 +350,7 @@ export class StudioController implements SessionAccess {
     } catch (error) {
       if (token === this.generation) this.fail(error);
     }
+    return record.id;
   }
 
   // ---- the page's side of the handshake ------------------------------------------------------

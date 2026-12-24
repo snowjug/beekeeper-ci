@@ -303,7 +303,7 @@ pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
                 stop: ticket,
                 ended: ended.clone(),
             };
-            preview(&app, delivery, arriving, None, ())
+            preview(&app, delivery, arriving, None, ()).0
         };
         report(&app, delivered);
     });
@@ -368,14 +368,14 @@ struct Arriving {
 
 /// Puts up the preview of a capture, then copies and saves it as the settings say (`Delivery::previewed`). Its files are
 /// held until they are written, so that no button of the preview writes them twice or has its copy overwritten.
-/// `holds` are let go once it is on screen.
+/// `holds` are let go once it is on screen. Gives how it went, and the preview's id.
 fn preview(
     app: &AppHandle,
     delivery: Delivery<'_>,
     arriving: Arriving,
     name: Option<&str>,
     holds: impl Sized,
-) -> Delivered {
+) -> (Delivered, String) {
     let Arriving {
         picture,
         saved,
@@ -390,6 +390,7 @@ fn preview(
         Utc::now().timestamp_millis(),
     );
     let (id, created_at) = (session.id.clone(), session.created_at);
+    let opened = id.clone();
     let files = Arc::new(Mutex::new(session));
     let mut writing = lock_files(&files);
     let shown = Arc::new(AtomicBool::new(false));
@@ -433,7 +434,7 @@ fn preview(
     {
         writing.saved = Some(path.clone());
     }
-    delivered
+    (delivered, opened)
 }
 
 /// Gives the preview to the page and waits until it is on screen.
@@ -1010,16 +1011,18 @@ fn scroll(app: &AppHandle, input: &Value, ticket: Ticket) -> Value {
                     screen,
                     target: None,
                 });
-                long_preview(app, picture, asked, held);
+                let opened = long_preview(app, picture, asked, held);
                 let partial = matches!(
                     end,
                     ScrollEnd::Lost | ScrollEnd::Covered | ScrollEnd::Refused | ScrollEnd::Limit
                 );
-                return if partial {
+                let mut answer = if partial {
                     result(true, "Not the whole page")
                 } else {
                     json!({ "ok": true })
                 };
+                answer["opened"] = Value::String(opened);
+                return answer;
             }
             Err(error) => {
                 eprintln!("The long picture could not be made: {}", error.message);
@@ -1044,8 +1047,9 @@ fn scroll(app: &AppHandle, input: &Value, ticket: Ticket) -> Value {
     message.map_or_else(|| json!({ "ok": false }), |message| result(false, message))
 }
 
-/// The long picture of a scroll capture goes to the preview, then is copied and saved as the settings say.
-fn long_preview(app: &AppHandle, picture: Picture, asked: Asked, held: Held) {
+/// The long picture of a scroll capture goes to the preview, then is copied and saved as the settings say. Gives the
+/// preview's id.
+fn long_preview(app: &AppHandle, picture: Picture, asked: Asked, held: Held) -> String {
     // The scrolling is over: Esc or "stop" now ends the preview that is on its way. The ticket comes first, so that an
     // Esc heard while it is registered is not forgotten.
     let ticket = app.state::<Desk>().stops.confirmed();
@@ -1069,8 +1073,9 @@ fn long_preview(app: &AppHandle, picture: Picture, asked: Asked, held: Held) {
         stop: ticket,
         ended: ended.clone(),
     };
-    let delivered = preview(app, delivery, arriving, Some(&stem()), (held, escape));
+    let (delivered, opened) = preview(app, delivery, arriving, Some(&stem()), (held, escape));
     report(app, delivered);
+    opened
 }
 
 /// A "New capture" as it was asked for.
@@ -1142,7 +1147,7 @@ pub fn take(app: &AppHandle, admitted: Admitted) -> Result<(), String> {
             stop: ticket,
             ended: ended.clone(),
         };
-        preview(app, delivery, arriving, Some(&stem), (held, escape))
+        preview(app, delivery, arriving, Some(&stem), (held, escape)).0
     };
     report(app, delivered);
     Ok(())

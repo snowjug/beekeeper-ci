@@ -841,7 +841,7 @@ describe('scroll capture', () => {
     expect(run).toHaveBeenCalledWith(DISPLAY, expect.any(AbortSignal), under7);
     call.finish(long);
     await vi.advanceTimersByTimeAsync(10);
-    await expect(scrolling).resolves.toEqual({ ok: true });
+    await expect(scrolling).resolves.toEqual({ ok: true, opened: 'session-2' });
     expect(windows.sessions[1]).toMatchObject({ id: 'session-2', height: 5000, scrollable: false });
     expect(captures.get('session-1')).toBeUndefined();
     expect(captures.get('session-2')?.data).toEqual(LONG);
@@ -890,7 +890,7 @@ describe('scroll capture', () => {
       await vi.advanceTimersByTimeAsync(100);
       call.finish({ ...long, status: 'ok', end });
       await vi.advanceTimersByTimeAsync(10);
-      await expect(scrolling).resolves.toEqual(result);
+      await expect(scrolling).resolves.toEqual({ ...result, opened: 'session-2' });
       expect(windows.sessions[1]).toMatchObject({ height: 5000 });
     }
   });
@@ -904,7 +904,7 @@ describe('scroll capture', () => {
     await controller.capture('hotkey');
     await vi.advanceTimersByTimeAsync(10);
     expect(call.signal?.aborted).toBe(true);
-    await expect(scrolling).resolves.toEqual({ ok: true });
+    await expect(scrolling).resolves.toEqual({ ok: true, opened: 'session-2' });
     expect(captureScreen).toHaveBeenCalledOnce();
     expect(windows.sessions[1]).toMatchObject({ height: 5000 });
   });
