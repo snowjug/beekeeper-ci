@@ -55,6 +55,8 @@ pub struct ModelDownload {
     /// Told when the download starts, comes on or ends.
     changed: Box<dyn Fn() + Send + Sync>,
     state: Mutex<State>,
+    /// Archives that unpacking found not to be the pinned model, and that could not be removed.
+    rejected: Mutex<Vec<PathBuf>>,
     /// The wait before a retry.
     pub backoff: Duration,
 }
@@ -88,6 +90,7 @@ impl ModelDownload {
             transport,
             changed: Box::new(changed),
             state: Mutex::default(),
+            rejected: Mutex::default(),
             backoff: BACKOFF,
         }
     }
@@ -98,18 +101,35 @@ impl ModelDownload {
 
     /// The archive to unpack: the one that is there, else where the app would download it.
     pub fn archive(&self) -> PathBuf {
-        self.model
-            .archive(&self.own, self.electron.as_deref())
+        self.usable()
             .unwrap_or_else(|| self.own.join(&self.model.file_name))
+    }
+
+    /// The first archive of the pinned size that was not rejected.
+    fn usable(&self) -> Option<PathBuf> {
+        let rejected = lock(&self.rejected);
+        std::iter::once(&self.own)
+            .chain(self.electron.as_ref())
+            .map(|models| models.join(&self.model.file_name))
+            .find(|archive| {
+                archive.is_file()
+                    && length(archive) == self.model.size_bytes
+                    && !rejected.contains(archive)
+            })
+    }
+
+    /// Unpacking found that the archive at `path` is not the pinned model: the app's own copy goes, so that it is
+    /// downloaded again; the Electron app's is only passed over.
+    pub fn reject(&self, path: &Path) {
+        if !(path.starts_with(&self.own) && remove_file(path).is_ok()) {
+            lock(&self.rejected).push(path.to_path_buf());
+        }
+        (self.changed)();
     }
 
     /// Whether the model is there to be used: unpacked, or as its archive.
     pub fn ready(&self) -> bool {
-        self.own.join(&self.model.archive_root).is_dir()
-            || self
-                .model
-                .archive(&self.own, self.electron.as_deref())
-                .is_some()
+        self.own.join(&self.model.archive_root).is_dir() || self.usable().is_some()
     }
 
     fn partial(&self) -> u64 {
@@ -246,6 +266,9 @@ impl ModelDownload {
         let failed = failed.filter(|failure| *failure != Failure::Cancelled);
         if let Some(failure) = failed {
             eprintln!("The wake word's model could not be downloaded: {failure:?}");
+        } else {
+            let downloaded = self.own.join(&self.model.file_name);
+            lock(&self.rejected).retain(|path| *path != downloaded);
         }
         *lock(&self.state) = State {
             failed,

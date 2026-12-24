@@ -273,6 +273,10 @@ fn attempt(
         // On the disk before it takes the name of a whole file.
         file.sync_data()?;
     }
+    // A cancel that came during the last read publishes nothing: the part stays for the next time.
+    if cancelled() {
+        return Err(Failure::Cancelled);
+    }
     if have < wanted.bytes {
         return Err(Failure::EndedEarly);
     }
