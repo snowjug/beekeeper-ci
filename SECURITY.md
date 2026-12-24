@@ -1994,8 +1994,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   `model-steps.jsonl` (when, which command and Guardian's say, never the words) before it is done, and is not done when
   that fails. Only a successful answer of the server is read, and nothing is sent for a request that was stopped. When
   the words point at the screen ("search for this"), a model on this PC is also given the text selected in the program in
-  front (never a password field or a password manager), and every change it then calls is asked about first; nothing that
-  holds a password or key is sent off.
+  front (never a password field or a password manager); then every change it calls, and anything it would send off this
+  PC, is asked about first, and what comes of that request goes to no cloud model later. Nothing that holds a password or
+  key is sent off. Rules are judged on the window's program or the remembered browser that a name comes to, and a step
+  acts only on what was judged, also after a yes.
 
 ## Dependencies
 

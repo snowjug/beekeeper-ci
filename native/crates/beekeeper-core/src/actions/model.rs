@@ -4,12 +4,15 @@
 use serde_json::{Value, json};
 
 use super::steps::asks;
-use super::{Outcome, Pending, Run, answer, changes, lock, web};
+use super::{Outcome, Pending, Run, answer, changes, control, lock, open, web};
 use crate::apps::{Decision, decide_launch, rank_apps};
 use crate::commands::Intent;
 use crate::commands::this_pc::keeps_said;
+use crate::commands::web::apps::is_browser_request;
 use crate::context::Snapshot;
 use crate::llm::Provider;
+use crate::memory::BrowserPreference;
+use crate::processes::match_processes;
 use crate::secret::holds_secret;
 use crate::smart::guard::{self, Say};
 use crate::smart::{self, Reply, tools};
@@ -20,8 +23,6 @@ const MAX_CALLS: usize = 5;
 const MAX_SPOKEN: usize = 600;
 /// The longest question that is a card's title; a longer one is its detail.
 const MAX_TITLE: usize = 90;
-/// How many apps a name is matched against, as the open command does.
-const LOOKUP: usize = 5;
 
 enum Answered {
     Done(Box<(Outcome, Option<Intent>)>),
@@ -69,6 +70,8 @@ pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, 
 /// What the model's calls came to so far.
 #[derive(Default)]
 struct Doing {
+    /// Each call that was taken up, as the model made it: the same one again is not done twice.
+    seen: Vec<(&'static str, Value)>,
     /// What was done, or only said.
     done: Vec<(Intent, Outcome)>,
     /// What is asked about first, with every change after it: they are done in the order that the model said them.
@@ -76,15 +79,8 @@ struct Doing {
 }
 
 impl Doing {
-    fn steps(&self) -> impl Iterator<Item = &Intent> {
-        self.done
-            .iter()
-            .map(|(intent, _)| intent)
-            .chain(&self.waiting)
-    }
-
     /// One question about everything that waits.
-    fn ask(&mut self, text: &str, run: &Run) {
+    fn ask(&mut self, text: &str, settings: &Value, run: &Run) {
         let Some(last) = self.waiting.last().cloned() else {
             return;
         };
@@ -109,6 +105,7 @@ impl Doing {
         };
         let pending = Pending::Steps {
             words: text.to_string(),
+            settings: settings.clone(),
             steps: self
                 .waiting
                 .iter()
@@ -160,15 +157,21 @@ fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run) -> Answered
             act(call, text, settings, tainted, run, &mut doing);
         }
     }
-    doing.ask(text, run);
-    if !doing.done.is_empty() {
-        return merged(doing.done);
+    doing.ask(text, settings, run);
+    let mut result = if doing.done.is_empty() {
+        match reply.answer() {
+            _ if !answered => Answered::Failed,
+            Some(words) => done_with(said(provider, &words, run), None),
+            None => Answered::Nothing,
+        }
+    } else {
+        merged(doing.done)
+    };
+    // What was worked out from text of the screen stays on this PC.
+    if tainted && let Answered::Done(done) = &mut result {
+        done.0.from_screen = true;
     }
-    match reply.answer() {
-        _ if !answered => Answered::Failed,
-        Some(words) => done_with(said(provider, &words, run), None),
-        None => Answered::Nothing,
-    }
+    result
 }
 
 /// Does a call, or keeps it to ask about, or says why not, as Guardian lets a model (`smart::guard`). The same one again
@@ -181,15 +184,16 @@ fn act(
     run: &Run,
     doing: &mut Doing,
 ) {
-    if doing.steps().count() >= MAX_CALLS || run.ticket.ended() {
+    if doing.seen.len() >= MAX_CALLS || run.ticket.ended() {
         return;
     }
-    let Some(intent) = tools::intent(&name, &args, run.context) else {
+    let Some(mut intent) = tools::intent(&name, &args, run.context) else {
         return;
     };
     let again = doing
-        .steps()
-        .any(|earlier| earlier.id == intent.id && earlier.slots == intent.slots);
+        .seen
+        .iter()
+        .any(|(id, slots)| *id == intent.id && *slots == intent.slots);
     // With "Keep questions on this PC", or for words about the user's own things, a model sends nothing off it; nor a
     // password or key, ever. With the app's own model chosen, it looks things up on the web only when the request asks
     // for that, not because it would rather search (c-sec 072652 F1).
@@ -203,26 +207,41 @@ fn act(
     if again || private {
         return;
     }
+    doing.seen.push((intent.id, intent.slots.clone()));
     // Read-only mode refuses every change: the actions say so.
     let held = (run.read_only)();
     let say = if held {
         Say::Run
     } else {
-        let (app, opens_nothing) = app_of(&intent, run);
-        match guard::say(settings, &intent, &app) {
+        let target = app_of(&intent, run);
+        // The step is held to what it is judged by.
+        if let Some(vetted) = &target.vetted {
+            intent.slots["vetted"] = json!(vetted);
+        }
+        match guard::say(settings, &intent, &target.names) {
             // Asking which app was meant, or saying that none has the name, needs no leave.
-            Say::Ask if opens_nothing => Say::Run,
-            Say::Run if tainted && changes(intent.id, &intent.slots) => Say::Ask,
+            Say::Ask if target.opens_nothing => Say::Run,
+            // Text from the screen may carry orders of its own: then every change, and everything sent off this PC, is
+            // asked about.
+            Say::Run
+                if tainted
+                    && (changes(intent.id, &intent.slots) || guard::sent(&intent).is_some()) =>
+            {
+                Say::Ask
+            }
             say => say,
         }
     };
     let outcome = match say {
         Say::Run if doing.waiting.is_empty() || !changes(intent.id, &intent.slots) => {
             let refused = held && changes(intent.id, &intent.slots);
-            if record(&intent, if refused { "refused" } else { "run" }, run) {
-                answer(text, Some(&intent), run)
-            } else {
+            if !record(&intent, if refused { "refused" } else { "run" }, run) {
                 unrecorded(run)
+            } else if run.ticket.ended() {
+                // Writing it down took a moment, in which Esc or "stop" came.
+                return;
+            } else {
+                answer(text, Some(&intent), run)
             }
         }
         Say::Run | Say::Ask => {
@@ -259,35 +278,87 @@ fn unrecorded(run: &Run) -> Outcome {
     }
 }
 
-/// The names of what a step opens, switches to or closes, and whether an "open" of it only asks or says.
-fn app_of(intent: &Intent, run: &Run) -> (Vec<String>, bool) {
+/// What a step opens, switches to or closes.
+#[derive(Default)]
+struct Target {
+    /// Its names, which Guardian's rules are about.
+    names: Vec<String>,
+    /// What it may act on, which the actions hold it to; none where the step is no app's.
+    vetted: Option<Vec<String>>,
+    /// It only asks which was meant, or says that there is none.
+    opens_nothing: bool,
+}
+
+fn app_of(intent: &Intent, run: &Run) -> Target {
     let slot = |name: &str| intent.slots[name].as_str().map(str::to_string);
-    let names = match intent.id {
-        "open-app" => {
-            let query = slot("query").unwrap_or_default();
-            // A rule holds for what the name resolves to as well, which is what opens.
-            let apps = run.platform.installed_apps().unwrap_or_default();
-            let (mut names, opens_nothing) =
-                match decide_launch(&query, &rank_apps(&query, &apps, LOOKUP)) {
-                    Decision::Launch(found) => {
-                        let app = &found.app;
-                        let mut names = vec![app.name.clone(), app.target.clone()];
-                        names.extend(app.lead.clone());
-                        (names, false)
-                    }
-                    // A website of that name.
-                    Decision::Site(_) => (Vec::new(), false),
-                    Decision::Choose(_) | Decision::Nothing => (Vec::new(), true),
-                };
-            names.push(query);
-            return (names, opens_nothing);
-        }
-        "close-app" => slot("query"),
-        "window-control" => slot("name"),
-        "settings-pages" => Some("Settings".to_string()),
-        _ => slot("browser"),
+    // The programs that a name means among the open windows, which is what is brought forward or closed.
+    let running = |name: String, programs: Vec<String>| Target {
+        opens_nothing: programs.is_empty(),
+        names: programs.iter().cloned().chain([name]).collect(),
+        vetted: Some(programs),
     };
-    (names.into_iter().collect(), false)
+    match intent.id {
+        "open-app" => opened(&slot("query").unwrap_or_default(), run),
+        "window-control" => {
+            let name = slot("name").unwrap_or_default();
+            let windows = run.platform.open_windows().unwrap_or_default();
+            let window = control::target(&name, &windows);
+            running(name, window.into_iter().map(|window| window.name).collect())
+        }
+        "close-app" => {
+            let query = slot("query").unwrap_or_default();
+            let windows = run.platform.open_windows().unwrap_or_default();
+            let found = match_processes(&query, &windows, std::process::id());
+            let programs = found.matches.into_iter().map(|window| window.name);
+            running(query, programs.collect())
+        }
+        "settings-pages" => Target {
+            names: vec!["Settings".to_string()],
+            ..Target::default()
+        },
+        _ => Target {
+            names: slot("browser").into_iter().collect(),
+            ..Target::default()
+        },
+    }
+}
+
+/// What opening this name comes to: the app that the words name, or for "my browser" the one that the memory says.
+fn opened(query: &str, run: &Run) -> Target {
+    let apps = run.platform.installed_apps().unwrap_or_default();
+    let (wanted, matches) = if is_browser_request(query) {
+        let preference = lock(run.memory).browser(run.memory_on);
+        match preference {
+            BrowserPreference::Known(browser) => (browser, open::browser_apps(browser, &apps)),
+            // Which one is asked, or that none is known is said: nothing opens.
+            _ => {
+                return Target {
+                    names: vec![query.to_string()],
+                    vetted: Some(Vec::new()),
+                    opens_nothing: true,
+                };
+            }
+        }
+    } else {
+        (query, rank_apps(query, &apps, open::LOOKUP))
+    };
+    let mut names = vec![query.to_string(), wanted.to_string()];
+    let (vetted, opens_nothing) = match decide_launch(wanted, &matches) {
+        Decision::Launch(found) => {
+            let app = &found.app;
+            names.extend([app.name.clone(), app.target.clone()]);
+            names.extend(app.lead.clone());
+            (vec![app.target.clone()], false)
+        }
+        // A website of that name.
+        Decision::Site(_) => (Vec::new(), false),
+        Decision::Choose(_) | Decision::Nothing => (Vec::new(), true),
+    };
+    Target {
+        names,
+        vetted: Some(vetted),
+        opens_nothing,
+    }
 }
 
 fn words_of(intent: &Intent, run: &Run) -> String {

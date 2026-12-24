@@ -58,6 +58,17 @@ pub struct Outcome {
     pub close_now: bool,
     /// Remembered with the turn for a follow-up ("what about tomorrow?").
     pub context: Option<Value>,
+    /// Worked out from text of the screen: it goes to no model off this PC.
+    pub from_screen: bool,
+}
+
+/// Whether a step may open, bring forward or close this. A model's step may act only on what Guardian judged it by,
+/// which its "vetted" slot names; the user's own words on anything.
+pub(super) fn vetted(slots: &Value, target: &str) -> bool {
+    slots
+        .get("vetted")
+        .and_then(Value::as_array)
+        .is_none_or(|allowed| allowed.iter().any(|one| one == target))
 }
 
 impl Outcome {
@@ -499,6 +510,9 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
             }
         }
         recent.push(request, asked, &outcome.cards);
+        if outcome.from_screen {
+            recent.keep_here(request);
+        }
         let turn = Turn {
             command_id: command_id.clone(),
             slots: intent.map_or(Value::Null, |intent| intent.slots),
