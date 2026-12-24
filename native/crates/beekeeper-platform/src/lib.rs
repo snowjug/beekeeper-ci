@@ -6,6 +6,7 @@ mod browsers;
 mod clipboard;
 pub mod documents;
 mod http;
+mod model;
 pub mod ocr;
 pub mod parse;
 mod process;
@@ -60,6 +61,7 @@ use beekeeper_core::apps::{InstalledApp, merge_apps};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::scroll::service::{ScrollSystem, picture_shown};
 use beekeeper_core::scroll::stitch::Frame;
+use beekeeper_core::smart::Post;
 use beekeeper_core::studio::Captures;
 
 pub use clipboard::copy_text;
@@ -303,6 +305,14 @@ impl Platform for SystemPlatform {
 
     fn get_json(&self, url: &str, timeout_ms: u64) -> Result<serde_json::Value, FetchError> {
         http::get_json(url, Duration::from_millis(timeout_ms))
+    }
+
+    fn post_lines(
+        &self,
+        post: &Post,
+        line: &mut dyn FnMut(&str) -> bool,
+    ) -> Result<u16, FetchError> {
+        model::post_lines(post, line)
     }
 
     fn volume(&self) -> Result<Volume, SystemError> {
