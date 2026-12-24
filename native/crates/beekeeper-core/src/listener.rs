@@ -428,10 +428,14 @@ impl<E: Engine> WakeListener<E> {
                     while !stopped() && !paused() {
                         match audio.recv_timeout(GLANCE) {
                             Ok(Audio::Chunk(chunk)) if !stopped() && !paused() => {
+                                let received = Instant::now();
                                 let now = u64::try_from(started.elapsed().as_millis())
                                     .unwrap_or(u64::MAX);
                                 if self.push(&chunk, rate, now)? && !stopped() {
-                                    told(Listening::Woke(self.ago_ms));
+                                    // The second look takes a while: the phrase ended that much longer ago.
+                                    let looked = u32::try_from(received.elapsed().as_millis())
+                                        .unwrap_or(u32::MAX);
+                                    told(Listening::Woke(self.ago_ms.saturating_add(looked)));
                                 }
                             }
                             Ok(Audio::Chunk(_)) | Err(RecvTimeoutError::Timeout) => {}
