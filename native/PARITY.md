@@ -232,10 +232,12 @@ for the median. On the Linux build machine (31 spoken requests, processors share
 decision took 432 ms in the median and 1.2 s for the slowest tenth, about 0.3 s of it waiting for silence.
 
 A screenshot's preview and Circle to Search are to be on screen within 150 ms of their shortcut. On Linux (a 1920×1080
-X display without a graphics card, on a busy 8-core machine at load 30) they take a median 75 ms and 88 ms, most of it
-reading the screen; the first after a start took 241 ms and 156 ms. Before, the first screenshot took 1.2 s: its window
-was made then. Their windows are now made at start, the preview comes up before the picture is copied and saved, and the
-picture is encoded with a fast PNG filter. CI presses both shortcuts in the running app on real Windows, photographs
+X display without a graphics card, release builds) they took a median 75 ms and 88 ms on a machine at load 30, and about
+120–165 ms on 16 cores at load 40–48, most of it reading the screen; the first after a start took 240–400 ms then.
+Before, the first screenshot took 1.2 s: its window was made then. Their windows are now made at start, the preview comes
+up before the picture is copied and saved, and the picture is encoded on several threads (the PNG of a 4K Windows screen
+in 25–62 ms instead of 82–120 ms at load 33, and a third of the size). A 4K screen is over the budget on that X display:
+240–690 ms at load 48, reading it 190–390 ms. CI presses both shortcuts in the running app on real Windows, photographs
 what came up and closes it with Esc (`native/app/tests/windows_capture.rs`, a debug build: its times are not the
 budget's).
 
