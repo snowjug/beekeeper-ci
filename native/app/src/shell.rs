@@ -243,6 +243,11 @@ pub fn page_ready(app: &AppHandle, label: &str) {
     for (channel, payload) in waiting {
         send(app, label, &channel, payload);
     }
+    if label == ASSISTANT {
+        latency::started("ready");
+        // Made now, so that the start does not wait for it.
+        glow::create_once(app);
+    }
     // A screen that is opened again learns how the wake word is, which it was not there to hear.
     if label == ONBOARDING || label == SETTINGS {
         app.state::<Wake>().tell(app, label);
@@ -1141,9 +1146,6 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.state::<SystemPlatform>()
         .circle_with(move || circle::toggle(&circling));
     create_assistant(app)?;
-    if let Err(error) = glow::create(app) {
-        eprintln!("There is no listening glow: {error}");
-    }
     let windows = app.clone();
     app.state::<SystemPlatform>()
         .step_aside_for_pictures(move || step_aside(&windows));
@@ -1202,5 +1204,6 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     if let Some(file) = file {
         watch::run(app.clone(), file);
     }
+    latency::started("setup");
     Ok(())
 }
