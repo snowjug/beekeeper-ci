@@ -246,8 +246,9 @@ Before, the first screenshot took 1.2 s: its window was made then. Their windows
 up before the picture is copied and saved, and the picture is encoded on several threads (the PNG of a 4K Windows screen
 in 25–62 ms instead of 82–120 ms at load 33, and a third of the size). A 4K screen is over the budget on that X display:
 240–690 ms at load 48, reading it 190–390 ms. CI presses both shortcuts in the running app on real Windows, photographs
-what came up and closes it with Esc (`native/app/tests/windows_capture.rs`, a debug build: its times are not the
-budget's).
+what came up and closes it with Esc (`native/app/tests/windows_capture.rs`). On real Windows (CI, 2026-12-24, a debug
+build with its PNG encoder optimised) the preview was on screen 143 ms after the first press and 103 ms after the
+second, Circle to Search after 87 and 82 ms, reading the screen 34–53 ms of it.
 
 ## What differs per system
 
