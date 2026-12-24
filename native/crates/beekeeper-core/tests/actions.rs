@@ -1008,6 +1008,33 @@ fn no_command_of_a_request_is_lost_or_answered_for_another() {
 }
 
 #[test]
+fn hindi_and_hinglish_requests_of_several_steps_and_follow_ups_are_done() {
+    for words in [
+        "awaaz band karo aur pc lock karo",
+        "pehle mute karo phir lock karo",
+        "म्यूट करो और लॉक करो",
+    ] {
+        let fake = Fake::default();
+        send(&fake, &Kept::default(), words, &json!({}));
+        assert_eq!(*fake.log.borrow(), ["set_muted true", "lock"], "{words}");
+    }
+    let fake = Fake::default();
+    let kept = Kept::default();
+    send(&fake, &kept, "search for lofi beats", &json!({}));
+    send(&fake, &kept, "isko brave mein kholo", &json!({}));
+    send(&fake, &kept, "volume kam karo", &json!({}));
+    send(&fake, &kept, "thoda aur", &json!({}));
+    assert_eq!(
+        fake.log.borrow()[1..],
+        [
+            "open in Brave https://www.bing.com/search?q=lofi%20beats",
+            "adjust -10",
+            "adjust -10"
+        ]
+    );
+}
+
+#[test]
 fn what_is_forgotten_while_a_request_runs_does_not_come_back() {
     let fake = Fake::default();
     let kept = Kept::default();
