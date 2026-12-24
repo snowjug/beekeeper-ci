@@ -24,7 +24,8 @@ mod os {
     use std::path::PathBuf;
 
     use windows_sys::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW,
+        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_EXPAND_SZ, REG_SZ, RRF_RT_ANY,
+        RegGetValueW,
     };
 
     use super::{Browser, windows_program};
@@ -67,19 +68,22 @@ mod os {
             .collect();
         let mut value = [0u16; 1024];
         let mut size = std::mem::size_of_val(&value) as u32;
-        // SAFETY: the key ends with a zero; the buffer and its size in bytes are the call's to write.
+        let mut kind = 0;
+        // SAFETY: the key ends with a zero; the type, the buffer and its size in bytes are the call's to write.
+        // `RRF_RT_ANY` has a `REG_EXPAND_SZ` expanded (`RRF_RT_REG_EXPAND_SZ` alone is refused without
+        // `RRF_NOEXPAND`); the type is looked at below.
         let read = unsafe {
             RegGetValueW(
                 hive,
                 key.as_ptr(),
                 std::ptr::null(),
-                RRF_RT_REG_SZ,
-                std::ptr::null_mut(),
+                RRF_RT_ANY,
+                &mut kind,
                 value.as_mut_ptr().cast(),
                 &mut size,
             )
         };
-        if read != 0 {
+        if read != 0 || !matches!(kind, REG_SZ | REG_EXPAND_SZ) {
             return None;
         }
         let units = (size as usize / 2).min(value.len());

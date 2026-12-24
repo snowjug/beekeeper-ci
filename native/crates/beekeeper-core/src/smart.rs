@@ -6,7 +6,7 @@ pub mod tools;
 
 use serde_json::{Value, json};
 
-use crate::context::Snapshot;
+use crate::context::{Exchange, Snapshot};
 use crate::llm::Provider;
 
 /// An HTTP request with a JSON body.
@@ -38,6 +38,28 @@ fn cut(text: &str, limit: usize) -> &str {
     }
 }
 
+/// The earlier exchanges that a request to this model is told, the oldest first: a model on this PC that only answers is
+/// told those that keep to this PC too.
+fn told<'a>(
+    provider: &Provider,
+    snapshot: &'a Snapshot,
+    may_act: bool,
+) -> impl Iterator<Item = &'a Exchange> {
+    let private = provider.local && !may_act;
+    let shared = snapshot
+        .recent
+        .iter()
+        .filter(move |turn| private || !turn.keeps_here);
+    let count = shared.clone().count();
+    shared.skip(count.saturating_sub(MAX_RECENT))
+}
+
+/// Whether the request reads anything that keeps to this PC: then what comes of it keeps to it too.
+pub fn reads_kept(provider: &Provider, snapshot: &Snapshot, may_act: bool) -> bool {
+    (provider.local && snapshot.selection.is_some())
+        || told(provider, snapshot, may_act).any(|turn| turn.keeps_here)
+}
+
 /// The request for these words; `now` says the day and time ("Monday 2026-06-15 10:30"). The tools are given only to a
 /// model that may act (`guard::may_act`). A model on this PC is given the selected text; one that may act is told no
 /// earlier exchange that keeps to this PC, as what it calls could carry it off.
@@ -50,13 +72,7 @@ pub fn request(
 ) -> Post {
     let system = if may_act { SYSTEM } else { ANSWER_ONLY };
     let mut messages = vec![json!({ "role": "system", "content": system })];
-    let private = provider.local && !may_act;
-    let shared = snapshot
-        .recent
-        .iter()
-        .filter(|turn| private || !turn.keeps_here);
-    let count = shared.clone().count();
-    for turn in shared.skip(count.saturating_sub(MAX_RECENT)) {
+    for turn in told(provider, snapshot, may_act) {
         messages.push(json!({ "role": "user", "content": cut(&turn.said, MAX_CONTEXT) }));
         messages.push(json!({ "role": "assistant", "content": cut(&turn.answered, MAX_CONTEXT) }));
     }
@@ -159,14 +175,25 @@ impl Reply {
             }
             if index >= self.calls.len() {
                 self.calls.resize_with(index + 1, Call::default);
-                // A new call ends the ones before it.
-                ready.extend(self.calls[..index].iter_mut().filter_map(take_rest));
             }
             self.add(index, &call["function"]);
-            ready.extend(take_complete(&mut self.calls[index]));
+            ready.extend(self.complete());
         }
         if choice["finish_reason"].is_string() {
             ready.extend(self.finish());
+        }
+        ready
+    }
+
+    /// The calls that are whole, in the order the model said them: one whose arguments are still to come holds back
+    /// those after it, as several calls may be streamed in turns.
+    fn complete(&mut self) -> Vec<(String, Value)> {
+        let mut ready = Vec::new();
+        for call in self.calls.iter_mut().filter(|call| !call.taken) {
+            match take_complete(call) {
+                Some(one) => ready.push(one),
+                None => break,
+            }
         }
         ready
     }
