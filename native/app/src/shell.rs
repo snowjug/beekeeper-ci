@@ -59,6 +59,8 @@ pub struct Shell {
     looks: AtomicU64,
     /// The bar is off the screen for a picture: losing the keys does not close it.
     aside: AtomicBool,
+    /// A private session is on: nothing that is asked is saved in the history.
+    private: AtomicBool,
 }
 
 /// A lock that a panic elsewhere cannot make unusable.
@@ -96,6 +98,7 @@ impl Shell {
             pages: Mutex::new(HashMap::new()),
             looks: AtomicU64::new(1),
             aside: AtomicBool::new(false),
+            private: AtomicBool::new(false),
         }
     }
 
@@ -109,6 +112,20 @@ impl Shell {
 
     pub fn read_only(&self) -> bool {
         lock(&self.settings)["guardian"]["readOnly"] == true
+    }
+
+    pub fn private(&self) -> bool {
+        self.private.load(Ordering::Acquire)
+    }
+
+    /// Whether it was on before.
+    pub fn set_private(&self, on: bool) -> bool {
+        self.private.swap(on, Ordering::AcqRel)
+    }
+
+    /// Whether a request may be saved in the history now.
+    pub fn keeps_history(&self) -> bool {
+        !self.private() && lock(&self.settings)["privacy"]["saveHistory"] != false
     }
 
     fn replace_settings(&self, settings: Value) -> Value {
@@ -758,7 +775,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let data = app.path().app_data_dir()?;
     // Where the app downloads and unpacks the speech models.
     let models = data.join("models");
-    let (desk, wake_clock) = Desk::open(&data, electron_data().as_deref());
+    let keeps_history = app.state::<Shell>().keeps_history();
+    let (desk, wake_clock) = Desk::open(&data, electron_data().as_deref(), keeps_history);
     let pictures = app
         .path()
         .picture_dir()

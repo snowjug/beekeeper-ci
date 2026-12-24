@@ -16,7 +16,8 @@ two. It writes the file only to keep what its first-run screen or its tray is to
 | 5    | Settings window                                 | not yet            |
 | 5    | Edge glow while the bar listens                 | done               |
 | 5    | Circle to Search                                | not yet            |
-| 5    | History, memory, workflows, bees, guardian      | not yet            |
+| 5    | History and private session                     | done               |
+| 5    | Memory, workflows, bees, guardian               | not yet            |
 | 5    | Focus mode                                      | not yet            |
 | 5    | Start at sign-in (its tray)                     | done               |
 | 5    | Installer, updates                              | not yet            |
@@ -34,6 +35,9 @@ tray item or "start dictation") types into the window that has the keyboard on W
 Wayland; its paste method types too. Into a window of an elevated program (on X11, of root's or another user's) it types
 nothing and copies instead, unless on Windows Beekeeper itself runs as administrator. Esc stops it also while it types
 (the Electron app finishes typing). ElevenLabs and Azure are not there yet.
+
+History keeps the last 200 requests in the app's own `history.json`, copied from the Electron app's on the first start
+while "Save conversation history" is on; after that the two are apart. A private session (the bar's lock) saves none.
 
 ## The first-run screen
 
