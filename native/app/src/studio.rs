@@ -1,7 +1,11 @@
 //! Capture Studio's window: the Electron app's page over the screen that was taken, with the picture in memory.
+//!
+//! A capture's preview comes first: the page gets it and shows it (`studio:ready`) before the picture is copied and
+//! saved (`Delivery`), so that the preview never waits for the clipboard or the disk.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Condvar, Mutex, MutexGuard, Once, OnceLock, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Once, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -13,7 +17,7 @@ use beekeeper_core::scroll::engine::ScrollEnd;
 use beekeeper_core::scroll::service::{Outcome, Shown, Target, capture};
 use beekeeper_core::security::own_page;
 use beekeeper_core::studio::{
-    Dismiss, Session, Taken, hand_over, keep_long, new_capture, result, save_chosen,
+    Asked, Delivered, Delivery, Dismiss, Preview, Session, result, save_chosen, take_picture,
 };
 use beekeeper_platform::{SystemPlatform, picture_of, stopping};
 use chrono::{Local, Utc};
@@ -31,6 +35,14 @@ use crate::shell::{self, Shell};
 
 pub const STUDIO: &str = "studio";
 
+/// How long a capture waits for its preview to be on screen before it is copied and saved all the same.
+const SHOWN_WAIT: Duration = Duration::from_secs(2);
+/// How often that wait looks whether the capture was ended.
+const ENDED_LOOK: Duration = Duration::from_millis(20);
+
+/// Whether a capture was ended: Esc, "stop", the Studio's closing or a later capture.
+type Ended = Arc<dyn Fn() -> bool + Send + Sync>;
+
 /// The work area that the Studio covers, and that screen's scaling.
 #[derive(Clone, Copy)]
 struct Area {
@@ -39,9 +51,21 @@ struct Area {
     scale: f64,
 }
 
+/// The preview that the Studio has.
 struct Open {
-    session: Session,
+    id: String,
+    picture: Arc<Picture>,
+    created_at: i64,
+    /// The file that a command saved it in already.
+    saved: Option<String>,
     area: Area,
+    /// Its files: held by the capture while it writes them, then by one button at a time.
+    files: Arc<Mutex<Session>>,
+    /// Set when the page puts it on screen.
+    shown: Arc<AtomicBool>,
+    /// Ended before it is on screen, it never is.
+    ended: Ended,
+    timing: Option<Timing>,
     /// Closing by itself: its page's close then ends no capture that is under way.
     expiring: bool,
 }
@@ -55,17 +79,18 @@ fn target_of(picture: &Picture) -> Option<&Target> {
 #[derive(Clone, Copy)]
 struct Timing {
     asked: Instant,
-    /// Until the picture of the screen was there.
-    pictured: Duration,
+    /// Until the screen was read and encoded.
+    read: Duration,
 }
 
 #[derive(Default)]
 pub struct Studio {
     open: Mutex<Option<Open>>,
-    /// Held while the window is made, so that it is made once.
-    creating: Mutex<()>,
-    /// Of the capture whose preview is on its way.
-    timing: Mutex<Option<Timing>>,
+    /// Told when a preview came on screen or went.
+    changed: Condvar,
+    /// Held while a preview is put up or the window is made, so that previews reach the page in order and the window
+    /// is made once. The main thread never takes it.
+    publishing: Mutex<()>,
     /// Closes an idle preview; `dismissal_changed` wakes its clock, which the first preview starts.
     dismiss: Mutex<Dismiss>,
     dismissal_changed: Condvar,
@@ -76,6 +101,12 @@ pub struct Studio {
 impl Studio {
     fn lock(&self) -> MutexGuard<'_, Option<Open>> {
         self.open.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn publishing(&self) -> MutexGuard<'_, ()> {
+        self.publishing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     fn dismiss(&self) -> MutexGuard<'_, Dismiss> {
@@ -162,7 +193,21 @@ fn run_dismissal(app: &AppHandle) {
 
 /// Whether the preview of this session is the one that is open.
 fn is_open(open: &Option<Open>, id: &str) -> bool {
-    open.as_ref().is_some_and(|open| open.session.id == id)
+    open.as_ref().is_some_and(|open| open.id == id)
+}
+
+/// The files of the preview that the page asks about, if it is the one that is open.
+fn files_of(app: &AppHandle, input: &Value) -> Option<Arc<Mutex<Session>>> {
+    let studio = app.state::<Studio>();
+    let open = studio.lock();
+    open.as_ref()
+        .filter(|open| input["sessionId"] == open.id.as_str())
+        .map(|open| open.files.clone())
+}
+
+/// Waits while the capture still writes them, or another button works on them.
+fn lock_files(files: &Mutex<Session>) -> MutexGuard<'_, Session> {
+    files.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The idle preview leaves as it does on Esc; one whose page does not answer is closed anyway.
@@ -170,7 +215,7 @@ fn expire(app: &AppHandle, id: String) {
     {
         let studio = app.state::<Studio>();
         let mut open = studio.lock();
-        match open.as_mut().filter(|open| open.session.id == id) {
+        match open.as_mut().filter(|open| open.id == id) {
             Some(open) => open.expiring = true,
             None => return,
         }
@@ -190,13 +235,20 @@ fn expire(app: &AppHandle, id: String) {
 /// Closes the open preview. One that the user closes also ends a capture that is under way; one that closed by itself
 /// ends none, which would be a new capture that was asked for meanwhile.
 fn close(app: &AppHandle, open: &mut Option<Open>) {
-    let by_user = open.take().is_some_and(|open| !open.expiring);
-    app.state::<Studio>()
-        .dismissal(|dismiss, _| dismiss.disarm());
+    let by_user = open.as_ref().is_some_and(|open| !open.expiring);
+    discard(app, open);
     // A "New capture" that still runs does not bring it back.
     if by_user {
         app.state::<SystemPlatform>().captures().close();
     }
+}
+
+/// Takes the preview off the screen.
+fn discard(app: &AppHandle, open: &mut Option<Open>) {
+    *open = None;
+    let studio = app.state::<Studio>();
+    studio.dismissal(|dismiss, _| dismiss.disarm());
+    studio.changed.notify_all();
     if let Some(window) = app.get_webview_window(STUDIO)
         && let Err(error) = window.hide()
     {
@@ -204,7 +256,7 @@ fn close(app: &AppHandle, open: &mut Option<Open>) {
     }
 }
 
-/// A screenshot was taken and saved: it is copied and previewed as the settings say.
+/// A screenshot that a command took and saved: it is previewed and copied as the settings say.
 pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
     let platform = app.state::<SystemPlatform>();
     // A capture that was asked for since it was taken keeps the Studio.
@@ -212,75 +264,188 @@ pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
         return;
     };
     let ticket = app.state::<Desk>().stops.confirmed();
-    let ended = || ticket.ended() || platform.captures().ended(asked);
-    let settings = app.state::<Shell>().settings();
-    shown(app, picture, Some(path.to_string()), &settings, &ended);
+    let app = app.clone();
+    let picture = picture.clone();
+    let path = path.to_string();
+    // Off the command's thread, whose answer does not wait for the preview.
+    tauri::async_runtime::spawn_blocking(move || {
+        let ended = ending(&app, ticket, asked);
+        let shell = app.state::<Shell>();
+        let platform = app.state::<SystemPlatform>();
+        let settings = shell.settings();
+        let read_only = || shell.read_only();
+        let delivery = Delivery {
+            settings: &settings,
+            platform: platform.inner(),
+            captures: platform.captures(),
+            asked,
+            read_only: &read_only,
+        };
+        let delivered = if settings["capture"]["openStudio"] == false {
+            delivery.unseen(&picture, None, &*ended)
+        } else {
+            let arriving = Arriving {
+                picture,
+                saved: Some(path),
+                ended,
+                timing: None,
+            };
+            preview(&app, &delivery, arriving, None, ())
+        };
+        report(&app, delivered);
+    });
 }
 
-/// Copies a taken picture and opens Capture Studio with it as the settings say, unless it `ended` meanwhile.
-fn shown(
-    app: &AppHandle,
-    picture: &Picture,
-    saved: Option<String>,
-    settings: &Value,
-    ended: &dyn Fn() -> bool,
-) {
-    let shell = app.state::<Shell>();
-    let platform = app.state::<SystemPlatform>();
-    let read_only = || shell.read_only();
-    if hand_over(settings, platform.inner(), picture, &read_only, ended)
-        && let Err(error) = open(app, picture, saved, ended)
-    {
-        eprintln!("The preview could not be opened: {error}");
+/// Whether the capture `asked` for ends: by Esc or "stop" (`ticket`), the Studio's closing or a later capture.
+fn ending(app: &AppHandle, ticket: Ticket, asked: Asked) -> Ended {
+    let app = app.clone();
+    Arc::new(move || ticket.ended() || app.state::<SystemPlatform>().captures().ended(asked))
+}
+
+/// What could not be kept of a capture is told.
+fn report(app: &AppHandle, delivered: Delivered) {
+    match delivered {
+        Delivered::Kept { unsaved: true, .. } => {
+            desk::notify(app, "Screenshot not saved", "Use Save in the preview.");
+        }
+        Delivered::LeftBehind(path) => desk::notify(app, "A screenshot was left behind", &path),
+        Delivered::Kept { .. } | Delivered::Ended => {}
     }
 }
 
-fn open(
-    app: &AppHandle,
-    picture: &Picture,
+/// A capture whose picture is there, on its way to the preview.
+struct Arriving {
+    picture: Picture,
+    /// Its file, when a command saved it already.
     saved: Option<String>,
-    ended: &dyn Fn() -> bool,
-) -> tauri::Result<()> {
-    let screen = picture.shows.as_ref().map(|shows| shows.screen);
-    let Some(area) = area_for(app, screen)? else {
-        return Ok(());
-    };
+    ended: Ended,
+    timing: Option<Timing>,
+}
+
+/// Puts up the preview of a capture, then copies and saves it as the settings say (`Delivery::previewed`). Its files are
+/// held until they are written, so that no button of the preview writes them twice or has its copy overwritten.
+/// `holds` are let go once it is on screen.
+fn preview(
+    app: &AppHandle,
+    delivery: &Delivery<'_>,
+    arriving: Arriving,
+    name: Option<&str>,
+    holds: impl Sized,
+) -> Delivered {
+    let Arriving {
+        picture,
+        saved,
+        ended,
+        timing,
+    } = arriving;
+    let picture = Arc::new(picture);
     let session = Session::new(
         app.state::<Desk>().new_id(),
         picture.clone(),
-        saved,
+        saved.clone(),
         Utc::now().timestamp_millis(),
     );
-    let open = Open {
-        session,
-        area,
-        expiring: false,
-    };
-    let shown = describe(app, &open);
+    let (id, created_at) = (session.id.clone(), session.created_at);
+    let files = Arc::new(Mutex::new(session));
+    let mut writing = lock_files(&files);
+    let delivered = delivery.previewed(&picture, name, || {
+        let screen = picture.shows.as_ref().map(|shows| shows.screen);
+        let up = match area_for(app, screen) {
+            Ok(Some(area)) => put_up(
+                app,
+                Open {
+                    id,
+                    picture: picture.clone(),
+                    created_at,
+                    saved,
+                    area,
+                    files: files.clone(),
+                    shown: Arc::default(),
+                    ended,
+                    timing,
+                    expiring: false,
+                },
+            ),
+            Ok(None) => Preview::Late,
+            Err(error) => {
+                eprintln!("The preview could not be opened: {error}");
+                Preview::Late
+            }
+        };
+        drop(holds);
+        up
+    });
+    if let Delivered::Kept {
+        saved: Some(path), ..
+    } = &delivered
     {
-        let studio = app.state::<Studio>();
+        writing.saved = Some(path.clone());
+    }
+    delivered
+}
+
+/// Gives the preview to the page and waits until it is on screen.
+fn put_up(app: &AppHandle, preview: Open) -> Preview {
+    let id = preview.id.clone();
+    let (shown, ended) = (preview.shown.clone(), preview.ended.clone());
+    if let Err(error) = publish(app, preview) {
+        eprintln!("The preview could not be opened: {error}");
+        return Preview::Late;
+    }
+    wait_shown(app, &id, &shown, &*ended)
+}
+
+/// Gives the preview to the page, unless its capture ended; the page shows it with `studio:ready`.
+fn publish(app: &AppHandle, preview: Open) -> tauri::Result<()> {
+    let studio = app.state::<Studio>();
+    let _publishing = studio.publishing();
+    let session = describe(app, &preview);
+    {
         let mut current = studio.lock();
         // Closing takes this lock too: what ended meanwhile does not come back.
-        if ended() {
+        if (preview.ended)() {
             return Ok(());
         }
-        *current = Some(open);
+        *current = Some(preview);
         studio.dismissal(|dismiss, _| dismiss.disarm());
     }
+    studio.changed.notify_all();
     // A page that is there listens; a new one asks for the session when it starts.
     if !made_window(app)? {
-        shell::send(app, STUDIO, "studio:session", shown);
+        shell::send(app, STUDIO, "studio:session", session);
     }
     Ok(())
 }
 
-/// Makes the Studio's window, hidden, if it is not there; whether it made it.
-fn made_window(app: &AppHandle) -> tauri::Result<bool> {
+/// Waits until the preview `id` is `shown`, or never will be.
+fn wait_shown(app: &AppHandle, id: &str, shown: &AtomicBool, ended: &dyn Fn() -> bool) -> Preview {
     let studio = app.state::<Studio>();
-    let _creating = studio
-        .creating
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let deadline = Instant::now() + SHOWN_WAIT;
+    let mut open = studio.lock();
+    loop {
+        if shown.load(Ordering::SeqCst) {
+            return Preview::Shown;
+        }
+        if ended() {
+            if is_open(&open, id) {
+                discard(app, &mut open);
+            }
+            return Preview::Dropped;
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Preview::Late;
+        }
+        open = studio
+            .changed
+            .wait_timeout(open, left.min(ENDED_LOOK))
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
+    }
+}
+
+/// Makes the Studio's window, hidden, if it is not there; whether it made it. Only while `publishing` is held.
+fn made_window(app: &AppHandle) -> tauri::Result<bool> {
     if app.get_webview_window(STUDIO).is_some() {
         return Ok(false);
     }
@@ -290,6 +455,8 @@ fn made_window(app: &AppHandle) -> tauri::Result<bool> {
 
 /// Makes the window ahead of its first capture, whose preview would otherwise wait for it to load.
 pub fn prepare(app: &AppHandle) {
+    let studio = app.state::<Studio>();
+    let _publishing = studio.publishing();
     if let Err(error) = made_window(app) {
         eprintln!("The preview window could not be made ahead: {error}");
     }
@@ -365,19 +532,26 @@ fn area_for(
 
 /// The page's `StudioSession`.
 fn describe(app: &AppHandle, open: &Open) -> Value {
-    let Open { session, area, .. } = open;
+    let Open {
+        id,
+        picture,
+        created_at,
+        saved,
+        area,
+        ..
+    } = open;
     let look = shell::appearance(app);
     let capture = app.state::<Shell>().settings()["capture"].clone();
     let logical = |pixels: f64| (pixels / area.scale).round();
     json!({
-        "id": session.id,
-        "imageUrl": format!("data:image/png;base64,{}", STANDARD.encode(&session.picture.png)),
-        "width": session.picture.width,
-        "height": session.picture.height,
+        "id": id,
+        "imageUrl": format!("data:image/png;base64,{}", STANDARD.encode(&picture.png)),
+        "width": picture.width,
+        "height": picture.height,
         "scaleFactor": area.scale,
-        "savedPath": session.saved,
+        "savedPath": saved,
         "source": "voice",
-        "createdAt": session.created_at,
+        "createdAt": created_at,
         "display": { "id": 0, "bounds": {
             "x": logical(area.position.x.into()), "y": logical(area.position.y.into()),
             "width": logical(area.size.width.into()), "height": logical(area.size.height.into()),
@@ -388,7 +562,7 @@ fn describe(app: &AppHandle, open: &Open) -> Value {
         "theme": look["theme"],
         "accent": look["accent"],
         "appearanceSeq": look["seq"],
-        "scrollable": target_of(&session.picture).is_some(),
+        "scrollable": target_of(picture).is_some(),
     })
 }
 
@@ -398,32 +572,14 @@ pub fn quick(app: &AppHandle, channel: &str, input: &Value) -> Option<Value> {
     let mut open = studio.lock();
     let ours = open
         .as_ref()
-        .is_some_and(|open| input["sessionId"] == open.session.id.as_str());
+        .is_some_and(|open| input["sessionId"] == open.id.as_str());
     Some(match channel {
         "studio:getSession" => open
             .as_ref()
             .map_or(Value::Null, |open| describe(app, open)),
         "studio:ready" => {
-            if ours
-                && let Some(open) = open.as_ref()
-                && let Some(window) = app.get_webview_window(STUDIO)
-            {
-                if let Err(error) = show(&window, open.area) {
-                    eprintln!("The preview could not be shown: {error}");
-                }
-                let timing = studio
-                    .timing
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .take();
-                if let Some(timing) = timing {
-                    eprintln!(
-                        "[timing] capture shown {} ms after the shortcut (picture after {} ms)",
-                        timing.asked.elapsed().as_millis(),
-                        timing.pictured.as_millis()
-                    );
-                }
-                arm(app, &open.session.id);
+            if ours {
+                put_on_screen(app, &mut open);
             }
             Value::Null
         }
@@ -439,6 +595,38 @@ pub fn quick(app: &AppHandle, channel: &str, input: &Value) -> Option<Value> {
         }
         _ => return None,
     })
+}
+
+/// The page is ready with the open preview: it is shown, unless its capture ended before it could be.
+fn put_on_screen(app: &AppHandle, open: &mut Option<Open>) {
+    let ended = open
+        .as_ref()
+        .is_some_and(|open| !open.shown.load(Ordering::SeqCst) && (open.ended)());
+    if ended {
+        discard(app, open);
+        return;
+    }
+    let Some(preview) = open.as_mut() else {
+        return;
+    };
+    let Some(window) = app.get_webview_window(STUDIO) else {
+        return;
+    };
+    match show(&window, preview.area) {
+        Ok(()) => {
+            if let Some(timing) = preview.timing.take() {
+                eprintln!(
+                    "[timing] capture shown {} ms after the shortcut (screen read after {} ms)",
+                    timing.asked.elapsed().as_millis(),
+                    timing.read.as_millis()
+                );
+            }
+        }
+        Err(error) => eprintln!("The preview could not be shown: {error}"),
+    }
+    preview.shown.store(true, Ordering::SeqCst);
+    app.state::<Studio>().changed.notify_all();
+    arm(app, &preview.id);
 }
 
 fn show(window: &WebviewWindow, area: Area) -> tauri::Result<()> {
@@ -473,20 +661,16 @@ fn stem() -> String {
 /// "Save as": the system's dialog, on top of the preview, which does not close meanwhile. The Studio is not locked while
 /// it is open.
 fn save_as(app: &AppHandle, input: &Value) -> Value {
+    let Some(files) = files_of(app, input) else {
+        return result(false, "That screenshot is closed.");
+    };
     let (png, written) = {
-        let studio = app.state::<Studio>();
-        let open = studio.lock();
-        let Some(open) = open
-            .as_ref()
-            .filter(|open| input["sessionId"] == open.session.id.as_str())
-        else {
-            return result(false, "That screenshot is closed.");
-        };
+        let session = lock_files(&files);
         let edit = edit(input);
-        let Some(png) = open.session.shown(edit.as_deref()) else {
+        let Some(png) = session.shown(edit.as_deref()) else {
             return result(false, "That image could not be used.");
         };
-        let written = open.session.written(edit.is_some()).map(PathBuf::from);
+        let written = session.written(edit.is_some()).map(PathBuf::from);
         (png, written)
     };
     let _held = Held::new(app);
@@ -518,12 +702,7 @@ fn save_as(app: &AppHandle, input: &Value) -> Value {
         return json!({ "ok": false });
     };
     // The preview that asked may have been closed or replaced while the dialog was open.
-    if app
-        .state::<Studio>()
-        .lock()
-        .as_ref()
-        .is_none_or(|open| input["sessionId"] != open.session.id.as_str())
-    {
+    if files_of(app, input).is_none() {
         return result(false, "That screenshot is closed.");
     }
     save_chosen(
@@ -546,28 +725,22 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
         }),
         "studio:save" if input["saveAs"] == true => save_as(app, input),
         "studio:copy" | "studio:save" | "studio:delete" | "studio:share" | "studio:wallpaper" => {
-            let studio = app.state::<Studio>();
-            let mut open = studio.lock();
-            let Some(open) = open
-                .as_mut()
-                .filter(|open| input["sessionId"] == open.session.id.as_str())
-            else {
+            let Some(files) = files_of(app, input) else {
                 return Ok(result(false, "That screenshot is closed."));
             };
+            let mut session = lock_files(&files);
             let edit = edit(input);
             let stem = stem();
             match channel {
-                "studio:copy" => open.session.copy(edit.as_deref(), platform.inner()),
-                "studio:save" => open.session.save(edit.as_deref(), &stem, platform.inner()),
-                "studio:delete" => open.session.delete(platform.inner()),
+                "studio:copy" => session.copy(edit.as_deref(), platform.inner()),
+                "studio:save" => session.save(edit.as_deref(), &stem, platform.inner()),
+                "studio:delete" => session.delete(platform.inner()),
                 "studio:wallpaper" => {
                     let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
-                    open.session
-                        .wallpaper(edit.as_deref(), &stamp, platform.inner())
+                    session.wallpaper(edit.as_deref(), &stamp, platform.inner())
                 }
                 _ if input["target"] == "reveal" => {
-                    open.session
-                        .reveal(edit.as_deref(), &stem, platform.inner())
+                    session.reveal(edit.as_deref(), &stem, platform.inner())
                 }
                 _ => not_yet(),
             }
@@ -575,7 +748,7 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
         "studio:scroll" => scroll(app, input),
         "studio:pin" | "studio:copyText" | "studio:searchText" => not_yet(),
         "capture:start" => {
-            take(app)?;
+            take(app, Instant::now())?;
             Value::Null
         }
         _ => return Err(format!("Not in the Rust app yet: {channel}")),
@@ -589,8 +762,8 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
     let found = studio
         .lock()
         .as_ref()
-        .filter(|open| input["sessionId"] == open.session.id.as_str())
-        .map(|open| (open.session.picture.shows.clone(), open.area.scale));
+        .filter(|open| input["sessionId"] == open.id.as_str())
+        .map(|open| (open.picture.shows.clone(), open.area.scale));
     let Some((shows, scale)) = found else {
         return result(false, "That screenshot is closed.");
     };
@@ -606,7 +779,7 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
         return result(false, "Read-only mode is on");
     }
     // A new capture, closing the Studio, Esc, "stop" or read-only mode ends it.
-    let _held = Held::new(app);
+    let held = Held::new(app);
     let platform = app.state::<SystemPlatform>();
     let asked = platform.captures().scroll();
     let ticket = app.state::<Desk>().stops.confirmed();
@@ -645,7 +818,7 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
                     screen,
                     target: None,
                 });
-                open_long(app, &picture, &shell.settings(), &replaced);
+                long_preview(app, picture, asked, held);
                 let partial = matches!(
                     end,
                     ScrollEnd::Lost | ScrollEnd::Covered | ScrollEnd::Refused | ScrollEnd::Limit
@@ -679,67 +852,79 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
     message.map_or_else(|| json!({ "ok": false }), |message| result(false, message))
 }
 
-/// The long picture of a scroll capture, saved and copied as the settings say.
-fn open_long(app: &AppHandle, picture: &Picture, settings: &Value, ended: &dyn Fn() -> bool) {
-    let stem = stem();
+/// The long picture of a scroll capture goes to the preview, then is copied and saved as the settings say.
+fn long_preview(app: &AppHandle, picture: Picture, asked: Asked, held: Held) {
+    // The scrolling is over: Esc or "stop" now ends the preview that is on its way.
+    let escape = escape::Capture::arm(app);
+    let ticket = app.state::<Desk>().stops.confirmed();
+    let shell = app.state::<Shell>();
     let platform = app.state::<SystemPlatform>();
-    let kept = keep_long(settings, platform.inner(), &stem, picture, &|| {
-        app.state::<Shell>().read_only()
-    });
-    if kept.unsaved {
-        desk::notify(app, "Screenshot not saved", "Use Save in the preview.");
-    }
-    if let Err(error) = open(app, picture, kept.saved, ended) {
-        eprintln!("The preview could not be opened: {error}");
-    }
+    let settings = shell.settings();
+    let read_only = || shell.read_only();
+    let delivery = Delivery {
+        settings: &settings,
+        platform: platform.inner(),
+        captures: platform.captures(),
+        asked,
+        read_only: &read_only,
+    };
+    let arriving = Arriving {
+        picture,
+        saved: None,
+        ended: ending(app, ticket, asked),
+        timing: None,
+    };
+    let delivered = preview(app, &delivery, arriving, Some(&stem()), (held, escape));
+    report(app, delivered);
 }
 
-/// "New capture": a screenshot of the screen under the pointer, saved and previewed as the settings say.
-fn take(app: &AppHandle) -> Result<(), String> {
+/// "New capture": a screenshot of the screen under the pointer, previewed, then copied and saved as the settings say.
+/// The [timing] line counts from `asked_at`, when it was asked for.
+pub fn take(app: &AppHandle, asked_at: Instant) -> Result<(), String> {
     let platform = app.state::<SystemPlatform>();
     if platform.captures().finish_scroll() {
         return Ok(());
     }
-    let started = Instant::now();
-    let _held = Held::new(app);
+    let held = Held::new(app);
     // Esc stops it while there is no preview of it to close.
-    let _escape = escape::Capture::arm(app);
+    let escape = escape::Capture::arm(app);
     let asked = platform.captures().ask();
     let ticket: Ticket = app.state::<Desk>().stops.confirmed();
-    // Esc, "stop", closing the Studio or a later capture ends it.
-    let ended = {
-        let app = app.clone();
-        move || ticket.ended() || app.state::<SystemPlatform>().captures().ended(asked)
-    };
+    let ended = ending(app, ticket, asked);
     let shell = app.state::<Shell>();
     let settings = shell.settings();
+    let read_only = || shell.read_only();
+    let stopped = ended.clone();
+    let taken = stopping(
+        move || stopped(),
+        || take_picture(&settings, platform.inner(), &read_only, &*ended),
+    )?;
+    let Some(picture) = taken else {
+        return Ok(());
+    };
+    let timing = Timing {
+        asked: asked_at,
+        read: asked_at.elapsed(),
+    };
+    let delivery = Delivery {
+        settings: &settings,
+        platform: platform.inner(),
+        captures: platform.captures(),
+        asked,
+        read_only: &read_only,
+    };
     let stem = stem();
-    let taken = stopping(ended.clone(), || {
-        new_capture(
-            &settings,
-            platform.inner(),
-            &stem,
-            &|| shell.read_only(),
-            &ended,
-        )
-    })?;
-    match taken {
-        Taken::Picture(capture) => {
-            let timing = Timing {
-                asked: started,
-                pictured: started.elapsed(),
-            };
-            *app.state::<Studio>()
-                .timing
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some(timing);
-            if capture.unsaved {
-                desk::notify(app, "Screenshot not saved", "Use Save in the preview.");
-            }
-            shown(app, &capture.picture, capture.saved, &settings, &ended);
-        }
-        Taken::Ended => {}
-        Taken::LeftBehind(path) => desk::notify(app, "A screenshot was left behind", &path),
-    }
+    let delivered = if settings["capture"]["openStudio"] == false {
+        delivery.unseen(&picture, Some(&stem), &*ended)
+    } else {
+        let arriving = Arriving {
+            picture,
+            saved: None,
+            ended: ended.clone(),
+            timing: Some(timing),
+        };
+        preview(app, &delivery, arriving, Some(&stem), (held, escape))
+    };
+    report(app, delivered);
     Ok(())
 }
