@@ -104,6 +104,9 @@
     "dictation:cancel": [
       "dictation"
     ],
+    "dictation:finish": [
+      "dictation"
+    ],
     "dictation:abort": [
       "dictation"
     ],

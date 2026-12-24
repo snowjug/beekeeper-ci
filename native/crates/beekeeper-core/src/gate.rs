@@ -57,6 +57,15 @@ impl SpeechGate {
         self.open
     }
 
+    /// How long it has been quiet since someone spoke, while the gate is still open for it.
+    pub fn quiet_ms(&self) -> f64 {
+        if self.open {
+            self.options.hangover_ms - self.hang_ms
+        } else {
+            0.0
+        }
+    }
+
     /// The chunks to give the recogniser for this chunk of audio: none while it is quiet.
     pub fn push(&mut self, samples: &[f32], sample_rate: u32) -> Vec<Vec<f32>> {
         let ms = samples.len() as f64 * 1000.0 / f64::from(sample_rate);

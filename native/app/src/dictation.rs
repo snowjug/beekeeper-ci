@@ -125,6 +125,11 @@ pub fn abort(app: &AppHandle, reason: String) {
     off_main(app, move |dictation| dictation.abort(&reason));
 }
 
+/// `dictation:finish`: the pill's button, where the app hears the dictation itself.
+pub fn finish(app: &AppHandle) {
+    off_main(app, |dictation| dictation.finish());
+}
+
 /// `dictation:submit`, which waits for the words to be heard and typed: call it off the main thread.
 pub fn submit(app: &AppHandle, samples: &[f32]) -> Value {
     app.state::<State>().0.submit(samples)
@@ -352,6 +357,19 @@ impl Ports for AppPorts {
             self.destroy_pill();
         }
     }
+
+    // Until speech's listen.rs lands, the pill records and hands its recording over (`dictation:submit`).
+    fn hears_itself(&self) -> bool {
+        false
+    }
+
+    fn listen(&self, _session: u64, _language: &str) -> Result<(), String> {
+        Err("The app does not hear a dictation itself yet.".to_string())
+    }
+
+    fn finish_listening(&self) {}
+
+    fn cancel_listening(&self) {}
 
     fn escape(&self, armed: bool) {
         escape::dictating(&self.app, armed);

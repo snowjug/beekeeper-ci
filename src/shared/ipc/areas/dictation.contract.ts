@@ -18,6 +18,8 @@ export interface DictationStart {
   appearanceSeq: number;
   /** Accelerator that finishes the dictation (shown in the hint); null when it is not registered. */
   hotkey: string | null;
+  /** The app hears it itself (the Rust app): the pill opens no microphone and shows what it is told. */
+  listens?: boolean;
 }
 
 export type DictationPhase =
@@ -25,9 +27,11 @@ export type DictationPhase =
 
 export interface DictationStatus {
   phase: DictationPhase;
-  /** Transcript (phase 'typing' and 'done') or a hint. */
+  /** Transcript (phase 'typing' and 'done'; the words so far in 'listening' of an app that hears) or a hint. */
   text?: string;
   message?: string;
+  /** How loud the app hears it now (RMS, 0..1), for an app that hears. */
+  level?: number;
 }
 
 /** Why the pill gave up before it had audio to submit. */
@@ -64,6 +68,7 @@ export const dictationInvokeSchemas = {
     output: out<DictationSubmitResult>(),
   },
   'dictation:cancel': { input: z.void(), output: z.void() },
+  'dictation:finish': { input: z.void(), output: z.void() },
   'dictation:abort': {
     input: z.object({
       reason: z.enum(DICTATION_ABORT_REASONS),

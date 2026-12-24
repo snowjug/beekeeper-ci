@@ -737,7 +737,9 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
                 "studio:delete" => session.delete(platform.inner()),
                 "studio:wallpaper" => {
                     let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
-                    session.wallpaper(edit.as_deref(), &stamp, platform.inner())
+                    session.wallpaper(edit.as_deref(), &stamp, platform.inner(), &|| {
+                        app.state::<Shell>().read_only()
+                    })
                 }
                 _ if input["target"] == "reveal" => {
                     session.reveal(edit.as_deref(), &stem, platform.inner())

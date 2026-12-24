@@ -376,13 +376,23 @@ impl Session {
         if edited { &self.edited } else { &self.saved }.as_deref()
     }
 
-    /// "Set as wallpaper": the picture as the page shows it.
-    pub fn wallpaper(&self, edit: Option<&[u8]>, stamp: &str, platform: &dyn Platform) -> Value {
+    /// "Set as wallpaper": the picture as the page shows it. Nothing is written or changed in read-only mode, which is
+    /// asked again between writing the picture's copy and making it the background.
+    pub fn wallpaper(
+        &self,
+        edit: Option<&[u8]>,
+        stamp: &str,
+        platform: &dyn Platform,
+        read_only: &dyn Fn() -> bool,
+    ) -> Value {
+        if read_only() {
+            return result(false, "Read-only mode is on");
+        }
         let png = edit.unwrap_or(&self.picture.png);
         if !png.starts_with(PNG_START) {
             return unusable();
         }
-        match platform.set_wallpaper(png, stamp) {
+        match platform.set_wallpaper(png, stamp, &|| !read_only()) {
             Ok(()) => result(true, "Wallpaper updated"),
             Err(error) => result(false, &error.message),
         }
