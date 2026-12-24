@@ -1,4 +1,5 @@
 /** Rules for apps and the web: open / close an app or site, web search, YouTube. */
+import { findKnownSite } from '../../apps-web/sites';
 import type { Tok } from '../pipeline';
 import { NOISE, Utterance } from '../utterance';
 import { accounted, isStatement, nameOf, type Rule } from './common';
@@ -16,10 +17,38 @@ function browserOf(token: Tok): string | null {
   return token.text.toLowerCase() === 'edge' ? 'edge' : null;
 }
 
+/**
+ * "brave kholo aur youtube chalao", "chrome khol ke … search karo": the browser is opened for the web page or search that
+ * follows, so it is read as that in the browser. Not for another app ("chrome kholo aur notepad kholo" is two commands).
+ */
+function openedFirst(u: Utterance): { browser: string; rest: Utterance } | null {
+  const at = u.toks.findIndex((token) => browserOf(token) !== null);
+  const named = u.toks[at];
+  if (named === undefined) return null;
+  let end = BROWSER_WORD.test(u.toks[at + 1]?.text ?? '') ? at + 2 : at + 1;
+  if (u.toks[end]?.sym !== 'OPEN') return null;
+  const glue = (token: Tok | undefined): boolean =>
+    token !== undefined && (NOISE.has(token.sym) || token.sym === 'AND' || token.sym === 'KA');
+  while (glue(u.toks[end + 1])) end += 1;
+  const rest = u.toks.slice(end + 1);
+  const site = (token: Tok): boolean => findKnownSite(token.payload ?? '') !== null;
+  const web = rest.some(
+    (t) => ['SEARCH', 'DOMAIN'].includes(t.sym) || (t.sym === 'APP' && site(t)),
+  );
+  if (!web || rest.some((token) => token.sym === 'APP' && !site(token))) return null;
+  const toks = [...u.toks.slice(0, at), ...rest];
+  return { browser: browserOf(named) ?? '', rest: new Utterance(toks) };
+}
+
 /** What `rule` reads of the words without "<browser> mein/par", in that browser; else what it reads of all of them. */
 const inBrowser =
   (rule: Rule): Rule =>
   (u) => {
+    const first = openedFirst(u);
+    if (first !== null) {
+      const read = rule(first.rest);
+      return read === null ? null : `${read} in ${first.browser}`;
+    }
     const placed = (index: number): number =>
       BROWSER_WORD.test(u.toks[index + 1]?.text ?? '') ? index + 2 : index + 1;
     // The first browser that a place follows: "firefox ke features chrome mein …" is Chrome.

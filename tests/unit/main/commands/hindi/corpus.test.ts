@@ -120,6 +120,16 @@ describe('a browser named in Hindi and Hinglish', () => {
     ['क्रोम पर गिटहब खोलो', 'open-website', { host: 'github.com', browser: 'chrome' }],
     ['edge mein youtube par lofi chalao', 'youtube', { query: 'lofi', browser: 'edge' }],
     ['youtube kholo aur lofi chalao', 'youtube', { query: 'lofi' }],
+    ['brave kholo aur youtube chalao', 'open-website', { url: youtube, browser: 'brave' }],
+    ['ब्रेव खोलो और यूट्यूब खोलो', 'open-website', { url: youtube, browser: 'brave' }],
+    ['brave browser open karo aur youtube kholo', 'open-website', { browser: 'brave' }],
+    ['chrome khol ke youtube pe lofi chalao', 'youtube', { query: 'lofi', browser: 'chrome' }],
+    ['क्रोम खोलकर यूट्यूब पर गाने चलाओ', 'youtube', { query: 'गाने', browser: 'chrome' }],
+    [
+      'chrome kholo aur google pe weather search karo',
+      'web-search',
+      { engine: 'google', query: 'weather', browser: 'chrome' },
+    ],
     ['यूट्यूब खोलो और पुराने गाने चलाओ', 'youtube', { query: 'पुराने गाने' }],
     [
       'brave mein youtube khol ke arijit singh ke gaane bajao',

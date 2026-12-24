@@ -4,6 +4,7 @@ use super::super::pipeline::Tok;
 use super::super::script::RawKind;
 use super::super::utterance::{NOISE, Utterance};
 use super::common::{accounted, is_statement, name_of, words_of};
+use crate::apps::known_site;
 use crate::commands::web::js;
 
 /// Words that may stand beside an app, a site or what is searched for.
@@ -23,13 +24,50 @@ fn browser_of(token: &Tok) -> Option<&str> {
     (token.text.to_lowercase() == "edge").then_some("edge")
 }
 
+/// "brave kholo aur youtube chalao", "chrome khol ke … search karo": the browser is opened for the web page or search that
+/// follows, so it is read as that in the browser. Not for another app ("chrome kholo aur notepad kholo" is two commands).
+fn opened_first(u: &Utterance) -> Option<(&str, Utterance)> {
+    let (at, browser) = u
+        .toks
+        .iter()
+        .enumerate()
+        .find_map(|(at, token)| Some((at, browser_of(token)?)))?;
+    let mut end = at + if is_browser_word(u, at + 1) { 2 } else { 1 };
+    if u.sym(end) != "OPEN" {
+        return None;
+    }
+    while u
+        .toks
+        .get(end + 1)
+        .is_some_and(|token| NOISE.contains(&token.sym) || matches!(token.sym, "AND" | "KA"))
+    {
+        end += 1;
+    }
+    let rest = &u.toks[end + 1..];
+    let site = |token: &Tok| token.payload.as_deref().and_then(known_site).is_some();
+    let web = rest.iter().any(|token| {
+        matches!(token.sym, "SEARCH" | "DOMAIN") || (token.sym == "APP" && site(token))
+    });
+    if !web || rest.iter().any(|token| token.sym == "APP" && !site(token)) {
+        return None;
+    }
+    let toks = u.toks[..at].iter().chain(rest).cloned().collect();
+    Some((browser, Utterance { toks }))
+}
+
+/// Whether the word at `at` is "browser".
+fn is_browser_word(u: &Utterance, at: usize) -> bool {
+    u.toks
+        .get(at)
+        .is_some_and(|token| matches!(token.text.as_str(), "browser" | "ब्राउज़र" | "ब्राउजर"))
+}
+
 /// What `rule` reads of the words without "<browser> mein/par", in that browser; else what it reads of all of them.
 fn in_browser(u: &Utterance, rule: fn(&Utterance) -> Option<String>) -> Option<String> {
-    let after = |at: usize| {
-        let word = u.toks.get(at + 1).map_or("", |token| token.text.as_str());
-        let named = matches!(word, "browser" | "ब्राउज़र" | "ब्राउजर");
-        at + if named { 2 } else { 1 }
-    };
+    if let Some((browser, rest)) = opened_first(u) {
+        return rule(&rest).map(|read| format!("{read} in {browser}"));
+    }
+    let after = |at: usize| at + if is_browser_word(u, at + 1) { 2 } else { 1 };
     // The first browser that a place follows: "firefox ke features chrome mein …" is Chrome.
     let Some((at, browser)) = u.toks.iter().enumerate().find_map(|(at, token)| {
         let browser = browser_of(token)?;
