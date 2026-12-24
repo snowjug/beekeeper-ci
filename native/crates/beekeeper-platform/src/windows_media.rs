@@ -10,7 +10,7 @@ use windows::Media::Control::{
 };
 use windows::Win32::System::Com::COINIT_MULTITHREADED;
 
-use crate::process::{check_change, wait_for};
+use crate::process::{check_change_by, wait_for};
 use crate::windows_com::Com;
 
 /// The longest that Windows may take to answer.
@@ -50,14 +50,17 @@ pub(crate) fn play_or_pause(play: bool) -> Result<MediaOutcome, SystemError> {
     if now == wanted {
         return Ok(MediaOutcome::Done);
     }
-    check_change()?;
+    // Still in time: nothing is asked of the player once the request was given up.
+    check_change_by(deadline)?;
     let done = if play {
         session.TryPlayAsync()
     } else {
         session.TryPauseAsync()
     }
     .map_err(refused)?;
-    wait_for(deadline, || {
+    // The player was asked: its answer has a time of its own.
+    let answered = Instant::now() + TIMEOUT;
+    wait_for(answered, || {
         !done.Status().is_ok_and(|status| status.0 == 0)
     })?;
     Ok(if done.GetResults().map_err(refused)? {

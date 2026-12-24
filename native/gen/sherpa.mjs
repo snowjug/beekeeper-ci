@@ -9,6 +9,8 @@ const VERSION = '2.0.1';
 const ROOTS = [
   'SherpaOnnxOfflineRecognizerConfig',
   'SherpaOnnxOfflineRecognizerResult',
+  'SherpaOnnxOnlineRecognizerConfig',
+  'SherpaOnnxOnlineRecognizerResult',
   'SherpaOnnxOfflineTtsConfig',
   'SherpaOnnxGenerationConfig',
   'SherpaOnnxGeneratedAudio',

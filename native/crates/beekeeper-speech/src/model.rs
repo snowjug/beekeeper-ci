@@ -5,9 +5,9 @@ use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use beekeeper_core::wake_model::WakeModel;
+use beekeeper_core::wake_model::{ModelDownload, WakeModel};
 use flate2::read::GzDecoder;
 use sha2::{Digest, Sha256};
 
@@ -52,6 +52,27 @@ fn sha256_of(path: &Path) -> io::Result<String> {
 pub fn lock() -> MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
     LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The model's folder for the wake listener: each archive of the pinned size that is not the pinned model is rejected (the
+/// app's own removed, the Electron app's passed over), and where no good one is left, it is downloaded again.
+pub fn unpacked_or_fetched(
+    model: &WakeModel,
+    download: &Arc<ModelDownload>,
+) -> Result<PathBuf, ModelError> {
+    let mut folder = unpacked(model, &download.archive(), download.own());
+    // At most the app's own and the Electron app's.
+    for _ in 0..2 {
+        let Err(ModelError::Changed(archive)) = &folder else {
+            break;
+        };
+        download.reject(archive);
+        folder = unpacked(model, &download.archive(), download.own());
+    }
+    if matches!(folder, Err(ModelError::Missing(_) | ModelError::Changed(_))) {
+        download.ensure();
+    }
+    folder
 }
 
 /// The folder of the model, unpacked from `archive` into `into` unless it is there already.

@@ -1,6 +1,8 @@
 //! The global shortcuts that the app registers and what each does.
 
-use beekeeper_core::hotkeys::{self, Accelerator, SHORTCUTS, shortcut_of, takes_screenshot};
+use beekeeper_core::hotkeys::{
+    self, Accelerator, SHORTCUTS, opens_circle, shortcut_of, takes_screenshot,
+};
 use beekeeper_core::settings;
 use serde_json::{Value, json};
 
@@ -36,9 +38,14 @@ impl hotkeys::Registry for Keys {
 
 fn registered() -> Keys {
     Keys {
-        held: ["Ctrl+Shift+Space", "Alt+Shift+S", "Alt+Shift+D"]
-            .map(String::from)
-            .to_vec(),
+        held: [
+            "Ctrl+Shift+Space",
+            "Alt+Shift+S",
+            "Alt+Shift+D",
+            "Alt+Shift+C",
+        ]
+        .map(String::from)
+        .to_vec(),
         ..Keys::default()
     }
 }
@@ -77,7 +84,7 @@ fn a_shortcut_that_cannot_be_had_leaves_the_old_one_and_offers_a_free_one() {
         "Ctrl+Alt+J is already in use by another application. Try Ctrl+Shift+B."
     );
     assert_eq!(saved, None);
-    assert_eq!(keys.held.len(), 3);
+    assert_eq!(keys.held.len(), 4);
     assert!(keys.held.contains(&"Ctrl+Shift+Space".to_string()));
 }
 
@@ -106,7 +113,7 @@ fn a_shortcut_of_another_part_and_one_that_would_stop_typing_are_refused_untried
         ("assistant", "Alt+Shift+C", "conflict"),
         ("assistant", "Shift+A", "reserved"),
         ("assistant", "Space", "invalid"),
-        ("circle", "Ctrl+Alt+J", "invalid"),
+        ("palette", "Ctrl+Alt+J", "invalid"),
     ] {
         let mut keys = registered();
         let (answer, saved) = set(id, requested, &mut keys);
@@ -115,6 +122,10 @@ fn a_shortcut_of_another_part_and_one_that_would_stop_typing_are_refused_untried
         assert_eq!(saved, None, "{id} {requested}");
         assert_eq!(keys.held, registered().held, "{id} {requested}");
     }
+    // Circle to Search has its shortcut too.
+    let mut keys = registered();
+    assert_eq!(set("circle", "Ctrl+Alt+J", &mut keys).0["ok"], true);
+    assert!(!keys.held.contains(&"Alt+Shift+C".to_string()));
 }
 
 #[test]
@@ -130,7 +141,7 @@ fn a_change_that_cannot_be_saved_puts_the_old_shortcut_back() {
 }
 
 #[test]
-fn says_which_shortcuts_are_registered_and_circle_to_search_is_not_here() {
+fn says_which_shortcuts_are_registered() {
     let settings = settings::defaults();
     let status = hotkeys::status(&settings, |accelerator| accelerator != "Alt+Shift+S");
     assert_eq!(status["assistant"]["registered"], true);
@@ -138,8 +149,8 @@ fn says_which_shortcuts_are_registered_and_circle_to_search_is_not_here() {
     assert_eq!(status["assistant"]["accelerator"], "Ctrl+Shift+Space");
     assert_eq!(status["capture"]["registered"], false);
     assert!(status["capture"]["error"].is_string());
-    assert_eq!(status["circle"]["registered"], false);
-    assert!(status["circle"]["error"].is_string());
+    assert_eq!(status["circle"]["registered"], true);
+    assert!(status["circle"].get("error").is_none());
 }
 
 #[test]
@@ -150,14 +161,18 @@ fn the_capture_shortcut_is_registered_and_takes_a_screenshot_without_the_bar() {
         .filter_map(|name| shortcut_of(&settings, name))
         .map(|accelerator| accelerator.for_system())
         .collect();
-    for wanted in ["Control+Shift+Space", "Alt+Shift+S"] {
+    for wanted in ["Control+Shift+Space", "Alt+Shift+S", "Alt+Shift+C"] {
         assert!(registered.iter().any(|a| a == wanted), "{wanted}");
     }
     let screenshot = |pressed: &str| takes_screenshot(&settings, |a| a == pressed);
     assert!(screenshot("Alt+Shift+S"));
     assert!(!screenshot("Control+Shift+Space"));
+    let circle = |pressed: &str| opens_circle(&settings, |a| a == pressed);
+    assert!(circle("Alt+Shift+C"));
+    assert!(!circle("Alt+Shift+S"));
 
     // One accelerator for both: the assistant's is registered first and keeps it.
-    let same = json!({ "hotkeys": { "assistant": "Alt+Shift+S", "capture": "Alt+Shift+S" } });
+    let same = json!({ "hotkeys": { "assistant": "Alt+Shift+S", "capture": "Alt+Shift+S", "circle": "Alt+Shift+S" } });
     assert!(!takes_screenshot(&same, |a| a == "Alt+Shift+S"));
+    assert!(!opens_circle(&same, |a| a == "Alt+Shift+S"));
 }

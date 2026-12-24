@@ -54,12 +54,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 
 use crate::process::{check_change, empty_counted, may_change, run, spawn, stopped};
+use crate::sound::Change;
 use crate::typing::TypingSystem;
-use crate::windows_audio::{self, Change};
+use crate::windows_audio;
 use crate::windows_com::Com;
 use crate::{
     Front, SystemPlatform, apps, parse, screen, shortcut, windows_brightness, windows_media,
-    windows_scroll, windows_shell, windows_theme, windows_typing,
+    windows_scroll, windows_shell, windows_theme, windows_typing, windows_unelevated,
 };
 
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -150,10 +151,14 @@ pub(crate) fn reveal(path: &Path) -> bool {
 }
 
 /// Opens `target` as a double-click does, a program in `directory` when one is given; false when Windows refused, for a
-/// stopped request and in read-only mode.
+/// stopped request and in read-only mode. While Beekeeper runs as administrator, Explorer is asked to instead, so that
+/// what opens does not.
 fn shell_open(target: &str, directory: Option<&str>) -> bool {
     if !may_change() {
         return false;
+    }
+    if elevated() {
+        return open_as_user(target, "", directory);
     }
     // Some shell extensions need COM on the thread that opens.
     let _com = Com::new(COINIT_APARTMENTTHREADED);
@@ -303,8 +308,8 @@ pub(crate) fn installed_apps(
     (others, packaged)
 }
 
-/// Whether Beekeeper runs as administrator: what it opens would then run so too.
-fn elevated() -> bool {
+/// Whether Beekeeper runs as administrator: what it opens would then run so too, but for Explorer's help.
+pub fn elevated() -> bool {
     static ELEVATED: OnceLock<bool> = OnceLock::new();
     *ELEVATED.get_or_init(|| {
         let mut token = std::ptr::null_mut();
@@ -328,8 +333,7 @@ fn elevated() -> bool {
     })
 }
 
-/// Opens an app as a double click does. While Beekeeper runs as administrator, Explorer is asked to instead, so that the
-/// app does not.
+/// Opens an app as a double click does; while Beekeeper runs as administrator, as `shell_open` says.
 pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
     let refused = || {
         SystemError::new(
@@ -362,17 +366,34 @@ pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
     };
     // Reading the shortcut and finding the program take a while.
     check_change()?;
-    let opened = if elevated() && directory.is_none() {
-        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-        // Explorer's exit code says nothing of whether the app started.
-        spawn(
-            &PathBuf::from(root).join("explorer.exe").to_string_lossy(),
-            &[&file],
-        )
+    if shell_open(&file, directory.as_deref()) {
+        Ok(())
     } else {
-        shell_open(&file, directory.as_deref())
-    };
-    if opened { Ok(()) } else { Err(refused()) }
+        Err(refused())
+    }
+}
+
+fn explorer() -> PathBuf {
+    PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
+        .join("explorer.exe")
+}
+
+/// While Beekeeper runs as administrator, the desktop's Explorer, which runs as the user, opens `target`. Where it
+/// cannot be asked, an Explorer is started with it instead, which takes no arguments: a program that needs them is not
+/// started.
+fn open_as_user(target: &str, arguments: &str, directory: Option<&str>) -> bool {
+    windows_unelevated::execute(target, arguments, directory.unwrap_or_default()).is_ok()
+        || arguments.is_empty() && spawn(&explorer().to_string_lossy(), &[target])
+}
+
+/// Starts a program with one argument, as the user even while Beekeeper runs as administrator.
+pub(crate) fn run_program(program: &Path, argument: &str) -> bool {
+    let program = program.to_string_lossy();
+    if elevated() {
+        may_change() && open_as_user(&program, &format!("\"{argument}\""), None)
+    } else {
+        spawn(&program, &[argument])
+    }
 }
 
 /// Play and pause ask the media session, as their key only toggles; stop, next and previous are the media keys, which go
@@ -628,6 +649,7 @@ pub(crate) fn activate(_: &SystemPlatform, program: &RunningProcess) -> Result<(
         if IsIconic(search.window) != 0 {
             ShowWindow(search.window, SW_RESTORE);
         }
+        check_change()?;
         SetForegroundWindow(search.window)
     };
     if front == 0 {
@@ -689,9 +711,9 @@ pub(crate) fn close_windows(
         .map(|program| program.pid)
         .collect();
     let windows = app_windows();
-    check_change()?;
     for window in windows {
         if checked.contains(&app_pid(window)) {
+            check_change()?;
             // SAFETY: a message without pointers. A window of an elevated program refuses it, and stays.
             unsafe { PostMessageW(window, WM_CLOSE, 0, 0) };
         }

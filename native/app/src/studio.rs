@@ -24,13 +24,14 @@ use chrono::{Local, Utc};
 use serde_json::{Value, json};
 use tauri::webview::NewWindowResponse;
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
+    AppHandle, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
 use tauri_plugin_dialog::DialogExt as _;
 
 use crate::desk::{self, Desk};
 use crate::escape;
+use crate::latency;
 use crate::shell::{self, Shell};
 
 pub const STUDIO: &str = "studio";
@@ -65,7 +66,6 @@ struct Open {
     shown: Arc<AtomicBool>,
     /// Ended before it is on screen, it never is.
     ended: Ended,
-    timing: Option<Timing>,
     /// Closing by itself: its page's close then ends no capture that is under way.
     expiring: bool,
 }
@@ -73,14 +73,6 @@ struct Open {
 /// The window under the picture, which "Scroll capture" scrolls.
 fn target_of(picture: &Picture) -> Option<&Target> {
     picture.shows.as_ref()?.target.as_ref()
-}
-
-/// What the latency budget is about: from the capture shortcut until its preview is on screen.
-#[derive(Clone, Copy)]
-struct Timing {
-    asked: Instant,
-    /// Until the screen was read and encoded.
-    read: Duration,
 }
 
 #[derive(Default)]
@@ -280,17 +272,17 @@ pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
             captures: platform.captures(),
             asked,
             read_only: &read_only,
+            ended: &*ended,
         };
         let delivered = if settings["capture"]["openStudio"] == false {
-            delivery.unseen(&picture, None, &*ended)
+            delivery.unseen(&picture, None)
         } else {
             let arriving = Arriving {
                 picture,
                 saved: Some(path),
-                ended,
-                timing: None,
+                ended: ended.clone(),
             };
-            preview(&app, &delivery, arriving, None, ())
+            preview(&app, delivery, arriving, None, ())
         };
         report(&app, delivered);
     });
@@ -319,7 +311,6 @@ struct Arriving {
     /// Its file, when a command saved it already.
     saved: Option<String>,
     ended: Ended,
-    timing: Option<Timing>,
 }
 
 /// Puts up the preview of a capture, then copies and saves it as the settings say (`Delivery::previewed`). Its files are
@@ -327,7 +318,7 @@ struct Arriving {
 /// `holds` are let go once it is on screen.
 fn preview(
     app: &AppHandle,
-    delivery: &Delivery<'_>,
+    delivery: Delivery<'_>,
     arriving: Arriving,
     name: Option<&str>,
     holds: impl Sized,
@@ -336,7 +327,6 @@ fn preview(
         picture,
         saved,
         ended,
-        timing,
     } = arriving;
     let picture = Arc::new(picture);
     let session = Session::new(
@@ -348,6 +338,16 @@ fn preview(
     let (id, created_at) = (session.id.clone(), session.created_at);
     let files = Arc::new(Mutex::new(session));
     let mut writing = lock_files(&files);
+    let shown = Arc::new(AtomicBool::new(false));
+    // Once it has been on screen, closing it keeps what it shows; before, Esc and "stop" still cancel it.
+    let cancelled = {
+        let (shown, ended) = (shown.clone(), ended.clone());
+        move || !shown.load(Ordering::SeqCst) && ended()
+    };
+    let delivery = Delivery {
+        ended: &cancelled,
+        ..delivery
+    };
     let delivered = delivery.previewed(&picture, name, || {
         let screen = picture.shows.as_ref().map(|shows| shows.screen);
         let up = match area_for(app, screen) {
@@ -360,9 +360,8 @@ fn preview(
                     saved,
                     area,
                     files: files.clone(),
-                    shown: Arc::default(),
+                    shown: shown.clone(),
                     ended,
-                    timing,
                     expiring: false,
                 },
             ),
@@ -463,35 +462,44 @@ pub fn prepare(app: &AppHandle) {
 }
 
 fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    overlay(app, STUDIO, "studio/index.html", "Beekeeper Capture Studio")
+}
+
+/// A hidden, see-through window over the screen with one of the app's pages.
+pub(crate) fn overlay(
+    app: &AppHandle,
+    label: &str,
+    page: &str,
+    title: &str,
+) -> tauri::Result<WebviewWindow> {
     // What is sent to it waits until its page listens.
-    shell::forget_page(app, STUDIO);
-    let window =
-        WebviewWindowBuilder::new(app, STUDIO, WebviewUrl::App("studio/index.html".into()))
-            .title("Beekeeper Capture Studio")
-            .decorations(false)
-            .transparent(true)
-            .shadow(false)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .resizable(false)
-            .maximizable(false)
-            .minimizable(false)
-            .visible(false)
-            .initialization_script(shell::init_script(STUDIO))
-            .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
-            .on_new_window(|_, _| NewWindowResponse::Deny)
-            .build()?;
+    shell::forget_page(app, label);
+    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+        .title(title)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .visible(false)
+        .initialization_script(shell::init_script(label))
+        .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .build()?;
     #[cfg(windows)]
     beekeeper_platform::borderless(window.hwnd()?.0 as isize);
     Ok(window)
 }
 
-/// The work area of the screen that the picture is of, else of the one that the pointer is on.
-fn area_for(
+/// The screen that the picture is of, else the one that the pointer is on.
+pub(crate) fn monitor_of(
     app: &AppHandle,
     screen: Option<beekeeper_core::scroll::engine::Area>,
-) -> tauri::Result<Option<Area>> {
-    let monitors = app.available_monitors()?;
+) -> tauri::Result<Option<Monitor>> {
+    let mut monitors = app.available_monitors()?;
     let screens: Vec<Rect> = monitors
         .iter()
         .map(|monitor| {
@@ -520,12 +528,20 @@ fn area_for(
             pick_screen(&screens, cursor.x, cursor.y)
         }
     };
-    Ok(at.map(|at| {
-        let work = monitors[at].work_area();
+    Ok(at.map(|at| monitors.swap_remove(at)))
+}
+
+/// The work area of the screen that the picture is of, else of the one that the pointer is on.
+fn area_for(
+    app: &AppHandle,
+    screen: Option<beekeeper_core::scroll::engine::Area>,
+) -> tauri::Result<Option<Area>> {
+    Ok(monitor_of(app, screen)?.map(|monitor| {
+        let work = monitor.work_area();
         Area {
             position: work.position,
             size: work.size,
-            scale: monitors[at].scale_factor(),
+            scale: monitor.scale_factor(),
         }
     }))
 }
@@ -614,12 +630,8 @@ fn put_on_screen(app: &AppHandle, open: &mut Option<Open>) {
     };
     match show(&window, preview.area) {
         Ok(()) => {
-            if let Some(timing) = preview.timing.take() {
-                eprintln!(
-                    "[timing] capture shown {} ms after the shortcut (screen read after {} ms)",
-                    timing.asked.elapsed().as_millis(),
-                    timing.read.as_millis()
-                );
+            if !preview.shown.load(Ordering::SeqCst) {
+                latency::reached("studio-shown");
             }
         }
         Err(error) => eprintln!("The preview could not be shown: {error}"),
@@ -732,7 +744,15 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
             let edit = edit(input);
             let stem = stem();
             match channel {
-                "studio:copy" => session.copy(edit.as_deref(), platform.inner()),
+                // In turn with the captures' own copies, and only while this preview is still the one that is open: one
+                // that replaced it keeps the clipboard.
+                "studio:copy" => platform
+                    .captures()
+                    .copy_if(
+                        || files_of(app, input).is_some(),
+                        || session.copy(edit.as_deref(), platform.inner()),
+                    )
+                    .unwrap_or_else(|| result(false, "That screenshot is closed.")),
                 "studio:save" => session.save(edit.as_deref(), &stem, platform.inner()),
                 "studio:delete" => session.delete(platform.inner()),
                 "studio:wallpaper" => {
@@ -750,7 +770,8 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
         "studio:scroll" => scroll(app, input),
         "studio:pin" | "studio:copyText" | "studio:searchText" => not_yet(),
         "capture:start" => {
-            take(app, Instant::now())?;
+            latency::start("capture");
+            take(app)?;
             Value::Null
         }
         _ => return Err(format!("Not in the Rust app yet: {channel}")),
@@ -856,42 +877,44 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
 
 /// The long picture of a scroll capture goes to the preview, then is copied and saved as the settings say.
 fn long_preview(app: &AppHandle, picture: Picture, asked: Asked, held: Held) {
-    // The scrolling is over: Esc or "stop" now ends the preview that is on its way.
-    let escape = escape::Capture::arm(app);
+    // The scrolling is over: Esc or "stop" now ends the preview that is on its way. The ticket comes first, so that an
+    // Esc heard while it is registered is not forgotten.
     let ticket = app.state::<Desk>().stops.confirmed();
+    let escape = escape::Capture::arm(app);
     let shell = app.state::<Shell>();
     let platform = app.state::<SystemPlatform>();
     let settings = shell.settings();
     let read_only = || shell.read_only();
+    let ended = ending(app, ticket, asked);
     let delivery = Delivery {
         settings: &settings,
         platform: platform.inner(),
         captures: platform.captures(),
         asked,
         read_only: &read_only,
+        ended: &*ended,
     };
     let arriving = Arriving {
         picture,
         saved: None,
-        ended: ending(app, ticket, asked),
-        timing: None,
+        ended: ended.clone(),
     };
-    let delivered = preview(app, &delivery, arriving, Some(&stem()), (held, escape));
+    let delivered = preview(app, delivery, arriving, Some(&stem()), (held, escape));
     report(app, delivered);
 }
 
 /// "New capture": a screenshot of the screen under the pointer, previewed, then copied and saved as the settings say.
-/// The [timing] line counts from `asked_at`, when it was asked for.
-pub fn take(app: &AppHandle, asked_at: Instant) -> Result<(), String> {
+pub fn take(app: &AppHandle) -> Result<(), String> {
     let platform = app.state::<SystemPlatform>();
     if platform.captures().finish_scroll() {
         return Ok(());
     }
+    // The ticket comes first: an Esc heard while it is registered ends this capture too.
+    let ticket: Ticket = app.state::<Desk>().stops.confirmed();
+    let asked = platform.captures().ask();
     let held = Held::new(app);
     // Esc stops it while there is no preview of it to close.
     let escape = escape::Capture::arm(app);
-    let asked = platform.captures().ask();
-    let ticket: Ticket = app.state::<Desk>().stops.confirmed();
     let ended = ending(app, ticket, asked);
     let shell = app.state::<Shell>();
     let settings = shell.settings();
@@ -904,28 +927,25 @@ pub fn take(app: &AppHandle, asked_at: Instant) -> Result<(), String> {
     let Some(picture) = taken else {
         return Ok(());
     };
-    let timing = Timing {
-        asked: asked_at,
-        read: asked_at.elapsed(),
-    };
+    latency::reached("screen-read");
     let delivery = Delivery {
         settings: &settings,
         platform: platform.inner(),
         captures: platform.captures(),
         asked,
         read_only: &read_only,
+        ended: &*ended,
     };
     let stem = stem();
     let delivered = if settings["capture"]["openStudio"] == false {
-        delivery.unseen(&picture, Some(&stem), &*ended)
+        delivery.unseen(&picture, Some(&stem))
     } else {
         let arriving = Arriving {
             picture,
             saved: None,
             ended: ended.clone(),
-            timing: Some(timing),
         };
-        preview(app, &delivery, arriving, Some(&stem), (held, escape))
+        preview(app, delivery, arriving, Some(&stem), (held, escape))
     };
     report(app, delivered);
     Ok(())

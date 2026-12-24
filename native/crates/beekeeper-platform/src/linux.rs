@@ -238,8 +238,8 @@ pub(crate) fn close_windows(
 ) -> Result<Vec<u32>, SystemError> {
     let wanted = |pid: u32| programs.iter().any(|program| program.pid == pid);
     let windows = window_list()?;
-    check_change()?;
     for window in windows.into_iter().filter(|window| wanted(window.pid)) {
+        check_change()?;
         run("wmctrl", &["-i", "-c", &window.id], TIMEOUT)?;
     }
     let deadline = Instant::now() + Duration::from_secs(3);

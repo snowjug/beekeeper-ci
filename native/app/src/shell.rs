@@ -13,7 +13,7 @@ use beekeeper_core::bar::{
 };
 use beekeeper_core::dictation::controller::{Cancel, Source};
 use beekeeper_core::hotkeys::{
-    self, Accelerator, SHORTCUTS, opens_bar, shortcut_of, takes_screenshot,
+    self, Accelerator, SHORTCUTS, opens_bar, opens_circle, shortcut_of, takes_screenshot,
 };
 use beekeeper_core::login::{self, LoginItem};
 use beekeeper_core::security::own_page;
@@ -34,11 +34,13 @@ use tauri::{
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
+use crate::circle::{self, CIRCLE};
 use crate::desk::{self, Desk};
 use crate::dictation;
 use crate::escape;
 use crate::glow;
 use crate::latency;
+use crate::listen;
 use crate::microphone;
 use crate::onboarding::{self, ONBOARDING};
 use crate::preferences::{self, SETTINGS};
@@ -557,6 +559,9 @@ pub fn set_shortcut(app: &AppHandle, id: &str, requested: &str) -> Result<Value,
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    if window.label() == CIRCLE && matches!(event, WindowEvent::Focused(false)) {
+        circle::blurred(window.app_handle());
+    }
     if window.label() != ASSISTANT {
         return;
     }
@@ -646,6 +651,7 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             let esc = escape::is_escape(pressed);
             let dictating = dictation::shortcut(&settings).as_ref() == Some(pressed);
             let screenshot = takes_screenshot(&settings, is_pressed);
+            let circling = opens_circle(&settings, is_pressed);
             let opens = opens_bar(&settings, is_pressed);
             if event.state() == ShortcutState::Released {
                 // Push-to-talk: the key that opened the bar was let go.
@@ -663,6 +669,8 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                 dictation::toggle(app, Source::Hotkey);
             } else if screenshot {
                 capture(app);
+            } else if circling {
+                circle::toggle(app);
             } else if opens {
                 on_main(app, |app| toggle(app, "hotkey"));
             }
@@ -672,11 +680,11 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 /// The capture shortcut and the tray's "Capture screen": Capture Studio's "New capture", without the bar.
 fn capture(app: &AppHandle) {
-    let asked_at = Instant::now();
+    latency::start("capture");
     let app = app.clone();
     // Off the main thread: taking the picture waits for it to move the windows out of the way.
     tauri::async_runtime::spawn_blocking(move || {
-        if let Err(why) = studio::take(&app, asked_at) {
+        if let Err(why) = studio::take(&app) {
             desk::notify(&app, "Screenshot not taken", &why);
         }
     });
@@ -978,6 +986,10 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     }
     // Dictation or the microphone switched on: the pill is made ready.
     dictation::warm(app);
+    if old["voice"] != settings["voice"] {
+        listen::warm(app);
+        app.state::<Speech>().warm(app);
+    }
     let look = |settings: &Value| {
         ["theme", "accent", "accentCustom"].map(|name| settings["general"][name].clone())
     };
@@ -1015,9 +1027,11 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(SystemPlatform::new(data, pictures));
     app.manage(desk);
     app.manage(Studio::default());
+    app.manage(circle::Circle::default());
     app.manage(escape::Escape::default());
     app.manage(Wake::new(app, &models, electron_data()));
     app.manage(Speech::open(app, &models, electron_data().as_deref()));
+    app.manage(listen::Ears::new(app, &models));
     app.manage(dictation::state(app));
     let dictating = app.clone();
     app.state::<SystemPlatform>()
@@ -1025,6 +1039,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let preferences = app.clone();
     app.state::<SystemPlatform>()
         .settings_with(move |ticket| open_settings(&preferences, Some(ticket)));
+    let circling = app.clone();
+    app.state::<SystemPlatform>()
+        .circle_with(move || circle::toggle(&circling));
     create_assistant(app)?;
     if let Err(error) = glow::create(app) {
         eprintln!("There is no listening glow: {error}");
@@ -1054,13 +1071,15 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     if let Err(error) = warm_up {
         eprintln!("The first request may be slow: {error}");
     }
-    // After the start, which it would slow: Capture Studio's window, so that the first capture's preview does not wait.
-    let studio = app.clone();
+    // After the start, which they would slow: the overlays' windows, so that the first screenshot or Circle to Search
+    // does not wait for them.
+    let overlays = app.clone();
     let prepare = std::thread::Builder::new()
-        .name("studio-prepare".into())
+        .name("prepare-overlays".into())
         .spawn(move || {
             std::thread::sleep(PREPARE_AFTER);
-            studio::prepare(&studio);
+            studio::prepare(&overlays);
+            circle::prepare(&overlays);
         });
     if let Err(error) = prepare {
         eprintln!("The first screenshot may be slow: {error}");
@@ -1070,6 +1089,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.state::<Wake>()
         .apply(app, &app.state::<Shell>().settings());
     dictation::warm(app);
+    // Hot at sign-in: the recogniser and what reads again are loaded before they are asked for.
+    listen::warm(app);
+    app.state::<Speech>().warm(app);
     if app.state::<Shell>().settings()["onboarding"]["completed"] != true
         && let Err(error) = onboarding::open(app)
     {
