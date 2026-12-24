@@ -44,6 +44,8 @@ pub const STUDIO: &str = "studio";
 
 /// How long a capture waits for its preview to be on screen before it is copied and saved all the same.
 const SHOWN_WAIT: Duration = Duration::from_secs(2);
+/// How long Esc goes on cancelling a preview that was late, before it is let go.
+const LATE_WAIT: Duration = Duration::from_secs(10);
 /// How often that wait looks whether the capture was ended.
 const ENDED_LOOK: Duration = Duration::from_millis(20);
 
@@ -361,13 +363,13 @@ struct Arriving {
 
 /// Puts up the preview of a capture, then copies and saves it as the settings say (`Delivery::previewed`). Its files are
 /// held until they are written, so that no button of the preview writes them twice or has its copy overwritten.
-/// `holds` are let go once it is on screen. Gives how it went, and the preview's id.
+/// `holds` are let go once it is on screen, or given up on. Gives how it went, and the preview's id.
 fn preview(
     app: &AppHandle,
     delivery: Delivery<'_>,
     arriving: Arriving,
     name: Option<&str>,
-    holds: impl Sized,
+    holds: impl Send + 'static,
 ) -> (Delivered, String) {
     let Arriving {
         picture,
@@ -394,6 +396,7 @@ fn preview(
     };
     let preview = || {
         let screen = picture.shows.as_ref().map(|shows| shows.screen);
+        let pending = (shown.clone(), ended.clone());
         let up = match area_for(app, screen) {
             Ok(Some(area)) => put_up(
                 app,
@@ -415,7 +418,17 @@ fn preview(
                 Preview::Late
             }
         };
-        drop(holds);
+        match up {
+            // The page may still bring it up: Esc goes on cancelling it meanwhile.
+            Preview::Late => {
+                let (app, id, (shown, ended)) = (app.clone(), opened.clone(), pending);
+                tauri::async_runtime::spawn_blocking(move || {
+                    wait_shown(&app, &id, &shown, &*ended, LATE_WAIT);
+                    drop(holds);
+                });
+            }
+            Preview::Shown | Preview::Dropped => drop(holds),
+        }
         up
     };
     let delivered = writing_under_guard(app, cancelled.clone(), || {
@@ -438,7 +451,7 @@ fn put_up(app: &AppHandle, preview: Open) -> Preview {
         eprintln!("The preview could not be opened: {error}");
         return Preview::Late;
     }
-    wait_shown(app, &id, &shown, &*ended)
+    wait_shown(app, &id, &shown, &*ended, SHOWN_WAIT)
 }
 
 /// Gives the preview to the page, unless its capture ended; the page shows it with `studio:ready`.
@@ -463,10 +476,16 @@ fn publish(app: &AppHandle, preview: Open) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Waits until the preview `id` is `shown`, or never will be.
-fn wait_shown(app: &AppHandle, id: &str, shown: &AtomicBool, ended: &dyn Fn() -> bool) -> Preview {
+/// Waits until the preview `id` is `shown`, or never will be, for at most `wait`.
+fn wait_shown(
+    app: &AppHandle,
+    id: &str,
+    shown: &AtomicBool,
+    ended: &dyn Fn() -> bool,
+    wait: Duration,
+) -> Preview {
     let studio = app.state::<Studio>();
-    let deadline = Instant::now() + SHOWN_WAIT;
+    let deadline = Instant::now() + wait;
     let mut open = studio.lock();
     loop {
         if shown.load(Ordering::SeqCst) {
