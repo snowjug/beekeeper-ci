@@ -190,19 +190,24 @@ pub fn patch(settings: &Value, choice: &Choice) -> Result<Value, String> {
     Ok(json!({ "ai": ai }))
 }
 
-/// What letting the model do what is asked (`llm:act`) changes in the settings; None when the input is not one.
+/// What `llm:act` changes in the settings: only what it names, so that no switch writes back what another one showed;
+/// None when the input is not one.
 pub fn act_patch(input: &Value) -> Option<Value> {
-    let mut patch = json!({ "ai": { "agentEnabled": input["on"].as_bool()? } });
-    if let Some(local_only) = input.get("localOnly").filter(|value| !value.is_null()) {
+    let given = |name| input.get(name).filter(|value| !value.is_null());
+    let mut patch = json!({});
+    if let Some(on) = given("on") {
+        patch["ai"]["agentEnabled"] = on.as_bool()?.into();
+    }
+    if let Some(local_only) = given("localOnly") {
         patch["ai"]["localOnly"] = local_only.as_bool()?.into();
     }
-    if let Some(confirm) = input.get("confirm").filter(|confirm| !confirm.is_null()) {
+    if let Some(confirm) = given("confirm") {
         let level = confirm
             .as_str()
             .filter(|level| ["ask", "ask-risky"].contains(level))?;
         patch["guardian"] = json!({ "autonomy": level });
     }
-    Some(patch)
+    (patch != json!({})).then_some(patch)
 }
 
 /// The model that the settings name for Ollama.
