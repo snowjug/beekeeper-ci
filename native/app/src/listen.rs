@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::Platform;
 use beekeeper_core::apps::site_names;
+use beekeeper_core::dictation::reads_again;
 use beekeeper_core::hotwords::{PastNames, hotwords};
 use beekeeper_core::listener::Audio;
 use beekeeper_core::listening::{Event, Listening, Recorded, judge};
@@ -40,11 +41,8 @@ const BEFORE_MS: u32 = 200;
 /// A wake this recent is the start of the listening that follows it.
 const WAKE_WAITS: Duration = Duration::from_secs(3);
 
-// The bar's glue (voice.rs) calls `available`, `start` and `finish`; the `allow`s go once it does.
-
 /// What a listening says of itself. It ends with one `Final`, `Nothing` or `Failed`; a dictation gives a `Final` for each
 /// phrase until it is finished or cancelled.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Heard {
     /// The loudness, 0..1.
@@ -70,7 +68,6 @@ pub struct Session(Arc<AtomicU8>);
 
 impl Session {
     /// Ends it now (push-to-talk let go, the microphone button): what was said is still read.
-    #[allow(dead_code)]
     pub fn finish(&self) {
         let _ = self
             .0
@@ -292,7 +289,6 @@ pub fn warm(app: &AppHandle) {
 }
 
 /// Whether the app can listen itself under these settings; where it can't, the page records and Whisper reads.
-#[allow(dead_code)]
 pub fn available(app: &AppHandle) -> bool {
     let settings = app.state::<Shell>().settings();
     let voice = &settings["voice"];
@@ -303,7 +299,6 @@ pub fn available(app: &AppHandle) -> bool {
 }
 
 /// Listens, and tells `heard` of it on its own thread, which must not be kept waiting.
-#[allow(dead_code)]
 pub fn start(app: &AppHandle, mode: Mode, heard: impl Fn(Heard) + Send + 'static) -> Session {
     let control = Arc::new(AtomicU8::new(RUN));
     let session = Session(Arc::clone(&control));
@@ -428,7 +423,8 @@ fn run(
                 }
                 Event::Likely(words) => heard(Heard::Likely(words)),
                 Event::Final(words) => {
-                    let (text, lang) = settle(app, &words, said.take(rate));
+                    let dictating = mode == Mode::Dictation;
+                    let (text, lang) = settle(app, dictating, &words, said.take(rate));
                     // Reading it again takes a while: it may be unwanted by now.
                     if control.load(Ordering::Acquire) == CANCEL {
                         return Ok(());
@@ -455,9 +451,14 @@ fn judge_now(mode: Mode, words: &str) -> (Pace, bool) {
 
 /// The words of a request: what was streamed, unless it may not be English and is no command, which Whisper reads
 /// again (a question, Hindi), when it has all of its audio.
-fn settle(app: &AppHandle, words: &str, audio: Option<Vec<f32>>) -> (String, String) {
+fn settle(
+    app: &AppHandle,
+    dictating: bool,
+    words: &str,
+    audio: Option<Vec<f32>>,
+) -> (String, String) {
     let settings = app.state::<Shell>().settings();
-    if settings["voice"]["language"] != "en"
+    if reads_again(&settings, dictating)
         && !judge_now(Mode::Command, words).1
         && let Some(audio) = audio
         && let Some(again) = app.state::<Speech>().reread(&audio, &settings)

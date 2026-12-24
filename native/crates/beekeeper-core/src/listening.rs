@@ -68,7 +68,7 @@ const LONGEST_HELD_MS: u32 = 60_000;
 
 /// Whether someone speaks, told by loudness against a noise floor that follows the room (`EndpointDetector`).
 #[derive(Debug)]
-struct Voice {
+pub struct Voice {
     floor: f32,
     candidate_ms: u32,
     spoke: bool,
@@ -81,8 +81,8 @@ const FLOOR_MARGIN: f32 = 3.2;
 /// Speech shorter than this is a knock or a click.
 const LEAST_SPEECH_MS: u32 = 120;
 
-impl Voice {
-    fn new() -> Self {
+impl Default for Voice {
+    fn default() -> Self {
         Voice {
             floor: 0.004,
             candidate_ms: 0,
@@ -91,8 +91,15 @@ impl Voice {
             quiet_ms: 0,
         }
     }
+}
 
-    fn push(&mut self, rms: f32, ms: u32) {
+impl Voice {
+    /// Whether someone speaks now: loud for longer than a knock or a click.
+    pub fn speaking(&self) -> bool {
+        self.candidate_ms >= LEAST_SPEECH_MS
+    }
+
+    pub fn push(&mut self, rms: f32, ms: u32) {
         self.floor = if rms < self.floor {
             rms
         } else {
@@ -247,7 +254,7 @@ impl<R: Streaming> Listening<R> {
         Listening {
             mode,
             recognizer,
-            voice: Voice::new(),
+            voice: Voice::default(),
             words: String::new(),
             told: String::new(),
             audio: Vec::new(),
@@ -417,7 +424,7 @@ impl<R: Streaming> Listening<R> {
                         events.push(Event::Final(std::mem::take(&mut self.words)));
                     }
                     self.recognizer.reset();
-                    self.voice = Voice::new();
+                    self.voice = Voice::default();
                     self.audio.clear();
                     self.told.clear();
                     self.flushed = false;

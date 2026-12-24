@@ -6,6 +6,7 @@ pub mod text;
 use std::sync::LazyLock;
 
 use regex_lite::Regex;
+use serde_json::Value;
 
 use crate::bar::Rect;
 
@@ -140,6 +141,11 @@ pub mod messages {
     } else {
         "Copied — press Ctrl+V"
     };
+    pub const CUT_COPIED: &str = if cfg!(target_os = "macos") {
+        "Stopped early. Copied — press ⌘V"
+    } else {
+        "Stopped early. Copied — press Ctrl+V"
+    };
     pub const LOST: &str = "Couldn't type or copy that. Try again";
     pub const FAILED: &str = "Dictation hit a problem. Try again";
     pub const UNRESPONSIVE: &str = "The dictation window did not respond. Try again";
@@ -147,6 +153,24 @@ pub mod messages {
     pub const MIC_OFF: &str = "The microphone is off in Settings > Guardian";
     pub const MIC_MISSING: &str = "No microphone found. Pick one in Settings > Voice";
     pub const MIC_BUSY: &str = "Another app is using the microphone";
+}
+
+/// Whether the app's own listening reads a dictation in the language that it is set to; else the pill records it and
+/// Whisper reads it. The listening hears English, and reads again with Whisper what may not be, only where the voice is
+/// not set to English; it reads no Hindi itself.
+pub fn listening_reads(settings: &Value, whisper: bool) -> bool {
+    match settings["dictation"]["language"].as_str() {
+        Some("hi") => false,
+        Some("auto") => !whisper || settings["voice"]["language"] != "en",
+        _ => true,
+    }
+}
+
+/// Whether the app's listening reads again with Whisper what may not be English: not where the voice is set to English,
+/// nor what a dictation set to English hears.
+pub fn reads_again(settings: &Value, dictating: bool) -> bool {
+    settings["voice"]["language"] != "en"
+        && !(dictating && settings["dictation"]["language"] == "en")
 }
 
 /// What a failed transcription shows.

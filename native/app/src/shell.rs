@@ -48,6 +48,7 @@ use crate::onboarding::{self, ONBOARDING};
 use crate::preferences::{self, SETTINGS};
 use crate::speech::Speech;
 use crate::studio::{self, Studio};
+use crate::voice;
 use crate::wake::Wake;
 use crate::watch;
 
@@ -81,6 +82,8 @@ pub struct Shell {
     /// How many replies of the bar are being made, and whether one is being said.
     replying: AtomicUsize,
     speaking: AtomicBool,
+    /// A reload of the hidden bar's page is being waited for.
+    renewing: AtomicBool,
 }
 
 /// A reply of the bar that is being made: its request is answered, or its voice made.
@@ -141,6 +144,7 @@ impl Shell {
             private: AtomicBool::new(false),
             replying: AtomicUsize::new(0),
             speaking: AtomicBool::new(false),
+            renewing: AtomicBool::new(false),
         }
     }
 
@@ -401,10 +405,11 @@ fn show_view(app: &AppHandle, source: &str, view: Option<&str>) {
     if let Some(state) = app.state::<Speech>().news_for(ASSISTANT) {
         send(app, ASSISTANT, "speech:state", state);
     }
-    // The shortcut, the tray and the wake word open it to be spoken to, where there is a model to hear with.
+    // The shortcut, the tray and the wake word open it to be spoken to, where the app can listen or its page can (with a
+    // Whisper model).
     let listen = view.is_none()
         && matches!(source, "hotkey" | "tray" | "wake")
-        && app.state::<Speech>().hears();
+        && (listen::available(app) || app.state::<Speech>().hears());
     let mut event = json!({ "listen": listen, "source": source });
     if let Some(view) = view {
         event["view"] = json!(view);
@@ -417,7 +422,8 @@ fn show_view(app: &AppHandle, source: &str, view: Option<&str>) {
 
 pub fn hide(app: &AppHandle, reason: HideReason) {
     let shell = app.state::<Shell>();
-    let Some(turn) = lock(&shell.bar).hide() else {
+    let busy = shell.busy();
+    let Some(turn) = lock(&shell.bar).hide(busy) else {
         return;
     };
     send(
@@ -426,8 +432,13 @@ pub fn hide(app: &AppHandle, reason: HideReason) {
         "assistant:hide",
         json!({ "reason": reason.name() }),
     );
-    // A glow never outlives the bar that listens.
+    // A glow never outlives the bar that listens, nor does its listening.
     glow::set(app, false);
+    voice::stop(app);
+    // Esc and the hotkey are stops: nothing more of a reply is said.
+    if matches!(reason, HideReason::Escape | HideReason::Hotkey) {
+        lock(&shell.bar).stop();
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(HIDE_FALLBACK_MS));
@@ -466,10 +477,19 @@ fn renew_bar_page(app: &AppHandle) {
         None => {}
         Some(true) => reload_bar_page(app),
         Some(false) => {
+            // One wait at a time, however often the page says that it is hidden.
+            if shell.renewing.swap(true, Ordering::AcqRel) {
+                return;
+            }
             let app = app.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(RENEW_LOOK);
-                on_main(&app, renew_bar_page);
+                on_main(&app, |app| {
+                    app.state::<Shell>()
+                        .renewing
+                        .store(false, Ordering::Release);
+                    renew_bar_page(app);
+                });
             });
         }
     }
@@ -1129,6 +1149,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(desk);
     app.manage(Studio::default());
     app.manage(circle::Circle::default());
+    app.manage(voice::Voice::default());
     app.manage(escape::Escape::default());
     app.manage(Wake::new(app, &models, electron_data()));
     app.manage(Speech::open(app, &models, electron_data().as_deref()));
