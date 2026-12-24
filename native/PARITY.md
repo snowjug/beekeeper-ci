@@ -16,7 +16,8 @@ two. It writes the file only to keep what its first-run screen or its tray is to
 | 5    | Settings window                                 | not yet            |
 | 5    | Edge glow while the bar listens                 | done               |
 | 5    | Circle to Search                                | not yet            |
-| 5    | Memory, workflows, bees, guardian, focus mode   | not yet            |
+| 5    | History, memory, workflows, bees, guardian      | not yet            |
+| 5    | Focus mode                                      | not yet            |
 | 5    | Start at sign-in (its tray)                     | done               |
 | 5    | Installer, updates                              | not yet            |
 

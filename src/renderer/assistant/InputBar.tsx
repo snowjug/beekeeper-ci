@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type MutableRefObject 
 import { IconButton } from '@renderer/components/Button';
 import { Orb } from '@renderer/components/Orb';
 import { Waveform } from '@renderer/components/Waveform';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { spring } from '@renderer/motion/tokens';
 import { useController } from './context';
 import { Heard } from './Heard';
@@ -46,6 +47,7 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
   const field = useRef<HTMLInputElement>(null);
   const [more, setMore] = useState(false);
   const moreButton = useRef<HTMLButtonElement>(null);
+  const native = inNativeApp();
 
   /** A choice from "More" closes it, as a menu would, and the keyboard stays on "More". */
   const choose = (action: () => void): void => {
@@ -233,7 +235,8 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
                     onClick={() => choose(onToggleConversation)}
                   />
                 )}
-                {privateSession ? null : (
+                {/* The Rust app keeps no history: there is nothing to show, and nothing for a private session to hold back. */}
+                {privateSession || native ? null : (
                   <IconButton
                     icon="lock"
                     label="Start a private session"
@@ -241,19 +244,21 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
                     onClick={() => choose(() => void controller.togglePrivate())}
                   />
                 )}
-                <IconButton
-                  icon="history"
-                  label="History"
-                  active={view === 'history'}
-                  onClick={() =>
-                    choose(
-                      () =>
-                        void (view === 'history'
-                          ? controller.closeHistory()
-                          : controller.openHistory()),
-                    )
-                  }
-                />
+                {native ? null : (
+                  <IconButton
+                    icon="history"
+                    label="History"
+                    active={view === 'history'}
+                    onClick={() =>
+                      choose(
+                        () =>
+                          void (view === 'history'
+                            ? controller.closeHistory()
+                            : controller.openHistory()),
+                      )
+                    }
+                  />
+                )}
                 <IconButton
                   icon={pinned ? 'pin-filled' : 'pin'}
                   label={pinned ? 'Unpin (close when focus is lost)' : 'Keep open'}
