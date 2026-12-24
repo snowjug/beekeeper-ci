@@ -96,6 +96,18 @@ fn a_late_listener_hears_what_was_kept_and_then_what_comes() {
 }
 
 #[test]
+fn dropping_the_hub_ends_its_thread_and_lets_go_of_the_source() {
+    let rig = rig();
+    let tap = rig.hub.listen(100, 0).unwrap();
+    drop(rig.hub);
+    rig.closed
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the microphone let go of");
+    // Who was listening learns that nothing more comes.
+    assert!(tap.audio.recv_timeout(Duration::from_secs(10)).is_err());
+}
+
+#[test]
 fn the_microphone_is_let_go_a_moment_after_the_last_listener() {
     let rig = rig();
     let tap = rig.hub.listen(100, 0).unwrap();
