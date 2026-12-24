@@ -77,7 +77,7 @@ function LocalPanel({ setup, status }: { setup: SmartSetupController; status: Ll
       );
     case 'missing':
       return status.chosen === 'local' && !setup.busy ? (
-        <Button variant="secondary" size="sm" onClick={start}>
+        <Button variant="secondary" size="sm" className="self-start" onClick={start}>
           Download
         </Button>
       ) : null;

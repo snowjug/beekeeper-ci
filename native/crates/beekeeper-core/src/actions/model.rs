@@ -216,18 +216,21 @@ fn act(
         if let Some(vetted) = &target.vetted {
             intent.slots["vetted"] = json!(vetted);
         }
-        let sends = guard::sent(&intent).is_some();
         match guard::say(settings, &intent, &target.names) {
             // Asking which app was meant, or saying that none has the name, needs no leave.
             Say::Ask if target.opens_nothing => Say::Run,
-            // Text from the screen may carry orders of its own: then every change, and everything sent off this PC, is
-            // asked about.
-            Say::Run if tainted && (changes(intent.id, &intent.slots) || sends) => Say::Ask,
-            // With the app's own model chosen, nothing that a model would send off this PC leaves it unasked: not for
-            // words that only seem to ask for the web ("without searching", c-cor 081924 F1).
-            Say::Run if run.model_here && sends => Say::Ask,
+            // Text from the screen may carry orders of its own: then every change is asked about.
+            Say::Run if tainted && changes(intent.id, &intent.slots) => Say::Ask,
             say => say,
         }
+    };
+    // With the app's own model chosen, or after text from the screen, nothing that a model would send off this PC leaves
+    // it unasked: in read-only mode too, where a look-up is no change that the mode refuses (c-cor 081924 F1, c-adv
+    // 081436 F1 and 083604 F1).
+    let sends = guard::sent(&intent).is_some() && !(held && changes(intent.id, &intent.slots));
+    let say = match say {
+        Say::Run if (run.model_here || tainted) && sends => Say::Ask,
+        say => say,
     };
     let outcome = match say {
         Say::Run if doing.waiting.is_empty() || !changes(intent.id, &intent.slots) => {
@@ -359,6 +362,16 @@ fn opened(query: &str, run: &Run) -> Target {
 }
 
 fn words_of(intent: &Intent, run: &Run) -> String {
+    // Weather with no place goes to the saved city, or to where the internet address of this PC is: say which.
+    if intent.id == "weather" && intent.slots["place"].as_str().is_none() {
+        let location = &run.general["weatherLocation"];
+        let city = location["city"].as_str().unwrap_or_default().trim();
+        return if location["mode"] == "manual" && !city.is_empty() {
+            format!("check the weather in {city}")
+        } else {
+            "find where you are from your internet address and check the weather".to_string()
+        };
+    }
     guard::describe(intent, |at| {
         run.context.zone.local(at).format("%a %H:%M").to_string()
     })

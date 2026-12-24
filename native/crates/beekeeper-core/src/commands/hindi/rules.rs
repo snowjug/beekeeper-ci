@@ -30,6 +30,7 @@ const RULES: &[Rule] = &[
     system::settings,
     system::volume,
     system::brightness,
+    system::media,
     productivity::timer,
     productivity::alarm,
     productivity::reminder,
