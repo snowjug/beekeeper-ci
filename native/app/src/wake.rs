@@ -1,87 +1,188 @@
 //! The wake word: the microphone, on its own thread, is heard by the listener, and a wake shows the bar. It listens only
-//! while the settings allow it and the bar is closed, and lets the microphone go as soon as they no longer do.
+//! while the settings allow it and the bar is closed, and lets the microphone go as soon as they no longer do. Its model
+//! is downloaded here too (`voice:model*`), into the app's own folder.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::sync_channel;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use beekeeper_core::listener::{Audio, WakeProblem, WakeReport, keep_listening};
 use beekeeper_core::wake;
-use beekeeper_core::wake_model::WAKE_MODEL;
+use beekeeper_core::wake_model::{ModelDownload, WAKE_MODEL};
+use beekeeper_platform::Https;
 use beekeeper_speech::capture::Microphone;
-use beekeeper_speech::model::unpacked;
+use beekeeper_speech::model::{self, unpacked};
 use beekeeper_speech::vosk::{LIBRARY_NAME, Model, Vosk};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
 use crate::desk;
 use crate::dictation;
-use crate::shell;
+use crate::onboarding::ONBOARDING;
+use crate::shell::{self, Shell};
 
 /// How long after the microphone failed it is asked for again.
 const RETRY: Duration = Duration::from_secs(10);
 /// How many tenths of a second may wait to be heard before the newest are dropped.
 const WAITING: usize = 100;
 
-/// The listener that runs now: the phrase it was asked for and what stops it.
+/// A listener: the phrase it was asked for, what stops it and its thread, which ends when it cannot listen.
+struct Listener {
+    phrase: String,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
 pub struct Wake {
-    current: Mutex<Option<(String, Arc<AtomicBool>)>>,
-    electron_data: Option<PathBuf>,
+    current: Mutex<Option<Listener>>,
+    model: Arc<ModelDownload>,
+}
+
+/// The pages hear how the download of the model goes; once it is there, a listener that gave up for want of it starts.
+fn tell_pages(app: &AppHandle) {
+    let status = app.state::<Wake>().model.status();
+    for page in app.webview_windows().keys() {
+        shell::send(app, page, "voice:modelProgress", status.clone());
+    }
+    if status["state"] == "ready" {
+        app.state::<Wake>().retry(app);
+    }
 }
 
 impl Wake {
-    pub fn new(electron_data: Option<PathBuf>) -> Self {
+    /// `models` is the app's models folder: the model is downloaded and unpacked there, and looked for there before the
+    /// Electron app's.
+    pub fn new(app: &AppHandle, models: &Path, electron_data: Option<PathBuf>) -> Self {
+        let pages = app.clone();
+        let model = ModelDownload::new(
+            WAKE_MODEL.clone(),
+            models.to_path_buf(),
+            electron_data.map(|data| data.join("models")),
+            Arc::new(Https::new()),
+            move || shell::on_main(&pages, tell_pages),
+        );
         Self {
             current: Mutex::new(None),
-            electron_data,
+            model: Arc::new(model),
         }
+    }
+
+    fn current(&self) -> MutexGuard<'_, Option<Listener>> {
+        self.current.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Listens as these settings say (GU-01): starts, stops, or starts again with another phrase.
     pub fn apply(&self, app: &AppHandle, settings: &Value) {
         let wanted = wake::wanted(settings);
-        let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
-        if current.as_ref().map(|(phrase, _)| phrase.as_str()) == wanted {
+        let mut current = self.current();
+        if current.as_ref().map(|listener| listener.phrase.as_str()) == wanted {
             return;
         }
-        if let Some((_, stop)) = current.take() {
-            stop.store(true, Ordering::Release);
+        if let Some(listener) = current.take() {
+            listener.stop.store(true, Ordering::Release);
         }
         let Some(phrase) = wanted.map(str::to_string) else {
+            report_status(app, "off", None);
             return;
         };
         let stop = Arc::new(AtomicBool::new(false));
-        spawn(
-            app.clone(),
-            phrase.clone(),
-            self.electron_data.clone(),
-            Arc::clone(&stop),
-        );
-        *current = Some((phrase, stop));
+        let thread = spawn(app.clone(), phrase.clone(), Arc::clone(&stop));
+        *current = Some(Listener {
+            phrase,
+            stop,
+            thread,
+        });
+    }
+
+    fn stop(&self) {
+        if let Some(listener) = self.current().take() {
+            listener.stop.store(true, Ordering::Release);
+        }
+    }
+
+    /// Starts again a listener that gave up, as for want of a model that has come since.
+    fn retry(&self, app: &AppHandle) {
+        self.current()
+            .take_if(|listener| listener.thread.as_ref().is_none_or(JoinHandle::is_finished));
+        self.apply(app, &app.state::<Shell>().settings());
+    }
+
+    pub fn model_status(&self) -> Value {
+        self.model.status()
+    }
+
+    /// `voice:modelEnsure`: the download starts, or is joined; its progress comes as `voice:modelProgress`.
+    pub fn ensure_model(&self, app: &AppHandle) -> Value {
+        if self.model.ensure().is_none() {
+            // It is there: a listener that gave up before it came is started.
+            self.retry(app);
+        }
+        self.model.status()
+    }
+
+    /// `voice:modelCancel`.
+    pub fn cancel_model(&self) -> Value {
+        self.model.cancel();
+        self.model.status()
+    }
+
+    /// `voice:modelRemove`: the app's own copy goes, and the wake word with it unless the Electron app's model is there.
+    /// It waits for a download to end, so it is called off the main thread.
+    pub fn remove_model(&self, app: &AppHandle) -> Result<Value, String> {
+        self.stop();
+        let removed = {
+            let _unpacking = model::lock();
+            self.model.remove()
+        };
+        self.apply(app, &app.state::<Shell>().settings());
+        removed.map_err(|error| format!("The model could not be removed: {}", error.kind()))?;
+        Ok(self.model.status())
     }
 }
 
-fn spawn(app: AppHandle, phrase: String, electron_data: Option<PathBuf>, stop: Arc<AtomicBool>) {
+fn spawn(app: AppHandle, phrase: String, stop: Arc<AtomicBool>) -> Option<JoinHandle<()>> {
     let notices = app.clone();
     let spawned = std::thread::Builder::new()
         .name("wake".into())
-        .spawn(move || listen(&app, &phrase, electron_data.as_deref(), &stop));
-    if let Err(error) = spawned {
-        eprintln!("The wake word is off: {error}");
-        tell_off(&notices, WakeProblem::Recognizer);
-    }
+        .spawn(move || listen(&app, &phrase, &stop));
+    spawned
+        .inspect_err(|error| {
+            eprintln!("The wake word is off: {error}");
+            tell_off(&notices, WakeProblem::Recognizer);
+        })
+        .ok()
 }
 
 /// The user turned the wake word on: that it cannot listen is said in a notification, as the bar is closed.
 fn tell_off(app: &AppHandle, problem: WakeProblem) {
+    // While its model downloads, the listener starts again once it is there.
+    if problem == WakeProblem::Model && app.state::<Wake>().model_status()["state"] == "downloading"
+    {
+        report_status(app, "loading", None);
+        return;
+    }
+    report_status(app, "error", Some(problem.message()));
     desk::notify(app, "Wake word is off", problem.message());
 }
 
-/// libvosk (beside the program, or BEEKEEPER_VOSK_LIB) and the model (BEEKEEPER_VOSK_MODEL, or the Electron app's
-/// download unpacked into this app's data).
-fn model(app: &AppHandle, electron_data: Option<&Path>) -> Result<Model, (WakeProblem, String)> {
+/// What the first-run screen shows of the listener (`voice:wakeStatus`, the app's `WorkerStatus`).
+fn report_status(app: &AppHandle, state: &str, message: Option<&str>) {
+    if app.get_webview_window(ONBOARDING).is_none() {
+        return;
+    }
+    let mut status = json!({ "state": state });
+    if let Some(message) = message {
+        status["message"] = message.into();
+    }
+    shell::send(app, ONBOARDING, "voice:wakeStatus", status);
+}
+
+/// libvosk (beside the program, or BEEKEEPER_VOSK_LIB) and the model (BEEKEEPER_VOSK_MODEL, or the app's or the
+/// Electron app's download unpacked into this app's data).
+fn model_of(app: &AppHandle) -> Result<Model, (WakeProblem, String)> {
     let no_library = |why: String| (WakeProblem::Library, why);
     let library = match std::env::var_os("BEEKEEPER_VOSK_LIB") {
         Some(path) => PathBuf::from(path),
@@ -94,28 +195,21 @@ fn model(app: &AppHandle, electron_data: Option<&Path>) -> Result<Model, (WakePr
     let folder = match std::env::var_os("BEEKEEPER_VOSK_MODEL") {
         Some(path) => PathBuf::from(path),
         None => {
-            let archive = electron_data
-                .ok_or_else(|| no_model("no home folder".to_string()))?
-                .join("models")
-                .join(&WAKE_MODEL.file_name);
-            let into = app
-                .path()
-                .app_data_dir()
+            let download = &app.state::<Wake>().model;
+            unpacked(&WAKE_MODEL, &download.archive(), download.own())
                 .map_err(|error| no_model(error.to_string()))?
-                .join("models");
-            unpacked(&WAKE_MODEL, &archive, &into).map_err(|error| no_model(error.to_string()))?
         }
     };
     vosk.model(&folder)
         .map_err(|error| no_model(error.to_string()))
 }
 
-fn listen(app: &AppHandle, phrase: &str, electron_data: Option<&Path>, stop: &Arc<AtomicBool>) {
+fn listen(app: &AppHandle, phrase: &str, stop: &Arc<AtomicBool>) {
     // While the bar is open its page has the microphone (and a dictation has it too), and what is said there is not a
     // wake word.
     let paused = || shell::visible(app) || app.state::<dictation::State>().paused();
     keep_listening(
-        || model(app, electron_data),
+        || model_of(app),
         phrase,
         || {
             let (sender, receiver) = sync_channel(WAITING);
@@ -131,6 +225,7 @@ fn listen(app: &AppHandle, phrase: &str, electron_data: Option<&Path>, stop: &Ar
             )
             .map_err(|error| error.to_string())?;
             let rate = microphone.rate();
+            report_status(app, "armed", None);
             Ok((receiver, rate, microphone))
         },
         stop,

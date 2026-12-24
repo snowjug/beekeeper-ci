@@ -49,6 +49,26 @@ describe('the preview', () => {
     ).toEqual(['Edit', 'Pin to screen', 'Copy', 'Share', 'Save']);
   });
 
+  it('offers only what the Rust app does with a picture there', async () => {
+    vi.stubEnv('VITE_NATIVE', '1');
+    const { user } = await renderStudio();
+    expect(screen.queryByRole('button', { name: 'Photo assist' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Set as wallpaper' })).toBeInTheDocument();
+    const toolbar = screen.getByRole('toolbar', { name: 'Screenshot actions' });
+    expect(
+      within(toolbar)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual(['Edit', 'Copy', 'Share', 'Save']);
+    await user.click(within(toolbar).getByRole('button', { name: 'Share' }));
+    expect(screen.getByRole('menuitem', { name: 'Show in folder' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Email…' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'More options' }));
+    expect(screen.getByRole('menuitem', { name: 'Capture again' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Save as…' })).toBeInTheDocument();
+    vi.unstubAllEnvs();
+  });
+
   it('gives the picture a flowing glow with a ring and a ribbon of light, and no corner marks', async () => {
     await renderStudio();
     const frame = screen.getByTestId('studio-frame');

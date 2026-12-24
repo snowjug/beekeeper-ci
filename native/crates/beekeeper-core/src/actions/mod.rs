@@ -2,10 +2,12 @@
 //! (`src/main/commands`, `assistantService.submit`). The operating system is behind `Platform`.
 
 mod answers;
+mod briefing;
 mod calc;
 mod close;
 mod confirm;
 mod control;
+mod define;
 mod info;
 mod notes;
 mod open;
@@ -21,11 +23,11 @@ mod weather;
 mod web;
 
 use confirm::Done;
-pub use confirm::{Confirmations, Pending, confirm};
+pub use confirm::{Confirmations, Pending, confirm, counted_down};
 pub use notes::{Note, NoteBook};
 pub use platform::{
-    Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, SystemError,
-    SystemInfo, Volume,
+    Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, PowerAction,
+    SettingsPage, SystemError, SystemInfo, Volume,
 };
 pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
@@ -119,6 +121,13 @@ impl Run<'_> {
             "status",
             json!({ "tone": tone, "icon": icon, "title": title, "detail": detail }),
         )
+    }
+
+    fn not_in_this_version(&self) -> Outcome {
+        Outcome {
+            cards: vec![self.status("neutral", "info", "Not in this version yet", None)],
+            ..Outcome::default()
+        }
     }
 
     /// A card and its words, which go after `auto_close_ms`.
@@ -220,17 +229,18 @@ impl Run<'_> {
         speech: String,
     ) -> Outcome {
         let confirm_id = (self.new_id)();
-        let card = self.card(
-            "confirm",
-            json!({
-                "confirmId": confirm_id,
-                "action": action,
-                "title": title,
-                "detail": detail,
-                "confirmLabel": confirm_label,
-                "danger": true,
-            }),
-        );
+        let mut card = json!({
+            "confirmId": confirm_id,
+            "action": action,
+            "title": title,
+            "detail": detail,
+            "confirmLabel": confirm_label,
+            "danger": true,
+        });
+        if let Some(seconds) = pending.countdown_seconds() {
+            card["countdownSeconds"] = json!(seconds);
+        }
+        let card = self.card("confirm", card);
         {
             let mut confirms = lock(self.confirms);
             // Esc, "stop" or a newer request may have ended this one while it ran: no question is left waiting then.
@@ -482,8 +492,11 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
     }
     match intent.id {
         "datetime" => info::datetime(slots, run),
+        "briefing" => briefing::briefing(run),
         "battery" => info::battery(slots, run),
         "system-info" => info::system_info(slots, run),
+        "define" => define::define(slots, run),
+        "settings-and-help" => answers::help(slots, run),
         "calculate" => calc::calculate(slots, run),
         "convert" => calc::convert(slots, run),
         "weather" => weather::weather(slots, run),
@@ -491,6 +504,9 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "brightness" => system::brightness(slots, run),
         "lock" => system::lock(run),
         "dark-mode" => system::dark_mode(slots, run),
+        "power" => system::power(slots, run),
+        "recycle-bin" => system::recycle_bin(run),
+        "settings-pages" => system::settings_page(slots, run),
         "dictate" => system::dictate(run),
         "repeat" => answers::repeat(run),
         "copy-that" => answers::copy_that(run),
@@ -512,9 +528,6 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "reminder" => scheduled::reminder(slots, run),
         "notes" => notes::notes(slots, run),
         // Read by the engine but not run here yet: never taken for something else.
-        _ => Outcome {
-            cards: vec![run.status("neutral", "info", "Not in this version yet", None)],
-            ..Outcome::default()
-        },
+        _ => run.not_in_this_version(),
     }
 }

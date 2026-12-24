@@ -1,8 +1,19 @@
 //! The global shortcuts that the app registers and what each does.
 
-use beekeeper_core::hotkeys::{SHORTCUTS, shortcut_of, takes_screenshot};
+use beekeeper_core::hotkeys::{self, SHORTCUTS, shortcut_of, takes_screenshot};
 use beekeeper_core::settings;
 use serde_json::json;
+
+#[test]
+fn says_which_shortcuts_are_registered_and_circle_to_search_is_not_here() {
+    let settings = settings::defaults();
+    let status = hotkeys::status(&settings, |accelerator| accelerator != "Alt+Shift+S");
+    assert_eq!(status["assistant"]["registered"], true);
+    assert_eq!(status["assistant"]["accelerator"], "Ctrl+Shift+Space");
+    assert_eq!(status["capture"]["registered"], false);
+    assert_eq!(status["circle"]["registered"], false);
+    assert!(status["circle"]["error"].is_string());
+}
 
 #[test]
 fn the_capture_shortcut_is_registered_and_takes_a_screenshot_without_the_bar() {

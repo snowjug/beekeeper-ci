@@ -4,7 +4,8 @@ use std::cell::RefCell;
 use std::sync::Mutex;
 
 use beekeeper_core::actions::{
-    Battery, FetchError, Outcome, Platform, Run, Stops, SystemError, Volume, WeatherCache, answer,
+    Battery, FetchError, NoteBook, Outcome, Platform, Run, Stops, SystemError, TimerBook,
+    TimerKind, Volume, WeatherCache, answer,
 };
 use beekeeper_core::commands::{Context, Intent, normalize::normalize};
 use chrono::Utc;
@@ -97,6 +98,24 @@ impl Platform for Web {
 }
 
 fn ask(web: &Web, cache: &Mutex<WeatherCache>, slots: Value) -> Outcome {
+    ask_about(
+        "weather",
+        web,
+        cache,
+        &Mutex::default(),
+        &Mutex::default(),
+        slots,
+    )
+}
+
+fn ask_about(
+    id: &'static str,
+    web: &Web,
+    cache: &Mutex<WeatherCache>,
+    timers: &Mutex<TimerBook>,
+    notes: &Mutex<NoteBook>,
+    slots: Value,
+) -> Outcome {
     let context = Context {
         now: NOW,
         zone: &Utc,
@@ -104,10 +123,10 @@ fn ask(web: &Web, cache: &Mutex<WeatherCache>, slots: Value) -> Outcome {
         turns: &[],
     };
     let intent = Intent {
-        id: "weather",
+        id,
         score: 1.0,
         slots,
-        input: normalize("weather"),
+        input: normalize(id),
     };
     let general = json!({ "units": "metric", "weatherLocation": { "mode": "auto", "city": "" } });
     let run = Run {
@@ -120,13 +139,65 @@ fn ask(web: &Web, cache: &Mutex<WeatherCache>, slots: Value) -> Outcome {
         new_id: &|| "1".to_string(),
         general: &general,
         weather: cache,
-        timers: &Mutex::default(),
-        notes: &Mutex::default(),
+        timers,
+        notes,
         confirms: &Mutex::default(),
         ticket: &Stops::default().request(),
         last_answer: None,
     };
-    answer("weather", Some(&intent), &run)
+    answer(id, Some(&intent), &run)
+}
+
+#[test]
+fn the_briefing_says_the_day_the_weather_what_is_due_today_and_the_notes() {
+    let timers = Mutex::new(TimerBook::default());
+    {
+        let mut book = timers.lock().unwrap();
+        let in_an_hour = (NOW + 3_600_000) as f64;
+        book.schedule("r".into(), TimerKind::Reminder, in_an_hour, "call mom", NOW);
+        let tomorrow = (NOW + 86_400_000) as f64;
+        book.schedule("a".into(), TimerKind::Alarm, tomorrow, "", NOW);
+    }
+    let notes = Mutex::new(NoteBook::default());
+    notes.lock().unwrap().add("n".into(), "buy milk", NOW);
+    let cache = Mutex::default();
+    let briefing = ask_about(
+        "briefing",
+        &Web::default(),
+        &cache,
+        &timers,
+        &notes,
+        json!({}),
+    );
+    assert_eq!(
+        briefing.cards[0]["markdown"],
+        "**Monday, June 15**\n\n**Pune** — 19°C, partly cloudy (high 21°, low 12°)\n\n\
+         **Today** — 1 reminder or timer\n- call mom at 11:30 AM\n\n**Notes** — 1 saved note"
+    );
+    assert_eq!(
+        briefing.speech.as_deref(),
+        Some(
+            "Good morning! It's Monday, June 15. In Pune it's 19 degrees and partly cloudy, with a high of 21. \
+             You have 1 reminder or timer today: call mom at 11:30 AM. You have 1 saved note. Have a great day!"
+        )
+    );
+    // Offline and with nothing kept, it still says the day.
+    let offline = Web {
+        offline: true,
+        ..Web::default()
+    };
+    let clear = ask_about(
+        "briefing",
+        &offline,
+        &Mutex::default(),
+        &Mutex::default(),
+        &Mutex::default(),
+        json!({}),
+    );
+    assert_eq!(
+        clear.speech.as_deref(),
+        Some("Good morning! It's Monday, June 15. Your day looks clear. Have a great day!")
+    );
 }
 
 #[test]

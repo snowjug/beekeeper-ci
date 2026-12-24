@@ -1,10 +1,11 @@
-//! The wake word's speech model: the archive that the Electron app downloaded, checked against its pinned checksum and
-//! unpacked once into this app's own data.
+//! The wake word's speech model: its archive, as the app or the Electron app downloaded it, checked against its pinned
+//! checksum and unpacked once into this app's own data.
 
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use beekeeper_core::wake_model::WakeModel;
 use flate2::read::GzDecoder;
@@ -12,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 #[derive(Debug)]
 pub enum ModelError {
-    /// There is no archive: the Electron app has not downloaded the model.
+    /// There is no archive: no app has downloaded the model.
     Missing(PathBuf),
     /// The archive is not the one that was pinned.
     Changed(PathBuf),
@@ -47,8 +48,15 @@ fn sha256_of(path: &Path) -> io::Result<String> {
         .collect())
 }
 
+/// Held while a model is unpacked or removed, so that two never write one folder.
+pub fn lock() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// The folder of the model, unpacked from `archive` into `into` unless it is there already.
 pub fn unpacked(model: &WakeModel, archive: &Path, into: &Path) -> Result<PathBuf, ModelError> {
+    let _unpacking = lock();
     let folder = into.join(&model.archive_root);
     if folder.is_dir() {
         return Ok(folder);

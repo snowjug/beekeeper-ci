@@ -1,3 +1,4 @@
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController, useStudio } from './context';
 import { Menu, type MenuEntry } from './Menu';
 import { Pill, ToolButton } from './ui';
@@ -9,6 +10,8 @@ export function TopBar() {
   const assist = useStudio((state) => state.actions.assist);
   // While the picture is being changed, what is found in it would be where it was, not where it is.
   const changing = useStudio((state) => state.actions.edit === 'busy');
+  // The Rust app has no Photo assist yet.
+  const native = inNativeApp();
 
   const assistEntries: MenuEntry[] = [
     {
@@ -62,24 +65,26 @@ export function TopBar() {
   return (
     <div className="flex items-center justify-between gap-3">
       <div className="flex items-center gap-2">
-        <Menu
-          id="assist"
-          label="Photo assist"
-          placement="bottom-start"
-          entries={assistEntries}
-          trigger={({ open, toggle }) => (
-            <Pill
-              icon="sparkle"
-              busy={assist === 'busy'}
-              disabled={changing}
-              menu={{ open }}
-              testId="pill-assist"
-              onClick={toggle}
-            >
-              Photo assist
-            </Pill>
-          )}
-        />
+        {native ? null : (
+          <Menu
+            id="assist"
+            label="Photo assist"
+            placement="bottom-start"
+            entries={assistEntries}
+            trigger={({ open, toggle }) => (
+              <Pill
+                icon="sparkle"
+                busy={assist === 'busy'}
+                disabled={changing}
+                menu={{ open }}
+                testId="pill-assist"
+                onClick={toggle}
+              >
+                Photo assist
+              </Pill>
+            )}
+          />
+        )}
         <Pill
           busy={wallpaper === 'busy'}
           testId="pill-wallpaper"

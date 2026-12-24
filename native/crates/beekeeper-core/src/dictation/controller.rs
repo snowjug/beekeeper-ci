@@ -625,8 +625,9 @@ impl<P: Ports> Dictation<P> {
         {
             let mut state = self.lock();
             if matches!(state.phase, Phase::Idle | Phase::Finishing)
-                // What is being typed is not taken back by Esc; the microphone switched off stops it where it is.
-                || (state.phase == Phase::Typing && why != Cancel::MicOff)
+                // While it types only a stop ends it (Esc, or the microphone switched off), before its next keys: the
+                // pill has no button then, and the shortcut changes nothing.
+                || (state.phase == Phase::Typing && why == Cancel::User)
             {
                 return;
             }

@@ -21,7 +21,7 @@ use std::sync::LazyLock;
 
 use chrono::{DateTime, NaiveDateTime, Offset, TimeDelta, TimeZone, Utc};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 pub use normalize::Input;
 use web::js::{self, patterns};
@@ -110,12 +110,43 @@ struct Entry {
     number: u32,
     priority: i32,
     sends_words: bool,
+    group: String,
+    title: String,
+    icon: String,
+    examples: Vec<String>,
 }
 
 static REGISTRY: LazyLock<Vec<Entry>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../generated/command-registry.json"))
         .expect("generated/command-registry.json is written by gen/generate.mjs")
 });
+
+/// The groups of "what can you do" (`buildGallery`), with the commands that `listed` takes, in the app's order.
+pub fn gallery(listed: impl Fn(&str) -> bool) -> Value {
+    const GROUPS: [(&str, &str); 5] = [
+        ("apps-web", "Apps & web"),
+        ("info", "Info"),
+        ("productivity", "Productivity"),
+        ("system", "System"),
+        ("assistant", "Assistant"),
+    ];
+    let groups = GROUPS.iter().filter_map(|(group, title)| {
+        let mut members: Vec<&Entry> = REGISTRY
+            .iter()
+            .filter(|entry| entry.group == *group && !entry.examples.is_empty())
+            .filter(|entry| listed(&entry.id))
+            .collect();
+        members.sort_by_key(|entry| entry.number);
+        let commands: Vec<Value> = members
+            .into_iter()
+            .map(|entry| {
+                json!({ "title": entry.title, "icon": entry.icon, "examples": entry.examples })
+            })
+            .collect();
+        (!commands.is_empty()).then(|| json!({ "title": title, "commands": commands }))
+    });
+    Value::Array(groups.collect())
+}
 
 #[derive(Debug, Clone)]
 pub struct Intent {
@@ -175,6 +206,27 @@ fn asking<'a>(context: &'a Context) -> Option<&'a str> {
     turn.command_id.as_deref()
 }
 
+/// A command that reads the words, with what decides between two of them.
+struct Candidate {
+    id: &'static str,
+    found: Found,
+    priority: i32,
+    number: u32,
+}
+
+impl Candidate {
+    /// The higher score, then the higher priority, then the lower number.
+    fn beats(&self, other: &Candidate) -> bool {
+        if (self.found.score - other.found.score).abs() > 1e-9 {
+            self.found.score > other.found.score
+        } else if self.priority != other.priority {
+            self.priority > other.priority
+        } else {
+            self.number < other.number
+        }
+    }
+}
+
 /// The command of a request, or None (the fallback's).
 pub fn parse(text: &str, context: &Context) -> Option<Intent> {
     let input = normalize::normalize(text);
@@ -191,9 +243,15 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
     let read = |input: &Input| {
         words::exactly(context.heard, || {
             if let Some(found) = web::apps::offered_choice(input, context) {
-                return Some(("open-app", found));
+                let entry = REGISTRY.iter().find(|entry| entry.id == "open-app")?;
+                return Some(Candidate {
+                    id: "open-app",
+                    found,
+                    priority: entry.priority,
+                    number: entry.number,
+                });
             }
-            let mut best: Option<(&'static str, Found, i32, u32)> = None;
+            let mut best: Option<Candidate> = None;
             for (id, matcher) in matchers() {
                 if answering.is_some_and(|asked| asked != id) {
                     continue;
@@ -211,49 +269,66 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
                     continue;
                 }
                 found.score = found.score.min(1.0);
-                let beats = best.as_ref().is_none_or(|(_, other, priority, number)| {
-                    if (found.score - other.score).abs() > 1e-9 {
-                        found.score > other.score
-                    } else if entry.priority != *priority {
-                        entry.priority > *priority
-                    } else {
-                        entry.number < *number
-                    }
-                });
-                if beats {
-                    best = Some((id, found, entry.priority, entry.number));
+                let candidate = Candidate {
+                    id,
+                    found,
+                    priority: entry.priority,
+                    number: entry.number,
+                };
+                if best.as_ref().is_none_or(|other| candidate.beats(other)) {
+                    best = Some(candidate);
                 }
             }
-            best.map(|(id, found, _, _)| (id, found))
+            best
         })
     };
     let mut best = read(&input);
     let mut used = None;
-    let sure = |found: &Option<(&str, Found)>| found.as_ref().is_some_and(|f| f.1.score >= SURE);
+    let sure = |found: &Option<Candidate>| found.as_ref().is_some_and(|c| c.found.score >= SURE);
     if !sure(&best) {
-        // An answer to a question is never sure ("five"): when nothing reads the words as they are, the asking command's
-        // answer is taken.
-        let waiting = best.is_none().then(|| asking(context)).flatten();
-        // Without the greeting first, and without "now" only if that is not enough: a note said after a greeting keeps
-        // its "now".
-        let greeted = js::replace_first(&GREETING, &input.text, "");
-        for bare in [greeted.clone(), js::replace_first(&NOW_AFTER, &greeted, "")] {
-            if bare == input.text || bare.is_empty() {
-                continue;
-            }
-            let plain = Input {
-                raw: input.raw.clone(),
-                tokens: bare.split(' ').map(str::to_string).collect(),
-                text: bare,
+        // What a greeting was said before is read as if said without it, the capitals kept: "hey, remind me the code is
+        // 48291" asks when, and keeps its words.
+        let raw = js::replace_first(&GREETING, &input.raw, "");
+        let mut base = if raw != input.raw {
+            normalize::normalize(&raw)
+        } else {
+            input.clone()
+        };
+        // A greeting after the wake phrase ("hey beekeeper, alright, …") is in what is read.
+        if js::test(&GREETING, &base.text) {
+            let text = js::replace_first(&GREETING, &base.text, "");
+            base = Input {
+                raw: base.raw,
+                ..normalize::normalize(&text)
             };
-            let again = read(&plain);
-            if sure(&again) || again.as_ref().is_some_and(|(id, _)| waiting == Some(*id)) {
-                (best, used) = (again, Some(plain));
-                break;
+        }
+        if base.text.is_empty() {
+            base = input.clone();
+        }
+        // On a tie the words without the greeting are taken: an answer ("hey, buy milk") is saved without it.
+        if base.text != input.text
+            && let Some(again) = read(&base)
+            && best.as_ref().is_none_or(|best| !best.beats(&again))
+        {
+            (best, used) = (Some(again), Some(base.clone()));
+        }
+        // "now" is read off only if that is not enough, and then only to be sure or to answer a question ("five now"): a
+        // note keeps its "now".
+        let bare = js::replace_first(&NOW_AFTER, &base.text, "");
+        if !sure(&best) && bare != base.text && !bare.is_empty() {
+            let plain = Input {
+                raw: base.raw.clone(),
+                ..normalize::normalize(&bare)
+            };
+            if let Some(again) = read(&plain)
+                && (again.found.score >= SURE
+                    || (best.is_none() && asking(context) == Some(again.id)))
+            {
+                (best, used) = (Some(again), Some(plain));
             }
         }
     }
-    best.map(|(id, found)| Intent {
+    best.map(|Candidate { id, found, .. }| Intent {
         id,
         score: found.score,
         slots: found.slots,
@@ -269,6 +344,6 @@ pub(crate) fn without_greeting_and_now(text: &str) -> String {
 patterns! {
     // Greetings before a request ("hey there, open chrome"), and "now" after it ("take a screenshot now"): read without
     // them when no command is sure with them.
-    GREETING = r"^(?:(?:hey|hi|hello|yo|alright|all right)(?: there)?[\s,]+)+";
+    GREETING = r"(?i)^\s*(?:(?:hey|hi|hello|yo|alright|all right)(?:\s+there)?[\s,]+)+";
     NOW_AFTER = r"\s+now$";
 }

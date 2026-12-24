@@ -125,18 +125,11 @@ pub(super) fn rung_alarm(words: &str, run: &Run) -> Option<Outcome> {
         "No alarm is ringing"
     };
     let detail = match (snooze, next) {
-        (true, _) => "Say \"set an alarm in 10 minutes\" instead.".to_string(),
-        (false, None) => "Say \"set an alarm for 7 am\" to add one.".to_string(),
-        (false, Some(next)) => format!(
-            "Your next alarm is {}. Say \"cancel the alarm\" to turn it off.",
-            at_phrase(next.ends_at, run)
-        ),
+        (true, _) => "Say \"set an alarm in 10 minutes\".".to_string(),
+        (false, None) => "Say \"set an alarm for 7 am\".".to_string(),
+        (false, Some(next)) => format!("Next alarm {}.", at_phrase(next.ends_at, run)),
     };
-    let speech = if snooze {
-        format!("{title}. {detail}")
-    } else {
-        format!("{title}.")
-    };
+    let speech = format!("{title}.");
     let card = run.status("neutral", "alarm", title, Some(&detail));
     Some(run.reply(card, speech, 5000))
 }

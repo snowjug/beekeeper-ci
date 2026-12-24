@@ -4,6 +4,7 @@ import { Card } from '@renderer/components/Card';
 import { Icon, type IconName } from '@renderer/components/Icon';
 import { Orb } from '@renderer/components/Orb';
 import type { OrbState } from '@renderer/components/orbMath';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useReduceMotion } from '@renderer/motion/useMotionPrefs';
 import { staggerContainer, staggerItem } from '@renderer/motion/variants';
 import type { HotkeyId } from '@shared/ipc/types';
@@ -77,7 +78,9 @@ export function DoneScreen({ direction, summary, hotkeys }: DoneScreenProps) {
           You’re <span className="bk-brand-text">all set</span>
         </>
       }
-      description="Change anything later in Settings."
+      description={
+        inNativeApp() ? 'Say “help” to see what you can ask.' : 'Change anything later in Settings.'
+      }
     >
       <Card index={1} lift={false} className="mt-4 w-full max-w-[560px] text-left">
         <ul aria-label="Setup summary" className="divide-y divide-line px-4">
@@ -103,7 +106,7 @@ export function DoneScreen({ direction, summary, hotkeys }: DoneScreenProps) {
         aria-label="Things to try"
         className="flex flex-wrap items-center justify-center gap-2.5"
       >
-        {TRY_THESE.map((item) => (
+        {TRY_THESE.filter((item) => !(inNativeApp() && item.icon === 'circle')).map((item) => (
           <motion.li key={item.label} variants={staggerItem}>
             <Pill icon={item.icon}>{item.label}</Pill>
           </motion.li>

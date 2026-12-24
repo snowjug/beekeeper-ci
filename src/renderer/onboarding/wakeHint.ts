@@ -1,3 +1,4 @@
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import type { WorkerStatus } from '@shared/ipc/types';
 import { shownWakePhrase } from '@shared/wake/phrase';
 import type { NoticeTone } from './components/Notice';
@@ -36,6 +37,15 @@ export function describeWakeHint({
         text: wakeWord
           ? 'Saved. It starts listening as soon as the voice model is ready.'
           : 'Needs the voice model, which is downloading.',
+      };
+    }
+    // The Rust app has no settings window: turning the switch on is what downloads the model.
+    if (inNativeApp()) {
+      return {
+        tone: 'info',
+        text: wakeWord
+          ? 'The small offline model is missing: turn this off and on to download it.'
+          : 'Turning it on downloads the small offline model.',
       };
     }
     return {

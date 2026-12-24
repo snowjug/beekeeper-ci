@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from 'react';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController, useStudio } from './context';
 import { Menu, type MenuEntry } from './Menu';
 import { ToolButton } from './ui';
@@ -28,33 +29,38 @@ export function Toolbar({ disabled }: { disabled: boolean }) {
   const controller = useController();
   const actions = useStudio((state) => state.actions);
   const scrollable = useStudio((state) => (state.session?.scrollable ?? false) && !state.edited);
+  // The Rust app does not pin yet, and shares a picture only by showing it in its folder.
+  const native = inNativeApp();
 
-  const shareEntries: MenuEntry[] = [
-    {
-      id: 'share-file',
-      label: 'Copy as file',
-      icon: 'copy',
-      onSelect: () => void controller.share('file'),
-    },
-    {
-      id: 'share-open-with',
-      label: 'Open with…',
-      icon: 'external',
-      onSelect: () => void controller.share('openWith'),
-    },
-    {
-      id: 'share-reveal',
-      label: 'Show in folder',
-      icon: 'folder',
-      onSelect: () => void controller.share('reveal'),
-    },
-    {
-      id: 'share-mail',
-      label: 'Email…',
-      icon: 'mail',
-      onSelect: () => void controller.share('mail'),
-    },
-  ];
+  const reveal: MenuEntry = {
+    id: 'share-reveal',
+    label: 'Show in folder',
+    icon: 'folder',
+    onSelect: () => void controller.share('reveal'),
+  };
+  const shareEntries: MenuEntry[] = native
+    ? [reveal]
+    : [
+        {
+          id: 'share-file',
+          label: 'Copy as file',
+          icon: 'copy',
+          onSelect: () => void controller.share('file'),
+        },
+        {
+          id: 'share-open-with',
+          label: 'Open with…',
+          icon: 'external',
+          onSelect: () => void controller.share('openWith'),
+        },
+        reveal,
+        {
+          id: 'share-mail',
+          label: 'Email…',
+          icon: 'mail',
+          onSelect: () => void controller.share('mail'),
+        },
+      ];
 
   return (
     <div
@@ -83,14 +89,16 @@ export function Toolbar({ disabled }: { disabled: boolean }) {
           onClick={() => void controller.scrollCapture()}
         />
       ) : null}
-      <ToolButton
-        icon="pin"
-        label="Pin to screen"
-        status={actions.pin}
-        disabled={disabled}
-        testId="toolbar-pin"
-        onClick={() => void controller.pin()}
-      />
+      {native ? null : (
+        <ToolButton
+          icon="pin"
+          label="Pin to screen"
+          status={actions.pin}
+          disabled={disabled}
+          testId="toolbar-pin"
+          onClick={() => void controller.pin()}
+        />
+      )}
       <ToolButton
         icon="copy"
         label="Copy"

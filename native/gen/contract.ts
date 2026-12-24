@@ -46,7 +46,7 @@ import { HTTP_STATUSES, WINDOW_CODES, WINDOW_NAMES, WINDOW_WORDS } from '../../s
 import { parseStoredSettings, SettingsSchema } from '../../src/shared/settings';
 import { KEYS_SAVED, SETTINGS_FIELDS } from '../../src/shared/settingsViews';
 import { MAX_TRANSCRIBE_SECONDS } from '../../src/shared/ipc/areas/speech.contract';
-import { SPEECH_PACK_IDS, SPEECH_PACKS } from '../../src/shared/speech/packs';
+import { SPEECH_PACKS } from '../../src/shared/speech/packs';
 import { detectLanguage } from '../../src/shared/speech/text';
 import { NATURAL_VOICES } from '../../src/shared/speech/voices';
 import {
@@ -374,17 +374,10 @@ export default {
   },
   // The speech model of the wake word, which the Electron app downloads.
   'wake-model': modelManifest,
-  // The speech packs (what each needs on disk), the natural voices and the longest recording taken.
+  // The catalog of the speech packs (where each comes from and what it needs on disk), the natural voices and the longest
+  // recording taken.
   speech: {
-    packs: Object.fromEntries(
-      SPEECH_PACK_IDS.map((id) => {
-        const spec = SPEECH_PACKS[id];
-        const files = spec.archive
-          ? Object.entries(spec.archive.files).map(([name, bytes]) => ({ name, bytes }))
-          : (spec.files ?? []).map(({ name, bytes }) => ({ name, bytes }));
-        return [id, files];
-      }),
-    ),
+    packs: SPEECH_PACKS,
     voices: NATURAL_VOICES.map(({ id, sid }) => ({ id, sid })),
     maxTranscribeSeconds: MAX_TRANSCRIBE_SECONDS,
   },
@@ -393,12 +386,19 @@ export default {
   // The letters that are matched as the letters they are forms of (asMatched), and the "never" rules' cases.
   'letter-forms': LETTER_FORMS,
   'guardian-cases': guardianCases(),
-  'command-registry': allCommands.map(({ id, number, priority = 0, sendsWords = false }) => ({
-    id,
-    number,
-    priority,
-    sendsWords,
-  })),
+  'command-registry': allCommands.map(
+    ({ id, number, priority = 0, sendsWords = false, group, title, icon, examples }) => ({
+      id,
+      number,
+      priority,
+      sendsWords,
+      group,
+      title,
+      icon,
+      // What "what can you do" shows of it.
+      examples: examples.slice(0, 3),
+    }),
+  ),
   'command-cases': commandCases(),
   'keeps-cases': keepsCases(),
   // The places that "what time is it in ..." knows.

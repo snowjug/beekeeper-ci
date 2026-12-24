@@ -34,6 +34,7 @@ fn unpacks_the_pinned_archive_once() {
         file_name: "model.tar.gz".into(),
         archive_root: "vosk-x".into(),
         sha256,
+        ..WAKE_MODEL.clone()
     };
     let into = dir.join("models");
 

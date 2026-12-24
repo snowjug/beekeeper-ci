@@ -1,5 +1,6 @@
 //! Capture Studio's window: the Electron app's page over the screen that was taken, with the picture in memory.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard, Once, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -11,7 +12,9 @@ use beekeeper_core::bar::{HideReason, Rect, pick_screen};
 use beekeeper_core::scroll::engine::ScrollEnd;
 use beekeeper_core::scroll::service::{Outcome, Shown, Target, capture};
 use beekeeper_core::security::own_page;
-use beekeeper_core::studio::{Dismiss, Session, Taken, hand_over, keep_long, new_capture, result};
+use beekeeper_core::studio::{
+    Dismiss, Session, Taken, hand_over, keep_long, new_capture, result, save_chosen,
+};
 use beekeeper_platform::{SystemPlatform, picture_of, stopping};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
@@ -20,6 +23,7 @@ use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
+use tauri_plugin_dialog::DialogExt as _;
 
 use crate::desk::{self, Desk};
 use crate::shell::{self, Shell};
@@ -398,6 +402,65 @@ fn edit(input: &Value) -> Option<Vec<u8>> {
     )
 }
 
+/// Capture Studio's file names, as the Electron app's ("Beekeeper 2026-12-24 15.30.00").
+fn stem() -> String {
+    Local::now()
+        .format("Beekeeper %Y-%m-%d %H.%M.%S")
+        .to_string()
+}
+
+/// "Save as": the system's dialog, on top of the preview, which does not close meanwhile. The Studio is not locked while
+/// it is open.
+fn save_as(app: &AppHandle, input: &Value) -> Value {
+    let (png, written) = {
+        let studio = app.state::<Studio>();
+        let open = studio.lock();
+        let Some(open) = open
+            .as_ref()
+            .filter(|open| input["sessionId"] == open.session.id.as_str())
+        else {
+            return result(false, "That screenshot is closed.");
+        };
+        let edit = edit(input);
+        let Some(png) = open.session.shown(edit.as_deref()) else {
+            return result(false, "That image could not be used.");
+        };
+        let written = open.session.written(edit.is_some()).map(PathBuf::from);
+        (png, written)
+    };
+    let _held = Held::new(app);
+    let suggested = written.or_else(|| {
+        let folders = app.state::<SystemPlatform>().capture_folders();
+        Some(folders.first()?.join(format!("{}.png", stem())))
+    });
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Save screenshot")
+        .add_filter("PNG image", &["png"]);
+    if let Some(folder) = suggested.as_deref().and_then(Path::parent) {
+        dialog = dialog.set_directory(folder);
+    }
+    if let Some(name) = suggested.as_deref().and_then(Path::file_name) {
+        dialog = dialog.set_file_name(name.to_string_lossy());
+    }
+    if let Some(window) = app.get_webview_window(STUDIO) {
+        dialog = dialog.set_parent(&window);
+    }
+    // Cancelled: nothing is said.
+    let Some(chosen) = dialog
+        .blocking_save_file()
+        .and_then(|chosen| chosen.into_path().ok())
+    else {
+        return json!({ "ok": false });
+    };
+    save_chosen(
+        &png,
+        &chosen.to_string_lossy(),
+        app.state::<SystemPlatform>().inner(),
+    )
+}
+
 /// The buttons that read or write files and the clipboard.
 pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, String> {
     let platform = app.state::<SystemPlatform>();
@@ -407,7 +470,8 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
         "studio:assist" => json!({
             "ok": false, "task": input["task"], "message": "Not in this version yet."
         }),
-        "studio:copy" | "studio:save" | "studio:delete" | "studio:share" => {
+        "studio:save" if input["saveAs"] == true => save_as(app, input),
+        "studio:copy" | "studio:save" | "studio:delete" | "studio:share" | "studio:wallpaper" => {
             let studio = app.state::<Studio>();
             let mut open = studio.lock();
             let Some(open) = open
@@ -417,14 +481,16 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
                 return Ok(result(false, "That screenshot is closed."));
             };
             let edit = edit(input);
-            let stem = Local::now()
-                .format("Beekeeper %Y-%m-%d %H.%M.%S")
-                .to_string();
+            let stem = stem();
             match channel {
                 "studio:copy" => open.session.copy(edit.as_deref(), platform.inner()),
-                "studio:save" if input["saveAs"] == true => not_yet(),
                 "studio:save" => open.session.save(edit.as_deref(), &stem, platform.inner()),
                 "studio:delete" => open.session.delete(platform.inner()),
+                "studio:wallpaper" => {
+                    let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
+                    open.session
+                        .wallpaper(edit.as_deref(), &stamp, platform.inner())
+                }
                 _ if input["target"] == "reveal" => {
                     open.session
                         .reveal(edit.as_deref(), &stem, platform.inner())
@@ -433,7 +499,7 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
             }
         }
         "studio:scroll" => scroll(app, input),
-        "studio:pin" | "studio:wallpaper" | "studio:copyText" | "studio:searchText" => not_yet(),
+        "studio:pin" | "studio:copyText" | "studio:searchText" => not_yet(),
         "capture:start" => {
             take(app)?;
             Value::Null
@@ -541,9 +607,7 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
 
 /// The long picture of a scroll capture, saved and copied as the settings say.
 fn open_long(app: &AppHandle, picture: &Picture, settings: &Value, ended: &dyn Fn() -> bool) {
-    let stem = Local::now()
-        .format("Screenshot %Y-%m-%d %H-%M-%S")
-        .to_string();
+    let stem = stem();
     let platform = app.state::<SystemPlatform>();
     let kept = keep_long(settings, platform.inner(), &stem, picture, &|| {
         app.state::<Shell>().read_only()
@@ -572,9 +636,7 @@ fn take(app: &AppHandle) -> Result<(), String> {
     };
     let shell = app.state::<Shell>();
     let settings = shell.settings();
-    let stem = Local::now()
-        .format("Screenshot %Y-%m-%d %H-%M-%S")
-        .to_string();
+    let stem = stem();
     let taken = stopping(ended.clone(), || {
         new_capture(
             &settings,

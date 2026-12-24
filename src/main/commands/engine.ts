@@ -23,7 +23,7 @@ const SCORE_EPSILON = 1e-9;
 /** A score from which a command is sure of the words. */
 const SURE_SCORE = 0.9;
 /** Greetings before a request ("hey there, open chrome"), and "now" after it ("take a screenshot now"): read without them when no command is sure with them. */
-export const GREETING = /^(?:(?:hey|hi|hello|yo|alright|all right)(?: there)?[\s,]+)+/;
+export const GREETING = /^\s*(?:(?:hey|hi|hello|yo|alright|all right)(?:\s+there)?[\s,]+)+/i;
 export const NOW = /\s+now$/;
 
 function beats(
@@ -82,17 +82,28 @@ export function createCommandEngine(options: CommandEngineOptions): CommandEngin
       let best = read(input);
       let used = input;
       if (best === null || best.score < SURE_SCORE) {
-        // An answer to a question is never sure ("five"): when nothing reads the words as they are, the asking command's answer is taken.
-        const waiting = best === null ? asking(ctx) : undefined;
-        // Without the greeting first, and without "now" only if that is not enough: a note said after a greeting keeps its "now".
-        const greeted = input.text.replace(GREETING, '');
-        for (const bare of [greeted, greeted.replace(NOW, '')]) {
-          if (bare === input.text || bare === '') continue;
-          const plain = { raw: input.raw, text: bare, tokens: bare.split(' ') };
+        // What a greeting was said before is read as if said without it, the capitals kept: "hey, remind me the code is 48291" asks when, and keeps its words.
+        const raw = input.raw.replace(GREETING, '');
+        let base = raw !== input.raw ? normalizeInput(raw) : input;
+        // A greeting after the wake phrase ("hey beekeeper, alright, …") is in what is read.
+        if (GREETING.test(base.text)) {
+          base = { ...normalizeInput(base.text.replace(GREETING, '')), raw: base.raw };
+        }
+        if (base.text === '') base = input;
+        if (base.text !== input.text) {
+          const again = read(base);
+          // On a tie the words without the greeting are taken: an answer ("hey, buy milk") is saved without it.
+          if (again !== null && (best === null || !beats(best, again)))
+            [best, used] = [again, base];
+        }
+        // "now" is read off only if that is not enough, and then only to be sure or to answer a question ("five now"): a note keeps its "now".
+        const bare = base.text.replace(NOW, '');
+        if ((best === null || best.score < SURE_SCORE) && bare !== base.text && bare !== '') {
+          const plain = { ...normalizeInput(bare), raw: base.raw };
           const again = read(plain);
-          if (again === null || (again.score < SURE_SCORE && again.module !== waiting)) continue;
-          [best, used] = [again, plain];
-          break;
+          const answers = best === null && again?.module === asking(ctx);
+          if (again !== null && (again.score >= SURE_SCORE || answers))
+            [best, used] = [again, plain];
         }
       }
       return best === null

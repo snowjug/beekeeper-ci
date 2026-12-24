@@ -137,6 +137,47 @@ pub trait Platform {
     fn apps_unlisted(&self) -> Option<SystemError> {
         None
     }
+    /// Saves a picture of Capture Studio as `save_picture` does, but into the folder set for screenshots when it can.
+    fn save_capture(&self, stem: &str, png: &[u8]) -> Result<String, SystemError> {
+        self.save_picture(stem, png)
+    }
+    /// Writes a file that the user chose in the system's own "Save as" dialog, over one that is there.
+    fn save_picture_at(&self, _path: &str, _png: &[u8]) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "A file can't be written here.",
+        ))
+    }
+    /// Makes the picture the desktop's background ("Set as wallpaper"); `stamp` ("20261224-153000") names the file that
+    /// is kept of it.
+    fn set_wallpaper(&self, _png: &[u8], _stamp: &str) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "The wallpaper can't be set here.",
+        ))
+    }
+    /// Deletes everything in the Recycle Bin (the Trash) for good, unless `go_on` says no right before: what may take a
+    /// while comes first, and read-only mode may be switched on meanwhile.
+    fn empty_bin(&self, _go_on: &dyn Fn() -> bool) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "The bin can't be emptied here.",
+        ))
+    }
+    /// Shuts down, restarts or puts the PC to sleep at once.
+    fn power(&self, _action: PowerAction) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "That can't be done here.",
+        ))
+    }
+    /// Opens the system's settings at a page.
+    fn open_settings_page(&self, _page: SettingsPage) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Open your system settings.",
+        ))
+    }
     /// Plays, pauses, stops or skips what plays.
     fn control_media(&self, _action: MediaAction) -> Result<MediaOutcome, SystemError> {
         Err(SystemError::new(
@@ -180,6 +221,10 @@ pub trait Platform {
     }
     /// Tells the user outside the bar, which may have dropped the request: a notification of the system.
     fn notify(&self, _title: &str, _body: &str) {}
+    /// Opens the first-run screen, the app's settings so far ("open settings"); false where the app has none.
+    fn open_setup(&self) -> bool {
+        false
+    }
     /// Starts a dictation ("start dictation"); false where the app has none.
     fn start_dictation(&self) -> bool {
         false
@@ -234,6 +279,22 @@ pub struct Picture {
     pub shows: Option<Shown>,
     /// The latest capture for Capture Studio that had been asked for when it was taken.
     pub asked: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerAction {
+    Shutdown,
+    Restart,
+    Sleep,
+}
+
+/// The system's settings pages that requests name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsPage {
+    Wifi,
+    Bluetooth,
+    Display,
+    Sound,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
