@@ -1918,7 +1918,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   clear them and bring one back with the Up arrow, and the settings window may clear them. What a cleared history or a
   deleted row said, and what was said in a private session once it ends, is forgotten by the follow-ups too ("copy that",
   "repeat that", a question that waits). The Clear buttons of the history (in the bar and in Settings > Privacy) and of
-  the notes (Settings > Privacy) also delete the Electron app's copy.
+  the notes (Settings > Privacy) also delete the Electron app's copy. A command said three times or more, and never gone
+  on from, ends as soon as you stop: this is read from that saved history alone, so not in a private session or with
+  history off, and clearing it forgets it.
 - It starts at sign-in only while `general.startWithWindows` is on (the switch of the settings window or of the tray,
   shared with the Electron app), in a release build, under its own name ("Beekeeper Rust"): in your Run key on Windows,
   in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; off, the entry is removed. No other page can change it.
