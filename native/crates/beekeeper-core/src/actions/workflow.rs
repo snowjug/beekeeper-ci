@@ -5,8 +5,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
-use super::confirm::{self, Done};
-use super::{Outcome, Run, changes, model};
+use super::{Outcome, Run, changes, model, steps};
 use crate::commands::normalize::normalize;
 use crate::commands::{Context, Intent};
 use crate::smart::guard::{self, Say};
@@ -28,12 +27,30 @@ fn shown_as_it_is(line: &str) -> bool {
         })
 }
 
+/// What came of a workflow's phrase.
+#[derive(Default)]
+pub(super) struct Ran {
+    pub outcome: Outcome,
+    /// The step whose turn it is, and what "copy that" means after them.
+    pub step: Option<Intent>,
+    pub answer: Option<String>,
+}
+
+impl From<Outcome> for Ran {
+    fn from(outcome: Outcome) -> Self {
+        Self {
+            outcome,
+            ..Self::default()
+        }
+    }
+}
+
 pub(super) fn asked(
     words: &str,
     settings: &Value,
     private: &dyn Fn() -> bool,
     run: &Run,
-) -> Option<Outcome> {
+) -> Option<Ran> {
     if settings["workflows"]["enabled"] != true {
         return None;
     }
@@ -53,7 +70,7 @@ pub(super) fn asked(
         Err(why) => return Some(told(&refused, &why, run)),
     };
     if (run.read_only)() && steps.iter().any(|(id, slots)| changes(id, slots)) {
-        return Some(run.read_only_answer());
+        return Some(run.read_only_answer().into());
     }
     let mut vetted = Vec::new();
     let mut list = Vec::new();
@@ -104,10 +121,10 @@ pub(super) fn asked(
         .ask_to_run(&format!("Run \"{name}\"?"), &lines.join("\n"))
     {
         let card = run.status("neutral", "stop", "Cancelled", None);
-        return Some(Outcome {
+        return Some(Ran::from(Outcome {
             cards: vec![card],
             ..Outcome::default()
-        });
+        }));
     }
     // The window may have been open a while.
     if private() {
@@ -130,41 +147,41 @@ pub(super) fn asked(
         last_answer: run.last_answer.clone(),
         ..*run
     };
-    Some(ran(words, &vetted, &run))
+    Some(ran(words, vetted, &run))
 }
 
-/// The steps that the window's yes was for, done in turn.
-fn ran(words: &str, steps: &[(&'static str, Value)], run: &Run) -> Outcome {
-    let (tone, icon, title, detail) = match confirm::run_steps(words, steps, false, run) {
-        Done::Executed(Some(card)) => {
-            return Outcome {
-                cards: vec![card],
-                pin: true,
-                ..Outcome::default()
+/// The steps that the window's yes was for, done in turn as commands said together are, each with its cards.
+fn ran(words: &str, steps: Vec<(&'static str, Value)>, run: &Run) -> Ran {
+    let steps: Vec<(String, Intent)> = steps
+        .into_iter()
+        .map(|(id, slots)| {
+            let intent = Intent {
+                id,
+                score: 1.0,
+                slots,
+                input: normalize(id),
             };
-        }
-        Done::Executed(None) => ("success", "check", "Done", None),
-        Done::Failed(why) => ("error", "error", "That did not work", Some(why)),
-        Done::Stopped => (
-            "neutral",
-            "stop",
-            "Stopped",
-            Some("Nothing more was done.".to_string()),
-        ),
-    };
-    Outcome {
-        cards: vec![run.status(tone, icon, title, detail.as_deref())],
-        pin: true,
-        ..Outcome::default()
+            (words.to_string(), intent)
+        })
+        .collect();
+    let done = steps::one_by_one(&steps, run);
+    let mut outcome = done.outcome;
+    // Each step's card stays to be read.
+    outcome.pin |= outcome.cards.len() > 1;
+    outcome.close_now &= !outcome.pin;
+    Ran {
+        outcome,
+        step: steps.into_iter().nth(done.turn).map(|(_, step)| step),
+        answer: done.answer,
     }
 }
 
-fn told(title: &str, why: &str, run: &Run) -> Outcome {
+fn told(title: &str, why: &str, run: &Run) -> Ran {
     let card = run.status("warning", "warning", title, Some(why));
-    Outcome {
+    Ran::from(Outcome {
         cards: vec![card],
         speech: Some(format!("{title}. {why}")),
         pin: true,
         ..Outcome::default()
-    }
+    })
 }

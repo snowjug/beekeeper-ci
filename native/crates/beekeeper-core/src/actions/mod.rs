@@ -493,7 +493,11 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
             done.outcome
         }
         (None, None) if expired => open::expired_choice(&run),
-        (None, None) if saved.is_some() => saved.take().unwrap_or_default(),
+        (None, None) if saved.is_some() => {
+            let ran = saved.take().unwrap_or_default();
+            (chosen, steps_said) = (ran.step, ran.answer);
+            ran.outcome
+        }
         // No command: a ringing alarm's "stop", else the user's model, else a search.
         (None, None) if intent.is_none() => {
             scheduled::rung_alarm(read, &run).unwrap_or_else(|| {
