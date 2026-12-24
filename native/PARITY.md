@@ -158,6 +158,7 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Switch to an app, close this window                      | done (macOS: switching only)          |
 | Repeat that, copy that, system info, dark mode           | done (Linux dark mode: GNOME)         |
 | "open that in brave" after a search, video or site       | done (not in the Electron app)        |
+| "no, in brave", "brave mein" right after one             | done (not in the Electron app)        |
 | Two or three commands at once ("mute and lock my pc")    | done (not in the Electron app)        |
 | Shut down, restart, sleep                                | done (asks, then 10 s to cancel)      |
 | Empty the Recycle Bin                                    | done (asks first)                     |
