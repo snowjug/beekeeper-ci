@@ -207,6 +207,42 @@ fn the_briefing_says_the_day_the_weather_what_is_due_today_and_the_notes() {
 }
 
 #[test]
+fn the_briefing_takes_no_other_days_forecast_and_calls_no_unread_day_clear() {
+    // Today came without its values: tomorrow's are not said for it.
+    let gap = Web {
+        gap: Some(0),
+        ..Web::default()
+    };
+    let briefing = ask_about(
+        "briefing",
+        &gap,
+        &Mutex::default(),
+        &Mutex::default(),
+        &Mutex::default(),
+        json!({}),
+    );
+    let speech = briefing.speech.unwrap();
+    assert!(speech.contains("it's 19 degrees"), "{speech}");
+    assert!(!speech.contains("high of"), "{speech}");
+
+    let offline = Web {
+        offline: true,
+        ..Web::default()
+    };
+    let unread = ask_about(
+        "briefing",
+        &offline,
+        &Mutex::default(),
+        &Mutex::new(TimerBook::unreadable()),
+        &Mutex::default(),
+        json!({}),
+    );
+    let speech = unread.speech.unwrap();
+    assert!(!speech.contains("looks clear"), "{speech}");
+    assert!(speech.contains("couldn't read your timers"), "{speech}");
+}
+
+#[test]
 fn a_named_place_and_a_question_about_rain() {
     let web = Web::default();
     let cache = Mutex::new(WeatherCache::default());
