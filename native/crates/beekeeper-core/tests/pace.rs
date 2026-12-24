@@ -26,11 +26,6 @@ fn a_complete_step_acts_as_soon_as_the_speaker_stops() {
         "pause",
         "next song",
         "brightness up",
-        "what time is it",
-        "What time is it?",
-        "take a screenshot",
-        "Take a screenshot.",
-        "lock my pc",
         "open youtube in brave browser",
         "open youtube in chrome",
     ] {
@@ -43,6 +38,11 @@ fn what_may_go_on_waits_a_moment() {
     for text in [
         "open notepad",
         "open youtube",
+        // "… in London", "… of this window", a "lock" that goes on: a breath must not cut them.
+        "What time is it?",
+        "take a screenshot",
+        "lock",
+        "lock my pc",
         "set volume to fifty",
         "set a timer for five minutes",
         "what time is it in london",
