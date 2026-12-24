@@ -451,6 +451,8 @@ pub fn ipc(
         | "circle:stopTranslate" => {
             circle::quick(app.app_handle(), &channel, &input).unwrap_or(Value::Null)
         }
+        // Here, so that its turn is taken in the order it came: a stop or a later question ends it.
+        "circle:askAi" => circle::ask_ai(app.app_handle(), &input)?,
         "dictation:ready" => {
             dictation::ready(app.app_handle());
             Value::Null
