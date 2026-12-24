@@ -44,11 +44,12 @@ use windows_sys::Win32::UI::Shell::{
     SHQueryRecycleBinW, ShellExecuteW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetCursorPos,
-    GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW, SC_CLOSE,
-    SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SW_RESTORE, SW_SHOWNORMAL,
-    SetForegroundWindow, ShowWindow, SystemParametersInfoW, WM_CLOSE, WM_SYSCOMMAND,
+    EnumChildWindows, EnumWindows, GUITHREADINFO, GW_OWNER, GWL_EXSTYLE, GetClassNameW,
+    GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindow, GetWindowLongW,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
+    IsWindowVisible, PostMessageW, SC_CLOSE, SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE,
+    SPIF_UPDATEINIFILE, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow,
+    SystemParametersInfoW, WM_CLOSE, WM_SYSCOMMAND,
 };
 
 use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
@@ -494,8 +495,27 @@ pub(crate) fn front_window() -> Option<Front> {
         id: window as u64,
         pid,
         name: process_name(pid).unwrap_or_else(|| "it".to_string()),
+        focus: focused(window) as u64,
     })
 }
+
+/// The window that has the keys in the thread of `window` (an edit box, say), or `window` itself.
+fn focused(window: HWND) -> HWND {
+    // SAFETY: a window that may be gone, for which this gives 0.
+    let thread = unsafe { GetWindowThreadProcessId(window, std::ptr::null_mut()) };
+    // SAFETY: a plain struct, for which all zeros is a value.
+    let mut info: GUITHREADINFO = unsafe { std::mem::zeroed() };
+    info.cbSize = size_of::<GUITHREADINFO>() as u32;
+    // SAFETY: the struct with its size set.
+    let told = unsafe { GetGUIThreadInfo(thread, &mut info) } != 0;
+    if told && !info.hwndFocus.is_null() {
+        info.hwndFocus
+    } else {
+        window
+    }
+}
+
+pub(crate) use crate::windows_selection::selected_text;
 
 /// Posts the window what its close button posts.
 pub(crate) fn close_front(front: &Front) -> Result<(), SystemError> {

@@ -257,6 +257,10 @@ pub trait Platform {
     fn front_app(&self) -> Option<String> {
         None
     }
+    /// The text selected in the noted window, while the note is fresh; the clipboard is not touched.
+    fn selected_text(&self) -> Option<String> {
+        None
+    }
     /// Asks the noted window to close, as its close button does: its program's name. The error says why not.
     fn close_noted(&self) -> Result<String, SystemError> {
         Err(SystemError::new(

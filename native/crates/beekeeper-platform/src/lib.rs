@@ -39,6 +39,8 @@ mod windows_media;
 #[cfg(windows)]
 mod windows_scroll;
 #[cfg(windows)]
+mod windows_selection;
+#[cfg(windows)]
 mod windows_shell;
 #[cfg(windows)]
 mod windows_theme;
@@ -133,6 +135,9 @@ pub(crate) struct Front {
     pub pid: u32,
     /// Its program's name.
     pub name: String,
+    /// The window inside it that had the keys (Windows: an edit box, say), else `id`.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub focus: u64,
 }
 
 /// Takes Beekeeper's own windows off the screen while a picture is taken; what it returns brings them back.
@@ -426,6 +431,17 @@ impl Platform for SystemPlatform {
             .as_ref()
             .filter(|(_, noted)| noted.elapsed() < NOTE_LIFETIME)
             .map(|(front, _)| front.name.trim_end_matches(".exe").to_string())
+    }
+
+    fn selected_text(&self) -> Option<String> {
+        let (window, focus) = {
+            let front = self.front.lock().unwrap_or_else(PoisonError::into_inner);
+            front
+                .as_ref()
+                .filter(|(_, noted)| noted.elapsed() < NOTE_LIFETIME)
+                .map(|(front, _)| (front.id, front.focus))?
+        };
+        os::selected_text(window, focus)
     }
 
     fn close_noted(&self) -> Result<String, SystemError> {
