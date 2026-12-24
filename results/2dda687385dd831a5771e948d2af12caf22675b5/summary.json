@@ -1,0 +1,46 @@
+{
+  "source": "d9b3a1e2923c0c81af949fea67c228761c6bb37b",
+  "mode": "full",
+  "ok": false,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "success",
+    "windows": "success",
+    "installer": "success",
+    "e2e": "failure"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/51575755014",
+  "failures": [
+    {
+      "step": "e2e",
+      "file": "tests/e2e/scroll-capture.spec.ts",
+      "count": 1,
+      "tests": [
+        "takes the whole of a web page with a sticky header and a fixed footer: Error: expect(locator).toBeVisible() failed | Locator: getByTestId('studio-tall') | Expected: visible | Error: Target page, context or browser has been closed | Call log: | - Expect \"toBeVisible\" getByTestId('studio-tall') with timeout 15000ms"
+      ]
+    }
+  ],
+  "e2e": {
+    "startTime": "2026-12-24T11:47:06.715Z",
+    "duration": 1404145.01,
+    "expected": 152,
+    "skipped": 4,
+    "unexpected": 1,
+    "flaky": 0
+  },
+  "skipped": [
+    "basics.spec.ts: sets, raises, mutes and unmutes the volume (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: sets the brightness (This screen has no software brightness)",
+    "basics.spec.ts: \"set volume to thirty\" sets it (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: \"set brightness to forty\" sets it (This screen has no software brightness)"
+  ],
+  "native": [
+    "== said\r\nwake_ms\tpartial_ms\tlikely_ms\tend_ms\twait_ms\tdecode_ms\tcommand\twords\tfile\r\nloaded in 3189 ms\r\n-\t929\t189\t300\t300\t129\tdatetime\tWhat time is it?\tD:\\a\\_temp\\bench\\said\\10.wav\r\n-\t1327\t131\t131\t100\t87\topen-website\tOpen YouTube in Brave Browser\tD:\\a\\_temp\\bench\\said\\11.wav\r\n-\t603\t-217\t152\t100\t92\topen-app\tOpen Notepad\tD:\\a\\_temp\\bench\\said\\12.wav\r\n-\t883\t-94\t300\t300\t93\ttimer\tset a timer for five minutes\tD:\\a\\_temp\\bench\\said\\13.wav\r\n-\t465\t158\t158\t100\t98\tvolume\tturn up the volume\tD:\\a\\_temp\\bench\\said\\14.wav\r\n-\t1157\t157\t300\t300\t97\tweather\tWhat's the weather today?\tD:\\a\\_temp\\bench\\said\\15.wav\r\n-\t1120\t160\t300\t300\t100\tscreenshot\ttake a screenshot\tD:\\a\\_temp\\bench\\said\\16.wav\r\n-\t947\t127\t127\t80\t87\tvolume\tMute the volume\tD:\\a\\_temp\\bench\\said\\17.wav\r\n8 commands, median and p90: last word to decision 300 and 300 ms; of it, silence waited for 300 and 300 ms; longest decode 97 and 129 ms\r\n== woken\r\nwake_ms\tpartial_ms\tlikely_ms\tend_ms\twait_ms\tdecode_ms\tcommand\twords\tfile\r\nloaded in 4009 ms\r\nwake: 79 ms of audio after the phrase, then 41 ms of work\r\n120\t-\t-\t-\t-\t70\t-\t\tD:\\a\\_temp\\bench\\woken\\10.wav\r\nwake: 339 ms of audio after the phrase, then 86 ms of work\r\n425\t946\t197\t311\t311\t126\tdatetime\tWhat time is it?\tD:\\a\\_temp\\bench\\woken\\11.wav\r\nwake: 339 ms of audio after the phrase, then 80 ms of work\r\n419\t613\t190\t190\t111\t119\topen-app\tOpen notepad\tD:\\a\\_temp\\bench\\woken\\12.wav\r\nwake: 339 ms of audio after the phrase, then 67 ms of work\r\n406\t910\t141\t141\t91\t90\tvolume\tmute the volume\tD:\\a\\_temp\\bench\\woken\\13.wav\r\nwake: 339 ms of audio after the phrase, then 62 ms of work\r\n401\t1384\t111\t111\t91\t124\topen-website\tOpen youtube in Brave Browser\tD:\\a\\_temp\\bench\\woken\\14.wav\r\n4 commands, median and p90: last word to decision 190 and 311 ms; of it, silence waited for 111 and 311 ms; longest decode 124 and 126 ms",
+    "cold start ms: setup 419, ready 572 (budget 1000)\r\n\r\n| ms | first | after idle | warm | typed | typed app | budget |\r\n|---|---|---|---|---|---|---|\r\n| bar shown | 26 | 22 | 25 | 20 | 24 | 100 |\r\n| listening | 116 | 79 | 66 | 45 | 46 | 300 |\r\n| silence waited | 337 | 326 | 156 | 168 | 172 | - |\r\n| recognition | 727 | 1147 | 156 | 159 | 152 | - |\r\n| action | 24 | 9 | 5 | 3 | 8 | - |\r\n| last word to action | 1256 | 1540 | 356 | 363 | 364 | 150 |",
+    "- Linux: present=yes pages=success contract=success clippy=success test=success build=success photo=skipped vosk=success sherpa=success bundle=skipped latency=skipped listenbench=skipped",
+    "- macOS: present=yes pages=success contract=skipped clippy=success test=success build=success photo=success vosk=success sherpa=success bundle=skipped latency=skipped listenbench=skipped",
+    "webview fake microphone: False",
+    "- Windows: present=yes pages=success contract=skipped clippy=success test=failure build=success photo=success vosk=success sherpa=success bundle=success latency=success listenbench=success\n    cold start ms: setup 419, ready 572 (budget 1000)\n    \n    | ms | first | after idle | warm | typed | typed app | budget |\n    |---|---|---|---|---|---|---|\n    | bar shown | 26 | 22 | 25 | 20 | 24 | 100 |\n    | listening | 116 | 79 | 66 | 45 | 46 | 300 |\n    | silence waited | 337 | 326 | 156 | 168 | 172 | - |\n    | recognition | 727 | 1147 | 156 | 159 | 152 | - |\n    | action | 24 | 9 | 5 | 3 | 8 | - |\n    | last word to action | 1256 | 1540 | 356 | 363 | 364 | 150 |\n    == said\n    wake_ms\tpartial_ms\tlikely_ms\tend_ms\twait_ms\tdecode_ms\tcommand\twords\n    loaded in 3189 ms\n    -\t929\t189\t300\t300\t129\tdatetime\tWhat time is it?\n    -\t1327\t131\t131\t100\t87\topen-website\tOpen YouTube in Brave Browser\n    -\t603\t-217\t152\t100\t92\topen-app\tOpen Notepad\n    -\t883\t-94\t300\t300\t93\ttimer\tset a timer for five minutes\n    -\t465\t158\t158\t100\t98\tvolume\tturn up the volume\n    -\t1157\t157\t300\t300\t97\tweather\tWhat's the weather today?\n    -\t1120\t160\t300\t300\t100\tscreenshot\ttake a screenshot\n    -\t947\t127\t127\t80\t87\tvolume\tMute the volume\n    8 commands, median and p90: last word to decision 300 and 300 ms; of it, silence waited for 300 and 300 ms; longest decode 97 and 129 ms\n    == woken\n    wake_ms\tpartial_ms\tlikely_ms\tend_ms\twait_ms\tdecode_ms\tcommand\twords\n    loaded in 4009 ms\n    wake: 79 ms of audio after the phrase, then 41 ms of work\n    120\t-\t-\t-\t-\t70\t-\t\n    wake: 339 ms of audio after the phrase, then 86 ms of work\n    425\t946\t197\t311\t311\t126\tdatetime\tWhat time is it?\n    wake: 339 ms of audio after the phrase, then 80 ms of work\n    419\t613\t190\t190\t111\t119\topen-app\tOpen notepad\n    wake: 339 ms of audio after the phrase, then 67 ms of work\n    406\t910\t141\t141\t91\t90\tvolume\tmute the volume\n    wake: 339 ms of audio after the phrase, then 62 ms of work\n    401\t1384\t111\t111\t91\t124\topen-website\tOpen youtube in Brave Browser\n    4 commands, median and p90: last word to decision 190 and 311 ms; of it, silence waited for 111 and 311 ms; longest decode 124 and 126 ms\n    webview fake microphone: False\n    latency: setup 419\n    latency: ready 572\n    latency: start hotkey\n    latency: shown 26\n    latency: listening 116\n    latency: listening 166\n    latency: heard 1525\n    latency: words 1527\n    latency: zone 1529\n    latency: recognized 2252\n    latency: asked 2420\n    latency: zone 2421\n    latency: acted 2444\n    latency: start hotkey\n    latency: shown 22\n    latency: listening 79\n    latency: listening 149\n    latency: heard 1477\n    latency: words 1479\n    latency: zone 1480\n    latency: recognized 2624\n    latency: asked 2682\n    latency: zone 2683\n    latency: acted 2691\n    latency: start hotkey\n    latency: shown 25\n    latency: listening 66\n    latency: listening 110\n    latency: heard 1294\n    latency: words 1296\n    test a_long_file_in_notepad_is_scrolled_into_one_picture_with_every_row ... FAILED\n    \n    failures:\n    \n    ---- a_long_file_in_notepad_is_scrolled_into_one_picture_with_every_row stdout ----\n    \n    thread 'a_long_file_in_notepad_is_scrolled_into_one_picture_with_every_row' (888) panicked at crates\\beekeeper-platform\\tests\\windows_scroll.rs:215:5:\n    0 of 150: []\n    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n    \n    \n    failures:\n        a_long_file_in_notepad_is_scrolled_into_one_picture_with_every_row\n    \n    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.72s\n    \n    error: test failed, to rerun pass `-p beekeeper-platform --test windows_scroll`\n         Running tests\\providers.rs (target\\debug\\build\\beekeeper-platform/c1de103803dde78a\\out\\providers-c1de103803dde78a.exe)\n         Running tests\\screen.rs (target\\debug\\build\\beekeeper-platform/7dedd3b32a715f44\\out\\screen-7dedd3b32a715f44.exe)\n         Running tests\\seal.rs (target\\debug\\build\\beek"
+  ]
+}
