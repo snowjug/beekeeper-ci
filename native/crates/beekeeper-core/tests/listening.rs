@@ -471,6 +471,10 @@ fn opening_an_app_ends_at_once_only_when_no_longer_name_goes_on_from_it() {
     }
     let plus = InstalledApp::new("Notepad++", AppKind::Shortcut, "npp");
     assert_eq!(paced("open notepad", &[apps[0].clone(), plus]), Pace::Soon);
+    // A site said as an app is still the site: "… in Brave" may follow.
+    for words in ["Open the YouTube app.", "open youtube app"] {
+        assert_eq!(paced(words, &apps), Pace::Soon, "{words}");
+    }
 }
 
 #[test]
