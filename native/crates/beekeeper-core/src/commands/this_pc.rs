@@ -825,12 +825,18 @@ macro_rules! line_end {
         r#"(?=\s*$|\s+(?:file\s+"|[\^~]|[\w.]*(?:error|exception|warning|interrupt|exit|iteration)\b))"#
     };
 }
-// A division between two values ("x / total"), which a comment's "explain" or "find" does not make a path: a comment
-// that reads or names a file does.
+// A division between two values ("x / total"), which a comment's "explain" or "find" does not make a path: after a verb, or
+// in a comment that reads or names a file, a "/" is one.
 fragment!(
     division,
     concat!(
-        r"(?<=[\w)\]]\x20)(?<!\b(?:at|in|of|from|to|the|a|an)\x20)(?<!#.*\b(?:",
+        r"(?<=[\w)\]]\x20)(?<!\b(?:at|in|of|from|to|the|a|an|view|display|see|find|get|",
+        openers!(),
+        "|",
+        reads!(),
+        "|",
+        file_verbs!(),
+        r")\x20)(?<!#.*\b(?:",
         reads!(),
         "|",
         file_verbs!(),
@@ -904,18 +910,24 @@ macro_rules! place_within {
         r"\s(?:in|from|inside|within|of|on|to|into|under)\s+(?:(?:the|my|our|your|this|that)\s+)?(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive)(?=[\\/\s.,;:?!]|$)"
     };
 }
-// After an apostrophe, these start another request ("…\app.js'and read '…"), not the rest of a name.
+// Words that start another request after an apostrophe ("…\app.js'read '…") or inside what follows one.
 fragment!(
-    next_request,
+    request_words,
     concat!(
-        r"(?:and|then|also|but|so|or|now|please|tell|give|find|search|get|what|how|why|is|are|can|does|do|view|display|see|my|our|your|me|",
+        r"then|also|but|so|now|please|tell|give|find|search|get|what|how|why|is|are|can|does|do|view|display|see|my|our|your|me|",
         openers!(),
         "|",
         reads!(),
         "|",
-        file_verbs!(),
-        r#")(?=[\s'"(\\/]|$)"#
+        file_verbs!()
     )
+);
+// Where such a word ends.
+fragment!(word_ends, r#"(?=[\s'"(\\/]|$)"#);
+// After an apostrophe, these start another request ("…\app.js'and read '…"), not the rest of a name.
+fragment!(
+    next_request,
+    concat!(r"(?:and|or|", request_words!(), ")", word_ends!())
 );
 // A profile folder's name, which after a plural's apostrophe is a folder's only as the first word ("Students'
 // Documents\…", not "reports' peruse documents\…").
@@ -923,18 +935,27 @@ fragment!(
     profile_word,
     r"(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive)"
 );
-// A plural's apostrophe before a space ("Students' work\lesson.py"), where the path goes on: up to three folder words,
-// none of them a request's, and then a separator.
+// A word of a folder's name, apostrophes of its own too ("parents'").
+fragment!(
+    folder_word,
+    r#"(?:[^\s'"\\/]|'(?=[^\s'"\\/])|(?<=s)'(?=\s))+"#
+);
+// A plural's apostrophe before a space ("Students' work\lesson.py", "Students' and parents' night\…"), where the path goes
+// on: up to three folder words, none of them a request's, then a separator.
 fragment!(
     plural_apostrophe,
     concat!(
         r"(?<=s)'(?=\s)(?=(?:\s+",
         profile_word!(),
-        r"(?![^\s\\/]))?(?:\s+(?!",
-        next_request!(),
+        r"(?![^\s\\/]))?(?:\s+(?!(?:",
+        request_words!(),
+        ")",
+        word_ends!(),
         "|",
         profile_word!(),
-        r#"(?![^\s\\/]))[^\s'"\\/]+){0,3}[\\/])"#
+        r"(?![^\s\\/]))",
+        folder_word!(),
+        r"){0,3}[\\/])"
     )
 );
 // An apostrophe inside a name ("John's", "90's", "José's", a plural's), which ends no quote: in a word, nothing that
