@@ -203,9 +203,11 @@ pub fn warm(app: &AppHandle) {
         return;
     }
     let ears = app.state::<Ears>();
+    // A recording in place of the microphone is a latency check: it measures listening, so the recogniser is got.
+    let checked = std::env::var_os("BEEKEEPER_MIC_WAV").is_some();
     if ears.packs.folder(LISTENING_PACK).is_some() {
         ears.load();
-    } else if voice["wakeWord"] == true || app.state::<Speech>().hears() {
+    } else if checked || voice["wakeWord"] == true || app.state::<Speech>().hears() {
         ears.packs.ensure(LISTENING_PACK);
     }
 }

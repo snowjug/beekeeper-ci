@@ -25,6 +25,16 @@ impl Pace {
             Pace::Unfinished => 1200,
         }
     }
+
+    /// Words that stand unchanged this long end the request where the room never goes quiet (a fan, a television).
+    pub fn standing_ms(self) -> u32 {
+        match self {
+            Pace::Now => 700,
+            Pace::Soon => 1200,
+            Pace::Later => 2000,
+            Pace::Unfinished => 3000,
+        }
+    }
 }
 
 /// Words after which a request goes on.

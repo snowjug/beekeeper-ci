@@ -247,7 +247,9 @@ impl<R: Streaming> Listening<R> {
                 }
             }
             Mode::Dictation => {
-                if !self.words.is_empty() && self.padded && quiet >= PHRASE_QUIET_MS {
+                let paused = self.padded && quiet >= PHRASE_QUIET_MS;
+                if !self.words.is_empty() && (paused || self.stable_ms >= Pace::Later.standing_ms())
+                {
                     events.push(Event::Final(std::mem::take(&mut self.words)));
                     self.recognizer.reset();
                     self.voice = Voice::new();
@@ -260,7 +262,9 @@ impl<R: Streaming> Listening<R> {
                     needed = needed.max(LONG_QUIET_MS);
                 }
                 let said = !self.words.is_empty() && self.voice.spoke;
-                if said && self.padded && quiet >= needed || said && self.elapsed_ms >= LONGEST_MS {
+                let quiet_enough = self.padded && quiet >= needed;
+                let standing = self.stable_ms >= pace.standing_ms();
+                if said && (quiet_enough || standing || self.elapsed_ms >= LONGEST_MS) {
                     self.over = true;
                     events.push(Event::Final(std::mem::take(&mut self.words)));
                 } else if self.words.is_empty() && self.elapsed_ms >= NO_SPEECH_MS && quiet > 0 {

@@ -163,6 +163,17 @@ fn push_to_talk_ends_only_when_the_key_is_let_go() {
 }
 
 #[test]
+fn words_that_stand_end_the_request_in_a_room_that_is_never_quiet() {
+    let mut listening = listening(Mode::Command, &[(200, "volume up")]);
+    let mut clock = 0;
+    let events = feed(&mut listening, true, 2000, &mut clock);
+    assert!(
+        events.contains(&(900, Event::Final("volume up".into()))),
+        "{events:?}"
+    );
+}
+
+#[test]
 fn audio_is_brought_to_16_khz_for_whisper() {
     let samples: Vec<f32> = (0..48).map(|i| (i % 3) as f32).collect();
     let out = to_16k(&samples, 48_000);
