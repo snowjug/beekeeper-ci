@@ -1,6 +1,6 @@
 //! When a listening ends, with a recogniser that says what a test tells it to.
 
-use beekeeper_core::listening::{Event, Listening, Mode, Recorded, Streaming, to_16k};
+use beekeeper_core::listening::{Event, Listening, Mode, Recorded, Streaming, from_16k, to_16k};
 use beekeeper_core::pace::Pace;
 
 const RATE: u32 = 16_000;
@@ -306,6 +306,17 @@ fn audio_is_brought_to_16_khz_for_whisper() {
     assert_eq!(out.len(), 16);
     assert!(out.iter().all(|&s| (s - 1.0).abs() < 1e-6), "{out:?}");
     assert_eq!(to_16k(&[0.5; 441], 44_100).len(), 160);
+}
+
+#[test]
+fn audio_at_16_khz_is_brought_to_the_microphones_rate() {
+    let out = from_16k(&[0.0, 0.9, 0.0], 48_000);
+    let expected = [0.0, 0.3, 0.6, 0.9, 0.6, 0.3, 0.0, 0.0, 0.0];
+    assert_eq!(out.len(), expected.len());
+    let close = out.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-6);
+    assert!(close, "{out:?}");
+    assert_eq!(from_16k(&[0.5; 160], 44_100).len(), 441);
+    assert!(from_16k(&[], 48_000).is_empty());
 }
 
 #[test]

@@ -26,7 +26,11 @@ export type VoiceHeard = { session: number } & (
 
 export const listenInvokeSchemas = {
   'voice:listen': {
-    input: z.object({ mode: z.enum(['command', 'answer', 'held']) }),
+    input: z.object({
+      mode: z.enum(['command', 'answer', 'held']),
+      /** What the page heard already, at 16 kHz, of a voice that cut an answer: read before what comes. */
+      audio: z.array(z.number()).max(80_000).optional(),
+    }),
     output: out<{ session: number } | null>(),
   },
   'voice:endListen': { input: z.object({ session, submit: z.boolean() }), output: z.void() },

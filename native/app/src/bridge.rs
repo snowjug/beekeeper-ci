@@ -374,7 +374,10 @@ pub fn ipc(
             shell.set_speaking(input["speaking"] == true);
             Value::Null
         }
-        "voice:listen" => voice::listen(&app, input["mode"].as_str().unwrap_or_default())?,
+        "voice:listen" => {
+            let mode = input["mode"].as_str().unwrap_or_default();
+            voice::listen(&app, mode, &input["audio"])?
+        }
         "voice:endListen" => {
             let session = input["session"].as_u64().unwrap_or_default();
             voice::end_listen(&app, session, input["submit"] == true);

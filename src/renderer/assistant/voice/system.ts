@@ -1342,7 +1342,7 @@ export function createVoiceSystem({
   /**
    * A voice cut the answer: the microphone that heard it goes on as the capture of what it says. What it heard since the voice began
    * is given to the recognizer first, and what it hears while the recognizer is chosen is kept for it. Where the Rust app's page has no
-   * model to read it with, the app listens from here on: the start of what was said over the answer is lost, not all of it.
+   * model to read it with, the app listens from here on, and is given what was heard so far.
    */
   const takeOverMonitor = async (epoch: number): Promise<void> => {
     const held = monitor;
@@ -1357,7 +1357,9 @@ export function createVoiceSystem({
       const pageReads =
         settings !== null &&
         resolveEngines(settings.voice, availability(false, false)).stt === 'whisper';
-      const native = pageReads ? null : await listenNatively(bridge, 'command').catch(() => null);
+      const native = pageReads
+        ? null
+        : await listenNatively(bridge, 'command', undefined, held.heard).catch(() => null);
       // A stop came meanwhile (it let go of the monitor's microphone).
       if (monitor !== held || loop.epoch !== epoch) {
         native?.mic.stop();

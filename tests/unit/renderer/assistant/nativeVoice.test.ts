@@ -297,6 +297,10 @@ describe('listening in the Rust app', () => {
     mic.feed(new Float32Array(1_600).fill(0.1));
     await settle();
     expect(fake.inputsOf('voice:listen')).toHaveLength(2);
+    // What cut the answer goes to the app, which reads it before what its microphone hears.
+    const handed = fake.inputsOf('voice:listen')[1] as { audio: number[] };
+    expect(handed.audio.length).toBeGreaterThanOrEqual(1_600);
+    expect(handed.audio[0]).toBeCloseTo(0.1);
     expect(mic.stop).toHaveBeenCalled();
     expect(store().notice?.text ?? '').not.toContain('download');
     expect(store().conversation).toBe(true);
