@@ -1,6 +1,7 @@
 import type { MutableRefObject } from 'react';
 import type { Card } from '@shared/cards';
 import { isTaskFinished, MAX_ANSWER_CHARS } from '@shared/hive/task';
+import type { ListenMode } from '@shared/ipc/areas/listen.contract';
 import type { Bridge } from '@shared/ipc/bridge';
 import type {
   AssistantShowEvent,
@@ -19,6 +20,8 @@ import {
   DEFAULT_ENDPOINT_OPTIONS,
 } from '@renderer/lib/voice/vad';
 import { MIC_ERROR_HELP, MicError, openMic, type MicSession } from '@renderer/lib/voice/mic';
+import { inNativeApp } from '@renderer/lib/nativeApp';
+import { listenNatively, type NativeListening } from '@renderer/lib/voice/nativeListening';
 import {
   ModelHost,
   RecognitionSession,
@@ -189,7 +192,9 @@ interface ListeningSession {
   mic: MicSession;
   recognition: Recognition | null;
   /** Which engine hears this utterance: Whisper only returns text once the utterance is over. */
-  engine: 'whisper' | 'offline' | 'azure';
+  engine: 'whisper' | 'offline' | 'azure' | 'native';
+  /** The Rust app's listening, when it is the one that hears. */
+  native: NativeListening | null;
   detector: EndpointDetector;
   frame: number;
   lastFrame: number;
@@ -218,6 +223,8 @@ interface Chosen {
   azure: { sdk: SpeechSdk; token: SpeechTokenResult } | null;
   status: VoiceModelState;
   fallbackNotice: string | null;
+  /** The Rust app's listening, which then hears in place of the page. */
+  native?: NativeListening;
 }
 
 /** What the user is told when the machine ends a request. The microphone that could not be opened is told where it failed. */
@@ -288,6 +295,8 @@ export function createVoiceSystem({
   let startedBy: AssistantShowEvent['source'] = 'api';
   /** A microphone that has opened and waits for the machine to say whether its capture is still the one that asked. */
   let arrived: MicSession | null = null;
+  /** The push-to-talk key was let go since the bar was shown, as the Rust app says, before it listened. */
+  let released = false;
   /** The microphones that are being asked for, each for a capture: one that is not wanted any more is let go of when the loop says so. */
   const openings = new Set<{ epoch: number; abort: AbortController }>();
   /** The words of the answer that the machine is about to ask to be played: it is only ever set while that answer is being told. */
@@ -368,6 +377,7 @@ export function createVoiceSystem({
   };
 
   const offShow = bridge.on('assistant:show', (event) => {
+    released = false;
     void speechStateReady.then(() => {
       warmUp({ listening: event.listen });
       if (!event.listen) showUpgradeNotice();
@@ -652,8 +662,10 @@ export function createVoiceSystem({
 
   /** What a recognizer made of the utterance of a capture that is over: that is the request, unless a stop came first. */
   const decode = async (session: ListeningSession): Promise<void> => {
-    // Whisper decodes the finished recording: show the "thinking" orb while it does.
-    if (session.engine === 'whisper') store.getState().setOrb('thinking');
+    // Whisper decodes the finished recording, and the Rust app its last words: show the "thinking" orb while they do.
+    if (session.engine === 'whisper' || session.engine === 'native') {
+      store.getState().setOrb('thinking');
+    }
     // Asked of main before the recognizer is (main answers this at once, so its answer is back before the words are), and waited for after, as the recognizer is told to finish at once.
     const asked = session.answers.task
       ? Promise.resolve()
@@ -908,7 +920,10 @@ export function createVoiceSystem({
     dispatch({
       type: 'captureEnded',
       epoch: session.epoch,
-      hadSpeech: session.engine !== 'whisper' || session.detector.hasSpeech,
+      hadSpeech:
+        session.engine === 'whisper'
+          ? session.detector.hasSpeech
+          : session.native?.heardNothing() !== true,
     });
   };
 
@@ -919,7 +934,8 @@ export function createVoiceSystem({
    * the user is told and the machine is told to have failed. At every wait a stop may have moved the epoch.
    */
   const chooseEngine = async (epoch: number): Promise<Chosen | null> => {
-    const wantsAzure = azureWanted(store.getState().settings);
+    // The Rust app has no Azure Speech: asking for it would only tell the user each time that it was not reached.
+    const wantsAzure = !inNativeApp() && azureWanted(store.getState().settings);
     const prepared = wantsAzure ? await prepareAzure() : null;
 
     await speechStateReady;
@@ -995,17 +1011,48 @@ export function createVoiceSystem({
    * A capture that is over while the microphone is being opened gives the attempt up (see `dispatch`): what is held is let go of at
    * once, whatever is waited for in the page (the permission, its audio), and the attempt ends with an error that nobody is told of.
    */
-  const openFor = async (epoch: number): Promise<MicSession | null> => {
+  const openFor = async <T>(
+    epoch: number,
+    open: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T | null> => {
     if (loop.epoch !== epoch || loop.capture !== 'opening') return null;
     const attempt = { epoch, abort: new AbortController() };
     openings.add(attempt);
     try {
-      return await openMic(store.getState().settings?.voice.micDeviceId ?? 'default', {
-        signal: attempt.abort.signal,
-      });
+      return await open(attempt.abort.signal);
     } finally {
       openings.delete(attempt);
     }
+  };
+
+  const openPageMic = (signal: AbortSignal): Promise<MicSession> =>
+    openMic(store.getState().settings?.voice.micDeviceId ?? 'default', { signal });
+
+  /** What the Rust app is asked to hear: push-to-talk is for the press that opened the bar, while its key is held. */
+  const listenMode = (epoch: number, source: AssistantShowEvent['source']): ListenMode => {
+    if (route !== null && route.epoch === epoch) return 'answer';
+    const held =
+      source === 'hotkey' &&
+      store.getState().settings?.voice.pushToTalk === true &&
+      !released &&
+      loop.mode === 'one-shot' &&
+      loop.followUpUntil === null;
+    return held ? 'held' : 'command';
+  };
+
+  /**
+   * The Rust app listens itself where it can, with its own microphone, recogniser and end of speech; null where it cannot.
+   * A push-to-talk listening whose key was let go while it was asked for would never end: a pause ends the one asked anew.
+   */
+  const openNative = async (
+    epoch: number,
+    source: AssistantShowEvent['source'],
+  ): Promise<NativeListening | null> => {
+    const mode = listenMode(epoch, source);
+    const native = await openFor(epoch, (signal) => listenNatively(bridge, mode, signal));
+    if (native === null || mode !== 'held' || !released) return native;
+    native.mic.stop();
+    return openFor(epoch, (signal) => listenNatively(bridge, 'command', signal));
   };
 
   /**
@@ -1023,9 +1070,12 @@ export function createVoiceSystem({
     const chosen = await chooseEngine(epoch);
     if (chosen === null) return;
 
+    let native: NativeListening | null = null;
     let mic: MicSession | null;
     try {
-      mic = await openFor(epoch);
+      // With Whisper chosen, the Rust app hears itself; its pages listen only where it cannot.
+      if (inNativeApp() && chosen.engine === 'whisper') native = await openNative(epoch, source);
+      mic = native?.mic ?? (await openFor(epoch, openPageMic));
     } catch (error) {
       if (loop.epoch !== epoch) return;
       playEarcon('error');
@@ -1043,7 +1093,7 @@ export function createVoiceSystem({
     dispatch({ type: 'micOpened', epoch });
     if (arrived === null) return;
     arrived = null;
-    listenOn(mic, epoch, source, chosen, null);
+    listenOn(mic, epoch, source, native ? { ...chosen, engine: 'native', native } : chosen, null);
   };
 
   /**
@@ -1059,7 +1109,7 @@ export function createVoiceSystem({
     chosen: Chosen,
     heard: readonly Float32Array[] | null,
   ): void => {
-    const { engine, azure, status, fallbackNotice } = chosen;
+    const { engine, azure, status, fallbackNotice, native = null } = chosen;
     // The switch of Azure Speech can be turned off while the microphone is being opened: nothing that it hears goes to the service then,
     // and the capture is over.
     if (engine === 'azure' && !azureWanted(store.getState().settings)) {
@@ -1089,7 +1139,9 @@ export function createVoiceSystem({
     // What is said for the question of a task or of a command is an answer: a short one ("okay") is not taken for noise.
     const answers = { task: route !== null && route.epoch === epoch, command: false };
     try {
-      if (engine === 'azure' && azure) {
+      if (native !== null) {
+        recognition = native.recognition(handlers);
+      } else if (engine === 'azure' && azure) {
         recognition = new AzureRecognitionSession(azure.sdk, azure.token, handlers);
       } else if (engine === 'whisper') {
         recognition = new WhisperRecognitionSession(
@@ -1126,6 +1178,7 @@ export function createVoiceSystem({
       mic,
       recognition,
       engine,
+      native,
       detector,
       frame: 0,
       lastFrame: performance.now(),
@@ -1150,6 +1203,7 @@ export function createVoiceSystem({
     const onEndpoint = (event: EndpointEvent): boolean => {
       // The wait for the next request is for the start of what the user says, not for the end of it.
       if (event === 'speech-start') dispatch({ type: 'speechStarted', epoch });
+      if (event === 'pause') recognition.anticipate?.();
       if (event === 'speech-end' || event === 'max-duration' || event === 'no-speech') {
         endCapture();
         return true;
@@ -1171,10 +1225,22 @@ export function createVoiceSystem({
         0.04,
         0.2,
       );
-      if (onEndpoint(session.detector.push(rms, dtMs))) return;
+      // The Rust app says when its own listening ends.
+      if (native === null && onEndpoint(session.detector.push(rms, dtMs))) return;
       session.frame = requestAnimationFrame(tick);
     };
     session.frame = requestAnimationFrame(tick);
+    native?.watch(
+      () => {
+        if (active === session) dispatch({ type: 'speechStarted', epoch });
+      },
+      (failed) => {
+        if (active !== session) return;
+        // The failure was told by `onError`; the capture is over without a second word about it.
+        if (failed === null) endCapture();
+        else dispatch({ type: 'micFailed', epoch });
+      },
+    );
   };
 
   /** The microphone that listened over an answer is let go of, and the indicator goes out. */
@@ -1202,7 +1268,7 @@ export function createVoiceSystem({
   ): Promise<void> => {
     let opened: MicSession | null;
     try {
-      opened = await openFor(epoch);
+      opened = await openFor(epoch, openPageMic);
     } catch {
       // Nothing was asked of the user, and nothing is told: the next capture asks for the microphone itself.
       dispatch({ type: 'micFailed', epoch });
@@ -1586,6 +1652,13 @@ export function createVoiceSystem({
       return startListening(source);
     },
     stopListening(submitText) {
+      // In the Rust app, the hotkey let go is told by the app. Before the app listens, it only stops a held listening from
+      // being asked for: a pause ends it then.
+      if (submitText && inNativeApp()) {
+        if (loop.capture === 'listening') endCapture();
+        else released = true;
+        return;
+      }
       // A stop ends a live conversation; the hotkey let go does not.
       if (!submitText) live?.stop();
       // The end of what the user says (the hotkey let go, the button) sends what was heard; anything else is a stop. The words

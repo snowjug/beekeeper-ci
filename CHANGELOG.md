@@ -8,16 +8,19 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **A browser you name is the one that opens.** "Open youtube in brave", "play lofi on youtube in chrome",
+  "search for cats in firefox" or "brave mein youtube kholo" go to Brave, Chrome, Edge or Firefox; something that is
+  not a known site ("open amazon prime in brave") is searched there.
 - **A Rust version of the app, being built (`native/`).** For Windows, macOS and Linux, with the same screens: the
   shortcut, the tray (also starting it at sign-in), the bar, the first-run tour, the wake word, speech in and out,
   push-to-talk, dictation, and the first commands (time, weather, the daily briefing, definitions, calculations, unit
   conversions, volume, brightness, media keys, screenshots with Capture Studio, also from its shortcut and the tray, and
   its scroll capture (Windows and Linux), timers, alarms, reminders, notes, opening, closing and switching apps,
   websites, system info, dark mode, shutting down, restarting and sleep, the Recycle Bin, settings pages, "what can you
-  do", and "repeat that" and "copy that"). Its tour and its bar can download the models it hears and speaks with (checked
-  against pinned checksums), and it uses the Electron app's where that has them. Much is not ported yet, and the
-  installer still ships the app as before; what works and what does not is in [native/PARITY.md](native/PARITY.md).
-  Unit-tested and smoke-tested on Linux; not tried by a person.
+  do", "repeat that" and "copy that"), and the history with private sessions. Its tour and its bar can download the
+  models it hears and speaks with (checked against pinned checksums), and it uses the Electron app's where that has
+  them. Much is not ported yet, and the installer still ships the app as before; what works and what does not is in
+  [native/PARITY.md](native/PARITY.md). Unit-tested and smoke-tested on Linux; not tried by a person.
 - **Extend a screenshot.** Capture Studio has a **Scroll capture** button: it scrolls the window under the picture and stitches what comes next into one long picture (a sticky header appears once), until the page ends,
   you press Esc, move the mouse or press a key; when something else ends it, it says **Not the whole page**. The edges of the preview can now be dragged (or moved with the arrow keys): cut it narrower, or widen and
   heighten it again up to the whole screen that was taken. A long picture is edited at a readable width, scrolled in. Scroll capture is unit-tested and has
@@ -827,6 +830,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Changed
 
+- **Quicker to hear.** The speech models stay loaded while the wake word is on or the PC is on mains power (loaded just after the start), so the first request after a quiet hour is no slower than any other; a spoken request ends after 0.9 s of silence instead of 1.2 s (longer sentences still get 1.2 s), and Whisper starts reading at a short pause instead of after the silence. Unit-tested.
 - **The assistant bar is one compact pill.** An orb, the words you say or type, the microphone, and the other controls under **More**; answers float above it, with no box inside a box. While it listens, a ring of colour turns round the pill and your words appear in it. The suggestion chips and the long hints in the field are gone.
 - **The listening glow is soft and round (it looked like a box).** One continuous light round the screen that follows rounded corners, at any scaling. The glow, the bar and the dictation pill no longer get Windows 11's shadow, rounded corners or accent-colour border, which drew a box round a see-through window. With several screens, it is on the screen of the bar, wherever the pointer is.
 - **The dictation pill says one word.** "Listening" instead of two lines of instructions; the key that finishes is on the microphone's tooltip, and the language chip shows only when a language is chosen.

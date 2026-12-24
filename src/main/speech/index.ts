@@ -39,6 +39,11 @@ export function createSpeech(deps: BaseFeatureDeps): SpeechService {
     fetch: netFetch,
     logger: ctx.logger,
     threads: speechThreads(),
+    // Kept while the wake word can ask at any moment, and on mains power (ROUND 3: no slow first request).
+    keepWarm: () => {
+      const voice = ctx.settings.get().voice;
+      return voice.microphoneAllowed && (voice.wakeWord || !(deps.onBattery?.() ?? false));
+    },
     ...(idleMs === undefined ? {} : { idleMs }),
   });
   engine.onState((state) => ctx.windows.broadcast('speech:state', state));

@@ -8,6 +8,7 @@ mod close;
 mod confirm;
 mod control;
 mod define;
+mod history;
 mod info;
 mod notes;
 mod open;
@@ -24,6 +25,7 @@ mod web;
 
 use confirm::Done;
 pub use confirm::{Confirmations, Pending, confirm, counted_down};
+pub use history::{HistoryBook, summarize};
 pub use notes::{Note, NoteBook};
 pub use platform::{
     Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, PowerAction,
@@ -33,6 +35,7 @@ pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
 pub use weather::WeatherCache;
 
+use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value, json};
@@ -294,6 +297,10 @@ pub struct Machine<'a> {
     pub weather: &'a Mutex<WeatherCache>,
     pub timers: &'a Mutex<TimerBook>,
     pub notes: &'a Mutex<NoteBook>,
+    /// The saved requests.
+    pub history: &'a Mutex<HistoryBook>,
+    /// Whether a request may be saved now: "Save conversation history" is on and no private session is.
+    pub keeps_history: &'a dyn Fn() -> bool,
     /// The latest requests, the newest last, which a follow-up answers.
     pub turns: &'a Mutex<Vec<Turn>>,
     /// The text of the last answer that had one, with the number of its request.
@@ -360,6 +367,9 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         return Err("Invalid input for assistant:submit".to_string());
     }
     let turns = lock(machine.turns).clone();
+    // Kept only when saving was on as the request began and is on as it ends, and nothing was cleared meanwhile.
+    let kept_at_start = (machine.keeps_history)();
+    let cleared = lock(machine.history).cleared();
     let context = Context {
         now: machine.now,
         zone: machine.zone,
@@ -399,8 +409,9 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
             *last = Some((request, said.filter(|_| !private).unwrap_or_default()));
         }
     }
+    let command_id = intent.as_ref().map(|intent| intent.id.to_string());
     let turn = Turn {
-        command_id: intent.as_ref().map(|intent| intent.id.to_string()),
+        command_id: command_id.clone(),
         slots: intent.map_or(Value::Null, |intent| intent.slots),
         context: outcome.context.clone().unwrap_or_default(),
         at: machine.now,
@@ -413,7 +424,37 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     let extra = kept.len().saturating_sub(MAX_TURNS);
     kept.drain(..extra);
     drop(kept);
+    if kept_at_start && (machine.keeps_history)() {
+        let mut history = lock(machine.history);
+        if history.cleared() == cleared {
+            let row = history::Row {
+                id: (machine.new_id)(),
+                at: machine.now,
+                text,
+                source,
+                command_id,
+                cards: &outcome.cards,
+            };
+            history.add(machine.ticket.number(), row);
+        }
+    }
     Ok(outcome.into_submit_result(&(machine.new_id)()))
+}
+
+/// What was said of these requests is forgotten: their rows were deleted from the history.
+pub fn forget(
+    turns: &Mutex<Vec<Turn>>,
+    last_answer: &Mutex<Option<(u64, String)>>,
+    requests: &HashSet<u64>,
+) {
+    lock(turns).retain(|turn| !requests.contains(&turn.request));
+    let mut last = lock(last_answer);
+    if last
+        .as_ref()
+        .is_some_and(|(request, _)| requests.contains(request))
+    {
+        *last = None;
+    }
 }
 
 /// A lock that a panic elsewhere cannot make unusable.
@@ -497,6 +538,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "system-info" => info::system_info(slots, run),
         "define" => define::define(slots, run),
         "settings-and-help" => answers::help(slots, run),
+        "task-status" => answers::task_status(run),
         "calculate" => calc::calculate(slots, run),
         "convert" => calc::convert(slots, run),
         "weather" => weather::weather(slots, run),

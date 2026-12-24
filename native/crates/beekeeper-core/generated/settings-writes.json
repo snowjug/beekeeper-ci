@@ -1,0 +1,173 @@
+{
+  "writes": {
+    "onboarding": {
+      "voice": [
+        "wakeWord",
+        "pushToTalk",
+        "ttsEnabled",
+        "language",
+        "sttEngine",
+        "ttsEngine",
+        "whisperModel"
+      ]
+    }
+  },
+  "values": {
+    "onboarding": {
+      "voice": {
+        "sttEngine": [
+          "whisper",
+          "offline"
+        ],
+        "ttsEngine": [
+          "natural",
+          "system"
+        ]
+      }
+    }
+  },
+  "mainOnly": {
+    "ai": {
+      "developerFolder": [
+        ""
+      ]
+    }
+  },
+  "cases": [
+    [
+      "onboarding",
+      {
+        "guardian": {
+          "readOnly": false
+        }
+      },
+      [
+        "guardian.readOnly"
+      ]
+    ],
+    [
+      "onboarding",
+      {
+        "ai": {
+          "localOnly": false
+        }
+      },
+      [
+        "ai.localOnly"
+      ]
+    ],
+    [
+      "onboarding",
+      {
+        "voice": {
+          "sttEngine": "azure"
+        }
+      },
+      [
+        "voice.sttEngine"
+      ]
+    ],
+    [
+      "onboarding",
+      {
+        "voice": {
+          "ttsEngine": "elevenlabs",
+          "wakeWord": true
+        }
+      },
+      [
+        "voice.ttsEngine"
+      ]
+    ],
+    [
+      "onboarding",
+      {
+        "voice": {
+          "sttEngine": "whisper",
+          "pushToTalk": true,
+          "wakePhrase": "hi"
+        }
+      },
+      [
+        "voice.wakePhrase"
+      ]
+    ],
+    [
+      "onboarding",
+      {
+        "onboarding": {
+          "completed": true
+        },
+        "voice": {
+          "ttsEnabled": false
+        }
+      },
+      [
+        "onboarding.completed"
+      ]
+    ],
+    [
+      "onboarding",
+      {
+        "voice": null
+      },
+      [
+        "voice"
+      ]
+    ],
+    [
+      "onboarding",
+      {
+        "voice": [
+          "wakeWord"
+        ]
+      },
+      [
+        "voice.0"
+      ]
+    ],
+    [
+      "assistant",
+      {
+        "voice": {
+          "wakeWord": true
+        }
+      },
+      [
+        "voice.wakeWord"
+      ]
+    ],
+    [
+      "settings",
+      {
+        "guardian": {
+          "readOnly": true
+        },
+        "voice": {
+          "sttEngine": "azure"
+        }
+      },
+      []
+    ],
+    [
+      "settings",
+      {
+        "ai": {
+          "developerFolder": "C:\\Projects\\app"
+        }
+      },
+      [
+        "ai.developerFolder"
+      ]
+    ],
+    [
+      "settings",
+      {
+        "ai": {
+          "developerFolder": ""
+        }
+      },
+      []
+    ]
+  ]
+}

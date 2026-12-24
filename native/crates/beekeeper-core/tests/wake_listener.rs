@@ -289,13 +289,15 @@ fn the_microphone_is_let_go_while_paused_and_asked_for_again_after() {
     // Kept, so that the audio's channel stays open.
     let senders = RefCell::new(Vec::new());
     let looked = Cell::new(0);
+    let (mut opened, mut told) = (0, 0);
     listener
         .listen_until(
             || {
+                opened += 1;
                 let (send, receive) = sync_channel(8);
                 send.send(Audio::Chunk(loud())).unwrap();
                 senders.borrow_mut().push(send);
-                if senders.borrow().len() == 2 {
+                if opened == 2 {
                     stop.store(true, Ordering::Release);
                 }
                 Ok((receive, RATE, Mic(Rc::clone(&released))))
@@ -310,11 +312,14 @@ fn the_microphone_is_let_go_while_paused_and_asked_for_again_after() {
                 matches!(looked.get(), 1 | 2 | 6..=8)
             },
             Duration::from_secs(60),
-            |_| {},
+            |what| {
+                assert_eq!(what, Listening::Paused);
+                told += 1;
+            },
         )
         .unwrap();
-    // Opened, let go for the pause, and opened again at once (not after the retry time).
-    assert_eq!((senders.borrow().len(), released.get()), (2, 2));
+    // Opened, let go for the pause, and opened again at once (not after the retry time), each pause told once.
+    assert_eq!((opened, released.get(), told), (2, 2, 2));
 }
 
 #[test]

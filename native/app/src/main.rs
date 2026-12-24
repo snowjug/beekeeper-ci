@@ -9,6 +9,7 @@ mod desk;
 mod dictation;
 mod escape;
 mod glow;
+mod latency;
 mod microphone;
 mod onboarding;
 mod shell;
