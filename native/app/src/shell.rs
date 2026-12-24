@@ -1017,7 +1017,8 @@ fn wait_for_the_old_app(app: &AppHandle) {
 }
 
 /// The Electron app is not left to start at sign-in (once this app does, if it is to). One that runs anyway may hold the
-/// shortcuts: the user is asked to quit it, and they are taken then. Looked at again, as it may start after this one.
+/// shortcuts: the user is asked to quit it, and they are taken then. Looked at again every minute, as it may also be
+/// started later by hand, and would then listen for the wake word too.
 #[cfg(windows)]
 fn take_over(app: &AppHandle) {
     if !takes_over() {
@@ -1029,28 +1030,28 @@ fn take_over(app: &AppHandle) {
         if !starts_at_login(&settings) || SignIn(&app).is_on() {
             takeover::remove_electron_login();
         }
-        let mut told = false;
-        for wait in [0, 15, 60] {
+        let waits = [0, 15].into_iter().chain(std::iter::repeat(60));
+        for (look, wait) in waits.enumerate() {
             std::thread::sleep(Duration::from_secs(wait));
             let old = electron_runs();
             if old {
-                if !told {
-                    let why = "The old Beekeeper is still running. Quit it: right-click its icon by the clock, then Quit.";
-                    desk::notify(&app, "Beekeeper", why);
-                    told = true;
-                }
+                let why = "The old Beekeeper is running too. Quit it: right-click its icon by the clock, then Quit.";
+                desk::notify(&app, "Beekeeper", why);
                 while electron_runs() {
                     std::thread::sleep(Duration::from_secs(2));
                 }
             }
-            // Also where it was quit before this looked: it may have held them while this app started (c-cor 081924 F2).
-            on_main(&app, move |app| {
-                register_shortcut(app);
-                // What another app holds is said at the first look, and after the old one that held some is quit.
-                if wait == 0 || old {
-                    tell_taken(app);
-                }
-            });
+            // The first looks register also where it was quit before they looked: it may have held them while this app
+            // started (c-cor 081924 F2).
+            if old || look < 3 {
+                on_main(&app, move |app| {
+                    register_shortcut(app);
+                    // What another app holds is said at the first look, and after the old one that held some is quit.
+                    if look == 0 || old {
+                        tell_taken(app);
+                    }
+                });
+            }
         }
     });
 }
