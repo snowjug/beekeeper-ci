@@ -22,6 +22,8 @@ describe('answers to a question the assistant asked', () => {
     ['दस मिनट', 'in 10 minutes'],
     ['आधे घंटे', 'in 0.5 hours'],
     ['paanch minute', 'in 5 minutes'],
+    ['paanch minute please', 'in 5 minutes'],
+    ['Hey Beekeeper, paanch minute', 'in 5 minutes'],
     ['ek minute', 'in 1 minute'],
   ])('how long should the timer run: %s', (answer, english) => {
     const { spoken, intent } = understand(answer, asked('timer', { awaiting: 'timer-duration' }));

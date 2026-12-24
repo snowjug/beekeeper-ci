@@ -1,10 +1,38 @@
-//! An address in a browser that was named (`system/browsers.ts`): the browser's own program is started with it.
+//! An address in a browser that was named (`system/browsers.ts`): the browser's own program is started with it. And the
+//! program of the default browser (`system/handlers.ts`), which Guardian's rules are held to.
 
 use beekeeper_core::actions::Browser;
 
 /// Opens `url` (checked to be http or https) in that browser; false when it is not on this PC or did not start.
 pub(crate) fn open(browser: Browser, url: &str) -> bool {
     os::open(browser, url)
+}
+
+/// The program that the system opens `url` in ("msedge"), as a rule for apps names it; None where it cannot be told.
+pub(crate) fn default_program(url: &str) -> Option<String> {
+    os::default_program(url)
+}
+
+/// Programs that start another program, or draw what one does: which one a page ends up in is not what they say.
+#[cfg_attr(not(windows), allow(dead_code))]
+const HOSTS: [&str; 9] = [
+    "applicationframehost",
+    "dllhost",
+    "explorer",
+    "launchwinapp",
+    "mshta",
+    "msiexec",
+    "openwith",
+    "rundll32",
+    "wwahost",
+];
+
+/// "C:\Program Files\Google\Chrome\Application\chrome.exe" is "chrome".
+#[cfg_attr(not(windows), allow(dead_code))]
+fn program_name(path: &str) -> Option<String> {
+    let file = path.rsplit(['\\', '/']).next()?.to_lowercase();
+    let name = file.strip_suffix(".exe")?;
+    (!name.is_empty() && !HOSTS.contains(&name)).then(|| name.to_string())
 }
 
 /// The browser's program on Windows, and the folder that its installer puts it in under Program Files or the user's own
@@ -27,8 +55,12 @@ mod os {
         HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_EXPAND_SZ, REG_SZ, RRF_RT_ANY,
         RegGetValueW,
     };
+    use windows_sys::Win32::UI::Shell::{
+        ASSOCF_INIT_IGNOREUNKNOWN, ASSOCF_IS_PROTOCOL, ASSOCF_NOTRUNCATE, ASSOCSTR_EXECUTABLE,
+        AssocQueryStringW,
+    };
 
-    use super::{Browser, windows_program};
+    use super::{Browser, program_name, windows_program};
     use crate::windows::run_program;
 
     /// Where Windows lists programs by their names, those installed in folders of their own included.
@@ -36,6 +68,30 @@ mod os {
 
     pub fn open(browser: Browser, url: &str) -> bool {
         find(browser).is_some_and(|program| run_program(&program, url))
+    }
+
+    /// What Windows starts for the address's scheme, as the user chose it.
+    pub fn default_program(url: &str) -> Option<String> {
+        let scheme: Vec<u16> = url.split_once(':')?.0.encode_utf16().chain([0]).collect();
+        let verb: Vec<u16> = "open".encode_utf16().chain([0]).collect();
+        let mut out = [0u16; 1024];
+        let mut size = out.len() as u32;
+        // SAFETY: the strings end with a zero; `out` holds the `size` characters that the call may write.
+        let result = unsafe {
+            AssocQueryStringW(
+                ASSOCF_IS_PROTOCOL | ASSOCF_NOTRUNCATE | ASSOCF_INIT_IGNOREUNKNOWN,
+                ASSOCSTR_EXECUTABLE,
+                scheme.as_ptr(),
+                verb.as_ptr(),
+                out.as_mut_ptr(),
+                &mut size,
+            )
+        };
+        if result != 0 {
+            return None;
+        }
+        let end = out.iter().position(|&unit| unit == 0)?;
+        program_name(&String::from_utf16_lossy(&out[..end]))
     }
 
     pub(super) fn find(browser: Browser) -> Option<PathBuf> {
@@ -107,6 +163,11 @@ mod os {
         };
         names.iter().any(|name| spawn_reaped(name, &[url]))
     }
+
+    /// Not told here, as in the Electron app off Windows: a model's step then asks.
+    pub fn default_program(_url: &str) -> Option<String> {
+        None
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -124,6 +185,25 @@ mod os {
             Browser::Firefox => "Firefox",
         };
         run("open", &["-a", app, url], Duration::from_secs(10)).is_ok_and(|ran| ran.success)
+    }
+
+    /// Not told here, as in the Electron app off Windows: a model's step then asks.
+    pub fn default_program(_url: &str) -> Option<String> {
+        None
+    }
+}
+
+#[cfg(test)]
+mod names {
+    use super::program_name;
+
+    #[test]
+    fn a_default_browser_is_named_by_its_program_and_a_host_is_no_name() {
+        let chrome = r"C:\Program Files\Google\Chrome\Application\Chrome.EXE";
+        assert_eq!(program_name(chrome).as_deref(), Some("chrome"));
+        for path in [r"C:\Windows\System32\rundll32.exe", r"C:\x\page.html", ""] {
+            assert_eq!(program_name(path), None, "{path}");
+        }
     }
 }
 

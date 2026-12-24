@@ -10,6 +10,7 @@ mod confirm;
 mod control;
 mod define;
 mod files;
+mod focus;
 mod history;
 mod info;
 mod model;
@@ -17,6 +18,7 @@ mod notes;
 mod open;
 mod platform;
 mod prepare;
+mod routines;
 mod scheduled;
 mod screenshot;
 mod steps;
@@ -52,8 +54,10 @@ use serde_json::{Map, Value, json};
 use crate::commands::{self, Context, Intent, Turn, Zone};
 use crate::context::{self, Recent};
 use crate::cover;
+use crate::focus::Focus;
 use crate::llm;
 use crate::memory::{self, Memory};
+use crate::routines::Routines;
 use crate::text::js_trim;
 
 /// The app's `CommandResult`, as far as the bar reads it.
@@ -140,6 +144,12 @@ pub struct Run<'a> {
     pub memory_on: bool,
     /// Settings > Tools: arranging windows.
     pub arrange_on: bool,
+    /// Settings > Tools, as it is.
+    pub tools: &'a Value,
+    /// Focus mode, while it is on.
+    pub focus: &'a Mutex<Focus>,
+    /// The meeting under way.
+    pub routines: &'a Mutex<Routines>,
     /// Settings > Tools: looking for files and folders.
     pub files_on: bool,
     /// Guardian's permission to read files is taken away.
@@ -373,6 +383,10 @@ pub struct Machine<'a> {
     /// Read-only mode as the settings are now: it may be switched on while a request waits.
     pub read_only_now: &'a dyn Fn() -> bool,
     pub confirms: &'a Mutex<Confirmations>,
+    /// Focus mode, while it is on.
+    pub focus: &'a Mutex<Focus>,
+    /// The meeting under way.
+    pub routines: &'a Mutex<Routines>,
     /// The request's ticket (`Stops::request`).
     pub ticket: &'a Ticket,
 }
@@ -414,6 +428,9 @@ impl Machine<'_> {
             memory: self.memory,
             memory_on: settings["memory"]["enabled"] == true,
             arrange_on: settings["tools"]["windows"] == true,
+            tools: &settings["tools"],
+            focus: self.focus,
+            routines: self.routines,
             files_on: settings["tools"]["files"] == true,
             files_denied: settings["guardian"]["fileAccess"] == "deny",
         }
@@ -750,6 +767,10 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
     if (run.read_only)() && changes(intent.id, slots) {
         return run.read_only_answer();
     }
+    // A request that Esc, "stop" or a newer one ended changes nothing more.
+    if run.ticket.ended() && changes(intent.id, slots) {
+        return Outcome::default();
+    }
     match intent.id {
         "datetime" => info::datetime(slots, run),
         "briefing" => briefing::briefing(run),
@@ -774,6 +795,10 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "stop" => {
             run.ticket.stop_all();
             lock(run.confirms).cancel(None);
+            // "never mind" only closes the bar: focus keeps its windows.
+            if slots["dismissal"] != true {
+                lock(run.focus).stop_keeping();
+            }
             system::stop()
         }
         "web-search" => web::search(slots, run),
@@ -792,6 +817,8 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "alarm" => scheduled::alarm(slots, run),
         "reminder" => scheduled::reminder(slots, run),
         "notes" => notes::notes(slots, run),
+        "focus" => focus::focus(slots, run),
+        "routines" => routines::routines(slots, run),
         // Read by the engine but not run here yet: never taken for something else.
         _ => run.not_in_this_version(),
     }

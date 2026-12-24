@@ -118,6 +118,10 @@ impl Browser {
 pub trait Platform {
     /// Opens an http(s) address in the default browser; false when it could not.
     fn open_url(&self, url: &str) -> bool;
+    /// The program that `open_url` starts for this address, as the system says ("msedge"); None when it cannot be told.
+    fn default_browser(&self, _url: &str) -> Option<String> {
+        None
+    }
     /// The models to ask, best first (`llm::providers`), with the keys that the system keeps and the app's own model
     /// server while it runs; without either, only a server on this PC that asks for no key.
     fn providers(&self, settings: &Value) -> Vec<Provider> {
@@ -299,6 +303,11 @@ pub trait Platform {
     /// Puts back what the last arrangement moved: how many, none when there is nothing to put back.
     fn undo_arrange(&self) -> Result<usize, SystemError> {
         Ok(0)
+    }
+    /// Minimizes this window (by handle and process) without taking the keyboard from anyone, and notes nothing to put
+    /// back; false when it was left or did not go.
+    fn keep_minimized(&self, _window: (u64, u32)) -> bool {
+        false
     }
     /// The Electron app's saved workflows and their voice commands, as their files say: `workflows.json` and
     /// `workflow-phrases.json`.

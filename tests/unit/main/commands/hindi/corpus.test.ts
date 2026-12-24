@@ -155,9 +155,44 @@ describe('a browser named in Hindi and Hinglish', () => {
       'web-search',
       { query: 'firefox ke features', browser: 'chrome' },
     ],
+    // An app named in what is searched for is no app to start, and the browser stays.
+    [
+      'brave kholo aur firefox ke features search karo',
+      'web-search',
+      { query: 'firefox ke features', browser: 'brave' },
+    ],
+    ['youtube kholo aur chrome tutorial chalao', 'youtube', { query: 'chrome tutorial' }],
+    [
+      'brave kholo aur youtube pe firefox review chalao',
+      'youtube',
+      { query: 'firefox review', browser: 'brave' },
+    ],
+    // Nor does politeness or a "chalo" before the request change what it is.
+    ['chalo youtube kholo aur lofi chalao', 'youtube', { query: 'lofi' }],
+    ['ek kaam karo youtube kholo aur lofi chalao', 'youtube', { query: 'lofi' }],
+    ['kya aap youtube khol ke lofi chala do', 'youtube', { query: 'lofi' }],
+    ['please brave kholo aur youtube chalao', 'open-website', { url: youtube, browser: 'brave' }],
     // A browser on its own is opened, whatever the words around it say.
     ['chrome mein kholo', 'open-app', { query: 'chrome' }],
   ]);
+  // Both are opened, one after the other: as said, it would be a search of the first site.
+  it.each([
+    ['youtube kholo aur github.com chalao', 'open youtube and open github.com'],
+    ['youtube kholo aur github dot com kholo', 'open youtube and open github.com'],
+    ['google kholo aur github.com chalao', 'open google and open github.com'],
+    ['youtube kholo aur chrome chalao', 'open youtube and open chrome'],
+    ['youtube khol ke chrome aur notepad kholo', 'open youtube and open chrome and open notepad'],
+    ['यूट्यूब खोलो और क्रोम चलाओ', 'open youtube and open chrome'],
+  ])('reads %s as two things to open', (phrase, english) => {
+    const { normalized, intent } = understand(phrase);
+    expect(normalized.text).toBe(english);
+    expect(intent?.command.id).not.toBe('youtube');
+  });
+  it('leaves a second app to open, not to search for, alone', () => {
+    for (const phrase of ['chrome kholo aur notepad kholo aur cats search karo']) {
+      expect(normalizeUtterance(phrase).changed, phrase).toBe(false);
+    }
+  });
   it('does not search for the browser when there is nothing to search', () => {
     expect(normalizeUtterance('brave mein youtube search karo').text).not.toBe(
       'search youtube for brave',
@@ -597,6 +632,50 @@ describe('Hinglish as people type and say it', () => {
     ['ise copy kar do', 'copy-that'],
     ['dobara bolo', 'repeat'],
   ]);
+});
+
+describe('files on this PC', () => {
+  check([
+    ['meri budget wali file dhundo', 'search-files', { request: 'my budget file' }],
+    ['budget naam ki file khojo', 'search-files', { request: 'files named budget' }],
+    ['downloads mein pdf files dhundho', 'search-files', { request: 'pdf files in downloads' }],
+    ['downloads me se resume dhundo', 'search-files', { request: 'resume in downloads' }],
+    ['desktop pe budget file dhundo', 'search-files', { request: 'budget file on desktop' }],
+    ['kal ki photos dhundo', 'search-files', { request: 'photos from yesterday' }],
+    ['pichle hafte ki pdf files dhundho', 'search-files'],
+    ['budget ki files dikhao', 'search-files', { request: 'budget files' }],
+    ['बजट वाली फाइल ढूंढो', 'search-files', { request: 'budget file' }],
+    ['डाउनलोड्स में पीडीएफ फाइलें ढूंढो', 'search-files', { request: 'pdf files in downloads' }],
+    ['मेरी रिज्यूमे फाइल खोजो', 'search-files', { request: 'my resume file' }],
+    // What is not about the files of this PC is still for the web.
+    ['billi ki photo dhundo', 'web-search'],
+    ['file sharing apps search karo', 'web-search', { query: 'file sharing apps' }],
+    ['google pe budget file dhundo', 'web-search', { query: 'budget file' }],
+    ['phone dhundo', 'web-search', { query: 'phone' }],
+  ]);
+
+  // Read as the English words for a pick of what a search showed.
+  it.each([
+    ['pehli wali kholo', 'open the first one'],
+    ['doosri file kholo', 'open the second file'],
+    ['पहली वाली खोलो', 'open the first one'],
+    ['दूसरी फाइल खोलो', 'open the second file'],
+    ['number do kholo', 'open number 2'],
+    ['2 number wali kholo', 'open number 2'],
+    ['teesri wali explorer mein dikhao', 'show the third one in explorer'],
+    ['wo wali file kholo', 'open that file'],
+    ['usko explorer mein dikhao', 'show it in explorer'],
+    ['budget file dhundo aur kholo', 'find budget file and open it'],
+  ])('%s', (phrase, english) => {
+    expect(normalizeUtterance(phrase).text).toBe(english);
+  });
+
+  it.each(['pehle chrome kholo', 'pehle kholo', 'file explorer dikhao'])(
+    '%s is no pick',
+    (phrase) => {
+      expect(normalizeUtterance(phrase).text).toBe(phrase);
+    },
+  );
 });
 
 /** Typical Whisper-small spelling slips: each one changes the letters but not the word. */

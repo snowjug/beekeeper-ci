@@ -185,6 +185,12 @@ describe('what the search does with a request', () => {
     });
   });
 
+  it('looks for nothing that "and open it" says: what is opened is picked from what was found', async () => {
+    const { ctx, search } = withFiles();
+    await searchFilesCommand.run({ request: 'budget file and open it' }, ctx);
+    expect(search.mock.calls[0]?.[0]).toEqual(parseFileQuery('budget file', NOW));
+  });
+
   it('says that there is nothing, and leaves no list for a number to mean', async () => {
     const { ctx } = withFiles({ found: [] });
     const result = await searchFilesCommand.run({ request: 'files named nothing' }, ctx);

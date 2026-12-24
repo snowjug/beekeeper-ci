@@ -214,12 +214,20 @@ pub fn points_at_screen(words: &str, said_before: bool) -> bool {
     })
 }
 
+/// Hindi and Hinglish pointing words: "wahi", "yahi wala", "vahi wali", "ye wala".
+macro_rules! pointer {
+    () => {
+        r"(?:(?:wahi|vahi|wohi|yahi|वही|यही)(?: (?:wala|wali|wale|वाला|वाली|वाले))?|(?:ye|yeh|wo|woh|ये|यह|वो|वह) (?:wala|wali|wale|वाला|वाली|वाले))"
+    };
+}
+
 patterns! {
     THERE_IN_BROWSER = r"^(?:now )?(?:(?:open|show|load|launch|play|search(?: for)?|do|try) )?(?:that|it|this|that one|the same(?: thing)?)(?: again)? (?:in|on|with) (?:the )?(brave|chrome|google chrome|edge|microsoft edge|firefox)(?: browser)?$";
     THAT_ON_YOUTUBE = r"^(?:now )?(?:(?:search(?: for)?|play|open|show|find|do) )(?:that|it|this|that one|the same(?: thing)?)(?: again)? on youtube$";
-    // Hindi and Hinglish, on the words as said: the rewriting that reads them drops "this" ("isko brave mein kholo").
-    HINDI_IN_BROWSER = r"^(?:ab |अब )?(?:isko|ise|isse|usko|wahi|wohi|yahi|इसे|इसको|उसे|उसको|वही) (brave|chrome|edge|firefox|ब्रेव|क्रोम|एज) (?:mein|me|pe|par|में|पर) (?:kholo|khol do|open karo|chalao|chala do|dikhao|खोलो|खोल दो|चलाओ|दिखाओ)$";
-    HINDI_ON_YOUTUBE = r"^(?:ab |अब )?(?:isko|ise|wahi|wohi|yahi|इसे|इसको|वही) (?:youtube|यूट्यूब) (?:pe|par|mein|me|पर|में) (?:search karo|chalao|chala do|kholo|dikhao|play karo|सर्च करो|चलाओ|खोलो|दिखाओ)$";
+    // Hindi and Hinglish, on the words as said: the rewriting that reads them drops "this" ("isko brave mein kholo") and
+    // would open the site alone ("yahi wala youtube pe chalao").
+    HINDI_IN_BROWSER = concat!(r"^(?:ab |अब )?(?:isko|ise|isse|usko|इसे|इसको|उसे|उसको|", pointer!(), r") (brave|chrome|edge|firefox|ब्रेव|क्रोम|एज) (?:mein|me|pe|par|में|पर) (?:kholo|khol do|open karo|chalao|chala do|dikhao|खोलो|खोल दो|चलाओ|दिखाओ)$");
+    HINDI_ON_YOUTUBE = concat!(r"^(?:ab |अब )?(?:(?:isko|ise|इसे|इसको|", pointer!(), r") (?:youtube|यूट्यूब) (?:pe|par|mein|me|पर|में)|(?:youtube|यूट्यूब) (?:pe|par|mein|me|पर|में) ", pointer!(), r") (?:search karo|chalao|chala do|kholo|dikhao|play karo|सर्च करो|चलाओ|खोलो|दिखाओ)$");
     // A browser said alone, to correct the request just made: "no, in brave", "on chrome instead", "brave mein".
     JUST_IN_BROWSER = r"^(?:(?:no|sorry|nahi|nahin|नहीं)[,.]?\s+)?(?:(?:in|on) (?:the )?(brave|chrome|google chrome|edge|microsoft edge|firefox)(?: browser)?(?: instead)?|(brave|chrome|edge|firefox|ब्रेव|क्रोम|एज) (?:mein|me|में))$";
     // The step just taken, again, or more or less: "a bit more", "thoda aur", "aur kam karo".

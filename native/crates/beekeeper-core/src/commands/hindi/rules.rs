@@ -4,6 +4,7 @@ mod answers;
 mod apps;
 mod assistant;
 mod common;
+mod files;
 mod info;
 mod productivity;
 mod system;
@@ -42,6 +43,9 @@ const RULES: &[Rule] = &[
     info::calculate,
     info::convert,
     info::define,
+    files::picked,
+    files::find,
+    apps::open_two,
     apps::search,
     apps::open,
     apps::close,

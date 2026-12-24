@@ -462,6 +462,10 @@ impl Platform for SystemPlatform {
         is_web(url) && os::open_url(url)
     }
 
+    fn default_browser(&self, url: &str) -> Option<String> {
+        browsers::default_program(url)
+    }
+
     fn open_mail(&self, link: &str) -> bool {
         is_mail(link) && os::open_url(link)
     }
@@ -611,6 +615,11 @@ impl Platform for SystemPlatform {
     #[cfg(windows)]
     fn undo_arrange(&self) -> Result<usize, SystemError> {
         self.holding_the_bar(windows_arrange::undo)
+    }
+
+    #[cfg(windows)]
+    fn keep_minimized(&self, window: (u64, u32)) -> bool {
+        windows_arrange::keep_minimized(window)
     }
 
     fn saved_workflows(&self) -> Option<(String, String)> {

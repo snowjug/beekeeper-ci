@@ -19,11 +19,13 @@ All notable changes to Beekeeper are documented here. The format follows
   Circle to Search (with Ask about this and Translate here; Windows reads its text), timers, alarms, reminders, notes, opening, closing and
   switching apps, websites, system info,
   dark mode, shutting down, restarting and sleep, the Recycle Bin, settings pages, "what can you do", "repeat that" and
-  "copy that"), the history with private sessions, saved workflows by their voice command, finding files and folders
-  by name, kind, date and size (while it is on; then "open 2", or "find files named budget and open it"), and
-  arranging windows (Windows, while it is on). It understands Hindi and Hinglish requests ("गाना रोको", "volume badha
-  do", "5 मिनट का टाइमर"), replying in English for now. Its tour and its bar can download the models it hears and speaks
-  with (checked against pinned checksums), and it uses the Electron app's where that has them. A command that no rule reads
+  "copy that"), the history with private sessions, saved workflows by their voice command, arranging windows (Windows,
+  while it is on), focus mode and meetings with "wrap up my day" (each while it is on), finding files and folders by
+  name, kind, date and size (while it is on; then "open 2", or "find files named budget and open it"). It understands
+  Hindi and Hinglish requests ("गाना रोको", "volume badha do", "5 मिनट का टाइमर"), also to find a file and open it
+  ("meri budget wali file dhundo", "pehli wali kholo"), replying in English for now. Its tour and its bar can download
+  the models it hears and speaks with (checked against pinned checksums), and it uses the Electron app's where that has
+  them. A command that no rule reads
   can go to a model (your own key, kept in the system's key store, Ollama, or a small one on your PC), chosen in its
   first-run screen or Settings > AI, which acts only while "Plan tasks" is on and as Guardian allows. A command you often
   say as it stands runs as soon as you stop (read from your saved history, so private sessions and Clear forget it). A
@@ -902,6 +904,22 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **"Meri budget wali file dhundo" finds the file.** Hindi and Hinglish requests to find files ("downloads mein pdf files
+  dhundho", "kal ki photos dhundo") search this PC with the right words instead of the web or a search for "wali", and
+  "pehli wali kholo", "doosri file kholo" or "number do kholo" open one of what was found.
+- **A PIN or password said aloud stays on this PC (Rust app)** also after "the,", "um" or "actually just the number".
+- **App names inside a Hinglish search or video stay search words.** "Youtube kholo aur chrome tutorial chalao" plays
+  it instead of opening Chrome, "brave kholo aur firefox ke features search karo" searches in Brave, a request to
+  translate such words is not run, and "youtube kholo aur github.com chalao" opens both (Rust app).
+- **"Gaana kholo" and "video band karo" open and close the app,** "vahi youtube pe chalao" replays the last video (Rust
+  app), and "ruk jao" is understood with a wake word or "please" around it.
+- **"Bray browser" is read as "Brave browser" only where a browser is meant,** so notes and searches keep their words.
+- **"Add a timer for 5 minutes to make tea" starts a timer again.**
+- **Rust app: "show desktop" works without Settings > Tools,** on every monitor, and can be put back.
+- **Rust app, smart answers:** an answer that ran into the model's length limit says it was cut off and runs no
+  half-written step; with a monthly spending limit set (not counted there yet) no cloud model is asked; after a yes to a
+  model's plan "Which one did you mean?" keeps its buttons and "a bit more" means the last step; and a model's searches
+  and sites follow the rules for your default browser.
 - **"youtube kholo aur lofi chalao" plays lofi.** It searched YouTube for "kholo aur lofi chalao".
 - **"youtube band karo" no longer searches YouTube for "band".** "alarm hata do", "phir se bolo", "chrome pe switch
   karo" and "notepad par jao" are understood now.

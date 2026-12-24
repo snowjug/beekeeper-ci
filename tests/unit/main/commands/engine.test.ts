@@ -290,6 +290,7 @@ describe('a browser named with what to open', () => {
     // What Windows' recognizer heard for "… in Brave browser".
     ['open you tube and brave browser', 'open-website', 'brave'],
     ['open you tube and bray browser', 'open-website', 'brave'],
+    ['search for cats in bray browser', 'web-search', 'brave'],
     ['open github.com in microsoft edge', 'open-website', 'edge'],
     ['play lofi on youtube in chrome', 'youtube', 'chrome'],
     ['search for cats in firefox', 'web-search', 'firefox'],

@@ -2,7 +2,8 @@
 
 use serde_json::{Value, json};
 
-use super::{Browser, Outcome, Run, scheduled, steps};
+use super::open::unvetted;
+use super::{Browser, Outcome, Run, scheduled, steps, vetted};
 use crate::commands::this_pc;
 use crate::memory::BrowserPreference;
 use crate::secret::holds_value;
@@ -123,6 +124,21 @@ fn in_named(browser: Option<Browser>) -> String {
     browser.map_or_else(String::new, |browser| format!(" in {}", browser.title()))
 }
 
+/// The default browser as a model's step is held to it: its program, or that none could be told.
+pub(super) fn browser_identity(program: Option<&str>) -> String {
+    format!("browser:{}", program.unwrap_or_default())
+}
+
+/// Whether the default browser, which opens `url`, is still the one that a model's step was judged by; the user's own
+/// words may open any.
+pub(super) fn same_default(slots: &Value, url: &str, run: &Run) -> bool {
+    slots.get("vetted").is_none()
+        || vetted(
+            slots,
+            &browser_identity(run.platform.default_browser(url).as_deref()),
+        )
+}
+
 /// Opens the address in the browser that was named, or in the default one.
 fn open(run: &Run, browser: Option<Browser>, url: &str) -> bool {
     match browser {
@@ -155,6 +171,7 @@ fn not_opened(run: &Run, named: &Named) -> Outcome {
 /// Opens the results, or shows what would have been searched and that the browser did not start.
 fn search_for(
     run: &Run,
+    slots: &Value,
     engine: &str,
     query: &str,
     url: &str,
@@ -163,6 +180,9 @@ fn search_for(
 ) -> Outcome {
     if let Some(refused) = run.refused_now() {
         return refused;
+    }
+    if named.browser.is_none() && !same_default(slots, url, run) {
+        return unvetted(run);
     }
     let card = search_card(run, engine, query, url, Some(query));
     if open(run, named.browser, url) {
@@ -186,7 +206,10 @@ pub(super) fn search(slots: &Value, run: &Run) -> Outcome {
         Err(unknown) => return unknown,
     };
     let say = format!("Searching {label} for {}{}.", spoken(query), named.said);
-    kept_if_mine(search_for(run, engine, query, &url, &named, say), &named)
+    kept_if_mine(
+        search_for(run, slots, engine, query, &url, &named, say),
+        &named,
+    )
 }
 
 /// What the memory says of the browser, which the cards name, stays on this PC.
@@ -208,7 +231,10 @@ pub(super) fn youtube(slots: &Value, run: &Run) -> Outcome {
         Err(unknown) => return unknown,
     };
     let say = format!("Searching YouTube for {}{}.", spoken(query), named.said);
-    kept_if_mine(search_for(run, "youtube", query, &url, &named, say), &named)
+    kept_if_mine(
+        search_for(run, slots, "youtube", query, &url, &named, say),
+        &named,
+    )
 }
 
 pub(super) fn open_website(slots: &Value, run: &Run) -> Outcome {
@@ -222,6 +248,9 @@ pub(super) fn open_website(slots: &Value, run: &Run) -> Outcome {
         Ok(named) => named,
         Err(unknown) => return unknown,
     };
+    if named.browser.is_none() && web && !same_default(slots, url, run) {
+        return unvetted(run);
+    }
     if !web || !open(run, named.browser, url) {
         return kept_if_mine(not_opened(run, &named), &named);
     }

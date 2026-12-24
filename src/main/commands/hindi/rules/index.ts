@@ -2,8 +2,9 @@
 import { Utterance } from '../utterance';
 import { clockAnswerRule, durationAnswerRule, yesRule } from './answers';
 import type { Rule } from './common';
-import { closeRule, openRule, searchRule } from './apps';
+import { closeRule, openRule, openTwoRule, searchRule } from './apps';
 import { briefingRule, circleRule, dictateRule, helpRule, repeatRule, stopRule } from './assistant';
+import { findFilesRule, foundFileRule } from './files';
 import {
   batteryRule,
   calculateRule,
@@ -57,6 +58,9 @@ export const RULES: ReadonlyArray<readonly [id: string, rule: Rule]> = [
   ['calculate', calculateRule],
   ['convert', convertRule],
   ['define', defineRule],
+  ['found-file', foundFileRule],
+  ['find-files', findFilesRule],
+  ['open-two', openTwoRule],
   ['web-search', searchRule],
   ['open-app', openRule],
   ['close-app', closeRule],

@@ -236,6 +236,20 @@ describe('nothing destructive comes out of loose talk', () => {
   });
 });
 
+describe('words about a request do not run it', () => {
+  it.each([
+    'translate youtube kholo aur lofi chalao',
+    'translate "youtube kholo aur lofi chalao"',
+    'what is the translation of youtube kholo aur lofi chalao',
+    'translate brave kholo aur youtube chalao',
+    'translate youtube kholo aur github.com chalao',
+    'ट्रांसलेट यूट्यूब खोलो और लोफी चलाओ',
+  ])('%s', (text) => {
+    const { intent } = understand(text);
+    expect(['youtube', 'web-search', 'open-app', 'open-website']).not.toContain(intent?.command.id);
+  });
+});
+
 describe('speed', () => {
   const SAMPLE = [
     '5 मिनट का टाइमर लगाओ',

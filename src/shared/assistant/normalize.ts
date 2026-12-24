@@ -26,6 +26,13 @@ const LEADING_FILLERS: readonly RegExp[] = [
 ];
 /** "said volume to thirty": only for a level, which is changed back as easily; a near miss of "set" starts no timer, alarm or reminder. */
 const HEARD_SAID = /^said (?=(?:(?:the|my) )?(?:volume|brightness|sound)\b)/;
+/**
+ * Windows heard "brave browser" as "bray browser". It is repaired only where a browser is opened, closed or named as the place
+ * ("search cats in bray browser"), or said alone, so that words to be found ("notes about bray browser") stay as said.
+ */
+const MISHEARD_BRAVE =
+  /(?<!\bnote )(?<!\bnotes )(\b(?:open|launch|start|run|close|quit|exit|kill|minimi[sz]e|maximi[sz]e|restore|focus|show|in|on|using|with|via|through|inside|to|up|and)\s+(?:(?:the|my)\s+)?)(?:bray|braves) browser\b(?!\.\w)/g;
+const MISHEARD_BRAVE_ALONE = /^(?:bray|braves) browser$/;
 const TRAILING_FILLERS = /[\s,]*\b(?:please|pls|for me|thanks|thank you|right now)$/;
 /** Punctuation at the end, but not the colon of a drive named there ("in d:", "on my d:", "drive d:"): without it, it is no drive. */
 const TRAILING_MARKS =
@@ -41,8 +48,9 @@ export function normalizeInput(raw: string): NormalizedInput {
     .toLowerCase()
     // The offline recognizer has no "youtube", and writes the two words.
     .replace(/\byou tube\b/g, 'youtube')
-    // Nor always "Brave": Windows heard "brave browser" as "bray browser".
-    .replace(/\b(?:bray|braves) browser\b/g, 'brave browser')
+    // Nor always "Brave".
+    .replace(MISHEARD_BRAVE, '$1brave browser')
+    .replace(MISHEARD_BRAVE_ALONE, 'brave browser')
     .replace(/\s+/g, ' ')
     .trim();
 

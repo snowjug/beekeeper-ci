@@ -34,6 +34,8 @@ patterns! {
     NIGHT_LIGHT = r"(?i)^(?:(?:turn|switch)\s+(?:(?:on|off)\s+)?|(?:enable|disable)\s+)(?:the\s+)?night\s+light(?:\s+(?:on|off))?$";
     SHOW_DESKTOP = r"(?i)^show\s+(?:me\s+)?(?:the\s+|my\s+)?desktop$";
     HALF = r"(?i)^(?:(?:set|put|turn)\s+)?(?:the\s+)?(volume|brightness)\s+(?:to\s+)?half$";
+    // "i need notepad": only the apps that everyone has, so that "i need a break" opens nothing.
+    NEED_APP = r"(?i)^i\s+need\s+(?:the\s+|my\s+)?(notepad|calculator|calc|paint|chrome|edge|firefox|brave|spotify|file\s+explorer|task\s+manager|settings|camera)$";
     // "पंद्रह प्रतिशत ऑफ दो हज़ार": "of" said in English in a Hindi sum.
     PERCENT_OF = r"^(.+?)\s+(?:प्रतिशत|परसेंट)\s+(?:ऑफ|ऑफ़|आफ|of)\s+(.+?)(?:\s+कितना\s+(?:होता\s+)?है)?\s*[?।]?$";
 }
@@ -127,6 +129,9 @@ fn rephrased(words: &str) -> Option<String> {
     }
     if let Some(setting) = part(&HALF) {
         return Some(format!("set the {} to 50", setting.to_lowercase()));
+    }
+    if let Some(app) = part(&NEED_APP) {
+        return Some(format!("open {app}"));
     }
     let sum = js::captures(&PERCENT_OF, words)?;
     Some(format!("{} का {} प्रतिशत कितना होता है", sum[2]?, sum[1]?))

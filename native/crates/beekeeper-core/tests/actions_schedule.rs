@@ -92,6 +92,9 @@ impl Desk {
             memory: &Mutex::default(),
             memory_on: false,
             arrange_on: false,
+            tools: &Value::Null,
+            focus: &Mutex::default(),
+            routines: &Mutex::default(),
             files_on: false,
             files_denied: false,
         };
@@ -247,6 +250,12 @@ fn notes_are_added_listed_searched_and_deleted() {
     let found = desk.say(NOW, "search notes for milk");
     assert_eq!(found.cards[0]["title"], "Notes about \"milk\"");
     assert_eq!(said(&found), "I found 1 note about milk.");
+
+    // The repair of a browser's misheard name changes no words to be found.
+    desk.say(NOW, "take a note Bray browser is down");
+    let homophone = desk.say(NOW, "find notes about Bray browser");
+    assert_eq!(homophone.cards[0]["total"], 1, "{:?}", homophone.cards);
+    desk.say(NOW, "delete last note");
 
     let deleted = desk.say(NOW, "delete last note");
     assert_eq!(deleted.cards[0]["detail"], "call John");

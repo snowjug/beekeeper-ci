@@ -17,6 +17,7 @@ use crate::ask;
 use crate::circle;
 use crate::desk::{self, Desk};
 use crate::dictation;
+use crate::focus_mode;
 use crate::glow;
 use crate::latency;
 use crate::listen;
@@ -135,6 +136,7 @@ pub async fn ipc_slow(
                 shell::set_shortcut(&app, id, accelerator)
             }
             "privacy:clearNotes" => app.state::<Desk>().clear_notes().map(|count| json!(count)),
+            "focus:programs" => Ok(focus_mode::programs(&app)),
             "window:openSettings" => preferences::open(&app, input["section"].as_str())
                 .map(|()| Value::Null)
                 .map_err(|error| error.to_string()),
@@ -341,8 +343,8 @@ pub fn ipc(
             }
             state
         }
-        // Focus mode is not in Rust yet.
-        "focus:status" => json!({ "active": false }),
+        "focus:status" => focus_mode::status(&app),
+        "focus:end" => focus_mode::end(&app),
         "speech:status" => app.state::<Speech>().status_for(role),
         "speech:ensurePack" => {
             let state = app.state::<Speech>().ensure_pack(role, &input)?;

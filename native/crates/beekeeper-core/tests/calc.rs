@@ -96,6 +96,9 @@ fn answered(id: &'static str, slots: &Value, now: i64) -> (Value, Value) {
         memory: &Mutex::default(),
         memory_on: false,
         arrange_on: false,
+        tools: &Value::Null,
+        focus: &Mutex::default(),
+        routines: &Mutex::default(),
         files_on: false,
         files_denied: false,
     };

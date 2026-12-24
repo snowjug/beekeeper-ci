@@ -135,6 +135,32 @@ fn hindi_and_hinglish_point_back_the_same_way() {
             "{words}"
         );
     }
+    for words in [
+        "vahi youtube pe chalao",
+        "yahi wala youtube pe chalao",
+        "wahi wali youtube par chalao",
+        "ye wala youtube pe chalao",
+        "वही वाला यूट्यूब पर चलाओ",
+        "youtube pe wahi wala chalao",
+    ] {
+        let (id, slots) =
+            after(&["play lofi on youtube"], words).unwrap_or_else(|| panic!("{words}"));
+        assert_eq!(
+            (id, slots["query"].as_str()),
+            ("youtube", Some("lofi")),
+            "{words}"
+        );
+    }
+    let (id, slots) = after(&["search for lofi"], "wahi wala brave mein kholo").unwrap();
+    assert_eq!(
+        (id, slots["browser"].as_str()),
+        ("web-search", Some("brave"))
+    );
+    // With nothing to point at, the site is opened.
+    assert_eq!(
+        after(&["what time is it"], "yahi wala youtube pe chalao"),
+        None
+    );
 }
 
 #[test]

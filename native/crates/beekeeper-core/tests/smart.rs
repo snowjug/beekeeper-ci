@@ -68,6 +68,8 @@ struct Fake {
     locked: bool,
     /// The connection breaks after the lines.
     breaks: bool,
+    /// The default browser's program, "msedge" when none is set; "" when the system cannot tell.
+    browser: Cell<Option<&'static str>>,
 }
 
 impl Fake {
@@ -87,6 +89,10 @@ impl Platform for Fake {
     fn open_url(&self, url: &str) -> bool {
         self.note(format!("open {url}"));
         true
+    }
+    fn default_browser(&self, _: &str) -> Option<String> {
+        let program = self.browser.get().unwrap_or("msedge");
+        (!program.is_empty()).then(|| program.to_string())
     }
     fn providers(&self, settings: &Value) -> Vec<Provider> {
         let key = |_: &str, _: &str| self.keyed.then(|| "key".into());
@@ -216,6 +222,14 @@ fn call(index: u64, name: Option<&str>, arguments: &str) -> String {
     event(json!({ "tool_calls": [{ "index": index, "function": function }] }))
 }
 
+/// The event that says why the answer ended.
+fn finish(reason: &str) -> String {
+    format!(
+        "data: {}",
+        json!({ "choices": [{ "delta": {}, "finish_reason": reason }] })
+    )
+}
+
 /// A model on this PC that may act ("Plan tasks"), its small steps on their own.
 fn local() -> Value {
     json!({
@@ -296,6 +310,8 @@ fn with_machine<T>(
         save: &|| true,
         read_only_now: &|| fake.locked,
         confirms: &session.confirms,
+        focus: &Mutex::default(),
+        routines: &Mutex::default(),
         ticket: &ticket,
     })
 }
@@ -549,6 +565,60 @@ fn rules_hold_for_the_window_or_browser_that_a_name_resolves_to() {
 }
 
 #[test]
+fn rules_hold_for_the_default_browser_that_a_search_or_site_opens_in() {
+    for (tool, arguments) in [
+        ("web_search", "{\"query\":\"canary\"}"),
+        ("youtube", "{\"query\":\"canary\"}"),
+        ("open_website", "{\"address\":\"youtube.com\"}"),
+        ("open_app", "{\"name\":\"github\"}"),
+    ] {
+        for autonomy in ["ask", "ask-risky"] {
+            let fake = Fake::default();
+            fake.answers
+                .borrow_mut()
+                .push_back(Ok(vec![call(0, Some(tool), arguments)]));
+            let mut settings = local();
+            settings["guardian"] = json!({ "autonomy": autonomy,
+                "appRules": [{ "app": "msedge.exe", "access": "never" }] });
+            let answer = say(&fake, "do the usual thing please", &settings);
+            assert_eq!(titles(&answer), ["Not allowed"], "{tool} {autonomy}");
+            assert!(fake.done().is_empty(), "{tool}: {:?}", fake.done());
+        }
+    }
+}
+
+#[test]
+fn a_default_browser_that_cannot_be_told_or_that_changed_is_not_opened_unasked() {
+    let open = || Ok(vec![call(0, Some("open_app"), "{\"name\":\"github\"}")]);
+    let fake = Fake::default();
+    fake.browser.set(Some(""));
+    let session = Session::default();
+    fake.answers.borrow_mut().push_back(open());
+    let asked = say_in(&fake, &session, "the code site", &local());
+    assert!(fake.done().is_empty(), "{:?}", fake.done());
+    let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+    with_machine(&fake, &session, true, |machine| confirm(id, machine));
+    assert_eq!(fake.done().len(), 1, "{:?}", fake.done());
+
+    // It changed after the question, to one that a rule keeps from a model: nothing opens.
+    let mut settings = local();
+    settings["guardian"] = json!({ "appRules": [{ "app": "chrome.exe", "access": "never" }] });
+    for call_of_model in [
+        open(),
+        Ok(vec![call(0, Some("web_search"), "{\"query\":\"canary\"}")]),
+    ] {
+        let fake = Fake::default();
+        let session = Session::default();
+        fake.answers.borrow_mut().push_back(call_of_model);
+        let asked = say_in(&fake, &session, "the code site", &settings);
+        fake.browser.set(Some("chrome"));
+        let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+        let done = with_machine(&fake, &session, true, |machine| confirm(id, machine));
+        assert!(fake.done().is_empty(), "{:?}; {done}", fake.done());
+    }
+}
+
+#[test]
 fn a_yes_opens_only_what_was_asked_about_and_a_stop_while_writing_sends_nothing() {
     let fake = Fake::default();
     let session = Session::default();
@@ -631,6 +701,70 @@ fn by_default_every_change_is_asked_about_and_a_yes_does_them_in_order() {
             "approved lock"
         ]
     );
+}
+
+#[test]
+fn a_yes_keeps_the_app_chooser_and_its_button_works() {
+    let fake = Fake::default();
+    let session = Session::default();
+    let steps = || {
+        vec![
+            call(0, Some("volume"), "{\"action\":\"down\"}"),
+            call(1, Some("open_app"), "{\"name\":\"photo editor\"}"),
+        ]
+    };
+    fake.answers.borrow_mut().push_back(Ok(steps()));
+    let mut settings = local();
+    settings["guardian"] = json!({});
+    let words = "quieter and bring up the picture thing";
+    let asked = say_in(&fake, &session, words, &settings);
+    let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+    let done = with_machine(&fake, &session, true, |machine| confirm(id, machine));
+    let card = &done["card"];
+    assert_eq!(card["title"], "Which one did you mean?", "{done}");
+    // What else was done is said with it.
+    assert!(card["detail"].as_str().unwrap().contains("30%"), "{done}");
+    let max = card["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|action| action["label"] == "Open Photo Editor Max")
+        .unwrap();
+    let button = json!({ "text": max["text"], "source": "chip" });
+    with_machine(&fake, &session, false, |machine| {
+        submit(&button, &settings, machine)
+    })
+    .unwrap();
+    assert_eq!(fake.done(), ["adjust -10", "launch Photo Editor Max"]);
+
+    // A further question keeps the card; the turn is still the one that asked which app.
+    let fake = Fake::default();
+    let session = Session::default();
+    let mut steps = steps();
+    steps.push(call(2, Some("power"), "{\"action\":\"shutdown\"}"));
+    fake.answers.borrow_mut().push_back(Ok(steps));
+    let asked = say_in(&fake, &session, words, &settings);
+    let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+    let done = with_machine(&fake, &session, true, |machine| confirm(id, machine));
+    assert_eq!(done["card"]["action"], "shutdown", "{done}");
+    let turns = session.turns.lock().unwrap();
+    assert!(turns.last().unwrap().context["chooseFrom"].is_object());
+}
+
+#[test]
+fn a_follow_up_means_the_step_that_a_yes_did() {
+    let fake = Fake::default();
+    let session = Session::default();
+    fake.answers
+        .borrow_mut()
+        .push_back(Ok(vec![call(0, Some("volume"), "{\"action\":\"down\"}")]));
+    let mut settings = local();
+    settings["guardian"] = json!({});
+    let asked = say_in(&fake, &session, "it is way too loud", &settings);
+    let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+    with_machine(&fake, &session, true, |machine| confirm(id, machine));
+    say_in(&fake, &session, "a bit more", &settings);
+    assert_eq!(fake.done(), ["adjust -10", "adjust -10"]);
 }
 
 #[test]
@@ -848,6 +982,44 @@ fn words_about_the_users_own_things_go_to_no_model_off_this_pc() {
 }
 
 #[test]
+fn with_a_monthly_spending_limit_only_a_model_on_this_pc_is_asked() {
+    // An Ollama cloud model answers at this PC's address, and passes on what it is asked.
+    let mut settings = json!({ "ai": { "agentEnabled": true, "llmProviders": [
+        { "id": "relay", "baseUrl": "http://127.0.0.1:11434/v1", "model": "gpt-oss:120b-cloud" },
+        { "id": "cloud", "baseUrl": "https://api.example.com/v1", "model": "big",
+          "price": { "inputPerMillion": 0, "outputPerMillion": 0 } }
+    ] } });
+    let question = "which city is the capital of france then";
+    for limit in [0, 25] {
+        settings["ai"]["monthlyLimitUsd"] = json!(limit);
+        let fake = Fake {
+            keyed: true,
+            ..Fake::default()
+        };
+        let answer = say(&fake, question, &settings);
+        assert!(fake.posts.borrow().is_empty(), "{:?}", fake.log.borrow());
+        assert_eq!(titles(&answer)[0], "Your monthly limit keeps the model off");
+    }
+    // A model on this PC is free.
+    settings["ai"]["llmProviders"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "id": "own", "baseUrl": "http://127.0.0.1:8080/v1", "model": "small" }));
+    let fake = Fake {
+        keyed: true,
+        ..Fake::default()
+    };
+    let paris = Ok(vec![event(json!({ "content": "Paris" }))]);
+    fake.answers.borrow_mut().push_back(paris);
+    let answer = say(&fake, question, &settings);
+    assert_eq!(answer["cards"][0]["markdown"], "Paris", "{answer}");
+    assert_eq!(
+        fake.log.borrow()[0],
+        "post http://127.0.0.1:8080/v1/chat/completions"
+    );
+}
+
+#[test]
 fn an_answer_in_words_is_shown_and_said_without_its_thinking() {
     let fake = Fake::default();
     fake.answers.borrow_mut().push_back(Ok(vec![
@@ -886,6 +1058,57 @@ fn a_broken_off_answer_says_that_more_may_not_be_done() {
     let answer = say(&fake, "hush and then some", &local());
     assert_eq!(fake.done(), ["muted true"]);
     assert!(titles(&answer).contains(&"Cut off".to_string()), "{answer}");
+}
+
+#[test]
+fn an_answer_cut_off_at_the_token_limit_says_so_and_runs_no_call_that_was_cut() {
+    let cut_off = |answer: &Value| {
+        let titles = titles(answer);
+        assert!(titles.contains(&"Cut off".to_string()), "{answer}");
+        assert!(answer.get("autoCloseMs").is_none(), "{answer}");
+    };
+    let fake = Fake::default();
+    fake.answers.borrow_mut().push_back(Ok(vec![
+        call(0, Some("volume"), "{\"action\":\"mute\"}"),
+        // Its arguments had not begun: none is not what the model meant.
+        call(1, Some("weather"), ""),
+        finish("length"),
+        "data: [DONE]".into(),
+    ]));
+    let answer = say(&fake, "too loud, and will it rain", &local());
+    assert_eq!(fake.done(), ["muted true"]);
+    cut_off(&answer);
+
+    // An answer that was not streamed says why it ended too.
+    let fake = Fake::default();
+    let whole = json!({ "choices": [{ "finish_reason": "length", "message": { "tool_calls": [
+        { "function": { "name": "volume", "arguments": "{\"action\":\"mute\"}" } },
+        { "function": { "name": "brightness", "arguments": "{\"action\":" } }
+    ] } }] });
+    fake.answers
+        .borrow_mut()
+        .push_back(Ok(vec![whole.to_string()]));
+    cut_off(&say(&fake, "too loud and too bright", &local()));
+    assert_eq!(fake.done(), ["muted true"]);
+
+    // Words are shown as far as they got.
+    let fake = Fake::default();
+    fake.answers.borrow_mut().push_back(Ok(vec![
+        event(json!({ "content": "Paris is the" })),
+        finish("length"),
+    ]));
+    let answer = say(&fake, "which city is the capital of france then", &local());
+    assert_eq!(answer["cards"][0]["markdown"], "Paris is the");
+    cut_off(&answer);
+
+    // With nothing whole, it did not answer: that is not the same as having nothing to say.
+    let fake = Fake::default();
+    fake.answers.borrow_mut().push_back(Ok(vec![
+        call(0, Some("volume"), "{\"action\":"),
+        finish("length"),
+    ]));
+    let answer = say(&fake, "it is way too loud", &local());
+    assert_eq!(titles(&answer)[0], "Your model did not answer", "{answer}");
 }
 
 #[test]
@@ -972,6 +1195,19 @@ fn a_key_or_password_said_aloud_goes_to_no_model_off_this_pc_and_no_search() {
         format!("my password is the {value}"),
         format!("my pin is the number {code}"),
         format!("my password is now {value}"),
+        format!("my pin is actually just the number {code}"),
+        format!("my password is the, {value}"),
+        format!("my password is now, {value}"),
+        format!("my pin is, um, like, {code}"),
+        format!("my pin is not working, it was {code}"),
+        "my password is \"wrong\"".to_string(),
+        "my password is ab".to_string(),
+        "my password is now actually the number 4821".to_string(),
+        "my pin is 4 8 2 1".to_string(),
+        "my password is \"number\"".to_string(),
+        "my password is \"the\"".to_string(),
+        "my password is \"not working\"".to_string(),
+        "my password is the 'number'".to_string(),
     ] {
         assert!(holds_value(&said), "{said}");
     }
@@ -997,6 +1233,12 @@ fn a_key_or_password_said_aloud_goes_to_no_model_off_this_pc_and_no_search() {
         "my password is still wrong",
         "my pin is now locked",
         "i think my password is that!",
+        "my password is so weak",
+        "my password is not accepted, it says error 401",
+        "my password is wrong. call 5551234 for help",
+        "my password is as weak as it gets",
+        "my password is up to date",
+        "my pin is 4 digits long",
     ] {
         assert!(!holds_value(said), "{said}");
     }
@@ -1004,6 +1246,13 @@ fn a_key_or_password_said_aloud_goes_to_no_model_off_this_pc_and_no_search() {
         format!("my API key is {value}, why am I getting unauthorized"),
         format!("my password is !{value} and I cannot log in"),
         format!("my password is ab!{value}"),
+        format!("my pin is actually just the number {code}"),
+        format!("my password is the, {value}"),
+        "my password is \"wrong\"".to_string(),
+        "my password is ab".to_string(),
+        "my password is \"number\"".to_string(),
+        "my password is \"the\"".to_string(),
+        "my password is \"not working\"".to_string(),
     ] {
         for (source, settings) in [("voice", cloud()), ("text", cloud()), ("text", json!({}))] {
             let fake = Fake {

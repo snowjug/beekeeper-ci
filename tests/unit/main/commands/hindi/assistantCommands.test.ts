@@ -64,6 +64,12 @@ describe('media and pointing words', () => {
     ['music खोलो', 'open music', 'open-app'],
     ['म्यूजिक रोको', 'pause', 'media'],
     ['next gaana', 'next song', 'media'],
+    ['gaana kholo', 'open gaana', 'open-app'],
+    ['गाना खोलो', 'open gana', 'open-app'],
+    ['gaana band karo', 'close gaana', 'close-app'],
+    ['music band karo', 'close music', 'close-app'],
+    ['video kholo', 'open video', 'open-app'],
+    ['gaana roko', 'pause', 'media'],
   ])('%s -> %s', (hindi, english, command) => {
     const { spoken, intent } = understand(hindi);
     expect(spoken.text).toBe(english);
@@ -76,5 +82,27 @@ describe('media and pointing words', () => {
 
   it('takes "das" with no unit after it for English', () => {
     expect(normalizeUtterance('search for das kapital').locale).toBe('en');
+  });
+});
+
+describe('a phrase with no Hindi marker, with politeness or the wake words around it', () => {
+  it.each([
+    ['please ruk jao', 'stop', 'stop'],
+    ['Hey Beekeeper, ruk jao', 'stop', 'stop'],
+    ['ruk jao please', 'stop', 'stop'],
+    ['ruk jao, yaar', 'stop', 'stop'],
+    ['can you ruk jao', 'stop', 'stop'],
+    ['just next gaana', 'next song', 'media'],
+    ['please next gaana', 'next song', 'media'],
+    ['previous gaana please', 'previous song', 'media'],
+    ['please notepad par jao', 'open notepad', 'open-app'],
+  ])('%s -> %s', (hindi, english, command) => {
+    const { spoken, intent } = understand(hindi);
+    expect(spoken.text).toBe(english);
+    expect(intent?.command.id).toBe(command);
+  });
+
+  it('takes a lone "ruk" for no stop, politely said or not', () => {
+    expect(understand('please ruk').intent?.command.id).not.toBe('stop');
   });
 });

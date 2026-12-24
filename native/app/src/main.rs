@@ -9,6 +9,7 @@ mod circle;
 mod desk;
 mod dictation;
 mod escape;
+mod focus_mode;
 mod glow;
 mod latency;
 mod listen;

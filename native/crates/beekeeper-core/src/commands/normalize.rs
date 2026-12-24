@@ -46,7 +46,16 @@ static TRAILING_MARKS: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static YOU_TUBE: LazyLock<Regex> = LazyLock::new(|| regex(r"\byou tube\b"));
-static BRAVE_BROWSER: LazyLock<Regex> = LazyLock::new(|| regex(r"\b(?:bray|braves) browser\b"));
+/// Windows heard "brave browser" as "bray browser". It is repaired only where a browser is opened, closed or named as the
+/// place ("search cats in bray browser"), or said alone, so that words to be found ("notes about bray browser") stay as
+/// said.
+static MISHEARD_BRAVE: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r"(?<!\bnote )(?<!\bnotes )(\b(?:open|launch|start|run|close|quit|exit|kill|minimi[sz]e|maximi[sz]e|restore|focus|show|in|on|using|with|via|through|inside|to|up|and)\s+(?:(?:the|my)\s+)?)(?:bray|braves) browser\b(?!\.\w)",
+    )
+});
+static MISHEARD_BRAVE_ALONE: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"^(?:bray|braves) browser$"));
 
 fn strip(pattern: &Regex, text: &str) -> String {
     pattern.replace(text, "").into_owned()
@@ -97,7 +106,8 @@ pub fn normalize(raw: &str) -> Input {
         .to_lowercase();
     // The offline recognizer has no "youtube", and writes the two words; nor always "Brave".
     let folded = YOU_TUBE.replace_all(&folded, "youtube");
-    let folded = BRAVE_BROWSER.replace_all(&folded, "brave browser");
+    let folded = MISHEARD_BRAVE.replace_all(&folded, "${1}brave browser");
+    let folded = MISHEARD_BRAVE_ALONE.replace_all(&folded, "brave browser");
     let mut text = strip(&WAKE_PREFIX, &collapse(&folded));
     for _ in 0..4 {
         let before = text.clone();

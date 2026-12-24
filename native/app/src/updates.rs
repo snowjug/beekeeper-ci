@@ -265,6 +265,16 @@ fn remove_others(folder: &Path, keep: &str) {
 
 /// In a notification, not in the bar: a toast that waited there covered the buttons of its questions (c-ui 111039 F2).
 fn announce(app: &AppHandle, version: &str) {
+    // Focus mode holds back what arrives by itself; Settings still says that the update is ready.
+    let desk = app.state::<Desk>();
+    if desk
+        .focus
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .hold()
+    {
+        return;
+    }
     let words = format!("Beekeeper {version} is downloaded. Install it in Settings > Updates.");
     desk::notify(app, "Update ready", &words);
 }

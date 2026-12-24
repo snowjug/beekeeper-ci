@@ -2027,7 +2027,8 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   their own only small steps that are undone at once: volume, brightness, theme, timers, alarms, reminders, notes,
   opening or switching to an app, a settings page or a known site's front page (under "Autonomous inside my allow-list"
   the last three only where a rule allows the app). A search, video or page that the model wrote runs on its own only
-  under that level, with a rule that allows the named browser; media keys and screenshots are always asked about. With
+  under that level, with a rule that allows the browser it opens in (the named one, else the default one, which Windows
+  is asked for; where that cannot be told, it is asked about); media keys and screenshots are always asked about. With
   "Keep questions on this PC", or for words about your own things, what it calls sends nothing off
   this PC (no search, video, page, place, weather where you are or word to define; only a known site's own front page
   opens); with a model on this PC chosen, what it would send is asked about first, read-only mode or not. Each step is
@@ -2039,9 +2040,9 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   to no cloud model. A password or key in the words or in an earlier exchange (a token, or one given with its name, also
   as said: "my password is …") goes to no model off this PC and into no search of a request that no command reads, and a
   model's call for such words sends nothing off. One with neither a shape nor a name beside it is not told from other
-  words, and "search for …" searches what it says. Rules are judged on the window's program or the remembered browser
-  that a name comes to, and a step acts only on what was judged, also after a yes (an app by its name, kind, file and
-  what its shortcut starts).
+  words, and "search for …" searches what it says. Rules are judged on the window's program or the remembered or default
+  browser that a name comes to, and a step acts only on what was judged, also after a yes (an app by its name, kind, file
+  and what its shortcut starts).
 - A follow-up ("open that in brave", "wahi youtube pe chalao") repeats the earlier command with its own values, which
   are never read as words again, and never points at a step that a model only proposed. What a button names is never
   split into several commands.

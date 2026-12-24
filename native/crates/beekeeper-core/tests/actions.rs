@@ -20,8 +20,10 @@ use beekeeper_core::circle::{
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::context::Recent;
 use beekeeper_core::file_search::{Files, Folder};
+use beekeeper_core::focus::Focus;
 use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::routines::Routines;
 use beekeeper_core::scroll::engine::Area;
 use beekeeper_core::scroll::service::{Screen, Shown};
 use beekeeper_core::scroll::target::ScreenWindow;
@@ -522,6 +524,9 @@ fn ask(
         memory: &Mutex::default(),
         memory_on: false,
         arrange_on: false,
+        tools: &Value::Null,
+        focus: &Mutex::default(),
+        routines: &Mutex::default(),
         files_on: false,
         files_denied: false,
     };
@@ -695,6 +700,8 @@ struct Kept {
     /// A private session ends while the next request is answered.
     forgotten_during: Cell<bool>,
     confirms: Arc<Mutex<Confirmations>>,
+    focus: Mutex<Focus>,
+    routines: Mutex<Routines>,
     stops: Stops,
     ids: Cell<u32>,
     /// When the next request is asked, after `NOW`.
@@ -762,6 +769,8 @@ fn with_machine<T>(
         save: &|| !kept.full_disk && !kept.held_once.replace(false),
         read_only_now,
         confirms: &kept.confirms,
+        focus: &kept.focus,
+        routines: &kept.routines,
         ticket,
     })
 }
@@ -3977,6 +3986,180 @@ fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
             .all(|line| line.starts_with("ask ") || !line.contains("example.com")),
         "{log:?}"
     );
+}
+
+#[test]
+fn a_meeting_is_noted_summed_up_and_its_action_items_reminded() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let title = |answer: &Value| answer["cards"][0]["title"].as_str().unwrap().to_string();
+    let off = send(&fake, &kept, "start a meeting", &json!({}));
+    assert_eq!(title(&off), "Meetings and daily routines is off");
+    let on = json!({ "tools": { "routines": true } });
+    let started = send(&fake, &kept, "start a meeting for 30 minutes", &on);
+    assert_eq!(title(&started), "Meeting started", "{started}");
+    assert_eq!(
+        started["cards"][0]["actions"][0]["text"],
+        "focus for 30 minutes"
+    );
+    send(&fake, &kept, "meeting note: We ship on Friday", &on);
+    let item = send(&fake, &kept, "action item: send the Report", &on);
+    assert_eq!(item["cards"][0]["detail"], "send the Report", "{item}");
+    let summary = send(&fake, &kept, "end the meeting", &on);
+    let markdown = summary["cards"][0]["markdown"].as_str().unwrap();
+    assert!(
+        markdown.contains("- We ship on Friday") && markdown.contains("1. send the Report"),
+        "{markdown}"
+    );
+    assert_eq!(
+        summary["speech"],
+        "The meeting is over: 1 note and 1 action item."
+    );
+    let button = summary["cards"][0]["actions"][0]["text"].as_str().unwrap();
+    let reminded = send_from(&fake, &kept, "chip", button, &on);
+    assert_eq!(
+        title(&reminded),
+        "I'll remind you tomorrow at 9:00 AM",
+        "{reminded}"
+    );
+    let again = send_from(&fake, &kept, "chip", button, &on);
+    assert_eq!(title(&again), "That reminder is set already");
+    let day = send(&fake, &kept, "wrap up my day", &on);
+    let markdown = day["cards"][0]["markdown"].as_str().unwrap();
+    assert!(
+        markdown.contains("**Tomorrow**\n- send the Report at 9:00 AM")
+            && markdown.contains("Action (meeting"),
+        "{markdown}"
+    );
+    assert_eq!(
+        title(&send(&fake, &kept, "end the meeting", &on)),
+        "No meeting is on"
+    );
+}
+
+#[test]
+fn read_only_switched_on_while_a_meeting_waits_for_a_book_writes_nothing() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let on = json!({ "tools": { "routines": true } });
+    // True only while a book is held: read-only mode came on while the request waited for it.
+    let held = || kept.timers.try_lock().is_err() || kept.notes.try_lock().is_err();
+    let ask = |text: &str, source: &str| {
+        with_machine(&fake, &kept, &kept.stops.request(), &held, |machine| {
+            submit(&json!({ "text": text, "source": source }), &on, machine)
+        })
+        .unwrap()
+    };
+    let refused = "Read-only mode is on";
+    for words in ["meeting note: the demo", "start a meeting for 30 minutes"] {
+        assert_eq!(ask(words, "text")["cards"][0]["title"], refused, "{words}");
+    }
+    assert_eq!(kept.notes.lock().unwrap().list(None, 10).1, 0);
+    assert!(kept.timers.lock().unwrap().list(NOW).is_empty());
+    // The reminder of an action item, and the timer of a meeting that is ended.
+    send(&fake, &kept, "start a meeting for 30 minutes", &on);
+    send(&fake, &kept, "action item: send the report", &on);
+    let ended = ask("end the meeting", "text");
+    let speech = ended["speech"].as_str().unwrap();
+    assert!(speech.contains("may still go off"), "{ended}");
+    let button = ended["cards"][0]["actions"][0]["text"].as_str().unwrap();
+    assert_eq!(ask(button, "chip")["cards"][0]["title"], refused);
+    assert_eq!(kept.timers.lock().unwrap().list(NOW).len(), 1);
+}
+
+#[test]
+fn a_stop_while_a_meeting_command_waits_writes_nothing() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let on = json!({ "tools": { "routines": true } });
+    send(&fake, &kept, "start a meeting", &on);
+    send(&fake, &kept, "action item: send the report", &on);
+    let summary = send(&fake, &kept, "end the meeting", &on);
+    let button = summary["cards"][0]["actions"][0]["text"].as_str().unwrap();
+    for (words, source) in [
+        ("meeting note: the demo", "text"),
+        ("start a meeting for 30 minutes", "text"),
+        (button, "chip"),
+    ] {
+        let ticket = kept.stops.request();
+        let (taken, held) = std::sync::mpsc::channel();
+        let (routines, stops) = (&kept.routines, &kept.stops);
+        std::thread::scope(|scope| {
+            // The meetings are held, so that "stop" comes while the command waits to make its change.
+            scope.spawn(move || {
+                let _meetings = routines.lock().unwrap();
+                taken.send(()).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                stops.stop();
+            });
+            held.recv().unwrap();
+            with_machine(&fake, &kept, &ticket, &|| false, |machine| {
+                submit(&json!({ "text": words, "source": source }), &on, machine)
+            })
+            .unwrap();
+        });
+    }
+    // Only the action item of before the stops is in the notes.
+    assert_eq!(kept.notes.lock().unwrap().list(None, 10).1, 1);
+    assert!(kept.timers.lock().unwrap().list(NOW).is_empty());
+}
+
+#[test]
+fn focus_begins_is_asked_about_extended_and_ended_by_words() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let title = |answer: &Value| answer["cards"][0]["title"].as_str().unwrap().to_string();
+    let off = send(&fake, &kept, "focus for 25 minutes", &json!({}));
+    assert_eq!(title(&off), "Focus mode is off");
+    let dnd = send(&fake, &kept, "turn on do not disturb", &json!({}));
+    assert_eq!(title(&dnd), "I cannot switch on Do Not Disturb in Windows");
+    assert!(dnd["cards"][0]["actions"].is_null(), "{dnd}");
+
+    let on = json!({ "tools": { "focus": true, "focusApps": ["Slack.exe"], "windows": true } });
+    let started = send(&fake, &kept, "focus for 25 minutes", &on);
+    assert_eq!(title(&started), "Focus is on for 25 minutes", "{started}");
+    let detail = started["cards"][0]["detail"].as_str().unwrap();
+    assert!(detail.contains("`Slack.exe` is kept minimized"), "{detail}");
+    let left = send(&fake, &kept, "how long is left in focus mode", &on);
+    assert_eq!(title(&left), "25 minutes of focus left");
+    let longer = send(&fake, &kept, "extend focus by 10 minutes", &on);
+    assert_eq!(title(&longer), "Focus has 35 minutes left", "{longer}");
+    let end = longer["cards"][0]["actions"][0]["text"].as_str().unwrap();
+    assert_eq!(
+        title(&send_from(&fake, &kept, "chip", end, &on)),
+        "Focus ended"
+    );
+    assert_eq!(
+        title(&send(&fake, &kept, "end focus", &on)),
+        "Focus is not on"
+    );
+
+    let locked = json!({ "tools": { "focus": true }, "guardian": { "readOnly": true } });
+    let refused = send(&fake, &kept, "start focus mode", &locked);
+    assert_eq!(title(&refused), "Read-only mode is on");
+    assert!(kept.focus.lock().unwrap().view().is_none());
+
+    // A request that Esc ended begins no focus.
+    let stopped = kept.stops.request();
+    kept.stops.stop();
+    let none = with_machine(&fake, &kept, &stopped, &|| false, |machine| {
+        submit(
+            &json!({ "text": "focus for 25 minutes", "source": "text" }),
+            &on,
+            machine,
+        )
+    })
+    .unwrap();
+    assert!(kept.focus.lock().unwrap().view().is_none(), "{none}");
+
+    // "never mind" closes the bar; "stop" ends the keeping.
+    send(&fake, &kept, "focus for 25 minutes", &on);
+    send(&fake, &kept, "never mind", &on);
+    assert!(kept.focus.lock().unwrap().keeping_of().is_some());
+    send(&fake, &kept, "stop", &on);
+    assert!(kept.focus.lock().unwrap().keeping_of().is_none());
+    assert!(kept.focus.lock().unwrap().view().is_some());
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
 }
 
 #[test]

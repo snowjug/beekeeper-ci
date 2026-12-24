@@ -21,7 +21,7 @@ can't be read.
 | 5    | Memory ("remember that …")                      | partly: Windows    |
 | 5    | Workflows                                       | partly: by voice   |
 | 5    | Bees, guardian                                  | not yet            |
-| 5    | Focus mode                                      | not yet            |
+| 5    | Focus mode                                      | done (no tray)     |
 | 5    | Start at sign-in (its tray)                     | done               |
 | 5    | Installer, updates                              | done (see below)   |
 
@@ -178,7 +178,8 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | "Open settings"                                          | done (opens the settings window)      |
 | Daily briefing ("good morning", "brief me")              | done                                  |
 | "What are you doing?"                                    | done (no task runs here yet)          |
-| Routines, focus mode                                     | read, answered "Not in this version"  |
+| Focus mode                                               | done, while on in Settings > Tools    |
+| Meetings and your day ("start a meeting", "wrap up")     | done, while on in Settings > Tools    |
 | Find files and folders, then "open 2" or "show 1"        | done (off until on)                   |
 | Organise, rename and undo files; duplicates              | read, answered "Not in this version"  |
 | Arranging windows (snap, maximize, tile, put back)       | done on Windows (off until on)        |

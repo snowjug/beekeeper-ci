@@ -142,6 +142,7 @@ impl Doing {
                 .iter()
                 .map(|intent| (intent.id, intent.slots.clone()))
                 .collect(),
+            request: run.ticket.number(),
         };
         let speech = question.clone();
         let mut outcome = run.ask_first(pending, "agent-action", title, detail, "Do it", speech);
@@ -191,16 +192,25 @@ fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run) -> Answered
         }
     }
     doing.ask(text, settings, run);
+    // Broken off, or cut off at the model's limit: there may have been more to it.
+    let whole = answered && !reply.cut_short();
     let mut result = if doing.done.is_empty() {
         match reply.answer() {
             _ if !answered => Answered::Failed,
-            Some(words) => done_with(said(provider, &words, run), None),
+            Some(words) => {
+                let mut outcome = said(provider, &words, run);
+                if !whole {
+                    cut_off(&mut outcome, run);
+                }
+                done_with(outcome, None)
+            }
+            None if !whole => Answered::Failed,
             None => Answered::Nothing,
         }
     } else {
         let mut all = merged(doing.done);
-        // What the model said before the connection broke stands; that there may have been more is said.
-        if !answered && let Answered::Done(done) = &mut all {
+        // What the model said before it was cut off stands; that there may have been more is said.
+        if !whole && let Answered::Done(done) = &mut all {
             cut_off(&mut done.0, run);
         }
         all
@@ -269,6 +279,8 @@ fn act(
             // With the app's own model chosen, nothing that a model would send off this PC leaves it unasked: not for
             // words that only seem to ask for the web ("without searching", c-cor 081924 F1).
             Say::Run if run.model_here && sends => Say::Ask,
+            // What it opens in cannot be told, so no rule for apps could be checked.
+            Say::Run if target.unknown => Say::Ask,
             say => say,
         }
     };
@@ -335,6 +347,8 @@ pub(super) struct Target {
     pub(super) vetted: Option<Vec<String>>,
     /// It only asks which was meant, or says that there is none.
     opens_nothing: bool,
+    /// The system does not tell what it opens in, so the rules cannot be held to it.
+    unknown: bool,
 }
 
 pub(super) fn app_of(intent: &Intent, run: &Run) -> Target {
@@ -344,6 +358,7 @@ pub(super) fn app_of(intent: &Intent, run: &Run) -> Target {
         opens_nothing: programs.is_empty(),
         names: programs.iter().cloned().chain([name]).collect(),
         vetted: Some(programs),
+        ..Target::default()
     };
     match intent.id {
         "open-app" => opened(&slot("query").unwrap_or_default(), run),
@@ -364,10 +379,24 @@ pub(super) fn app_of(intent: &Intent, run: &Run) -> Target {
             names: vec!["Settings".to_string()],
             ..Target::default()
         },
+        "web-search" | "youtube" | "open-website" if slot("browser").is_none() => {
+            default_browser(&slot("url").unwrap_or_else(|| "https://".into()), run)
+        }
         _ => Target {
             names: slot("browser").into_iter().collect(),
             ..Target::default()
         },
+    }
+}
+
+/// The default browser, which opens `url` where no browser is named.
+fn default_browser(url: &str, run: &Run) -> Target {
+    let program = run.platform.default_browser(url);
+    Target {
+        vetted: Some(vec![web::browser_identity(program.as_deref())]),
+        unknown: program.is_none(),
+        names: program.into_iter().collect(),
+        ..Target::default()
     }
 }
 
@@ -384,6 +413,7 @@ fn opened(query: &str, run: &Run) -> Target {
                     names: vec![query.to_string()],
                     vetted: Some(Vec::new()),
                     opens_nothing: true,
+                    ..Target::default()
                 };
             }
         }
@@ -398,14 +428,19 @@ fn opened(query: &str, run: &Run) -> Target {
             names.extend(app.lead.clone());
             (vec![open::identity(app)], false)
         }
-        // A website of that name.
-        Decision::Site(_) => (Vec::new(), false),
+        // A website of that name, in the default browser.
+        Decision::Site(site) => {
+            let mut browser = default_browser(&site.url, run);
+            browser.names.extend(names);
+            return browser;
+        }
         Decision::Choose(_) | Decision::Nothing => (Vec::new(), true),
     };
     Target {
         names,
         vetted: Some(vetted),
         opens_nothing,
+        ..Target::default()
     }
 }
 
@@ -485,7 +520,15 @@ fn merged(done: Vec<(Intent, Outcome)>) -> Answered {
     // A question keeps the bar.
     all.close_now &= !all.pin;
     all.speech = (!speech.is_empty()).then(|| speech.join(" "));
-    done_with(all, last)
+    done_with(all, last.map(unheld))
+}
+
+/// The step as its turn keeps it: without what it was held to, which a follow-up of the user's own is not.
+pub(super) fn unheld(mut intent: Intent) -> Intent {
+    if let Some(slots) = intent.slots.as_object_mut() {
+        slots.remove("vetted");
+    }
+    intent
 }
 
 fn cut_off(outcome: &mut Outcome, run: &Run) {

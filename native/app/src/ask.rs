@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
 use crate::desk::{self, Desk};
+use crate::focus_mode;
 use crate::latency;
 use crate::preferences;
 use crate::shell::{self, ASSISTANT, Shell};
@@ -53,6 +54,8 @@ fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machin
         save: &save,
         read_only_now: &read_only_now,
         confirms: &desk.confirms,
+        focus: &desk.focus,
+        routines: &desk.routines,
         ticket,
     };
     desk.reread();
@@ -70,6 +73,8 @@ fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machin
     );
     // The answer saved what it says it saved; the clock looks at the new times.
     desk.wake_clock();
+    // "focus for 25 minutes" shows its chip at once.
+    focus_mode::changed(app);
     result
 }
 

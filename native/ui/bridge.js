@@ -8,6 +8,7 @@
     'assistant:confirm',
     'assistant:cancelPending',
     'assistant:cardAction',
+    'focus:programs',
     'app:openExternal',
     'app:copyText',
     'capture:start',

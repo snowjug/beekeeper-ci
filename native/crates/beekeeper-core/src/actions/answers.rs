@@ -13,15 +13,13 @@ const PREVIEW_CHARS: usize = 100;
 
 /// What help leaves out: commands that are read but not run yet, settings-and-help, whose dashboard is not here, and
 /// task-status, as no task runs here.
-const NOT_LISTED: [&str; 15] = [
+const NOT_LISTED: [&str; 13] = [
     "clipboard-history",
     "clipboard-writing",
     "find-duplicates",
-    "focus",
     "organize-files",
     "paste-into",
     "rename-files",
-    "routines",
     "search-everything",
     "settings-and-help",
     "suggest-organization",

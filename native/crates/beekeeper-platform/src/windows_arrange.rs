@@ -13,9 +13,10 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GWL_STYLE, GetWindowLongW, GetWindowPlacement, GetWindowRect, IsHungAppWindow, IsIconic,
-    IsWindow, IsZoomed, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER,
-    SetWindowPlacement, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WS_THICKFRAME,
+    GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetForegroundWindow, GetWindowLongW,
+    GetWindowPlacement, GetWindowRect, IsHungAppWindow, IsIconic, IsWindow, IsZoomed, SW_MAXIMIZE,
+    SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPlacement,
+    SetWindowPos, ShowWindow, WINDOWPLACEMENT, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_THICKFRAME,
 };
 
 use crate::placing::{self, Arrangements, Placing, Spot};
@@ -202,6 +203,35 @@ pub(crate) fn arrange(moves: &[Move]) -> Result<Arranged, SystemError> {
     let changed = was.len();
     arranged().keep(began, was);
     refused.map(|()| Arranged { fit, changed })
+}
+
+/// Focus mode's: minimized without taking the keyboard from anyone, and not noted to be put back.
+pub(crate) fn keep_minimized((id, pid): (u64, u32)) -> bool {
+    let window = id as usize as HWND;
+    // SAFETY: a handle that may be gone, which these answer.
+    unsafe {
+        if IsWindow(window) == 0 || app_pid(window) != pid || IsHungAppWindow(window) != 0 {
+            return false;
+        }
+        // One kept on top, or that clicks go through, is not one to put away.
+        let style = GetWindowLongW(window, GWL_EXSTYLE) as u32;
+        if style & (WS_EX_TOPMOST | WS_EX_TRANSPARENT) != 0 {
+            return false;
+        }
+        // The one being typed in passes the keyboard on as it goes, else the keys would go on into it.
+        let front = GetForegroundWindow();
+        let typed_in =
+            !front.is_null() && (front == window || GetAncestor(front, GA_ROOTOWNER) == window);
+        ShowWindow(
+            window,
+            if typed_in {
+                SW_MINIMIZE
+            } else {
+                SW_SHOWMINNOACTIVE
+            },
+        );
+        IsIconic(window) != 0
+    }
 }
 
 fn spot(window: HWND) -> Option<Spot> {
