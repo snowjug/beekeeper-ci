@@ -2,8 +2,10 @@
 
 pub mod capture;
 pub mod engine;
+pub mod hub;
 mod library;
 pub mod model;
+pub mod online;
 pub mod sherpa;
 #[allow(dead_code)]
 mod sherpa_ffi;

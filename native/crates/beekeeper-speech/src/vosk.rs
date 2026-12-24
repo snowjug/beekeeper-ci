@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use beekeeper_core::listener::{Engine, Recognizer as Recognize};
+use beekeeper_core::listening::Streaming;
 use libloading::Library;
 
 use crate::library;
@@ -47,6 +48,7 @@ struct Api {
     model_new: unsafe extern "C" fn(*const c_char) -> *mut c_void,
     model_free: unsafe extern "C" fn(*mut c_void),
     recognizer_new: unsafe extern "C" fn(*mut c_void, c_float, *const c_char) -> *mut c_void,
+    recognizer_open: unsafe extern "C" fn(*mut c_void, c_float) -> *mut c_void,
     set_words: unsafe extern "C" fn(*mut c_void, c_int),
     accept: unsafe extern "C" fn(*mut c_void, *const i16, c_int) -> c_int,
     result: unsafe extern "C" fn(*mut c_void) -> *const c_char,
@@ -75,6 +77,7 @@ impl Api {
                 model_new: *library.get(b"vosk_model_new\0").map_err(symbol)?,
                 model_free: *library.get(b"vosk_model_free\0").map_err(symbol)?,
                 recognizer_new: *library.get(b"vosk_recognizer_new_grm\0").map_err(symbol)?,
+                recognizer_open: *library.get(b"vosk_recognizer_new\0").map_err(symbol)?,
                 set_words: *library
                     .get(b"vosk_recognizer_set_words\0")
                     .map_err(symbol)?,
@@ -161,6 +164,58 @@ impl Model {
             api: Arc::clone(&self.api),
             raw,
         })
+    }
+
+    /// A recogniser that takes any words, as a stream.
+    pub fn stream(&self, sample_rate: u32) -> Result<VoskStream, VoskError> {
+        // SAFETY: the model is alive.
+        let raw = unsafe { (self.api.recognizer_open)(self.raw, sample_rate as c_float) };
+        if raw.is_null() {
+            return Err(VoskError::Recognizer);
+        }
+        Ok(VoskStream {
+            recognizer: Recognizer {
+                api: Arc::clone(&self.api),
+                raw,
+            },
+            said: String::new(),
+        })
+    }
+}
+
+/// The words of `more` after those of `said`, without what Vosk writes for a word it did not know.
+fn join(said: &mut String, more: &str) {
+    for word in more.split_whitespace() {
+        if word == "[unk]" || word == "<unk>" {
+            continue;
+        }
+        if !said.is_empty() {
+            said.push(' ');
+        }
+        said.push_str(word);
+    }
+}
+
+/// Vosk's recogniser of any words as a stream: it ends an utterance at every pause, and they are joined.
+pub struct VoskStream {
+    recognizer: Recognizer,
+    said: String,
+}
+
+impl Streaming for VoskStream {
+    fn accept(&mut self, samples: &[f32], _rate: u32) -> String {
+        if let Some(heard) = self.recognizer.accept(samples) {
+            join(&mut self.said, &heard.text);
+            return self.said.clone();
+        }
+        let mut words = self.said.clone();
+        join(&mut words, &self.recognizer.partial());
+        words
+    }
+
+    fn reset(&mut self) {
+        self.recognizer.flush();
+        self.said.clear();
     }
 }
 
