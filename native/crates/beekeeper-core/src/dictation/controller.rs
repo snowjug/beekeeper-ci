@@ -105,6 +105,8 @@ pub trait Ports {
     fn hide_pill(&self);
     /// Closes the pill's window, and with it the microphone.
     fn destroy_pill(&self);
+    /// Loads the hidden pill's page anew: whatever it records ends with it, whatever the page itself does.
+    fn renew_pill(&self);
     /// Takes Esc for the dictation (or gives it back).
     fn escape(&self, armed: bool);
     /// Stops what runs for the user and drops what waits for a yes.
@@ -165,6 +167,8 @@ struct State {
     last: Option<Last>,
     /// Numbers the sessions and the alarms.
     serial: u64,
+    /// The pill's page was given the microphone since it was loaded.
+    recorded: bool,
 }
 
 impl State {
@@ -209,6 +213,7 @@ impl<P: Ports> Dictation<P> {
                 session: None,
                 last: None,
                 serial: 0,
+                recorded: false,
             }),
         }
     }
@@ -335,7 +340,7 @@ impl<P: Ports> Dictation<P> {
         {
             let mut state = self.lock();
             let Some(session) = state.live(id) else {
-                return self.put_away_late_pill(&state);
+                return self.put_away_late_pill(&mut state);
             };
             session.pill_shown = shown;
         }
@@ -353,6 +358,7 @@ impl<P: Ports> Dictation<P> {
             session.mic_on = true;
             self.ports.mic_active(true);
             state.phase = Phase::Listening;
+            state.recorded = true;
             self.arm(&mut state, id, Timer::Watchdog, LISTEN_MS);
             self.ports.pill_start(json!({
                 "language": language(&settings),
@@ -370,9 +376,18 @@ impl<P: Ports> Dictation<P> {
 
     /// A first showing waits for the pill's page, so it can come up after its dictation was cancelled and hidden
     /// again. It is put away then, unless another dictation has it.
-    fn put_away_late_pill(&self, state: &State) {
+    fn put_away_late_pill(&self, state: &mut State) {
         if state.session.is_none() {
-            self.ports.hide_pill();
+            self.put_away(state);
+        }
+    }
+
+    /// Hides the pill. A page that had the microphone is loaded anew, so that nothing it records outlives its
+    /// dictation (GU-01).
+    fn put_away(&self, state: &mut State) {
+        self.ports.hide_pill();
+        if std::mem::take(&mut state.recorded) {
+            self.ports.renew_pill();
         }
     }
 
@@ -600,7 +615,7 @@ impl<P: Ports> Dictation<P> {
         }
         let mut state = self.lock();
         let Some(session) = state.session.as_mut().filter(|s| s.id == id) else {
-            return self.put_away_late_pill(&state);
+            return self.put_away_late_pill(&mut state);
         };
         session.pill_shown = true;
         self.ports.pill_stop(false);
@@ -670,9 +685,9 @@ impl<P: Ports> Dictation<P> {
         let id = session.id;
         match alarm.timer {
             Timer::Hide => {
-                self.ports.hide_pill();
                 state.session = None;
                 state.phase = Phase::Idle;
+                self.put_away(&mut state);
             }
             Timer::Stop => {
                 if state.phase == Phase::Listening {
@@ -686,6 +701,7 @@ impl<P: Ports> Dictation<P> {
                 self.end(&mut state, id);
                 state.session = None;
                 state.phase = Phase::Idle;
+                state.recorded = false;
                 drop(state);
                 self.give_back_escape();
                 self.ports.destroy_pill();
