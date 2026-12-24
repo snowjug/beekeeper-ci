@@ -1934,6 +1934,11 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   `memory.bin`, sealed for your Windows user (DPAPI); on Windows only for now, only while Settings > Memory is on, and
   not in a private session or read-only mode. What is said to the memory goes to no history, follow-up, search or model,
   and what it holds is never read aloud.
+- A workflow saved by the Electron app (`workflows.json` and `workflow-phrases.json`, read as they are, only while
+  workflows are on) runs only by its voice command, said or typed where no command reads the words, after a window of
+  the system that no page can press lists every step: on Windows a message box whose Cancel Enter and Esc press. Never
+  in a private session; Guardian's rules hold for each step ("never" runs none, "Suggest only" only says them), read-only
+  mode, Esc and "stop" end it, and a step that asks on its own (to shut down) still asks.
 - It starts at sign-in only while `general.startWithWindows` is on (the switch of the settings window or of the tray,
   shared with the Electron app), in a release build, under its own name ("Beekeeper Rust"): in your Run key on Windows,
   in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; off, the entry is removed. No other page can change it.

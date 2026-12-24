@@ -23,6 +23,7 @@ mod system;
 mod timers;
 mod weather;
 mod web;
+mod workflow;
 
 use confirm::Done;
 pub use confirm::{Confirmations, Pending, confirm, counted_down};
@@ -457,15 +458,20 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         ..machine.run(&context, &read_only, settings)
     };
     let rewritten_private = english.is_some() && commands::this_pc::keeps_said(text);
+    // A saved workflow's phrase (LE-06) gives way to every command, as to the memory above: it is looked for only where
+    // words said or typed are none.
+    let mut saved = (!single && intent.is_none())
+        .then(|| workflow::asked(text, settings, machine.private_now, &run))
+        .flatten();
     // "search for cats and close Discord" does both. A rewriting may drop words that keep it all to this PC.
-    let two = (!single && !rewritten_private)
+    let two = (!single && saved.is_none() && !rewritten_private)
         .then(|| steps::search_and_step(read, intent.as_ref(), &context))
         .flatten()
         .filter(|compound| compound.is_meant(&run));
     // "mute and lock my pc" does both too: the parts are split from the words as said, each read as it is.
     let several = match two {
         Some(_) => None,
-        None if single => None,
+        None if single || saved.is_some() => None,
         None => steps::in_turn(text, intent.as_ref(), &context, &run),
     };
     let before = machine.revisions();
@@ -482,6 +488,7 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
             done.outcome
         }
         (None, None) if expired => open::expired_choice(&run),
+        (None, None) if saved.is_some() => saved.take().unwrap_or_default(),
         // No command: a ringing alarm's "stop", else the user's model, else a search.
         (None, None) if intent.is_none() => {
             scheduled::rung_alarm(read, &run).unwrap_or_else(|| {

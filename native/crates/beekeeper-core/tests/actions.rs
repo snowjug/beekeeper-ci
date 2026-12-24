@@ -60,6 +60,10 @@ struct Fake {
     read_only_while_writing: Option<Arc<AtomicBool>>,
     /// Esc is pressed while an app is started, which then does not start.
     launch_stopped: Option<Stops>,
+    /// The saved workflows and their phrases, as the Electron app's files say them.
+    workflows: Option<(String, String)>,
+    /// The yes in the window of the system that asks before steps run.
+    yes_in_window: bool,
     /// The screen and its windows, as they are told while a picture is taken of it.
     on_screen: Option<(Area, Vec<ScreenWindow>)>,
 }
@@ -94,6 +98,13 @@ impl Platform for Fake {
     fn open_mail_draft(&self) -> bool {
         self.note("mail draft".into());
         true
+    }
+    fn saved_workflows(&self) -> Option<(String, String)> {
+        self.workflows.clone()
+    }
+    fn ask_to_run(&self, question: &str, steps: &str) -> bool {
+        self.note(format!("ask {question} {steps}"));
+        self.yes_in_window
     }
     fn copy_file(&self, path: &str) -> bool {
         self.note(format!("copy file {path}"));
@@ -3322,6 +3333,100 @@ fn read_only_switched_on_while_a_change_waits_stops_it() {
     let notes = kept.notes.lock().unwrap().list(None, 10);
     assert_eq!((notes.0[0].text.as_str(), notes.1), ("buy milk", 1));
     assert_eq!(kept.timers.lock().unwrap().list(NOW).len(), 1);
+}
+
+#[test]
+fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
+    let saved = |steps: Value| {
+        let records = json!([{ "id": "w1", "workflow": {
+            "name": "Morning", "params": [{ "name": "level", "default": 30 }], "steps": steps } }]);
+        (
+            json!({ "version": 1, "records": records }).to_string(),
+            json!({ "version": 1, "phrases": { "w1": "Morning routine, please" } }).to_string(),
+        )
+    };
+    let step = |tool: &str, args: Value| json!({ "id": tool, "tool": tool, "args": args, "maxRisk": "low" });
+    let volume = step(
+        "set_volume",
+        json!({ "action": "set", "percent": { "param": "level" } }),
+    );
+    let morning = |yes_in_window| Fake {
+        workflows: Some(saved(json!([
+            step("open_app", json!({ "name": "chrome" })),
+            volume.clone(),
+        ]))),
+        yes_in_window,
+        ..Fake::default()
+    };
+    let fake = morning(true);
+    let kept = Kept::default();
+    let on = json!({ "workflows": { "enabled": true } });
+
+    let off = send(&fake, &kept, "morning routine", &json!({}));
+    assert_eq!(off["cards"][0]["confirmId"], Value::Null, "{off}");
+    fake.log.borrow_mut().clear();
+
+    // Asked in a window of the system, not by a card that a page could press.
+    let done = send(&fake, &kept, "morning routine", &on);
+    assert_eq!(done["cards"][0]["title"], "Done", "{done}");
+    let log = fake.log.take();
+    assert!(log[0].starts_with("ask Run \"Morning\"? "), "{log:?}");
+    assert_eq!(log[1..], ["launch Google Chrome.lnk", "set 30"]);
+
+    let no = morning(false);
+    let cancelled = send(&no, &kept, "morning routine", &on);
+    assert_eq!(cancelled["cards"][0]["title"], "Cancelled", "{cancelled}");
+    assert_eq!(no.log.borrow().len(), 1);
+
+    // Guardian's "never" holds for every step: none is asked about or done.
+    let never = json!({ "workflows": { "enabled": true },
+        "guardian": { "appRules": [{ "app": "Google Chrome", "access": "never" }] } });
+    let refused = send(&fake, &kept, "morning routine", &never);
+    assert_eq!(
+        refused["cards"][0]["title"], "I did not run \"Morning\"",
+        "{refused}"
+    );
+
+    // Read-only mode: nothing is asked.
+    let locked = json!({ "workflows": { "enabled": true }, "guardian": { "readOnly": true } });
+    let read_only = send(&fake, &kept, "morning routine", &locked);
+    assert_eq!(read_only["cards"][0]["title"], "Read-only mode is on");
+
+    // A private session runs none.
+    let private = Kept {
+        private: true,
+        ..Kept::default()
+    };
+    let hidden = send(&fake, &private, "morning routine", &on);
+    assert_eq!(
+        hidden["cards"][0]["title"], "I did not run \"Morning\"",
+        "{hidden}"
+    );
+    assert!(fake.log.borrow().is_empty());
+
+    // A tool that only the Electron app has.
+    let other = Fake {
+        workflows: Some(saved(json!([volume, step("run_command", json!({}))]))),
+        yes_in_window: true,
+        ..Fake::default()
+    };
+    let elsewhere = send(&other, &kept, "morning routine", &on);
+    assert_eq!(
+        elsewhere["cards"][0]["title"], "I did not run \"Morning\"",
+        "{elsewhere}"
+    );
+    assert!(other.log.borrow().is_empty());
+
+    // A step that was approved to look only changes nothing.
+    let mut looking = volume;
+    looking["maxRisk"] = "observe".into();
+    let watcher = Fake {
+        workflows: Some(saved(json!([looking]))),
+        yes_in_window: true,
+        ..Fake::default()
+    };
+    send(&watcher, &kept, "morning routine", &on);
+    assert!(watcher.log.borrow().is_empty());
 }
 
 #[test]
