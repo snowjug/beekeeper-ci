@@ -38,6 +38,15 @@ Wayland; its paste method types too. Into a window of an elevated program (on X1
 nothing and copies instead, unless on Windows Beekeeper itself runs as administrator. Esc stops it also while it types
 (the Electron app finishes typing). ElevenLabs and Azure are not there yet.
 
+While the bar listens, the app itself hears (`app/src/listen.rs`) once the streaming recogniser is there, instead of the
+page: the microphone is shared with the wake word, so words said in the same breath as "Hey Beekeeper" are kept; words
+appear as they are said; and the request ends by what was said (at once for a step such as "volume up", after 0.3 s for
+"open youtube", 0.7 s for a search or anything destructive). Whisper reads again only what is no command (where the
+language is not set to English: questions, Hindi). It needs Kroko's English streaming model (57 MB, CC-BY-SA, Banafo),
+downloaded at the start where the wake word is on or a Whisper pack is there; without it, or with Hindi or Azure set, the
+page records as before. The speech models stay loaded while the wake word is on or the PC is on mains power (about 700 MB
+of memory with Whisper small and the voice).
+
 History keeps the last 200 requests in the app's own `history.json`, copied from the Electron app's on the first start
 while "Save conversation history" is on; after that the two are apart. A private session (the bar's lock) saves none.
 

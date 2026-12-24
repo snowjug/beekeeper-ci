@@ -1,6 +1,6 @@
 //! When a listening ends, with a recogniser that says what a test tells it to.
 
-use beekeeper_core::listening::{Event, Listening, Mode, Streaming};
+use beekeeper_core::listening::{Event, Listening, Mode, Streaming, to_16k};
 use beekeeper_core::pace::Pace;
 
 const RATE: u32 = 16_000;
@@ -160,6 +160,15 @@ fn push_to_talk_ends_only_when_the_key_is_let_go() {
         listening.finish(RATE).last(),
         Some(&Event::Final("volume up".into()))
     );
+}
+
+#[test]
+fn audio_is_brought_to_16_khz_for_whisper() {
+    let samples: Vec<f32> = (0..48).map(|i| (i % 3) as f32).collect();
+    let out = to_16k(&samples, 48_000);
+    assert_eq!(out.len(), 16);
+    assert!(out.iter().all(|&s| (s - 1.0).abs() < 1e-6), "{out:?}");
+    assert_eq!(to_16k(&[0.5; 441], 44_100).len(), 160);
 }
 
 #[test]

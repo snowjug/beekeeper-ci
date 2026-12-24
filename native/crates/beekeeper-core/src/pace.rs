@@ -30,9 +30,10 @@ impl Pace {
 /// Words after which a request goes on.
 #[rustfmt::skip]
 const DANGLING: &[&str] = &[
-    "a", "an", "and", "at", "by", "for", "from", "in", "into", "me", "my", "of", "on", "or", "please", "that",
-    "the", "then", "to", "with",
+    "a", "an", "and", "at", "by", "for", "from", "into", "my", "of", "or", "the", "then", "to", "with",
 ];
+/// "in" and "on" dangle unless they end a verb of these ("turn wifi on", "zoom in").
+const PHRASAL: &[&str] = &["log", "plug", "power", "sign", "switch", "turn", "zoom"];
 
 /// Verbs that need something after them.
 #[rustfmt::skip]
@@ -58,7 +59,9 @@ pub fn pace(text: &str, id: Option<&str>, slots: &serde_json::Value) -> Pace {
     let Some(last) = words.last() else {
         return Pace::Unfinished;
     };
-    if DANGLING.contains(last) || (words.len() == 1 && NEEDS_MORE.contains(last)) {
+    let phrasal = words.iter().any(|word| PHRASAL.contains(word));
+    let dangles = DANGLING.contains(last) || (matches!(*last, "in" | "on") && !phrasal);
+    if dangles || (words.len() == 1 && NEEDS_MORE.contains(last)) {
         return Pace::Unfinished;
     }
     let Some(id) = id else {

@@ -63,6 +63,18 @@ fn open_text_and_destructive_commands_are_never_early() {
 }
 
 #[test]
+fn small_words_that_end_a_request_do_not_dangle() {
+    for text in [
+        "copy that",
+        "repeat that",
+        "turn wifi on",
+        "open notepad please",
+    ] {
+        assert_ne!(paced(text), Pace::Unfinished, "{text}");
+    }
+}
+
+#[test]
 fn words_that_need_more_are_waited_for_longest() {
     for text in ["open", "open youtube in", "set a timer for", "search", ""] {
         assert_eq!(paced(text), Pace::Unfinished, "{text:?}");

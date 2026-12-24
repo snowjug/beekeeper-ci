@@ -4,16 +4,14 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use beekeeper_core::listener::{Audio, WakeProblem, WakeReport, keep_listening};
+use beekeeper_core::listener::{WakeProblem, WakeReport, keep_listening};
 use beekeeper_core::wake;
 use beekeeper_core::wake_model::{ModelDownload, WAKE_MODEL};
 use beekeeper_platform::Https;
-use beekeeper_speech::capture::Microphone;
 use beekeeper_speech::model::{self, ModelError, unpacked};
 use beekeeper_speech::vosk::{LIBRARY_NAME, Model, Vosk};
 use serde_json::{Value, json};
@@ -21,13 +19,12 @@ use tauri::{AppHandle, Manager};
 
 use crate::desk;
 use crate::dictation;
+use crate::listen;
 use crate::onboarding::ONBOARDING;
 use crate::shell::{self, Shell};
 
 /// How long after the microphone failed it is asked for again.
 const RETRY: Duration = Duration::from_secs(10);
-/// How many tenths of a second may wait to be heard before the newest are dropped.
-const WAITING: usize = 100;
 
 /// A listener: the phrase it was asked for, what stops it and its thread, which ends when it cannot listen.
 struct Listener {
@@ -234,27 +231,17 @@ fn listen(app: &AppHandle, phrase: &str, stop: &Arc<AtomicBool>) {
         || model_of(app),
         phrase,
         || {
-            let (sender, receiver) = sync_channel(WAITING);
-            let lost = sender.clone();
-            let microphone = Microphone::open(
-                move |chunk| {
-                    // The audio thread never waits: a chunk that finds no room is dropped.
-                    let _ = sender.try_send(Audio::Chunk(chunk));
-                },
-                move |why| {
-                    let _ = lost.try_send(Audio::Lost(why));
-                },
-            )
-            .map_err(|error| error.to_string())?;
-            let rate = microphone.rate();
+            let (audio, rate, guard) = app.state::<listen::Ears>().tap(100, 0)?.split();
             report_status(app, "armed", None);
-            Ok((receiver, rate, microphone))
+            Ok((audio, rate, guard))
         },
         stop,
         &paused,
         RETRY,
         |report| match report {
-            WakeReport::Woke => {
+            WakeReport::Woke(ago) => {
+                // The listening that follows starts where the phrase ended.
+                app.state::<listen::Ears>().woke(ago);
                 let stop = Arc::clone(stop);
                 // The settings may have changed since: then nothing shows.
                 shell::on_main(app, move |app| {

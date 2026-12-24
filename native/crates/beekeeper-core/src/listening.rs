@@ -103,6 +103,28 @@ impl Voice {
     }
 }
 
+/// Audio at `rate` as 16 kHz, which Whisper takes: each sample the mean of the ones it stands for.
+pub fn to_16k(samples: &[f32], rate: u32) -> Vec<f32> {
+    if rate == 16_000 || rate == 0 {
+        return samples.to_vec();
+    }
+    let step = f64::from(rate) / 16_000.0;
+    let length = (samples.len() as f64 / step) as usize;
+    (0..length)
+        .map(|at| {
+            let (from, to) = (at as f64 * step, (at + 1) as f64 * step);
+            let mut sum = 0.0;
+            let mut index = from as usize;
+            while (index as f64) < to && index < samples.len() {
+                let share = to.min(index as f64 + 1.0) - from.max(index as f64);
+                sum += f64::from(samples[index]) * share;
+                index += 1;
+            }
+            (sum / (to - from)) as f32
+        })
+        .collect()
+}
+
 fn rms(samples: &[f32]) -> f32 {
     let sum: f32 = samples.iter().map(|s| s * s).sum();
     (sum / samples.len().max(1) as f32).sqrt()
@@ -116,6 +138,8 @@ pub struct Listening<R> {
     padded: bool,
     stable_ms: u32,
     likely: String,
+    /// The words last judged, and how.
+    judged: (String, Pace, bool),
     elapsed_ms: u32,
     over: bool,
 }
@@ -130,6 +154,7 @@ impl<R: Streaming> Listening<R> {
             padded: false,
             stable_ms: 0,
             likely: String::new(),
+            judged: (String::new(), Pace::Unfinished, false),
             elapsed_ms: 0,
             over: false,
         }
@@ -165,11 +190,15 @@ impl<R: Streaming> Listening<R> {
             self.heard(words, 0, &mut events);
         }
 
-        let (pace, command) = if self.words.is_empty() {
-            (Pace::Unfinished, false)
-        } else {
-            judge(&self.words)
-        };
+        // Judged once for the same words: a command's parse is not free.
+        if self.words != self.judged.0 {
+            let (pace, command) = match self.words.as_str() {
+                "" => (Pace::Unfinished, false),
+                words => judge(words),
+            };
+            self.judged = (self.words.clone(), pace, command);
+        }
+        let (_, pace, command) = self.judged;
         if command && self.words != self.likely && (self.padded || self.stable_ms >= STABLE_MS) {
             self.likely.clone_from(&self.words);
             events.push(Event::Likely(self.words.clone()));

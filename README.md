@@ -757,7 +757,8 @@ read [CONTRIBUTING.md](CONTRIBUTING.md) first. To report a security problem, fol
 
 [MIT](LICENSE) © 2026 Atharv Shukla. Third-party components keep their own licenses and are listed in the app under
 Settings > About: Electron, React, Vosk, Tesseract, Open-Meteo data, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)
-(Apache-2.0), OpenAI Whisper (MIT) and the Supertonic 3 voice model (OpenRAIL-M, Supertone Inc.). The HiveDrive
+(Apache-2.0), OpenAI Whisper (MIT), the Supertonic 3 voice model (OpenRAIL-M, Supertone Inc.) and, in the Rust app, the
+[Kroko](https://huggingface.co/Banafo/Kroko-ASR) streaming speech model (CC-BY-SA, Banafo). The HiveDrive
 engine, [DeskDive](https://github.com/lymvista/DeskDive) (`MIT OR Apache-2.0`), is downloaded on demand and is not part of 1.1.1.
 
 <img src="docs/assets/divider.svg" alt="" width="100%">

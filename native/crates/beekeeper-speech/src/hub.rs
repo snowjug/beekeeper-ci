@@ -19,8 +19,8 @@ use crate::capture::Microphone;
 const KEPT_MS: u32 = 3000;
 /// The device stays open this long with nobody listening.
 const LINGER: Duration = Duration::from_secs(2);
-/// How many chunks may wait to be heard before the newest are dropped.
-const WAITING: usize = 200;
+/// How much audio may wait to be heard before the newest is dropped.
+const WAITING_MS: u32 = 30_000;
 
 pub type Sink = Box<dyn FnMut(Vec<f32>) + Send>;
 pub type Lost = Box<dyn FnMut(String) + Send>;
@@ -109,10 +109,17 @@ enum Control {
 pub struct Tap {
     pub audio: Receiver<Audio>,
     pub rate: u32,
-    _guard: Guard,
+    guard: Guard,
 }
 
-struct Guard {
+impl Tap {
+    /// Its audio, its rate, and what keeps it going until it is dropped.
+    pub fn split(self) -> (Receiver<Audio>, u32, Guard) {
+        (self.audio, self.rate, self.guard)
+    }
+}
+
+pub struct Guard {
     id: u64,
     control: Sender<Control>,
 }
@@ -251,7 +258,7 @@ impl<S: Source> Running<S> {
             None => self.open()?,
         };
         self.ids += 1;
-        let (to, audio) = sync_channel(WAITING);
+        let (to, audio) = sync_channel((WAITING_MS / chunk_ms.max(1)).max(1) as usize);
         let mut tap = Out {
             id: self.ids,
             size: (u64::from(rate) * u64::from(chunk_ms.max(1)) / 1000).max(1) as usize,
@@ -266,7 +273,7 @@ impl<S: Source> Running<S> {
         Ok(Tap {
             audio,
             rate,
-            _guard: Guard {
+            guard: Guard {
                 id: self.ids,
                 control: self.control.clone(),
             },
