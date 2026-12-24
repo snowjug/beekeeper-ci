@@ -1,7 +1,7 @@
 //! The global shortcuts as the settings write them ("Ctrl+Shift+Space"): the port of `parseAccelerator` of
 //! `src/shared/hotkeys.ts`.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::text::js_trim;
 
@@ -65,6 +65,23 @@ pub fn takes_screenshot(settings: &Value, pressed: impl Fn(&str) -> bool) -> boo
         shortcut_of(settings, name).is_some_and(|accelerator| pressed(&accelerator.for_system()))
     };
     is("capture") && !is("assistant")
+}
+
+/// `hotkeys:status`: each shortcut of the settings and whether it is registered (`registered` is given an accelerator as
+/// `for_system` writes it).
+pub fn status(settings: &Value, registered: impl Fn(&str) -> bool) -> Value {
+    let entries = ["assistant", "circle", "capture", "dictation"].map(|name| {
+        let held = SHORTCUTS.contains(&name)
+            && shortcut_of(settings, name)
+                .is_some_and(|accelerator| registered(&accelerator.for_system()));
+        let accelerator = settings["hotkeys"][name].as_str().unwrap_or_default();
+        let mut entry = json!({ "accelerator": accelerator, "registered": held });
+        if name == "circle" {
+            entry["error"] = "Circle to Search is not in this version yet.".into();
+        }
+        (name.to_string(), entry)
+    });
+    Value::Object(entries.into_iter().collect())
 }
 
 fn key_named(raw: &str) -> Option<String> {

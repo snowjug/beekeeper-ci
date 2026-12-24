@@ -12,6 +12,7 @@ const root = resolve(src, 'renderer');
 export default defineConfig({
   root,
   base: './',
+  define: { 'import.meta.env.VITE_NATIVE': JSON.stringify('1') },
   resolve: {
     alias: {
       '@shared': resolve(src, 'shared'),
@@ -32,6 +33,7 @@ export default defineConfig({
         edgeGlow: resolve(root, 'edge-glow', 'index.html'),
         studio: resolve(root, 'studio', 'index.html'),
         dictation: resolve(root, 'dictation', 'index.html'),
+        onboarding: resolve(root, 'onboarding', 'index.html'),
       },
     },
   },

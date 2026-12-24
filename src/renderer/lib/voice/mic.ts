@@ -1,4 +1,5 @@
 import captureWorkletUrl from './capture.worklet.js?url';
+import { inNativeApp } from '../nativeApp';
 
 export type MicErrorKind = 'denied' | 'no-device' | 'busy' | 'unknown';
 
@@ -31,10 +32,12 @@ export function toMicError(error: unknown): MicError {
 }
 
 export const MIC_ERROR_HELP: Record<MicErrorKind, string> = {
-  denied:
-    'Microphone access is turned off. Allow the microphone in Settings > Guardian, and let desktop apps use it in Windows Settings, then try again.',
-  'no-device':
-    'I cannot find a microphone. Plug one in or pick another device in Settings > Voice.',
+  denied: inNativeApp()
+    ? 'Microphone access is turned off. Let apps use the microphone in your system settings, then try again.'
+    : 'Microphone access is turned off. Allow the microphone in Settings > Guardian, and let desktop apps use it in Windows Settings, then try again.',
+  'no-device': inNativeApp()
+    ? 'I cannot find a microphone. Plug one in, then try again.'
+    : 'I cannot find a microphone. Plug one in or pick another device in Settings > Voice.',
   busy: 'Another app is using the microphone. Close it and try again.',
   unknown: 'Something went wrong while opening the microphone.',
 };

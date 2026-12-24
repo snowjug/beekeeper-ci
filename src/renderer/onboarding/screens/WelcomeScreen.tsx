@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { IconName } from '@renderer/components/Icon';
 import { Orb } from '@renderer/components/Orb';
 import type { OrbState } from '@renderer/components/orbMath';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { spring } from '@renderer/motion/tokens';
 import { useReduceMotion } from '@renderer/motion/useMotionPrefs';
 import { staggerContainer, staggerItem } from '@renderer/motion/variants';
@@ -74,18 +75,22 @@ export function WelcomeScreen({ direction, intro }: WelcomeScreenProps) {
           Meet <span className="bk-brand-text">Beekeeper</span>
         </>
       }
-      description="Your voice-first assistant for Windows."
+      description={
+        inNativeApp() ? 'Your voice-first assistant.' : 'Your voice-first assistant for Windows.'
+      }
     >
       <motion.ul
         variants={staggerContainer}
         aria-label="Highlights"
         className="mt-7 flex flex-wrap items-center justify-center gap-2.5"
       >
-        {FEATURES.map((feature) => (
-          <motion.li key={feature.label} variants={staggerItem}>
-            <Pill icon={feature.icon}>{feature.label}</Pill>
-          </motion.li>
-        ))}
+        {FEATURES.filter((feature) => !(inNativeApp() && feature.icon === 'circle')).map(
+          (feature) => (
+            <motion.li key={feature.label} variants={staggerItem}>
+              <Pill icon={feature.icon}>{feature.label}</Pill>
+            </motion.li>
+          ),
+        )}
       </motion.ul>
     </ScreenFrame>
   );

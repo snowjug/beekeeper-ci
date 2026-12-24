@@ -9,18 +9,14 @@ All notable changes to Beekeeper are documented here. The format follows
 ### Added
 
 - **A Rust version of the app, being built (`native/`).** For Windows, macOS and Linux, with the same screens: the
-  shortcut, the tray, the bar, the wake word, speech in and out, push-to-talk, dictation, and the first commands (time,
-  weather, definitions, calculations, unit conversions, volume, brightness, media keys, screenshots with Capture Studio,
-  also from its shortcut and the tray, and its scroll capture (Windows and Linux), timers, alarms, reminders, notes,
-  opening, closing and switching apps, websites, system info, dark mode, shutting down, restarting and sleep, the Recycle
-  Bin, settings pages, "what can you do", and "repeat that" and "copy that"). Much is not ported yet,
-  and the installer still ships the app as before; what works and what does not is in
-  weather, calculations, unit conversions, volume, brightness, media keys, screenshots with Capture Studio, also from
-  its shortcut and the tray, and its scroll capture (Windows and Linux), timers, alarms, reminders, notes, opening,
-  closing and switching apps, websites, system info, dark mode, and "repeat that" and "copy that"). Its bar can download
-  the models it hears with (checked against pinned checksums), and it uses the Electron app's where that has them. Much is
-  not ported yet, and the installer still ships the app as before; what works and what does not is in
-  [native/PARITY.md](native/PARITY.md). Unit-tested and smoke-tested on Linux; not tried by a person.
+  shortcut, the tray, the bar, the first-run tour, the wake word, speech in and out, push-to-talk, dictation, and the
+  first commands (time, weather, definitions, calculations, unit conversions, volume, brightness, media keys, screenshots
+  with Capture Studio, also from its shortcut and the tray, and its scroll capture (Windows and Linux), timers, alarms,
+  reminders, notes, opening, closing and switching apps, websites, system info, dark mode, shutting down, restarting and
+  sleep, the Recycle Bin, settings pages, "what can you do", and "repeat that" and "copy that"). Its tour and its bar can
+  download the models it hears and speaks with (checked against pinned checksums), and it uses the Electron app's where
+  that has them. Much is not ported yet, and the installer still ships the app as before; what works and what does not is
+  in [native/PARITY.md](native/PARITY.md). Unit-tested and smoke-tested on Linux; not tried by a person.
 - **Extend a screenshot.** Capture Studio has a **Scroll capture** button: it scrolls the window under the picture and stitches what comes next into one long picture (a sticky header appears once), until the page ends,
   you press Esc, move the mouse or press a key; when something else ends it, it says **Not the whole page**. The edges of the preview can now be dragged (or moved with the arrow keys): cut it narrower, or widen and
   heighten it again up to the whole screen that was taken. A long picture is edited at a readable width, scrolled in. Scroll capture is unit-tested and has
