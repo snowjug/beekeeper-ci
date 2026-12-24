@@ -97,6 +97,16 @@ describe('the setup of the smart answers', () => {
     ]);
   });
 
+  it('follows a choice made in the other window over a card clicked here, which can then be clicked again', async () => {
+    const use = vi.fn(() => Promise.resolve({ ...STATUS, chosen: 'off' }));
+    const { user, emit } = await shown({ chosen: 'openai' }, { use });
+    await user.click(screen.getByRole('radio', { name: /Off/ }));
+    emit({ ...STATUS, chosen: 'local' });
+    expect(screen.getByRole('radio', { name: /On this PC/ })).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: /Off/ }));
+    expect(use).toHaveBeenCalledTimes(2);
+  });
+
   it('says that Ollama isn’t running rather than "Ready."', async () => {
     await shown({ chosen: 'ollama', ollama: [], ollamaModel: 'qwen3:1.7b' });
     expect(screen.getByText('Ollama isn’t running.')).toBeInTheDocument();

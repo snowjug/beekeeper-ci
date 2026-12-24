@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from '@renderer/components/Button';
 import { Segmented, SelectField } from '@renderer/components/forms';
 import { Icon } from '@renderer/components/Icon';
@@ -288,6 +288,9 @@ export function SmartSetup({ setup }: { setup: SmartSetupController }) {
   const { status, error } = setup;
   const group = useId();
   const [open, setOpen] = useState<Card | null>(null);
+  const chosen = status?.chosen;
+  // A card opened here holds only until the choice changes, here or in the other setup window.
+  useEffect(() => setOpen(null), [chosen]);
   const alert = error ? (
     <p role="alert" className="text-[13.5px] text-danger">
       {error}
