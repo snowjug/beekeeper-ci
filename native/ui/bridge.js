@@ -27,6 +27,11 @@
     'settings:update',
     'hotkeys:set',
     'privacy:clearNotes',
+    'memory:view',
+    'memory:edit',
+    'memory:forget',
+    'memory:forgetAll',
+    'memory:startFresh',
     'onboarding:finish',
     // These build a window, which WebView2 can't do while it waits for the answer on its own thread.
     'window:openSettings',

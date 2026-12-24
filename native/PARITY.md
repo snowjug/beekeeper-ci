@@ -45,7 +45,7 @@ while "Save conversation history" is on; after that the two are apart. A private
 
 "Remember that …", "what do you remember" and "forget …" answer as the Electron app does, with its refusals of secrets,
 on Windows only for now: the memory is the Rust app's own `memory.bin`, sealed with DPAPI, not the Electron app's. It is
-on when Settings > Memory is. The settings page does not list or edit it yet.
+on when Settings > Memory is; the settings page lists, edits and forgets it.
 
 ## Taking over from the Electron app
 

@@ -133,6 +133,7 @@ pub struct Book {
     keep: Box<dyn Keep>,
     state: Option<State>,
     changes: u64,
+    saves: u64,
     /// Whether it was on, and private, when last looked at.
     mode: Option<(bool, bool)>,
 }
@@ -143,6 +144,7 @@ impl Book {
             keep,
             state: None,
             changes: 0,
+            saves: 0,
             mode: None,
         }
     }
@@ -347,8 +349,14 @@ impl Book {
             return Err(Refusal::WriteFailed);
         }
         self.changes += 1;
+        self.saves += 1;
         self.state = Some(State::Absent);
         Ok(())
+    }
+
+    /// Grows each time the file is changed: a page that lists the memory is told then.
+    pub fn saves(&self) -> u64 {
+        self.saves
     }
 
     fn put(&mut self, items: Vec<Item>) -> Result<(), Refusal> {
@@ -364,6 +372,7 @@ impl Book {
             return Err(Refusal::WriteFailed);
         }
         self.state = Some(State::Ready(items));
+        self.saves += 1;
         Ok(())
     }
 }
