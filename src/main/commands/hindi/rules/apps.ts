@@ -153,12 +153,30 @@ const POINTS: ReadonlySet<string> = new Set([
   ...['वही', 'यही', 'वाला', 'वाली', 'वाले'],
 ]);
 
+/** "youtube kholo aur lofi chalao", "youtube khol ke gaane bajao": the site is opened to play what comes after. */
+function playedOnceOpen(u: Utterance, engineAt: number): string | null {
+  const openAt = u.toks.findIndex((token, index) => index > engineAt && token.sym === 'OPEN');
+  const between = u.toks.slice(engineAt + 1, openAt);
+  if (openAt < 0 || between.some((t) => !OBJECT_GLUE.includes(t.sym) && !NOISE.has(t.sym))) {
+    return null;
+  }
+  // What is played, not another app to start ("youtube kholo aur chrome chalao").
+  const after = u.toks.slice(openAt + 1);
+  const spoken = after.filter((token) => !NOISE.has(token.sym));
+  if (after.some((token) => token.sym === 'APP') || spoken[spoken.length - 1]?.sym !== 'PLAY') {
+    return null;
+  }
+  const query = queryOf(u, new Set([...u.toks.keys()].slice(0, openAt + 1)));
+  return query === null ? null : `play ${query} on youtube`;
+}
+
 const searchWords: Rule = (u) => {
-  if (u.has('NO', 'PAST') || u.has('OPEN')) return null;
+  if (u.has('NO', 'PAST')) return null;
   const engineAt = u.toks.findIndex(
     (token) => token.sym === 'APP' && ['youtube', 'google', 'bing'].includes(token.payload ?? ''),
   );
   const engine = engineAt >= 0 ? u.toks[engineAt]?.payload : undefined;
+  if (u.has('OPEN')) return engine === 'youtube' ? playedOnceOpen(u, engineAt) : null;
   const used = new Set<number>(engineAt >= 0 ? [engineAt] : []);
   const points = (query: string): boolean =>
     query

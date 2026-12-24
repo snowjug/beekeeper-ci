@@ -148,14 +148,14 @@ fn is_query_edge(sym: &str) -> bool {
     (!matches!(sym, "BE" | "HOTA") && NOISE.contains(&sym)) || QUERY_FRAME.contains(&sym)
 }
 
-/// The words searched for: all but `used` and the frame words at both ends. Searching notes, reminders or the screen is
-/// a job for other commands.
-fn query_of(u: &Utterance, used: Option<usize>) -> Option<String> {
+/// The words searched for: all but the `used` ones and the frame words at both ends. Searching notes, reminders or the
+/// screen is a job for other commands.
+fn query_of(u: &Utterance, used: impl Fn(usize) -> bool) -> Option<String> {
     let mut kept: Vec<&Tok> = u
         .toks
         .iter()
         .enumerate()
-        .filter(|&(index, _)| Some(index) != used)
+        .filter(|&(index, _)| !used(index))
         .map(|(_, token)| token)
         .skip_while(|token| is_query_edge(token.sym))
         .collect();
@@ -175,15 +175,42 @@ fn query_of(u: &Utterance, used: Option<usize>) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
 
+/// "youtube kholo aur lofi chalao", "youtube khol ke gaane bajao": the site is opened to play what comes after.
+fn played_once_open(u: &Utterance, engine_at: usize) -> Option<String> {
+    let open_at = (engine_at + 1..u.toks.len()).find(|&at| u.toks[at].sym == "OPEN")?;
+    let glue = |sym: &str| OBJECT_GLUE.contains(&sym) || NOISE.contains(&sym);
+    if !u.toks[engine_at + 1..open_at]
+        .iter()
+        .all(|token| glue(token.sym))
+    {
+        return None;
+    }
+    // What is played, not another app to start ("youtube kholo aur chrome chalao").
+    let after = &u.toks[open_at + 1..];
+    let last = after.iter().rfind(|token| !NOISE.contains(&token.sym));
+    if after.iter().any(|token| token.sym == "APP") || last.is_none_or(|token| token.sym != "PLAY")
+    {
+        return None;
+    }
+    let query = query_of(u, |at| at <= open_at)?;
+    Some(format!("play {query} on youtube"))
+}
+
 fn search_words(u: &Utterance) -> Option<String> {
-    if u.has(&["NO", "PAST"]) || u.has(&["OPEN"]) {
+    if u.has(&["NO", "PAST"]) {
         return None;
     }
     let engine = u.toks.iter().enumerate().find_map(|(at, token)| {
         let app = token.payload.as_deref().filter(|_| token.sym == "APP")?;
         matches!(app, "youtube" | "google" | "bing").then_some((at, app))
     });
-    let query = query_of(u, engine.map(|(at, _)| at));
+    if u.has(&["OPEN"]) {
+        return match engine {
+            Some((at, "youtube")) => played_once_open(u, at),
+            _ => None,
+        };
+    }
+    let query = query_of(u, |index| engine.is_some_and(|(at, _)| at == index));
 
     match engine {
         Some((_, "youtube")) => {

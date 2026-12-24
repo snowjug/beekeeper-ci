@@ -961,6 +961,13 @@ fn a_command_split_by_a_pause_waits_for_its_other_half() {
         ["type 7 \"I am done\"", "type 7 \".\""]
     );
 
+    // Punctuated, with a punctuated hesitation between the halves.
+    let (dictation, heard) = heard_by_the_app();
+    dictation.heard_phrase(heard, "hello full. um...");
+    dictation.heard_phrase(heard, "stop");
+    dictation.heard_end(heard, Ok(()));
+    assert_eq!(written(&dictation), ["type 7 \"Hello\"", "type 7 \".\""]);
+
     // Words that only looked like the start of one are typed with what comes next.
     let (dictation, heard) = heard_by_the_app();
     dictation.heard_phrase(heard, "Please open");

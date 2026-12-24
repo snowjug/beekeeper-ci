@@ -82,6 +82,40 @@ fn other_words_are_left_as_they_are() {
 }
 
 #[test]
+fn a_browser_said_alone_corrects_the_request_just_made() {
+    for (before, words, id, browser) in [
+        ("open youtube", "no, in brave", "open-website", "brave"),
+        (
+            "search for lofi",
+            "on chrome instead",
+            "web-search",
+            "chrome",
+        ),
+        ("youtube par lofi chalao", "brave mein", "youtube", "brave"),
+        (
+            "search for lofi",
+            "in the edge browser",
+            "web-search",
+            "edge",
+        ),
+    ] {
+        let (found, slots) = after(&[before], words).unwrap_or_else(|| panic!("{words}"));
+        assert_eq!(
+            (found, slots["browser"].as_str()),
+            (id, Some(browser)),
+            "{words}"
+        );
+    }
+    // Only the request just made, and not for long.
+    assert_eq!(
+        after(&["open youtube", "what time is it"], "in brave"),
+        None
+    );
+    assert!(refer_back("in brave", &[turn("open youtube")], 60_001).is_none());
+    assert_eq!(after(&["open youtube"], "brave mein kholo"), None);
+}
+
+#[test]
 fn hindi_and_hinglish_point_back_the_same_way() {
     let (id, slots) = after(&["search for lofi"], "isko brave mein kholo").unwrap();
     assert_eq!(
