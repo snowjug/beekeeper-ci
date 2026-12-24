@@ -902,6 +902,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 ### Fixed
 
 - **"youtube kholo aur lofi chalao" plays lofi.** It searched YouTube for "kholo aur lofi chalao".
+- **"brave kholo aur youtube chalao" opens YouTube in Brave.** It opened Brave, and YouTube in the default browser.
 - **"Shut down in 30 minutes" no longer looks for an app called "in 30 minutes".** Beekeeper cannot shut down later yet;
   the words go where other questions go.
 - **A link found by Circle to Search opens only web addresses.** A `mailto:` link could open a draft with a subject, copy recipients or a body that nobody had checked; e-mail addresses still open a draft to that address alone.
