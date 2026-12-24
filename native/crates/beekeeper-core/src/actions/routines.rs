@@ -115,8 +115,14 @@ fn start(duration: Option<i64>, run: &Run) -> Outcome {
     let mut timer = None;
     let mut timer_note = String::new();
     if let Some(ms) = duration {
-        let record =
-            lock(run.timers).start_timer((run.new_id)(), ms as f64, Some("Meeting ends"), now);
+        let id = (run.new_id)();
+        let mut timers = lock(run.timers);
+        // Stop or read-only mode may have come while the timers were waited for.
+        if let Some(refused) = run.refused_now() {
+            return refused;
+        }
+        let record = timers.start_timer(id, ms as f64, Some("Meeting ends"), now);
+        drop(timers);
         timer_note = match record {
             Some(record) => {
                 timer = Some(record.id);
@@ -154,7 +160,13 @@ fn start(duration: Option<i64>, run: &Run) -> Outcome {
 
 fn note(line: Line, body: &str, run: &Run) -> Outcome {
     let now = run.context.now;
+    let id = (run.new_id)();
+    let mut notes = lock(run.notes);
     let mut routines = meetings(run);
+    // Stop or read-only mode may have come while the books were waited for.
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
     let began = routines.meeting(now).map(|meeting| meeting.started_at);
     let text = match (line, began.map(|at| clock(run, at))) {
         (Line::Action, None) => format!("Action: {body}"),
@@ -168,7 +180,8 @@ fn note(line: Line, body: &str, run: &Run) -> Outcome {
     }
     let added = routines.add(now, line, body);
     drop(routines);
-    let saved = lock(run.notes).add((run.new_id)(), &text, now).is_some();
+    let saved = notes.add(id, &text, now).is_some();
+    drop(notes);
     let what = match line {
         Line::Action => "Action item",
         Line::Note => "Meeting note",
@@ -284,7 +297,7 @@ fn timer_left(run: &Run, meeting: &Meeting) -> bool {
         return still_due;
     }
     let mut timers = lock(run.timers);
-    if !timers.readable() {
+    if run.refused_now().is_some() || !timers.readable() {
         return still_due;
     }
     timers.cancel(id);
@@ -362,8 +375,9 @@ fn end(run: &Run) -> Outcome {
 }
 
 fn remind(item: usize, reference: &str, run: &Run) -> Outcome {
-    let found = meetings(run).action_item(reference, item);
-    let Some((text, set)) = found else {
+    // Held until the reminder is marked as set, so that two clicks of a button set one.
+    let mut routines = meetings(run);
+    let Some((text, set)) = routines.action_item(reference, item) else {
         return warning(
             run,
             "I no longer have that action item",
@@ -386,8 +400,13 @@ fn remind(item: usize, reference: &str, run: &Run) -> Outcome {
         );
     }
     let id = (run.new_id)();
-    let scheduled =
-        lock(run.timers).schedule(id, TimerKind::Reminder, at as f64, &words, run.context.now);
+    let mut timers = lock(run.timers);
+    // Stop or read-only mode may have come while the timers were waited for.
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let scheduled = timers.schedule(id, TimerKind::Reminder, at as f64, &words, run.context.now);
+    drop(timers);
     if scheduled.is_none() {
         return warning(
             run,
@@ -395,7 +414,8 @@ fn remind(item: usize, reference: &str, run: &Run) -> Outcome {
             "The file of your timers is in use.",
         );
     }
-    meetings(run).reminded(reference, item);
+    routines.reminded(reference, item);
+    drop(routines);
     let title = format!("I'll remind you tomorrow at {}", clock(run, at));
     status(run, &title, &words, Status::default())
 }

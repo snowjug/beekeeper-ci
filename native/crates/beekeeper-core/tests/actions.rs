@@ -3871,6 +3871,64 @@ fn a_meeting_is_noted_summed_up_and_its_action_items_reminded() {
 }
 
 #[test]
+fn read_only_switched_on_while_a_meeting_waits_for_a_book_writes_nothing() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let on = json!({ "tools": { "routines": true } });
+    // True only while a book is held: read-only mode came on while the request waited for it.
+    let held = || kept.timers.try_lock().is_err() || kept.notes.try_lock().is_err();
+    let ask = |text: &str, source: &str| {
+        with_machine(&fake, &kept, &kept.stops.request(), &held, |machine| {
+            submit(&json!({ "text": text, "source": source }), &on, machine)
+        })
+        .unwrap()
+    };
+    let refused = "Read-only mode is on";
+    for words in ["meeting note: the demo", "start a meeting for 30 minutes"] {
+        assert_eq!(ask(words, "text")["cards"][0]["title"], refused, "{words}");
+    }
+    assert_eq!(kept.notes.lock().unwrap().list(None, 10).1, 0);
+    assert!(kept.timers.lock().unwrap().list(NOW).is_empty());
+    // The reminder of an action item, and the timer of a meeting that is ended.
+    send(&fake, &kept, "start a meeting for 30 minutes", &on);
+    send(&fake, &kept, "action item: send the report", &on);
+    let ended = ask("end the meeting", "text");
+    let speech = ended["speech"].as_str().unwrap();
+    assert!(speech.contains("may still go off"), "{ended}");
+    let button = ended["cards"][0]["actions"][0]["text"].as_str().unwrap();
+    assert_eq!(ask(button, "chip")["cards"][0]["title"], refused);
+    assert_eq!(kept.timers.lock().unwrap().list(NOW).len(), 1);
+}
+
+#[test]
+fn a_stop_while_a_meeting_waits_for_a_book_writes_nothing() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let on = json!({ "tools": { "routines": true } });
+    for words in ["meeting note: the demo", "start a meeting for 30 minutes"] {
+        let ticket = kept.stops.request();
+        let (taken, held) = std::sync::mpsc::channel();
+        let (notes, timers, stops) = (&kept.notes, &kept.timers, &kept.stops);
+        std::thread::scope(|scope| {
+            // The books are held, as while they are written to the disk, and "stop" comes meanwhile.
+            scope.spawn(move || {
+                let _books = (notes.lock().unwrap(), timers.lock().unwrap());
+                taken.send(()).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                stops.stop();
+            });
+            held.recv().unwrap();
+            with_machine(&fake, &kept, &ticket, &|| false, |machine| {
+                submit(&json!({ "text": words, "source": "text" }), &on, machine)
+            })
+            .unwrap();
+        });
+    }
+    assert_eq!(kept.notes.lock().unwrap().list(None, 10).1, 0);
+    assert!(kept.timers.lock().unwrap().list(NOW).is_empty());
+}
+
+#[test]
 fn focus_begins_is_asked_about_extended_and_ended_by_words() {
     let fake = Fake::default();
     let kept = Kept::default();
