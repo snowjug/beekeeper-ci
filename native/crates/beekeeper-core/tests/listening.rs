@@ -245,6 +245,33 @@ fn a_soft_continuation_is_waited_for_not_cut_at_the_end() {
 }
 
 #[test]
+fn a_quiet_word_begun_just_before_the_end_is_heard_out() {
+    let mut listening = listening(
+        Mode::Command,
+        &[(120, "open youtube"), (700, "open youtube in brave")],
+    );
+    let mut clock = 0;
+    feed(&mut listening, true, 600, &mut clock);
+    // One frame short of the 300 ms after which "open youtube" would end.
+    let mut events: Vec<Event> = feed(&mut listening, false, 280, &mut clock)
+        .into_iter()
+        .map(|(_, event)| event)
+        .collect();
+    for _ in 0..10 {
+        events.extend(listening.push(&[0.01; CHUNK], RATE, &judge));
+    }
+    assert!(
+        events.iter().all(|event| !matches!(event, Event::Final(_))),
+        "{events:?}"
+    );
+    let end = feed(&mut listening, false, 1400, &mut clock);
+    assert_eq!(
+        end.last().map(|(_, event)| event.clone()),
+        Some(Event::Final("open youtube in brave".into()))
+    );
+}
+
+#[test]
 fn a_click_or_breath_after_a_flush_leaves_the_words_as_they_were() {
     for (chunks, rereads) in [(1, 0), (3, 1)] {
         let resets = Rc::new(Cell::new(0));
