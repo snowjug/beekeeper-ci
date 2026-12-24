@@ -12,6 +12,7 @@ use crate::commands::normalize::normalize;
 use crate::commands::this_pc::keeps_said;
 use crate::commands::web::js::{self, patterns};
 use crate::commands::{self, Intent, Turn};
+use crate::secret::holds_value;
 
 /// The most of the exchanges that a follow-up or a model is given.
 pub const RECENT: usize = 6;
@@ -75,14 +76,17 @@ impl Recent {
     /// The exchange of the request with this number, in the order asked.
     pub fn push(&mut self, request: u64, said: &str, cards: &[Value]) {
         let private = cards.iter().any(|card| card["sensitive"] == true);
+        let answered = if private {
+            String::new()
+        } else {
+            summarize(cards)
+        };
+        // Nor a password or key, asked about or answered, to any model off this PC.
+        let keeps_here = keeps_said(said) || holds_value(said) || holds_value(&answered);
         let exchange = Exchange {
             said: said.to_string(),
-            answered: if private {
-                String::new()
-            } else {
-                summarize(cards)
-            },
-            keeps_here: keeps_said(said),
+            answered,
+            keeps_here,
         };
         let place = self
             .rows

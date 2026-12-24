@@ -1,0 +1,69 @@
+use beekeeper_core::commands::{Context, natural::understand_naturally};
+use chrono::Utc;
+use serde_json::json;
+
+fn read(say: &str) -> Option<(&'static str, serde_json::Value)> {
+    let context = Context {
+        now: 1_781_519_400_000,
+        zone: &Utc,
+        heard: true,
+        turns: &[],
+    };
+    understand_naturally(say, &context)
+        .0
+        .map(|intent| (intent.id, intent.slots))
+}
+
+fn id(say: &str) -> Option<&'static str> {
+    read(say).map(|(id, _)| id)
+}
+
+#[test]
+fn plain_requests_are_read_without_a_model() {
+    for (say, wanted) in [
+        ("shut chrome down please", "close-app"),
+        ("shut my computer down", "power"),
+        ("go back to the previous song", "media"),
+        ("give me half an hour on the timer", "timer"),
+        ("don't let me forget to pay the bill at 8 pm", "reminder"),
+        ("is my laptop about to die", "battery"),
+        ("turn the sound down a bit", "volume"),
+        ("bring up the word window", "window-control"),
+        ("pull up youtube on brave and play lofi", "youtube"),
+        ("lock the screen, i'm stepping away", "lock"),
+        ("i can't hear anything, raise the volume", "volume"),
+        ("the screen is too dim, make it brighter", "brightness"),
+        (
+            "i can't connect my headphones, open bluetooth settings",
+            "settings-pages",
+        ),
+        ("पंद्रह प्रतिशत ऑफ दो हज़ार कितना होता है", "calculate"),
+    ] {
+        assert_eq!(id(say), Some(wanted), "{say}");
+    }
+    assert_eq!(
+        read("don't let me forget to Call Dr. Rao at 8 pm")
+            .unwrap()
+            .1["text"],
+        json!("Call Dr. Rao")
+    );
+}
+
+#[test]
+fn what_is_only_felt_or_half_said_runs_nothing() {
+    for say in [
+        "it's too loud",
+        "my screen is too bright",
+        "shut up",
+        "i'm going to close chrome, open notepad",
+        "don't, close chrome",
+    ] {
+        assert!(
+            id(say).is_none_or(|id| id != "close-app" && id != "power"),
+            "{say}: {:?}",
+            read(say)
+        );
+    }
+    assert_eq!(id("it's too loud"), None);
+    assert_eq!(id("i'm going to close chrome, open notepad"), None);
+}

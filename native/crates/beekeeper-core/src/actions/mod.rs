@@ -15,6 +15,7 @@ mod model;
 mod notes;
 mod open;
 mod platform;
+mod prepare;
 mod scheduled;
 mod screenshot;
 mod steps;
@@ -34,6 +35,8 @@ pub use platform::{
     Battery, Browser, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform,
     PowerAction, SettingsPage, SystemError, SystemInfo, Volume,
 };
+pub use prepare::prepare;
+pub use steps::commands_in_turn;
 pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
 pub use weather::WeatherCache;
@@ -451,10 +454,11 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     // A button does one thing and a follow-up points at one command: what they name is never split into more, as a search
     // may hold "then delete last note".
     let single = pointed.is_some() || matches!(source, "chip" | "circle");
-    // Hindi and Hinglish are read in their English rewriting (`english`); the model and the search get the words as said.
+    // Hindi and Hinglish are read in their English rewriting (`english`), and words that nothing reads are put another
+    // way; the model and the search get the words as said.
     let (mut intent, english) = match pointed {
         Some(intent) => (Some(intent), None),
-        None => commands::understand(text, &context),
+        None => commands::natural::understand_naturally(text, &context),
     };
     let read = english.as_deref().unwrap_or(text);
     let run = Run {
@@ -462,6 +466,8 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         ..machine.run(&context, &read_only, settings)
     };
     let rewritten_private = english.is_some() && commands::this_pc::keeps_said(text);
+    // Taken before anything runs: what a workflow's steps change is saved before it is said to be done.
+    let before = machine.revisions();
     // A saved workflow's phrase (LE-06) gives way to every command, as to the memory above: it is looked for only where
     // words said or typed are none.
     let mut saved = (!single && intent.is_none())
@@ -478,7 +484,6 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         None if single || saved.is_some() => None,
         None => steps::in_turn(text, intent.as_ref(), &context, &run),
     };
-    let before = machine.revisions();
     // A button of a question that is gone ("open" and an app's key) is never searched for.
     let expired = source == "chip" && intent.is_none() && text.starts_with("open ");
     // Several commands in turn: whose turn it is, and what "copy that" means after them.
@@ -492,7 +497,11 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
             done.outcome
         }
         (None, None) if expired => open::expired_choice(&run),
-        (None, None) if saved.is_some() => saved.take().unwrap_or_default(),
+        (None, None) if saved.is_some() => {
+            let ran = saved.take().unwrap_or_default();
+            (chosen, steps_said) = (ran.step, ran.answer);
+            ran.outcome
+        }
         // No command: a ringing alarm's "stop", else the user's model, else a search.
         (None, None) if intent.is_none() => {
             scheduled::rung_alarm(read, &run).unwrap_or_else(|| {

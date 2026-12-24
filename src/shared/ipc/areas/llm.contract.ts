@@ -26,6 +26,8 @@ export type LlmChoice = z.infer<typeof llmChoiceSchema>;
 export const llmActSchema = z.object({
   on: z.boolean(),
   confirm: z.enum(['ask', 'ask-risky']).optional(),
+  /** "Keep questions on this PC" (`ai.localOnly`), switched from the setup. */
+  localOnly: z.boolean().optional(),
 });
 
 export type LlmAct = z.infer<typeof llmActSchema>;
@@ -47,6 +49,8 @@ export interface LlmStatus {
   };
   /** The models of an Ollama that runs on this PC. */
   ollama: string[];
+  /** The one of them that the settings name. */
+  ollamaModel?: string | null;
 }
 
 export const llmInvokeSchemas = {

@@ -218,15 +218,18 @@ export class PinController {
 
   private applyUpdate(info: PinInfo): void {
     if (this.disposed) return;
-    this.latest = info;
     const current = this.store.getState().info;
+    // The Rust app sends the picture once: an empty address leaves it as it is.
+    if (info.imageUrl === '' && !current) return;
+    const update = info.imageUrl === '' && current ? { ...info, imageUrl: current.imageUrl } : info;
+    this.latest = update;
     // A zoom or opacity still on its way: the page's own value is newer than this update.
     const holdScale = this.inflight.scale > 0 || this.pendingScale !== null;
     const holdOpacity = this.inflight.opacity > 0 || this.pendingOpacity !== null;
     this.store.getState().showInfo({
-      ...info,
-      scale: holdScale && current ? current.scale : info.scale,
-      opacity: holdOpacity && current ? current.opacity : info.opacity,
+      ...update,
+      scale: holdScale && current ? current.scale : update.scale,
+      opacity: holdOpacity && current ? current.opacity : update.opacity,
     });
   }
 

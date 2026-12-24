@@ -63,6 +63,34 @@ fn version_of(file: &str) -> Option<&str> {
         .strip_suffix(".exe")
 }
 
+/// Why "Restart to update" did not restart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotInstalled {
+    /// The installer is no longer the one that was downloaded.
+    Changed,
+    /// Notes, timers or history are not on the disk yet.
+    Unsaved,
+    /// The installer could not be started.
+    NotStarted,
+}
+
+/// Starts the installer once it is `intact` and all is `saved`: only then may the app end for it.
+pub fn install(
+    intact: impl FnOnce() -> bool,
+    saved: impl FnOnce() -> bool,
+    start: impl FnOnce() -> bool,
+) -> Result<(), NotInstalled> {
+    if !intact() {
+        Err(NotInstalled::Changed)
+    } else if !saved() {
+        Err(NotInstalled::Unsaved)
+    } else if !start() {
+        Err(NotInstalled::NotStarted)
+    } else {
+        Ok(())
+    }
+}
+
 /// "1.2.3" as numbers; none for anything else.
 fn numbers(version: &str) -> Option<[u64; 3]> {
     let mut parts = version.split('.').map(|part| part.parse().ok());
@@ -96,6 +124,26 @@ mod tests {
         assert!(spent("Beekeeper-Rust-Setup-1.9.0.exe.part", "1.10.0"));
         assert!(!spent("Beekeeper-Rust-Setup-1.10.0.exe", "1.9.3"));
         assert!(!spent("notes.txt", "1.9.3"));
+    }
+
+    #[test]
+    fn nothing_starts_while_something_is_not_saved_or_the_installer_changed() {
+        let started = std::cell::Cell::new(0);
+        let start = || {
+            started.set(started.get() + 1);
+            true
+        };
+        assert_eq!(
+            install(|| true, || false, start),
+            Err(NotInstalled::Unsaved)
+        );
+        assert_eq!(
+            install(|| false, || true, start),
+            Err(NotInstalled::Changed)
+        );
+        assert_eq!(started.get(), 0);
+        assert_eq!(install(|| true, || true, start), Ok(()));
+        assert_eq!(started.get(), 1);
     }
 
     #[test]

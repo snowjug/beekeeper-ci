@@ -1835,9 +1835,13 @@ architecture is built around "renderers cannot do anything the main process has 
 
 ## The Rust app (`native/`)
 
-A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The installer does not ship it yet
-(`native/PARITY.md`). Its boundary:
+A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. A release adds its own installer, apart from
+the Electron app's (`native/PARITY.md`). Its boundary:
 
+- The keys of your models are kept by the system (Windows Credential Manager, the macOS Keychain, else a file that only
+  you can read), each with the origin of the address it was saved for, and sent only there. On its first start a release
+  build opens the Electron app's saved model keys with Windows (DPAPI, then AES-256-GCM as Electron's `safeStorage`
+  seals them), reading `secrets.json` and `Local State` and writing neither.
 - The page calls one command, which checks the channel against the window's role with the same table as the Electron app
   and refuses channels that are not ported. It does not run the zod schemas: each handler reads only the fields that it
   uses, and `app:log` keeps the schema's bounds and writes only a failure's listed words.
@@ -1873,19 +1877,11 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   archive is checked again before it is unpacked.
 - It opens the microphone only while the microphone is allowed and the wake word is on, the bar listens or a dictation
   runs, and lets it go a couple of seconds after; the sound stays in memory, is heard on this PC, and is not kept.
-  Whisper packs from huggingface.co (redirected to its CDN), the natural voice from the releases of `k2-fsa/sherpa-onnx`
-  on github.com (redirected to githubusercontent.com), and the wake word's model from ccoreilly.github.io or
-  raw.githubusercontent.com. Over https only, redirects too, with the system's certificates. A file takes its name only
-  when its size and SHA-256 are the ones pinned in the source (a part is kept to resume; a whole file that does not match
-  is deleted). The voice's archive is unpacked keeping only its listed files: an entry that points outside refuses the
-  archive, and no link is made. A wake word's archive is checked again before it is unpacked.
 - The app's own model runs in llama.cpp's `llama-server`, a pinned release whose archive is checked against its SHA-256
   and unpacked anew before each start. It listens on 127.0.0.1 alone, on a port that it picks and holds itself, and
   answers only with a random key of that run, which it is given in its environment, not on its command line. Its log is
   read for that port and never kept. It ends with the app (on Windows, also when the app crashes), and stops at once
   when the setup chooses something else.
-- It opens the microphone only while the wake word is on and the microphone is allowed, and lets it go within a second
-  or two of either being turned off; the sound stays in memory, is heard on this PC, and is not kept.
 - Speech runs on this PC: sherpa-onnx (2.0.1, loaded from beside the program or `BEEKEEPER_SHERPA_LIB`) with the packs
   that it or the Electron app downloaded and checked. A page's recording is taken only while the microphone is allowed,
   at most a minute of it, and is not kept or written anywhere.
@@ -1960,7 +1956,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   system's own dialog, over a file only when you answer its question with yes; the old file stays until the new one is
   whole, and nothing is written when read-only mode or Esc or "stop" came while the dialog was open. A page can only ask
   for the dialog, never name the file. "New capture" keeps the picture in memory alone when "Save automatically" is off,
-  unless "Open Capture Studio" and "Copy automatically" are both off, as then it would be lost. The preview comes up
+  unless "Open Capture Studio" and "Copy automatically" are both off, as then it would be lost. A preview that is slow
+  or cannot open never saves it: you are told when it was neither saved nor copied. The preview comes up
   before the picture is copied and saved: "stop" or the bar's Esc still keeps whatever is not yet written from being
   written, as does Esc until the preview is on screen; from then on the preview's own Esc only closes it, which keeps
   what it shows (before it is on screen, closing the Studio or a newer capture keeps it from being written too). The
@@ -1975,7 +1972,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   waits, and no second file is deleted after it. "Share" sends only a file of the screenshot folders: onto the clipboard,
   to Windows' own "Open with" (never while Beekeeper runs as administrator), or onto the clipboard with a new e-mail
   that holds nothing but the subject. "Extract text" reads the picture on this PC; its "Search web" opens Bing with that
-  text.
+  text. "Pin to screen" keeps a copy of the picture in memory until that window closes; its page can only ask about
+  and act on the pin of its own window, and its copy and save are refused in read-only mode.
 - Circle to Search reads the picture of the screen on this PC. Its actions, the automatic one of the settings too, copy,
   save (into Pictures/Beekeeper), open Bing or a link, and set a reminder only as long as the overlay is open and no Esc
   or "stop" came since it was asked for; in read-only mode none of them does (a sum is still shown, not copied). A link
@@ -1995,7 +1993,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   questions on this PC" on, or the app's own model chosen, a request that no command reads is not sent to a search engine
   or a model off this PC; with the toggle on a model sends nothing off it, and with the model on this PC, what a model
   would send is asked about first, with the words in the question (for weather with no place, the saved city, or that the
-  PC is found from its internet address), in read-only mode too, where the yes is taken: a look-up changes nothing.
+  PC is found from its internet address and any saved city used if that fails), in read-only mode too, where the yes is
+  taken: a look-up changes nothing. Under "Suggest only" it is said instead, with no button.
 - A request that no command reads goes to a language model when one is set up (`ai.llmProviders`, Azure, or the app's
   own server on this PC), to one off this PC only with "Keep questions on this PC" off and the app's own model not chosen
   and, for words about your own things, never. It carries the words, the day and time, the program in front (never a
@@ -2018,12 +2017,18 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   stopped. When the words point at the screen ("search for this"), a model on this PC is also given the text selected in
   the program in front (never a password field or a password manager); then every change it calls, and anything it would
   send off this PC, is asked about first, and what comes of that request, or of a later one that is told about it, goes
-  to no cloud model. Nothing that holds a password or key is sent off. Rules are judged on the window's program or the
+  to no cloud model. A password or key in the words or in an earlier exchange (a token, or one given with its name) goes
+  to no model off this PC and into no search of a request that no command reads, and a model's call for such words sends
+  nothing off. One with neither a shape nor a name beside it is not told from other words, and "search for …" searches
+  what it says. Rules are judged on the window's program or the
   remembered browser that a name comes to, and a step acts only on what was judged, also after a yes (an app by its
   name, kind, file and what its shortcut starts).
 - A follow-up ("open that in brave", "wahi youtube pe chalao") repeats the earlier command with its own values, which
   are never read as words again, and never points at a step that a model only proposed. What a button names is never
   split into several commands.
+- While a request for the weather is still being said, its forecast may be fetched early, only for the saved city or for
+  where this PC was found in the last six hours: a named place may still grow, and finding the PC would tell its address
+  to a service before the request was made. Nothing is done, shown or kept early.
 
 ## Dependencies
 

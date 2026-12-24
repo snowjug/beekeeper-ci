@@ -1,0 +1,97 @@
+/**
+ * The setup of the smart answers (the Rust app): a newer state holds over a late answer, a choice that could not be made
+ * does not stay ticked, and what the Electron app's settings left on can be changed here.
+ */
+import { act, cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SmartSetup } from '@renderer/components/SmartSetup';
+import { useSmartSetup, type LlmBridge } from '@renderer/lib/useSmartSetup';
+import type { LlmStatus } from '@shared/ipc/areas/llm.contract';
+
+const STATUS: LlmStatus = {
+  chosen: null,
+  acts: false,
+  confirm: 'ask',
+  localOnly: false,
+  local: { state: 'missing', receivedBytes: 0, totalBytes: 1_834_000_000 },
+  ollama: [],
+};
+
+afterEach(cleanup);
+
+async function shown(status: Partial<LlmStatus>, replies: Partial<LlmBridge> = {}) {
+  let listen: (next: LlmStatus) => void = () => undefined;
+  const now = { ...STATUS, ...status };
+  const llm: LlmBridge = {
+    status: () => Promise.resolve(now),
+    use: vi.fn(() => Promise.resolve(now)),
+    act: vi.fn(() => Promise.resolve(now)),
+    cancel: vi.fn(() => Promise.resolve(now)),
+    onState: (listener) => {
+      listen = listener;
+      return () => undefined;
+    },
+    ...replies,
+  };
+  function Page() {
+    return <SmartSetup setup={useSmartSetup(llm)} />;
+  }
+  render(<Page />);
+  await act(() => Promise.resolve());
+  return { llm, user: userEvent.setup(), emit: (next: LlmStatus) => act(() => listen(next)) };
+}
+
+describe('the setup of the smart answers', () => {
+  it('keeps a state that came while a choice was answered', async () => {
+    let answer: (next: LlmStatus) => void = () => undefined;
+    const use = () => new Promise<LlmStatus>((resolve) => (answer = resolve));
+    const { user, emit } = await shown({}, { use });
+    await user.click(screen.getByRole('radio', { name: /On this PC/ }));
+    emit({ ...STATUS, chosen: 'local', local: { ...STATUS.local, state: 'error' } });
+    await act(() => {
+      answer({ ...STATUS, chosen: 'local', local: { ...STATUS.local, state: 'starting' } });
+      return Promise.resolve();
+    });
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('unticks a choice that could not be made, so that it can be tried again', async () => {
+    const use = vi.fn(() => Promise.reject(new Error('The settings file is held.')));
+    const { user } = await shown({ chosen: 'openai' }, { use });
+    await user.click(screen.getByRole('radio', { name: /Off/ }));
+    expect(screen.getByRole('alert')).toHaveTextContent('The settings file is held.');
+    expect(screen.getByRole('radio', { name: /Off/ })).not.toBeChecked();
+    await user.click(screen.getByRole('radio', { name: /Off/ }));
+    expect(use).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves "Suggest only" or the allow list only by a press of a button', async () => {
+    for (const confirm of ['suggest', 'allow-list'] as const) {
+      const { llm, user } = await shown({ chosen: 'local', acts: true, confirm });
+      expect(screen.queryByRole('radiogroup', { name: 'Confirm' })).not.toBeInTheDocument();
+      expect(llm.act).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Ask every step' }));
+      expect(llm.act).toHaveBeenCalledWith({ on: true, confirm: 'ask' });
+      cleanup();
+    }
+  });
+
+  it('switches "Keep questions on this PC" off when asked, keeping whether it acts', async () => {
+    const { llm, user } = await shown({ chosen: 'openai', localOnly: true });
+    expect(screen.getByText('Your key isn’t used while this is on.')).toBeInTheDocument();
+    await user.click(screen.getByRole('switch', { name: 'Keep questions on this PC' }));
+    expect(llm.act).toHaveBeenCalledWith({ on: false, localOnly: false });
+  });
+
+  it('shows the Ollama model in use, and picks it again when Ollama is chosen', async () => {
+    const { llm, user } = await shown({
+      chosen: 'off',
+      ollama: ['llama3.2', 'qwen3:1.7b'],
+      ollamaModel: 'qwen3:1.7b',
+    });
+    await user.click(screen.getByRole('radio', { name: /Ollama/ }));
+    expect(llm.use).toHaveBeenCalledWith({ kind: 'ollama', model: 'qwen3:1.7b' });
+    expect(screen.getByLabelText('Model')).toHaveTextContent('qwen3:1.7b');
+  });
+});

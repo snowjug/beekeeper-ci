@@ -199,14 +199,14 @@ impl Bar {
 
     /// Some when it was up: the page is then told, and the window hidden once it says so, or when the fallback passes and
     /// `still_hides` takes the number given here. `reply_on_its_way` is asked now, before the page is told: what it says
-    /// of speaking afterwards keeps it only when a reply was coming.
+    /// of speaking afterwards keeps it only when a reply was coming, or one made for it is not said yet.
     pub fn hide(&mut self, reply_on_its_way: bool) -> Option<u64> {
         if !self.visible {
             return None;
         }
         self.visible = false;
         self.pinned = false;
-        self.expects_reply = reply_on_its_way;
+        self.expects_reply = reply_on_its_way || self.reply_unsaid;
         self.turn += 1;
         self.hid_at = self.turn;
         self.owed = self.in_flight;

@@ -877,6 +877,61 @@ fn media_keys_screenshots_and_model_written_searches_are_asked_about() {
 }
 
 #[test]
+fn a_key_in_the_words_goes_to_no_model_off_this_pc_and_no_search() {
+    // Made at run time, so that no key-like literal is committed.
+    let key = format!("sk-{}", "a1b2".repeat(6));
+    let asked = format!("my api key is {key}, what is it for");
+    let fake = Fake {
+        keyed: true,
+        ..Fake::default()
+    };
+    say(&fake, &asked, &cloud());
+    assert!(fake.posts.borrow().is_empty() && fake.done().is_empty());
+
+    fake.answers.borrow_mut().extend([
+        Ok(vec![event(json!({ "content": "A key of a service." }))]),
+        Err(FetchError::Timeout),
+        Ok(vec![event(json!({ "content": "Paris" }))]),
+    ]);
+    let session = Session::default();
+    let mut settings = local();
+    settings["ai"]["agentEnabled"] = json!(false);
+    settings["ai"]["llmProviders"].as_array_mut().unwrap().push(
+        json!({ "id": "cloud", "baseUrl": "https://api.example.com/v1", "model": "big", "tools": true }),
+    );
+    say_in(&fake, &session, &asked, &settings);
+    say_in(
+        &fake,
+        &session,
+        "which city is the capital of france then",
+        &settings,
+    );
+    let posts = fake.posts.borrow();
+    // The model here was told it, and the one off this PC, asked in its place, was not.
+    assert_eq!(posts.len(), 3);
+    assert!(posts[0].contains(&key));
+    assert!(!posts[2].contains(&key), "{}", posts[2]);
+}
+
+#[test]
+fn a_reason_that_names_a_file_keeps_the_rest_on_this_pc() {
+    let fake = Fake::default();
+    for words in [
+        "the file is C:\\HR\\payroll.txt, search for salary-canary",
+        "I'm in my documents, search for acquisition-917",
+    ] {
+        for source in ["text", "voice"] {
+            let said = json!({ "text": words, "source": source });
+            with_machine(&fake, &Session::default(), false, |machine| {
+                submit(&said, &json!({}), machine)
+            })
+            .unwrap();
+        }
+    }
+    assert!(fake.done().is_empty(), "{:?}", fake.done());
+}
+
+#[test]
 fn a_model_that_fails_leaves_the_search_with_a_note() {
     let fake = Fake::default();
     fake.answers
@@ -1078,8 +1133,12 @@ fn a_look_up_of_a_model_on_this_pc_is_asked_about_with_what_it_would_send() {
     every_step["guardian"] = json!({ "autonomy": "ask" });
     let mut read_only = on_this_pc();
     read_only["guardian"]["readOnly"] = json!(true);
+    // A city saved in manual mode and kept in auto mode, where it is used when the IP look-up fails.
+    let mut fallback = on_this_pc();
+    fallback["general"] = json!({ "weatherLocation": { "mode": "auto", "city": "Binghamton" } });
     for (tool, arguments, settings, names) in [
         ("weather", "{}", &saved, "Pune"),
+        ("weather", "{}", &fallback, "Binghamton"),
         ("weather", "{}", &on_this_pc(), "internet address"),
         ("weather", "{}", &every_step, "internet address"),
         ("weather", "{}", &read_only, "internet address"),
@@ -1100,6 +1159,14 @@ fn a_look_up_of_a_model_on_this_pc_is_asked_about_with_what_it_would_send() {
         assert!(!left, "{tool} {arguments}: {answer}");
         assert_eq!(answer["cards"][0]["kind"], "confirm", "{answer}");
         assert!(answer["cards"][0].to_string().contains(names), "{answer}");
+    }
+    // Under "Suggest only" it is said, not asked: there is no button that would send it.
+    let mut suggest = saved.clone();
+    suggest["guardian"] = json!({ "autonomy": "suggest" });
+    for (tool, arguments) in [("weather", "{}"), ("define", "{\"word\":\"serendipity\"}")] {
+        let (answer, left) = calls(tool, arguments, &suggest);
+        assert!(!left, "{tool} {arguments}: {answer}");
+        assert_eq!(answer["cards"][0]["title"], "Suggest only", "{answer}");
     }
     // "Keep questions on this PC" sends nothing at all.
     let mut kept = saved.clone();
