@@ -1,7 +1,10 @@
 //! One listening: the words as a streaming recogniser gives them, when the speaker is done (which depends on what was
 //! said, see `pace`), and what may be got ready before. No audio device and no model here: the app gives both.
 
-use crate::pace::Pace;
+use serde_json::Value;
+
+use crate::commands::{self, Context, Zone};
+use crate::pace::{Pace, pace};
 
 /// A recogniser that takes audio as it comes.
 pub trait Streaming {
@@ -100,6 +103,28 @@ impl Voice {
             self.candidate_ms = 0;
             self.quiet_ms = self.quiet_ms.saturating_add(ms);
         }
+    }
+}
+
+/// What the words so far are, as the command engine reads them now: how long their end is waited for, and whether they
+/// make a command. `zone` is the user's time zone.
+pub fn judge(mode: Mode, words: &str, now: i64, zone: &dyn Zone) -> (Pace, bool) {
+    if mode == Mode::Answer {
+        // Whatever answers is short: it waits as a command that may go on.
+        return match pace(words, None, &Value::Null) {
+            Pace::Unfinished => (Pace::Unfinished, false),
+            _ => (Pace::Soon, false),
+        };
+    }
+    let context = Context {
+        now,
+        zone,
+        heard: true,
+        turns: &[],
+    };
+    match commands::parse(words, &context) {
+        Some(intent) => (pace(words, Some(intent.id), &intent.slots), true),
+        None => (pace(words, None, &Value::Null), false),
     }
 }
 
