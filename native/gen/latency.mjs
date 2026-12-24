@@ -7,9 +7,14 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
 /** The owner's budgets, in milliseconds. */
-const TARGETS = { shown: 100, listening: 300, speechToAction: 150 };
+const TARGETS = { shown: 100, listening: 300, speechToAction: 150, onScreen: 150 };
 /** What CI fails over: tighten as the app gets faster, never loosen. Unset until the first measured runs. */
 const LIMITS = {};
+/** The screenshot and Circle to Search: their names, and the stage at which they are on screen. */
+const CAPTURES = {
+  capture: ['screenshot', 'studio-shown'],
+  circle: ['Circle to Search', 'circle-shown'],
+};
 
 const LEAD_MS = 200;
 const TAIL_MS = 6000;
@@ -105,11 +110,14 @@ const ROWS = [
   ['speechToAction', 'last word to action'],
 ];
 
-function report(log, speechEndMs) {
-  // The requests of the CI step, in order.
+const cell = (value) => (value === null || value === undefined ? '-' : `${value}`);
+
+const barRequests = (all) => all.filter((request) => !Object.hasOwn(CAPTURES, request.source));
+
+/** The bar's requests of the CI step, in order; then each screenshot and Circle to Search. */
+export function tables(all, speechEndMs) {
   const names = ['first', 'after idle', 'warm'];
-  const found = requests(log).map((request) => measures(request, speechEndMs));
-  const cell = (value) => (value === null || value === undefined ? '-' : `${value}`);
+  const found = barRequests(all).map((request) => measures(request, speechEndMs));
   const lines = [
     `| ms | ${names.join(' | ')} | budget |`,
     `|---|${names.map(() => '---|').join('')}---|`,
@@ -118,8 +126,25 @@ function report(log, speechEndMs) {
         `| ${label} | ${names.map((_, i) => cell(found[i]?.[key])).join(' | ')} | ${cell(TARGETS[key])} |`,
     ),
   ];
-  console.log(lines.join('\n'));
-  const warm = found[2] ?? {};
+  const taken = all.filter((request) => Object.hasOwn(CAPTURES, request.source));
+  if (taken.length === 0) return lines;
+  return [
+    ...lines,
+    '',
+    '| capture ms | screen read | on screen | budget |',
+    '|---|---|---|---|',
+    ...taken.map((request) => {
+      const [name, shown] = CAPTURES[request.source];
+      return `| ${name} | ${cell(request['screen-read'])} | ${cell(request[shown])} | ${TARGETS.onScreen} |`;
+    }),
+  ];
+}
+
+function report(log, speechEndMs) {
+  const all = requests(log);
+  console.log(tables(all, speechEndMs).join('\n'));
+  const third = barRequests(all)[2];
+  const warm = third === undefined ? {} : measures(third, speechEndMs);
   const over = Object.entries(LIMITS).filter(([key, limit]) => !(warm[key] <= limit));
   for (const [key, limit] of over)
     console.log(`over the limit: ${key} ${cell(warm[key])} > ${limit}`);
