@@ -1,11 +1,57 @@
 //! Which programs Beekeeper never scrolls (`isOffLimits` in `src/shared/guardian/policy.ts`): the built-in list (password
-//! managers, shells, the registry editor) and the user's rules that say "never".
+//! managers, shells, the registry editor) and the user's rules that say "never"; and what those rules say of an app that
+//! a model asks to open or close.
 
 use serde_json::Value;
 
-use crate::apps::normalize_app_name;
+use crate::apps::{normalize_app_name, programs_of};
 use crate::processes::is_blocked;
 use crate::text::as_matched;
+
+/// What the user's rules say of an app that is opened, switched to or closed by name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    /// Never touched: a password manager, a shell, or a rule that says so.
+    Never,
+    Ask,
+    Allow,
+}
+
+/// What is said of an app by its `names` (its name and what starts it), its window not yet known: "never" and "ask" also
+/// hold when the rule is for windows with some words in their title, "allow" only when it is for all of them.
+pub fn access(settings: &Value, names: &[String]) -> Option<Access> {
+    let programs = |name: &str| {
+        let mut programs = programs_of(name);
+        programs.push(name.to_string());
+        programs.into_iter().map(|name| program(&name))
+    };
+    let named: Vec<String> = names.iter().flat_map(|name| programs(name)).collect();
+    if named.iter().any(|name| is_blocked(name)) {
+        return Some(Access::Never);
+    }
+    let rules = settings["guardian"]["appRules"].as_array();
+    let rules: Vec<&Value> = rules
+        .into_iter()
+        .flatten()
+        .filter(|rule| {
+            programs(rule["app"].as_str().unwrap_or_default()).any(|name| named.contains(&name))
+        })
+        .collect();
+    let any = |access: &str| rules.iter().any(|rule| rule["access"] == access);
+    if any("never") {
+        Some(Access::Never)
+    } else if any("ask") {
+        Some(Access::Ask)
+    } else {
+        rules
+            .iter()
+            .any(|rule| {
+                rule["access"] == "allow"
+                    && words(rule["title"].as_str().unwrap_or_default()).is_empty()
+            })
+            .then_some(Access::Allow)
+    }
+}
 
 /// "C:\Program Files\Notepad\Notepad.EXE" -> "notepad".
 fn program(value: &str) -> String {

@@ -7,8 +7,9 @@ use std::sync::Mutex;
 
 use beekeeper_core::actions::{
     Battery, Confirmations, FetchError, HistoryBook, Machine, NoteBook, Platform, Stops,
-    SystemError, TimerBook, Volume, WeatherCache, submit,
+    SystemError, TimerBook, Volume, WeatherCache, confirm, submit,
 };
+use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::Context;
 use beekeeper_core::context::{ActiveApp, Exchange, Recent, Snapshot};
 use beekeeper_core::llm::Provider;
@@ -38,6 +39,8 @@ impl Keep for Forgetful {
 #[derive(Default)]
 struct Fake {
     log: RefCell<Vec<String>>,
+    /// The bodies of what was posted to a model.
+    posts: RefCell<Vec<String>>,
     /// The lines that the model answers with, one list for each request.
     answers: RefCell<VecDeque<Result<Vec<String>, FetchError>>>,
     keyed: bool,
@@ -46,6 +49,13 @@ struct Fake {
 impl Fake {
     fn note(&self, what: impl Into<String>) {
         self.log.borrow_mut().push(what.into());
+    }
+
+    /// What was done on the PC, the model's own exchange left out.
+    fn done(&self) -> Vec<String> {
+        let log = self.log.borrow();
+        let talk = |line: &&String| line.starts_with("post ") || line.starts_with("line ");
+        log.iter().filter(|line| !talk(line)).cloned().collect()
     }
 }
 
@@ -57,12 +67,24 @@ impl Platform for Fake {
     fn model_key(&self, _: &str, _: &str) -> Option<String> {
         self.keyed.then(|| "key".into())
     }
+    fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
+        Ok(vec![InstalledApp::new(
+            "Command Prompt",
+            AppKind::Builtin,
+            "cmd.exe",
+        )])
+    }
+    fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
+        self.note(format!("launch {}", app.name));
+        Ok(())
+    }
     fn post_lines(
         &self,
         post: &Post,
         line: &mut dyn FnMut(&str) -> bool,
     ) -> Result<u16, FetchError> {
         self.note(format!("post {}", post.url));
+        self.posts.borrow_mut().push(post.body.clone());
         let lines = self
             .answers
             .borrow_mut()
@@ -131,21 +153,36 @@ fn call(index: u64, name: Option<&str>, arguments: &str) -> String {
     event(json!({ "tool_calls": [{ "index": index, "function": function }] }))
 }
 
+/// A model on this PC that may act ("Plan tasks"), its small steps on their own.
 fn local() -> Value {
-    json!({ "ai": { "llmProviders": [
-        { "id": "local", "baseUrl": "http://127.0.0.1:8080/v1", "model": "small", "tools": true }
-    ] } })
+    json!({
+        "ai": { "agentEnabled": true, "llmProviders": [
+            { "id": "local", "baseUrl": "http://127.0.0.1:8080/v1", "model": "small", "tools": true }
+        ] },
+        "guardian": { "autonomy": "ask-risky" },
+    })
 }
 
 fn cloud() -> Value {
-    json!({ "ai": { "llmProviders": [
+    json!({ "ai": { "agentEnabled": true, "llmProviders": [
         { "id": "cloud", "baseUrl": "https://api.example.com/v1", "model": "big", "tools": true }
     ] } })
 }
 
-/// `submit` of typed words.
-fn say(fake: &Fake, text: &str, settings: &Value) -> Value {
-    let stops = Stops::default();
+/// The questions and tickets of the app, kept from one request to a yes.
+#[derive(Default)]
+struct Session {
+    stops: Stops,
+    confirms: Mutex<Confirmations>,
+}
+
+/// Runs `act` with the app as it is for a request, or for a yes.
+fn with_machine<T>(
+    fake: &Fake,
+    session: &Session,
+    yes: bool,
+    act: impl FnOnce(&Machine) -> T,
+) -> T {
     let ids = Cell::new(0);
     let (weather, timers, notes, history) = (
         Mutex::new(WeatherCache::default()),
@@ -156,8 +193,12 @@ fn say(fake: &Fake, text: &str, settings: &Value) -> Value {
     let (turns, last_answer) = (Mutex::default(), Mutex::default());
     let recent = Mutex::new(Recent::default());
     let memory = Mutex::new(Memory::new(Box::new(Forgetful)));
-    let confirms: std::sync::Arc<Mutex<Confirmations>> = Default::default();
-    let machine = Machine {
+    let ticket = if yes {
+        session.stops.confirmed()
+    } else {
+        session.stops.request()
+    };
+    act(&Machine {
         now: NOW,
         zone: &Utc,
         zone_name: "UTC",
@@ -178,15 +219,25 @@ fn say(fake: &Fake, text: &str, settings: &Value) -> Value {
         private_now: &|| false,
         save: &|| true,
         read_only_now: &|| false,
-        confirms: &confirms,
-        ticket: &stops.request(),
-    };
-    submit(
-        &json!({ "text": text, "source": "text" }),
-        settings,
-        &machine,
-    )
+        confirms: &session.confirms,
+        ticket: &ticket,
+    })
+}
+
+/// `submit` of typed words.
+fn say_in(fake: &Fake, session: &Session, text: &str, settings: &Value) -> Value {
+    with_machine(fake, session, false, |machine| {
+        submit(
+            &json!({ "text": text, "source": "text" }),
+            settings,
+            machine,
+        )
+    })
     .unwrap()
+}
+
+fn say(fake: &Fake, text: &str, settings: &Value) -> Value {
+    say_in(fake, &Session::default(), text, settings)
 }
 
 fn titles(answer: &Value) -> Vec<String> {
@@ -204,7 +255,7 @@ fn what_no_command_takes_is_done_by_the_model_each_call_as_it_arrives() {
     fake.answers.borrow_mut().push_back(Ok(vec![
         call(0, Some("volume"), "{\"action\":"),
         call(0, None, "\"down\"}"),
-        call(1, Some("lock_pc"), ""),
+        call(1, Some("volume"), "{\"action\":\"mute\"}"),
         "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}".into(),
         "data: [DONE]".into(),
     ]));
@@ -218,12 +269,104 @@ fn what_no_command_takes_is_done_by_the_model_each_call_as_it_arrives() {
             // Done before the model said the rest.
             "adjust -10",
             "line 2",
+            "muted true",
             "line 3",
-            "lock",
             "line 4",
         ]
     );
     assert_eq!(answer["cards"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_model_acts_only_while_plan_tasks_is_on() {
+    let fake = Fake::default();
+    fake.answers.borrow_mut().push_back(Ok(vec![
+        call(0, Some("volume"), "{\"action\":\"down\"}"),
+        call(1, Some("lock_pc"), "{}"),
+    ]));
+    let mut settings = local();
+    settings["ai"]["agentEnabled"] = json!(false);
+    say(&fake, "it is way too loud and I am leaving", &settings);
+    let body: Value = serde_json::from_str(&fake.posts.borrow()[0]).unwrap();
+    assert!(body.get("tools").is_none(), "{body}");
+    assert_eq!(
+        fake.done()[..],
+        ["open https://www.bing.com/search?q=it%20is%20way%20too%20loud%20and%20I%20am%20leaving"]
+    );
+}
+
+#[test]
+fn by_default_every_change_is_asked_about_and_a_yes_does_them_in_order() {
+    let fake = Fake::default();
+    let session = Session::default();
+    fake.answers.borrow_mut().push_back(Ok(vec![
+        call(0, Some("volume"), "{\"action\":\"down\"}"),
+        call(1, Some("lock_pc"), "{}"),
+    ]));
+    let mut settings = local();
+    settings["guardian"] = json!({});
+    let words = "it is way too loud and I am leaving";
+    let asked = say_in(&fake, &session, words, &settings);
+    assert!(fake.done().is_empty(), "{:?}", fake.done());
+    let card = &asked["cards"][0];
+    assert_eq!(card["kind"], "confirm");
+    assert_eq!(card["action"], "agent-action");
+    assert_eq!(card["title"], "Turn the volume down, then lock the PC?");
+    let id = card["confirmId"].as_str().unwrap();
+    let done = with_machine(&fake, &session, true, |machine| confirm(id, machine));
+    assert_eq!(done["status"], "executed", "{done}");
+    assert_eq!(fake.done(), ["adjust -10", "lock"]);
+}
+
+#[test]
+fn what_must_be_asked_holds_the_changes_after_it_and_small_ones_run_at_once() {
+    let fake = Fake::default();
+    fake.answers.borrow_mut().push_back(Ok(vec![
+        call(0, Some("volume"), "{\"action\":\"down\"}"),
+        call(1, Some("lock_pc"), "{}"),
+        call(2, Some("volume"), "{\"action\":\"mute\"}"),
+    ]));
+    let asked = say(&fake, "quieter, lock up, then silence", &local());
+    assert_eq!(fake.done(), ["adjust -10"]);
+    assert_eq!(
+        asked["cards"][1]["title"],
+        "Lock the PC, then mute the sound?"
+    );
+}
+
+#[test]
+fn suggest_only_says_the_step_and_a_blocked_app_is_never_opened() {
+    let fake = Fake::default();
+    fake.answers
+        .borrow_mut()
+        .push_back(Ok(vec![call(0, Some("volume"), "{\"action\":\"down\"}")]));
+    let mut settings = local();
+    settings["guardian"] = json!({ "autonomy": "suggest" });
+    let answer = say(&fake, "it is way too loud", &settings);
+    assert_eq!(titles(&answer), ["Suggest only"]);
+    assert!(fake.done().is_empty(), "{:?}", fake.done());
+
+    let fake = Fake::default();
+    fake.answers.borrow_mut().push_back(Ok(vec![call(
+        0,
+        Some("open_app"),
+        "{\"name\":\"command prompt\"}",
+    )]));
+    let answer = say(&fake, "give me a black terminal window", &local());
+    assert_eq!(titles(&answer), ["Not allowed"]);
+    assert!(fake.done().is_empty(), "{:?}", fake.done());
+
+    // A rule of the user's holds as the built-in list does.
+    fake.answers.borrow_mut().push_back(Ok(vec![call(
+        0,
+        Some("close_app"),
+        "{\"name\":\"Spotify\"}",
+    )]));
+    let mut settings = local();
+    settings["guardian"] = json!({ "appRules": [{ "app": "spotify.exe", "access": "never" }] });
+    let answer = say(&fake, "shut the music program", &settings);
+    assert_eq!(titles(&answer), ["Not allowed"]);
+    assert!(fake.done().is_empty(), "{:?}", fake.done());
 }
 
 #[test]
@@ -390,7 +533,7 @@ fn a_model_off_this_pc_is_given_less() {
             key: None,
             local,
         };
-        let post = smart::request(&provider, "open that", "Monday", &snapshot);
+        let post = smart::request(&provider, "open that", "Monday", &snapshot, true);
         serde_json::from_str::<Value>(&post.body).unwrap()
     };
     let cloud = body(false).to_string();
