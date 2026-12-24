@@ -248,14 +248,15 @@ describe('listening in the Rust app', () => {
     expect(store().listening).toBe(true);
   });
 
-  it('takes over with the app when a voice cuts an answer that the page has no model to read', async () => {
+  /** A conversation whose answer is said by the natural voice, with a microphone listening over it, which `cut` cuts. */
+  async function bargeBed(second: () => unknown = () => ({ session: 2 })) {
     const mic = fakeMic();
     hoisted.openMic.mockImplementation(() => Promise.resolve(mic.session));
     let listenings = 0;
     const fake = createBridge({
       'speech:status': () => speechState(['supertonic-3']),
       'voice:modelStatus': () => modelStatus('missing'),
-      'voice:listen': () => ({ session: ++listenings }),
+      'voice:listen': () => (++listenings === 1 ? { session: 1 } : second()),
       'voice:endListen': () => undefined,
       'assistant:awaitsAnswer': () => false,
       'glow:set': () => undefined,
@@ -271,6 +272,17 @@ describe('listening in the Rust app', () => {
         elapsedMs: 1,
       }),
     });
+    const hearing = new Set<unknown>();
+    const on = fake.bridge.on.bind(fake.bridge);
+    vi.spyOn(fake.bridge, 'on').mockImplementation((channel, listener) => {
+      const off = on(channel, listener);
+      if (channel !== 'voice:heard') return off;
+      hearing.add(listener);
+      return () => {
+        hearing.delete(listener);
+        off();
+      };
+    });
     store().setSettings(
       settingsWith((view) => {
         view.voice.ttsEngine = 'natural';
@@ -278,7 +290,7 @@ describe('listening in the Rust app', () => {
       }),
     );
     const detector = { arm: vi.fn(), reset: vi.fn(), push: vi.fn(() => 'cut' as const) };
-    system = createVoiceSystem({
+    const voice = createVoiceSystem({
       bridge: fake.bridge,
       submit: () => Promise.resolve({ speech: 'It is ten o clock.' }),
       answer: () => Promise.resolve(true),
@@ -287,14 +299,21 @@ describe('listening in the Rust app', () => {
         createDetector: () => detector,
       },
     });
+    system = voice;
     await settle();
-    system.toggleConversation();
+    voice.toggleConversation();
     await settle();
     fake.emit('voice:heard', { session: 1, kind: 'final', text: 'what time is it', lang: 'en' });
     await settle();
     await settle();
     expect(store().speaking).toBe(true);
-    mic.feed(new Float32Array(1_600).fill(0.1));
+    const cut = (): void => mic.feed(new Float32Array(1_600).fill(0.1));
+    return { mic, fake, voice, hearing, cut };
+  }
+
+  it('takes over with the app when a voice cuts an answer that the page has no model to read', async () => {
+    const { mic, fake, cut } = await bargeBed();
+    cut();
     await settle();
     expect(fake.inputsOf('voice:listen')).toHaveLength(2);
     // What cut the answer goes to the app, which reads it before what its microphone hears.
@@ -305,6 +324,30 @@ describe('listening in the Rust app', () => {
     expect(store().notice?.text ?? '').not.toContain('download');
     expect(store().conversation).toBe(true);
     expect(store().listening).toBe(true);
+  });
+
+  it('asks the app for nothing once a barge-in was stopped', async () => {
+    const { fake, voice, cut } = await bargeBed();
+    cut();
+    voice.hooks.stopListening(false);
+    await settle();
+    expect(fake.inputsOf('voice:listen')).toHaveLength(1);
+  });
+
+  it('keeps nothing of a barge-in that is stopped while the app is asked', async () => {
+    let answered: (value: { session: number }) => void = () => undefined;
+    const { fake, voice, hearing, cut } = await bargeBed(
+      () => new Promise((resolve) => (answered = resolve)),
+    );
+    cut();
+    await settle();
+    expect(fake.inputsOf('voice:listen')).toHaveLength(2);
+    voice.hooks.stopListening(false);
+    await settle();
+    expect(hearing.size).toBe(0);
+    answered({ session: 2 });
+    await settle();
+    expect(fake.inputsOf('voice:endListen')).toContainEqual({ session: 2, submit: false });
   });
 
   it('listens in the app without a Whisper model, which only its page would need', async () => {
