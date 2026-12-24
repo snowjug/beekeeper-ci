@@ -44,6 +44,7 @@ use crate::circle::{self, CIRCLE};
 use crate::desk::{self, Desk};
 use crate::dictation;
 use crate::escape;
+use crate::focus_mode;
 use crate::glow;
 use crate::latency;
 use crate::listen;
@@ -1363,6 +1364,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     follow_login(app, &app.state::<Shell>().settings());
     take_over(app);
     desk::run_clock(app.clone(), wake_clock);
+    focus_mode::run(app.clone());
     let platform = app.clone();
     let warm_up = std::thread::Builder::new()
         .name("warm-up".into())

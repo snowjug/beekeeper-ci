@@ -9,6 +9,7 @@ mod close;
 mod confirm;
 mod control;
 mod define;
+mod focus;
 mod history;
 mod info;
 mod model;
@@ -50,6 +51,7 @@ use serde_json::{Map, Value, json};
 use crate::commands::{self, Context, Intent, Turn, Zone};
 use crate::context::{self, Recent};
 use crate::cover;
+use crate::focus::Focus;
 use crate::llm;
 use crate::memory::{self, Memory};
 use crate::text::js_trim;
@@ -138,6 +140,10 @@ pub struct Run<'a> {
     pub memory_on: bool,
     /// Settings > Tools: arranging windows.
     pub arrange_on: bool,
+    /// Settings > Tools, as it is.
+    pub tools: &'a Value,
+    /// Focus mode, while it is on.
+    pub focus: &'a Mutex<Focus>,
 }
 
 impl Run<'_> {
@@ -366,6 +372,8 @@ pub struct Machine<'a> {
     /// Read-only mode as the settings are now: it may be switched on while a request waits.
     pub read_only_now: &'a dyn Fn() -> bool,
     pub confirms: &'a Mutex<Confirmations>,
+    /// Focus mode, while it is on.
+    pub focus: &'a Mutex<Focus>,
     /// The request's ticket (`Stops::request`).
     pub ticket: &'a Ticket,
 }
@@ -407,6 +415,8 @@ impl Machine<'_> {
             memory: self.memory,
             memory_on: settings["memory"]["enabled"] == true,
             arrange_on: settings["tools"]["windows"] == true,
+            tools: &settings["tools"],
+            focus: self.focus,
         }
     }
 
@@ -742,6 +752,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "stop" => {
             run.ticket.stop_all();
             lock(run.confirms).cancel(None);
+            lock(run.focus).stop_keeping();
             system::stop()
         }
         "web-search" => web::search(slots, run),
@@ -758,6 +769,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "alarm" => scheduled::alarm(slots, run),
         "reminder" => scheduled::reminder(slots, run),
         "notes" => notes::notes(slots, run),
+        "focus" => focus::focus(slots, run),
         // Read by the engine but not run here yet: never taken for something else.
         _ => run.not_in_this_version(),
     }

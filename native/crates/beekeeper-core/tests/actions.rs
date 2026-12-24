@@ -19,6 +19,7 @@ use beekeeper_core::circle::{
 };
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::context::Recent;
+use beekeeper_core::focus::Focus;
 use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::scroll::engine::Area;
@@ -472,6 +473,8 @@ fn ask(
         memory: &Mutex::default(),
         memory_on: false,
         arrange_on: false,
+        tools: &Value::Null,
+        focus: &Mutex::default(),
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -643,6 +646,7 @@ struct Kept {
     /// A private session ends while the next request is answered.
     forgotten_during: Cell<bool>,
     confirms: Arc<Mutex<Confirmations>>,
+    focus: Mutex<Focus>,
     stops: Stops,
     ids: Cell<u32>,
     /// When the next request is asked, after `NOW`.
@@ -710,6 +714,7 @@ fn with_machine<T>(
         save: &|| !kept.full_disk && !kept.held_once.replace(false),
         read_only_now,
         confirms: &kept.confirms,
+        focus: &kept.focus,
         ticket,
     })
 }
@@ -3608,6 +3613,43 @@ fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
         "{:?}",
         both.log.borrow()
     );
+}
+
+#[test]
+fn focus_begins_is_asked_about_extended_and_ended_by_words() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let title = |answer: &Value| answer["cards"][0]["title"].as_str().unwrap().to_string();
+    let off = send(&fake, &kept, "focus for 25 minutes", &json!({}));
+    assert_eq!(title(&off), "Focus mode is off");
+    let dnd = send(&fake, &kept, "turn on do not disturb", &json!({}));
+    assert_eq!(title(&dnd), "I cannot switch on Do Not Disturb in Windows");
+    assert!(dnd["cards"][0]["actions"].is_null(), "{dnd}");
+
+    let on = json!({ "tools": { "focus": true, "focusApps": ["Slack.exe"], "windows": true } });
+    let started = send(&fake, &kept, "focus for 25 minutes", &on);
+    assert_eq!(title(&started), "Focus is on for 25 minutes", "{started}");
+    let detail = started["cards"][0]["detail"].as_str().unwrap();
+    assert!(detail.contains("`Slack.exe` is kept minimized"), "{detail}");
+    let left = send(&fake, &kept, "how long is left in focus mode", &on);
+    assert_eq!(title(&left), "25 minutes of focus left");
+    let longer = send(&fake, &kept, "extend focus by 10 minutes", &on);
+    assert_eq!(title(&longer), "Focus has 35 minutes left", "{longer}");
+    let end = longer["cards"][0]["actions"][0]["text"].as_str().unwrap();
+    assert_eq!(
+        title(&send_from(&fake, &kept, "chip", end, &on)),
+        "Focus ended"
+    );
+    assert_eq!(
+        title(&send(&fake, &kept, "end focus", &on)),
+        "Focus is not on"
+    );
+
+    let locked = json!({ "tools": { "focus": true }, "guardian": { "readOnly": true } });
+    let refused = send(&fake, &kept, "start focus mode", &locked);
+    assert_eq!(title(&refused), "Read-only mode is on");
+    assert!(kept.focus.lock().unwrap().view().is_none());
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
 }
 
 #[test]

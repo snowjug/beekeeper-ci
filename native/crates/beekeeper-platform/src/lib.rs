@@ -538,6 +538,11 @@ impl Platform for SystemPlatform {
         windows_arrange::undo()
     }
 
+    #[cfg(windows)]
+    fn keep_minimized(&self, windows: &[(u64, u32)]) -> usize {
+        windows_arrange::keep_minimized(windows)
+    }
+
     fn saved_workflows(&self) -> Option<(String, String)> {
         let folder = self.workflows.as_ref()?;
         let read = |name: &str| {

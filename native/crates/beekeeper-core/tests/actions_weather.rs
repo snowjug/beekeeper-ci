@@ -173,6 +173,8 @@ fn ask_about(
         memory: &Mutex::default(),
         memory_on: false,
         arrange_on: false,
+        tools: &Value::Null,
+        focus: &Mutex::default(),
     };
     answer(id, Some(&intent), &run)
 }
@@ -224,6 +226,7 @@ fn with_machine_at(
         save: &|| true,
         read_only_now: &|| false,
         confirms: &Mutex::default(),
+        focus: &Mutex::default(),
         ticket: &stops.confirmed(),
     });
 }

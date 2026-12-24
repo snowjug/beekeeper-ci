@@ -96,7 +96,7 @@ fn format_clock(at: f64, run: &Run) -> String {
 }
 
 /// "at 3:30 PM", "tomorrow at 9:00 AM".
-fn at_phrase(at: f64, run: &Run) -> String {
+pub(super) fn at_phrase(at: f64, run: &Run) -> String {
     let clock = format_clock(at, run);
     if clock.starts_with(|c: char| c.is_ascii_digit()) {
         format!("at {clock}")

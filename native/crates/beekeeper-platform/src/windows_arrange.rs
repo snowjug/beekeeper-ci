@@ -15,8 +15,8 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetWindowLongW, GetWindowPlacement, GetWindowRect, IsHungAppWindow, IsIconic,
-    IsWindow, IsZoomed, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOZORDER,
-    SetWindowPlacement, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WS_THICKFRAME,
+    IsWindow, IsZoomed, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SWP_NOACTIVATE,
+    SWP_NOZORDER, SetWindowPlacement, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WS_THICKFRAME,
 };
 
 use crate::placing::{self, Placing};
@@ -200,6 +200,23 @@ pub(crate) fn arrange(moves: &[Move]) -> Result<usize, SystemError> {
         kept.drain(..extra);
     }
     refused.map(|()| done)
+}
+
+/// Focus mode's: minimized without taking the keyboard from anyone, and not noted to be put back.
+pub(crate) fn keep_minimized(windows: &[(u64, u32)]) -> usize {
+    windows
+        .iter()
+        .filter(|&&(id, pid)| {
+            let window = id as usize as HWND;
+            // SAFETY: a handle that may be gone, which these answer.
+            unsafe {
+                IsWindow(window) != 0 && app_pid(window) == pid && IsHungAppWindow(window) == 0 && {
+                    ShowWindow(window, SW_SHOWMINNOACTIVE);
+                    IsIconic(window) != 0
+                }
+            }
+        })
+        .count()
 }
 
 struct Shown(HWND);

@@ -262,6 +262,16 @@ fn remove_others(folder: &Path, keep: &str) {
 }
 
 fn announce(app: &AppHandle, version: &str) {
+    // Focus mode holds back what arrives by itself; Settings still says that the update is ready.
+    let desk = app.state::<Desk>();
+    if desk
+        .focus
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .hold()
+    {
+        return;
+    }
     let toast = json!({ "title": "Update ready", "message": format!("Beekeeper {version} is downloaded."),
         "tone": "success", "action": { "label": "Restart", "id": "install-update" } });
     shell::send(app, ASSISTANT, "toast:show", toast);
