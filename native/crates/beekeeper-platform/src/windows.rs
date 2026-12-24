@@ -14,7 +14,9 @@ use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::scroll::engine::Area;
 use beekeeper_core::scroll::service::ScrollSystem;
 use serde_json::Value;
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, ERROR_SUCCESS, GetLastError, HANDLE, HWND, LPARAM, LUID, POINT,
+};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_CLOAKED, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
     DWMWCP_DONOTROUND, DwmFlush, DwmGetWindowAttribute, DwmSetWindowAttribute,
@@ -25,7 +27,9 @@ use windows_sys::Win32::Graphics::Gdi::{
     MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, ReleaseDC, SRCCOPY, SelectObject,
 };
 use windows_sys::Win32::Security::{
-    GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
+    AdjustTokenPrivileges, GetTokenInformation, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW,
+    SE_PRIVILEGE_ENABLED, SE_SHUTDOWN_NAME, TOKEN_ADJUST_PRIVILEGES, TOKEN_ELEVATION,
+    TOKEN_PRIVILEGES, TOKEN_QUERY, TokenElevation,
 };
 use windows_sys::Win32::System::Power::{
     GetSystemPowerStatus, SYSTEM_POWER_STATUS, SetSuspendState,
@@ -862,6 +866,64 @@ pub(crate) fn empty_bin(go_on: &dyn Fn() -> bool) -> Result<(), SystemError> {
     )
 }
 
+/// Runs `act` with the shutdown privilege switched on: the account holds it, but a program starts with it off and
+/// `SetSuspendState` needs it on. Restored afterwards. None when it cannot be switched on.
+fn with_shutdown_privilege<T>(act: impl FnOnce() -> T) -> Option<T> {
+    let mut token = std::ptr::null_mut();
+    let access = TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY;
+    // SAFETY: the pseudo handle of this process and a place for its token.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), access, &mut token) } == 0 {
+        return None;
+    }
+    let done = switched_on(token, act);
+    // SAFETY: the token opened above, closed once.
+    unsafe { CloseHandle(token) };
+    done
+}
+
+fn switched_on<T>(token: HANDLE, act: impl FnOnce() -> T) -> Option<T> {
+    let mut wanted = TOKEN_PRIVILEGES {
+        PrivilegeCount: 1,
+        Privileges: [LUID_AND_ATTRIBUTES {
+            Luid: LUID {
+                LowPart: 0,
+                HighPart: 0,
+            },
+            Attributes: SE_PRIVILEGE_ENABLED,
+        }],
+    };
+    let luid = &mut wanted.Privileges[0].Luid;
+    // SAFETY: a constant name and a place for its id.
+    if unsafe { LookupPrivilegeValueW(std::ptr::null(), SE_SHUTDOWN_NAME, luid) } == 0 {
+        return None;
+    }
+    let mut before = wanted;
+    let mut length = 0;
+    let size = size_of::<TOKEN_PRIVILEGES>() as u32;
+    // SAFETY: one privilege in, and room for one as it was. It succeeds also when the token lacks it, which
+    // `GetLastError` tells.
+    let adjusted = unsafe {
+        AdjustTokenPrivileges(token, 0, &wanted, size, &mut before, &mut length) != 0
+            && GetLastError() == ERROR_SUCCESS
+    };
+    if !adjusted {
+        return None;
+    }
+    let done = act();
+    // SAFETY: puts back what was there; nothing when nothing changed.
+    unsafe {
+        AdjustTokenPrivileges(
+            token,
+            0,
+            &before,
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    Some(done)
+}
+
 pub(crate) fn power(action: PowerAction) -> Result<(), SystemError> {
     let switch = match action {
         PowerAction::Shutdown => "/s",
@@ -869,7 +931,8 @@ pub(crate) fn power(action: PowerAction) -> Result<(), SystemError> {
         PowerAction::Sleep => {
             check_change()?;
             // Returns once the PC woke up again. SAFETY: no pointers.
-            return if unsafe { SetSuspendState(false, false, false) } {
+            let slept = with_shutdown_privilege(|| unsafe { SetSuspendState(false, false, false) });
+            return if slept == Some(true) {
                 Ok(())
             } else {
                 Err(failed("Windows did not go to sleep."))
@@ -895,4 +958,12 @@ pub(crate) fn open_settings_page(page: SettingsPage) -> Result<(), SystemError> 
         SettingsPage::Sound => "ms-settings:sound",
     };
     launch(&InstalledApp::new("Settings", AppKind::Builtin, address))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_shutdown_privilege_that_sleep_needs_can_be_switched_on() {
+        assert_eq!(super::with_shutdown_privilege(|| true), Some(true));
+    }
 }
