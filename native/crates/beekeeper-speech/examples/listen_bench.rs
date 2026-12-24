@@ -77,7 +77,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     if ends.is_empty() {
-        eprintln!("no command was heard");
+        if missed > 0 {
+            eprintln!("the wake word was missed {missed} times");
+        } else {
+            eprintln!("no command was heard");
+        }
         std::process::exit(1);
     }
     let ends_count = ends.len();
