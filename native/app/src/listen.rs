@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::Platform;
 use beekeeper_core::apps::site_names;
-use beekeeper_core::hotwords::hotwords;
+use beekeeper_core::hotwords::{hotwords, past_names};
 use beekeeper_core::listener::Audio;
 use beekeeper_core::listening::{Event, Listening, Recorded, judge};
 use beekeeper_core::pace::Pace;
@@ -27,6 +27,7 @@ use tauri::{AppHandle, Manager};
 
 pub use beekeeper_core::listening::Mode;
 
+use crate::desk::Desk;
 use crate::latency;
 use crate::shell::{self, Shell};
 use crate::speech::{Speech, sherpa_library};
@@ -100,6 +101,8 @@ pub struct Ears {
     loading: Arc<AtomicBool>,
     /// The last wake: when, and how long before it the phrase had ended.
     woke: Mutex<Option<(Instant, u32)>>,
+    /// The names in past requests, with the number of rows and the newest row they were worked out from.
+    past: Mutex<(usize, String, Vec<String>)>,
 }
 
 impl Ears {
@@ -126,6 +129,7 @@ impl Ears {
             recogniser: Arc::default(),
             loading: Arc::default(),
             woke: Mutex::default(),
+            past: Mutex::default(),
         }
     }
 
@@ -140,6 +144,25 @@ impl Ears {
     /// The wake word woke, its phrase having ended `ago_ms` before.
     pub fn woke(&self, ago_ms: u32) {
         *lock(&self.woke) = Some((Instant::now(), ago_ms));
+    }
+
+    /// The names in past requests, worked out again only when the history changes.
+    fn past_names(&self, app: &AppHandle) -> Vec<String> {
+        let Some(desk) = app.try_state::<Desk>() else {
+            return Vec::new();
+        };
+        if !app.state::<Shell>().keeps_history() {
+            return Vec::new();
+        }
+        let (rows, total) = lock(&desk.history).list(None, None);
+        let newest = rows.first().and_then(|row| row["id"].as_str());
+        let newest = newest.unwrap_or_default().to_string();
+        let mut past = lock(&self.past);
+        if past.0 != total || past.1 != newest {
+            let names = past_names(&rows, &Local, Utc::now().timestamp_millis());
+            *past = (total, newest, names);
+        }
+        past.2.clone()
     }
 
     /// How far back the listening that starts now begins: from the end of a wake phrase just said.
@@ -404,13 +427,16 @@ fn settle(app: &AppHandle, words: &str, audio: Option<Vec<f32>>) -> (String, Str
     (words.to_string(), "en".to_string())
 }
 
-/// The names that the recogniser is biased to: the apps of this PC, known sites and browsers.
+/// The names that the recogniser is biased to: those of past requests (none in a private session, or with no saved
+/// history), then browsers, the apps of this PC and known sites.
 fn hotwords_of(app: &AppHandle) -> String {
+    let past = app.state::<Ears>().past_names(app);
     let apps = app
         .state::<SystemPlatform>()
         .installed_apps()
         .unwrap_or_default();
-    let mut names: Vec<&str> = vec!["Brave", "Chrome", "Edge", "Firefox", "YouTube", "WhatsApp"];
+    let mut names: Vec<&str> = past.iter().map(String::as_str).collect();
+    names.extend(["Brave", "Chrome", "Edge", "Firefox", "YouTube", "WhatsApp"]);
     names.extend(apps.iter().map(|app| app.name.as_str()));
     names.extend(site_names().map(|name| name as &str));
     hotwords(names)
