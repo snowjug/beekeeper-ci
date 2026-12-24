@@ -112,7 +112,7 @@ impl Vosk {
 
     pub fn model(&self, folder: &Path) -> Result<Model, VoskError> {
         let missing = || VoskError::Model(folder.to_path_buf());
-        let path = folder
+        let path = narrow(folder)
             .to_str()
             .and_then(|p| CString::new(p).ok())
             .ok_or_else(missing)?;
@@ -125,6 +125,48 @@ impl Vosk {
             api: Arc::clone(&self.api),
             raw,
         })
+    }
+}
+
+/// The folder as libvosk's C runtime takes it. Its file calls may read a path in the system's code page whatever the
+/// app's manifest says, so on Windows a folder with other letters is given by its short (8.3) name, which is ASCII.
+#[cfg(windows)]
+fn narrow(folder: &Path) -> PathBuf {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+
+    use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+
+    if folder.to_str().is_some_and(str::is_ascii) {
+        return folder.to_path_buf();
+    }
+    let wide: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
+    let mut short = vec![0; 32_768];
+    // SAFETY: a NUL-terminated path, and a buffer of the length that is given.
+    let length = unsafe { GetShortPathNameW(wide.as_ptr(), short.as_mut_ptr(), 32_768) } as usize;
+    if length == 0 || length >= short.len() {
+        return folder.to_path_buf();
+    }
+    PathBuf::from(OsString::from_wide(&short[..length]))
+}
+
+#[cfg(not(windows))]
+fn narrow(folder: &Path) -> PathBuf {
+    folder.to_path_buf()
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    #[test]
+    fn a_folder_with_other_letters_is_given_by_its_short_name() {
+        let folder = std::env::temp_dir().join(format!("beekeeper-\u{915}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let given = super::narrow(&folder);
+        std::fs::remove_dir(&folder).expect("removed");
+        // A volume may keep no short names: then there is none to give.
+        if given != folder {
+            assert!(given.to_str().is_some_and(str::is_ascii), "{given:?}");
+        }
     }
 }
 
