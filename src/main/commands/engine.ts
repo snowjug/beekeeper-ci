@@ -84,11 +84,12 @@ export function createCommandEngine(options: CommandEngineOptions): CommandEngin
       if (best === null || best.score < SURE_SCORE) {
         // What a greeting was said before is read as if said without it, the capitals kept: "hey, remind me the code is 48291" asks when, and keeps its words.
         const raw = input.raw.replace(GREETING, '');
-        const greeted =
-          raw !== input.raw
-            ? normalizeInput(raw)
-            : { ...normalizeInput(input.text.replace(GREETING, '')), raw: input.raw };
-        const base = greeted.text === '' ? input : greeted;
+        let base = raw !== input.raw ? normalizeInput(raw) : input;
+        // A greeting after the wake phrase ("hey beekeeper, alright, …") is in what is read.
+        if (GREETING.test(base.text)) {
+          base = { ...normalizeInput(base.text.replace(GREETING, '')), raw: base.raw };
+        }
+        if (base.text === '') base = input;
         if (base.text !== input.text) {
           const again = read(base);
           if (again !== null && (best === null || beats(again, best))) [best, used] = [again, base];

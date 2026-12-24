@@ -1513,7 +1513,14 @@ describe('a search that goes on to a second step', () => {
   });
 });
 
-describe('a greeted request that asks a question back', () => {
+describe('a greeted request', () => {
+  it('looks for an app said after the wake phrase and another greeting (c-wire 020900)', async () => {
+    const { service, services, effects } = setup();
+    await service.submit('Hey Beekeeper, alright, open Notepad', 'voice');
+    expect(effects).toContain('system.findApps');
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+  });
+
   it('asks when to remind, and gives the words to no model (c-adv 010421 F2)', async () => {
     const stream = vi.fn(() => Promise.resolve());
     const { service, services } = setup({
