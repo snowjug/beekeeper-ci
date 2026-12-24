@@ -24,6 +24,23 @@ fn browser_of(token: &Tok) -> Option<&str> {
     (token.text.to_lowercase() == "edge").then_some("edge")
 }
 
+/// The last word of "kholo", "khol ke" or "open karo aur phir" before what follows ("phir bhi …" is a title).
+fn past_glue(u: &Utterance, open: usize) -> usize {
+    let mut end = open;
+    while let Some(next) = u.toks.get(end + 1) {
+        let title = u
+            .toks
+            .get(end + 2)
+            .is_some_and(|after| matches!(after.text.to_lowercase().as_str(), "bhi" | "भी"));
+        let then = matches!(next.text.to_lowercase().as_str(), "phir" | "fir" | "फिर") && !title;
+        if !(NOISE.contains(&next.sym) || matches!(next.sym, "AND" | "KA") || then) {
+            break;
+        }
+        end += 1;
+    }
+    end
+}
+
 /// "brave kholo aur youtube chalao", "chrome khol ke … search karo": the browser is opened for the web page or search that
 /// follows, so it is read as that in the browser. Not for another app ("chrome kholo aur notepad kholo" is two commands).
 fn opened_first(u: &Utterance) -> Option<(&str, Utterance)> {
@@ -32,18 +49,11 @@ fn opened_first(u: &Utterance) -> Option<(&str, Utterance)> {
         .iter()
         .enumerate()
         .find_map(|(at, token)| Some((at, browser_of(token)?)))?;
-    let mut end = at + if is_browser_word(u, at + 1) { 2 } else { 1 };
-    if u.sym(end) != "OPEN" {
+    let open = at + if is_browser_word(u, at + 1) { 2 } else { 1 };
+    if u.sym(open) != "OPEN" {
         return None;
     }
-    while u
-        .toks
-        .get(end + 1)
-        .is_some_and(|token| NOISE.contains(&token.sym) || matches!(token.sym, "AND" | "KA"))
-    {
-        end += 1;
-    }
-    let rest = &u.toks[end + 1..];
+    let rest = &u.toks[past_glue(u, open) + 1..];
     let site = |token: &Tok| token.payload.as_deref().and_then(known_site).is_some();
     let web = rest.iter().any(|token| {
         matches!(token.sym, "SEARCH" | "DOMAIN") || (token.sym == "APP" && site(token))
@@ -230,7 +240,8 @@ fn played_once_open(u: &Utterance, engine_at: usize) -> Option<String> {
     {
         return None;
     }
-    let query = query_of(u, |at| at <= open_at)?;
+    let past = past_glue(u, open_at);
+    let query = query_of(u, |at| at <= past)?;
     Some(format!("play {query} on youtube"))
 }
 
