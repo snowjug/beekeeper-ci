@@ -19,6 +19,7 @@ use crate::desk::{self, Desk};
 use crate::dictation;
 use crate::glow;
 use crate::latency;
+use crate::listen;
 use crate::models::Models;
 use crate::onboarding;
 use crate::preferences::{self, SETTINGS};
@@ -277,7 +278,10 @@ pub fn ipc(
         // Focus mode is not in Rust yet.
         "focus:status" => json!({ "active": false }),
         "speech:status" => app.state::<Speech>().status_for(role),
-        "speech:ensurePack" => app.state::<Speech>().ensure_pack(role, &input)?,
+        "speech:ensurePack" => {
+            listen::asked(&app, &input);
+            app.state::<Speech>().ensure_pack(role, &input)?
+        }
         "speech:cancelPack" => app.state::<Speech>().cancel_pack(role, &input)?,
         "os:openMicSettings" => {
             let app = app.clone();

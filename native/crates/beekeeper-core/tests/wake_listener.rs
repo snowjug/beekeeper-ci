@@ -104,6 +104,7 @@ struct Script {
     /// The words so far of an utterance, and what a flush of it makes of it.
     partial: String,
     flushed: String,
+    check_takes: Duration,
 }
 
 #[derive(Clone, Default)]
@@ -132,6 +133,7 @@ impl Recognizer for Session {
     fn flush(&mut self) -> Heard {
         let script = self.script.borrow();
         let text = if self.check {
+            std::thread::sleep(script.check_takes);
             script.second.clone()
         } else {
             script.flushed.clone()
@@ -312,7 +314,10 @@ fn listening_ends_as_soon_as_the_settings_no_longer_allow_it() {
         )
         .unwrap();
     // The rest of the audio is not heard, the microphone is let go and not opened again.
-    assert_eq!(told, [Listening::Woke(0)]);
+    assert!(
+        matches!(told[..], [Listening::Woke(ago)] if ago < 1000),
+        "{told:?}"
+    );
     assert_eq!((opened, released.get()), (1, 1));
 
     // Turned off while the microphone is being waited for: none is opened.
@@ -331,6 +336,40 @@ fn listening_ends_as_soon_as_the_settings_no_longer_allow_it() {
         )
         .unwrap();
     assert_eq!(asked, 1);
+}
+
+#[test]
+fn the_time_the_second_look_takes_is_counted_since_the_phrase_ended() {
+    let fake = Fake::default();
+    let mut listener = WakeListener::new(fake.clone(), "").unwrap();
+    {
+        let mut script = fake.0.borrow_mut();
+        script.finals = vec![("hey beekeeper".to_string(), 1.0)];
+        script.second = "a beekeeper".to_string();
+        script.check_takes = Duration::from_millis(200);
+    }
+    let stop = AtomicBool::new(false);
+    let mut told = Vec::new();
+    listener
+        .listen_until(
+            || {
+                let (send, receive) = sync_channel(8);
+                send.send(Audio::Chunk(loud())).unwrap();
+                Ok((receive, RATE, send))
+            },
+            &stop,
+            &|| false,
+            Duration::ZERO,
+            |what| {
+                told.push(what);
+                stop.store(true, Ordering::Release);
+            },
+        )
+        .unwrap();
+    assert!(
+        matches!(told[..], [Listening::Woke(ago)] if ago >= 200),
+        "{told:?}"
+    );
 }
 
 #[test]
