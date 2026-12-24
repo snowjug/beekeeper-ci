@@ -155,12 +155,25 @@ export function dictationLanguage(view: SettingsView): VoiceLanguage {
   return language === 'inherit' ? view.voice.language : language;
 }
 
+/** The Rust app's listening model reads dictation in English itself (`listen::available`, `listening_reads`). */
+function hearsItself(view: SettingsView, speech: SpeechState | null): boolean {
+  const { voice, dictation } = view;
+  return (
+    inNativeApp() &&
+    speech?.listening === true &&
+    voice.language !== 'hi' &&
+    voice.sttEngine !== 'azure' &&
+    dictation.language !== 'hi'
+  );
+}
+
 /** What is missing for dictation to work well: recognition that is not ready, or English-only recognition. */
 export function describeDictationNotice(
   view: SettingsView,
   resolved: ResolvedEngines,
+  speech: SpeechState | null = null,
 ): FallbackNote | null {
-  if (resolved.stt === 'none') {
+  if (resolved.stt === 'none' && !hearsItself(view, speech)) {
     return {
       tone: 'warning',
       text: 'Dictation needs speech recognition and none is ready yet. Download Whisper under Voice.',

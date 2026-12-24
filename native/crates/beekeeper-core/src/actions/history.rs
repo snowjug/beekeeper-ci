@@ -22,6 +22,8 @@ struct Entry {
     at: f64,
     text: String,
     source: &'static str,
+    /// A button's search or a circle's words, read as one command: run again, it is read as one too.
+    as_one: bool,
     command_id: Option<String>,
     summary: String,
     /// How a task that the Electron app started for it went, kept as it is.
@@ -49,6 +51,7 @@ impl Entry {
             at: value["at"].as_f64()?,
             text: head(value["text"].as_str()?, MAX_TEXT).to_string(),
             source: SOURCES.into_iter().find(|known| *known == source)?,
+            as_one: value["asOne"] == true,
             command_id,
             summary: head(value["summary"].as_str()?, MAX_SUMMARY).to_string(),
             task,
@@ -64,6 +67,9 @@ impl Entry {
             "commandId": self.command_id,
             "summary": self.summary,
         });
+        if self.as_one {
+            value["asOne"] = true.into();
+        }
         if let Some((state, steps)) = self.task {
             value["task"] = json!({ "state": state, "steps": steps });
         }
@@ -78,6 +84,7 @@ pub struct Row<'a> {
     pub text: &'a str,
     /// The request's source: a button's ("chip") is kept as typed.
     pub source: &'a str,
+    pub as_one: bool,
     pub command_id: Option<String>,
     pub cards: &'a [Value],
 }
@@ -151,6 +158,7 @@ impl HistoryBook {
                 .into_iter()
                 .find(|known| *known == row.source)
                 .unwrap_or("text"),
+            as_one: row.as_one,
             command_id: row.command_id,
             summary: head(js_trim(&summarize(row.cards)), MAX_SUMMARY).to_string(),
             task: None,
@@ -174,6 +182,14 @@ impl HistoryBook {
         let extra = self.asked.len().saturating_sub(4 * MAX_TURNS);
         self.asked.drain(..extra);
         self.revisions.changed();
+    }
+
+    /// Whether these words were asked before and read as any request is.
+    pub fn asked_before(&self, text: &str) -> bool {
+        let text = head(js_trim(text), MAX_TEXT);
+        self.entries
+            .iter()
+            .any(|entry| !entry.as_one && entry.text == text)
     }
 
     /// The rows where every word of `query` is in the text or the summary, the newest first, and how many rows there are.

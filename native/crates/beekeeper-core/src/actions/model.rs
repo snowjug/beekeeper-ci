@@ -1,6 +1,7 @@
 //! What no command takes is put to the user's model (`crate::smart`), and what it calls is done as the commands do it:
 //! by the same actions, with their confirmations and read-only mode, each as soon as the model has said it.
 
+use chrono::Datelike;
 use serde_json::{Value, json};
 
 use super::steps::asks;
@@ -456,8 +457,16 @@ pub(super) fn words_of(intent: &Intent, run: &Run) -> String {
             _ => found.to_string(),
         };
     }
+    let this_year = run.context.zone.local(run.context.now).year();
     guard::describe(intent, |at| {
-        run.context.zone.local(at).format("%a %H:%M").to_string()
+        let at = run.context.zone.local(at);
+        // The whole date: a question tells a day next month from one next week.
+        let format = if at.year() == this_year {
+            "%a %-d %b %H:%M"
+        } else {
+            "%a %-d %b %Y %H:%M"
+        };
+        at.format(format).to_string()
     })
 }
 
@@ -494,6 +503,7 @@ fn merged(done: Vec<(Intent, Outcome)>) -> Answered {
         all.cards.extend(outcome.cards);
         speech.extend(outcome.speech);
         all.pin |= outcome.pin;
+        all.keeps_here |= outcome.keeps_here;
         all.auto_close_ms = outcome.auto_close_ms;
         all.close_now = outcome.close_now;
         if question.is_none() && asks(outcome.context.as_ref()) {

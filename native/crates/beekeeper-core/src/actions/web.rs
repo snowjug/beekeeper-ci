@@ -206,7 +206,18 @@ pub(super) fn search(slots: &Value, run: &Run) -> Outcome {
         Err(unknown) => return unknown,
     };
     let say = format!("Searching {label} for {}{}.", spoken(query), named.said);
-    search_for(run, slots, engine, query, &url, &named, say)
+    kept_if_mine(
+        search_for(run, slots, engine, query, &url, &named, say),
+        &named,
+    )
+}
+
+/// What the memory says of the browser, which the cards name, stays on this PC.
+fn kept_if_mine(outcome: Outcome, named: &Named) -> Outcome {
+    Outcome {
+        keeps_here: outcome.keeps_here || named.mine,
+        ..outcome
+    }
 }
 
 pub(super) fn youtube(slots: &Value, run: &Run) -> Outcome {
@@ -220,7 +231,10 @@ pub(super) fn youtube(slots: &Value, run: &Run) -> Outcome {
         Err(unknown) => return unknown,
     };
     let say = format!("Searching YouTube for {}{}.", spoken(query), named.said);
-    search_for(run, slots, "youtube", query, &url, &named, say)
+    kept_if_mine(
+        search_for(run, slots, "youtube", query, &url, &named, say),
+        &named,
+    )
 }
 
 pub(super) fn open_website(slots: &Value, run: &Run) -> Outcome {
@@ -238,7 +252,7 @@ pub(super) fn open_website(slots: &Value, run: &Run) -> Outcome {
         return unvetted(run);
     }
     if !web || !open(run, named.browser, url) {
-        return not_opened(run, &named);
+        return kept_if_mine(not_opened(run, &named), &named);
     }
     let title = format!("Opening {host}{}", named.shown);
     let card = run.card(
@@ -252,12 +266,13 @@ pub(super) fn open_website(slots: &Value, run: &Run) -> Outcome {
             "openUrl": url,
         }),
     );
-    Outcome {
+    let opened = Outcome {
         cards: vec![card],
         speech: Some(format!("Opening {host}{}.", named.said)),
         auto_close_ms: Some(1500),
         ..Outcome::default()
-    }
+    };
+    kept_if_mine(opened, &named)
 }
 
 /// A card that says why nothing was searched.

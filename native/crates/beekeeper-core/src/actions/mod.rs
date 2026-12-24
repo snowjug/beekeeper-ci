@@ -32,6 +32,7 @@ mod workflow;
 
 use confirm::Done;
 pub use confirm::{Confirmations, Pending, confirm, counted_down};
+pub use files::files_allowed;
 pub use history::{HistoryBook, Row, summarize};
 pub use notes::{Note, NoteBook};
 pub use platform::{
@@ -277,6 +278,7 @@ impl Run<'_> {
             speech: Some("I couldn't save that yet.".into()),
             pin: true,
             context: outcome.context,
+            keeps_here: outcome.keeps_here,
             ..Outcome::default()
         }
     }
@@ -476,6 +478,8 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     if let Some(answer) = remembered(asked, settings, &context, &read_only, machine) {
         return Ok(answer);
     }
+    // "Run again" sends words of the history with a button's source: they are read as they were then.
+    let replay = source == "chip" && lock(machine.history).asked_before(asked);
     // Hindi and Hinglish are read in their English rewriting (`english`), and words that nothing reads are put another
     // way; the model and the search get the words as said.
     let followed = pointed.is_some();
@@ -484,11 +488,11 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         None => commands::natural::understand_naturally(text, &context),
     };
     // A follow-up points at one command, and a button that searches does one thing: what they name is never split into
-    // more, as a search may hold "then delete last note". "Run again" replays a request as it was, split as it was.
+    // more, as a search may hold "then delete last note".
     let searches = |intent: &Intent| matches!(intent.id, "web-search" | "youtube");
     let single = followed
         || source == "circle"
-        || (source == "chip" && intent.as_ref().is_some_and(searches));
+        || (source == "chip" && !replay && intent.as_ref().is_some_and(searches));
     let read = english.as_deref().unwrap_or(text);
     let run = Run {
         conversation,
@@ -499,7 +503,7 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     let before = machine.revisions();
     // A saved workflow's phrase (LE-06) gives way to every command, as to the memory above, but not to a looser reading
     // of words that none reads.
-    let mut saved = (matches!(source, "voice" | "text") && !followed)
+    let mut saved = ((matches!(source, "voice" | "text") || replay) && !followed)
         .then(|| workflow::asked(text, settings, machine.private_now, &run))
         .flatten();
     if saved.is_some() {
@@ -610,6 +614,7 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
                 at: machine.now,
                 text: asked,
                 source,
+                as_one: single,
                 command_id,
                 cards: &outcome.cards,
             };

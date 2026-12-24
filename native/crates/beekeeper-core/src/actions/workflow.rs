@@ -119,6 +119,10 @@ pub(super) fn asked(
         .zip(&list)
         .map(|(at, line)| format!("{at}. {line}"))
         .collect();
+    // A stop may have come while the steps were read and judged: then no window interrupts.
+    if run.ticket.ended() {
+        return Some(Ran::default());
+    }
     let asked_at = Instant::now();
     if !run
         .platform

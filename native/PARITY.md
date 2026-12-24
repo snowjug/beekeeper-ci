@@ -208,8 +208,9 @@ Circle to Search (its shortcut, "circle to search") freezes the screen under the
 tap. Windows' own text recognition reads it, on Windows only. It copies, searches or translates (in the browser) the
 text, copies, saves (into Pictures/Beekeeper) or searches the picture, reads aloud, and opens links, e-mail drafts, phone
 numbers, dates (as reminders) and sums found in the text. **Ask about this** asks your model that reads pictures (Settings
-\> AI); with a monthly spending limit, which is not counted here yet, only one on this PC. Translating in place is not
-there yet. Stop, closing it or read-only mode hold back what it would copy, save, open or set.
+\> AI), and **Translate here** draws your model's translation over the text; with a monthly spending limit, which is not
+counted here yet, both use only a model on this PC. A piece with a password, a key or a card number is never translated.
+Stop, closing it or read-only mode hold back what it would copy, save, open or set.
 
 ## Speed
 

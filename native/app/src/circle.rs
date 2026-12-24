@@ -2,6 +2,7 @@
 //! it (`src/main/circle`). The page shows itself with `circle:ready`; what it asks of a selection is mapped by the core
 //! (`circle`), read by Windows' OCR, copied, saved or searched.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -13,6 +14,7 @@ use beekeeper_core::actions::{Picture, Platform, Ticket, TimerKind};
 use beekeeper_core::bar::{HideReason, Rect};
 use beekeeper_core::circle::{self, Crop, Gate, Geometry, Line};
 use beekeeper_core::studio::take_picture;
+use beekeeper_core::translation::{self, Reading};
 use beekeeper_core::vision::{self, Question, Told};
 use beekeeper_platform::{SystemPlatform, guarded, ocr, stopping};
 use chrono::{Local, Utc};
@@ -51,6 +53,12 @@ struct Open {
     stop: Ticket,
     /// Told to close: nothing more is done for it.
     leaving: bool,
+    /// The model that the overlay was told would translate, and whether it runs on this PC.
+    translator: Option<(String, bool)>,
+    /// What was read of it: the words that looked secret in any reading, which stay held back, and the words of each line
+    /// that the overlay was given, the last reading first.
+    secrets: HashSet<String>,
+    readings: Vec<Reading>,
 }
 
 #[derive(Default)]
@@ -64,6 +72,8 @@ pub struct Circle {
     asked: AtomicU64,
     /// Counts the questions to a model and their stops: a later one ends the answer before.
     asking: AtomicU64,
+    /// Counts the translations and their stops: a later one ends the one before.
+    translating: AtomicU64,
 }
 
 impl Circle {
@@ -131,6 +141,14 @@ fn start(app: &AppHandle, ticket: Ticket, asked: u64) -> Result<(), String> {
     let scale = monitor.scale_factor();
     let size = *monitor.size();
     let id = app.state::<Desk>().new_id();
+    let translator = translation::usable(
+        app.state::<Models>().word_providers(app, &settings),
+        &settings,
+        false,
+    )
+    .into_iter()
+    .next()
+    .map(|provider| (provider.model, provider.local));
     let open = Open {
         id: id.clone(),
         geometry: Geometry {
@@ -146,6 +164,9 @@ fn start(app: &AppHandle, ticket: Ticket, asked: u64) -> Result<(), String> {
         pending: Some(ended.clone()),
         stop: ticket,
         leaving: false,
+        translator,
+        secrets: HashSet::new(),
+        readings: Vec::new(),
     };
     publish(app, open).map_err(|error| error.to_string())?;
     wait_shown(app, &id, &*ended)
@@ -243,8 +264,10 @@ fn describe(app: &AppHandle, open: &Open) -> Value {
             "width": open.geometry.width, "height": open.geometry.height,
         }},
         "aiAvailable": can_ask,
-        // Nothing translates here yet.
-        "translator": null,
+        "translator": open
+            .translator
+            .as_ref()
+            .map(|(model, local)| json!({ "model": model, "local": local })),
         "defaultAction": text("defaultAction", "show"),
         "translateTo": text("translateTo", "hi"),
     })
@@ -286,7 +309,10 @@ pub fn quick(app: &AppHandle, channel: &str, input: &Value) -> Option<Value> {
             circle.asking.fetch_add(1, Ordering::SeqCst);
             Value::Null
         }
-        "circle:stopTranslate" => Value::Null,
+        "circle:stopTranslate" => {
+            circle.translating.fetch_add(1, Ordering::SeqCst);
+            Value::Null
+        }
         _ => return None,
     })
 }
@@ -394,6 +420,16 @@ pub fn blurred(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
         thread::sleep(BLUR_GRACE);
+        // A list that the page opened takes the keys while it is up, as a `<select>` does on Linux: they come back a
+        // moment after it closes.
+        let mut listed = false;
+        while open_id(&app).is_some() && list_open(&app) {
+            listed = true;
+            thread::sleep(BLUR_GRACE);
+        }
+        if listed {
+            thread::sleep(BLUR_GRACE);
+        }
         let focused = app
             .get_webview_window(CIRCLE)
             .is_some_and(|window| window.is_focused().unwrap_or(false));
@@ -401,6 +437,21 @@ pub fn blurred(app: &AppHandle) {
             cancel(&app, "blur");
         }
     });
+}
+
+/// Whether a list of the page's is open: GTK holds the input for it.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn list_open(app: &AppHandle) -> bool {
+    let (tell, told) = std::sync::mpsc::channel();
+    shell::on_main(app, move |_| {
+        let _ = tell.send(gtk::grab_get_current().is_some());
+    });
+    told.recv_timeout(Duration::from_secs(1)).unwrap_or(false)
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn list_open(_: &AppHandle) -> bool {
+    false
 }
 
 /// The picture of the overlay that the page asks about.
@@ -614,6 +665,7 @@ pub fn answer(
             let (picture, geometry, scale) = session(app, input)?;
             let crop = crop_of(geometry, &input["rect"])?;
             let lines = read(&picture, geometry, scale, crop)?;
+            remember(app, input, &lines, Some(&lines));
             circle::reading(&lines, millis(started))
         }
         "circle:tap" => {
@@ -626,14 +678,21 @@ pub fn answer(
                 .ok_or("The selection is outside the screen.")?;
             let lines = read(&picture, geometry, scale, crop)?;
             let whole = input["whole"] == "line";
-            circle::tapped(&lines, x, y)
-                .and_then(|hit| circle::picked(&lines, hit, whole, geometry))
-                .map_or(Value::Null, |(rect, picked)| {
-                    json!({
-                        "rect": circle::rect_json(rect),
-                        "result": circle::reading(&picked, millis(started)),
-                    })
+            let picked = circle::tapped(&lines, x, y)
+                .and_then(|hit| circle::picked(&lines, hit, whole, geometry));
+            // The whole line around the tap is looked at for secrets: the label of a value that is picked stands there.
+            remember(
+                app,
+                input,
+                &lines,
+                picked.as_ref().map(|(_, picked)| &picked[..]),
+            );
+            picked.map_or(Value::Null, |(rect, picked)| {
+                json!({
+                    "rect": circle::rect_json(rect),
+                    "result": circle::reading(&picked, millis(started)),
                 })
+            })
         }
         "circle:copyImage" => {
             let png = cut(app, input)?;
@@ -684,10 +743,190 @@ pub fn answer(
             })??)
         }
         "circle:smartAction" => smart(app, about, input)?,
-        "circle:translate" => {
-            json!({ "ok": false, "message": "Translate here is not in this version yet." })
-        }
         _ => return Err(format!("Not in the Rust app yet: {channel}")),
+    })
+}
+
+/// Keeps what a reading of the overlay that `input` names showed: its secrets, and the words that the overlay was
+/// `given`, which may be translated.
+fn remember(app: &AppHandle, input: &Value, read: &[Line], given: Option<&[Line]>) {
+    let secrets = translation::secrets_of_reading(read);
+    let given = given.map(translation::words_by_line);
+    let circle = app.state::<Circle>();
+    let mut open = circle.lock();
+    if let Some(open) = open
+        .as_mut()
+        .filter(|open| input["sessionId"] == open.id.as_str())
+    {
+        open.secrets.extend(secrets);
+        if let Some(given) = given {
+            open.readings.insert(0, given);
+            open.readings.truncate(translation::MAX_READINGS);
+        }
+    }
+}
+
+/// A translation as it was asked for: its place among the translations and their stops, and whether a private session
+/// was on.
+pub struct Translation {
+    asked: u64,
+    private: bool,
+}
+
+/// Admits a translation as it is asked for, before it waits for a worker: a stop from here on ends it.
+pub fn admit_translation(app: &AppHandle) -> Translation {
+    Translation {
+        asked: app
+            .state::<Circle>()
+            .translating
+            .fetch_add(1, Ordering::SeqCst)
+            + 1,
+        private: app.state::<Shell>().private(),
+    }
+}
+
+/// "Translate here": the pieces of the selection's text that were read from this capture, but for those that look like
+/// they hold a secret, are put to a model, and its answer comes back one for each piece. A later one, or its stop, ends
+/// it.
+pub fn translate(
+    app: &AppHandle,
+    about: Option<&str>,
+    input: &Value,
+    admitted: Translation,
+) -> Result<Value, String> {
+    let circle = app.state::<Circle>();
+    let invalid = "Invalid input for circle:translate";
+    let pieces: Vec<String> = serde_json::from_value(input["segments"].clone())
+        .ok()
+        .filter(|pieces: &Vec<String>| translation::within_limits(pieces))
+        .ok_or(invalid)?;
+    let language = input["language"]
+        .as_str()
+        .filter(|code| translation::language(code).is_some())
+        .ok_or(invalid)?;
+    let (id, stop) = overlay(app, about, input)?;
+    let shell = app.state::<Shell>();
+    // The language that was picked is offered first the next time; a private session keeps nothing.
+    if !admitted.private
+        && !shell.private()
+        && shell.settings()["circle"]["translateTo"] != language
+        && let Err(error) = shell::change_settings(
+            app,
+            CIRCLE,
+            &json!({ "circle": { "translateTo": language } }),
+        )
+    {
+        eprintln!("The language picked for translating was not kept: {error}");
+    }
+    let secrets_now = || {
+        circle
+            .lock()
+            .as_ref()
+            .filter(|open| open.id == id)
+            .map(|open| open.secrets.iter().cloned().collect::<Vec<String>>())
+    };
+    let (readings, on_this_pc) = {
+        let open = circle.lock();
+        let open = open
+            .as_ref()
+            .filter(|open| open.id == id)
+            .ok_or("Circle to Search is not active.")?;
+        let on_this_pc = open.translator.as_ref().is_none_or(|(_, local)| *local);
+        (open.readings.clone(), on_this_pc)
+    };
+    let texts: Vec<String> = pieces
+        .iter()
+        .map(|piece| translation::spaced(piece))
+        .collect();
+    let from: Vec<&Reading> = readings
+        .iter()
+        .filter(|lines| {
+            texts
+                .iter()
+                .all(|text| translation::is_read_from(text, lines))
+        })
+        .collect();
+    let refused = |message: &str| Ok(json!({ "ok": false, "message": message }));
+    if from.is_empty() {
+        return refused(translation::NOT_READ);
+    }
+    let held_now = || {
+        secrets_now().map(|mut secrets| {
+            secrets.extend(translation::secrets_of_pieces(&texts));
+            translation::held(&texts, &secrets, &from)
+        })
+    };
+    let held = held_now().ok_or("Circle to Search is not active.")?;
+    let sent: Vec<String> = texts
+        .iter()
+        .enumerate()
+        .filter(|(at, _)| !held.contains(at))
+        .map(|(_, text)| text.clone())
+        .collect();
+    if sent.is_empty() {
+        return refused(translation::ALL_SECRET);
+    }
+    let ended = {
+        let (app, id, asked) = (app.clone(), id.clone(), admitted.asked);
+        move || {
+            stop.ended()
+                || app.state::<Circle>().translating.load(Ordering::SeqCst) != asked
+                || !still_open(&app, &id)
+        }
+    };
+    let settings = shell.settings();
+    let models = app.state::<Models>();
+    let providers =
+        translation::usable(models.word_providers(app, &settings), &settings, on_this_pc);
+    if providers.is_empty() {
+        return refused("No model can translate now. Add one in Settings > AI.");
+    }
+    let platform = app.state::<SystemPlatform>();
+    let replied = translation::ask(
+        &providers,
+        &sent,
+        translation::language(language).unwrap_or_default(),
+        // Asked again before each model: the settings may have changed, or another reading may have shown that
+        // something of what would be sent is a secret.
+        &|provider| {
+            let now = app.state::<Shell>().settings();
+            translation::usable(models.word_providers(app, &now), &now, on_this_pc)
+                .contains(provider)
+                && held_now().is_some_and(|held_now| held_now.is_subset(&held))
+        },
+        |_, post, line| {
+            // Also while the words are sent: any change of the AI settings ends the request.
+            let stopped = {
+                let (app, ended, ai) = (app.clone(), ended.clone(), settings["ai"].clone());
+                move || ended() || app.state::<Shell>().settings()["ai"] != ai
+            };
+            guarded(stopped, || false, || platform.post_lines(post, line))
+        },
+        &ended,
+    );
+    Ok(match replied {
+        Ok(replied) => {
+            let mut next = replied.translations.into_iter();
+            let translations: Vec<Option<String>> = (0..texts.len())
+                .map(|at| match held.contains(&at) {
+                    true => None,
+                    false => next.next().flatten(),
+                })
+                .collect();
+            let mut answer = json!({
+                "ok": true,
+                "translations": translations,
+                "model": replied.model,
+                "local": replied.local,
+                "cut": replied.cut,
+                "held": held.len(),
+            });
+            if let Some(notice) = replied.notice {
+                answer["notice"] = notice.into();
+            }
+            answer
+        }
+        Err(message) => json!({ "ok": false, "message": message }),
     })
 }
 
