@@ -274,9 +274,10 @@ fn same_words(a: &str, b: &str) -> bool {
     words_of(a) == words_of(b)
 }
 
-/// Whether `new` says all that `old` does, and maybe more: its words as they were, or, where it has more of them, in their
-/// order but for one of three or more (one in five of long ones). "the" aside, which a recogniser takes back and adds as it
-/// hears on ("a" and "an" count: they are a quantity and a time of day too).
+/// Whether `new` says all that `old` does, and maybe more: its words as they were ("the" aside, which a recogniser takes
+/// back and adds as it hears on), or, where it has more of them, in their order but for one word of three or more (one in
+/// five of long ones) that was only heard better: an article, or a word that begins the same ("fifty", "fifteen"). What
+/// cannot be taken back, such as closing, only ever goes on.
 fn goes_on_from(old: &str, new: &str) -> bool {
     let (heard, again) = (words_of(old), words_of(new));
     let bare = |words: &[String]| {
@@ -287,30 +288,66 @@ fn goes_on_from(old: &str, new: &str) -> bool {
     if old.is_empty() {
         return again.starts_with(&heard);
     }
-    let taken_back = match old.len() {
-        ..3 => 0,
-        length => (length / 5).max(1),
-    };
-    new.starts_with(&old)
-        || (new.len() > old.len() && in_order(&old, &new) + taken_back >= old.len())
+    if new.starts_with(&old) {
+        return true;
+    }
+    if new.len() <= old.len() || old.len() < 3 || ONLY_GOES_ON.contains(&old[0].as_str()) {
+        return false;
+    }
+    let kept = kept_in_order(&old, &new);
+    let lost: Vec<usize> = (0..old.len()).filter(|&at| !kept[at]).collect();
+    lost.len() <= (old.len() / 5).max(1) && lost.iter().all(|&at| heard_better(&old, at, &new))
 }
 
-/// How many words of `old` stand in `new` in the same order.
-fn in_order(old: &[String], new: &[String]) -> usize {
-    let mut row = vec![0; new.len() + 1];
-    for word in old {
-        let mut before = 0;
-        for (at, other) in new.iter().enumerate() {
-            let kept = row[at + 1];
-            row[at + 1] = if word == other {
-                before + 1
+/// Commands that act on what they name, at once and for good.
+const ONLY_GOES_ON: &[&str] = &["close", "delete", "exit", "kill", "quit", "remove"];
+/// Words after which "a" or "an" is a quantity or a time of day, not an article.
+#[rustfmt::skip]
+const COUNTED: &[&str] = &[
+    "day", "days", "hour", "hours", "m", "min", "mins", "minute", "minutes", "percent", "sec", "secs", "second",
+    "seconds", "week", "weeks",
+];
+
+/// Whether the word of `old` at `at`, gone from `new`, is an article or was heard better there.
+fn heard_better(old: &[String], at: usize, new: &[String]) -> bool {
+    let word = &old[at];
+    if word == "a" || word == "an" {
+        return old
+            .get(at + 1)
+            .is_none_or(|next| !COUNTED.contains(&next.as_str()));
+    }
+    let start = |word: &str| word.chars().take(3).collect::<String>();
+    word.chars().count() >= 4
+        && new
+            .iter()
+            .any(|other| other != word && other.chars().count() >= 4 && start(other) == start(word))
+}
+
+/// Which words of `old` stand in `new` in the same order.
+fn kept_in_order(old: &[String], new: &[String]) -> Vec<bool> {
+    let mut most = vec![vec![0; new.len() + 1]; old.len() + 1];
+    for i in (0..old.len()).rev() {
+        for j in (0..new.len()).rev() {
+            most[i][j] = if old[i] == new[j] {
+                most[i + 1][j + 1] + 1
             } else {
-                kept.max(row[at])
+                most[i + 1][j].max(most[i][j + 1])
             };
-            before = kept;
         }
     }
-    row[new.len()]
+    let mut kept = vec![false; old.len()];
+    let (mut i, mut j) = (0, 0);
+    while i < old.len() && j < new.len() {
+        if old[i] == new[j] {
+            kept[i] = true;
+            (i, j) = (i + 1, j + 1);
+        } else if most[i + 1][j] >= most[i][j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    kept
 }
 
 fn words_of(text: &str) -> Vec<String> {

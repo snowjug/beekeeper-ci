@@ -314,6 +314,14 @@ fn a_reading_that_is_no_longer_reading_leaves_the_words() {
         ("set a timer for a minute", "set a timer for five minute"),
         ("set an alarm at 7 a m", "set an alarm at 7 p m"),
         ("the", "open chrome"),
+        // A longer re-reading does not change a quantity, a time of day or what is closed.
+        (
+            "set a timer for a minute",
+            "set a timer for five minute please",
+        ),
+        ("set an alarm at 7 a m", "set an alarm at 7 p m please"),
+        ("close notepad now", "close chrome now please"),
+        ("close notepad now", "close notes now please"),
     ] {
         let mut listening = listening(Mode::Command, &[(120, before), (700, after)]);
         let mut clock = 0;
