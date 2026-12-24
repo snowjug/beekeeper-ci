@@ -27,6 +27,14 @@ are still to be done), **FAIL** (a check failed: its message is in the report), 
 exits with 0, and `npm run verify:windows -- --coverage` lists on any platform which rows have an automated check. A PASS
 never moves a row from 🧪 to ✅ by itself.
 
+## Everyday commands, on your PC
+
+The test machine has no sound device, no screen that dims and no microphone of a person, so these need you. Press the microphone button and say each one:
+
+1. `set volume to thirty`, `mute`, `unmute`: the volume follows (Settings > System > Sound shows it).
+2. On a laptop, `set brightness to forty`: the screen dims.
+3. `open notepad`, `close notepad`, `what time is it`, `set a timer for one minute`, `take a note water the plants`: each does just that, and nothing is searched on the web.
+
 ## HiveDrive: tasks of the Queen
 
 The checks below need what the Queen needs: a language model that can use tools (for example a model on this PC from
