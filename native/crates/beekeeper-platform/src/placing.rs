@@ -41,6 +41,8 @@ pub(crate) trait Placing {
     fn maximize(&self) -> bool;
     fn minimize(&self) -> bool;
     fn place(&self, to: Area) -> bool;
+    /// Puts the window back as it was before the first change.
+    fn revert(&self);
 }
 
 pub(crate) fn apply(window: &impl Placing, target: Target) -> Result<bool, SystemError> {
@@ -52,7 +54,11 @@ pub(crate) fn apply(window: &impl Placing, target: Target) -> Result<bool, Syste
         Target::Place(to) => {
             if window.covered() {
                 window.restore();
-                check_change()?;
+                // A stop or read-only mode that came meanwhile leaves nothing half done: what was restored goes back.
+                if let Err(shut) = check_change() {
+                    window.revert();
+                    return Err(shut);
+                }
             }
             window.place(to)
         }
@@ -98,6 +104,9 @@ mod tests {
         fn place(&self, _: Area) -> bool {
             self.note("place")
         }
+        fn revert(&self) {
+            self.note("revert");
+        }
     }
 
     #[test]
@@ -113,7 +122,7 @@ mod tests {
             || apply(&window, Target::Place(Area::default())),
         );
         assert!(done.is_err());
-        assert_eq!(*window.done.borrow(), ["restore"]);
+        assert_eq!(*window.done.borrow(), ["restore", "revert"]);
     }
 
     #[test]

@@ -179,7 +179,8 @@ pub(crate) fn arrange(moves: &[Move]) -> Result<usize, SystemError> {
             continue;
         };
         let pid = owner_pid(window);
-        let result = placing::apply(&Shown(window), target);
+        let shown = Shown { window, before };
+        let result = placing::apply(&shown, target);
         // Whatever moved it, fully or in part, can be put back.
         if let Some(left) = spot(window).filter(|left| *left != started) {
             was.push((id, pid, before, left));
@@ -220,44 +221,52 @@ fn spot(window: HWND) -> Option<Spot> {
     }
 }
 
-struct Shown(HWND);
+struct Shown {
+    window: HWND,
+    before: WINDOWPLACEMENT,
+}
 
 impl Placing for Shown {
     fn covered(&self) -> bool {
         // SAFETY: a handle that may be gone, which these answer.
-        unsafe { IsIconic(self.0) != 0 || IsZoomed(self.0) != 0 }
+        unsafe { IsIconic(self.window) != 0 || IsZoomed(self.window) != 0 }
     }
 
     fn restore(&self) -> bool {
         // SAFETY: as above.
         unsafe {
-            ShowWindow(self.0, SW_RESTORE);
-            IsIconic(self.0) == 0
+            ShowWindow(self.window, SW_RESTORE);
+            IsIconic(self.window) == 0
         }
     }
 
     fn maximize(&self) -> bool {
         // SAFETY: as above.
         unsafe {
-            ShowWindow(self.0, SW_MAXIMIZE);
-            IsZoomed(self.0) != 0
+            ShowWindow(self.window, SW_MAXIMIZE);
+            IsZoomed(self.window) != 0
         }
     }
 
     fn minimize(&self) -> bool {
         // SAFETY: as above.
         unsafe {
-            ShowWindow(self.0, SW_MINIMIZE);
-            IsIconic(self.0) != 0
+            ShowWindow(self.window, SW_MINIMIZE);
+            IsIconic(self.window) != 0
         }
     }
 
+    fn revert(&self) {
+        // SAFETY: a placement that Windows gave for this window.
+        unsafe { SetWindowPlacement(self.window, &self.before) };
+    }
+
     fn place(&self, to: Area) -> bool {
-        let Some(outer) = spot(self.0).map(|now| now.rect) else {
+        let Some(outer) = spot(self.window).map(|now| now.rect) else {
             return false;
         };
         // The window's own rectangle reaches past what is seen by its unseen borders.
-        let seen = frame(self.0).unwrap_or(outer);
+        let seen = frame(self.window).unwrap_or(outer);
         let (left, top) = (seen.x - outer.x, seen.y - outer.y);
         let wanted = Area {
             x: to.x - left,
@@ -268,7 +277,7 @@ impl Placing for Shown {
         // SAFETY: a handle that may be gone, which it answers.
         let set = unsafe {
             SetWindowPos(
-                self.0,
+                self.window,
                 std::ptr::null_mut(),
                 wanted.x,
                 wanted.y,
@@ -278,7 +287,7 @@ impl Placing for Shown {
             ) != 0
         };
         // A window can hold to a size of its own: where it ended is read back.
-        set && spot(self.0).is_some_and(|now| placing::near(now.rect, wanted))
+        set && spot(self.window).is_some_and(|now| placing::near(now.rect, wanted))
     }
 }
 
