@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 pub use book::{Book, Item, Keep, Kind, Refusal, Stored};
 pub use grammar::{NotUnderstood, Request, forget_exact_words, missed, parse};
 use typed::{BROWSER_KEY, canonical_browser, typed_of};
+pub use typed::{BrowserPreference, browser_called};
 
 /// How long a list that was shown is what "forget that" and the numbers are about.
 const SHOWN_FOR_MS: i64 = 5 * 60_000;
@@ -236,6 +237,27 @@ fn not_understood(why: NotUnderstood) -> Words {
     }
 }
 
+/// Kept nowhere: for what needs a memory and is given none.
+struct Nowhere;
+
+impl Keep for Nowhere {
+    fn load(&mut self) -> Stored {
+        Stored::Absent
+    }
+    fn save(&mut self, _file: &[u8]) -> bool {
+        false
+    }
+    fn set_aside(&mut self) -> bool {
+        false
+    }
+}
+
+impl Default for Memory {
+    fn default() -> Self {
+        Self::new(Box::new(Nowhere))
+    }
+}
+
 impl Memory {
     pub fn new(keep: Box<dyn Keep>) -> Self {
         Self {
@@ -269,6 +291,16 @@ impl Memory {
             None => {}
         }
         answer
+    }
+
+    /// What the memory says of the browser, while it is on; a private session may read it.
+    pub fn browser(&mut self, enabled: bool) -> BrowserPreference {
+        if !enabled {
+            return BrowserPreference::Off;
+        }
+        self.book
+            .items()
+            .map_or(BrowserPreference::Unavailable, typed::preferred)
     }
 
     /// What a model is given with `words` (`recall.ts`, `consent.ts`): the memories that share words with them, one line

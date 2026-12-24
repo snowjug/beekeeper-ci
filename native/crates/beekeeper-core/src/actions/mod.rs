@@ -110,6 +110,9 @@ pub struct Run<'a> {
     pub recent: &'a Mutex<Recent>,
     /// How often the conversation had been forgotten when this request began: nothing of it is kept once it is again.
     pub conversation: u64,
+    pub memory: &'a Mutex<Memory>,
+    /// Settings > Memory.
+    pub memory_on: bool,
 }
 
 impl Run<'_> {
@@ -372,6 +375,8 @@ impl Machine<'_> {
                 .map(|(_, text)| text.clone()),
             recent: self.recent,
             conversation: lock(self.recent).cleared(),
+            memory: self.memory,
+            memory_on: settings["memory"]["enabled"] == true,
         }
     }
 

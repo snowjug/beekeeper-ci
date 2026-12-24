@@ -381,6 +381,8 @@ fn ask(
         last_answer: None,
         recent: &Mutex::default(),
         conversation: 0,
+        memory: &Mutex::default(),
+        memory_on: false,
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -804,6 +806,40 @@ fn words_to_remember_are_never_searched_or_kept_in_the_history() {
             .iter()
             .any(|line| line.contains("bing.com"))
     );
+}
+
+#[test]
+fn my_browser_is_the_one_that_was_said() {
+    let fake = Fake {
+        browser_app: true,
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let on = json!({ "memory": { "enabled": true } });
+    let unknown = send(&fake, &kept, "open my browser", &on);
+    assert_eq!(
+        unknown["cards"][0]["title"],
+        "I do not know your browser yet"
+    );
+    send(&fake, &kept, "remember that my browser is Chrome", &on);
+    fake.log.borrow_mut().clear();
+    let opened = send(&fake, &kept, "open my browser", &on);
+    assert_eq!(
+        opened["cards"][0]["title"], "Opening Google Chrome",
+        "{opened}"
+    );
+    assert_eq!(opened["speech"], "Opening your browser.");
+    assert!(
+        fake.log
+            .borrow()
+            .iter()
+            .any(|line| line.contains("Google Chrome")),
+        "{:?}",
+        fake.log.borrow()
+    );
+    // Off: nothing of the memory is read.
+    let off = send(&fake, &kept, "open my browser", &json!({}));
+    assert_eq!(off["cards"][0]["title"], "I do not know your browser yet");
 }
 
 #[test]
