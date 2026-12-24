@@ -157,6 +157,20 @@ impl Ears {
         lock(&self.recogniser).clone()
     }
 
+    /// Whether the recogniser is there, or on its way: a listening waits for it.
+    fn ready(&self) -> bool {
+        self.loading.load(Ordering::Acquire) || self.recogniser().is_some()
+    }
+
+    /// The recogniser, waited for while it loads; None when it can't be had or the listening is cancelled.
+    fn loaded(&self, control: &AtomicU8) -> Option<Online> {
+        self.load();
+        while self.loading.load(Ordering::Acquire) && control.load(Ordering::Acquire) != CANCEL {
+            thread::sleep(Duration::from_millis(20));
+        }
+        self.recogniser()
+    }
+
     /// Loads the recogniser once its pack is there, off the main thread, and decodes a moment of silence so that the
     /// first words are not slower than the next.
     fn load(&self) {
@@ -222,7 +236,7 @@ pub fn available(app: &AppHandle) -> bool {
     voice["microphoneAllowed"] != false
         && voice["language"] != "hi"
         && voice["sttEngine"].as_str().is_none_or(|e| e != "azure")
-        && app.state::<Ears>().recogniser().is_some()
+        && app.state::<Ears>().ready()
 }
 
 /// Listens, and tells `heard` of it on its own thread, which must not be kept waiting.
@@ -266,16 +280,22 @@ fn run(
         return Err(MICROPHONE_OFF.to_string());
     }
     let ears = app.state::<Ears>();
-    let recogniser = ears.recogniser().ok_or("The speech model is not ready.")?;
-    let stream = recogniser
-        .stream(&hotwords_of(app))
-        .map_err(|error| error.to_string())?;
     let back = if mode == Mode::Command {
         ears.back()
     } else {
         BEFORE_MS
     };
+    // The microphone first: what is said while the recogniser still loads is kept.
     let (audio, rate, _guard) = ears.tap(CHUNK_MS, back)?.split();
+    let Some(recogniser) = ears.loaded(control) else {
+        if control.load(Ordering::Acquire) == CANCEL {
+            return Ok(());
+        }
+        return Err("The speech model is not ready.".to_string());
+    };
+    let stream = recogniser
+        .stream(&hotwords_of(app))
+        .map_err(|error| error.to_string())?;
     let mut listening = Listening::new(mode, stream);
     let mut said = Vec::new();
     let judge = |words: &str| judge_now(mode, words);
