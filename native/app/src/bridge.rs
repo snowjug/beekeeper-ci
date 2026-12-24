@@ -25,6 +25,7 @@ use crate::preferences::{self, SETTINGS};
 use crate::shell::{self, Shell};
 use crate::speech::{self, Speech};
 use crate::studio;
+use crate::voice;
 use crate::wake::Wake;
 
 #[tauri::command]
@@ -340,6 +341,12 @@ pub fn ipc(
         }
         "assistant:setSpeaking" => {
             shell.set_speaking(input["speaking"] == true);
+            Value::Null
+        }
+        "voice:listen" => voice::listen(&app, input["mode"].as_str().unwrap_or_default())?,
+        "voice:endListen" => {
+            let session = input["session"].as_u64().unwrap_or_default();
+            voice::end_listen(&app, session, input["submit"] == true);
             Value::Null
         }
         "voice:micActive" => {

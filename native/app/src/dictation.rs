@@ -2,7 +2,7 @@
 //! beekeeper-platform.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -25,6 +25,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 use crate::desk::Desk;
 use crate::escape;
+use crate::listen::{self, Heard, Mode};
 use crate::microphone;
 use crate::shell::{self, ASSISTANT, Shell};
 use crate::speech;
@@ -49,6 +50,8 @@ pub struct AppPorts {
     paused: AtomicBool,
     /// The pill's page records: only then is it given the microphone.
     recording: AtomicBool,
+    /// What the app hears of a dictation; dropping it ends the hearing.
+    hearing: Mutex<Option<listen::Session>>,
     started: Instant,
 }
 
@@ -65,6 +68,7 @@ pub fn state(app: &AppHandle) -> State {
         ready: (Mutex::new(false), Condvar::new()),
         paused: AtomicBool::new(false),
         recording: AtomicBool::new(false),
+        hearing: Mutex::new(None),
         started: Instant::now(),
     })))
 }
@@ -79,6 +83,23 @@ impl State {
     pub fn recording(&self) -> bool {
         self.0.ports().recording.load(Ordering::Acquire)
     }
+}
+
+/// Gives the dictation `session` what the app hears of it. The listening's thread ends once nothing more is heard of
+/// it, and with it the channel: that is the end of the hearing.
+fn take_words(app: &AppHandle, session: u64, heard: mpsc::Receiver<Heard>) {
+    let dictation = Arc::clone(&app.state::<State>().0);
+    let mut failed = None;
+    for said in heard {
+        match said {
+            Heard::Level(level) => dictation.heard_level(session, level),
+            Heard::Partial(words) => dictation.heard_partial(session, &words),
+            Heard::Final { text, .. } => dictation.heard_phrase(session, &text),
+            Heard::Failed(why) => failed = Some(why),
+            Heard::Likely(_) | Heard::Nothing => {}
+        }
+    }
+    dictation.heard_end(session, failed.map_or(Ok(()), Err));
 }
 
 /// Runs off the main thread: starting waits for the pill's page, which needs that thread.
@@ -358,18 +379,36 @@ impl Ports for AppPorts {
         }
     }
 
-    // Until speech's listen.rs lands, the pill records and hands its recording over (`dictation:submit`).
+    /// The app hears a dictation itself wherever it can listen; its streaming recogniser hears no Hindi, which Whisper
+    /// reads from the pill's recording.
     fn hears_itself(&self) -> bool {
-        false
+        listen::available(&self.app) && self.settings()["dictation"]["language"] != "hi"
     }
 
-    fn listen(&self, _session: u64, _language: &str) -> Result<(), String> {
-        Err("The app does not hear a dictation itself yet.".to_string())
+    fn listen(&self, session: u64, _language: &str) -> Result<(), String> {
+        let (tell, heard) = mpsc::channel();
+        let app = self.app.clone();
+        // Typing takes a while and the listening must not wait for it, so the words are taken on their own thread.
+        thread::Builder::new()
+            .name("dictation-words".into())
+            .spawn(move || take_words(&app, session, heard))
+            .map_err(|error| error.to_string())?;
+        let listening = listen::start(&self.app, Mode::Dictation, move |said| {
+            let _ = tell.send(said);
+        });
+        *lock(&self.hearing) = Some(listening);
+        Ok(())
     }
 
-    fn finish_listening(&self) {}
+    fn finish_listening(&self) {
+        if let Some(listening) = lock(&self.hearing).as_ref() {
+            listening.finish();
+        }
+    }
 
-    fn cancel_listening(&self) {}
+    fn cancel_listening(&self) {
+        *lock(&self.hearing) = None;
+    }
 
     fn escape(&self, armed: bool) {
         escape::dictating(&self.app, armed);

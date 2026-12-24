@@ -48,6 +48,7 @@ use crate::onboarding::{self, ONBOARDING};
 use crate::preferences::{self, SETTINGS};
 use crate::speech::Speech;
 use crate::studio::{self, STUDIO, Studio};
+use crate::voice;
 use crate::wake::Wake;
 use crate::watch;
 
@@ -401,10 +402,11 @@ fn show_view(app: &AppHandle, source: &str, view: Option<&str>) {
     if let Some(state) = app.state::<Speech>().news_for(ASSISTANT) {
         send(app, ASSISTANT, "speech:state", state);
     }
-    // The shortcut, the tray and the wake word open it to be spoken to, where there is a model to hear with.
+    // The shortcut, the tray and the wake word open it to be spoken to, where the app can listen or its page can (with a
+    // Whisper model).
     let listen = view.is_none()
         && matches!(source, "hotkey" | "tray" | "wake")
-        && app.state::<Speech>().hears();
+        && (listen::available(app) || app.state::<Speech>().hears());
     let mut event = json!({ "listen": listen, "source": source });
     if let Some(view) = view {
         event["view"] = json!(view);
@@ -426,8 +428,9 @@ pub fn hide(app: &AppHandle, reason: HideReason) {
         "assistant:hide",
         json!({ "reason": reason.name() }),
     );
-    // A glow never outlives the bar that listens.
+    // A glow never outlives the bar that listens, nor does its listening.
     glow::set(app, false);
+    voice::stop(app);
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(HIDE_FALLBACK_MS));
@@ -1103,6 +1106,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(desk);
     app.manage(Studio::default());
     app.manage(circle::Circle::default());
+    app.manage(voice::Voice::default());
     app.manage(escape::Escape::default());
     app.manage(Wake::new(app, &models, electron_data()));
     app.manage(Speech::open(app, &models, electron_data().as_deref()));
