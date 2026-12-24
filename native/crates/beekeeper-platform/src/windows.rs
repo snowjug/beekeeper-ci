@@ -16,7 +16,7 @@ use serde_json::Value;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_CLOAKED, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE,
-    DWMWCP_DONOTROUND, DwmGetWindowAttribute, DwmSetWindowAttribute,
+    DWMWCP_DONOTROUND, DwmFlush, DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap,
@@ -57,6 +57,16 @@ const TIMEOUT: Duration = Duration::from_secs(15);
 /// How long Windows is given to list the packaged apps.
 const LIST_TIMEOUT: Duration = Duration::from_secs(30);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Waits until Windows has composed the screen anew, twice, so that a window that was just left out of captures is out
+/// of the next one: a few frames, not a fixed wait.
+pub fn composed() {
+    // SAFETY: the calls take nothing.
+    unsafe {
+        DwmFlush();
+        DwmFlush();
+    }
+}
 
 /// Windows 11 rounds a see-through window's corners and draws the accent colour around it, which shows as a box around
 /// the bar (the Electron app turns both off too). Older Windows has neither and refuses the calls. `window` is its HWND.

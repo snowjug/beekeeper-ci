@@ -576,6 +576,15 @@ fn step_aside(app: &AppHandle) -> Box<dyn FnOnce()> {
         }
     }
     // The screen is drawn without them a moment later.
+    #[cfg(windows)]
+    {
+        // The main thread changes them: once it has answered a question asked after, they are changed.
+        if let Some(window) = shown.last() {
+            let _ = window.is_visible();
+        }
+        beekeeper_platform::composed();
+    }
+    #[cfg(not(windows))]
     std::thread::sleep(Duration::from_millis(if in_place { 100 } else { 250 }));
     let app = app.clone();
     Box::new(move || {
@@ -639,10 +648,11 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 /// The capture shortcut and the tray's "Capture screen": Capture Studio's "New capture", without the bar.
 fn capture(app: &AppHandle) {
+    let asked_at = Instant::now();
     let app = app.clone();
     // Off the main thread: taking the picture waits for it to move the windows out of the way.
     tauri::async_runtime::spawn_blocking(move || {
-        if let Err(why) = studio::answer(&app, "capture:start", &Value::Null) {
+        if let Err(why) = studio::take(&app, asked_at) {
             desk::notify(&app, "Screenshot not taken", &why);
         }
     });

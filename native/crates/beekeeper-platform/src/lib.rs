@@ -50,7 +50,7 @@ pub use clipboard::copy_text;
 pub use http::Https;
 pub use process::stopping;
 #[cfg(windows)]
-pub use windows::{borderless, packaged_apps};
+pub use windows::{borderless, composed, packaged_apps};
 
 #[cfg(all(unix, not(target_os = "macos")))]
 use linux as os;
@@ -428,8 +428,13 @@ impl Platform for SystemPlatform {
         // Read before the pixels: a capture asked for while they are taken is the later one.
         let asked = self.captures.latest();
         let mut system = os::scroll_system().ok();
-        let picture = picture_shown(system.as_deref_mut(), os::capture)
-            .map(|picture| Picture { asked, ..picture });
+        // Stopped while the windows stepped aside, or while another capture ran: the screen is not read.
+        let picture = if process::stopped() {
+            Err(screen::failed("Stopped."))
+        } else {
+            picture_shown(system.as_deref_mut(), os::capture)
+                .map(|picture| Picture { asked, ..picture })
+        };
         if let Some(back) = back {
             back();
         }
