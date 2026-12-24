@@ -15,6 +15,11 @@ All notable changes to Beekeeper are documented here. The format follows
   shortcut, the tray (also starting it at sign-in), the bar, the first-run tour, the wake word, speech in and out,
   push-to-talk, dictation, and the first commands (time, weather, the daily briefing, definitions, calculations, unit
   conversions, volume, brightness, media keys, screenshots with Capture Studio, also from its shortcut and the tray, and
+  its scroll capture (Windows and Linux), Circle to Search (Windows reads its text), timers, alarms, reminders, notes,
+  opening, closing and switching apps, websites, system info, dark mode, shutting down, restarting and sleep, the Recycle
+  Bin, settings pages, "what can you do", "repeat that" and "copy that"), the history with private sessions, and saved
+  workflows by their voice command. Its tour
+  and its bar can download the models it hears and speaks with (checked against pinned checksums), and it uses the
   its scroll capture (Windows and Linux) and on Windows Extract text and Hide sensitive info, Circle to Search (Windows
   reads its text), timers, alarms, reminders, notes, opening, closing and switching apps, websites, system info, dark
   mode, shutting down, restarting and sleep, the Recycle Bin, settings pages, "what can you do", "repeat that" and "copy

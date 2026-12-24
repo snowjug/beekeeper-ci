@@ -23,6 +23,14 @@ use super::time::find_duration;
 use super::web::js::{self, patterns};
 use utterance::Utterance;
 
+/// A word that the rules set aside ("yaar", "zara"): a workflow's phrase ignores it at its ends.
+pub(crate) fn is_filler(word: &str) -> bool {
+    Utterance::read(word)
+        .toks
+        .first()
+        .is_some_and(|token| token.sym == "FILLER")
+}
+
 /// The app reads heard words that have no Devanagari with no typo tolerance (`words::exactly`).
 pub use script::has_devanagari;
 

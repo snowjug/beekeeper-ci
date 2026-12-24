@@ -273,6 +273,15 @@ pub trait Platform {
     fn front_app(&self) -> Option<String> {
         None
     }
+    /// The Electron app's saved workflows and their voice commands, as their files say: `workflows.json` and
+    /// `workflow-phrases.json`.
+    fn saved_workflows(&self) -> Option<(String, String)> {
+        None
+    }
+    /// Asks in a window of the system, which no page can press, whether to run these steps; false without one.
+    fn ask_to_run(&self, _question: &str, _steps: &str) -> bool {
+        false
+    }
     /// The text selected in the noted window, while the note is fresh; the clipboard is not touched.
     fn selected_text(&self) -> Option<String> {
         None
