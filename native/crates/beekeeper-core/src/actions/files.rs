@@ -44,6 +44,26 @@ fn unavailable(run: &Run) -> Option<Outcome> {
     })
 }
 
+/// Whether the files tools may be used: Settings > Tools has finding files on, and Guardian may read files.
+pub fn files_allowed(settings: &Value) -> bool {
+    settings["tools"]["files"] == true && settings["guardian"]["fileAccess"] != "deny"
+}
+
+/// Switched off, or the permission taken away, while the files were looked at.
+fn withdrawn(run: &Run) -> Option<Outcome> {
+    (!run.platform.may_use_files()).then(|| Outcome {
+        cards: vec![run.status(
+            "warning",
+            "lock",
+            "Looking for files is off",
+            Some("It was switched off meanwhile, so nothing was shown or opened."),
+        )],
+        speech: Some("Looking for files is off.".to_string()),
+        keeps_here: true,
+        ..Outcome::default()
+    })
+}
+
 pub(super) fn search(slots: &Value, run: &Run) -> Outcome {
     if let Some(refused) = unavailable(run) {
         return refused;
@@ -63,6 +83,9 @@ pub(super) fn search(slots: &Value, run: &Run) -> Outcome {
     let walked = files.search(&query, LISTED, Limits::default(), &|| run.ticket.ended());
     if run.ticket.ended() {
         return Outcome::default();
+    }
+    if let Some(refused) = withdrawn(run) {
+        return refused;
     }
     let places: Vec<&str> = files
         .folders
@@ -250,8 +273,8 @@ pub(super) fn found_file(slots: &Value, run: &Run) -> Outcome {
     } else {
         files.may_open(path)
     };
-    // Looking at it took a moment: Esc or read-only mode may have come.
-    if let Some(refused) = run.refused_now() {
+    // Looking at it took a moment: Esc, read-only mode or a change of the settings may have come.
+    if let Some(refused) = run.refused_now().or_else(|| withdrawn(run)) {
         return refused;
     }
     let done = target.is_some_and(|target| {

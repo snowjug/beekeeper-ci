@@ -154,6 +154,8 @@ pub(crate) struct Front {
 
 /// Takes Beekeeper's own windows off the screen while a picture is taken; what it returns brings them back.
 type StepAside = Box<dyn Fn() -> Box<dyn FnOnce()> + Send + Sync>;
+/// The app's answer to whether something is allowed now.
+type Gate = Box<dyn Fn() -> bool + Send + Sync>;
 /// The app's preview of a picture that was taken and saved at the path.
 type Preview = Box<dyn Fn(&Picture, &str) + Send + Sync>;
 /// The app's notification, with a title and a body.
@@ -193,6 +195,8 @@ pub struct SystemPlatform {
     workflows: Option<PathBuf>,
     /// The user's Documents, Desktop, Downloads and Pictures folders, which a file search looks in.
     user_folders: Vec<Folder>,
+    /// Whether the files tools may be used, as the settings are now.
+    files_gate: OnceLock<Gate>,
     ask: OnceLock<Ask>,
     hold: OnceLock<StepAside>,
 }
@@ -215,6 +219,11 @@ impl SystemPlatform {
         self
     }
 
+    /// Set once, by the app, which knows the settings as they are now.
+    pub fn files_allowed_while(&self, allowed: impl Fn() -> bool + Send + Sync + 'static) {
+        let _ = self.files_gate.set(Box::new(allowed));
+    }
+
     pub fn new(data_dir: PathBuf, pictures: Option<PathBuf>) -> Self {
         Self {
             data_dir,
@@ -234,6 +243,7 @@ impl SystemPlatform {
             front: Mutex::default(),
             workflows: None,
             user_folders: Vec::new(),
+            files_gate: OnceLock::new(),
             ask: OnceLock::new(),
             hold: OnceLock::new(),
         }
@@ -618,6 +628,10 @@ impl Platform for SystemPlatform {
 
     fn ask_to_run(&self, question: &str, steps: &str) -> bool {
         self.ask.get().is_some_and(|ask| ask(question, steps))
+    }
+
+    fn may_use_files(&self) -> bool {
+        self.files_gate.get().is_none_or(|allowed| allowed())
     }
 
     fn user_files(&self) -> Files {

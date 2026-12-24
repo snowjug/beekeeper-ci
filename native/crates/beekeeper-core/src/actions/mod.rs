@@ -30,6 +30,7 @@ mod workflow;
 
 use confirm::Done;
 pub use confirm::{Confirmations, Pending, confirm, counted_down};
+pub use files::files_allowed;
 pub use history::{HistoryBook, Row, summarize};
 pub use notes::{Note, NoteBook};
 pub use platform::{

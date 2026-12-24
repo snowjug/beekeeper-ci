@@ -79,6 +79,9 @@ struct Fake {
     on_screen: Option<(Area, Vec<ScreenWindow>)>,
     /// The folders that a file search looks in.
     files: Option<Files>,
+    /// Looking for files is switched off while the files are looked at.
+    switched_off_while_looking: bool,
+    files_off: Cell<bool>,
     /// One more installed app, by this name.
     extra_app: Option<&'static str>,
 }
@@ -103,7 +106,13 @@ impl Fake {
 
 impl Platform for Fake {
     fn user_files(&self) -> Files {
+        if self.switched_off_while_looking {
+            self.files_off.set(true);
+        }
         self.files.clone().unwrap_or_default()
+    }
+    fn may_use_files(&self) -> bool {
+        !self.files_off.get()
     }
     fn open_found(&self, path: &std::path::Path) -> bool {
         let name = path.file_name().unwrap().to_string_lossy();
@@ -3975,6 +3984,32 @@ impl Drop for Home {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn files_switched_off_while_they_are_looked_at_are_neither_shown_nor_opened() {
+    let home = Home::new("withdrawn", &["Documents/Resume.pdf"]);
+    let on = json!({ "tools": { "files": true } });
+    let fake = Fake {
+        files: Some(home.files()),
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    send(&fake, &kept, "find files named resume", &on);
+    let fake = Fake {
+        switched_off_while_looking: true,
+        ..fake
+    };
+    for words in ["open 1", "find files named resume"] {
+        fake.files_off.set(false);
+        let answer = send(&fake, &kept, words, &on);
+        assert_eq!(
+            answer["cards"][0]["title"], "Looking for files is off",
+            "{words}: {answer}"
+        );
+        assert_eq!(answer["cards"].as_array().unwrap().len(), 1);
+    }
+    assert!(fake.log.take().is_empty());
 }
 
 #[test]
