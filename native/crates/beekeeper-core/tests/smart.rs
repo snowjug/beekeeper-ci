@@ -637,6 +637,70 @@ fn by_default_every_change_is_asked_about_and_a_yes_does_them_in_order() {
 }
 
 #[test]
+fn a_yes_keeps_the_app_chooser_and_its_button_works() {
+    let fake = Fake::default();
+    let session = Session::default();
+    let steps = || {
+        vec![
+            call(0, Some("volume"), "{\"action\":\"down\"}"),
+            call(1, Some("open_app"), "{\"name\":\"photo editor\"}"),
+        ]
+    };
+    fake.answers.borrow_mut().push_back(Ok(steps()));
+    let mut settings = local();
+    settings["guardian"] = json!({});
+    let words = "quieter and bring up the picture thing";
+    let asked = say_in(&fake, &session, words, &settings);
+    let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+    let done = with_machine(&fake, &session, true, |machine| confirm(id, machine));
+    let card = &done["card"];
+    assert_eq!(card["title"], "Which one did you mean?", "{done}");
+    // What else was done is said with it.
+    assert!(card["detail"].as_str().unwrap().contains("30%"), "{done}");
+    let max = card["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|action| action["label"] == "Open Photo Editor Max")
+        .unwrap();
+    let button = json!({ "text": max["text"], "source": "chip" });
+    with_machine(&fake, &session, false, |machine| {
+        submit(&button, &settings, machine)
+    })
+    .unwrap();
+    assert_eq!(fake.done(), ["adjust -10", "launch Photo Editor Max"]);
+
+    // A further question keeps the card; the turn is still the one that asked which app.
+    let fake = Fake::default();
+    let session = Session::default();
+    let mut steps = steps();
+    steps.push(call(2, Some("power"), "{\"action\":\"shutdown\"}"));
+    fake.answers.borrow_mut().push_back(Ok(steps));
+    let asked = say_in(&fake, &session, words, &settings);
+    let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+    let done = with_machine(&fake, &session, true, |machine| confirm(id, machine));
+    assert_eq!(done["card"]["action"], "shutdown", "{done}");
+    let turns = session.turns.lock().unwrap();
+    assert!(turns.last().unwrap().context["chooseFrom"].is_object());
+}
+
+#[test]
+fn a_follow_up_means_the_step_that_a_yes_did() {
+    let fake = Fake::default();
+    let session = Session::default();
+    fake.answers
+        .borrow_mut()
+        .push_back(Ok(vec![call(0, Some("volume"), "{\"action\":\"down\"}")]));
+    let mut settings = local();
+    settings["guardian"] = json!({});
+    let asked = say_in(&fake, &session, "it is way too loud", &settings);
+    let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+    with_machine(&fake, &session, true, |machine| confirm(id, machine));
+    say_in(&fake, &session, "a bit more", &settings);
+    assert_eq!(fake.done(), ["adjust -10", "adjust -10"]);
+}
+
+#[test]
 fn nothing_is_done_that_could_not_be_written_down() {
     let fake = Fake {
         unwritable: true,

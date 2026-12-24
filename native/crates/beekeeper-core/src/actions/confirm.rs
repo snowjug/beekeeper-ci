@@ -2,17 +2,18 @@
 //! minutes, and never while read-only mode is on, except a model's look-ups, which are asked about for what they send
 //! and change nothing.
 
-use std::sync::PoisonError;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use super::steps::asks;
 use super::{
-    Machine, PowerAction, Run, SystemError, Ticket, TimerKind, answer, changes, model, notes,
-    scheduled,
+    MAX_TURNS, Machine, PowerAction, Run, SystemError, Ticket, TimerKind, answer, changes, lock,
+    model, notes, scheduled,
 };
 use crate::commands::normalize::normalize;
-use crate::commands::{Context, Intent};
+use crate::commands::{Context, Intent, Turn};
 use crate::processes::{RunningProcess, may_end};
 
 const TTL_MS: i64 = 120_000;
@@ -43,6 +44,8 @@ pub enum Pending {
         words: String,
         steps: Vec<(&'static str, Value)>,
         settings: Value,
+        /// The number of the request that planned them, whose turns they are.
+        request: u64,
     },
 }
 
@@ -145,8 +148,9 @@ impl Pending {
         }
     }
 
-    /// What it comes to, unless the ticket ends it first: it looks before each change.
-    fn run(&self, run: &Run) -> Done {
+    /// What it comes to, unless the ticket ends it first: it looks before each change. What a model's steps ask, or a
+    /// follow-up may mean, is kept in `turns`.
+    fn run(&self, run: &Run, turns: &Mutex<Vec<Turn>>) -> Done {
         match self {
             Pending::ForceClose { name, targets } => force_close(name, targets, run),
             Pending::DeleteNote { id } => notes::delete_asked(id, run),
@@ -157,14 +161,25 @@ impl Pending {
                 Err(error) => run.refused_yes().unwrap_or(Done::Failed(error.message)),
             },
             Pending::Power(action) => changed(run.platform.power(*action)),
-            Pending::Steps { words, steps, .. } => run_steps(words, steps, run),
+            Pending::Steps {
+                words,
+                steps,
+                request,
+                ..
+            } => run_steps(words, steps, *request, run, turns),
         }
     }
 }
 
 /// The steps that were agreed to, in turn, the yes looked at again before each, and each written down first.
-fn run_steps(words: &str, steps: &[(&'static str, Value)], run: &Run) -> Done {
-    let mut cards = Vec::new();
+fn run_steps(
+    words: &str,
+    steps: &[(&'static str, Value)],
+    request: u64,
+    run: &Run,
+    turns: &Mutex<Vec<Turn>>,
+) -> Done {
+    let mut done = Vec::new();
     for (id, slots) in steps {
         if let Some(refused) = run.refused_step(id, slots) {
             return refused;
@@ -183,27 +198,85 @@ fn run_steps(words: &str, steps: &[(&'static str, Value)], run: &Run) -> Done {
         if let Some(refused) = run.refused_step(id, slots) {
             return refused;
         }
-        cards.extend(answer(words, Some(&intent), run).cards);
+        let outcome = answer(words, Some(&intent), run);
+        done.push((intent, outcome));
     }
-    // A further question (to shut down, to force an app to close) keeps its buttons.
-    let question = cards.iter().find(|card| card["kind"] == "confirm");
-    if let Some(question) = question.cloned() {
-        return Done::Executed(Some(question));
+    // As after calls that ran at once, the turn is that of the first step that asks something, else of the last.
+    let asking = done
+        .iter()
+        .position(|(_, outcome)| asks(outcome.context.as_ref()));
+    if !run.ticket.ended()
+        && let Some((intent, outcome)) = asking.map_or(done.last(), |at| done.get(at))
+    {
+        keep_turn(turns, run, request, intent.clone(), outcome.context.clone());
+    }
+    let asked = asking.and_then(|at| done[at].1.cards.first().cloned());
+    let cards = done.into_iter().flat_map(|(_, outcome)| outcome.cards);
+    Done::Executed(one_card(cards.collect(), asked, run))
+}
+
+/// The turn of a step that was agreed to, kept as `submit` keeps one, unless the conversation was forgotten meanwhile.
+fn keep_turn(
+    turns: &Mutex<Vec<Turn>>,
+    run: &Run,
+    request: u64,
+    intent: Intent,
+    context: Option<Value>,
+) {
+    let recent = lock(run.recent);
+    if recent.cleared() != run.conversation {
+        return;
+    }
+    let turn = Turn {
+        command_id: Some(intent.id.to_string()),
+        slots: model::unheld(intent).slots,
+        context: context.unwrap_or_default(),
+        at: run.context.now,
+        request,
+    };
+    let mut kept = lock(turns);
+    let place = kept.partition_point(|earlier| earlier.request <= request);
+    kept.insert(place, turn);
+    let extra = kept.len().saturating_sub(MAX_TURNS);
+    kept.drain(..extra);
+}
+
+/// The one card that takes the question's place. A further question (to shut down, to force an app to close) keeps its
+/// buttons; so does the question which app was meant (`asked`), or any card with buttons, which then says what else was
+/// done.
+fn one_card(mut cards: Vec<Value>, asked: Option<Value>, run: &Run) -> Option<Value> {
+    if let Some(question) = cards.iter().find(|card| card["kind"] == "confirm") {
+        return Some(question.clone());
     }
     if cards.len() <= 1 {
-        return Done::Executed(cards.pop());
+        return cards.pop();
+    }
+    let buttons = asked.or_else(|| {
+        cards
+            .iter()
+            .find(|card| card["actions"].is_array())
+            .cloned()
+    });
+    if let Some(mut card) = buttons {
+        let others = titles(cards.iter().filter(|other| other["id"] != card["id"]));
+        if !others.is_empty() {
+            let detail = card["detail"].as_str().unwrap_or_default();
+            card["detail"] = json!(format!("{others}. {detail}"));
+        }
+        return Some(card);
     }
     let tone = ["error", "warning"]
         .into_iter()
         .find(|tone| cards.iter().any(|card| card["tone"] == *tone))
         .unwrap_or("success");
-    let titles: Vec<&str> = cards
-        .iter()
-        .filter_map(|card| card["title"].as_str())
-        .collect();
     let icon = if tone == "success" { "check" } else { tone };
-    let card = run.status(tone, icon, "Done", Some(&titles.join(". ")));
-    Done::Executed(Some(card))
+    let card = run.status(tone, icon, "Done", Some(&titles(cards.iter())));
+    Some(card)
+}
+
+fn titles<'c>(cards: impl Iterator<Item = &'c Value>) -> String {
+    let titles: Vec<&str> = cards.filter_map(|card| card["title"].as_str()).collect();
+    titles.join(". ")
 }
 
 fn changed(result: Result<(), SystemError>) -> Done {
@@ -479,7 +552,7 @@ fn carry_out(id: &str, pending: &Pending, machine: &Machine) -> Value {
     } else if (machine.read_only_now)() && pending.changes() {
         Done::Failed(READ_ONLY.to_string())
     } else {
-        pending.run(&run)
+        pending.run(&run, machine.turns)
     };
     let answer = match done {
         Done::Executed(card) => {

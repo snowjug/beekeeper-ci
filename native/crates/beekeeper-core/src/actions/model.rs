@@ -125,6 +125,7 @@ impl Doing {
                 .iter()
                 .map(|intent| (intent.id, intent.slots.clone()))
                 .collect(),
+            request: run.ticket.number(),
         };
         let speech = question.clone();
         let mut outcome = run.ask_first(pending, "agent-action", title, detail, "Do it", speech);
@@ -468,7 +469,15 @@ fn merged(done: Vec<(Intent, Outcome)>) -> Answered {
     // A question keeps the bar.
     all.close_now &= !all.pin;
     all.speech = (!speech.is_empty()).then(|| speech.join(" "));
-    done_with(all, last)
+    done_with(all, last.map(unheld))
+}
+
+/// The step as its turn keeps it: without what it was held to, which a follow-up of the user's own is not.
+pub(super) fn unheld(mut intent: Intent) -> Intent {
+    if let Some(slots) = intent.slots.as_object_mut() {
+        slots.remove("vetted");
+    }
+    intent
 }
 
 fn cut_off(outcome: &mut Outcome, run: &Run) {
