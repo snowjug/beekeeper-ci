@@ -1,13 +1,36 @@
 //! The speech engine. Against the real library and models when BEEKEEPER_SHERPA_LIB and BEEKEEPER_SPEECH_MODELS say where
 //! they are.
 
+use std::io::{self, Read};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
+use beekeeper_core::download::Transport;
+use beekeeper_core::packs::Packs;
+use beekeeper_core::speech::catalog;
 use beekeeper_speech::engine::Engine;
 
 fn env_path(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).map(PathBuf::from)
+}
+
+/// Nothing is downloaded here.
+struct NoNetwork;
+
+impl Transport for NoNetwork {
+    fn get(&self, _url: &str, _from: u64) -> io::Result<(u16, Box<dyn Read>)> {
+        Err(io::ErrorKind::NotConnected.into())
+    }
+}
+
+fn packs(folder: PathBuf) -> Arc<Packs> {
+    Arc::new(Packs::new(
+        catalog().clone(),
+        vec![folder],
+        Arc::new(NoNetwork),
+        || {},
+    ))
 }
 
 /// The same audio at Whisper's 16 kHz, by linear interpolation: good enough for a test.
@@ -27,7 +50,7 @@ fn at_16k(samples: &[f32], rate: u32) -> Vec<f32> {
 fn says_what_is_missing() {
     let engine = Engine::new(
         PathBuf::from("/no/such/library"),
-        PathBuf::from("/no/such/models"),
+        packs(PathBuf::from("/no/such/models")),
         2,
         Duration::from_secs(60),
     );
@@ -55,7 +78,7 @@ fn speaks_and_hears_and_lets_go() {
     ) else {
         return;
     };
-    let engine = Engine::new(library, models, 2, Duration::ZERO);
+    let engine = Engine::new(library, packs(models), 2, Duration::ZERO);
     let status = engine.status();
     assert_eq!(status["packs"]["supertonic-3"]["state"], "ready");
     engine.preload(true, false, "small");

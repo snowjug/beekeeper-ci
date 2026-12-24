@@ -3,300 +3,696 @@
     "id": "open-app",
     "number": 1,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "apps-web",
+    "title": "Open an app",
+    "icon": "app",
+    "examples": [
+      "Open Notepad",
+      "Launch Chrome",
+      "Start Spotify"
+    ]
   },
   {
     "id": "close-app",
     "number": 2,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "apps-web",
+    "title": "Close an app",
+    "icon": "app",
+    "examples": [
+      "Close Notepad",
+      "Quit Chrome",
+      "Exit Spotify"
+    ]
   },
   {
     "id": "web-search",
     "number": 3,
     "priority": 0,
-    "sendsWords": true
+    "sendsWords": true,
+    "group": "apps-web",
+    "title": "Search the web",
+    "icon": "search",
+    "examples": [
+      "Search for cats",
+      "Google best pizza",
+      "Bing weather in Paris"
+    ]
   },
   {
     "id": "youtube",
     "number": 4,
     "priority": 0,
-    "sendsWords": true
+    "sendsWords": true,
+    "group": "apps-web",
+    "title": "Play on YouTube",
+    "icon": "youtube",
+    "examples": [
+      "Play despacito on YouTube",
+      "YouTube lofi beats",
+      "Play some jazz on YouTube"
+    ]
   },
   {
     "id": "open-website",
     "number": 5,
     "priority": 0,
-    "sendsWords": true
+    "sendsWords": true,
+    "group": "apps-web",
+    "title": "Open a website",
+    "icon": "web",
+    "examples": [
+      "Open github.com",
+      "Go to example.org",
+      "Visit https://news.ycombinator.com"
+    ]
   },
   {
     "id": "datetime",
     "number": 6,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "info",
+    "title": "Time & date",
+    "icon": "clock",
+    "examples": [
+      "What time is it?",
+      "What's the date?",
+      "What day is it?"
+    ]
   },
   {
     "id": "weather",
     "number": 7,
     "priority": 0,
-    "sendsWords": true
+    "sendsWords": true,
+    "group": "info",
+    "title": "Weather",
+    "icon": "weather",
+    "examples": [
+      "What's the weather?",
+      "Weather in Paris",
+      "Will it rain tomorrow?"
+    ]
   },
   {
     "id": "battery",
     "number": 8,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "info",
+    "title": "Battery",
+    "icon": "battery",
+    "examples": [
+      "Battery status",
+      "How much battery do I have?",
+      "Is my laptop charging?"
+    ]
   },
   {
     "id": "system-info",
     "number": 9,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "info",
+    "title": "System info",
+    "icon": "cpu",
+    "examples": [
+      "System info",
+      "How much RAM do I have?",
+      "How long has my PC been on?"
+    ]
   },
   {
     "id": "calculate",
     "number": 10,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "info",
+    "title": "Calculator",
+    "icon": "calculator",
+    "examples": [
+      "Calculate 15% of 2400",
+      "What's 12 times 8?",
+      "Square root of 144"
+    ]
   },
   {
     "id": "convert",
     "number": 11,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "info",
+    "title": "Unit converter",
+    "icon": "convert",
+    "examples": [
+      "Convert 5 km to miles",
+      "10 pounds in kg",
+      "How many feet in a mile?"
+    ]
   },
   {
     "id": "define",
     "number": 12,
     "priority": 0,
-    "sendsWords": true
+    "sendsWords": true,
+    "group": "info",
+    "title": "Dictionary",
+    "icon": "book",
+    "examples": [
+      "Define serendipity",
+      "What does ephemeral mean?",
+      "Meaning of resilient"
+    ]
   },
   {
     "id": "timer",
     "number": 13,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Timers",
+    "icon": "timer",
+    "examples": [
+      "set a timer for 5 minutes",
+      "timer for 30 seconds",
+      "how much time is left on my timer"
+    ]
   },
   {
     "id": "reminder",
     "number": 14,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Reminders",
+    "icon": "bell",
+    "examples": [
+      "remind me in 10 minutes to call mom",
+      "remind me at 3:30 pm to submit the report",
+      "remind me tomorrow at 9am to email john"
+    ]
   },
   {
     "id": "alarm",
     "number": 15,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Alarms",
+    "icon": "alarm",
+    "examples": [
+      "set an alarm for 7 am",
+      "wake me up at 6:30",
+      "set an alarm for tomorrow at 8"
+    ]
   },
   {
     "id": "notes",
     "number": 16,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Notes",
+    "icon": "note",
+    "examples": [
+      "take a note buy milk",
+      "show my notes",
+      "search notes for milk"
+    ]
   },
   {
     "id": "copy-that",
     "number": 17,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Copy that",
+    "icon": "copy",
+    "examples": [
+      "copy that",
+      "copy the answer",
+      "copy last answer"
+    ]
   },
   {
     "id": "volume",
     "number": 18,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "system",
+    "title": "Volume",
+    "icon": "volume",
+    "examples": [
+      "Volume up",
+      "Turn the volume down",
+      "Louder"
+    ]
   },
   {
     "id": "brightness",
     "number": 19,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "system",
+    "title": "Brightness",
+    "icon": "brightness",
+    "examples": [
+      "Brightness up",
+      "Brightness down",
+      "Set brightness to 70%"
+    ]
   },
   {
     "id": "screenshot",
     "number": 20,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "system",
+    "title": "Screenshot",
+    "icon": "screenshot",
+    "examples": [
+      "Take a screenshot",
+      "Screenshot",
+      "Capture the screen"
+    ]
   },
   {
     "id": "lock",
     "number": 21,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "system",
+    "title": "Lock the PC",
+    "icon": "lock",
+    "examples": [
+      "Lock my PC",
+      "Lock the computer",
+      "Lock screen"
+    ]
   },
   {
     "id": "settings-pages",
     "number": 22,
     "priority": 5,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "system",
+    "title": "Windows settings",
+    "icon": "settings",
+    "examples": [
+      "Open Wi-Fi settings",
+      "Bluetooth settings",
+      "Open display settings"
+    ]
   },
   {
     "id": "recycle-bin",
     "number": 23,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "system",
+    "title": "Empty the Recycle Bin",
+    "icon": "trash",
+    "examples": [
+      "Empty the recycle bin",
+      "Empty recycle bin",
+      "Clear the trash"
+    ]
   },
   {
     "id": "power",
     "number": 24,
     "priority": 10,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "system",
+    "title": "Shut down, restart or sleep",
+    "icon": "power",
+    "examples": [
+      "Shut down",
+      "Shutdown",
+      "Turn off my computer"
+    ]
   },
   {
     "id": "dark-mode",
     "number": 25,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "system",
+    "title": "Dark mode",
+    "icon": "moon",
+    "examples": [
+      "Toggle dark mode",
+      "Switch to dark mode",
+      "Enable dark mode"
+    ]
   },
   {
     "id": "circle-to-search",
     "number": 26,
     "priority": 10,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "assistant",
+    "title": "Circle to Search",
+    "icon": "circle",
+    "examples": [
+      "Circle to Search",
+      "Circle this",
+      "Search my screen"
+    ]
   },
   {
     "id": "settings-and-help",
     "number": 27,
     "priority": 10,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "assistant",
+    "title": "Settings & help",
+    "icon": "help",
+    "examples": [
+      "Open settings",
+      "What can you do?",
+      "Open my dashboard"
+    ]
   },
   {
     "id": "stop",
     "number": 28,
     "priority": 10,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "assistant",
+    "title": "Stop",
+    "icon": "stop",
+    "examples": [
+      "Stop",
+      "Never mind",
+      "Cancel"
+    ]
   },
   {
     "id": "dictate",
     "number": 29,
     "priority": 10,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "assistant",
+    "title": "Dictation",
+    "icon": "mic",
+    "examples": [
+      "Start dictation",
+      "Dictate",
+      "Type what I say"
+    ]
   },
   {
     "id": "briefing",
     "number": 40,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "info",
+    "title": "Daily briefing",
+    "icon": "sparkle",
+    "examples": [
+      "Good morning",
+      "Brief me",
+      "Daily briefing"
+    ]
   },
   {
     "id": "repeat",
     "number": 41,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "assistant",
+    "title": "Repeat",
+    "icon": "volume",
+    "examples": [
+      "Repeat that",
+      "Say that again",
+      "What did you say"
+    ]
   },
   {
     "id": "task-status",
     "number": 42,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "assistant",
+    "title": "Task status",
+    "icon": "info",
+    "examples": [
+      "What are you doing?",
+      "How is it going?",
+      "Are you done?"
+    ]
   },
   {
     "id": "search-files",
     "number": 50,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Find files and folders",
+    "icon": "search",
+    "examples": [
+      "Find PDFs about taxes from last month",
+      "Find large videos in my downloads",
+      "Find files named budget"
+    ]
   },
   {
     "id": "found-file",
     "number": 51,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Open a file that was found",
+    "icon": "search",
+    "examples": []
   },
   {
     "id": "organize-files",
     "number": 52,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Organize a folder",
+    "icon": "app",
+    "examples": [
+      "Organize my downloads",
+      "Sort my downloads by month",
+      "Tidy up my desktop"
+    ]
   },
   {
     "id": "undo-file-changes",
     "number": 53,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Undo sorting or renaming files",
+    "icon": "app",
+    "examples": [
+      "Undo the file sorting",
+      "Put my files back",
+      "Undo the renaming"
+    ]
   },
   {
     "id": "rename-files",
     "number": 54,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Rename files in a folder",
+    "icon": "app",
+    "examples": [
+      "Rename the photos in my pictures folder: replace \"IMG\" with \"Holiday\"",
+      "Rename my files in downloads to lowercase",
+      "Add \"2026-\" to the start of the names of my files in documents"
+    ]
   },
   {
     "id": "suggest-organization",
     "number": 55,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Suggest how to organize a folder",
+    "icon": "app",
+    "examples": [
+      "How should I organize my downloads?",
+      "Suggest a way to sort my pictures",
+      "What's the best way to organize my documents?"
+    ]
   },
   {
     "id": "find-duplicates",
     "number": 56,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Find duplicate files",
+    "icon": "app",
+    "examples": [
+      "Find duplicate files in downloads",
+      "Remove duplicate photos in my pictures",
+      "Find duplicates in documents, keep the newest"
+    ]
   },
   {
     "id": "clipboard-history",
     "number": 60,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Clipboard history",
+    "icon": "copy",
+    "examples": [
+      "Show my clipboard history",
+      "What did I copy earlier",
+      "Find invoice in my clipboard history"
+    ]
   },
   {
     "id": "clipboard-writing",
     "number": 61,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Rewrite or translate what you copied",
+    "icon": "copy",
+    "examples": [
+      "Summarize my clipboard",
+      "Make what I copied more polite",
+      "Translate my clipboard into Hindi"
+    ]
   },
   {
     "id": "paste-into",
     "number": 62,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Paste what you copied into an app",
+    "icon": "copy",
+    "examples": [
+      "Paste what I copied into Notepad",
+      "Put clipboard item 2 into Word",
+      "Copy the selected text from Chrome into Notepad"
+    ]
   },
   {
     "id": "arrange-windows",
     "number": 63,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Arrange windows",
+    "icon": "app",
+    "examples": [
+      "Snap this window left",
+      "Maximize this window",
+      "Tile my windows"
+    ]
   },
   {
     "id": "workspace",
     "number": 64,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Workspaces",
+    "icon": "app",
+    "examples": [
+      "Start my writing workspace",
+      "Save my windows as writing",
+      "List my workspaces"
+    ]
   },
   {
     "id": "focus",
     "number": 65,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Focus mode",
+    "icon": "moon",
+    "examples": [
+      "Focus for 25 minutes",
+      "Start focus mode",
+      "Extend focus by 10 minutes"
+    ]
   },
   {
     "id": "summarize-document",
     "number": 66,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Summarize a document",
+    "icon": "note",
+    "examples": [
+      "Summarize budget.docx",
+      "Give me a summary of the report in my downloads",
+      "Summarize the document called meeting notes"
+    ]
   },
   {
     "id": "search-everything",
     "number": 67,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Search everything",
+    "icon": "search",
+    "examples": [
+      "Search everything for budget",
+      "Find the quarterly report everywhere",
+      "Search my PC for taxes"
+    ]
   },
   {
     "id": "routines",
     "number": 68,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Meetings and your day",
+    "icon": "note",
+    "examples": [
+      "Start a meeting for 30 minutes",
+      "Meeting note: we ship on Friday",
+      "Action item: send the report"
+    ]
   },
   {
     "id": "window-control",
     "number": 69,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "productivity",
+    "title": "Close or switch windows",
+    "icon": "app",
+    "examples": [
+      "Close this window",
+      "Switch to Chrome",
+      "Go to Notepad"
+    ]
   },
   {
     "id": "media",
     "number": 70,
     "priority": 0,
-    "sendsWords": false
+    "sendsWords": false,
+    "group": "system",
+    "title": "Play, pause and skip",
+    "icon": "youtube",
+    "examples": [
+      "Pause",
+      "Play",
+      "Next song"
+    ]
   }
 ]

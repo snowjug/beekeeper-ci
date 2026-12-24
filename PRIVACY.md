@@ -211,10 +211,22 @@ phrase and keeps none of the sound; turning either off in Settings stops it with
 bar is turned into text on this PC by Whisper, and its replies are spoken by the natural voice on this PC: recognizing
 and speaking send neither sound nor text anywhere and write neither to disk, and nothing is taken while the microphone
 is off in Settings. What you asked is then carried out like a typed request, which can use the network or keep your
-words: a web search opens in your browser with its words in the address, the weather is asked of the services in the
-table below, and notes, timers and reminders are saved on this PC with their words. What you dictate is turned into text
-the same way and typed where you were. It writes no log file; of a failure that its window reports, it prints to its
-console only the listed kind, never a message.
+words: a web search opens in your browser with its words in the address, the weather and a word's meaning are asked of
+the services in the table below, and notes, timers and reminders are saved on this PC with their words. What you dictate
+is turned into text the same way and typed where you were. It writes no log file; of a failure that its window reports,
+it prints to its console only the listed kind, never a message.
+it downloaded, and changes neither. A model that neither app has is downloaded into the Rust app's own data folder, only
+when you ask (today with the Download button of its bar): a plain file download from the hosts of the table below
+(Whisper from Hugging Face, the natural voice from GitHub Releases, the small model from its mirrors), checked against a
+pinned SHA-256. With the wake word on and the microphone allowed, it listens on this PC for the phrase and keeps none of
+the sound; turning either off in Settings stops it within a second or two. What you say to the bar is turned into text on
+this PC by Whisper, and its replies are spoken by the natural voice on this PC: recognizing and speaking send neither
+sound nor text anywhere and write neither to disk, and nothing is taken while the microphone is off in Settings. What you
+asked is then carried out like a typed request, which can use the network or keep your words: a web search opens in your
+browser with its words in the address, the weather is asked of the services in the table below, and notes, timers and
+reminders are saved on this PC with their words. What you dictate is turned into text the same way and typed where you
+were. It writes no log file; of a failure that its window reports, it prints to its console only the listed kind, never a
+message.
 
 ## What can use the network
 

@@ -1,19 +1,25 @@
-//! JSON over https, with the system's TLS and certificate store.
+//! https with the system's TLS and certificate store: JSON requests, and the downloads of the models.
 
+use std::io::{self, Read};
 use std::time::Duration;
 
 use beekeeper_core::actions::FetchError;
+use beekeeper_core::download::{STALL, Transport};
 use serde_json::Value;
 use ureq::Error;
+use ureq::Timeout;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
-pub(crate) fn get_json(url: &str, timeout: Duration) -> Result<Value, FetchError> {
-    let tls = TlsConfig::builder()
+fn tls() -> TlsConfig {
+    TlsConfig::builder()
         .provider(TlsProvider::NativeTls)
         .root_certs(RootCerts::PlatformVerifier)
-        .build();
+        .build()
+}
+
+pub(crate) fn get_json(url: &str, timeout: Duration) -> Result<Value, FetchError> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
-        .tls_config(tls)
+        .tls_config(tls())
         .https_only(true)
         .timeout_global(Some(timeout))
         .build()
@@ -32,4 +38,69 @@ pub(crate) fn get_json(url: &str, timeout: Duration) -> Result<Value, FetchError
         .body_mut()
         .read_json()
         .map_err(failed)
+}
+
+/// The downloads' https: redirects followed (to https only), and a stall timeout on each wait rather than on the whole,
+/// as the files are large. A proxy is taken from `HTTPS_PROXY` and the like.
+pub struct Https(ureq::Agent);
+
+impl Https {
+    pub fn new() -> Self {
+        let agent = ureq::Agent::config_builder()
+            .tls_config(tls())
+            .https_only(true)
+            .http_status_as_error(false)
+            .timeout_resolve(Some(STALL))
+            .timeout_connect(Some(STALL))
+            .timeout_recv_response(Some(STALL))
+            .timeout_per_read(Some(STALL))
+            .build()
+            .into();
+        Self(agent)
+    }
+}
+
+impl Default for Https {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Transport for Https {
+    fn get(&self, url: &str, from: u64) -> io::Result<(u16, Box<dyn Read>)> {
+        // The bytes as they are on the server: their size and checksum are pinned.
+        let mut request = self.0.get(url).header("accept-encoding", "identity");
+        if from > 0 {
+            request = request.header("range", format!("bytes={from}-"));
+        }
+        let response = request.call().map_err(|error| match error {
+            // Not reaching the server at all is not a stall.
+            Error::Timeout(Timeout::Resolve | Timeout::Connect) => {
+                io::ErrorKind::NotConnected.into()
+            }
+            Error::Timeout(_) => io::ErrorKind::TimedOut.into(),
+            error => error.into_io(),
+        })?;
+        let status = response.status().as_u16();
+        Ok((status, Box::new(Body(response.into_body().into_reader()))))
+    }
+}
+
+/// A body whose stall is an error of kind `TimedOut`, as `Transport` wants it.
+struct Body<R>(R);
+
+impl<R: Read> Read for Body<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buf).map_err(|error| {
+            let timed_out = error
+                .get_ref()
+                .and_then(|inner| inner.downcast_ref::<Error>())
+                .is_some_and(|inner| matches!(inner, Error::Timeout(_)));
+            if timed_out {
+                io::ErrorKind::TimedOut.into()
+            } else {
+                error
+            }
+        })
+    }
 }

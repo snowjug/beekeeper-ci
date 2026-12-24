@@ -1,13 +1,53 @@
-//! "Repeat that" and "copy that": the last answer, said again or put on the clipboard (`repeat.ts`, `copyThat.ts`).
+//! "Repeat that" and "copy that": the last answer, said again or put on the clipboard (`repeat.ts`, `copyThat.ts`), and
+//! "what can you do" (`settings-and-help.ts`).
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::notes::snippet;
 use super::{Outcome, Run};
+use crate::commands::gallery;
 
 /// The most of an answer that is said again.
 const MAX_SPOKEN_CHARS: usize = 3000;
 const PREVIEW_CHARS: usize = 100;
+
+/// Commands that are read but not run yet: help leaves them out, and settings-and-help, which opens what is not here.
+const NOT_LISTED: [&str; 20] = [
+    "arrange-windows",
+    "briefing",
+    "circle-to-search",
+    "clipboard-history",
+    "clipboard-writing",
+    "find-duplicates",
+    "focus",
+    "found-file",
+    "organize-files",
+    "paste-into",
+    "rename-files",
+    "routines",
+    "search-everything",
+    "search-files",
+    "settings-and-help",
+    "suggest-organization",
+    "summarize-document",
+    "task-status",
+    "undo-file-changes",
+    "workspace",
+];
+
+/// The settings and the dashboard are not here yet; help shows what the app does.
+pub(super) fn help(slots: &Value, run: &Run) -> Outcome {
+    if slots["action"] != "help" {
+        return run.not_in_this_version();
+    }
+    let groups = gallery(|id| !NOT_LISTED.contains(&id));
+    Outcome {
+        cards: vec![run.card("gallery", json!({ "groups": groups }))],
+        speech: Some("Here's what I can do.".to_string()),
+        pin: true,
+        ..Outcome::default()
+    }
+}
 
 pub(super) fn repeat(run: &Run) -> Outcome {
     let said: String = run

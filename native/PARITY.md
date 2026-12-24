@@ -19,17 +19,31 @@ effect within a second or two.
 | 5    | Installer, updates, autostart                   | not yet            |
 
 The wake word wakes as often as the Electron app's on the same audio (97% of sayings; 7.5% of near-phrases; none in an
-hour of noise). It opens the bar listening, and is paused while the bar is open. It needs the speech model that the
-Electron app downloads, `libvosk` beside the program (or `BEEKEEPER_VOSK_LIB`), and uses the default microphone; it
-does not pause in battery saver. When it cannot listen, a notification says why.
+hour of noise). It opens the bar listening, and is paused while the bar is open. It needs the small speech model (see
+[Speech models](#speech-models)), `libvosk` beside the program (or `BEEKEEPER_VOSK_LIB`), and uses the default
+microphone; it does not pause in battery saver. When it cannot listen, a notification says why.
 
-Speech in and out use the Electron app's downloaded Whisper and natural voice packs with the same sherpa-onnx, which the
+Speech in and out use the Whisper and natural voice packs with the same sherpa-onnx as the Electron app's, which the
 program looks for beside itself (or `BEEKEEPER_SHERPA_LIB`); the voice makes the same audio as the Electron app's. The
 shortcut, the tray and the wake word open the bar listening, where a Whisper pack is there, and a question of a command
 is listened to for its answer; push-to-talk sends the words when the shortcut is let go. Dictation (its shortcut, the
 tray item or "start dictation") types into the window that has the keyboard on Windows and X11, and copies on macOS and
 Wayland; its paste method types too. Into a window of an elevated program (on X11, of root's or another user's) it types
-nothing and copies instead. ElevenLabs, Azure and pack downloads are not there yet.
+nothing and copies instead. ElevenLabs and Azure are not there yet.
+
+## Speech models
+
+The app downloads what its bar asks for: the Whisper pack when nothing can hear, and the small model when "offline"
+recognition is chosen and there is none. Its bar cannot hear with the small model, so Whisper hears there. The natural
+voice has no button yet (Settings and the first-run tour, which offer it, are not ported; replies use the system's voice
+meanwhile), nor has the wake word's model unless "offline" recognition is chosen. The channels for both work.
+
+Downloads resume, are checked against the pinned SHA-256 and go into the app's own data folder, `models/` in
+`%APPDATA%\com.atharv.beekeeper.native` (Windows), `~/Library/Application Support/com.atharv.beekeeper.native` (macOS)
+or `~/.local/share/com.atharv.beekeeper.native` (Linux). A model is looked for there first and then in the Electron
+app's `models/`, which is only read, so nothing is downloaded twice; removing one removes this app's copy. A model that
+becomes ready is used at once (the wake word starts, if it is on). Behind a proxy set `HTTPS_PROXY`: unlike the
+Electron app, this one does not read the system's proxy settings.
 
 ## Commands
 
@@ -40,6 +54,7 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | ------------------------------------------------------------ | ------------------------------------- |
 | Time and date, battery, volume, brightness, lock, stop       | done                                  |
 | Weather                                                      | done                                  |
+| Dictionary definitions                                       | done                                  |
 | Calculator, unit conversion                                  | done                                  |
 | Timers, alarms, reminders, notes                             | done (copied from the Electron app)   |
 | Web search, YouTube, websites                                | done                                  |
@@ -48,10 +63,14 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Play, pause, next, previous, stop                            | done                                  |
 | Switch to an app, close this window                          | done (macOS: switching only)          |
 | Repeat that, copy that, system info, dark mode               | done (Linux dark mode: GNOME)         |
-| Daily briefing, task status                                  | read, answered "Not in this version"  |
-| Empty the Recycle Bin                                        | read, answered "Not in this version"  |
-| Organise, rename and undo files, suggest how to organise     | read, answered "Not in this version"  |
-| Writing from and pasting the clipboard, arranging windows    | read, answered "Not in this version"  |
+| Shut down, restart, sleep                                    | done (asks, then 10 s to cancel)      |
+| Empty the Recycle Bin                                        | done (asks first)                     |
+| Wi-Fi, Bluetooth, display and sound settings pages           | done (Linux: GNOME)                   |
+| Help ("what can you do")                                     | done (lists what works)               |
+| Daily briefing, task status, routines, focus mode            | read, answered "Not in this version"  |
+| Find, organise, rename and undo files; duplicates            | read, answered "Not in this version"  |
+| Clipboard history, writing and pasting; arranging windows    | read, answered "Not in this version"  |
+| Workspaces, document summaries, Circle to Search, settings   | read, answered "Not in this version"  |
 | Screenshot                                                   | done, previewed in Capture Studio     |
 | Hindi and Hinglish, and everything else the Electron app has | not yet (a typed one is web searched) |
 
@@ -83,8 +102,8 @@ cd native && cargo run -p beekeeper-app      # BEEKEEPER_GLOW_DEMO=1 lights the 
 Linux needs `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libxdo-dev`.
 For the wake word, download `libvosk` for the system from the [Vosk releases](https://github.com/alphacep/vosk-api/releases)
 (0.3.45 for Windows and Linux, 0.3.42 for macOS) and set `BEEKEEPER_VOSK_LIB` to it. For speech, set
-`BEEKEEPER_SHERPA_LIB` to the `sherpa-onnx-c-api` library in `node_modules/sherpa-onnx-<system>-<arch>` (version 2.0.1),
-and, without the Electron app's downloaded packs, `BEEKEEPER_SPEECH_MODELS` to a folder of them.
+`BEEKEEPER_SHERPA_LIB` to the `sherpa-onnx-c-api` library in `node_modules/sherpa-onnx-<system>-<arch>` (version 2.0.1).
+`BEEKEEPER_SPEECH_MODELS` reads packs from that folder instead of the Electron app's.
 
 ## Check it
 

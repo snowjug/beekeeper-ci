@@ -21,7 +21,7 @@ use std::sync::LazyLock;
 
 use chrono::{DateTime, NaiveDateTime, Offset, TimeDelta, TimeZone, Utc};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 pub use normalize::Input;
 use web::js::{self, patterns};
@@ -110,12 +110,43 @@ struct Entry {
     number: u32,
     priority: i32,
     sends_words: bool,
+    group: String,
+    title: String,
+    icon: String,
+    examples: Vec<String>,
 }
 
 static REGISTRY: LazyLock<Vec<Entry>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../generated/command-registry.json"))
         .expect("generated/command-registry.json is written by gen/generate.mjs")
 });
+
+/// The groups of "what can you do" (`buildGallery`), with the commands that `listed` takes, in the app's order.
+pub fn gallery(listed: impl Fn(&str) -> bool) -> Value {
+    const GROUPS: [(&str, &str); 5] = [
+        ("apps-web", "Apps & web"),
+        ("info", "Info"),
+        ("productivity", "Productivity"),
+        ("system", "System"),
+        ("assistant", "Assistant"),
+    ];
+    let groups = GROUPS.iter().filter_map(|(group, title)| {
+        let mut members: Vec<&Entry> = REGISTRY
+            .iter()
+            .filter(|entry| entry.group == *group && !entry.examples.is_empty())
+            .filter(|entry| listed(&entry.id))
+            .collect();
+        members.sort_by_key(|entry| entry.number);
+        let commands: Vec<Value> = members
+            .into_iter()
+            .map(|entry| {
+                json!({ "title": entry.title, "icon": entry.icon, "examples": entry.examples })
+            })
+            .collect();
+        (!commands.is_empty()).then(|| json!({ "title": title, "commands": commands }))
+    });
+    Value::Array(groups.collect())
+}
 
 #[derive(Debug, Clone)]
 pub struct Intent {
@@ -241,10 +272,10 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
             if bare == input.text || bare.is_empty() {
                 continue;
             }
+            // Read as words of their own: what a greeting hid ("hey, said volume …") is then read as at the start.
             let plain = Input {
                 raw: input.raw.clone(),
-                tokens: bare.split(' ').map(str::to_string).collect(),
-                text: bare,
+                ..normalize::normalize(&bare)
             };
             let again = read(&plain);
             if sure(&again) || again.as_ref().is_some_and(|(id, _)| waiting == Some(*id)) {

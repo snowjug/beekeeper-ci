@@ -17,7 +17,7 @@ pub const WHISPER_SAMPLE_RATE: u32 = 16_000;
 /// The pack of the natural voice.
 pub const VOICE_PACK: &str = "supertonic-3";
 /// Written into a pack's folder once every file of it is there.
-const MARKER: &str = "pack.json";
+pub(crate) const MARKER: &str = "pack.json";
 /// Whisper decodes at most 30 s; longer recordings are cut at quiet points.
 const MAX_CHUNK_SECONDS: f64 = 28.0;
 const SEARCH_WINDOW_SECONDS: f64 = 6.0;
@@ -27,15 +27,63 @@ const SILENCE_THRESHOLD: f64 = 0.004;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Data {
-    packs: BTreeMap<String, Vec<PackFile>>,
+    packs: BTreeMap<String, Pack>,
     voices: Vec<Voice>,
     max_transcribe_seconds: u32,
 }
 
-#[derive(Deserialize)]
-struct PackFile {
-    name: String,
-    bytes: u64,
+/// A speech pack of src/shared/speech/packs.ts: files to download, or an archive to download and unpack.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pack {
+    /// The size of its download.
+    pub size_bytes: u64,
+    #[serde(default)]
+    pub files: Vec<PackFile>,
+    pub archive: Option<Archive>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PackFile {
+    pub name: String,
+    pub bytes: u64,
+    pub sha256: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Archive {
+    pub url: String,
+    pub bytes: u64,
+    pub sha256: String,
+    /// What the pack keeps of it: names and sizes.
+    pub files: BTreeMap<String, u64>,
+}
+
+impl Pack {
+    /// What its folder holds once installed (`expectedFiles`).
+    pub fn expected(&self) -> Vec<(&str, u64)> {
+        match &self.archive {
+            Some(archive) => archive
+                .files
+                .iter()
+                .map(|(name, bytes)| (name.as_str(), *bytes))
+                .collect(),
+            None => self
+                .files
+                .iter()
+                .map(|file| (file.name.as_str(), file.bytes))
+                .collect(),
+        }
+    }
+
+    /// Whether it is installed in `folder`: its marker and every file at its size.
+    pub fn installed_in(&self, folder: &Path) -> bool {
+        folder.join(MARKER).is_file()
+            && self.expected().iter().all(|(name, bytes)| {
+                std::fs::metadata(folder.join(name)).is_ok_and(|m| m.len() == *bytes)
+            })
+    }
 }
 
 #[derive(Deserialize)]
@@ -49,21 +97,16 @@ static DATA: LazyLock<Data> = LazyLock::new(|| {
         .expect("generated/speech.json is written by gen/generate.mjs")
 });
 
-/// The packs that there are.
-pub fn packs() -> impl Iterator<Item = &'static str> {
-    DATA.packs.keys().map(String::as_str)
+/// What each pack is made of.
+pub fn catalog() -> &'static BTreeMap<String, Pack> {
+    &DATA.packs
 }
 
-/// Whether the pack is there as the Electron app installed it: its marker and every file at its size. `root` is the folder
-/// of the packs (the app's models/speech).
-pub fn pack_ready(root: &Path, pack: &str) -> bool {
-    let folder = root.join(pack);
-    folder.join(MARKER).is_file()
-        && DATA.packs.get(pack).is_some_and(|files| {
-            files.iter().all(|file| {
-                std::fs::metadata(folder.join(&file.name)).is_ok_and(|m| m.len() == file.bytes)
-            })
-        })
+/// The pack that a page names, as the contract takes it.
+pub fn pack_asked(input: &Value) -> Option<&str> {
+    input["pack"]
+        .as_str()
+        .filter(|id| DATA.packs.contains_key(*id))
 }
 
 /// Opens the system's privacy switch of the microphone (`os:openMicSettings`); `os` is as `std::env::consts::OS`. The

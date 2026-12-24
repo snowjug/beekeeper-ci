@@ -1030,6 +1030,34 @@ const INSTALLED_MEANWHILE: Array<[string, () => Promise<Bed>]> = [
 ];
 
 describe('the voice system: the download of the speech model', () => {
+  it.each([
+    ['is not there', [], 0],
+    ['is there', ['whisper-small' as const], 1],
+  ])(
+    'hears with Whisper, offered where it %s, when the page cannot load the small model that is downloaded (the Rust app)',
+    async (_name, packs, heard) => {
+      const bed = await boot({
+        packs,
+        settings: settingsWith((view) => {
+          view.voice.sttEngine = 'offline';
+        }),
+        handlers: { 'voice:modelStatus': () => ({ ...modelStatus('ready'), modelUrl: null }) },
+      });
+
+      const started = bed.hooks.startListening('hotkey');
+      await settle();
+
+      expect(hoisted.openMic).toHaveBeenCalledTimes(heard);
+      if (heard === 0) {
+        await started;
+        store().notice?.onAction?.();
+        await settle();
+        expect(bed.fake.inputsOf('speech:ensurePack')).toEqual([{ pack: 'whisper-small' }]);
+      }
+      expect(bed.fake.inputsOf('voice:modelEnsure')).toEqual([]);
+    },
+  );
+
   it.each(DOWNLOADS)(
     'opens the microphone by itself when the download of %s that was asked for finishes',
     async (_name, make) => {
