@@ -27,6 +27,10 @@ struct App {
     program_status: RefCell<Option<&'static str>>,
     no_clipboard: Cell<bool>,
     no_pill: Cell<bool>,
+    /// While the pill first comes up: cancelled, and its hide already due.
+    cancel_while_showing: Cell<bool>,
+    /// While the pill first comes up: cancelled, then asked for again.
+    again_while_showing: Cell<bool>,
     now: Cell<u64>,
     /// Pressed while the words are transcribed.
     esc_during_transcribe: Cell<bool>,
@@ -90,6 +94,18 @@ impl Ports for App {
         self.note(format!("mic {active}"));
     }
     fn show_pill(&self, _: Option<&Target>) -> bool {
+        // The window shows at the end, after its page came up: what happens meanwhile comes first.
+        let me = self.me.borrow().upgrade();
+        if let Some(me) = me {
+            if self.cancel_while_showing.replace(false) {
+                me.cancel(Cancel::User);
+                me.expired(last(&me, Timer::Hide).1);
+            }
+            if self.again_while_showing.replace(false) {
+                me.cancel(Cancel::User);
+                me.toggle(Source::Hotkey);
+            }
+        }
         self.note("show pill");
         !self.no_pill.get()
     }
@@ -456,6 +472,29 @@ fn esc_ends_it_before_anything_is_typed() {
             .ports()
             .has(&format!("status error {}", messages::MIC_BUSY))
     );
+}
+
+#[test]
+fn a_pill_that_comes_up_late_stays_only_for_the_dictation_that_has_it() {
+    // Cancelled while its page loaded, and already hidden again: it is put away.
+    let dictation = app();
+    dictation.ports().cancel_while_showing.set(true);
+    dictation.toggle(Source::Hotkey);
+    assert_eq!(dictation.phase(), Phase::Idle);
+    let log = dictation.ports().took();
+    let at = |what: &str| log.iter().rposition(|line| line == what);
+    assert!(at("hide pill") > at("show pill"), "{log:?}");
+    assert!(
+        !log.iter().any(|line| line.starts_with("start ")),
+        "{log:?}"
+    );
+
+    // Asked for again meanwhile: the new one keeps it.
+    let dictation = app();
+    dictation.ports().again_while_showing.set(true);
+    dictation.toggle(Source::Hotkey);
+    assert_eq!(dictation.phase(), Phase::Listening);
+    assert!(!dictation.ports().has("hide pill"));
 }
 
 #[test]

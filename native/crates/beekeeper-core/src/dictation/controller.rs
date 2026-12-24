@@ -335,7 +335,7 @@ impl<P: Ports> Dictation<P> {
         {
             let mut state = self.lock();
             let Some(session) = state.live(id) else {
-                return;
+                return self.put_away_late_pill(&state);
             };
             session.pill_shown = shown;
         }
@@ -365,6 +365,14 @@ impl<P: Ports> Dictation<P> {
                 "appearanceSeq": look["appearanceSeq"],
                 "hotkey": look["hotkey"],
             }));
+        }
+    }
+
+    /// A first showing waits for the pill's page, so it can come up after its dictation was cancelled and hidden
+    /// again. It is put away then, unless another dictation has it.
+    fn put_away_late_pill(&self, state: &State) {
+        if state.session.is_none() {
+            self.ports.hide_pill();
         }
     }
 
@@ -592,7 +600,7 @@ impl<P: Ports> Dictation<P> {
         }
         let mut state = self.lock();
         let Some(session) = state.session.as_mut().filter(|s| s.id == id) else {
-            return;
+            return self.put_away_late_pill(&state);
         };
         session.pill_shown = true;
         self.ports.pill_stop(false);
