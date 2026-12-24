@@ -49,6 +49,9 @@ export const NATIVE_NOTICES: readonly Notice[] = [
   { name: 'Vosk', license: 'Apache-2.0', use: 'The wake word' },
   ...shared('OpenAI Whisper', 'sherpa-onnx (k2-fsa)'),
   { name: 'ONNX Runtime', license: 'MIT', use: 'Runs the voice models' },
+  { name: 'Kroko streaming model (Banafo)', license: 'CC-BY-SA', use: 'Hears while you speak' },
+  { name: 'llama.cpp (ggml-org)', license: 'MIT', use: 'Runs the model on this PC' },
+  { name: 'Qwen3 (Alibaba)', license: 'Apache-2.0', use: 'The model on this PC' },
   ...shared('Supertonic 3 (Supertone Inc.)', 'Supertonic sample code (Supertone Inc.)', 'zod'),
 ];
 

@@ -94,6 +94,7 @@ describe('the settings window of the Rust app', () => {
       'Circle to Search',
       'Capture Studio',
       'Dictation',
+      'Tools',
       'AI',
       'Memory',
       'Privacy',
@@ -107,6 +108,7 @@ describe('the settings window of the Rust app', () => {
       ['Circle to Search', 'Circle to Search'],
       ['Capture Studio', 'Capture Studio'],
       ['Dictation', 'Dictation'],
+      ['Tools', 'Everyday tools'],
       ['AI', 'AI (optional)'],
       ['Memory', 'Memory'],
       ['Privacy', 'Privacy'],
@@ -234,6 +236,12 @@ describe('the settings window of the Rust app', () => {
     await heading('Dictation');
     expect(screen.queryByText('How the text is entered')).not.toBeInTheDocument();
 
+    await user.click(screen.getByRole('tab', { name: 'Tools' }));
+    await heading('Everyday tools');
+    expect(screen.queryByText('Look for files and folders')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('switch', { name: 'Run saved workflows by voice' }));
+    expect(h.inputsOf('settings:update')).toContainEqual({ workflows: { enabled: true } });
+
     await user.click(screen.getByRole('tab', { name: 'Guardian' }));
     await heading('Guardian');
     expect(screen.getByRole('switch', { name: 'Allow the microphone' })).toBeInTheDocument();
@@ -241,5 +249,16 @@ describe('the settings window of the Rust app', () => {
       expect(screen.getByRole('switch', { name: 'Don’t save what I ask' })).toBeEnabled(),
     );
     expect(screen.queryByText('What agents may look at')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Not in this version/)).not.toBeInTheDocument();
+    // What the model is held to: the level and the rules for apps.
+    await user.click(screen.getByRole('radio', { name: 'Ask for risky steps' }));
+    await user.type(screen.getByLabelText('Program'), 'notepad');
+    await user.click(screen.getByRole('button', { name: 'Add rule' }));
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update').slice(-2)).toEqual([
+        { guardian: { autonomy: 'ask-risky' } },
+        { guardian: { appRules: [expect.objectContaining({ app: 'notepad' })] } },
+      ]),
+    );
   });
 });
