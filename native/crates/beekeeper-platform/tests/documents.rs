@@ -70,9 +70,11 @@ fn a_page_s_change_is_written_into_the_settings_file() {
     let mut kept = None;
     let mut change = |path: &std::path::Path, patch| {
         kept = None;
-        documents::change_settings(path, &patch, 7, |next| kept = Some(next.clone()))
-            .map(|next| assert_eq!(kept.as_ref(), Some(&next)))
-            .inspect_err(|_| assert_eq!(kept, None))
+        documents::change_settings(path, &patch, 7, |next, written| {
+            kept = Some((next.clone(), written));
+        })
+        .map(|next| assert_eq!(kept.as_ref(), Some(&(next, true))))
+        .inspect_err(|_| assert_eq!(kept, None))
     };
     // The first change of an install without the Electron app.
     change(&file, json!({ "voice": { "wakeWord": true } })).unwrap();
@@ -94,20 +96,40 @@ fn a_page_s_change_is_written_into_the_settings_file() {
 }
 
 #[test]
-fn a_change_that_cannot_be_written_is_not_taken() {
+fn a_change_that_cannot_be_written_says_so_and_what_it_would_have_been() {
     let dir = folder("unwritten");
     let file = dir.join("settings.json");
     // A folder by the temporary name keeps the new text from being written beside.
     fs::create_dir(dir.join("settings.tmp")).unwrap();
-    let mut kept = false;
-    let patch = json!({ "voice": { "wakeWord": true } });
-    let failed = documents::change_settings(&file, &patch, 7, |_| kept = true).unwrap_err();
+    let mut kept = None;
+    let patch = json!({ "voice": { "microphoneAllowed": false } });
+    let failed = documents::change_settings(&file, &patch, 7, |next, written| {
+        kept = Some((next["voice"]["microphoneAllowed"].clone(), written));
+    })
+    .unwrap_err();
     assert!(
         failed.starts_with("Your change couldn't be saved"),
         "{failed}"
     );
-    assert!(!kept);
+    // The app may still hold to a restriction for this session.
+    assert_eq!(kept, Some((json!(false), false)));
     assert!(!file.exists());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn what_a_newer_version_wrote_is_kept() {
+    let dir = folder("newer");
+    let file = dir.join("settings.json");
+    let newer = r#"{"voice":{"wakeWord":false,"fromTomorrow":1},"tomorrow":{"a":true}}"#;
+    fs::write(&file, newer).unwrap();
+    let patch = json!({ "voice": { "wakeWord": true } });
+    documents::change_settings(&file, &patch, 7, |_, _| {}).unwrap();
+    let written: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(written["voice"]["wakeWord"], true);
+    assert_eq!(written["voice"]["fromTomorrow"], 1);
+    assert_eq!(written["tomorrow"]["a"], true);
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -128,7 +150,7 @@ fn changes_made_at_once_are_all_kept() {
         for patch in &changes {
             let (file, taken) = (&file, &taken);
             scope.spawn(move || {
-                documents::change_settings(file, patch, 7, |next| {
+                documents::change_settings(file, patch, 7, |next, _| {
                     taken.lock().unwrap().push(next.clone());
                 })
                 .unwrap();

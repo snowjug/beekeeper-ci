@@ -10,6 +10,7 @@ mod dictation;
 mod glow;
 mod microphone;
 mod onboarding;
+mod preferences;
 mod shell;
 mod speech;
 mod studio;

@@ -127,6 +127,22 @@ impl Desk {
         }
     }
 
+    /// `privacy:clearNotes`: how many notes were deleted, once that is on the disk.
+    pub fn clear_notes(&self) -> Result<usize, String> {
+        self.reread();
+        let count = {
+            let mut notes = lock(&self.notes);
+            if !notes.readable() {
+                return Err("Another program holds your notes. Try again.".to_string());
+            }
+            notes.clear()
+        };
+        if !self.save() {
+            return Err("Not saved yet. Beekeeper keeps trying.".to_string());
+        }
+        Ok(count)
+    }
+
     fn save_books(&self) -> bool {
         let mut saved = true;
         let mut timers = lock(&self.timers);

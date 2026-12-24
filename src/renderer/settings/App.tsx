@@ -3,6 +3,7 @@ import { useRef, type ComponentType } from 'react';
 import { Button } from '@renderer/components/Button';
 import { Icon } from '@renderer/components/Icon';
 import { ToastHost } from '@renderer/components/Toast';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { ToolsSection } from '@renderer/tools/ToolsSection';
 import { useController, useSettingsStore } from './context';
 import { useFullScreen } from './hooks/useFullScreen';
@@ -89,7 +90,7 @@ export function App() {
       className={`flex h-full flex-col text-fg ${material === 'none' ? 'bg-surface-solid' : ''}`}
     >
       <TitleStrip fullScreen={fullScreen} onFullScreen={setFullScreen} />
-      <div className="flex min-h-0 flex-1">
+      <div className={`flex min-h-0 flex-1 ${inNativeApp() ? 'pt-3' : ''}`}>
         <SideNav section={section} onSelect={(next) => controller.navigate(next)} />
         <main ref={scroller} className="min-w-0 flex-1 overflow-y-auto">
           <div

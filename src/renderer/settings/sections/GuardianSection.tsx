@@ -9,6 +9,7 @@ import {
 } from '@renderer/components/forms';
 import { More } from '@renderer/components/More';
 import { showToast } from '@renderer/components/Toast';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController, useSetter, useView } from '../context';
 import { pluralize } from '../lib/format';
 import { CAPABILITY_OPTIONS, isCapabilityMode } from '../lib/guardian';
@@ -54,11 +55,84 @@ const LOOKS = [
 /** A warning that a stop did not end all of what it reached stays longer than a usual toast: it is about something that may still be running. */
 const INCOMPLETE_STOP_TOAST_MS = 10_000;
 
-export function GuardianSection() {
-  const controller = useController();
-  const { guardian, voice } = useView();
+function ReadOnlyGroup() {
+  const { guardian } = useView();
   const setGuardian = useSetter('guardian');
+  const native = inNativeApp();
+  return (
+    <SettingsGroup title="Read-only mode">
+      <ToggleRow
+        label="Observe and answer, never act"
+        description={native ? 'Answers, but changes nothing.' : 'Agents answer but change nothing.'}
+        more={
+          native
+            ? 'Commands that only look or answer (the time, a calculation, your notes) still work; those that change something (opening or closing an app, a timer or a note, the volume, a web search) are refused.'
+            : 'Agents can look (within the permissions below) and answer, but every step that would change something is refused. The commands you speak or type follow the same rule: those that only look or answer (the time, a calculation, your notes) still work, and those that change something (opening or closing an app, a timer or a note, the volume, a web search) are refused.'
+        }
+        checked={guardian.readOnly}
+        onChange={(on) => setGuardian('readOnly', on)}
+      />
+    </SettingsGroup>
+  );
+}
+
+function MicrophoneSwitchGroup() {
+  const { voice } = useView();
   const setVoice = useSetter('voice');
+  return (
+    <SettingsGroup title="Microphone">
+      <ToggleRow
+        label="Allow the microphone"
+        description="Off: nothing opens it."
+        more="The wake word, push to talk, dictation and the microphone tests use it. Off, Beekeeper does not open the microphone at all and lets go of what it has open. Reading answers aloud still works."
+        checked={voice.microphoneAllowed}
+        onChange={(on) => setVoice('microphoneAllowed', on)}
+      />
+    </SettingsGroup>
+  );
+}
+
+function CoverGroup() {
+  const { guardian } = useView();
+  const setGuardian = useSetter('guardian');
+  const native = inNativeApp();
+  return (
+    <SettingsGroup title="Pictures you take">
+      <ToggleRow
+        label="Black out sensitive programs"
+        description={
+          native
+            ? 'Not in this version: on, it takes no screenshots.'
+            : 'Covers password managers and terminals.'
+        }
+        more={
+          native
+            ? undefined
+            : 'Screenshots, Capture Studio and Circle to Search paint over the windows of the programs that are never touched: password managers and terminals, and those that your rules below say never. Such a window is blacked out whole, also where another window lies over it (that one may be see-through). If Windows cannot say which windows are open, no picture is taken. Tasks never see these windows, with this switch or without it.'
+        }
+        checked={guardian.coverInCaptures}
+        onChange={(on) => setGuardian('coverInCaptures', on)}
+      />
+    </SettingsGroup>
+  );
+}
+
+/** The Rust app has no agents: it follows read-only mode, the microphone switch and, for pictures, the cover switch. */
+export function GuardianSection() {
+  if (!inNativeApp()) return <AgentGuardian />;
+  return (
+    <SectionPage section="guardian">
+      <ReadOnlyGroup />
+      <MicrophoneSwitchGroup />
+      <CoverGroup />
+    </SectionPage>
+  );
+}
+
+function AgentGuardian() {
+  const controller = useController();
+  const { guardian } = useView();
+  const setGuardian = useSetter('guardian');
   const hasAllowRule = guardian.appRules.some((rule) => rule.access === 'allow');
 
   const stopNow = async (): Promise<void> => {
@@ -129,25 +203,9 @@ export function GuardianSection() {
         ))}
       </SettingsGroup>
 
-      <SettingsGroup title="Read-only mode">
-        <ToggleRow
-          label="Observe and answer, never act"
-          description="Agents answer but change nothing."
-          more="Agents can look (within the permissions below) and answer, but every step that would change something is refused. The commands you speak or type follow the same rule: those that only look or answer (the time, a calculation, your notes) still work, and those that change something (opening or closing an app, a timer or a note, the volume, a web search) are refused."
-          checked={guardian.readOnly}
-          onChange={(on) => setGuardian('readOnly', on)}
-        />
-      </SettingsGroup>
+      <ReadOnlyGroup />
 
-      <SettingsGroup title="Microphone">
-        <ToggleRow
-          label="Allow the microphone"
-          description="Off: nothing opens it."
-          more="The wake word, push to talk, dictation and the microphone tests use it. Off, Beekeeper does not open the microphone at all and lets go of what it has open. Reading answers aloud still works."
-          checked={voice.microphoneAllowed}
-          onChange={(on) => setVoice('microphoneAllowed', on)}
-        />
-      </SettingsGroup>
+      <MicrophoneSwitchGroup />
 
       <SettingsGroup
         title="What agents may look at"
@@ -182,15 +240,7 @@ export function GuardianSection() {
         />
       </SettingsGroup>
 
-      <SettingsGroup title="Pictures you take">
-        <ToggleRow
-          label="Black out sensitive programs"
-          description="Covers password managers and terminals."
-          more="Screenshots, Capture Studio and Circle to Search paint over the windows of the programs that are never touched: password managers and terminals, and those that your rules below say never. Such a window is blacked out whole, also where another window lies over it (that one may be see-through). If Windows cannot say which windows are open, no picture is taken. Tasks never see these windows, with this switch or without it."
-          checked={guardian.coverInCaptures}
-          onChange={(on) => setGuardian('coverInCaptures', on)}
-        />
-      </SettingsGroup>
+      <CoverGroup />
 
       <AppRulesGroup />
 

@@ -183,8 +183,8 @@ impl Platform for Fake {
         self.note(format!("write {path}"));
         Ok(())
     }
-    fn open_setup(&self) -> bool {
-        self.note("setup".into());
+    fn open_app_settings(&self) -> bool {
+        self.note("settings".into());
         true
     }
     fn start_dictation(&self) -> bool {
@@ -570,14 +570,11 @@ fn help_lists_only_what_this_app_does() {
 }
 
 #[test]
-fn open_settings_opens_the_first_run_screen() {
+fn open_settings_opens_the_settings_window() {
     let fake = Fake::default();
     let opened = send(&fake, &Kept::default(), "open settings", &json!({}));
-    assert_eq!(
-        opened["cards"][0]["title"], "Opening the welcome tour",
-        "{opened}"
-    );
-    assert_eq!(*fake.log.borrow(), ["setup"]);
+    assert_eq!(opened["cards"][0]["title"], "Opening settings", "{opened}");
+    assert_eq!(*fake.log.borrow(), ["settings"]);
 }
 
 #[test]

@@ -39,6 +39,19 @@ export const THIRD_PARTY_NOTICES: readonly Notice[] = [
   { name: 'ElevenLabs', license: 'Online service', use: 'Optional cloud voice (your own account)' },
 ];
 
+const shared = (...names: string[]): Notice[] =>
+  THIRD_PARTY_NOTICES.filter((notice) => names.includes(notice.name));
+
+/** What the Rust app is built from. */
+export const NATIVE_NOTICES: readonly Notice[] = [
+  { name: 'Tauri', license: 'MIT or Apache-2.0', use: 'Desktop runtime' },
+  ...shared('React', 'Framer Motion', 'Tailwind CSS'),
+  { name: 'Vosk', license: 'Apache-2.0', use: 'The wake word' },
+  ...shared('OpenAI Whisper', 'sherpa-onnx (k2-fsa)'),
+  { name: 'ONNX Runtime', license: 'MIT', use: 'Runs the voice models' },
+  ...shared('Supertonic 3 (Supertone Inc.)', 'Supertonic sample code (Supertone Inc.)', 'zod'),
+];
+
 export const MIT_EXCERPT = [
   'MIT License',
   'Copyright (c) 2026 Atharv Shukla',

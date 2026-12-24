@@ -2,7 +2,7 @@ import { motion } from 'framer-motion';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Icon } from '@renderer/components/Icon';
 import { spring } from '@renderer/motion/tokens';
-import { nextTabIndex, PANEL_ID, SECTIONS, tabId, type SettingsPage } from './lib/nav';
+import { nextTabIndex, PANEL_ID, shownSections, tabId, type SettingsPage } from './lib/nav';
 
 export interface SideNavProps {
   section: SettingsPage;
@@ -12,7 +12,7 @@ export interface SideNavProps {
 function indexOfSection(section: SettingsPage): number {
   return Math.max(
     0,
-    SECTIONS.findIndex((entry) => entry.id === section),
+    shownSections().findIndex((entry) => entry.id === section),
   );
 }
 
@@ -23,13 +23,14 @@ function indexOfSection(section: SettingsPage): number {
 export function SideNav({ section, onSelect }: SideNavProps) {
   const [focusIndex, setFocusIndex] = useState(() => indexOfSection(section));
   const tabs = useRef<Array<HTMLButtonElement | null>>([]);
+  const sections = shownSections();
 
   useEffect(() => {
     setFocusIndex(indexOfSection(section));
   }, [section]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
-    const next = nextTabIndex(index, event.key, SECTIONS.length);
+    const next = nextTabIndex(index, event.key, sections.length);
     if (next === null) return;
     event.preventDefault();
     setFocusIndex(next);
@@ -43,7 +44,7 @@ export function SideNav({ section, onSelect }: SideNavProps) {
       aria-label="Settings sections"
       className="flex w-[232px] shrink-0 flex-col gap-0.5 px-3 pb-4"
     >
-      {SECTIONS.map((item, index) => {
+      {sections.map((item, index) => {
         const selected = item.id === section;
         return (
           <button

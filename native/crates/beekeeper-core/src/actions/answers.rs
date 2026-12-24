@@ -34,18 +34,12 @@ const NOT_LISTED: [&str; 19] = [
     "workspace",
 ];
 
-/// "open settings" opens the first-run screen, which has what this app can change; the dashboard is not here yet, and
-/// help shows what the app does.
+/// "open settings" opens the app's settings window; the dashboard is not here yet, and help shows what the app does.
 pub(super) fn help(slots: &Value, run: &Run) -> Outcome {
     match slots["action"].as_str() {
-        Some("settings") if run.platform.open_setup() => Outcome {
-            cards: vec![run.status(
-                "neutral",
-                "settings",
-                "Opening the welcome tour",
-                Some("There is no settings window yet."),
-            )],
-            speech: Some("Opening the welcome tour.".to_string()),
+        Some("settings") if run.platform.open_app_settings() => Outcome {
+            cards: vec![run.status("neutral", "settings", "Opening settings", None)],
+            speech: Some("Opening settings.".to_string()),
             auto_close_ms: Some(1200),
             ..Outcome::default()
         },

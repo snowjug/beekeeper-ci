@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { Button } from '@renderer/components/Button';
 import { SelectField, SettingRow, SettingsGroup } from '@renderer/components/forms';
 import { MIC_ERROR_HELP } from '@renderer/lib/voice/mic';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useSetter, useView } from '../../context';
 import { useMicDevices } from '../../hooks/useMicDevices';
 import { shapeMicChoices } from '../../lib/devices';
@@ -49,7 +50,8 @@ export function MicrophoneGroup() {
       </InlineNotice>,
     );
   }
-  if (choices.savedMissing) {
+  // The Rust app gets the default microphone whatever was chosen, so it has no saved one to miss.
+  if (choices.savedMissing && !inNativeApp()) {
     notices.push(
       <InlineNotice
         key="missing"
@@ -81,18 +83,28 @@ export function MicrophoneGroup() {
 
   return (
     <SettingsGroup title="Microphone">
-      <SettingRow
-        label="Microphone"
-        below={notices.length > 0 ? <div className="space-y-2.5">{notices}</div> : undefined}
-      >
-        <SelectField
+      {inNativeApp() ? (
+        // The Rust app uses the microphone that Windows has as its default.
+        notices.length > 0 ? (
+          <div className="space-y-2.5 px-4 py-3">{notices}</div>
+        ) : null
+      ) : (
+        <SettingRow
           label="Microphone"
-          value={voice.micDeviceId}
-          options={choices.options}
-          onChange={(id) => setVoice('micDeviceId', id)}
-        />
-      </SettingRow>
-      <MicTestRow deviceId={voice.micDeviceId} allowed={voice.microphoneAllowed} />
+          below={notices.length > 0 ? <div className="space-y-2.5">{notices}</div> : undefined}
+        >
+          <SelectField
+            label="Microphone"
+            value={voice.micDeviceId}
+            options={choices.options}
+            onChange={(id) => setVoice('micDeviceId', id)}
+          />
+        </SettingRow>
+      )}
+      <MicTestRow
+        deviceId={inNativeApp() ? 'default' : voice.micDeviceId}
+        allowed={voice.microphoneAllowed}
+      />
     </SettingsGroup>
   );
 }

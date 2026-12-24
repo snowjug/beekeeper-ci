@@ -54,14 +54,43 @@ pub fn settings(path: &Path) -> Option<Value> {
 static CHANGING: Mutex<()> = Mutex::new(());
 
 /// Writes a page's change into the settings file, as `SettingsStore.update` does: refused while another program holds
-/// the file, and one that is no JSON is put aside first. `keep` is given the settings once they are written, and never
-/// else. Changes go one after another, from the read until `keep` has them, so that none is lost under another and they
-/// are taken up in the order they were written.
+/// the file, and one that is no JSON is put aside first. `keep` is given the settings and whether they reached the disk.
+/// Changes go one after another, from the read until `keep` has them, so that none is lost under another and they are
+/// taken up in the order they were written.
 pub fn change_settings(
     path: &Path,
     patch: &Value,
     now: i64,
-    keep: impl FnOnce(&Value),
+    keep: impl FnOnce(&Value, bool),
+) -> Result<Value, String> {
+    rewrite(
+        path,
+        now,
+        |current| beekeeper_core::settings::patched(&current, patch),
+        keep,
+    )
+}
+
+/// Writes the shortcut `id` as `accelerator` (`SettingsStore.setHotkey`): the hotkeys are no part of a page's change.
+pub fn set_shortcut(
+    path: &Path,
+    id: &str,
+    accelerator: &str,
+    now: i64,
+    keep: impl FnOnce(&Value, bool),
+) -> Result<Value, String> {
+    let set = |mut current: Value| {
+        current["hotkeys"][id] = accelerator.into();
+        Ok(current)
+    };
+    rewrite(path, now, set, keep)
+}
+
+fn rewrite(
+    path: &Path,
+    now: i64,
+    change: impl FnOnce(Value) -> Result<Value, String>,
+    keep: impl FnOnce(&Value, bool),
 ) -> Result<Value, String> {
     let _changing = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
     let stored = match read(path) {
@@ -79,13 +108,33 @@ pub fn change_settings(
         },
     };
     let current = beekeeper_core::settings::read_stored(stored.as_ref());
-    let next = beekeeper_core::settings::patched(&current, patch)?;
-    serde_json::to_string_pretty(&next)
+    let next = change(current)?;
+    let written = serde_json::to_string_pretty(&written_over(stored, &next))
         .map_err(std::io::Error::from)
-        .and_then(|text| write(path, &text))
-        .map_err(|error| format!("Your change couldn't be saved: {}", error.kind()))?;
-    keep(&next);
+        .and_then(|text| write(path, &text));
+    keep(&next, written.is_ok());
+    written.map_err(|error| format!("Your change couldn't be saved: {}", error.kind()))?;
     Ok(next)
+}
+
+/// `next` written over what the file held, so that what a newer version wrote and this one does not know stays.
+fn written_over(stored: Option<Value>, next: &Value) -> Value {
+    let Some(Value::Object(mut file)) = stored else {
+        return next.clone();
+    };
+    for (section, values) in next.as_object().into_iter().flatten() {
+        match (file.get_mut(section), values) {
+            (Some(Value::Object(kept)), Value::Object(values)) => {
+                for (field, value) in values {
+                    kept.insert(field.clone(), value.clone());
+                }
+            }
+            _ => {
+                file.insert(section.clone(), values.clone());
+            }
+        }
+    }
+    Value::Object(file)
 }
 
 /// Keeps a file that is not what it should be as `<name>.corrupt-<now>`.

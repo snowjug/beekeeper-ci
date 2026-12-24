@@ -5,6 +5,7 @@ import { SettingRow, SettingsGroup, ToggleRow } from '@renderer/components/forms
 import { More } from '@renderer/components/More';
 import { showToast } from '@renderer/components/Toast';
 import { isTaskFinished } from '@shared/hive/task';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController, useSetter, useView } from '../context';
 import { pluralize } from '../lib/format';
 import { ConfirmButton } from '../ui/ConfirmButton';
@@ -22,7 +23,64 @@ function hiveWords(records: number, held: number): string {
   return '';
 }
 
+/** Deletes every saved note, after a second click. */
+function ClearNotesRow() {
+  const controller = useController();
+  const clearNotes = async (): Promise<void> => {
+    const cleared = await controller.run('Could not clear the notes', (bridge) =>
+      bridge.invoke('privacy:clearNotes'),
+    );
+    if (cleared === undefined) return;
+    showToast({ title: `Cleared ${pluralize(cleared, 'note')}`, tone: 'success' });
+  };
+  return (
+    <SettingRow label="Clear notes">
+      <ConfirmButton
+        label="Clear notes"
+        confirmLabel="Yes, clear them"
+        icon="trash-can"
+        onConfirm={clearNotes}
+      />
+    </SettingRow>
+  );
+}
+
+function NothingCollected() {
+  return (
+    <div className="bk-glass-card flex items-start gap-3 rounded-card px-4 py-3.5">
+      <span className="mt-0.5 text-success">
+        <Icon name="shield" size={20} />
+      </span>
+      <div>
+        <p className="text-[14px] leading-5 font-semibold text-fg">
+          No telemetry. Nothing about you is collected.
+        </p>
+        <p className="mt-0.5 text-[12.5px] leading-[18px] text-fg-muted">
+          It works offline; everything that can use the internet is listed below.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function PrivacySection() {
+  return inNativeApp() ? <NativePrivacy /> : <AllPrivacy />;
+}
+
+/** The Rust app keeps no history of requests and no log files, so it offers its notes alone. */
+function NativePrivacy() {
+  return (
+    <SectionPage section="privacy">
+      <NothingCollected />
+      <SettingsGroup title="Your data">
+        <ClearNotesRow />
+      </SettingsGroup>
+      <NetworkList />
+    </SectionPage>
+  );
+}
+
+function AllPrivacy() {
   const controller = useController();
   const { privacy } = useView();
   const setPrivacy = useSetter('privacy');
@@ -103,29 +161,9 @@ export function PrivacySection() {
     showToast({ title: `Cleared ${pluralize(cleared, 'item')}`, tone: 'success' });
   };
 
-  const clearNotes = async (): Promise<void> => {
-    const cleared = await controller.run('Could not clear the notes', (bridge) =>
-      bridge.invoke('privacy:clearNotes'),
-    );
-    if (cleared === undefined) return;
-    showToast({ title: `Cleared ${pluralize(cleared, 'note')}`, tone: 'success' });
-  };
-
   return (
     <SectionPage section="privacy">
-      <div className="bk-glass-card flex items-start gap-3 rounded-card px-4 py-3.5">
-        <span className="mt-0.5 text-success">
-          <Icon name="shield" size={20} />
-        </span>
-        <div>
-          <p className="text-[14px] leading-5 font-semibold text-fg">
-            No telemetry. Nothing about you is collected.
-          </p>
-          <p className="mt-0.5 text-[12.5px] leading-[18px] text-fg-muted">
-            It works offline; everything that can use the internet is listed below.
-          </p>
-        </div>
-      </div>
+      <NothingCollected />
 
       <SettingsGroup title="Your data">
         <ToggleRow
@@ -173,14 +211,7 @@ export function PrivacySection() {
             onConfirm={clearHistory}
           />
         </SettingRow>
-        <SettingRow label="Clear notes">
-          <ConfirmButton
-            label="Clear notes"
-            confirmLabel="Yes, clear them"
-            icon="trash-can"
-            onConfirm={clearNotes}
-          />
-        </SettingRow>
+        <ClearNotesRow />
         <SettingRow label="Logs" description="Keys and tokens are never written to them.">
           <Button
             size="sm"
