@@ -514,8 +514,14 @@ impl Session {
         }
     }
 
-    /// Moves the files that were written to the bin, one at a time: none once `stopped`.
-    pub fn delete(&mut self, platform: &dyn Platform, stopped: &dyn Fn() -> bool) -> Value {
+    /// Moves the files that were written to the bin, one at a time: none once `stopped`, nor once `read_only` says that
+    /// read-only mode is on, which may be switched on between the two.
+    pub fn delete(
+        &mut self,
+        platform: &dyn Platform,
+        stopped: &dyn Fn() -> bool,
+        read_only: &dyn Fn() -> bool,
+    ) -> Value {
         if self.saved.is_none() && self.edited.is_none() {
             return result(false, "Not saved, so there is nothing to delete.");
         }
@@ -526,6 +532,12 @@ impl Session {
                     return match deleted {
                         true => result(false, "Stopped: one file was not deleted."),
                         false => json!({ "ok": false }),
+                    };
+                }
+                if read_only() {
+                    return match deleted {
+                        true => result(false, "Read-only mode is on: one file was not deleted."),
+                        false => result(false, "Read-only mode is on"),
                     };
                 }
                 if let Err(error) = platform.trash_picture(path) {
@@ -618,7 +630,7 @@ impl Press<'_> {
                     (false, false) => result(false, "That screenshot is closed."),
                 }),
             Button::Save { stem } => session.save(edit, stem, self.platform),
-            Button::Delete => session.delete(self.platform, &stopped),
+            Button::Delete => session.delete(self.platform, &stopped, self.read_only),
             Button::Wallpaper { stamp } => {
                 let held = || stopped() || (self.read_only)();
                 let answer = session.wallpaper(edit, stamp, self.platform, &held);
@@ -636,6 +648,10 @@ impl Press<'_> {
                 };
                 if stopped() {
                     return nothing();
+                }
+                // Switched on while the file was written: nothing is opened with it then.
+                if (self.read_only)() {
+                    return read_only();
                 }
                 self.share(to, &path)
             }
@@ -665,6 +681,9 @@ impl Press<'_> {
         }
         if self.stop.ended() {
             return json!({ "ok": false });
+        }
+        if (self.read_only)() {
+            return result(false, "Read-only mode is on");
         }
         match self.platform.open_mail_draft() {
             true => {

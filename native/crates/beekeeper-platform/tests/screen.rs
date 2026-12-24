@@ -3,9 +3,9 @@
 use std::fs;
 use std::path::PathBuf;
 
-use beekeeper_core::actions::Platform;
-use beekeeper_platform::SystemPlatform;
+use beekeeper_core::actions::{ErrorKind, Platform};
 use beekeeper_platform::screen::{from_bgrx, inside, overwrite, png_size, rgba, save};
+use beekeeper_platform::{SystemPlatform, guarded};
 
 fn folder(name: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("bk-screen-{name}-{}", std::process::id()));
@@ -61,6 +61,18 @@ fn capture_studio_saves_into_the_set_folder_and_else_into_pictures() {
     let kept = platform.save_capture("Beekeeper", b"three").unwrap();
     assert_eq!(kept, pictures.join("Beekeeper.png").to_string_lossy());
     assert!(platform.overwrite_picture(&path, b"four").is_err());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn nothing_goes_to_the_bin_once_read_only_mode_is_on_or_the_request_was_stopped() {
+    let root = folder("bin");
+    let platform = SystemPlatform::new(root.join("data"), Some(root.join("Beekeeper")));
+    let path = platform.save_capture("Beekeeper", b"one").unwrap();
+    let locked = guarded(|| false, || true, || platform.trash_picture(&path));
+    assert_eq!(locked.unwrap_err().kind, ErrorKind::ReadOnly);
+    assert!(guarded(|| true, || false, || platform.trash_picture(&path)).is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"one");
     let _ = fs::remove_dir_all(&root);
 }
 

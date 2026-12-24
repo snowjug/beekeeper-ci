@@ -3883,8 +3883,8 @@ You need one working model, for example "Quick" from AI-04 (the group below appe
 
 ## The Rust app: Circle to Search
 
-For the Rust preview (`native/`), not the Electron app. CI photographs it on real Windows where the latency step presses
-its shortcut; the rest is by hand.
+For the Rust preview (`native/`), not the Electron app. CI opens and photographs it on real Windows and closes it with
+Esc (`native/app/tests/windows_capture.rs`); the rest is by hand.
 
 1. Press Alt+Shift+C: the screen under the pointer freezes under the overlay at once. Esc closes it. Say or type "circle to
    search": the same.

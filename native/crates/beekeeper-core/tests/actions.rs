@@ -52,6 +52,8 @@ struct Fake {
     read_only_while_counting: Option<Arc<AtomicBool>>,
     /// Read-only mode is switched on while the browser or the screen is looked for, which then is not changed.
     read_only_while_looking: Option<Arc<AtomicBool>>,
+    /// Read-only mode is switched on while a picture is saved or moved to the bin, or copied as a file.
+    read_only_while_writing: Option<Arc<AtomicBool>>,
     /// Esc is pressed while an app is started, which then does not start.
     launch_stopped: Option<Stops>,
 }
@@ -64,6 +66,12 @@ impl Fake {
     fn press_esc(&self) {
         if let Some(stops) = &self.esc {
             stops.stop();
+        }
+    }
+
+    fn lock_while_writing(&self) {
+        if let Some(locked) = &self.read_only_while_writing {
+            locked.store(true, Ordering::SeqCst);
         }
     }
 }
@@ -83,6 +91,7 @@ impl Platform for Fake {
     }
     fn copy_file(&self, path: &str) -> bool {
         self.note(format!("copy file {path}"));
+        self.lock_while_writing();
         !self.no_copy
     }
     fn open_with(&self, path: &str) -> bool {
@@ -290,6 +299,7 @@ impl Platform for Fake {
     }
     fn save_picture(&self, stem: &str, _png: &[u8]) -> Result<String, SystemError> {
         self.note(format!("save {stem}"));
+        self.lock_while_writing();
         if let Some(stops) = &self.stuck {
             stops.stop();
         }
@@ -327,6 +337,7 @@ impl Platform for Fake {
     fn trash_picture(&self, path: &str) -> Result<(), SystemError> {
         self.note(format!("trash {path}"));
         self.press_esc();
+        self.lock_while_writing();
         Ok(())
     }
     fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
@@ -1849,6 +1860,62 @@ fn read_only_mode_keeps_a_preview_button_from_changing_anything() {
 }
 
 #[test]
+fn read_only_mode_switched_on_while_a_button_writes_keeps_the_rest_from_changing() {
+    let locked = Arc::new(AtomicBool::new(false));
+    let fake = Fake {
+        read_only_while_writing: Some(locked.clone()),
+        ..Fake::default()
+    };
+    let saved = Some("/pictures/original.png".to_string());
+    let mut session = Session::new("1".into(), small_picture(), saved, 0);
+    let edit = small_picture().png;
+    assert_eq!(session.save(Some(&edit), "edited", &fake)["ok"], true);
+    let read_only = || locked.load(Ordering::SeqCst);
+    let press = |button: Button<'_>, session: Session| {
+        locked.store(false, Ordering::SeqCst);
+        fake.log.borrow_mut().clear();
+        let pressed = Press {
+            platform: &fake,
+            captures: &Captures::default(),
+            stop: Stops::default().confirmed(),
+            open: &|| true,
+            read_only: &read_only,
+        };
+        let answer = pressed.run(button, &Mutex::new(session), None);
+        (answer["message"].clone(), fake.log.borrow().clone())
+    };
+    // Between the two versions that "Delete" moves to the bin.
+    let (message, log) = press(Button::Delete, session);
+    assert_eq!(message, "Read-only mode is on: one file was not deleted.");
+    assert_eq!(log, ["trash /pictures/original.png"]);
+    // Between saving the file and opening it elsewhere, and between copying it and the new e-mail.
+    let unsaved = || Session::new("2".into(), small_picture(), None, 0);
+    for (to, done) in [
+        (SendTo::OpenWith, vec!["save Shot"]),
+        (SendTo::Mail, vec!["save Shot"]),
+    ] {
+        let (message, log) = press(Button::Share { stem: "Shot", to }, unsaved());
+        assert_eq!(message, "Read-only mode is on", "{to:?}");
+        assert_eq!(log, done, "{to:?}");
+    }
+    let saved = Session::new(
+        "3".into(),
+        small_picture(),
+        Some("/pictures/a.png".into()),
+        0,
+    );
+    let (message, log) = press(
+        Button::Share {
+            stem: "Shot",
+            to: SendTo::Mail,
+        },
+        saved,
+    );
+    assert_eq!(message, "Read-only mode is on");
+    assert_eq!(log, ["copy file /pictures/a.png"]);
+}
+
+#[test]
 fn a_reminder_that_was_stopped_while_it_waited_is_not_set() {
     let stops = Stops::default();
     let stop = stops.confirmed();
@@ -2335,8 +2402,8 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
         session.save(Some(b"GIF89a"), "Beekeeper", &fake)["ok"],
         false
     );
-    assert_eq!(session.delete(&fake, &|| false)["ok"], true);
-    assert_eq!(session.delete(&fake, &|| false)["ok"], false);
+    assert_eq!(session.delete(&fake, &|| false, &|| false)["ok"], true);
+    assert_eq!(session.delete(&fake, &|| false, &|| false)["ok"], false);
     assert_eq!(
         *fake.log.borrow(),
         [

@@ -853,9 +853,11 @@ pub fn answer(
             };
             let run = || press.run(button, &files, edit.as_deref());
             match button {
-                // These use the clipboard, whose thread asks the guard again. The others check for themselves, and
-                // "Show in folder" works in read-only mode.
-                Button::Copy | Button::Share { .. } => writing_under_guard(app, cancelled, run),
+                // The clipboard's thread and the bin ask the guard again. The others check for themselves, and "Show in
+                // folder" works in read-only mode.
+                Button::Copy | Button::Share { .. } | Button::Delete => {
+                    writing_under_guard(app, cancelled, run)
+                }
                 _ => stopping(cancelled, run),
             }
         }
