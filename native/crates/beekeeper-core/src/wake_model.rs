@@ -263,10 +263,12 @@ impl ModelDownload {
 
     fn ended(&self, failed: Option<Failure>) {
         // A cancel is no failure: it resumes the next time.
+        let cancelled = failed == Some(Failure::Cancelled);
         let failed = failed.filter(|failure| *failure != Failure::Cancelled);
         if let Some(failure) = failed {
             eprintln!("The wake word's model could not be downloaded: {failure:?}");
-        } else {
+        } else if !cancelled {
+            // A new file is in the old one's place.
             let downloaded = self.own.join(&self.model.file_name);
             lock(&self.rejected).retain(|path| *path != downloaded);
         }

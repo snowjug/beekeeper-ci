@@ -1,0 +1,451 @@
+//! Circle to Search (`src/main/circle`): where a selection drawn on the overlay lies in the picture, what was read
+//! there, and what the results' buttons open. The overlay works in its own logical pixels (DIPs), the picture in the
+//! screen's.
+
+use chrono::{NaiveDate, TimeZone};
+use serde_json::{Value, json};
+
+use crate::actions::encode_component;
+use crate::bar::Rect;
+use crate::commands::info::math::{self, Read};
+use crate::commands::words::format_number;
+use crate::security::safe_url;
+
+const EPSILON: f64 = 1e-6;
+/// The smallest side of a crop, so that a thin stroke still gives something.
+const MIN_SIDE: f64 = 8.0;
+/// Half the region read around a tap: a wide, short band, one line and its neighbours.
+const TAP_HALF: (f64, f64) = (340.0, 70.0);
+/// How near a word a tap counts.
+const TAP_SLOP: f64 = 10.0;
+/// What a tapped word's selection stands out by.
+const TAP_PAD: f64 = 6.0;
+/// The most of a text that goes into a search link, in characters and once encoded.
+const MAX_QUERY: usize = 1000;
+const MAX_ENCODED_QUERY: usize = 1900;
+/// When a date without a time reminds.
+const REMINDER_HOUR: u32 = 9;
+
+/// The overlay's size, in its DIPs, and the picture's, in its pixels.
+#[derive(Debug, Clone, Copy)]
+pub struct Geometry {
+    pub width: f64,
+    pub height: f64,
+    pub image_width: u32,
+    pub image_height: u32,
+}
+
+/// A part of the picture, in its pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Crop {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+fn normalized(rect: Rect) -> Rect {
+    Rect {
+        x: rect.x + rect.width.min(0.0),
+        y: rect.y + rect.height.min(0.0),
+        width: rect.width.abs(),
+        height: rect.height.abs(),
+    }
+}
+
+fn padded(rect: Rect, pad: f64) -> Rect {
+    let rect = normalized(rect);
+    let (width, height) = (
+        (rect.width + 2.0 * pad).max(0.0),
+        (rect.height + 2.0 * pad).max(0.0),
+    );
+    Rect {
+        x: rect.x + (rect.width - width) / 2.0,
+        y: rect.y + (rect.height - height) / 2.0,
+        width,
+        height,
+    }
+}
+
+fn contains(rect: Rect, x: f64, y: f64) -> bool {
+    let rect = normalized(rect);
+    x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height
+}
+
+/// What both cover; none when they only touch.
+fn overlap(a: Rect, b: Rect) -> Option<Rect> {
+    let (a, b) = (normalized(a), normalized(b));
+    let (x, y) = (a.x.max(b.x), a.y.max(b.y));
+    let (right, bottom) = (
+        (a.x + a.width).min(b.x + b.width),
+        (a.y + a.height).min(b.y + b.height),
+    );
+    (right > x && bottom > y).then_some(Rect {
+        x,
+        y,
+        width: right - x,
+        height: bottom - y,
+    })
+}
+
+/// A side of at least `MIN_SIDE` around the middle of `start..end`, within `0..limit`.
+fn fit_axis(start: f64, end: f64, limit: f64) -> (f64, f64) {
+    let wanted = MIN_SIDE.min(limit);
+    if end - start >= wanted {
+        return (start, end);
+    }
+    let from = ((start + end) / 2.0 - wanted / 2.0)
+        .round()
+        .clamp(0.0, limit - wanted);
+    (from, from + wanted)
+}
+
+impl Geometry {
+    /// Pixels of the picture per DIP of the overlay, on each axis.
+    fn scale(&self) -> (f64, f64) {
+        let of = |image: u32, bounds: f64| {
+            if image > 0 && bounds > 0.0 {
+                f64::from(image) / bounds
+            } else {
+                1.0
+            }
+        };
+        (
+            of(self.image_width, self.width),
+            of(self.image_height, self.height),
+        )
+    }
+
+    fn screen(&self) -> Rect {
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            width: self.width,
+            height: self.height,
+        }
+    }
+
+    /// The pixels of the picture that a selection touches, at least 8 a side; none for no picture.
+    pub fn crop(&self, selection: Rect) -> Option<Crop> {
+        let selection = normalized(selection);
+        let finite = [selection.x, selection.y, selection.width, selection.height]
+            .iter()
+            .all(|value| value.is_finite());
+        if self.image_width == 0 || self.image_height == 0 || !finite {
+            return None;
+        }
+        let (sx, sy) = self.scale();
+        let (width, height) = (f64::from(self.image_width), f64::from(self.image_height));
+        let (left, top) = (selection.x * sx, selection.y * sy);
+        let (right, bottom) = (left + selection.width * sx, top + selection.height * sy);
+        let x0 = (left.clamp(0.0, width) + EPSILON).floor();
+        let y0 = (top.clamp(0.0, height) + EPSILON).floor();
+        let x1 = (right.clamp(0.0, width) - EPSILON).ceil();
+        let y1 = (bottom.clamp(0.0, height) - EPSILON).ceil();
+        let (from_x, to_x) = fit_axis(x0, x0.max(x1), width);
+        let (from_y, to_y) = fit_axis(y0, y0.max(y1), height);
+        // Whole numbers within the picture.
+        Some(Crop {
+            x: from_x as u32,
+            y: from_y as u32,
+            width: (to_x - from_x) as u32,
+            height: (to_y - from_y) as u32,
+        })
+    }
+}
+
+/// How many times a crop is enlarged before it is read, so that small letters are about 20 px high.
+pub fn upscale(crop: Crop, scale_factor: f64) -> f64 {
+    let pixels = u64::from(crop.width) * u64::from(crop.height);
+    if scale_factor >= 1.75 || pixels > 2_000_000 {
+        1.0
+    } else if pixels > 700_000 {
+        1.5
+    } else {
+        2.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Word {
+    pub text: String,
+    pub bbox: Rect,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Line {
+    pub words: Vec<Word>,
+}
+
+impl Line {
+    fn text(&self) -> String {
+        let words: Vec<&str> = self.words.iter().map(|word| word.text.trim()).collect();
+        words.join(" ")
+    }
+
+    fn bbox(&self) -> Rect {
+        let mut boxes = self.words.iter().map(|word| normalized(word.bbox));
+        let Some(first) = boxes.next() else {
+            return Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 0.0,
+                height: 0.0,
+            };
+        };
+        boxes.fold(first, |all, one| {
+            let (x, y) = (all.x.min(one.x), all.y.min(one.y));
+            Rect {
+                x,
+                y,
+                width: (all.x + all.width).max(one.x + one.width) - x,
+                height: (all.y + all.height).max(one.y + one.height) - y,
+            }
+        })
+    }
+}
+
+/// What was read in `crop` enlarged `factor` times, placed in the overlay.
+pub fn placed(lines: Vec<Line>, crop: Crop, factor: f64, geometry: Geometry) -> Vec<Line> {
+    let (sx, sy) = geometry.scale();
+    let place = |bbox: Rect| Rect {
+        x: (f64::from(crop.x) + bbox.x / factor) / sx,
+        y: (f64::from(crop.y) + bbox.y / factor) / sy,
+        width: bbox.width / factor / sx,
+        height: bbox.height / factor / sy,
+    };
+    lines
+        .into_iter()
+        .map(|line| Line {
+            words: line
+                .words
+                .into_iter()
+                .map(|word| Word {
+                    bbox: place(word.bbox),
+                    ..word
+                })
+                .collect(),
+        })
+        .filter(|line| !line.words.is_empty())
+        .collect()
+}
+
+pub fn rect_json(rect: Rect) -> Value {
+    json!({ "x": rect.x, "y": rect.y, "width": rect.width, "height": rect.height })
+}
+
+/// The page's `OcrResultDto`. Windows says nothing of how sure it is.
+pub fn reading(lines: &[Line], took_ms: u64) -> Value {
+    let word =
+        |word: &Word| json!({ "text": word.text, "confidence": 1, "bbox": rect_json(word.bbox) });
+    let text: Vec<String> = lines.iter().map(Line::text).collect();
+    let words: Vec<Value> = lines
+        .iter()
+        .flat_map(|line| line.words.iter().map(word))
+        .collect();
+    let lines: Vec<Value> = lines
+        .iter()
+        .map(|line| {
+            let words: Vec<Value> = line.words.iter().map(word).collect();
+            json!({
+                "text": line.text(), "confidence": 1, "bbox": rect_json(line.bbox()), "words": words,
+            })
+        })
+        .collect();
+    json!({
+        "text": text.join("\n"),
+        "confidence": 1,
+        "lines": lines,
+        "words": words,
+        "durationMs": took_ms,
+    })
+}
+
+/// The region that is read around a tap.
+pub fn tap_band(x: f64, y: f64, geometry: Geometry) -> Rect {
+    let band = Rect {
+        x: x - TAP_HALF.0,
+        y: y - TAP_HALF.1,
+        width: TAP_HALF.0 * 2.0,
+        height: TAP_HALF.1 * 2.0,
+    };
+    overlap(band, geometry.screen()).unwrap_or_else(|| geometry.screen())
+}
+
+/// The word under the pointer, else the nearest one within a few pixels: its line's place and its own.
+pub fn tapped(lines: &[Line], x: f64, y: f64) -> Option<(usize, usize)> {
+    let mut best: Option<((usize, usize), f64)> = None;
+    for (line_at, line) in lines.iter().enumerate() {
+        for (word_at, word) in line.words.iter().enumerate() {
+            if word.text.trim().is_empty() {
+                continue;
+            }
+            let distance = if contains(word.bbox, x, y) {
+                0.0
+            } else if contains(padded(word.bbox, TAP_SLOP), x, y) {
+                let center = (
+                    word.bbox.x + word.bbox.width / 2.0,
+                    word.bbox.y + word.bbox.height / 2.0,
+                );
+                (center.0 - x).hypot(center.1 - y) + 1.0
+            } else {
+                continue;
+            };
+            if best.is_none_or(|(_, nearest)| distance < nearest) {
+                best = Some(((line_at, word_at), distance));
+            }
+        }
+    }
+    best.map(|(hit, _)| hit)
+}
+
+/// What a tap picked, a word or (for a double tap) its whole line, and the selection around it.
+pub fn picked(
+    lines: &[Line],
+    (line_at, word_at): (usize, usize),
+    whole_line: bool,
+    geometry: Geometry,
+) -> Option<(Rect, Vec<Line>)> {
+    let line = lines.get(line_at)?;
+    let word = line.words.get(word_at)?;
+    let source = if whole_line { line.bbox() } else { word.bbox };
+    let around = padded(source, TAP_PAD);
+    let around = overlap(around, geometry.screen()).unwrap_or(around);
+    let chosen = if whole_line {
+        line.clone()
+    } else {
+        Line {
+            words: vec![word.clone()],
+        }
+    };
+    Some((around, vec![chosen]))
+}
+
+/// The text cleaned and cut so that it fits into a link.
+fn query(text: &str) -> String {
+    let cleaned: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut cut: String = cleaned.chars().take(MAX_QUERY).collect();
+    while encode_component(&cut).len() > MAX_ENCODED_QUERY {
+        cut.pop();
+    }
+    cut.trim().to_string()
+}
+
+/// The link that opens the read text: Bing's search, or its translator into English. None for no text.
+pub fn text_link(kind: &str, text: &str) -> Option<String> {
+    let text = query(text);
+    if text.is_empty() {
+        return None;
+    }
+    let encoded = encode_component(&text);
+    Some(match kind {
+        "translate" => {
+            format!("https://www.bing.com/translator?text={encoded}&from=auto&to=en")
+        }
+        _ => format!("https://www.bing.com/search?q={encoded}"),
+    })
+}
+
+/// Where the cut picture is pasted to search with it.
+pub const VISUAL_SEARCH: &str = "https://www.bing.com/visualsearch";
+
+fn mailto(address: &str) -> Option<String> {
+    let address = address.trim();
+    if !(6..=254).contains(&address.len()) {
+        return None;
+    }
+    let (local, domain) = address.split_once('@')?;
+    let atom = |c: char| c.is_ascii_alphanumeric() || "_%+-".contains(c);
+    let local_ok = local.len() <= 64
+        && local
+            .split('.')
+            .all(|part| !part.is_empty() && part.chars().all(atom));
+    let labels: Vec<&str> = domain.split('.').collect();
+    let label_ok = |label: &&str| {
+        (1..=63).contains(&label.len())
+            && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+    };
+    let tld_ok = labels.last().is_some_and(|tld| {
+        ((2..=24).contains(&tld.len()) && tld.chars().all(|c| c.is_ascii_alphabetic()))
+            || tld.starts_with("xn--")
+    });
+    (local_ok && domain.len() <= 253 && labels.len() >= 2 && labels.iter().all(label_ok) && tld_ok)
+        .then(|| format!("mailto:{}@{domain}", local.replace('%', "%25")))
+}
+
+/// When "2026-11-10" or "2026-11-10T15:30" reminds, in ms since the epoch, after `now`; a date alone at nine.
+fn reminder_time<Z: TimeZone>(iso: &str, now: i64, zone: &Z) -> Option<i64> {
+    let (date, time) = match iso.split_once('T') {
+        Some((date, time)) => (date, Some(time)),
+        None => (iso, None),
+    };
+    let date = NaiveDate::parse_from_str(date.get(..10)?, "%Y-%m-%d").ok()?;
+    let (hour, minute) = match time {
+        Some(time) => {
+            let (hour, minute) = time.get(..5)?.split_once(':')?;
+            (hour.parse().ok()?, minute.parse().ok()?)
+        }
+        None => (REMINDER_HOUR, 0),
+    };
+    let at = zone
+        .from_local_datetime(&date.and_hms_opt(hour, minute, 0)?)
+        .earliest()?
+        .timestamp_millis();
+    (at > now).then_some(at)
+}
+
+/// What one of the smart actions found in the text does.
+#[derive(Debug, PartialEq)]
+pub enum Smart {
+    Open(String),
+    CopyPhone(String),
+    /// A reminder at this time, in ms since the epoch.
+    Remind(i64),
+    /// The result, to be copied, and what is said of it.
+    Calculated {
+        result: String,
+        message: String,
+    },
+    Refused(&'static str),
+}
+
+pub fn smart_action<Z: TimeZone>(kind: &str, value: &str, now: i64, zone: &Z) -> Smart {
+    match kind {
+        "url" => match value
+            .get(..7)
+            .is_some_and(|start| start.eq_ignore_ascii_case("mailto:"))
+            .then(|| value.to_string())
+            .filter(|link| !link.chars().any(char::is_whitespace))
+            .or_else(|| safe_url(value))
+        {
+            Some(link) => Smart::Open(link),
+            None => Smart::Refused("That link cannot be opened."),
+        },
+        "email" => match mailto(value) {
+            Some(link) => Smart::Open(link),
+            None => Smart::Refused("That e-mail address looks invalid."),
+        },
+        "phone" => Smart::CopyPhone(value.to_string()),
+        "date" => match reminder_time(value, now, zone) {
+            Some(at) => Smart::Remind(at),
+            None => Smart::Refused("That date has already passed."),
+        },
+        "math" => match math::evaluate(&value.to_lowercase()) {
+            Read::Value { value: total, .. } => {
+                let result = format_number(total, 10);
+                Smart::Calculated {
+                    message: format!("{value} = {result} (copied)"),
+                    result,
+                }
+            }
+            _ => Smart::Refused("I could not calculate that."),
+        },
+        _ => Smart::Refused("That did not work."),
+    }
+}

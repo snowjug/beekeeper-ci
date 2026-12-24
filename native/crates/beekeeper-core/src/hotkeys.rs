@@ -49,7 +49,7 @@ pub struct Accelerator {
 
 /// The shortcuts of `settings.hotkeys` that the app registers, in this order: of two with one accelerator, the first
 /// keeps it.
-pub const SHORTCUTS: [&str; 3] = ["assistant", "dictation", "capture"];
+pub const SHORTCUTS: [&str; 4] = ["assistant", "dictation", "capture", "circle"];
 
 /// The accelerator of the shortcut `name` in these settings.
 pub fn shortcut_of(settings: &Value, name: &str) -> Option<Accelerator> {
@@ -73,26 +73,29 @@ pub fn takes_screenshot(settings: &Value, pressed: impl Fn(&str) -> bool) -> boo
     is("capture") && !is("assistant")
 }
 
+/// Whether a pressed shortcut other than dictation's opens Circle to Search.
+pub fn opens_circle(settings: &Value, pressed: impl Fn(&str) -> bool) -> bool {
+    let is = |name| {
+        shortcut_of(settings, name).is_some_and(|accelerator| pressed(&accelerator.for_system()))
+    };
+    is("circle") && !is("assistant") && !is("capture")
+}
+
 /// `hotkeys:status`: each shortcut of the settings and whether it is registered (`registered` is given an accelerator as
 /// `for_system` writes it).
 pub fn status(settings: &Value, registered: impl Fn(&str) -> bool) -> Value {
     let entries = ["assistant", "circle", "capture", "dictation"].map(|name| {
-        let held = SHORTCUTS.contains(&name)
-            && shortcut_of(settings, name)
-                .is_some_and(|accelerator| registered(&accelerator.for_system()));
+        let held = shortcut_of(settings, name)
+            .is_some_and(|accelerator| registered(&accelerator.for_system()));
         let accelerator = settings["hotkeys"][name].as_str().unwrap_or_default();
         let mut entry = json!({ "accelerator": accelerator, "registered": held });
-        if name == "circle" {
-            entry["error"] = NOT_HERE.into();
-        } else if !held {
+        if !held {
             entry["error"] = "Already in use by another application.".into();
         }
         (name.to_string(), entry)
     });
     Value::Object(entries.into_iter().collect())
 }
-
-const NOT_HERE: &str = "Circle to Search is not in this version yet.";
 
 /// The combinations offered when the chosen one is taken (`suggestAlternative`, src/shared/hotkeys.ts).
 const ALTERNATIVES: [&str; 6] = [
@@ -127,7 +130,7 @@ pub fn change(
         Ok(json!({ "ok": false, "reason": reason, "message": message }))
     };
     if !SHORTCUTS.contains(&id) {
-        return refused("invalid", NOT_HERE);
+        return refused("invalid", "Beekeeper has no such shortcut.");
     }
     let Some(chosen) = Accelerator::parse(requested) else {
         return refused(

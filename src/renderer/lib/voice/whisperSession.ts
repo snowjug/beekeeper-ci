@@ -68,6 +68,14 @@ const MAX_SECONDS = 58;
 const MAX_AHEAD = 10;
 /** Shorter recordings cannot contain a command. */
 const MIN_SECONDS = 0.25;
+/** The least loudness that the end-of-speech detector takes for speech (`vad.ts`). */
+const SPEECH_RMS = 0.012;
+
+function rms(samples: Float32Array): number {
+  let sum = 0;
+  for (const sample of samples) sum += sample * sample;
+  return samples.length === 0 ? 0 : Math.sqrt(sum / samples.length);
+}
 
 export type Transcribe = (samples: Float32Array<ArrayBuffer>) => Promise<TranscribeResult>;
 
@@ -81,8 +89,9 @@ export class WhisperRecognitionSession {
   private seconds = 0;
   private result = '';
   private closed = false;
-  /** What was read ahead at a pause, and how much speech it held. */
-  private ahead: { speech: number; reading: Promise<TranscribeResult> } | null = null;
+  /** What was read ahead at a pause, with the speech counted and the chunks fed until then. */
+  private ahead: { speech: number; chunks: number; reading: Promise<TranscribeResult> } | null =
+    null;
   private reading = false;
 
   constructor(
@@ -90,8 +99,14 @@ export class WhisperRecognitionSession {
     private readonly handlers: RecognitionHandlers,
     /** Seconds of the utterance that were actual speech (from the voice activity detector). */
     private readonly speechSeconds: () => number = () => Number.POSITIVE_INFINITY,
-    /** `answering`: the words are the answer to a question that a task asked, which is not a request. */
-    private readonly options: { answering?: boolean } = {},
+    private readonly options: {
+      /** The words are the answer to a question that a task asked, which is not a request. */
+      answering?: boolean;
+      /** Resolves once it is known whether a question was asked: `answering` holds from then. */
+      known?: () => Promise<unknown>;
+      /** The loudness above which the end-of-speech detector takes a sound for speech. */
+      threshold?: () => number;
+    } = {},
   ) {}
 
   /** The final text (empty until `finish` ran): Whisper has no live partial results. */
@@ -122,12 +137,13 @@ export class WhisperRecognitionSession {
       () => (this.reading = false),
       () => (this.reading = false),
     );
-    this.ahead = { speech, reading };
+    this.ahead = { speech, chunks: this.chunks.length, reading };
   }
 
   async finish(): Promise<string> {
     if (this.closed) return this.result;
-    const ahead = this.ahead?.speech === this.speechSeconds() ? this.ahead.reading : null;
+    const ahead =
+      this.ahead !== null && this.nothingSaidSince(this.ahead) ? this.ahead.reading : null;
     const audio = ahead === null ? this.audio() : null;
     this.chunks.length = 0;
     this.ahead = null;
@@ -135,6 +151,7 @@ export class WhisperRecognitionSession {
     if (reading === null) return '';
     try {
       const { text } = await reading;
+      await this.options.known?.();
       const clean = text.trim();
       const speech = this.speechSeconds();
       // Sounds, subtitle lines and words in a loop are no speech. A request that noise is taken for ("thank you", "you") is dropped however long the noise was; an answer to a question keeps such a
@@ -156,6 +173,18 @@ export class WhisperRecognitionSession {
     this.closed = true;
     this.chunks.length = 0;
     this.ahead = null;
+  }
+
+  /**
+   * Whether nothing was said after a reading ahead: the detector counted no more speech, and no chunk fed since is loud
+   * enough for speech (the detector looks between chunks, so it can miss one).
+   */
+  private nothingSaidSince(ahead: { speech: number; chunks: number }): boolean {
+    const threshold = this.options.threshold?.() ?? SPEECH_RMS;
+    return (
+      ahead.speech === this.speechSeconds() &&
+      this.chunks.slice(ahead.chunks).every((chunk) => rms(chunk) <= threshold)
+    );
   }
 
   /** What was fed, as Whisper takes it; null when it is too short to hold a command. */

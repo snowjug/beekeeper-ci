@@ -23,7 +23,7 @@ pub const LIBRARY_NAME: &str = if cfg!(windows) {
 };
 
 /// onnxruntime lies beside it. Windows has an older one of its own, so this one is loaded first.
-const BESIDE: &[&str] = &[if cfg!(windows) {
+pub(crate) const BESIDE: &[&str] = &[if cfg!(windows) {
     "onnxruntime.dll"
 } else {
     "libonnxruntime.so"
@@ -160,7 +160,7 @@ unsafe fn owned(text: *const c_char) -> String {
 }
 
 /// A model file's path as the library takes it (UTF-8, as `sherpa-onnx-node` passes it).
-fn file(folder: &Path, name: &str) -> Result<CString, SherpaError> {
+pub(crate) fn file(folder: &Path, name: &str) -> Result<CString, SherpaError> {
     let path = folder.join(name);
     path.to_str()
         .filter(|_| path.is_file())

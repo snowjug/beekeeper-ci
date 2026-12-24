@@ -471,6 +471,42 @@ fn a_corrupt_archive_of_the_wake_model_is_downloaded_again() {
     fs::remove_dir_all(&dir).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn a_cancelled_download_keeps_a_rejected_archive_rejected() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let file = data(3000);
+    let model = wake_model(&file);
+    let dir = folder("wake-cancel");
+    let own = dir.join("own");
+    fs::create_dir_all(&own).unwrap();
+    fs::write(own.join(&model.file_name), vec![0; file.len()]).unwrap();
+    let server = Arc::new(Server::with(&[("first", &file)]));
+    let meet = Arc::new(Barrier::new(2));
+    server.fail(Fault::Pause(1000, meet.clone()));
+    let download = Arc::new(ModelDownload::new(
+        model.clone(),
+        own.clone(),
+        None,
+        server.clone(),
+        || {},
+    ));
+    // A folder that can't be written keeps the damaged file.
+    fs::set_permissions(&own, fs::Permissions::from_mode(0o555)).unwrap();
+    download.reject(&download.archive());
+    fs::set_permissions(&own, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(own.join(&model.file_name).exists());
+
+    let run = download.ensure().expect("a download");
+    meet.wait();
+    download.cancel();
+    meet.wait();
+    run.wait();
+    assert_ne!(download.status()["state"], "ready");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn gets_the_wake_model_from_a_mirror_into_the_apps_folder() {
     let file = data(1_000_000);

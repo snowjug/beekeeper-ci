@@ -1,49 +1,95 @@
-//! Running a program with a time limit, without a console window on Windows.
+//! Running a program with a time limit, without a console window on Windows; and the gate that every change of the PC
+//! passes right before it is made.
 
 use std::cell::RefCell;
 use std::io::Read;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{ErrorKind, SystemError};
 
+type Predicate = Arc<dyn Fn() -> bool + Send + Sync>;
+
 thread_local! {
     /// Whether the request that this thread answers was stopped: a program that it waits for is ended then.
-    static STOPPED: RefCell<Option<Box<dyn Fn() -> bool>>> = const { RefCell::new(None) };
+    static STOPPED: RefCell<Option<Predicate>> = const { RefCell::new(None) };
     /// Whether read-only mode is on now: it may be switched on while a request waits, and no change is made then.
-    static READ_ONLY: RefCell<Option<Box<dyn Fn() -> bool>>> = const { RefCell::new(None) };
+    static READ_ONLY: RefCell<Option<Predicate>> = const { RefCell::new(None) };
 }
 
 /// Runs `act`, ending a program that it waits for as soon as `stopped` says so.
-pub fn stopping<T>(stopped: impl Fn() -> bool + 'static, act: impl FnOnce() -> T) -> T {
-    let before = STOPPED.replace(Some(Box::new(stopped)));
+pub fn stopping<T>(
+    stopped: impl Fn() -> bool + Send + Sync + 'static,
+    act: impl FnOnce() -> T,
+) -> T {
+    let before = STOPPED.replace(Some(Arc::new(stopped)));
     let result = act();
     STOPPED.set(before);
     result
 }
 
 /// Runs `act`, making no change of the PC once `read_only` says that read-only mode is on.
-pub fn holding<T>(read_only: impl Fn() -> bool + 'static, act: impl FnOnce() -> T) -> T {
-    let before = READ_ONLY.replace(Some(Box::new(read_only)));
+pub fn holding<T>(
+    read_only: impl Fn() -> bool + Send + Sync + 'static,
+    act: impl FnOnce() -> T,
+) -> T {
+    let before = READ_ONLY.replace(Some(Arc::new(read_only)));
     let result = act();
     READ_ONLY.set(before);
     result
 }
 
-/// Asked right before each change of the PC, after whatever had to be looked for first, which may take a while: an
-/// error for a stopped request, and once read-only mode was switched on.
+/// What a change asks right before it is made: nothing once the request was stopped, read-only mode was switched on or
+/// its waiter gave up. It can go with work to another thread.
+#[derive(Clone)]
+pub(crate) struct Gate {
+    stopped: Option<Predicate>,
+    read_only: Option<Predicate>,
+    given_up: Arc<AtomicBool>,
+}
+
+impl Gate {
+    pub(crate) fn current() -> Self {
+        Self {
+            stopped: STOPPED.with_borrow(Clone::clone),
+            read_only: READ_ONLY.with_borrow(Clone::clone),
+            given_up: Arc::default(),
+        }
+    }
+
+    pub(crate) fn check(&self) -> Result<(), SystemError> {
+        let yes = |predicate: &Option<Predicate>| predicate.as_ref().is_some_and(|is| is());
+        if yes(&self.stopped) {
+            return Err(stopped_error());
+        }
+        if self.given_up.load(Ordering::SeqCst) {
+            return Err(timed_out());
+        }
+        if yes(&self.read_only) {
+            return Err(SystemError::new(
+                ErrorKind::ReadOnly,
+                "Read-only mode is on.",
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn stopped_error() -> SystemError {
+    SystemError::new(ErrorKind::Failed, "Stopped.")
+}
+
+fn timed_out() -> SystemError {
+    SystemError::new(ErrorKind::Timeout, "Windows did not answer in time.")
+}
+
+/// Asked right before each change of the PC, after whatever had to be looked for first, which may take a while.
 pub(crate) fn check_change() -> Result<(), SystemError> {
-    if stopped() {
-        return Err(SystemError::new(ErrorKind::Failed, "Stopped."));
-    }
-    if READ_ONLY.with_borrow(|read_only| read_only.as_ref().is_some_and(|read_only| read_only())) {
-        return Err(SystemError::new(
-            ErrorKind::ReadOnly,
-            "Read-only mode is on.",
-        ));
-    }
-    Ok(())
+    Gate::current().check()
 }
 
 /// `check_change`, for what says only whether it was done.
@@ -51,23 +97,69 @@ pub(crate) fn may_change() -> bool {
     check_change().is_ok()
 }
 
-/// Waits on this thread until `done` says that Windows answered: an error once the request was stopped, or at
-/// `deadline`. Nothing is left running that could change the PC later.
+/// `check_change` for a change that had to be ready by `deadline`.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) fn wait_for(deadline: Instant, done: impl Fn() -> bool) -> Result<(), SystemError> {
-    while !done() {
+pub(crate) fn check_change_by(deadline: Instant) -> Result<(), SystemError> {
+    check_change()?;
+    if Instant::now() >= deadline {
+        return Err(timed_out());
+    }
+    Ok(())
+}
+
+/// Waits on this thread until `done` says that Windows answered: an error once the request was stopped, or at
+/// `deadline`, also for an answer that comes after it.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn wait_for(
+    deadline: Instant,
+    mut done: impl FnMut() -> bool,
+) -> Result<(), SystemError> {
+    loop {
         if stopped() {
-            return Err(SystemError::new(ErrorKind::Failed, "Stopped."));
+            return Err(stopped_error());
         }
         if Instant::now() >= deadline {
-            return Err(SystemError::new(
-                ErrorKind::Timeout,
-                "Windows did not answer in time.",
-            ));
+            return Err(timed_out());
+        }
+        if done() {
+            return Ok(());
         }
         thread::sleep(Duration::from_millis(2));
     }
-    Ok(())
+}
+
+/// Runs `work`, whose calls may never return, on a thread of its own and waits for it until `deadline` or a stop. Work
+/// left behind asks its gate before each change and makes none then. One at a time (`running`): a provider that never
+/// answers holds one thread, not one for each request.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn bounded<T: Send + 'static>(
+    running: &'static AtomicBool,
+    deadline: Instant,
+    work: impl FnOnce(&Gate) -> Result<T, SystemError> + Send + 'static,
+) -> Result<T, SystemError> {
+    wait_for(deadline, || !running.swap(true, Ordering::SeqCst))?;
+    let gate = Gate::current();
+    let inside = gate.clone();
+    let (reply, answer) = mpsc::channel();
+    thread::spawn(move || {
+        let done = work(&inside);
+        running.store(false, Ordering::SeqCst);
+        let _ = reply.send(done);
+    });
+    let mut answered = None;
+    let waited = wait_for(deadline, || match answer.try_recv() {
+        Ok(done) => {
+            answered = Some(done);
+            true
+        }
+        Err(TryRecvError::Disconnected) => true,
+        Err(TryRecvError::Empty) => false,
+    });
+    if let Err(error) = waited {
+        gate.given_up.store(true, Ordering::SeqCst);
+        return Err(error);
+    }
+    answered.unwrap_or_else(|| Err(SystemError::new(ErrorKind::Failed, "Windows stopped.")))
 }
 
 /// Runs `act` to its end: what it reads is kept for later requests too.
@@ -240,76 +332,109 @@ pub(crate) fn start(program: &str, args: &[&str]) -> bool {
 
 #[cfg(test)]
 mod gate_tests {
-    use std::cell::Cell;
-    use std::rc::Rc;
-
     use super::*;
+
+    /// A switch that a predicate reads.
+    fn switch() -> (Arc<AtomicBool>, impl Fn() -> bool + Send + Sync + 'static) {
+        let on = Arc::new(AtomicBool::new(false));
+        let seen = Arc::clone(&on);
+        (on, move || seen.load(Ordering::SeqCst))
+    }
 
     #[test]
     fn nothing_is_changed_after_a_stop_or_read_only_or_a_timeout_while_it_was_looked_for() {
         let soon = || Instant::now() + Duration::from_secs(5);
         // Esc while Windows looks, and while its answer comes.
         for answered in [false, true] {
-            let esc = Rc::new(Cell::new(false));
-            let seen = Rc::clone(&esc);
-            let changed = stopping(
-                move || seen.get(),
-                || {
-                    wait_for(soon(), || {
-                        esc.set(true);
-                        answered
-                    })
-                    .and_then(|()| check_change())
-                },
-            );
+            let (esc, pressed) = switch();
+            let changed = stopping(pressed, || {
+                wait_for(soon(), || {
+                    esc.store(true, Ordering::SeqCst);
+                    answered
+                })
+                .and_then(|()| check_change())
+            });
             assert!(changed.is_err_and(|error| error.message == "Stopped."));
         }
-        // No answer in time: nothing waits for it any more.
-        let unanswered = wait_for(Instant::now(), || false);
-        assert!(unanswered.is_err_and(|error| error.kind == ErrorKind::Timeout));
+        // No answer in time, or one that comes after it: nothing is done with it.
+        for answered in [false, true] {
+            let late = wait_for(Instant::now(), || answered);
+            assert!(late.is_err_and(|error| error.kind == ErrorKind::Timeout));
+        }
+        assert!(check_change_by(Instant::now()).is_err_and(|e| e.kind == ErrorKind::Timeout));
+        assert!(check_change_by(soon()).is_ok());
         // Read-only mode switched on while the program was looked for: it is not started.
-        let read_only = Rc::new(Cell::new(false));
-        let seen = Rc::clone(&read_only);
-        let started = holding(
-            move || seen.get(),
-            || {
-                let find = || {
-                    read_only.set(true);
-                    "true"
-                };
-                let program = find();
-                let refused = check_change().map_err(|error| error.kind);
-                let any = spawn(program, &[]) || spawn_reaped(program, &[]) || start(program, &[]);
-                (refused, any)
-            },
-        );
+        let (read_only, on) = switch();
+        let started = holding(on, || {
+            let find = || {
+                read_only.store(true, Ordering::SeqCst);
+                "true"
+            };
+            let program = find();
+            let refused = check_change().map_err(|error| error.kind);
+            let any = spawn(program, &[]) || spawn_reaped(program, &[]) || start(program, &[]);
+            (refused, any)
+        });
         assert_eq!(started, (Err(ErrorKind::ReadOnly), false));
         assert!(check_change().is_ok());
+    }
+
+    #[test]
+    fn work_that_windows_never_answers_is_given_up_and_changes_nothing_later() {
+        static RUNNING: AtomicBool = AtomicBool::new(false);
+        let soon = |millis| Instant::now() + Duration::from_millis(millis);
+        let (release, released) = mpsc::channel::<()>();
+        let (refused, looked) = mpsc::channel();
+        let gave_up = bounded(&RUNNING, soon(50), move |gate| {
+            // Windows answers only once the request gave up on it.
+            released.recv().ok();
+            let _ = refused.send(gate.check().map_err(|error| error.kind));
+            Ok(())
+        });
+        assert!(gave_up.is_err_and(|error| error.kind == ErrorKind::Timeout));
+        // The next request waits for that thread, and starts none beside it.
+        let second = bounded(&RUNNING, soon(20), |_| Ok(()));
+        assert!(second.is_err_and(|error| error.kind == ErrorKind::Timeout));
+        release.send(()).unwrap();
+        let later = looked.recv_timeout(Duration::from_secs(5));
+        assert_eq!(later, Ok(Err(ErrorKind::Timeout)));
+        // Once it ends, work runs again; a stop ends the wait for it at once.
+        assert_eq!(bounded(&RUNNING, soon(5000), |_| Ok(7)), Ok(7));
+        let started = Instant::now();
+        let (esc, pressed) = switch();
+        let stopped = stopping(pressed, || {
+            bounded(&RUNNING, soon(60_000), move |_| {
+                esc.store(true, Ordering::SeqCst);
+                thread::sleep(Duration::from_secs(2));
+                Ok(())
+            })
+        });
+        assert!(stopped.is_err_and(|error| error.message == "Stopped."));
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 }
 
 #[cfg(test)]
 mod bin_tests {
     use std::cell::Cell;
-    use std::rc::Rc;
 
     use super::*;
 
     #[test]
     fn a_stop_while_the_bin_is_counted_empties_nothing() {
-        let stop = Rc::new(Cell::new(false));
-        let pressed = Rc::clone(&stop);
+        let stop = Arc::new(AtomicBool::new(false));
+        let pressed = Arc::clone(&stop);
         let emptied = Cell::new(false);
         let empty = || {
             emptied.set(true);
             true
         };
         let result = stopping(
-            move || pressed.get(),
+            move || pressed.load(Ordering::SeqCst),
             || {
                 empty_counted(
                     || {
-                        stop.set(true);
+                        stop.store(true, Ordering::SeqCst);
                         Some(3)
                     },
                     &|| true,
@@ -335,7 +460,7 @@ mod bin_tests {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::cell::Cell;
+    use std::sync::atomic::AtomicUsize;
 
     use super::*;
 
@@ -343,8 +468,8 @@ mod tests {
     fn a_stopped_request_ends_the_program_it_waits_for() {
         let started = Instant::now();
         // Stopped after the program started.
-        let asked = Cell::new(0);
-        let stopped = move || asked.replace(asked.get() + 1) > 0;
+        let asked = AtomicUsize::new(0);
+        let stopped = move || asked.fetch_add(1, Ordering::SeqCst) > 0;
         let ran = stopping(stopped, || run("sleep", &["10"], Duration::from_secs(30)));
         assert!(ran.is_err());
         assert!(started.elapsed() < Duration::from_secs(5));

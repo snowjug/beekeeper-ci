@@ -1,0 +1,103 @@
+//! How long the end of a request is waited for. It depends on what was said: a command that is complete ("volume up")
+//! acts as soon as the speaker stops, one that may go on ("open youtube … in brave") waits a moment, and open text (a
+//! search, a note, a question) or a dangling word waits longer. Destructive commands are never early.
+
+/// How long after the last word a request is taken as over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pace {
+    /// Complete, harmless and nothing more to say: the moment the speaker stops.
+    Now,
+    /// Complete, but more may follow.
+    Soon,
+    /// Open text, or an action that can't be taken back.
+    Later,
+    /// Words that need more after them.
+    Unfinished,
+}
+
+impl Pace {
+    /// The quiet after speech that ends the request, in milliseconds.
+    pub fn quiet_ms(self) -> u32 {
+        match self {
+            Pace::Now => 100,
+            Pace::Soon => 300,
+            Pace::Later => 700,
+            Pace::Unfinished => 1200,
+        }
+    }
+
+    /// Words that stand unchanged this long end the request where the room never goes quiet (a fan, a television).
+    pub fn standing_ms(self) -> u32 {
+        match self {
+            Pace::Now => 700,
+            Pace::Soon => 1200,
+            Pace::Later => 2000,
+            Pace::Unfinished => 3000,
+        }
+    }
+}
+
+/// Words after which a request goes on.
+#[rustfmt::skip]
+const DANGLING: &[&str] = &[
+    "a", "an", "and", "at", "by", "for", "from", "into", "my", "of", "or", "the", "then", "to", "with",
+];
+/// "in" and "on" dangle unless they end a verb of these ("turn wifi on", "zoom in").
+const PHRASAL: &[&str] = &["log", "plug", "power", "sign", "switch", "turn", "zoom"];
+
+/// Verbs that need something after them.
+#[rustfmt::skip]
+const NEEDS_MORE: &[&str] = &[
+    "call", "close", "convert", "define", "find", "go", "launch", "open", "play", "remind", "search", "set", "show",
+    "start", "switch", "take", "turn", "write",
+];
+
+/// Commands that are complete as soon as they are said.
+const NOW: &[&str] = &["media", "stop"];
+/// Commands whose words are open text, or whose action is not to be taken back.
+#[rustfmt::skip]
+const LATER: &[&str] = &[
+    "arrange-windows", "clipboard-writing", "close-app", "find-duplicates", "found-file", "notes", "organize-files",
+    "paste-into", "power", "recycle-bin", "reminder", "rename-files", "routines", "search-everything", "search-files",
+    "suggest-organization", "summarize-document", "undo-file-changes", "web-search", "workspace",
+];
+
+/// The pace of `text`, which the command `id` reads with `slots` (None: no command does).
+pub fn pace(text: &str, id: Option<&str>, slots: &serde_json::Value) -> Pace {
+    let lower = text.to_lowercase();
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    let Some(last) = words.last() else {
+        return Pace::Unfinished;
+    };
+    let phrasal = words.iter().any(|word| PHRASAL.contains(word));
+    let dangles = DANGLING.contains(last) || (matches!(*last, "in" | "on") && !phrasal);
+    if dangles || (words.len() == 1 && NEEDS_MORE.contains(last)) {
+        return Pace::Unfinished;
+    }
+    let Some(id) = id else {
+        return Pace::Later;
+    };
+    let action = slots["action"].as_str().unwrap_or_default();
+    match id {
+        id if NOW.contains(&id) => Pace::Now,
+        // A step or mute is complete; a level may go on ("fifty … five").
+        "volume" | "brightness" if action != "set" => Pace::Now,
+        "window-control" if action == "close" => Pace::Later,
+        // "on youtube", "in brave": where a search goes is said last.
+        "youtube" if ends_with_place(&words) => Pace::Soon,
+        "youtube" => Pace::Later,
+        id if LATER.contains(&id) => Pace::Later,
+        _ => Pace::Soon,
+    }
+}
+
+fn ends_with_place(words: &[&str]) -> bool {
+    matches!(
+        words,
+        [
+            ..,
+            "on" | "in",
+            "youtube" | "chrome" | "brave" | "edge" | "firefox"
+        ]
+    )
+}

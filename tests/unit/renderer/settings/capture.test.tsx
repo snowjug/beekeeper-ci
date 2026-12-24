@@ -78,7 +78,7 @@ describe('Capture Studio section', () => {
     h.stop();
   });
 
-  it('warns when a screenshot would go nowhere, and stops warning once copying is on', async () => {
+  it('says that a screenshot is saved anyway with all three off, until copying is on', async () => {
     const user = userEvent.setup();
     const { h } = await mount({
       view: makeView((view) => {
@@ -86,10 +86,10 @@ describe('Capture Studio section', () => {
         view.capture.autoSave = false;
       }),
     });
-    expect(screen.getByText(/a screenshot would be thrown away/)).toBeInTheDocument();
+    expect(screen.getByText(/so screenshots are saved anyway/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('switch', { name: 'Copy automatically' }));
-    await waitFor(() => expect(screen.queryByText(/a screenshot would be thrown away/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/so screenshots are saved anyway/)).toBeNull());
     h.stop();
   });
 

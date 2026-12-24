@@ -268,13 +268,10 @@ impl Desk {
         let Some(folder) = &self.electron else {
             return Ok(());
         };
-        match std::fs::remove_file(folder.join(name)) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                eprintln!("The old {name} could not be removed: {error}");
-                Err("The old app's copy could not be removed. Try again.".to_string())
-            }
-            _ => Ok(()),
-        }
+        documents::remove_copy(folder, name).map_err(|error| {
+            eprintln!("The old {name} could not be removed: {error}");
+            "The old app's copy could not be removed. Try again.".to_string()
+        })
     }
 
     /// `assistant:deleteHistory`.

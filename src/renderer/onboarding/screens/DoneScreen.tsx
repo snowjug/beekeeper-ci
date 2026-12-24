@@ -106,7 +106,7 @@ export function DoneScreen({ direction, summary, hotkeys }: DoneScreenProps) {
         aria-label="Things to try"
         className="flex flex-wrap items-center justify-center gap-2.5"
       >
-        {TRY_THESE.filter((item) => !(inNativeApp() && item.icon === 'circle')).map((item) => (
+        {TRY_THESE.map((item) => (
           <motion.li key={item.label} variants={staggerItem}>
             <Pill icon={item.icon}>{item.label}</Pill>
           </motion.li>
