@@ -73,10 +73,9 @@ fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machin
     result
 }
 
-/// Gets what words still being said will need (`actions::prepare`), on a thread of its own: the listening goes on. Esc
-/// or "stop" ends it, and nothing that runs is ended for it.
-pub fn prepare(app: &AppHandle, words: String) {
-    let ticket = app.state::<Desk>().stops.confirmed();
+/// Gets what words still being said will need (`actions::prepare`), on a thread of its own: the listening goes on. Its
+/// ticket ends with Esc, "stop" or the listening, and nothing that runs is ended for it.
+pub fn prepare(app: &AppHandle, words: String, ticket: Ticket) {
     let app = app.clone();
     std::thread::spawn(move || {
         let settings = app.state::<Shell>().settings();

@@ -916,15 +916,17 @@ fn a_key_in_the_words_goes_to_no_model_off_this_pc_and_no_search() {
 #[test]
 fn a_reason_that_names_a_file_keeps_the_rest_on_this_pc() {
     let fake = Fake::default();
-    for source in ["text", "voice"] {
-        let said = json!({
-            "text": "the file is C:\\HR\\payroll.txt, search for salary-canary",
-            "source": source,
-        });
-        with_machine(&fake, &Session::default(), false, |machine| {
-            submit(&said, &json!({}), machine)
-        })
-        .unwrap();
+    for words in [
+        "the file is C:\\HR\\payroll.txt, search for salary-canary",
+        "I'm in my documents, search for acquisition-917",
+    ] {
+        for source in ["text", "voice"] {
+            let said = json!({ "text": words, "source": source });
+            with_machine(&fake, &Session::default(), false, |machine| {
+                submit(&said, &json!({}), machine)
+            })
+            .unwrap();
+        }
     }
     assert!(fake.done().is_empty(), "{:?}", fake.done());
 }
