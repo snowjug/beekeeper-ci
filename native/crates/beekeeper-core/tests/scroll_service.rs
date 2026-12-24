@@ -83,6 +83,11 @@ struct Desk {
     over: Option<Area>,
     /// The settings are switched to these while the picture of this number is taken.
     switch_in_grab: Option<(usize, Value)>,
+    /// The settings are switched to these during this look at the windows after the picture of this number.
+    switch_in_look: Option<(usize, usize, Value)>,
+    looks_since_grab: usize,
+    /// The program of the window that lies over the page.
+    over_app: &'static str,
 }
 
 impl Desk {
@@ -111,6 +116,9 @@ impl Desk {
             on_top: Rc::new(Cell::new(7)),
             over: None,
             switch_in_grab: None,
+            switch_in_look: None,
+            looks_since_grab: 0,
+            over_app: "KeePass",
         }
     }
 
@@ -155,12 +163,18 @@ impl Desk {
 impl ScrollSystem for Desk {
     fn screen(&mut self) -> Result<Screen, String> {
         self.looked.set(true);
+        self.looks_since_grab += 1;
+        if let Some((grab, look, settings)) = &self.switch_in_look
+            && (*grab, *look) == (self.grabbed, self.looks_since_grab)
+        {
+            *self.settings.borrow_mut() = settings.clone();
+        }
         let mut windows = vec![self.window()];
         if let Some(bounds) = self.over {
             let over = ScreenWindow {
                 id: 8,
                 pid: 80,
-                app: "KeePass".to_string(),
+                app: self.over_app.to_string(),
                 bounds,
                 ..self.window()
             };
@@ -186,6 +200,7 @@ impl ScrollSystem for Desk {
 
     fn grab(&mut self, area: Area) -> Result<Frame, String> {
         self.grabbed += 1;
+        self.looks_since_grab = 0;
         if let Some((number, settings)) = &self.switch_in_grab
             && *number == self.grabbed
         {
@@ -454,6 +469,33 @@ fn a_picture_taken_while_guardians_settings_change_is_taken_again() {
         panic!("{outcome:?}");
     };
     // Page row 270 came with the first scroll, whose picture was being taken as the black-out came on.
+    assert_eq!(frame.data[270 * WIDTH * 4..][..4], [0, 0, 0, 255]);
+}
+
+#[test]
+fn a_rule_added_during_the_last_look_at_the_windows_still_blacks_out() {
+    let covered = json!({ "guardian": { "coverInCaptures": true } });
+    let mut desk = Desk::new();
+    desk.over_app = "slack";
+    desk.over = Some(Area {
+        x: 10,
+        y: 220,
+        width: 100,
+        height: 40,
+    });
+    *desk.settings.borrow_mut() = covered;
+    // The look that the black-out is painted from, after the first scroll.
+    desk.switch_in_look = Some((
+        4,
+        2,
+        json!({ "guardian": { "coverInCaptures": true, "appRules": [{ "app": "slack", "access": "never" }] } }),
+    ));
+    let settings = desk.settings.clone();
+    let live = || settings.borrow().clone();
+    let outcome = capture(&mut desk, &target(), &live, 1.0, &|| false);
+    let Outcome::Picture { frame, .. } = outcome else {
+        panic!("{outcome:?}");
+    };
     assert_eq!(frame.data[270 * WIDTH * 4..][..4], [0, 0, 0, 255]);
 }
 
