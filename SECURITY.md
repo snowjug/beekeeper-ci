@@ -1847,7 +1847,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - The settings window is the most privileged page: like the Electron app's, it may change any setting but what only the
   app sets (`settingsWrites.ts`, checked in Rust with `settings:update`, which only it and the first-run screen may
   call), the global shortcuts (`hotkeys:set`), the start at sign-in, the private session, and clear the history and the
-  notes. No other page can change a setting but the first-run screen, which changes only its voice choices.
+  notes. No other page can change a setting but the first-run screen, which changes only its voice choices and, through
+  the setup of the smart answers (`llm:use`, `llm:act`, which the settings window has too), the model that answers, a
+  key for it and whether it may do what is asked, asking about each step or only the risky ones (never more).
 - It reads the Electron app's settings file and the speech models that it downloaded. It writes the settings file only
   for its settings window, its first-run screen (`settings:update` and `onboarding:finish`) and its tray's switches, with
   the app's checks of each value, the whole file replaced at once, keeping what it does not know: never while another
