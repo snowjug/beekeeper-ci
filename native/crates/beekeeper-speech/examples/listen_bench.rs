@@ -5,8 +5,8 @@
 //!
 //! usage: cargo run --release --example listen_bench -- <sherpa library> <Kroko folder> [<libvosk> <Vosk model>] < list
 //!
-//! `list`: one 16-bit mono WAV file per line. With libvosk and its model a file that does not wake is listened to from
-//! its start, as after the hotkey; a wake phrase that was heard and did not wake fails the run.
+//! `list`: one 16-bit mono WAV file per line. With libvosk and its model each must say the wake phrase first, and a
+//! missed one fails the run; requests without it are timed in a run without them, as after the hotkey.
 //! BEEKEEPER_LATENCY_BUDGET_MS: fail when the median from the last word to the decision is more, over the requests that
 //! are commands.
 
@@ -14,13 +14,12 @@ use std::io::BufRead;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use beekeeper_core::apps::site_names;
+use beekeeper_core::apps::{AppKind, InstalledApp, site_names, windows_builtins};
 use beekeeper_core::commands::{self, Context};
 use beekeeper_core::hotwords::hotwords;
 use beekeeper_core::listener::WakeListener;
 use beekeeper_core::listening::{Event, Listening, Mode, judge};
 use beekeeper_core::reflex::Habits;
-use beekeeper_core::wake::{DEFAULT_WAKE_ALIASES, DEFAULT_WAKE_PHRASE, confirms_phrase};
 use beekeeper_speech::engine::threads;
 use beekeeper_speech::online::Online;
 use beekeeper_speech::vosk::{Model, Vosk};
@@ -47,6 +46,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut names: Vec<&str> = vec!["Brave", "Chrome", "Edge", "Firefox", "YouTube", "WhatsApp"];
     names.extend(site_names().map(|name| name as &str));
+    let apps: Vec<InstalledApp> = windows_builtins()
+        .into_iter()
+        .map(|builtin| InstalledApp::new(builtin.name, AppKind::Builtin, builtin.target))
+        .collect();
+    names.extend(apps.iter().map(|app| app.name.as_str()));
     let hotwords = hotwords(names);
     let mut ends = Vec::new();
     let mut waits = Vec::new();
@@ -56,14 +60,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for line in std::io::stdin().lock().lines() {
         let file = PathBuf::from(line?);
         let (audio, rate) = read(&file)?;
-        let timed = time(&audio, rate, &online, wake.as_ref(), &hotwords)?;
-        let slept = wake.is_some()
-            && timed.wake.is_none()
-            && confirms_phrase(&timed.words, DEFAULT_WAKE_PHRASE, DEFAULT_WAKE_ALIASES);
+        let timed = time(&audio, rate, &online, wake.as_ref(), &hotwords, &apps)?;
+        let slept = wake.is_some() && timed.wake.is_none();
         missed += usize::from(slept);
         let id = command(&timed.words);
-        // The app would never have started listening to a missed one.
-        if let (Some(_), Some(end), Some(wait), false) = (id, timed.end, timed.wait, slept) {
+        if let (Some(_), Some(end), Some(wait)) = (id, timed.end, timed.wait) {
             ends.push(end);
             waits.push(wait);
             decodes.push(timed.decode);
@@ -187,6 +188,7 @@ fn time(
     online: &Online,
     wake: Option<&Model>,
     hotwords: &str,
+    apps: &[InstalledApp],
 ) -> Result<Timed, Box<dyn std::error::Error>> {
     let ms = |seconds: f64| (seconds * 1000.0).round() as i64;
     let mut timed = Timed::default();
@@ -219,8 +221,9 @@ fn time(
                 break;
             }
         }
+        // The app would never start listening.
         if timed.wake.is_none() {
-            clock = 0.0;
+            return Ok(timed);
         }
     }
     let size = (rate / 50) as usize;
@@ -233,6 +236,7 @@ fn time(
             Utc::now().timestamp_millis(),
             &Local,
             &habits,
+            apps,
         )
     };
     for (at, chunk) in padded[from.min(padded.len())..].chunks(size).enumerate() {
