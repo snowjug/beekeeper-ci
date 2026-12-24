@@ -452,9 +452,7 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
                 return Err("Read-only mode is on".to_string());
             }
             let png = cut(app, input)?;
-            let name = format!("Circle-{}", Local::now().format("%Y-%m-%d-%H-%M-%S"));
-            let path = platform
-                .save_capture(&name, &png)
+            let path = circle::save_image(platform.inner(), &png, Local::now().naive_local())
                 .map_err(|error| error.message)?;
             json!({ "path": path })
         }

@@ -6,7 +6,9 @@ import {
   watchReadOnly,
 } from '@main/assistant/readOnlyServices';
 import type { CommandServices } from '@main/commands/types';
+import { createBrowserOpener } from '@main/system/browsers';
 import type { InstalledApp, LastLook, ScreenshotResult, SystemApi } from '@main/system/types';
+import { silentLogger } from '@shared/logger';
 import { createFakeServices, createFakeSystem } from '../commands/helpers';
 
 type Group = keyof typeof READ_ONLY_EFFECTS;
@@ -477,6 +479,33 @@ describe('the helper that a call starts, which the mode ends when it comes on, a
     await expect(opening).rejects.toBeInstanceOf(ReadOnlyError);
     expect(started).not.toHaveBeenCalled();
     expect(watch.refused()).toBe(true);
+  });
+
+  it('says read-only mode refused, and changed nothing, for a browser that it was switched on while looking for', async () => {
+    const state = { readOnly: false };
+    let found: (there: boolean) => void = () => undefined;
+    const opener = createBrowserOpener({
+      logger: silentLogger,
+      platform: 'win32',
+      env: { ProgramFiles: 'C:\\Program Files' },
+      exists: () => new Promise<boolean>((resolve) => (found = resolve)),
+      spawnDetached: vi.fn(() => Promise.resolve()),
+    });
+    const services = createFakeServices();
+    services.ui.openExternal = vi.fn((url, browser, options) =>
+      opener.open(browser!, url, options),
+    );
+    const watch = watchReadOnly(services, () => state.readOnly);
+    const opening = watch.services.ui.openExternal('https://a.example/', 'brave', {
+      signal: new AbortController().signal,
+    });
+    state.readOnly = true;
+    // Longer than the watch of the mode takes to see it, so that its signal has ended.
+    await new Promise((done) => setTimeout(done, 60));
+    found(true);
+    await expect(opening).rejects.toBeInstanceOf(ReadOnlyError);
+    expect(watch.refused()).toBe(true);
+    expect(watch.changed()).toBe(false);
   });
 
   it('gives the signal of a close in its options, with what else the caller asked for, and ends it too', async () => {

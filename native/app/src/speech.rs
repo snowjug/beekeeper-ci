@@ -155,7 +155,6 @@ impl Speech {
     }
 
     /// What Whisper makes of a recording at 16 kHz, in the language of the settings: the text and its language.
-    #[allow(dead_code)] // For the listening, which has no caller until voice.rs.
     pub fn reread(&self, samples: &[f32], settings: &Value) -> Option<(String, String)> {
         if !self.engine.can_hear() {
             return None;

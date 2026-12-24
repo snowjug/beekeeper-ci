@@ -11,13 +11,14 @@ use beekeeper_core::actions::{
     counted_down, forget, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
+use beekeeper_core::circle::save_image;
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::context::Recent;
 use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::studio::{
-    Captures, Delivered, Delivery, Dismiss, Preview, Session, capture_folder, save_chosen,
-    take_picture,
+    Captures, Delivered, Delivery, Dismiss, Preview, Session, cancellation, capture_folder,
+    save_chosen, take_picture,
 };
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -1258,6 +1259,65 @@ fn a_preview_that_never_came_keeps_nothing_once_cancelled() {
 }
 
 #[test]
+fn stop_cancels_what_a_preview_on_screen_has_still_to_write_but_closing_it_does_not() {
+    let settings = json!({ "capture": { "autoCopy": true } });
+    // The preview comes up while another copy has the clipboard's turn; "stop" or its closing comes before that ends.
+    let deliver = |stop_it: bool| {
+        let fake = Fake::default();
+        let captures = Captures::default();
+        let stops = Stops::default();
+        let stop = stops.confirmed();
+        let asked = captures.ask();
+        let shown = AtomicBool::new(false);
+        let ended = || stop.ended() || captures.ended(asked);
+        let cancelled = cancellation(&stop, &shown, &ended);
+        let delivery = Delivery {
+            settings: &settings,
+            platform: &fake,
+            captures: &captures,
+            asked,
+            read_only: &|| false,
+            ended: &cancelled,
+        };
+        let delivered = std::thread::scope(|threads| {
+            let (held, holding) = std::sync::mpsc::channel();
+            let (up, coming_up) = std::sync::mpsc::channel::<()>();
+            let (captures, stops) = (&captures, &stops);
+            threads.spawn(move || {
+                captures.copy_if(
+                    || true,
+                    || {
+                        held.send(()).unwrap();
+                        coming_up.recv().unwrap();
+                        if stop_it {
+                            stops.stop();
+                        } else {
+                            captures.close();
+                        }
+                    },
+                );
+            });
+            delivery.previewed(&small_picture(), Some("Shot"), || {
+                holding.recv().unwrap();
+                shown.store(true, Ordering::SeqCst);
+                up.send(()).unwrap();
+                Preview::Shown
+            })
+        });
+        (delivered, fake.log.into_inner())
+    };
+    assert_eq!(deliver(true), (Delivered::Ended, Vec::<String>::new()));
+    let kept = Delivered::Kept {
+        saved: Some("/pictures/Shot.png".into()),
+        unsaved: false,
+    };
+    assert_eq!(
+        deliver(false),
+        (kept, vec!["copy".into(), "save Shot".into()])
+    );
+}
+
+#[test]
 fn a_capture_cancelled_while_it_waits_for_the_clipboard_is_not_copied() {
     let captures = Captures::default();
     let cancelled = AtomicBool::new(false);
@@ -1304,6 +1364,19 @@ fn a_capture_cancelled_while_it_waits_for_the_clipboard_is_not_copied() {
         );
     });
     assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+}
+
+#[test]
+fn circle_saves_its_picture_in_pictures_not_in_the_screenshot_folder() {
+    let fake = Fake::default();
+    let now = chrono::NaiveDate::from_ymd_opt(2026, 6, 15)
+        .and_then(|day| day.and_hms_opt(10, 30, 5))
+        .unwrap();
+    let path = save_image(&fake, &small_picture().png, now).unwrap();
+    assert_eq!(path, "/pictures/Circle-2026-06-15-10-30-05.png");
+    assert_eq!(*fake.log.borrow(), ["save Circle-2026-06-15-10-30-05"]);
+    // Capture Studio's folder, which may be set elsewhere, is not where it goes.
+    assert_eq!(fake.studio_saves.get(), 0);
 }
 
 #[test]

@@ -1,8 +1,6 @@
 //! What is said to the bar, heard by the app itself: the microphone that the wake word shares, a streaming recogniser
 //! with hot words, and an end of speech that depends on what was said (`beekeeper_core::listening`). The glue of the bar
 //! (voice.rs) and of dictation ask for a listening and are told its words as they come.
-// Until the bar asks to listen (voice.rs), most of this has no caller: drop this then.
-#![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -13,11 +11,10 @@ use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::Platform;
 use beekeeper_core::apps::site_names;
-use beekeeper_core::commands::{self, Context};
 use beekeeper_core::hotwords::hotwords;
 use beekeeper_core::listener::Audio;
-use beekeeper_core::listening::{Event, Listening, to_16k};
-use beekeeper_core::pace::{Pace, pace};
+use beekeeper_core::listening::{Event, Listening, judge, to_16k};
+use beekeeper_core::pace::Pace;
 use beekeeper_core::packs::Packs;
 use beekeeper_core::speech::{LISTENING_PACK, listening_catalog};
 use beekeeper_platform::{Https, SystemPlatform};
@@ -25,7 +22,6 @@ use beekeeper_speech::engine::threads;
 use beekeeper_speech::hub::{Device, Hub, Recording, Tap};
 use beekeeper_speech::online::Online;
 use chrono::{Local, Utc};
-use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
 pub use beekeeper_core::listening::Mode;
@@ -43,8 +39,11 @@ const WAKE_WAITS: Duration = Duration::from_secs(3);
 /// The longest recording that is read again (Whisper takes 30 s).
 const LONGEST_REREAD: usize = 30 * 16_000;
 
+// The bar's glue (voice.rs) calls `available`, `start` and `finish`; the `allow`s go once it does.
+
 /// What a listening says of itself. It ends with one `Final`, `Nothing` or `Failed`; a dictation gives a `Final` for each
 /// phrase until it is finished or cancelled.
+#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Heard {
     /// The loudness, 0..1.
@@ -70,6 +69,7 @@ pub struct Session(Arc<AtomicU8>);
 
 impl Session {
     /// Ends it now (push-to-talk let go, the microphone button): what was said is still read.
+    #[allow(dead_code)]
     pub fn finish(&self) {
         let _ = self
             .0
@@ -215,6 +215,7 @@ pub fn warm(app: &AppHandle) {
 }
 
 /// Whether the app can listen itself under these settings; where it can't, the page records and Whisper reads.
+#[allow(dead_code)]
 pub fn available(app: &AppHandle) -> bool {
     let settings = app.state::<Shell>().settings();
     let voice = &settings["voice"];
@@ -225,6 +226,7 @@ pub fn available(app: &AppHandle) -> bool {
 }
 
 /// Listens, and tells `heard` of it on its own thread, which must not be kept waiting.
+#[allow(dead_code)]
 pub fn start(app: &AppHandle, mode: Mode, heard: impl Fn(Heard) + Send + 'static) -> Session {
     let control = Arc::new(AtomicU8::new(RUN));
     let session = Session(Arc::clone(&control));
@@ -276,7 +278,7 @@ fn run(
     let (audio, rate, _guard) = ears.tap(CHUNK_MS, back)?.split();
     let mut listening = Listening::new(mode, stream);
     let mut said = Vec::new();
-    let judge = |words: &str| judge(mode, words);
+    let judge = |words: &str| judge_now(mode, words);
     let mut heard_first = false;
     let mut looked = Instant::now();
     let mut levels = 0u32;
@@ -348,24 +350,8 @@ fn run(
 }
 
 /// What the words so far are, for how long their end is waited for.
-fn judge(mode: Mode, words: &str) -> (Pace, bool) {
-    if mode == Mode::Answer {
-        // Whatever answers is short: it waits as a command that may go on.
-        return match pace(words, None, &Value::Null) {
-            Pace::Unfinished => (Pace::Unfinished, false),
-            _ => (Pace::Soon, false),
-        };
-    }
-    let context = Context {
-        now: Utc::now().timestamp_millis(),
-        zone: &Local,
-        heard: true,
-        turns: &[],
-    };
-    match commands::parse(words, &context) {
-        Some(intent) => (pace(words, Some(intent.id), &intent.slots), true),
-        None => (pace(words, None, &Value::Null), false),
-    }
+fn judge_now(mode: Mode, words: &str) -> (Pace, bool) {
+    judge(mode, words, Utc::now().timestamp_millis(), &Local)
 }
 
 /// The words of a request: what was streamed, unless it may not be English and is no command, which Whisper reads
@@ -373,7 +359,7 @@ fn judge(mode: Mode, words: &str) -> (Pace, bool) {
 fn settle(app: &AppHandle, words: &str, audio: &[f32]) -> (String, String) {
     let settings = app.state::<Shell>().settings();
     if settings["voice"]["language"] != "en"
-        && !judge(Mode::Command, words).1
+        && !judge_now(Mode::Command, words).1
         && let Some(again) = app.state::<Speech>().reread(audio, &settings)
     {
         return again;
