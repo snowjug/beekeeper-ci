@@ -4,7 +4,9 @@
 use std::ffi::{CStr, CString, c_char, c_float, c_int, c_void};
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
+#[cfg(any(windows, test))]
+use std::sync::{Mutex, PoisonError};
 
 use beekeeper_core::listener::{Engine, Recognizer as Recognize};
 use libloading::Library;
