@@ -3898,6 +3898,22 @@ its shortcut; the rest is by hand.
 6. Switch on Settings > Guardian > **Observe and answer, never act** and set Circle to Search's action to **Search the
    web**: circle text. No browser opens and nothing is copied; a sum is shown but not copied.
 
+## The Rust app: voice and dictation
+
+For the Rust preview (`native/`), with a real microphone and the listening model (it comes with a Whisper download or the
+wake word).
+
+1. Press Ctrl+Shift+Space and say "open notepad": the words show while you speak, and Notepad opens without a long wait
+   after you stop. Esc while it listens closes the bar, and Windows' microphone indicator goes off within a few seconds.
+2. Turn on push-to-talk, hold the shortcut, speak, let go: the request is sent at once.
+3. In a Notepad window press Alt+Shift+D and say two sentences with a short pause between them: the pill shows the words
+   and both are typed. Say "full", pause, "stop": a full stop is typed. Esc stops it while it types.
+4. Dictate a long sentence into a browser text box while the PC is busy: no character is missing or wrong.
+5. With the voice language English and dictation Auto, dictate in Hindi: it is typed in Hindi (the pill records it and
+   Whisper reads it).
+6. With only the listening model (no Whisper), turn on talking over answers, ask something and talk over the reply: the
+   bar goes on listening and offers no download.
+
 ## What PRIVACY.md says
 
 ### PV-01: What deleting the Beekeeper folder removes
