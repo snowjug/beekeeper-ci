@@ -44,6 +44,28 @@ opt-level = 3
 [profile.dev.package.bit-set]
 opt-level = 3
 
+# A screenshot is encoded as a PNG: unoptimised, the Windows capture test (a debug build) would time mostly that.
+[profile.dev.package.beekeeper-platform]
+opt-level = 2
+
+[profile.dev.package.flate2]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.crc32fast]
+opt-level = 3
+
+[profile.dev.package.simd-adler32]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 4
