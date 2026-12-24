@@ -22,10 +22,12 @@ two. It writes the file only to keep what its first-run screen or its tray is to
 | 5    | Start at sign-in (its tray)                     | done               |
 | 5    | Installer, updates                              | not yet            |
 
-The wake word wakes as often as the Electron app's on the same audio (97% of sayings; 7.5% of near-phrases; none in an
-hour of noise). It opens the bar listening, and is paused while the bar is open. It needs the small speech model (see
-[Speech models](#speech-models)), `libvosk` beside the program (or `BEEKEEPER_VOSK_LIB`), and uses the default
-microphone; it does not pause in battery saver. When it cannot listen, a notification says why.
+The wake word wakes as often as the Electron app's on the same audio (98% of synthesized sayings; 5.5% of near-phrases;
+none in 1.5 hours of read speech or an hour of noise), and a median 0.2 s after the phrase (0.26 s for 9 in 10; it was
+0.84 s): the phrase is read as soon as the words so far hold it and the speaker pauses or goes on. It opens the bar
+listening, and is paused while the bar is open. It needs the small speech model (see [Speech models](#speech-models)),
+`libvosk` beside the program (or `BEEKEEPER_VOSK_LIB`), and uses the default microphone; it does not pause in battery
+saver. When it cannot listen, a notification says why.
 
 Speech in and out use the Whisper and natural voice packs with the same sherpa-onnx as the Electron app's, which the
 program looks for beside itself (or `BEEKEEPER_SHERPA_LIB`); the voice makes the same audio as the Electron app's. The

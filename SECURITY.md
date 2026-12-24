@@ -1863,8 +1863,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - Speech runs on this PC: sherpa-onnx (2.0.1, loaded from beside the program or `BEEKEEPER_SHERPA_LIB`) with the packs
   that it or the Electron app downloaded and checked. A page's recording is taken only while the microphone is allowed,
   at most a minute of it, and is not kept or written anywhere.
-- The bar's page, and the first-run screen's microphone test, record only while the microphone is allowed; they are given
-  no camera and no screen. Switching the microphone off hides the bar and loads these pages anew, which ends a recording.
+- A page is given the microphone only while it is allowed and you see it listen: the bar while it is shown, the
+  dictation pill while a dictation records, and the first-run screen's microphone test; never a camera or the screen.
+  The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded, so nothing it records
+  outlives the dictation. Switching the microphone off hides the bar and loads these pages anew, which ends a recording.
 - Dictation types only into the window that had the keyboard when it started, never into Beekeeper, stops when that
   changes or the microphone is switched off, and waits for the shortcut's keys to be let go; what it may not type is left
   on the clipboard (nothing once the microphone is off). It types into no elevated window, unless Beekeeper itself runs
