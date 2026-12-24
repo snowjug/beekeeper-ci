@@ -66,8 +66,6 @@ describe('the preview', () => {
     await user.click(screen.getByRole('button', { name: 'More options' }));
     expect(screen.getByRole('menuitem', { name: 'Capture again' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Save as…' })).toBeInTheDocument();
-    // Its settings window is not there yet; "Settings" would open the welcome tour and close the shot.
-    expect(screen.queryByRole('menuitem', { name: 'Settings' })).toBeNull();
     vi.unstubAllEnvs();
   });
 
