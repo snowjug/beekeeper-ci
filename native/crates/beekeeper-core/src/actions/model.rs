@@ -122,7 +122,7 @@ impl Doing {
         if harmless && let Some(card) = outcome.cards.first_mut() {
             card["danger"] = json!(false);
         }
-        self.done.push((last, outcome));
+        self.done.push((last, proposed(outcome)));
     }
 }
 
@@ -201,9 +201,10 @@ fn act((name, args): (String, Value), text: &str, settings: &Value, run: &Run, d
         Say::Run if doing.waiting.is_empty() || !changes(intent.id, &intent.slots) => {
             let refused = held && changes(intent.id, &intent.slots);
             if record(&intent, if refused { "refused" } else { "run" }, run) {
-                answer(text, Some(&intent), run)
+                let done = answer(text, Some(&intent), run);
+                if refused { proposed(done) } else { done }
             } else {
-                unrecorded(run)
+                proposed(unrecorded(run))
             }
         }
         Say::Run | Say::Ask => {
@@ -213,14 +214,21 @@ fn act((name, args): (String, Value), text: &str, settings: &Value, run: &Run, d
         }
         Say::Suggest => {
             record(&intent, "suggested", run);
-            suggested(&intent, run)
+            proposed(suggested(&intent, run))
         }
         Say::Refuse => {
             record(&intent, "refused", run);
-            refused(&intent, run)
+            proposed(refused(&intent, run))
         }
     };
     doing.done.push((intent, outcome));
+}
+
+/// A step that was not carried out (asked about, refused or only suggested): a follow-up never points at it, so that
+/// "open that in brave" does not do what was never agreed to.
+fn proposed(mut outcome: Outcome) -> Outcome {
+    outcome.context.get_or_insert_with(|| json!({}))["proposed"] = json!(true);
+    outcome
 }
 
 /// Writes down a step of a model (never its words); false when that could not be done.

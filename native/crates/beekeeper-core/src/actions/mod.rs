@@ -412,9 +412,9 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     // Taken first: forgetting while this runs, even while its words are read, leaves nothing of it.
     let conversation = lock(machine.recent).cleared();
     let turns = lock(machine.turns).clone();
-    // "open that in brave" is answered with what "that" was written out; the history keeps the words that were asked.
-    let written = context::refer_back(asked, &turns, machine.now);
-    let text = written.as_deref().unwrap_or(asked);
+    // "open that in brave" is the earlier command again: what it was about stays data, never words to be read.
+    let pointed = context::refer_back(asked, &turns, machine.now);
+    let text = asked;
     // Kept only when saving was on as the request began and is on as it ends, and nothing was cleared meanwhile.
     let kept_at_start = (machine.keeps_history)();
     let cleared = lock(machine.history).cleared();
@@ -429,8 +429,14 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     if let Some(answer) = remembered(asked, settings, &context, &read_only, machine) {
         return Ok(answer);
     }
+    // A button does one thing and a follow-up points at one command: what they name is never split into more, as a search
+    // may hold "then delete last note".
+    let single = pointed.is_some() || matches!(source, "chip" | "circle");
     // Hindi and Hinglish are read in their English rewriting (`english`); the model and the search get the words as said.
-    let (mut intent, english) = commands::understand(text, &context);
+    let (mut intent, english) = match pointed {
+        Some(intent) => (Some(intent), None),
+        None => commands::understand(text, &context),
+    };
     let read = english.as_deref().unwrap_or(text);
     let run = Run {
         conversation,
@@ -438,13 +444,14 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     };
     let rewritten_private = english.is_some() && commands::this_pc::keeps_said(text);
     // "search for cats and close Discord" does both. A rewriting may drop words that keep it all to this PC.
-    let two = (!rewritten_private)
+    let two = (!single && !rewritten_private)
         .then(|| steps::search_and_step(read, intent.as_ref(), &context))
         .flatten()
         .filter(|compound| compound.is_meant(&run));
     // "mute and lock my pc" does both too: the parts are split from the words as said, each read as it is.
     let several = match two {
         Some(_) => None,
+        None if single => None,
         None => steps::in_turn(text, intent.as_ref(), &context, &run),
     };
     let before = machine.revisions();
