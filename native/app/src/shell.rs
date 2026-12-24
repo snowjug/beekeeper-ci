@@ -422,7 +422,8 @@ fn show_view(app: &AppHandle, source: &str, view: Option<&str>) {
 
 pub fn hide(app: &AppHandle, reason: HideReason) {
     let shell = app.state::<Shell>();
-    let Some(turn) = lock(&shell.bar).hide() else {
+    let busy = shell.busy();
+    let Some(turn) = lock(&shell.bar).hide(busy) else {
         return;
     };
     send(

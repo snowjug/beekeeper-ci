@@ -160,7 +160,7 @@ pub struct Bar {
     /// While such a page is hidden: since when, and since when no reply keeps it.
     hidden_since: Option<u64>,
     idle_since: Option<u64>,
-    /// Whether a reply was on its way when the window went: only such a one may be said unseen.
+    /// Whether a reply was on its way when it was hidden: only such a one may be said unseen.
     expects_reply: bool,
     /// Hidden by a stop.
     stopped: bool,
@@ -182,13 +182,15 @@ impl Bar {
     }
 
     /// Some when it was up: the page is then told, and the window hidden once it says so, or when the fallback passes and
-    /// `still_hides` takes the number given here.
-    pub fn hide(&mut self) -> Option<u64> {
+    /// `still_hides` takes the number given here. `reply_on_its_way` is asked now, before the page is told: what it says
+    /// of speaking afterwards keeps it only when a reply was coming.
+    pub fn hide(&mut self, reply_on_its_way: bool) -> Option<u64> {
         if !self.visible {
             return None;
         }
         self.visible = false;
         self.pinned = false;
+        self.expects_reply = reply_on_its_way;
         self.turn += 1;
         Some(self.turn)
     }
@@ -231,10 +233,7 @@ impl Bar {
         if self.visible || !self.recorded {
             return None;
         }
-        let hidden = *self.hidden_since.get_or_insert_with(|| {
-            self.expects_reply = busy;
-            now
-        });
+        let hidden = *self.hidden_since.get_or_insert(now);
         let busy = busy && self.expects_reply;
         self.idle_since = (!busy).then(|| self.idle_since.unwrap_or(now));
         let settled = self.stopped

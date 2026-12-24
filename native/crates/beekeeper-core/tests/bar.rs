@@ -111,8 +111,8 @@ fn a_loss_of_focus_hides_it_only_when_it_is_up_unpinned_and_not_just_shown() {
     assert!(bar.blur_hides(1_000 + BLUR_GRACE_MS));
     bar.set_pinned(true);
     assert!(!bar.blur_hides(5_000));
-    assert!(bar.hide().is_some());
-    assert!(bar.hide().is_none());
+    assert!(bar.hide(false).is_some());
+    assert!(bar.hide(false).is_none());
     bar.show(9_000);
     assert!(
         bar.blur_hides(9_000 + BLUR_GRACE_MS),
@@ -124,11 +124,11 @@ fn a_loss_of_focus_hides_it_only_when_it_is_up_unpinned_and_not_just_shown() {
 fn the_fallback_of_a_hide_does_nothing_once_the_bar_was_shown_or_hidden_again() {
     let mut bar = Bar::default();
     bar.show(0);
-    let first = bar.hide().expect("it was up");
+    let first = bar.hide(false).expect("it was up");
     assert!(bar.still_hides(first));
     bar.show(100);
     assert!(!bar.still_hides(first));
-    let second = bar.hide().expect("it was up");
+    let second = bar.hide(false).expect("it was up");
     assert!(
         !bar.still_hides(first),
         "the newer leaving has its own time"
@@ -142,7 +142,7 @@ fn a_hidden_page_that_recorded_is_loaded_anew_once_its_reply_is_done() {
     bar.show(0);
     bar.gave_microphone();
     assert_eq!(bar.renewal(10, true), None, "it is shown");
-    bar.hide();
+    bar.hide(true);
     assert_eq!(bar.renewal(100, true), Some(false), "a reply is on its way");
     assert_eq!(bar.renewal(5_000, false), Some(false), "it may be said yet");
     assert_eq!(bar.renewal(5_000 + REPLY_SETTLE_MS, false), Some(true));
@@ -150,7 +150,7 @@ fn a_hidden_page_that_recorded_is_loaded_anew_once_its_reply_is_done() {
     // One that is always busy does not keep its page for ever.
     bar.show(9_000);
     bar.gave_microphone();
-    bar.hide();
+    bar.hide(true);
     assert_eq!(bar.renewal(10_000, true), Some(false));
     assert_eq!(bar.renewal(10_000 + RENEW_AT_MOST_MS, true), Some(true));
     // A window that did not come up is not up: nothing may record there (c-sec 042621 F3).
@@ -164,13 +164,14 @@ fn a_stop_or_a_reply_claimed_unseen_does_not_keep_a_page_that_recorded() {
     let mut bar = Bar::default();
     bar.show(0);
     bar.gave_microphone();
-    bar.hide();
-    assert_eq!(bar.renewal(100, false), Some(false), "it may be said yet");
-    // Nothing was on its way when it went: speaking that the page tells of since does not keep it.
+    bar.hide(false);
+    // Nothing was on its way when it went: speaking that the page tells of from then on does not keep it, not even
+    // before its first renewal.
+    assert_eq!(bar.renewal(100, true), Some(false), "it may be said yet");
     assert_eq!(bar.renewal(100 + REPLY_SETTLE_MS, true), Some(true));
     bar.show(10_000);
     bar.gave_microphone();
-    bar.hide();
+    bar.hide(true);
     bar.stop();
     assert_eq!(
         bar.renewal(10_001, true),
