@@ -30,7 +30,8 @@ shortcut, the tray and the wake word open the bar listening, where a Whisper pac
 is listened to for its answer; push-to-talk sends the words when the shortcut is let go. Dictation (its shortcut, the
 tray item or "start dictation") types into the window that has the keyboard on Windows and X11, and copies on macOS and
 Wayland; its paste method types too. Into a window of an elevated program (on X11, of root's or another user's) it types
-nothing and copies instead. ElevenLabs and Azure are not there yet.
+nothing and copies instead, unless on Windows Beekeeper itself runs as administrator. Esc stops it also while it types
+(the Electron app finishes typing). ElevenLabs and Azure are not there yet.
 
 ## The first-run screen
 

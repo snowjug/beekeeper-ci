@@ -20,7 +20,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
-use crate::typing::{TypingSystem, releases};
+use crate::typing::{TypingSystem, kept_out, releases};
 
 /// Events sent at once, and the pause between two batches so that slow apps keep up.
 const BATCH: usize = 64;
@@ -123,7 +123,7 @@ impl TypingSystem for WindowsTyping {
     }
 
     fn blocks_input(&mut self, target: &Target) -> bool {
-        elevated(target.pid) == Some(true) && elevated(std::process::id()) != Some(true)
+        kept_out(elevated(target.pid), elevated(std::process::id()))
     }
 
     fn type_text(&mut self, text: &str, go_on: &dyn Fn() -> bool) -> usize {

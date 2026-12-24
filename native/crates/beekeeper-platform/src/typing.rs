@@ -58,11 +58,27 @@ pub fn press_each<K>(
     Some(())
 }
 
+/// Whether nothing is typed into a window whose program runs elevated as `target` says, Beekeeper's own being `own` (none
+/// where that cannot be asked): Windows drops the keys of a program that is not elevated for an elevated one. Run as
+/// administrator, Beekeeper types into it as any program run so does.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn kept_out(target: Option<bool>, own: Option<bool>) -> bool {
+    target == Some(true) && own != Some(true)
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
 
     use super::*;
+
+    #[test]
+    fn an_elevated_window_is_kept_from_an_unelevated_beekeeper_only() {
+        assert!(kept_out(Some(true), Some(false)));
+        assert!(kept_out(Some(true), None));
+        assert!(!kept_out(Some(true), Some(true)));
+        assert!(!kept_out(Some(false), Some(false)));
+    }
 
     #[test]
     fn nothing_more_of_a_batch_is_pressed_once_told_to_stop() {
