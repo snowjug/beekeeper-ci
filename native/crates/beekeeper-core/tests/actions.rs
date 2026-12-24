@@ -82,7 +82,8 @@ impl Platform for Fake {
     fn brightness(&self) -> Result<Option<u8>, SystemError> {
         Ok(None)
     }
-    fn set_brightness(&self, _: u8) -> Result<u8, SystemError> {
+    fn set_brightness(&self, percent: u8) -> Result<u8, SystemError> {
+        self.note(format!("brightness {percent}"));
         Err(SystemError::new(ErrorKind::Unsupported, "no"))
     }
     fn battery(&self) -> Result<Battery, SystemError> {
@@ -857,6 +858,15 @@ fn a_how_to_search_deletes_no_note_and_searches_only_the_question() {
     assert_eq!(searched["cards"][1]["title"], "I only searched");
     let listed = send(&fake, &kept, "show my notes", &json!({}));
     assert!(listed.to_string().contains("buy milk"), "{listed}");
+}
+
+#[test]
+fn a_greeting_does_not_hide_a_said_for_set() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    send(&fake, &kept, "hey, said volume two thirty", &json!({}));
+    send(&fake, &kept, "hi said brightness to forty", &json!({}));
+    assert_eq!(*fake.log.borrow(), ["set 30", "brightness 40"]);
 }
 
 #[test]

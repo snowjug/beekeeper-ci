@@ -272,10 +272,10 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
             if bare == input.text || bare.is_empty() {
                 continue;
             }
+            // Read as words of their own: what a greeting hid ("hey, said volume …") is then read as at the start.
             let plain = Input {
                 raw: input.raw.clone(),
-                tokens: bare.split(' ').map(str::to_string).collect(),
-                text: bare,
+                ..normalize::normalize(&bare)
             };
             let again = read(&plain);
             if sure(&again) || again.as_ref().is_some_and(|(id, _)| waiting == Some(*id)) {
