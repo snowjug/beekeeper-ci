@@ -232,13 +232,25 @@ impl Ears {
     }
 }
 
-/// A recogniser that the person asked to download brings the live listening with it.
-pub fn asked(app: &AppHandle, input: &Value) {
-    if input["pack"]
+/// Whether the pages asked about a recogniser (the live listening comes with one).
+fn a_recogniser(input: &Value) -> bool {
+    input["pack"]
         .as_str()
         .is_some_and(|pack| pack.starts_with("whisper-"))
-    {
+}
+
+/// A recogniser that the person asked to download brings the live listening with it. Only after the request was found
+/// valid.
+pub fn asked(app: &AppHandle, input: &Value) {
+    if a_recogniser(input) {
         app.state::<Ears>().packs.ensure(LISTENING_PACK);
+    }
+}
+
+/// A paused recogniser download pauses the live listening's too, unless the wake word wants it.
+pub fn paused(app: &AppHandle, input: &Value) {
+    if a_recogniser(input) && app.state::<Shell>().settings()["voice"]["wakeWord"] != true {
+        app.state::<Ears>().packs.cancel(LISTENING_PACK);
     }
 }
 
