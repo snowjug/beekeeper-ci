@@ -66,7 +66,7 @@ use beekeeper_core::scroll::stitch::Frame;
 use beekeeper_core::studio::Captures;
 
 pub use clipboard::copy_text;
-pub use http::Https;
+pub use http::{Https, KeyCheck, check_key, ollama_models};
 pub use process::{holding, stopping};
 #[cfg(windows)]
 pub use windows::{borderless, composed, elevated, packaged_apps};

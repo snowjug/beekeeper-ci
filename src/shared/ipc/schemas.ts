@@ -28,6 +28,7 @@ import { historyEventSchemas, historyInvokeSchemas } from './areas/history.contr
 import { learnedEventSchemas, learnedInvokeSchemas } from './areas/learned.contract';
 import { liveEventSchemas, liveInvokeSchemas } from './areas/live.contract';
 import { listenEventSchemas, listenInvokeSchemas } from './areas/listen.contract';
+import { llmEventSchemas, llmInvokeSchemas } from './areas/llm.contract';
 import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract';
 import { paletteEventSchemas, paletteInvokeSchemas } from './areas/palette.contract';
 import { pluginsInvokeSchemas } from './areas/plugins.contract';
@@ -142,6 +143,7 @@ export const invokeSchemas = {
   ...pluginsInvokeSchemas,
   ...liveInvokeSchemas,
   ...listenInvokeSchemas,
+  ...llmInvokeSchemas,
   ...contextInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
@@ -343,6 +345,7 @@ export const eventSchemas = {
   ...workspacesEventSchemas,
   ...liveEventSchemas,
   ...listenEventSchemas,
+  ...llmEventSchemas,
   ...doctorEventSchemas,
   'theme:changed': out<Appearance>(),
   'settings:changed': out<SettingsView>(),

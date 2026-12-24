@@ -1,6 +1,7 @@
 import { app, clipboard, shell } from 'electron';
 import type { HistoryEntry } from '@shared/cards';
 import { failureFromWindow } from '@shared/failure';
+import type { LlmStatus } from '@shared/ipc/areas/llm.contract';
 import type { ConfirmResult, VoiceModelState } from '@shared/ipc/types';
 import type { ModelProgress } from '@shared/models';
 import type { SettingsPatch } from '@shared/settings';
@@ -327,6 +328,16 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   // The pages of this app listen themselves: only the Rust app listens for them.
   router.handle('voice:listen', () => null);
   router.handle('voice:endListen', () => undefined);
+  // Only the Rust app sets up the smart model this way; here it is set up in Settings > AI.
+  const noLocalModel = (): LlmStatus => ({
+    chosen: null,
+    localOnly: ctx.settings.get().ai.localOnly,
+    local: { state: 'unsupported', receivedBytes: 0, totalBytes: 0 },
+    ollama: [],
+  });
+  router.handle('llm:status', noLocalModel);
+  router.handle('llm:use', noLocalModel);
+  router.handle('llm:cancel', noLocalModel);
   router.handle('voice:wakeDetected', ({ phrase }) => {
     // Which phrase was heard: a wake that was heard for a phrase that has been changed since does not open the bar.
     ctx.wake.handleDetected({ phrase });

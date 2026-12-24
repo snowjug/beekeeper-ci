@@ -28,6 +28,7 @@ pub mod scroll;
 pub mod secret;
 pub mod security;
 pub mod settings;
+pub mod setup;
 pub mod speech;
 pub mod studio;
 pub mod text;
