@@ -158,6 +158,7 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Screenshot                                                | done, previewed in Capture Studio     |
 | Circle to Search                                          | partly (see below)                    |
 | Hindi and Hinglish requests                               | done (replies in English)             |
+| Plain ways to ask ("shut chrome down", "…, i'm leaving")  | done (not in the Electron app)        |
 | Everything else the Electron app has                      | not yet (a typed one is web searched) |
 
 Volume needs `wpctl` or `pactl` on Linux; brightness needs `brightnessctl` there, and macOS has none. Closing apps
