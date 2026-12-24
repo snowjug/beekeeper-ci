@@ -33,12 +33,22 @@ export interface NativeListening {
   failure(): string | null;
 }
 
-/** Asks the app to listen; null when it does not, and the page listens itself. `heard` is read first, at 16 kHz. */
+/** A microphone of the page's, at 16 kHz, that a listening takes as its ears: the one a voice cut an answer on. */
+export interface PageMic {
+  /** What it heard of it already; frames that come while the app is asked are added to it. */
+  heard: readonly Float32Array[];
+  mic: MicSession;
+}
+
+/**
+ * Asks the app to listen; null when it does not, and the page listens itself. With `from`, the app hears the page's
+ * microphone instead of its own: what was heard already, then each frame as it comes, until the listening is stopped.
+ */
 export async function listenNatively(
   bridge: Bridge<'assistant'>,
   mode: ListenMode,
   signal?: AbortSignal,
-  heard: readonly Float32Array[] = [],
+  from?: PageMic,
 ): Promise<NativeListening | null> {
   signal?.throwIfAborted();
   // What the app heard can come before its answer to the request does.
@@ -54,10 +64,11 @@ export async function listenNatively(
     take = () => undefined;
   };
   signal?.addEventListener('abort', drop, { once: true });
+  const first = from?.heard.length ?? 0;
   let answer: { session: number } | null = null;
   try {
-    const audio = heard.flatMap((frame) => Array.from(frame)).slice(0, 80_000);
-    answer = await bridge.invoke('voice:listen', audio.length > 0 ? { mode, audio } : { mode });
+    const audio = from?.heard.flatMap((frame) => Array.from(frame)).slice(0, 80_000);
+    answer = await bridge.invoke('voice:listen', audio ? { mode, audio } : { mode });
   } catch {
     // An app that does not listen itself yet.
   }
@@ -143,12 +154,23 @@ export async function listenNatively(
     signal.throwIfAborted();
   }
 
+  if (from) {
+    const feed = (samples: Float32Array): void => {
+      const audio = Array.from(samples);
+      void bridge.invoke('voice:feed', { session, audio }).catch(() => undefined);
+    };
+    // What came while the app was asked, then each frame as it comes.
+    from.heard.slice(first).forEach(feed);
+    from.mic.onSamples(feed);
+  }
+
   return {
     mic: {
       sampleRate: 16_000,
       readLevel: () => level,
       onSamples: () => undefined,
       stop: () => {
+        from?.mic.stop();
         // With a recogniser, its `finish` or `close` ends it: the words are still wanted after the microphone is let go.
         if (!owned) giveUp();
       },

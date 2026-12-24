@@ -28,6 +28,11 @@ fn plain_requests_are_read_without_a_model() {
         ("don't let me forget to pay the bill at 8 pm", "reminder"),
         ("is my laptop about to die", "battery"),
         ("turn the sound down a bit", "volume"),
+        ("lower the sound", "volume"),
+        ("turn the volume all the way up", "volume"),
+        ("brightness all the way down", "brightness"),
+        ("music chalu karo", "media"),
+        ("म्यूजिक चालू कर दो", "media"),
         ("bring up the word window", "window-control"),
         ("pull up youtube on brave and play lofi", "youtube"),
         ("lock the screen, i'm stepping away", "lock"),
@@ -47,6 +52,29 @@ fn plain_requests_are_read_without_a_model() {
             .1["text"],
         json!("Call Dr. Rao")
     );
+    for (say, wanted) in [
+        (
+            "turn down the sound",
+            json!({ "action": "step", "direction": "down" }),
+        ),
+        (
+            "raise the sound",
+            json!({ "action": "step", "direction": "up" }),
+        ),
+        (
+            "turn up the volume all the way",
+            json!({ "action": "set", "percent": 100 }),
+        ),
+        (
+            "volume all the way down",
+            json!({ "action": "set", "percent": 0 }),
+        ),
+    ] {
+        let (_, slots) = read(say).unwrap();
+        for (key, value) in wanted.as_object().unwrap() {
+            assert_eq!(&slots[key], value, "{say}: {slots}");
+        }
+    }
 }
 
 #[test]

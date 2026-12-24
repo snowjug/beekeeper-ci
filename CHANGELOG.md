@@ -16,13 +16,19 @@ All notable changes to Beekeeper are documented here. The format follows
   push-to-talk, dictation, and the first commands (time, weather, the daily briefing, definitions, calculations, unit
   conversions, volume, brightness, media keys, screenshots with Capture Studio (Share and Pin to screen; on Windows also
   Extract text and Hide sensitive info), also from its shortcut and the tray, and its scroll capture (Windows and Linux),
-  Circle to Search
-  (Windows reads its text), timers, alarms, reminders, notes, opening, closing and switching apps, websites, system info,
+  Circle to Search (with Ask about this; Windows reads its text), timers, alarms, reminders, notes, opening, closing and
+  switching apps, websites, system info,
   dark mode, shutting down, restarting and sleep, the Recycle Bin, settings pages, "what can you do", "repeat that" and
   "copy that"), the history with private sessions, saved workflows by their voice command, and arranging windows
   (Windows, while it is on). It understands Hindi and Hinglish requests ("गाना रोको", "volume badha do",
   "5 मिनट का टाइमर"), replying in English for now. Its tour and its bar can download the models it hears and speaks with
   (checked against pinned checksums), and it uses the Electron app's where that has them. A command that no rule reads
+  can go to a model (your own key, Ollama, or a small one on your PC), chosen in its first-run screen or Settings > AI,
+  which acts only while "Plan tasks" is on and as Guardian allows. A command you often say as it stands runs as soon as
+  you stop (read from your saved history, so private sessions and Clear forget it). A release adds its own installer
+  (`Beekeeper-Rust-Setup`), which takes the Electron app's place and updates itself. Much is not ported yet, and the
+  Electron installer still ships that app; what works and what does not is in [native/PARITY.md](native/PARITY.md).
+  Unit-tested and smoke-tested on Linux; not tried by a person.
   can go to a model (your own key, kept in the system's key store, Ollama, or a small one on your PC), chosen in its
   first-run screen or Settings > AI, which acts only while "Plan tasks" is on and as Guardian allows. A command you often
   say as it stands runs as soon as you stop (read from your saved history, so private sessions and Clear forget it). A
@@ -901,6 +907,10 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **"youtube kholo aur lofi chalao" plays lofi.** It searched YouTube for "kholo aur lofi chalao".
+- **"brave kholo aur youtube chalao" opens YouTube in Brave.** It opened Brave, and YouTube in the default browser.
+- **"Shut down in 30 minutes" no longer looks for an app called "in 30 minutes".** Beekeeper cannot shut down later yet;
+  the words go where other questions go.
 - **A link found by Circle to Search opens only web addresses.** A `mailto:` link could open a draft with a subject, copy recipients or a body that nobody had checked; e-mail addresses still open a draft to that address alone.
 - **A reminder from a date that Circle to Search found keeps the time zone and seconds written with it.** "2030-01-02T15:30+05:30" reminded at 15:30 of this PC's time.
 - **A blur no longer shows what it hides.** Cutting a picture through a blurred or pixelated part, or blurring at the edge of a screenshot, could leave the text readable.

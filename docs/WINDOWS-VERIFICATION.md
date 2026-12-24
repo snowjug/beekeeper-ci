@@ -3894,7 +3894,11 @@ Esc (`native/app/tests/windows_capture.rs`); the rest is by hand.
    Capture Studio. **Copy image** and **Search image** (Bing Visual Search) work.
 4. Circle an e-mail address, a web address, a date with a time and a sum: **Compose** opens the mail app with that address
    alone, the link opens, the reminder is set at that time, the sum is shown and copied.
-5. There is no **Ask about this** section and no **Translate here**; the settings' "Translate the text" opens Bing.
+5. With no model that reads pictures there is no **Ask about this** section; there is no **Translate here**, and the
+   settings' "Translate the text" opens Bing. Add one in Settings > AI with **Can see pictures** on (or Azure), circle
+   something and press **What is this?**: the answer streams in. Ask your own question; press Esc while it answers: the
+   overlay closes. With a monthly spending limit set and only a cloud model, it says that only a model on this PC can
+   look at pictures.
 6. Switch on Settings > Guardian > **Observe and answer, never act** and set Circle to Search's action to **Search the
    web**: circle text. No browser opens and nothing is copied; a sum is shown but not copied.
 

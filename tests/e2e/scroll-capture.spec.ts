@@ -150,7 +150,8 @@ async function withPicturesOfFailure(
     const to = (what: string, type = 'png') =>
       join(SHOTS, `scroll-${name}-failed-${test.info().retry}-${what}.${type}`);
     mkdirSync(SHOTS, { recursive: true });
-    writeFileSync(to('error', 'txt'), String((error as Error).stack ?? error));
+    // CI keeps only pictures from a test that passes on a retry: the error's text is named as one, to be kept too.
+    writeFileSync(to('error', 'txt.png'), String((error as Error).stack ?? error));
     if (existsSync(folder)) {
       readdirSync(folder).forEach((file, at) =>
         copyFileSync(join(folder, file), to(`taken-${at}`)),

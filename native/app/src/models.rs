@@ -314,14 +314,29 @@ impl Models {
         }
     }
 
-    /// The models that the smart path asks, best first (`llm::providers`): the app's own where its server is ready.
-    pub fn providers(&self, settings: &Value) -> Vec<Provider> {
+    /// The models that the smart path asks, best first (`llm::providers`): the app's own where its server is ready. One
+    /// that ended on its own (short of memory, or ended by another program) is started again.
+    pub fn providers(&self, app: &AppHandle, settings: &Value) -> Vec<Provider> {
+        let mut ended = false;
         let own = self.local.as_ref().and_then(|local| {
             let mut server = lock(&local.server);
             let running = server.running.as_mut()?;
-            running.running().then(|| local.provider(running))
+            if !running.running() {
+                server.running = None;
+                ended = true;
+                return None;
+            }
+            Some(local.provider(running))
         });
+        if ended {
+            self.follow(app, settings);
+        }
         llm::providers(settings, |name, address| self.keys.get(name, address), own)
+    }
+
+    /// The models that "Ask about this" may show a picture to (`llm::vision_providers`).
+    pub fn vision_providers(&self, settings: &Value) -> Vec<Provider> {
+        llm::vision_providers(settings, |name, address| self.keys.get(name, address))
     }
 
     /// The server ends with the app, also one that still loads.

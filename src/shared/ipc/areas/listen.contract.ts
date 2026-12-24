@@ -3,6 +3,8 @@ import { z } from 'zod';
 
 const out = <T>() => z.custom<T>();
 const session = z.number().int().positive();
+/** Audio at 16 kHz: at most 5 s of it at once. */
+const samples = z.array(z.number()).max(80_000);
 
 /**
  * `command`: a request, which ends at a pause. `answer`: the answer to a question. `held`: push-to-talk, which only
@@ -28,11 +30,15 @@ export const listenInvokeSchemas = {
   'voice:listen': {
     input: z.object({
       mode: z.enum(['command', 'answer', 'held']),
-      /** What the page heard already, at 16 kHz, of a voice that cut an answer: read before what comes. */
-      audio: z.array(z.number()).max(80_000).optional(),
+      /**
+       * The page is the microphone of it, after a voice cut an answer: what it heard of it already, read first, then what
+       * `voice:feed` brings. The app then opens none of its own, so that nothing falls between the two.
+       */
+      audio: samples.optional(),
     }),
     output: out<{ session: number } | null>(),
   },
+  'voice:feed': { input: z.object({ session, audio: samples }), output: z.void() },
   'voice:endListen': { input: z.object({ session, submit: z.boolean() }), output: z.void() },
 };
 

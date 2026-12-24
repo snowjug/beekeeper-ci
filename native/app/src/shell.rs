@@ -1263,7 +1263,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     updates::start(app);
     let asking = app.clone();
     app.state::<SystemPlatform>()
-        .models_with(move |settings| asking.state::<Models>().providers(settings));
+        .models_with(move |settings| asking.state::<Models>().providers(&asking, settings));
     let settings = app.state::<Shell>().settings();
     app.state::<Models>().follow(app, &settings);
     app.manage(listen::Ears::new(app, &models));

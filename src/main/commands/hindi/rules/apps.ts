@@ -1,4 +1,5 @@
 /** Rules for apps and the web: open / close an app or site, web search, YouTube. */
+import { findKnownSite } from '../../apps-web/sites';
 import type { Tok } from '../pipeline';
 import { NOISE, Utterance } from '../utterance';
 import { accounted, isStatement, nameOf, type Rule } from './common';
@@ -16,10 +17,50 @@ function browserOf(token: Tok): string | null {
   return token.text.toLowerCase() === 'edge' ? 'edge' : null;
 }
 
+const THEN: ReadonlySet<string> = new Set(['phir', 'fir', 'फिर']);
+
+/** The last word of "kholo", "khol ke" or "open karo aur phir" before what follows ("phir bhi …" is a title). */
+function pastGlue(u: Utterance, open: number): number {
+  let end = open;
+  for (;;) {
+    const next = u.toks[end + 1];
+    if (next === undefined) return end;
+    const then =
+      THEN.has(next.text.toLowerCase()) && !/^(?:bhi|भी)$/i.test(u.toks[end + 2]?.text ?? '');
+    if (!(NOISE.has(next.sym) || next.sym === 'AND' || next.sym === 'KA' || then)) return end;
+    end += 1;
+  }
+}
+
+/**
+ * "brave kholo aur youtube chalao", "chrome khol ke … search karo": the browser is opened for the web page or search that
+ * follows, so it is read as that in the browser. Not for another app ("chrome kholo aur notepad kholo" is two commands).
+ */
+function openedFirst(u: Utterance): { browser: string; rest: Utterance } | null {
+  const at = u.toks.findIndex((token) => browserOf(token) !== null);
+  const named = u.toks[at];
+  if (named === undefined) return null;
+  const open = BROWSER_WORD.test(u.toks[at + 1]?.text ?? '') ? at + 2 : at + 1;
+  if (u.toks[open]?.sym !== 'OPEN') return null;
+  const rest = u.toks.slice(pastGlue(u, open) + 1);
+  const site = (token: Tok): boolean => findKnownSite(token.payload ?? '') !== null;
+  const web = rest.some(
+    (t) => ['SEARCH', 'DOMAIN'].includes(t.sym) || (t.sym === 'APP' && site(t)),
+  );
+  if (!web || rest.some((token) => token.sym === 'APP' && !site(token))) return null;
+  const toks = [...u.toks.slice(0, at), ...rest];
+  return { browser: browserOf(named) ?? '', rest: new Utterance(toks) };
+}
+
 /** What `rule` reads of the words without "<browser> mein/par", in that browser; else what it reads of all of them. */
 const inBrowser =
   (rule: Rule): Rule =>
   (u) => {
+    const first = openedFirst(u);
+    if (first !== null) {
+      const read = rule(first.rest);
+      return read === null ? null : `${read} in ${first.browser}`;
+    }
     const placed = (index: number): number =>
       BROWSER_WORD.test(u.toks[index + 1]?.text ?? '') ? index + 2 : index + 1;
     // The first browser that a place follows: "firefox ke features chrome mein …" is Chrome.
@@ -153,12 +194,30 @@ const POINTS: ReadonlySet<string> = new Set([
   ...['वही', 'यही', 'वाला', 'वाली', 'वाले'],
 ]);
 
+/** "youtube kholo aur lofi chalao", "youtube khol ke gaane bajao": the site is opened to play what comes after. */
+function playedOnceOpen(u: Utterance, engineAt: number): string | null {
+  const openAt = u.toks.findIndex((token, index) => index > engineAt && token.sym === 'OPEN');
+  const between = u.toks.slice(engineAt + 1, openAt);
+  if (openAt < 0 || between.some((t) => !OBJECT_GLUE.includes(t.sym) && !NOISE.has(t.sym))) {
+    return null;
+  }
+  // What is played, not another app to start ("youtube kholo aur chrome chalao").
+  const after = u.toks.slice(openAt + 1);
+  const spoken = after.filter((token) => !NOISE.has(token.sym));
+  if (after.some((token) => token.sym === 'APP') || spoken[spoken.length - 1]?.sym !== 'PLAY') {
+    return null;
+  }
+  const query = queryOf(u, new Set([...u.toks.keys()].slice(0, pastGlue(u, openAt) + 1)));
+  return query === null ? null : `play ${query} on youtube`;
+}
+
 const searchWords: Rule = (u) => {
-  if (u.has('NO', 'PAST') || u.has('OPEN')) return null;
+  if (u.has('NO', 'PAST')) return null;
   const engineAt = u.toks.findIndex(
     (token) => token.sym === 'APP' && ['youtube', 'google', 'bing'].includes(token.payload ?? ''),
   );
   const engine = engineAt >= 0 ? u.toks[engineAt]?.payload : undefined;
+  if (u.has('OPEN')) return engine === 'youtube' ? playedOnceOpen(u, engineAt) : null;
   const used = new Set<number>(engineAt >= 0 ? [engineAt] : []);
   const points = (query: string): boolean =>
     query

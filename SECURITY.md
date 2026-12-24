@@ -1894,9 +1894,9 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   with something to say, holds this off, and the page's word that it speaks counts only for those. Switching the
   microphone off hides the bar and loads these pages anew at once, which ends a recording.
 - Where it can, the app hears the bar's requests and a dictation itself instead of their pages, with its own recogniser
-  on this PC: only while the bar is shown or the dictation runs. Hiding the bar, ending the dictation or switching the
-  microphone off ends it, and the microphone is let go of within a few seconds; the sound stays in memory and is not
-  kept.
+  on this PC: only while the bar is shown or the dictation runs. After a voice cuts a reply, the bar's page stays the
+  microphone and passes what it hears to the app. Hiding the bar, ending the dictation or switching the microphone off
+  ends it, and the microphone is let go of within a few seconds; the sound stays in memory and is not kept.
 - Dictation types only into the window that had the keyboard when it started, never into Beekeeper, stops when that
   changes or the microphone is switched off, and waits for the shortcut's keys to be let go; what it may not type is left
   on the clipboard (nothing once the microphone is off). It types into no elevated window, unless Beekeeper itself runs
@@ -1977,7 +1977,10 @@ the Electron app's (`native/PARITY.md`). Its boundary:
 - Circle to Search reads the picture of the screen on this PC. Its actions, the automatic one of the settings too, copy,
   save (into Pictures/Beekeeper), open Bing or a link, and set a reminder only as long as the overlay is open and no Esc
   or "stop" came since it was asked for; in read-only mode none of them does (a sum is still shown, not copied). A link
-  in the text opens only as a web address, an e-mail address only as a draft to that address alone.
+  in the text opens only as a web address, an e-mail address only as a draft to that address alone. **Ask about this**
+  sends the circled part and the question, with your standing instructions, to your model that can see pictures, only to
+  one on this PC while "Keep questions on this PC" is on or a monthly spending limit is set; the answer is only shown,
+  and Stop, closing the overlay or another question end it.
 - "Scroll capture" turns the mouse wheel only over the window of the picture, brought to the front, and takes only that
   window's part of the screen. It never scrolls a program of the built-in list (password managers, shells, the registry
   editor) or one that a rule says "never" (its title words matched as the Electron app matches them, and held to be
