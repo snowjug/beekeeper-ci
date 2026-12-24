@@ -88,6 +88,29 @@ macro_rules! said_name {
     };
 }
 
+/// Words that may stand between a name and its value: what follows them is judged.
+const LEAD_INS: &[&str] = &[
+    "a",
+    "an",
+    "the",
+    "my",
+    "our",
+    "your",
+    "his",
+    "her",
+    "their",
+    "this",
+    "that",
+    "now",
+    "just",
+    "actually",
+    "literally",
+    "simply",
+    "number",
+    "word",
+    "phrase",
+];
+
 /// A word that is said after a name without being its value ("my password is wrong").
 const NOT_VALUES: &[&str] = &[
     "a",
@@ -289,11 +312,21 @@ fn says_a_value(text: &str) -> bool {
                 let value = js::captures(pattern, &text[start..end])
                     .and_then(|groups| groups.get(1).copied().flatten())
                     .unwrap_or_default();
+                let value = after_lead_ins(value, &text[end..]);
                 let word = value.trim_end_matches(SENTENCE_MARKS).to_lowercase();
                 value.trim_end_matches(['.', ',']).chars().count() >= 3
                     && !NOT_VALUES.contains(&word.as_str())
             })
     })
+}
+
+/// The word said as the value: after the words that lead up to it ("the number 4821").
+fn after_lead_ins<'a>(first: &'a str, rest: &'a str) -> &'a str {
+    std::iter::once(first)
+        .chain(rest.split_whitespace())
+        .take(4)
+        .find(|word| !LEAD_INS.contains(&word.to_lowercase().as_str()))
+        .unwrap_or_default()
 }
 
 /// Whether the text, as a person reads it, has a token, a header or a name of a credential with its value.

@@ -2568,9 +2568,18 @@ fn a_rung_alarm_and_short_answers_are_understood() {
         "stop the alarm",
         "stop the alarm now",
         "hey, stop the alarm",
+        "Please Beekeeper, stop the alarm",
+        "stop the alarm, now",
+        "stop the alarm please now",
+        "alright, Hey Beekeeper, snooze",
     ] {
         let quiet = send(&fake, &kept, stop, &json!({}));
-        assert_eq!(quiet["cards"][0]["title"], "No alarm is ringing", "{stop}");
+        let title = if stop.ends_with("snooze") {
+            "I can't snooze"
+        } else {
+            "No alarm is ringing"
+        };
+        assert_eq!(quiet["cards"][0]["title"], title, "{stop}");
     }
     for (answer, minutes) in [("five", 5), ("hey, five", 5), ("ten minutes now", 10)] {
         send(&fake, &kept, "set a timer", &json!({}));
@@ -3653,6 +3662,16 @@ fn windows_are_arranged_while_that_is_on() {
     assert_eq!(
         fake.log.take(),
         [half(2, 0), half(2, 0), half(1, 960), "undo".to_string()]
+    );
+
+    // "show desktop" needs no switch, and can be put back.
+    let shown = send(&fake, &kept, "show desktop", &json!({}));
+    assert_eq!(shown["cards"][0]["title"], "Showing the desktop", "{shown}");
+    let back = shown["cards"][0]["actions"][0]["text"].as_str().unwrap();
+    send_from(&fake, &kept, "chip", back, &json!({}));
+    assert_eq!(
+        fake.log.take(),
+        ["move 1 Minimize", "move 2 Minimize", "undo"]
     );
 
     let locked = json!({ "tools": { "windows": true }, "guardian": { "readOnly": true } });
