@@ -96,9 +96,10 @@ What no command reads goes to the model chosen in the first-run screen or Settin
 (downloaded once, about 1.7 GB), your key for OpenAI, Gemini, Claude or Azure, an Ollama on this PC, or none. While the
 model on this PC is chosen, or "Keep questions on this PC" is on, no model off this PC is asked and no search is opened
 for words that nothing read. With the toggle on, a model's call sends nothing off the PC; with the model on this PC,
-what a model would send (a search, a video, a place, a page) is asked about first, with the words in the question. The
-setup's **Do what you ask** (`ai.agentEnabled`) lets the model act through Guardian, asking about each step or only the
-risky ones.
+what a model would send (a search, a video, a place, a page) is asked about first, with the words in the question; a
+weather question with no place names the saved city, or says that it finds the PC from its internet address. The setup's
+**Do what you ask** (`ai.agentEnabled`) lets the model act through Guardian, asking about each step or only the risky
+ones.
 
 ## Speech models
 
