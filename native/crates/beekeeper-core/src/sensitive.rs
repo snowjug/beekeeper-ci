@@ -3,8 +3,6 @@
 //! and what is written after "password:", "otp", "cvv" and the like. It leans to finding too much, as each box is looked
 //! over before anything is blurred.
 
-use std::cmp::Reverse;
-
 use serde_json::{Value, json};
 
 use crate::bar::Rect;
@@ -371,20 +369,24 @@ fn labelled_secrets(spans: &[Span]) -> Vec<Match> {
     secrets
 }
 
-/// The matches that overlap none of a kind that wins over theirs, in the order they are written.
+/// Matches that overlap become one that covers them all, of the kind that wins among them: an e-mail address inside a
+/// password does not leave the rest of the password uncovered.
 fn resolve(mut matches: Vec<Match>) -> Vec<Match> {
-    matches.sort_by_key(|found| (found.kind, found.start, Reverse(found.end - found.start)));
-    let mut accepted: Vec<Match> = Vec::new();
+    matches.sort_by_key(|found| (found.start, found.kind));
+    let mut merged: Vec<Match> = Vec::new();
     for candidate in matches {
-        if !accepted
-            .iter()
-            .any(|other| candidate.start < other.end && other.start < candidate.end)
-        {
-            accepted.push(candidate);
+        match merged.last_mut() {
+            Some(last) if candidate.start < last.end => {
+                if candidate.kind < last.kind {
+                    last.kind = candidate.kind;
+                    last.label = candidate.label;
+                }
+                last.end = last.end.max(candidate.end);
+            }
+            _ => merged.push(candidate),
         }
     }
-    accepted.sort_by_key(|found| found.start);
-    accepted
+    merged
 }
 
 /// The line's text, its words a space apart, and where each lies in it.

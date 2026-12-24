@@ -313,15 +313,27 @@ function overlaps(a: Match, b: Match): boolean {
   return a.start < b.end && b.start < a.end;
 }
 
+/**
+ * Matches that overlap become one that covers them all, of the kind that wins among them: an e-mail address inside a
+ * password does not leave the rest of the password uncovered.
+ */
 function resolve(matches: readonly Match[]): Match[] {
-  const ordered = [...matches].sort(
-    (a, b) => a.priority - b.priority || a.start - b.start || b.end - b.start - (a.end - a.start),
-  );
-  const accepted: Match[] = [];
+  const ordered = [...matches].sort((a, b) => a.start - b.start || a.priority - b.priority);
+  const merged: Match[] = [];
   for (const candidate of ordered) {
-    if (!accepted.some((existing) => overlaps(existing, candidate))) accepted.push(candidate);
+    const last = merged[merged.length - 1];
+    if (!last || !overlaps(last, candidate)) {
+      merged.push(candidate);
+      continue;
+    }
+    const winner = candidate.priority < last.priority ? candidate : last;
+    merged[merged.length - 1] = {
+      ...winner,
+      start: last.start,
+      end: Math.max(last.end, candidate.end),
+    };
   }
-  return accepted.sort((a, b) => a.start - b.start);
+  return merged;
 }
 
 function spansOf(line: SensitiveLine): { text: string; spans: WordSpan[] } {

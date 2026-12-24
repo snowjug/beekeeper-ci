@@ -3923,6 +3923,9 @@ For the Rust preview (`native/`); CI opens and photographs it on real Windows, t
    the blurred picture on the clipboard. **Photo assist > Extract text** shows the page's text.
 2. Switch on Settings > Guardian > **Black out sensitive programs**, and lay a KeePass (or PowerShell) window partly over
    a browser. A screenshot, Circle to Search and a scroll capture of the browser all show that window black.
+3. **Share > Copy as file** pastes into Explorer as a file; **Open with…** shows Windows' list of apps (and says it could
+   not open it while Beekeeper runs as administrator); **Email…** opens the mail app, and Ctrl+V pastes the picture into
+   the message. **Photo assist > Extract text**, then **Search web**, opens Bing with the text.
 
 ## What PRIVACY.md says
 

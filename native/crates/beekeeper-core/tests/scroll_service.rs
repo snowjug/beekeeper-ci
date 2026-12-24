@@ -79,8 +79,10 @@ struct Desk {
     retitled_when_refused: bool,
     /// The window on top, and in front.
     on_top: Rc<Cell<u64>>,
-    /// A password manager lies over the top left of the window.
-    over: bool,
+    /// A password manager lies over this part of the screen.
+    over: Option<Area>,
+    /// The settings are switched to these while the picture of this number is taken.
+    switch_in_grab: Option<(usize, Value)>,
 }
 
 impl Desk {
@@ -107,7 +109,8 @@ impl Desk {
             secret_from: None,
             retitled_when_refused: false,
             on_top: Rc::new(Cell::new(7)),
-            over: false,
+            over: None,
+            switch_in_grab: None,
         }
     }
 
@@ -153,17 +156,12 @@ impl ScrollSystem for Desk {
     fn screen(&mut self) -> Result<Screen, String> {
         self.looked.set(true);
         let mut windows = vec![self.window()];
-        if self.over {
+        if let Some(bounds) = self.over {
             let over = ScreenWindow {
                 id: 8,
                 pid: 80,
                 app: "KeePass".to_string(),
-                bounds: Area {
-                    x: 10,
-                    y: 20,
-                    width: 100,
-                    height: 40,
-                },
+                bounds,
                 ..self.window()
             };
             windows.insert(0, over);
@@ -188,6 +186,11 @@ impl ScrollSystem for Desk {
 
     fn grab(&mut self, area: Area) -> Result<Frame, String> {
         self.grabbed += 1;
+        if let Some((number, settings)) = &self.switch_in_grab
+            && *number == self.grabbed
+        {
+            *self.settings.borrow_mut() = settings.clone();
+        }
         assert_eq!((area.width, area.height), (WIDTH as i32, VIEW as i32));
         // The title changes as the confidential part comes into view, after the window was last looked at.
         if self.secret_from.is_some_and(|row| self.at + VIEW > row) {
@@ -414,7 +417,12 @@ fn a_never_touched_window_over_the_page_is_blacked_out_while_guardian_says_so() 
     let covered = json!({ "guardian": { "coverInCaptures": true } });
     for (settings, black) in [(covered, true), (json!({}), false)] {
         let mut desk = Desk::new();
-        desk.over = true;
+        desk.over = Some(Area {
+            x: 10,
+            y: 20,
+            width: 100,
+            height: 40,
+        });
         let outcome = capture(&mut desk, &target(), &|| settings.clone(), 1.0, &|| false);
         let Outcome::Picture { frame, end } = outcome else {
             panic!("{settings}: {outcome:?}");
@@ -424,6 +432,29 @@ fn a_never_touched_window_over_the_page_is_blacked_out_while_guardian_says_so() 
         assert_eq!(frame.data[..4] == [0, 0, 0, 255], black, "{settings}");
         assert_ne!(frame.data[100 * 4..101 * 4], [0, 0, 0, 255]);
     }
+}
+
+#[test]
+fn a_picture_taken_while_guardians_settings_change_is_taken_again() {
+    let covered = json!({ "guardian": { "coverInCaptures": true } });
+    let mut desk = Desk::new();
+    // Over the window, in the rows that each scroll adds.
+    desk.over = Some(Area {
+        x: 10,
+        y: 220,
+        width: 100,
+        height: 40,
+    });
+    // The second look at the first scroll, which the first one would settle.
+    desk.switch_in_grab = Some((4, covered));
+    let settings = desk.settings.clone();
+    let live = || settings.borrow().clone();
+    let outcome = capture(&mut desk, &target(), &live, 1.0, &|| false);
+    let Outcome::Picture { frame, .. } = outcome else {
+        panic!("{outcome:?}");
+    };
+    // Page row 270 came with the first scroll, whose picture was being taken as the black-out came on.
+    assert_eq!(frame.data[270 * WIDTH * 4..][..4], [0, 0, 0, 255]);
 }
 
 #[test]
