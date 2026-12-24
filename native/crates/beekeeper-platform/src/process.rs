@@ -34,6 +34,31 @@ pub(crate) fn stopped() -> bool {
     STOPPED.with_borrow(|stopped| stopped.as_ref().is_some_and(|stopped| stopped()))
 }
 
+/// Empties a bin with `empty` (whether it could), unless `count` says that it holds nothing. Counting a full one takes a
+/// while: a request stopped meanwhile empties nothing.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn empty_counted(
+    count: impl FnOnce() -> Option<i64>,
+    empty: impl FnOnce() -> bool,
+) -> Result<(), SystemError> {
+    let failed = |message: &str| SystemError::new(ErrorKind::Failed, message);
+    if stopped() {
+        return Err(failed("Stopped."));
+    }
+    // Emptying an empty bin fails.
+    if count() == Some(0) {
+        return Ok(());
+    }
+    if stopped() {
+        return Err(failed("Stopped."));
+    }
+    if empty() {
+        Ok(())
+    } else {
+        Err(failed("Windows could not empty it."))
+    }
+}
+
 pub(crate) struct Ran {
     pub success: bool,
     pub stdout: String,
@@ -139,6 +164,38 @@ pub(crate) fn start(program: &str, args: &[&str]) -> bool {
         }
     }
     true
+}
+
+#[cfg(test)]
+mod bin_tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use super::*;
+
+    #[test]
+    fn a_stop_while_the_bin_is_counted_empties_nothing() {
+        let stop = Rc::new(Cell::new(false));
+        let pressed = Rc::clone(&stop);
+        let emptied = Cell::new(false);
+        let result = stopping(
+            move || pressed.get(),
+            || {
+                empty_counted(
+                    || {
+                        stop.set(true);
+                        Some(3)
+                    },
+                    || {
+                        emptied.set(true);
+                        true
+                    },
+                )
+            },
+        );
+        assert!(result.is_err_and(|error| error.message == "Stopped."));
+        assert!(!emptied.get());
+    }
 }
 
 #[cfg(all(test, unix))]
