@@ -31,6 +31,8 @@ x11rb = { version = "0.13", features = ["randr", "res", "xtest"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.25"
+# The keys of models in the Keychain.
+security-framework = "3"
 
 [target.'cfg(windows)'.dependencies]
 # Core Audio, WMI and the shell's apps folder (COM), and the media session (WinRT): windows-sys has no interfaces.
@@ -53,6 +55,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
   "Win32_Security",
+  "Win32_Security_Credentials",
   "Win32_System_JobObjects",
   "Win32_System_Power",
   "Win32_System_Registry",

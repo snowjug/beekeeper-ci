@@ -342,6 +342,7 @@ dependencies = [
  "core-graphics",
  "getrandom 0.3.4",
  "png",
+ "security-framework",
  "serde_json",
  "sysinfo",
  "trash",
