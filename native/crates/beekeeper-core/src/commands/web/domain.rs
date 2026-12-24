@@ -3,6 +3,7 @@
 use serde_json::json;
 use url::Url;
 
+use super::browsers::{open_browser, opened_in_browser};
 use super::js::{self, patterns};
 use crate::apps::known_site;
 use crate::commands::words::match_leading_verb;
@@ -51,6 +52,34 @@ patterns! {
     // "open the website bbc.co.uk", "go to the page example.org".
     DESCRIPTOR = r"^(?:(?:the|a)\s+)?(?:web\s?site|site|web\s?page|page|url|link|address)\s+";
     EXPLICIT_SCHEME = r"^https?:\/\/";
+    BROWSER_FIRST = concat!("^", open_browser!());
+}
+
+/// `text` without the words that may precede an address ("the website …").
+pub(super) fn without_descriptor(text: &str) -> String {
+    js::replace_first(&DESCRIPTOR, text, "")
+}
+
+/// "open youtube in brave": a site by its name, or an address, in the browser that was named.
+fn in_browser(input: &Input) -> Option<Found> {
+    let asked = opened_in_browser(&input.text, &BROWSER_FIRST)?;
+    let target = without_descriptor(&asked.target);
+    let website = match known_site(&target) {
+        Some(site) => Website {
+            url: site.url.to_string(),
+            host: Url::parse(&site.url).ok()?.host_str()?.to_string(),
+        },
+        None => parse_website(&restore_case(&input.raw, &target))?,
+    };
+    let mut slots = json!({ "url": website.url, "host": website.host });
+    if let Some(browser) = asked.browser {
+        slots["browser"] = browser.into();
+    }
+    // Above opening an app of that name (0.93): a browser was named.
+    Some(Found {
+        score: if asked.exact { 0.96 } else { 0.85 },
+        slots,
+    })
 }
 
 pub struct Website {
@@ -119,6 +148,9 @@ fn restore_case(raw: &str, token: &str) -> String {
 }
 
 pub fn open_website(input: &Input, _context: &Context) -> Option<Found> {
+    if let Some(found) = in_browser(input) {
+        return Some(found);
+    }
     let verb = match_leading_verb(&input.text, &WEB_VERBS);
     // "go to youtube" names a well-known site as "open youtube" does; "go to sleep" names none.
     if let Some(verb) = &verb
@@ -134,7 +166,7 @@ pub fn open_website(input: &Input, _context: &Context) -> Option<Found> {
     // A lone address ("github.com") is opened too, but with less certainty.
     let token = match &verb {
         None => input.text.clone(),
-        Some(verb) => js::replace_first(&DESCRIPTOR, &verb.rest, ""),
+        Some(verb) => without_descriptor(&verb.rest),
     };
     if token.contains(' ') {
         return None;

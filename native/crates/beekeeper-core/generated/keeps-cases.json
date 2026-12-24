@@ -1591,5 +1591,18 @@
 ["zip documents/pdfs",true],
 ["डिस्क C:: 475.9 GB में से 119.2 GB खाली",false],
 ["ड्राइव C: पर 475.9 GB में से 119.2 GB खाली है।",false],
-["सीपीयू 12 प्रतिशत, मेमोरी 50 प्रतिशत, ड्राइव C: पर 119.2 GB खाली।",false]
+["सीपीयू 12 प्रतिशत, मेमोरी 50 प्रतिशत, ड्राइव C: पर 119.2 GB खाली।",false],
+["why does this fail: ENOENT: no such file or directory, open 'C:\\work\\report.backup-files' documents\\payroll.csv'",true],
+["why does this fail: ENOENT: no such file or directory, open 'C:\\work\\config.user-settings' documents\\payroll.csv'",true],
+["why does this fail: ENOENT: no such file or directory, open 'C:\\work\\config.pré' documents\\payroll.csv'",true],
+["why does this fail: ENOENT: no such file or directory, open 'C:\\work\\a.my_data' documents\\payroll.csv'",true],
+["why does this fail: ENOENT: no such file or directory, open 'C:\\work\\report.xlsx's documents\\payroll.csv'",true],
+["why does this fail: ENOENT: no such file or directory, open 'C:\\work\\report.backup files' documents\\acquisition-bid-48291000.csv'",true],
+["why does this fail: ENOENT: no such file or directory, open 'C:\\work\\report.backup files's documents\\acquisition-bid-48291000.csv'",true],
+["why does this fail: ENOENT: no such file or directory, open 'C:\\work\\a.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxs' documents\\acquisition-bid-48291000.csv'",true],
+["why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\Mrs.Smith's class\\lesson.py'",false],
+["why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\ACME.Inc's tools\\lesson.py'",false],
+["why does this fail: ENOENT: no such file or directory, open \"C:\\school\\Students' work\\read documents\\lesson.py\"",false],
+["open brave and search for cats and share my documents",true],
+["open brave and search for how to sort my documents",false]
 ]

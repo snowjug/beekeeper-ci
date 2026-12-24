@@ -326,7 +326,7 @@ patterns! {
     // A search or a video, a browser or YouTube opened first or not ("open youtube and play …", "open google. search for
     // …", "youtube for …"): what is asked after it is read as after "search google for". The words that name the web
     // first themselves (`WEB_FIRST`) are read by `parts_asked`.
-    SEARCH_LEAD = r"^(?:(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(?:google\s+chrome|google|bing|chrome|microsoft\s+edge|edge|firefox|you\s?tube|(?:(?:the|my)\s+)?browser)(?:\s*[,.;]+\s*(?:(?:and|then)\s+)*|\s+(?:and\s+(?:then\s+)?|then\s+)?))*(?=(?:search|google|bing|look\s?up|find|youtube|play|listen|watch|put\s+on|stream|show(?=.*\son\s+youtube\b))\b)";
+    SEARCH_LEAD = r"^(?:(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(?:google\s+chrome(?:\s+browser)?|google|bing|(?:chrome|microsoft\s+edge|edge|firefox|brave)(?:\s+browser)?|you\s?tube|(?:(?:the|my)\s+)?browser)(?:\s*[,.;]+\s*(?:(?:and|then)\s+)*|\s+(?:and\s+(?:then\s+)?|then\s+)?))*(?=(?:search|google|bing|look\s?up|find|youtube|play|listen|watch|put\s+on|stream|show(?=.*\son\s+youtube\b))\b)";
     // The words of such a lead up to what is looked for.
     LEAD_VERB = r"^(?:search|google|bing|look\s?up|find|youtube|play|listen(?:\s+to)?|watch|put\s+on|stream|show(?:\s+me)?)(?:\s+(?:for|about))?\s+";
 }
@@ -935,8 +935,9 @@ fragment!(
     profile_word,
     r"(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive)"
 );
-// A quote after a file's name ("…\app.js'") closes the path: it is no name's apostrophe.
-fragment!(not_after_a_file, r"(?<!\.[a-z0-9]{1,16})");
+// A name with a suffix of any kind, spaces in it too ("app.js", "report.backup files"): a quote after one closes the
+// path, unless it is a dotted folder's possessive ("Mrs.Smith's class").
+fragment!(not_after_a_file, r#"(?<!\.[^'"\\/.]{1,255})"#);
 // A word of a folder's name, apostrophes of its own too ("parents'").
 fragment!(
     folder_word,
@@ -973,9 +974,9 @@ fragment!(
 fragment!(
     inner_apostrophe,
     concat!(
-        r#"(?:(?<=[^\s'"\\/.,;:!?()<>|*=~-])"#,
+        r#"(?:(?<=[^\s'"\\/.,;:!?()<>|*=~-])(?:"#,
         not_after_a_file!(),
-        "'(?!",
+        r"'|'(?=s[\s\\/]))(?!",
         next_request!(),
         "|",
         profile_word!(),
@@ -1213,9 +1214,10 @@ patterns! {
     // A folder's name between two separators of a path, whatever its words ("…\John's backup (1)\…"): Windows ends
     // none with a space or a dot.
     WHOLE_FOLDERS = r#"(?<=[\\/])[^\\/"<>|?*:]*[^\\/"<>|?*:\s.](?=[\\/])"#;
-    // What a literal holds after a plural's apostrophe, and a profile folder that may stand first in it ("Students'
-    // Documents\…").
+    // What a single-quoted literal holds after a plural's apostrophe or a dotted name's possessive, which may have
+    // closed it after all, and a profile folder that may stand first after a plural's ("Students' Documents\…").
     PLURAL_TAIL = r"(?<=s)'(?=\s)(.*)$";
+    DOTTED_TAIL = r#"(?<=\.[^'"\\/.]{1,255})'s(?=[\s\\/])(.*)$"#;
     LEADING_PROFILE = concat!(r"^\s+", profile_word!(), r"(?=[\\/])");
     // A question of what a pattern means, by its words or its quantifiers ("explain \d in a regular expression",
     // "explain \d+"): never a request to read or act on a file.
@@ -1398,6 +1400,17 @@ fn without_regex_help(words: &str) -> String {
     out
 }
 
+/// Whether what follows such an apostrophe in a single-quoted literal is read as a request, before its folders are
+/// taken as names.
+fn tail_asks(literal: &str, inside: &str) -> bool {
+    if !literal.ends_with('\'') {
+        return false;
+    }
+    let tail = |pattern: &Regex| js::captures(pattern, inside).and_then(|groups| groups[1]);
+    tail(&PLURAL_TAIL).is_some_and(|tail| kept(&js::replace_first(&LEADING_PROFILE, tail, "x")))
+        || tail(&DOTTED_TAIL).is_some_and(kept)
+}
+
 /// A program's literal starts with its path (or quotes it within: 'typeof import("c:/…")'). A path further in has words
 /// before it that ran into the literal, as after a quote left open ('assert path == "x … what is in d:\…" …'): none of
 /// it is the program's then.
@@ -1408,12 +1421,7 @@ fn runs_on(record: &str) -> bool {
             let literal = &record[start..end];
             let open = literal.find(['"', '\'']).map_or(0, |at| at + 1);
             let inside = js::replace_first(&LABEL, &literal[open..literal.len() - 1], "");
-            // A plural's apostrophe may have closed the quote after all: what follows it is read as words before its
-            // folders are taken as names.
-            if js::captures(&PLURAL_TAIL, &inside)
-                .and_then(|groups| groups[1])
-                .is_some_and(|tail| kept(&js::replace_first(&LEADING_PROFILE, tail, "x")))
-            {
+            if tail_asks(literal, &inside) {
                 return true;
             }
             if js::test(&ROOTED, &inside) {

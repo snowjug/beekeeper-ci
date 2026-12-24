@@ -43,8 +43,9 @@ export function failureResult(ctx: RunContext, action: string, error: unknown): 
   return { cards: [card], speech: `Sorry, I couldn't ${action}.`, failed: true };
 }
 
-/** `ui.openExternal` returned false or threw: the browser could not be started. */
+/** `ui.openExternal` returned false or threw: the browser could not be started. A stop is no failure of the browser. */
 export function browserFailure(ctx: RunContext, browser?: BrowserId): CommandResult {
+  if (ctx.signal.aborted) return { cards: [], failed: true };
   const title = browser === undefined ? 'your browser' : BROWSER_TITLES[browser];
   const card = statusCard(ctx, {
     tone: 'error',
