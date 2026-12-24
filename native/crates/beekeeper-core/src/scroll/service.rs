@@ -179,6 +179,28 @@ impl Watched<'_> {
             .is_none_or(|window| self.barred(window))
     }
 
+    /// Sees the window of the picture as it is now, as its title may change (a page that loads as it scrolls); false when
+    /// it cannot be found.
+    fn look_again(&mut self) -> bool {
+        for look in 1..=LOOKS {
+            if let Ok(screen) = self.system.screen()
+                && let Some(window) = self.found(&screen)
+            {
+                self.window = Some(window.clone());
+                return true;
+            }
+            if look < LOOKS {
+                self.wait(LOOK_AGAIN_MS);
+            }
+        }
+        false
+    }
+
+    /// Whether the window of the picture, seen now, may be taken.
+    fn takable(&mut self) -> bool {
+        self.look_again() && !self.target_barred()
+    }
+
     /// The wheel goes to the window under the pointer or, on a system set up so, to the one in front: both must be it.
     fn reaches_now(&mut self, point: Point) -> bool {
         let Ok(screen) = self.system.screen() else {
@@ -208,10 +230,13 @@ impl ScrollPorts for Watched<'_> {
     }
 
     fn grab(&mut self, area: Area) -> Result<Option<Frame>, String> {
-        if self.target_barred() {
+        // Looked at right before the picture and right after it: a window that became one never to be taken meanwhile
+        // gives nothing.
+        if !self.takable() {
             return Ok(None);
         }
-        self.system.grab(area).map(Some)
+        let frame = self.system.grab(area)?;
+        Ok(self.takable().then_some(frame))
     }
 
     fn cursor(&mut self) -> Option<Point> {
@@ -271,11 +296,16 @@ pub fn capture(
     watched.window = Some(window.clone());
     // It may be handed the keys a moment late: it is asked a few times before giving up.
     for look in 1.. {
+        // Its title may have changed while it waited to be asked again.
+        let found = watched.look_again();
         // A stop or a key may have come while the windows were looked at, or while it waited to ask again.
         if stopped() || watched.look() {
             return Outcome::Stopped;
         }
-        if watched.barred(window) {
+        if !found {
+            return Outcome::Unavailable;
+        }
+        if watched.target_barred() {
             return Outcome::NotAllowed;
         }
         let active = watched.system.activate(window.id);
