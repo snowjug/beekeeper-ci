@@ -2763,6 +2763,11 @@ describe('a request for the Queen', () => {
     'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # check / secrets TypeError: x',
     'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # show / payroll TypeError: x',
     'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # list / id_rsa TypeError: x',
+    // c-win 023136: a file's closing quote closes, whatever is glued or set after it.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\app.js' documents\\payroll.csv'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\app.js'documents\\payroll.csv'",
+    "why does this fail: Cannot find path 'C:\\work\\index.ts' desktop\\passwords.txt' because it does not exist",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\scripts\\build.ps1'~\\secrets'",
     // c-sec 235347 F2 and F3: a second "#" in a traceback's comment, and more than three words before the verb of a how-question.
     'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the file marked #1 at \\\'acquisition-bid-48291000.txt TypeError: x',
     'how can I still safely and reliably read the file at C:\\ProgramData\\Acme\\acquisition-bid-48291000.csv',
