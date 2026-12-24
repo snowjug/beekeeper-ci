@@ -47,6 +47,9 @@ describe('adding notes', () => {
       'Send the You Tube link to Bob at Acme',
       'Call Dr. Smith about the Q3 numbers',
     ]);
+    // Nor the words that a note is found by.
+    const found = await execute(h, notesCommand, 'find notes about Bray browser');
+    expect(found.cards[0]).toMatchObject({ kind: 'notes', total: 1 });
   });
 
   it('asks what to write and takes the next message as the note', async () => {
