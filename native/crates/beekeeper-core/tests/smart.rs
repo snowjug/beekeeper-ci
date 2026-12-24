@@ -930,6 +930,30 @@ fn a_look_up_of_a_model_on_this_pc_is_asked_about_with_what_it_would_send() {
         assert!(!left, "{tool} {arguments}");
         assert_ne!(answer["cards"][0]["kind"], "confirm", "{answer}");
     }
+    // In read-only mode the yes is taken: a look-up changes nothing.
+    let fake = Fake {
+        own: own(),
+        ..Fake::default()
+    };
+    let word = call(0, Some("define"), "{\"word\":\"serendipity\"}");
+    fake.answers.borrow_mut().push_back(Ok(vec![word]));
+    let session = Session::default();
+    let asked = say_in(
+        &fake,
+        &session,
+        "which city is the capital of france then",
+        &read_only,
+    );
+    let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+    let done = with_machine(&fake, &session, true, |machine| {
+        let held = Machine {
+            read_only_now: &|| true,
+            ..*machine
+        };
+        confirm(id, &held)
+    });
+    assert_eq!(done["status"], "executed", "{done}");
+    assert!(left_this_pc(&fake));
 }
 
 #[test]
