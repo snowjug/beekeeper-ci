@@ -137,8 +137,17 @@ pub trait Platform {
     fn apps_unlisted(&self) -> Option<SystemError> {
         None
     }
-    /// Deletes everything in the Recycle Bin (the Trash) for good.
-    fn empty_bin(&self) -> Result<(), SystemError> {
+    /// Makes the picture the desktop's background ("Set as wallpaper"); `stamp` ("20261224-153000") names the file that
+    /// is kept of it.
+    fn set_wallpaper(&self, _png: &[u8], _stamp: &str) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "The wallpaper can't be set here.",
+        ))
+    }
+    /// Deletes everything in the Recycle Bin (the Trash) for good, unless `go_on` says no right before: what may take a
+    /// while comes first, and read-only mode may be switched on meanwhile.
+    fn empty_bin(&self, _go_on: &dyn Fn() -> bool) -> Result<(), SystemError> {
         Err(SystemError::new(
             ErrorKind::Unsupported,
             "The bin can't be emptied here.",

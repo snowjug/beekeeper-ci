@@ -16,7 +16,8 @@ two. It writes the file only to keep what its first-run screen or its tray is to
 | 5    | Settings window                                 | not yet            |
 | 5    | Edge glow while the bar listens                 | done               |
 | 5    | Circle to Search                                | not yet            |
-| 5    | Memory, workflows, bees, guardian, focus mode   | not yet            |
+| 5    | History, memory, workflows, bees, guardian      | not yet            |
+| 5    | Focus mode                                      | not yet            |
 | 5    | Start at sign-in (its tray)                     | done               |
 | 5    | Installer, updates                              | not yet            |
 
@@ -37,7 +38,8 @@ nothing and copies instead, unless on Windows Beekeeper itself runs as administr
 ## The first-run screen
 
 It opens at the start until the settings say that it was finished or skipped, and shows the Electron app's screens
-without what the Rust app lacks: no Circle to Search, no "Light" voice and no mention of a settings window. The tray's
+without what the Rust app lacks: no Circle to Search, no "Light" voice, no mention of a settings window and no claim of
+Hindi commands (dictation hears Hindi). The tray's
 **Welcome tour** and the bar's **Settings** open it again, and the tray's **Listen for the wake word** switches the wake
 word; turned on, its model is downloaded. The tray's **Start with Windows** ("Start at login" elsewhere) registers this
 app with the system; the Electron app's setting of that name starts only the Electron app.
@@ -93,8 +95,9 @@ and switching need `wmctrl` on Linux (X11), "close this window" also `xprop`, an
 asks once for permission to control other apps; its media keys reach Spotify and Music only. A screenshot is of the
 screen under the pointer, without the bar, and its shortcut and the tray take one too; Linux needs X11 (not Wayland),
 and macOS asks for Screen Recording. Capture Studio edits, copies, saves and deletes, and scroll capture makes one long
-picture of the window under the screenshot on Windows and Linux (not on macOS yet); pinning, sharing, "Save as", the
-wallpaper and Photo assist are not there yet.
+picture of the window under the screenshot on Windows and Linux (not on macOS yet), and "Set as wallpaper" sets it (on
+Linux, GNOME's); pinning, sharing beyond "Show in folder", "Save as" and Photo assist are not there yet, and its Studio
+does not offer them.
 
 ## What differs per system
 

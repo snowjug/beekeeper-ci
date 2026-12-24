@@ -219,8 +219,9 @@ anywhere and write neither to disk, and nothing is taken while the microphone is
 carried out like a typed request, which can use the network or keep your words: a web search opens in your browser with
 its words in the address, the weather and a word's meaning are asked of the services in the table below, and notes,
 timers and reminders are saved on this PC with their words. What you dictate is turned into text the same way and typed
-where you were. It writes no log file; of a failure that its window reports, it prints to its console only the listed
-kind, never a message.
+where you were. “Set as wallpaper” keeps the picture in its own data folder (`wallpaper/`, the newest three), since the
+system keeps reading it. It writes no log file; of a failure that its window reports, it prints to its console only the
+listed kind, never a message.
 
 ## What can use the network
 

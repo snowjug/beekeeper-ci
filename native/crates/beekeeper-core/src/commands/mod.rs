@@ -289,23 +289,26 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
         // What a greeting was said before is read as if said without it, the capitals kept: "hey, remind me the code is
         // 48291" asks when, and keeps its words.
         let raw = js::replace_first(&GREETING, &input.raw, "");
-        let greeted = if raw != input.raw {
+        let mut base = if raw != input.raw {
             normalize::normalize(&raw)
         } else {
-            let text = js::replace_first(&GREETING, &input.text, "");
-            Input {
-                raw: input.raw.clone(),
-                ..normalize::normalize(&text)
-            }
-        };
-        let base = if greeted.text.is_empty() {
             input.clone()
-        } else {
-            greeted
         };
+        // A greeting after the wake phrase ("hey beekeeper, alright, …") is in what is read.
+        if js::test(&GREETING, &base.text) {
+            let text = js::replace_first(&GREETING, &base.text, "");
+            base = Input {
+                raw: base.raw,
+                ..normalize::normalize(&text)
+            };
+        }
+        if base.text.is_empty() {
+            base = input.clone();
+        }
+        // On a tie the words without the greeting are taken: an answer ("hey, buy milk") is saved without it.
         if base.text != input.text
             && let Some(again) = read(&base)
-            && best.as_ref().is_none_or(|best| again.beats(best))
+            && best.as_ref().is_none_or(|best| !best.beats(&again))
         {
             (best, used) = (Some(again), Some(base.clone()));
         }
@@ -315,8 +318,7 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
         if !sure(&best) && bare != base.text && !bare.is_empty() {
             let plain = Input {
                 raw: base.raw.clone(),
-                tokens: bare.split(' ').map(str::to_string).collect(),
-                text: bare,
+                ..normalize::normalize(&bare)
             };
             if let Some(again) = read(&plain)
                 && (again.found.score >= SURE
