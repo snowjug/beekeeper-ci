@@ -166,6 +166,13 @@ const COMPUTER: readonly VocabularyEntry[] = [
   ['BRIGHT', 'ब्राइटनेस ब्राईटनेस ब्राइटनस रोशनी रौशनी चमक उजाला brightness roshni'],
   ['MUTE', 'म्यूट मूट म्युट mute'],
   ['UNMUTE', 'अनम्यूट अनमूट अनम्युट unmute'],
+  [
+    'SONG',
+    '!!गाना !!गाने !!गीत !संगीत !म्यूज़िक !म्यूजिक !सॉन्ग !ट्रैक !वीडियो !!gaana !!gaane ' +
+      '!!gane !!geet !!sangeet !!music !!song !!track !!video',
+  ],
+  ['NEXTW', '!अगला !अगली !अगले !नेक्स्ट !!agla !!agli !!agle !!next'],
+  ['PAUSEW', '!पॉज़ !पॉज !!pause'],
   ['DARK', 'डार्क dark'],
   ['LIGHTM', 'लाइट लाईट light'],
   ['MODE', 'मोड mode'],

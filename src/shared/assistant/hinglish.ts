@@ -10,5 +10,6 @@ export const HINGLISH_MARKERS: readonly string[] = (
   'badhao badha ghatao ghata laga lagao lagana lagado chalao chala chalu shuru ruko roko hatao mitao ' +
   'sunao likho dhundo khojo liye aur nahi nahin bhi toh wala wali wale mausam samay tareekh ' +
   'ghanta ghante minat awaz awaaz barish baarish garmi thand lo haan theek thik bilkul zaroor dobara ' +
-  'zara thoda sab sabhi bahut bohot dijiye dena dedo chup yaad dilao dilana badlo bandh kholna'
+  'zara thoda sab sabhi bahut bohot dijiye dena dedo chup yaad dilao dilana badlo bandh kholna ' +
+  'gaana gaane agla agli agle pichla pichhla pichli'
 ).split(' ');
