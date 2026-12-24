@@ -330,6 +330,10 @@ pub(crate) fn front_window() -> Option<Front> {
     None
 }
 
+pub(crate) fn selected_text(_window: u64, _focus: u64) -> Option<String> {
+    None
+}
+
 pub(crate) fn close_front(_: &Front) -> Result<(), SystemError> {
     Err(unsupported("Closing this window isn't here on macOS yet."))
 }
