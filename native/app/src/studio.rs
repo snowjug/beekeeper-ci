@@ -782,7 +782,9 @@ fn assist(app: &AppHandle, input: &Value, pressed: &Ticket) -> Value {
     };
     match ocr::read_text(png, crop, circle::upscale(crop, scale)) {
         _ if pressed.ended() => failed("Stopped"),
-        Ok((lines, _)) if task == "sensitive" => sensitive_found(&lines, (width, height)),
+        Ok((lines, factor)) if task == "sensitive" => {
+            sensitive_found(lines, factor, (width, height))
+        }
         Ok((lines, _)) => text_found(&lines),
         Err(error) => failed(&error.message),
     }

@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{Value, json};
 
 use crate::actions::{Picture, Platform, SystemError, Ticket};
+use crate::bar::Rect;
 use crate::circle::{Line, text_link};
 use crate::cover;
 use crate::sensitive;
@@ -696,8 +697,18 @@ impl Press<'_> {
 }
 
 /// Photo assist's "Hide sensitive info": where the personal data is in the picture of `size`, for the page to blur.
-pub fn sensitive_found(lines: &[Line], size: (u32, u32)) -> Value {
-    let regions = sensitive::regions(lines, Some(size), sensitive::PADDING);
+/// `lines` were read from the picture enlarged `factor` times, whose pixels their boxes are in.
+pub fn sensitive_found(lines: Vec<Line>, factor: f64, size: (u32, u32)) -> Value {
+    let mut lines = lines;
+    for word in lines.iter_mut().flat_map(|line| line.words.iter_mut()) {
+        word.bbox = Rect {
+            x: word.bbox.x / factor,
+            y: word.bbox.y / factor,
+            width: word.bbox.width / factor,
+            height: word.bbox.height / factor,
+        };
+    }
+    let regions = sensitive::regions(&lines, Some(size), sensitive::PADDING);
     if regions.is_empty() {
         return json!({
             "ok": true, "task": "sensitive", "regions": [], "message": "No sensitive info found."
