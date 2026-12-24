@@ -935,17 +935,27 @@ fragment!(
     profile_word,
     r"(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive)"
 );
+// A quote after a file's name ("…\app.js'") closes the path: it is no name's apostrophe.
+fragment!(not_after_a_file, r"(?<!\.[a-z0-9]{1,16})");
 // A word of a folder's name, apostrophes of its own too ("parents'").
 fragment!(
     folder_word,
-    r#"(?:[^\s'"\\/]|'(?=[^\s'"\\/])|(?<=s)'(?=\s))+"#
+    concat!(
+        r#"(?:[^\s'"\\/]|"#,
+        not_after_a_file!(),
+        r#"'(?=[^\s'"\\/~])|(?<=s)"#,
+        not_after_a_file!(),
+        r"'(?=\s))+"
+    )
 );
 // A plural's apostrophe before a space ("Students' work\lesson.py", "Students' and parents' night\…"), where the path goes
 // on: up to three folder words, none of them a request's, then a separator.
 fragment!(
     plural_apostrophe,
     concat!(
-        r"(?<=s)'(?=\s)(?=(?:\s+",
+        r"(?<=s)",
+        not_after_a_file!(),
+        r"'(?=\s)(?=(?:\s+",
         profile_word!(),
         r"(?![^\s\\/]))?(?:\s+(?!(?:",
         request_words!(),
@@ -959,13 +969,17 @@ fragment!(
     )
 );
 // An apostrophe inside a name ("John's", "90's", "José's", a plural's), which ends no quote: in a word, nothing that
-// parts words stands on either side.
+// parts words stands on either side, and no folder of the user's follows.
 fragment!(
     inner_apostrophe,
     concat!(
-        r#"(?:(?<=[^\s'"\\/.,;:!?()<>|*=-])'(?!"#,
+        r#"(?:(?<=[^\s'"\\/.,;:!?()<>|*=~-])"#,
+        not_after_a_file!(),
+        "'(?!",
         next_request!(),
-        r#")(?=[^\s'"\\/.,;:!?()<>|*=-])|"#,
+        "|",
+        profile_word!(),
+        r#"[\\/])(?=[^\s'"\\/.,;:!?()<>|*=~-])|"#,
         plural_apostrophe!(),
         ")"
     )
@@ -1131,9 +1145,9 @@ patterns! {
     // the price in documents/… ?").
     ROOTED = r"^(?:[a-z]:|\\\\|~|%[\w()]+%|\.{1,2})[\\/]";
     // Another root after a path (a drive's file without "\" too) or a place of the user's (a doubled "\" of a path is
-    // after ":" or a letter): a request runs on.
+    // after ":" or a letter), even glued to a quote: a request runs on.
     GOES_ON = concat!(
-        r"(?<=[^a-z0-9\\/.:_-])(?:[a-z]:[\\/]|%[\w()]+%[\\/]|file:|\\\\|\/\/)|(?<=[\s,;(])[a-z]:(?=[^\s\\/])|(?<=\s)(?:~|\.{1,2})?[\\/](?=[^\s\\/])|",
+        r"(?<=[^a-z0-9\\/.:_-])(?:[a-z]:[\\/]|%[\w()]+%[\\/]|file:|\\\\|\/\/)|(?<=[\s,;(])[a-z]:(?=[^\s\\/])|(?<=\s)(?:~|\.{1,2})?[\\/](?=[^\s\\/])|(?<=')(?:~|documents|downloads|desktop|pictures|photos|videos|music|onedrive)[\\/]|",
         place_within!()
     );
     // A folder that a request acts on ("… delete documents/x"), which a folder's own name does not ("…\John's backup
