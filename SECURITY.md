@@ -1906,19 +1906,16 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   done in read-only mode.
 - It saves the last 200 requests, with a line of each answer, in its own `history.json`, only while "Save conversation
   history" is on and no private session is, at both the start and the end of the request; the bar may list, delete and
-  clear them and bring one back with the Up arrow. What a cleared history or a deleted row said, and what was said in a
-  private session once it ends, is forgotten by the follow-ups too ("copy that", "repeat that", a question that waits).
+  clear them and bring one back with the Up arrow, and the settings window may clear them. What a cleared history or a
+  deleted row said, and what was said in a private session once it ends, is forgotten by the follow-ups too ("copy that",
+  "repeat that", a question that waits). The Clear buttons of the history (in the bar and in Settings > Privacy) and of
+  the notes (Settings > Privacy) also delete the Electron app's copy. A command said three times or more, and never gone
+  on from, ends as soon as you stop: this is read from that saved history alone, so not in a private session or with
+  history off, and clearing it forgets it.
 - "Remember that …" keeps one sentence, never a password, PIN, key or token (the Electron app's check), in its own
   `memory.bin`, sealed for your Windows user (DPAPI); on Windows only for now, only while Settings > Memory is on, and
   not in a private session or read-only mode. What is said to the memory goes to no history, follow-up, search or model,
   and what it holds is never read aloud.
-- It starts at sign-in only when you tick that in its tray, under its own name ("Beekeeper Rust"): in your Run key on
-  Windows, in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; unticked, the entry is removed. No page can ask
-  for it.
-  clear them and bring one back with the Up arrow, and the settings window may clear them. What a cleared history or a
-  deleted row said, and what was said in a private session once it ends, is forgotten by the follow-ups too ("copy that",
-  "repeat that", a question that waits). The Clear buttons of the history (in the bar and in Settings > Privacy) and of
-  the notes (Settings > Privacy) also delete the Electron app's copy.
 - It starts at sign-in only while `general.startWithWindows` is on (the switch of the settings window or of the tray,
   shared with the Electron app), in a release build, under its own name ("Beekeeper Rust"): in your Run key on Windows,
   in `~/.config/autostart` on Linux, as a LaunchAgent on macOS; off, the entry is removed. No other page can change it.
@@ -1965,13 +1962,17 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - A request that no command reads goes to a language model when one is set up (`ai.llmProviders`, Azure, or the app's
   own server on this PC), to one off this PC only with "Keep questions on this PC" off and, for words about your own
   things, never. It carries the words, the day and time, the program in front (never a password manager) and up to three
-  earlier exchanges, those about your own things only to a model on this PC. A model is given tools, and may act, only
-  while Settings > AI > "Plan tasks" is on; otherwise it answers in words only. What it calls is checked as strictly as a
-  command (no web address with a query or fragment) and by Guardian: nothing in read-only mode or "Suggest only"; no
-  program of the built-in list or with a "never" rule is opened, switched to or closed; closing an app and locking the PC
-  are always asked about (as shutting down and emptying the Recycle Bin already are); "Ask every time" (the default) asks
-  about every change, in one question and in the order said; the other levels run only small steps that are undone at
-  once, apps and websites under "Autonomous inside my allow-list" only where a rule allows the app.
+  earlier exchanges; those about your own things only to a model on this PC that may not act. A model is given tools,
+  and may act, only while Settings > AI > "Plan tasks" is on; otherwise it answers in words only. What it calls is
+  checked as strictly as a command (no web address with a query or fragment) and by Guardian: nothing in read-only mode
+  or "Suggest only"; no program of the built-in list or with a "never" rule is opened, switched to or closed; closing an
+  app and locking the PC are always asked about (as shutting down and emptying the Recycle Bin already are); "Ask every
+  time" (the default) asks about every change, in one question and in the order said; the other levels run only small
+  steps that are undone at once, apps and websites under "Autonomous inside my allow-list" only where a rule allows the
+  app. With "Keep questions on this PC", or for words about your own things, what it calls sends nothing off this PC (no
+  search, video, page, place or word to define; only a known site's own front page opens). Each step is written to
+  `model-steps.jsonl` (when, which command and Guardian's say, never the words) before it is done, and is not done when
+  that fails. Only a successful answer of the server is read, and nothing is sent for a request that was stopped.
 
 ## Dependencies
 

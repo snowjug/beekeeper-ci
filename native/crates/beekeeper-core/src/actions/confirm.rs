@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{Machine, PowerAction, Run, SystemError, Ticket, TimerKind, answer, notes, scheduled};
+use super::{
+    Machine, PowerAction, Run, SystemError, Ticket, TimerKind, answer, model, notes, scheduled,
+};
 use crate::commands::normalize::normalize;
 use crate::commands::{Context, Intent};
 use crate::processes::{RunningProcess, may_end};
@@ -161,6 +163,10 @@ fn run_steps(words: &str, steps: &[(&'static str, Value)], run: &Run) -> Done {
             slots: slots.clone(),
             input: normalize(id),
         };
+        if !model::record(&intent, "approved", run) {
+            let why = "It couldn't be written down first, so nothing more was done.";
+            return Done::Failed(why.to_string());
+        }
         cards.extend(answer(words, Some(&intent), run).cards);
     }
     // A further question (to shut down, to force an app to close) keeps its buttons.

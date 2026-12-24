@@ -20,8 +20,6 @@ const MAX_SPOKEN: usize = 600;
 const MAX_TITLE: usize = 90;
 /// How many apps a name is matched against, as the open command does.
 const LOOKUP: usize = 5;
-/// Calls that send words off this PC.
-const SENDS_WORDS: [&str; 3] = ["open-website", "web-search", "youtube"];
 
 enum Answered {
     Done(Box<(Outcome, Option<Intent>)>),
@@ -176,13 +174,15 @@ fn act((name, args): (String, Value), text: &str, settings: &Value, run: &Run, d
     let again = doing
         .steps()
         .any(|earlier| earlier.id == intent.id && earlier.slots == intent.slots);
-    let private = SENDS_WORDS.contains(&intent.id)
-        && (keeps_said(text) || intent.slots["query"].as_str().is_some_and(keeps_said));
+    // With "Keep questions on this PC", or for words about the user's own things, a model sends nothing off it.
+    let private = guard::sent(&intent)
+        .is_some_and(|sent| run.local_only || keeps_said(text) || keeps_said(sent));
     if again || private {
         return;
     }
     // Read-only mode refuses every change: the actions say so.
-    let say = if (run.read_only)() {
+    let held = (run.read_only)();
+    let say = if held {
         Say::Run
     } else {
         let (app, opens_nothing) = app_of(&intent, run);
@@ -194,16 +194,45 @@ fn act((name, args): (String, Value), text: &str, settings: &Value, run: &Run, d
     };
     let outcome = match say {
         Say::Run if doing.waiting.is_empty() || !changes(intent.id, &intent.slots) => {
-            answer(text, Some(&intent), run)
+            let refused = held && changes(intent.id, &intent.slots);
+            if record(&intent, if refused { "refused" } else { "run" }, run) {
+                answer(text, Some(&intent), run)
+            } else {
+                unrecorded(run)
+            }
         }
         Say::Run | Say::Ask => {
+            record(&intent, "asked", run);
             doing.waiting.push(intent);
             return;
         }
-        Say::Suggest => suggested(&intent, run),
-        Say::Refuse => refused(&intent, run),
+        Say::Suggest => {
+            record(&intent, "suggested", run);
+            suggested(&intent, run)
+        }
+        Say::Refuse => {
+            record(&intent, "refused", run);
+            refused(&intent, run)
+        }
     };
     doing.done.push((intent, outcome));
+}
+
+/// Writes down a step of a model (never its words); false when that could not be done.
+pub(super) fn record(intent: &Intent, verdict: &str, run: &Run) -> bool {
+    run.platform.record_model_step(
+        &json!({ "at": run.context.now, "command": intent.id, "verdict": verdict }),
+    )
+}
+
+fn unrecorded(run: &Run) -> Outcome {
+    let detail = "I couldn't write it down first, so I did nothing.";
+    let card = run.status("error", "error", "Not done", Some(detail));
+    Outcome {
+        cards: vec![card],
+        speech: Some(detail.to_string()),
+        ..Outcome::default()
+    }
 }
 
 /// The names of what a step opens, switches to or closes, and whether an "open" of it only asks or says.
