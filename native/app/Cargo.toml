@@ -44,6 +44,14 @@ windows-sys = { version = "0.61", features = [
 webview2-com = "0.39"
 windows-core = "0.62"
 
+# tests/windows_capture.rs presses the capture shortcuts and looks for their windows.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 

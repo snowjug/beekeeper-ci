@@ -34,6 +34,12 @@ pub fn bridge_ready(app: AppHandle, window: WebviewWindow) {
     shell::page_ready(&app, window.label());
 }
 
+/// The page is drawn and its start is done: the bar can be used.
+#[tauri::command]
+pub fn page_usable(app: AppHandle, window: WebviewWindow) {
+    shell::page_usable(&app, window.label());
+}
+
 fn app_info(window: &WebviewWindow) -> Value {
     let role = window.label();
     let look = shell::appearance(window.app_handle());
@@ -139,6 +145,7 @@ pub async fn ipc_slow(
             }
             "llm:status" => Ok(app.state::<Models>().look(&app.state::<Shell>().settings())),
             "llm:use" => app.state::<Models>().use_choice(&app, &input),
+            "llm:act" => app.state::<Models>().act(&app, &input),
             "llm:cancel" => Ok(app
                 .state::<Models>()
                 .cancel(&app.state::<Shell>().settings())),

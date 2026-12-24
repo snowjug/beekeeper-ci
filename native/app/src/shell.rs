@@ -79,9 +79,8 @@ pub struct Shell {
     private: AtomicBool,
     /// The Electron app's settings file, where there is a folder for it.
     file: Option<SettingsFile>,
-    /// How many replies of the bar are being made, and whether one is being said.
+    /// How many replies of the bar are being made.
     replying: AtomicUsize,
-    speaking: AtomicBool,
     /// A reload of the hidden bar's page is being waited for.
     renewing: AtomicBool,
 }
@@ -143,7 +142,6 @@ impl Shell {
             aside: AtomicBool::new(false),
             private: AtomicBool::new(false),
             replying: AtomicUsize::new(0),
-            speaking: AtomicBool::new(false),
             renewing: AtomicBool::new(false),
         }
     }
@@ -193,17 +191,18 @@ impl Shell {
 
     /// A reply is being made until what is returned is dropped.
     pub fn replying(&self) -> Replying<'_> {
+        lock(&self.bar).reply_started();
         self.replying.fetch_add(1, Ordering::AcqRel);
         Replying(&self.replying)
     }
 
     pub fn set_speaking(&self, speaking: bool) {
-        self.speaking.store(speaking, Ordering::Release);
+        lock(&self.bar).set_speaking(speaking);
     }
 
-    /// Whether a reply is on its way or being said.
+    /// Whether a reply is on its way or being said. It takes the bar's lock.
     fn busy(&self) -> bool {
-        self.replying.load(Ordering::Acquire) > 0 || self.speaking.load(Ordering::Acquire)
+        self.replying.load(Ordering::Acquire) > 0 || lock(&self.bar).speaking()
     }
 }
 
@@ -250,6 +249,15 @@ pub fn page_ready(app: &AppHandle, label: &str) {
     // A screen that is opened again learns how the wake word is, which it was not there to hear.
     if label == ONBOARDING || label == SETTINGS {
         app.state::<Wake>().tell(app, label);
+    }
+}
+
+/// The page is drawn and its start is done.
+pub fn page_usable(app: &AppHandle, label: &str) {
+    if label == ASSISTANT {
+        latency::started("ready");
+        // Made now, so that the start does not wait for it.
+        glow::create_once(app);
     }
 }
 
@@ -472,7 +480,8 @@ fn hide_window(app: &AppHandle) {
 /// done (`Bar::renewal`), which ends it.
 fn renew_bar_page(app: &AppHandle) {
     let shell = app.state::<Shell>();
-    let renewal = lock(&shell.bar).renewal(shell.now(), shell.busy());
+    let busy = shell.busy();
+    let renewal = lock(&shell.bar).renewal(shell.now(), busy);
     match renewal {
         None => {}
         Some(true) => reload_bar_page(app),
@@ -1171,9 +1180,6 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.state::<SystemPlatform>()
         .circle_with(move || circle::toggle(&circling));
     create_assistant(app)?;
-    if let Err(error) = glow::create(app) {
-        eprintln!("There is no listening glow: {error}");
-    }
     let windows = app.clone();
     app.state::<SystemPlatform>()
         .step_aside_for_pictures(move || step_aside(&windows));
@@ -1209,6 +1215,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             studio::prepare(&overlays);
             circle::prepare(&overlays);
             dictation::warm(&overlays);
+            // Also here, should the bar's page never say that it can be used.
+            glow::create_once(&overlays);
         });
     if let Err(error) = prepare {
         eprintln!("The first screenshot may be slow: {error}");
@@ -1232,5 +1240,6 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     if let Some(file) = file {
         watch::run(app.clone(), file);
     }
+    latency::started("setup");
     Ok(())
 }

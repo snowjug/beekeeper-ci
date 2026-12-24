@@ -44,6 +44,7 @@
     'onboarding:finish',
     'llm:status',
     'llm:use',
+    'llm:act',
     'llm:cancel',
     // These build a window, which WebView2 can't do while it waits for the answer on its own thread.
     'window:openSettings',
@@ -133,6 +134,9 @@
         // After the page has subscribed to all that it listens to at once.
         if (early.length > 0) queueMicrotask(flush);
         return () => set.delete(listener);
+      },
+      usable() {
+        tauri.core.invoke('page_usable');
       },
     }),
   });

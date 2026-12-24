@@ -49,3 +49,27 @@ describe('briefing, repeat and dictation', () => {
     expect(understand(english).intent).not.toBeNull();
   });
 });
+
+describe('media and pointing words', () => {
+  it.each([
+    ['गाना रोको', 'pause', 'media'],
+    ['gaana pause karo', 'pause', 'media'],
+    ['agla gaana lagao', 'next song', 'media'],
+    ['पिछला गाना', 'previous song', 'media'],
+    ['ruk jao', 'stop', 'stop'],
+    ['wahi youtube pe chalao', 'open youtube', 'open-app'],
+    ['वही यूट्यूब पर चलाओ', 'open youtube', 'open-app'],
+  ])('%s -> %s', (hindi, english, command) => {
+    const { spoken, intent } = understand(hindi);
+    expect(spoken.text).toBe(english);
+    expect(intent?.command.id).toBe(command);
+  });
+
+  it.each(['latest gaane chalao', 'गाना चल रहा है'])('%s does not skip or go back', (hindi) => {
+    expect(understand(hindi).intent?.command.id).not.toBe('media');
+  });
+
+  it('takes "das" with no unit after it for English', () => {
+    expect(normalizeUtterance('search for das kapital').locale).toBe('en');
+  });
+});

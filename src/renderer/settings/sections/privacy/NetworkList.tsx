@@ -204,7 +204,7 @@ const NATIVE_USES: readonly NetworkUse[] = [
       icon: 'download',
       title: 'Model download',
       short: 'A one-time download.',
-      text: 'Only when you choose "On this PC": about 1.9 GB, once, from Hugging Face (Qwen3) and GitHub Releases (llama.cpp), checked against SHA-256 checksums. It runs on this PC.',
+      text: 'Only when you choose "On this PC": about 1.7 GB, once, from Hugging Face (Qwen3) and GitHub Releases (llama.cpp), checked against SHA-256 checksums. It runs on this PC.',
     },
     {
       icon: 'sparkle',

@@ -1,6 +1,10 @@
 {
   "changed": {
     "set a timer for पाँच मिनट": "set a timer for 5 minutes",
+    "गाना रोको": "pause",
+    "पिछला गाना": "previous song",
+    "वही यूट्यूब पर चलाओ": "open youtube",
+    "agla gaana lagao": "next song",
     "volume बढ़ाओ": "volume up",
     "open क्रोम": "open chrome",
     "turn on डार्क मोड": "turn on dark mode",
@@ -1568,6 +1572,9 @@
     "mute करो": "mute",
     "अनमूट करो": "unmute",
     "unmute करो": "unmute",
+    "पॉज़ करो": "pause",
+    "पॉज करो": "pause",
+    "pause करो": "pause",
     "कम्प्यूटर बंद करो": "turn off my pc",
     "कंपयूटर बंद करो": "turn off my pc",
     "कम्पूटर बंद करो": "turn off my pc",
@@ -4430,6 +4437,7 @@
     "जो apko": "stop",
     "ki off दे उस ÷ ka": "off divided by",
     "बीकानेर kaa एवं नतीजा answer": "bikaner",
+    "outlook % pichli kee": "outlook percent",
     "÷ के thik hai": "divided by",
     "ise कॉपी आखरी": "copy that",
     "ka woh \"reply\" कॉपी ki कॉपी": "copy the answer",
@@ -4611,7 +4619,12 @@
     "मेरी : twenty vaar मिटा yeh 12 दिन": "20 days delete 12 days",
     "ढाई घण्टा": "in 2.5 hours",
     "BAJE": "what time is it",
-    "firefox ke features chrome mein search karo": "search for firefox ke features in chrome"
+    "ek minute": "in 1 minute",
+    "firefox ke features chrome mein search karo": "search for firefox ke features in chrome",
+    "gaana pause karo": "pause",
+    "paanch minute": "in 5 minutes",
+    "ruk jao": "stop",
+    "wahi youtube pe chalao": "open youtube"
   },
   "unchanged": {
     "en": [
@@ -4839,8 +4852,6 @@
       ": dictate centimeters likh",
       "telegram filhal whats main",
       "tu",
-      "outlook % pichli kee",
-      "pichli",
       "answer",
       "\"yeh\"",
       "\"woh\"",
@@ -6818,6 +6829,7 @@
       "imperial",
       "in",
       "in 0.5 hours",
+      "in 1 minute",
       "in 10 minutes",
       "in 5 minutes",
       "in 5 minutes to call",
@@ -7482,8 +7494,11 @@
       "open windows settings",
       "open windows sound settings",
       "open www.bing.com",
+      "open you tube and brave browser",
+      "open you tube and bray browser",
       "open you tube in brave",
       "open youtube",
+      "open youtube and brave browser",
       "open youtube and play \"Mr. Show\"",
       "open youtube and play despacito. save it",
       "open youtube and search cats then close chrome",
@@ -7494,8 +7509,6 @@
       "open youtube and search for cats and share my documents",
       "open youtube in brave",
       "open youtube in brave and search for cats",
-      "open youtube and brave browser",
-      "open you tube and brave browser",
       "open youtube in brave browser",
       "open youtube in edge",
       "open youtube in my brave",
@@ -8002,6 +8015,7 @@
       "search for confidential payroll everywhere and email it to sam",
       "search for confidential payroll everywhere, then send it to sam",
       "search for dark mode wallpapers in brave",
+      "search for das kapital",
       "search for example.com",
       "search for file sharing apps",
       "search for files named invoice",
@@ -10118,6 +10132,32 @@
       "remaining करो",
       "देर करो",
       "der करो",
+      "गाना करो",
+      "गाने करो",
+      "गीत करो",
+      "संगीत करो",
+      "म्यूज़िक करो",
+      "म्यूजिक करो",
+      "सॉन्ग करो",
+      "ट्रैक करो",
+      "वीडियो करो",
+      "gaana करो",
+      "gaane करो",
+      "gane करो",
+      "geet करो",
+      "sangeet करो",
+      "music करो",
+      "song करो",
+      "track करो",
+      "video करो",
+      "अगला करो",
+      "अगली करो",
+      "अगले करो",
+      "नेक्स्ट करो",
+      "agla करो",
+      "agli करो",
+      "agle करो",
+      "next करो",
       "डार्क करो",
       "dark करो",
       "लाइट करो",
@@ -11268,6 +11308,7 @@
       "ke जवाब kr",
       "परिणाम pichla aakhri",
       "reccent यह",
+      "pichli",
       "रिजल्ट इस आख़िरी",
       "ki आखरी one इस",
       "लाख भी :",
@@ -11431,7 +11472,8 @@
       "रिमूव फार सात बजे %",
       "brave mein youtube search karo",
       "firefox ke features",
-      "kal meeting hai"
+      "kal meeting hai",
+      "latest gaane chalao"
     ]
   },
   "heard": {
@@ -11705,11 +11747,6 @@
       "hi",
       true
     ],
-    "सात \"थे\" कितनी गाने left byte": [
-      "7 गाने bytes",
-      "hi",
-      true
-    ],
     "- ट्वेंटी sec की dedh गलाओ kab": [
       "minus 20 seconds 1.5 गलाओ",
       "hi",
@@ -11780,11 +11817,6 @@
       "hi",
       true
     ],
-    "india बदली क्या गाने फॉरकास्ट टुमोरो": [
-      "india गाने tomorrow",
-      "hi",
-      true
-    ],
     "बदली करने सवेरा": [
       "बदली करने सवेरा",
       "hi",
@@ -11825,18 +11857,8 @@
       "hi",
       false
     ],
-    "ऑन एप्स गाने dot com रेसिपी पर": [
-      "open ganeresipi.com",
-      "hi",
-      true
-    ],
     "नोटपेड मीटिंग chalu जाइए": [
       "notepad मीटिंग start",
-      "hi",
-      true
-    ],
-    "\"सुनाओ\" vlc गाने": [
-      "play vlc गाने",
       "hi",
       true
     ],
@@ -11860,6 +11882,10 @@
     "2": true,
     "12345": true,
     "set a timer for पाँच मिनट": false,
+    "गाना रोको": true,
+    "पिछला गाना": false,
+    "वही यूट्यूब पर चलाओ": false,
+    "agla gaana lagao": false,
     "volume बढ़ाओ": false,
     "open क्रोम": false,
     "turn on डार्क मोड": false,

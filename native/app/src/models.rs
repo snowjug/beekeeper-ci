@@ -175,10 +175,19 @@ impl Models {
     pub fn status(&self, settings: &Value) -> Value {
         json!({
             "chosen": setup::chosen(settings),
+            "acts": guard::may_act(settings),
+            "confirm": settings["guardian"]["autonomy"],
             "localOnly": settings["ai"]["localOnly"] == true,
             "local": self.local_state(),
             "ollama": lock(&self.ollama).clone(),
         })
+    }
+
+    /// `llm:act`: whether the model may do what is asked, and when it asks first.
+    pub fn act(&self, app: &AppHandle, input: &Value) -> Result<Value, String> {
+        let patch = setup::act_patch(input).ok_or("Invalid input for llm:act")?;
+        let settings = shell::change_settings(app, SETTINGS, &patch)?;
+        Ok(self.status(&settings))
     }
 
     /// Looks for an Ollama on this PC, then `llm:status`.

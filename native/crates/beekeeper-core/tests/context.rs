@@ -26,18 +26,10 @@ fn turn(words: &str) -> Turn {
     }
 }
 
-/// What `words` stand for after the requests `before`, parsed: the command and its slots.
+/// What `words` stand for after the requests `before`: the command and its slots.
 fn after(before: &[&str], words: &str) -> Option<(&'static str, serde_json::Value)> {
     let turns: Vec<Turn> = before.iter().map(|words| turn(words)).collect();
-    let written = refer_back(words, &turns, 0)?;
-    let context = Context {
-        now: 0,
-        zone: &Utc,
-        heard: false,
-        turns: &turns,
-    };
-    let intent = parse(&written, &context).unwrap_or_else(|| panic!("{written}"));
-    Some((intent.id, intent.slots))
+    refer_back(words, &turns, 0).map(|intent| (intent.id, intent.slots))
 }
 
 #[test]
@@ -82,7 +74,11 @@ fn other_words_are_left_as_they_are() {
     assert_eq!(after(&["what time is it"], "open that in brave"), None);
     // Nothing to open in a browser: an app that is no site.
     assert_eq!(after(&["open notepad"], "open that in brave"), None);
-    assert_eq!(refer_back("open that in brave", &[], 0), None);
+    assert!(refer_back("open that in brave", &[], 0).is_none());
+    // What a model only proposed is nothing to point at.
+    let mut proposed = turn("search for lofi");
+    proposed.context = json!({ "proposed": true });
+    assert!(refer_back("open that in brave", &[proposed], 0).is_none());
 }
 
 #[test]
@@ -130,10 +126,7 @@ fn a_bit_more_is_the_step_just_taken() {
     // Only right after a step of its own kind.
     assert_eq!(step("what time is it", "a bit more"), None);
     assert_eq!(step("volume down", "even brighter"), None);
-    assert_eq!(
-        refer_back("more", &[turn("volume up")], 3 * 60 * 1000),
-        None
-    );
+    assert!(refer_back("more", &[turn("volume up")], 3 * 60 * 1000).is_none());
 }
 
 #[test]

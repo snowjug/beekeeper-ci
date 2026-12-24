@@ -6,9 +6,16 @@ const MARKERS: ReadonlySet<string> = new Set(HINGLISH_MARKERS);
 
 const LATIN_WORD = /[a-z]+(?:['\u2019-][a-z]+)*/g;
 
-/** 'hi' for Devanagari text and for Latin text with a romanised Hindi word (`HINGLISH_MARKERS`), otherwise 'en'. */
+/**
+ * Hinglish that has no marker: a romanised number of time ("paanch minute", "do ghante baad"; "minute" is English) and
+ * "ruk jao" ("ruk" alone is no stop).
+ */
+const ROMAN_PHRASE =
+  /^\s*(?:(?:ek|do|teen|chaar|paanch|panch|paach|chhe|chhah|saat|aath|nau|das|dus|pandrah|bees|tees)\s+(?:minutes?|mins?|seconds?|secs?|hours?|ghanta|ghante)(?:\s+(?:ke\s+liye|ka|baad))?|ruk\s+(?:jao|ja|jaiye))[\s.!?]*$/i;
+
+/** 'hi' for Devanagari text, for Latin text with a romanised Hindi word (`HINGLISH_MARKERS`) and for a `ROMAN_PHRASE`, otherwise 'en'. */
 export function detectLocale(text: string): 'en' | 'hi' {
-  if (hasDevanagari(text)) return 'hi';
+  if (hasDevanagari(text) || ROMAN_PHRASE.test(text)) return 'hi';
   const words = text.toLowerCase().match(LATIN_WORD);
   if (words === null) return 'en';
   return words.some((word) => MARKERS.has(word)) ? 'hi' : 'en';
