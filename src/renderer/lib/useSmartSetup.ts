@@ -88,7 +88,10 @@ export function useSmartSetup(llm: LlmBridge | null): SmartSetupController {
       .then((next) => {
         if (events.current === seen) setStatus(next);
       })
-      .catch((failure: unknown) => setError(words(failure, USE_ERROR)));
+      .catch((failure: unknown) => {
+        // A newer state has come since: a failure of the old request says nothing about it.
+        if (events.current === seen) setError(words(failure, USE_ERROR));
+      });
   }, []);
 
   const act = useCallback(
