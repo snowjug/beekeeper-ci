@@ -25,8 +25,12 @@ impl Voice {
     }
 }
 
-/// `voice:listen`: the listening's number, or null where the page listens itself.
-pub fn listen(app: &AppHandle, mode: &str) -> Result<Value, String> {
+/// The most of the page's own audio that a listening reads first: 5 s at 16 kHz.
+const MOST_ALREADY: usize = 80_000;
+
+/// `voice:listen`: the listening's number, or null where the page listens itself. `already` is what the page heard of
+/// it at 16 kHz, when a voice cut an answer.
+pub fn listen(app: &AppHandle, mode: &str, already: &Value) -> Result<Value, String> {
     let mode = match mode {
         "command" => Mode::Command,
         "answer" => Mode::Answer,
@@ -40,11 +44,18 @@ pub fn listen(app: &AppHandle, mode: &str) -> Result<Value, String> {
     if !listen::available(app) {
         return Ok(Value::Null);
     }
+    let already = already.as_array().map_or_else(Vec::new, |samples| {
+        samples
+            .iter()
+            .take(MOST_ALREADY)
+            .map(|sample| sample.as_f64().unwrap_or_default() as f32)
+            .collect()
+    });
     let voice = app.state::<Voice>();
     let session = voice.count.fetch_add(1, Ordering::Relaxed) + 1;
     let pages = app.clone();
     let shown_words = AtomicBool::new(false);
-    let listening = listen::start(app, mode, move |heard| {
+    let listening = listen::start_after(app, mode, already, move |heard| {
         // What the words so far will need is got ready while the rest is said.
         if matches!(mode, Mode::Command)
             && let Heard::Likely(words) = &heard

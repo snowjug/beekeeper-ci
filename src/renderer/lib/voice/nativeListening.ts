@@ -33,11 +33,12 @@ export interface NativeListening {
   failure(): string | null;
 }
 
-/** Asks the app to listen; null when it does not, and the page listens itself. */
+/** Asks the app to listen; null when it does not, and the page listens itself. `heard` is read first, at 16 kHz. */
 export async function listenNatively(
   bridge: Bridge<'assistant'>,
   mode: ListenMode,
   signal?: AbortSignal,
+  heard: readonly Float32Array[] = [],
 ): Promise<NativeListening | null> {
   signal?.throwIfAborted();
   // What the app heard can come before its answer to the request does.
@@ -55,7 +56,8 @@ export async function listenNatively(
   signal?.addEventListener('abort', drop, { once: true });
   let answer: { session: number } | null = null;
   try {
-    answer = await bridge.invoke('voice:listen', { mode });
+    const audio = heard.flatMap((frame) => Array.from(frame)).slice(0, 80_000);
+    answer = await bridge.invoke('voice:listen', audio.length > 0 ? { mode, audio } : { mode });
   } catch {
     // An app that does not listen itself yet.
   }

@@ -26,6 +26,7 @@ use crate::preferences::{self, SETTINGS};
 use crate::shell::{self, Shell};
 use crate::speech::{self, Speech};
 use crate::studio;
+use crate::updates;
 use crate::voice;
 use crate::wake::Wake;
 
@@ -50,7 +51,7 @@ fn app_info(window: &WebviewWindow) -> Value {
     };
     json!({
         "name": "Beekeeper",
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": window.app_handle().package_info().version.to_string(),
         "platform": platform,
         "electron": "",
         "chrome": "",
@@ -150,18 +151,25 @@ pub async fn ipc_slow(
             "llm:cancel" => Ok(app
                 .state::<Models>()
                 .cancel(&app.state::<Shell>().settings())),
+            "updates:check" => Ok(updates::check(&app)),
+            "updates:install" => {
+                updates::install(&app);
+                Ok(Value::Null)
+            }
             "assistant:submit" => {
                 latency::reached("asked");
                 let shell = app.state::<Shell>();
-                let _replying = shell.replying();
+                let mut replying = shell.replying();
                 let answered = ask::answer(&app, &channel, &input);
+                // Only an answer with something to say lets the page claim to say it.
+                if answered
+                    .as_ref()
+                    .is_ok_and(|result| result["speech"].as_str().is_some_and(|s| !s.is_empty()))
+                {
+                    replying.made_reply();
+                }
                 latency::reached("acted");
                 answered
-            }
-            "assistant:confirm" => {
-                let shell = app.state::<Shell>();
-                let _replying = shell.replying();
-                ask::answer(&app, &channel, &input)
             }
             // What the overlay copies and opens is held back as its other actions are.
             "app:copyText" | "app:openExternal" if window.label() == circle::CIRCLE => {
@@ -195,6 +203,7 @@ pub async fn speech_synthesize(
     let bar = window.label() == shell::ASSISTANT;
     let audio = tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
+        // A voice being made grants nothing, as any text can be asked for: only an answer made for the page does.
         let _replying = bar.then(|| shell.replying());
         speech::synthesize(&app, &request)
     })
@@ -282,6 +291,7 @@ pub fn ipc(
     let input = input.unwrap_or(Value::Null);
     Ok(match channel.as_str() {
         "app:info" => app_info(&window),
+        "updates:state" => app.state::<updates::Updates>().state(),
         "app:log" => {
             log_from_page(role, &input)?;
             Value::Null
@@ -383,7 +393,10 @@ pub fn ipc(
             shell.set_speaking(input["speaking"] == true);
             Value::Null
         }
-        "voice:listen" => voice::listen(&app, input["mode"].as_str().unwrap_or_default())?,
+        "voice:listen" => {
+            let mode = input["mode"].as_str().unwrap_or_default();
+            voice::listen(&app, mode, &input["audio"])?
+        }
         "voice:endListen" => {
             let session = input["session"].as_u64().unwrap_or_default();
             voice::end_listen(&app, session, input["submit"] == true);

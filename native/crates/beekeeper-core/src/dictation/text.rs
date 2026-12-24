@@ -371,12 +371,8 @@ fn match_at(chunks: &[Chunk], index: usize) -> Option<&'static Spoken> {
     })
 }
 
-/// Whether the words from `from` on could be the start of a spoken command that goes on after them.
-fn begins_command(chunks: &[Chunk], from: usize) -> bool {
-    let tail = &chunks[from..];
-    let noun = from
-        .checked_sub(1)
-        .is_some_and(|before| is_determiner(&chunks[before]));
+/// Whether the words of `tail` could be the start of a spoken command that goes on after them.
+fn begins_command(tail: &[Chunk]) -> bool {
     let starts = |spoken: &Spoken| {
         spoken.words.len() > tail.len()
             && tail
@@ -389,21 +385,31 @@ fn begins_command(chunks: &[Chunk], from: usize) -> bool {
                         && (offset == 0 || chunk.lead.is_empty())
                 })
     };
-    !noun && COMMANDS.iter().any(starts)
+    COMMANDS.iter().any(starts)
 }
 
 /// The words at the end of `words` that could begin a spoken command which the next words complete, a pause having
 /// split it ("full", before "stop"): how many.
 pub fn unfinished_command(words: &str) -> usize {
     let all = parse_chunks(words);
-    // Punctuation on its own, as a hesitation leaves it, is no word.
+    // Punctuation on its own, as a hesitation leaves it, is no word of a command.
+    let at: Vec<usize> = (0..all.len())
+        .filter(|&at| !all[at].core.is_empty())
+        .collect();
     let chunks: Vec<Chunk> = parse_chunks(words)
         .into_iter()
         .filter(|chunk| !chunk.core.is_empty())
         .collect();
     let held = (1..=chunks.len())
         .rev()
-        .find(|&count| begins_command(&chunks, chunks.len() - count))
+        .find(|&count| {
+            let from = chunks.len() - count;
+            // As where it is written: a determiner makes a noun of the word right after it, not past such punctuation.
+            let noun = at[from]
+                .checked_sub(1)
+                .is_some_and(|before| is_determiner(&all[before]));
+            !noun && begins_command(&chunks[from..])
+        })
         .unwrap_or(0);
     // "literal" before them, or at the end, makes words of what follows: it waits for that too.
     let literal = chunks
@@ -413,14 +419,7 @@ pub fn unfinished_command(words: &str) -> usize {
     let Some(first) = (held + usize::from(literal)).checked_sub(1) else {
         return 0;
     };
-    let from = all
-        .iter()
-        .enumerate()
-        .rev()
-        .filter(|(_, chunk)| !chunk.core.is_empty())
-        .nth(first)
-        .map_or(0, |(at, _)| at);
-    all.len() - from
+    all.len() - at[at.len() - 1 - first]
 }
 
 /// `words` without their hesitations ("um"), which `post_process` leaves out wherever they are.
@@ -428,18 +427,21 @@ pub fn unhesitating(words: &str) -> String {
     collapse(&strip_fillers(words))
 }
 
-/// `post_process` of what more words may follow: without the punctuation that the recogniser put at its end, and any
-/// comma or colon, which a spoken mark said next takes the place of ("Hello." then "comma" is "Hello,").
+/// What was said of the phrases `raw`, the words and the spoken marks, without the punctuation that the recogniser put
+/// at its end.
+pub fn post_process_said(raw: &str, spoken_punctuation: bool) -> String {
+    tidy(write(&unfiller(&visible(raw)), spoken_punctuation).said())
+}
+
+/// `post_process_phrases` of what more words may follow: what was said, without any comma or colon at its end, which a
+/// spoken mark said next takes the place of ("Hello." then "comma" is "Hello,"). Without spoken punctuation, all of it.
 pub fn post_process_unfinished(raw: &str, spoken_punctuation: bool) -> String {
-    let mut text = post_process(raw, spoken_punctuation, None);
-    if spoken_punctuation {
-        let recognised = &raw[raw.trim_end_matches(is_sentence_punctuation).len()..];
-        if !recognised.is_empty() && text.ends_with(recognised) {
-            text.truncate(text.len() - recognised.len());
-        }
-        let kept = text.trim_end_matches([',', ';', ':']).len();
-        text.truncate(kept);
+    if !spoken_punctuation {
+        return post_process_phrases(raw, spoken_punctuation);
     }
+    let mut text = post_process_said(raw, spoken_punctuation);
+    let kept = text.trim_end_matches([',', ';', ':']).len();
+    text.truncate(kept);
     text
 }
 
@@ -449,11 +451,15 @@ pub fn join_phrases(held: &str, next: &str) -> String {
     if held.is_empty() || next.is_empty() {
         return format!("{held}{next}");
     }
-    let joined = format!("{} {next}", held.trim_end_matches(is_sentence_punctuation));
+    let trimmed = held.trim_end_matches(is_sentence_punctuation);
+    let joined = format!("{trimmed} {next}");
     let chunks = parse_chunks(&joined);
-    let before = held.split(' ').filter(|word| !word.is_empty()).count();
+    let before = trimmed.split(' ').filter(|word| !word.is_empty()).count();
     let spans = (0..before).any(|from| {
-        match_at(&chunks, from).is_some_and(|spoken| from + spoken.words.len() > before)
+        let noun = from
+            .checked_sub(1)
+            .is_some_and(|before| is_determiner(&chunks[before]));
+        !noun && match_at(&chunks, from).is_some_and(|spoken| from + spoken.words.len() > before)
     });
     if spans {
         joined
@@ -498,7 +504,7 @@ fn stop_for(before: &str, hindi: bool) -> &'static str {
     if devanagari { "।" } else { "." }
 }
 
-fn is_sentence_punctuation(c: char) -> bool {
+pub fn is_sentence_punctuation(c: char) -> bool {
     ",.;:!?…।".contains(c)
 }
 
@@ -592,6 +598,11 @@ impl Writer {
 
     fn text(mut self) -> String {
         self.flush();
+        self.said()
+    }
+
+    /// The text without what is held back of the recogniser's punctuation.
+    fn said(&self) -> String {
         self.out.trim_matches([' ', '\t']).to_string()
     }
 
@@ -615,7 +626,7 @@ impl Writer {
     }
 }
 
-fn write(text: &str, commands: bool) -> String {
+fn write(text: &str, commands: bool) -> Writer {
     let chunks = parse_chunks(text);
     let mut writer = Writer::new();
     let mut index = 0;
@@ -646,7 +657,7 @@ fn write(text: &str, commands: bool) -> String {
         writer.word(chunk);
         index += 1;
     }
-    writer.text()
+    writer
 }
 
 /// Spacing left over from Whisper's own punctuation and from removed fillers.
@@ -678,21 +689,37 @@ fn collapse(text: &str) -> String {
 
 /// The text to type for what Whisper heard; empty when there is nothing worth typing.
 pub fn post_process(raw: &str, spoken_punctuation: bool, audio: Option<AudioFacts>) -> String {
+    let text = collapse(&visible(raw));
+    if is_hallucination(&text, audio) {
+        return String::new();
+    }
+    let without = unfiller(&text);
+    if without.is_empty() || is_hallucination(&without, audio) {
+        return String::new();
+    }
+    tidy(write(&without, spoken_punctuation).text())
+}
+
+/// `post_process` of the phrases of a dictation as one text. Each was checked for being made up when it was heard: what
+/// looks made up only in all of them together (brackets around all of it, say) is not.
+pub fn post_process_phrases(raw: &str, spoken_punctuation: bool) -> String {
+    tidy(write(&unfiller(&visible(raw)), spoken_punctuation).text())
+}
+
+/// `raw` without its invisible characters, its spaces single.
+fn visible(raw: &str) -> String {
     let text: String = raw
         .chars()
         .filter(|c| !matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}'))
         .collect();
-    let text = collapse(&text);
-    if is_hallucination(&text, audio) {
-        return String::new();
-    }
+    collapse(&text)
+}
+
+/// `text` without its hesitations.
+fn unfiller(text: &str) -> String {
     // A filler at the start leaves its punctuation behind: "Um, hello" -> ", hello" -> "hello".
-    let without = collapse(&strip_fillers(&text));
-    let without = without
+    collapse(&strip_fillers(text))
         .trim_start_matches(|c| ",;:.…".contains(c) || is_js_space(c))
-        .trim_matches(is_js_space);
-    if without.is_empty() || is_hallucination(without, audio) {
-        return String::new();
-    }
-    tidy(write(without, spoken_punctuation))
+        .trim_matches(is_js_space)
+        .to_string()
 }

@@ -1671,7 +1671,10 @@ architecture is built around "renderers cannot do anything the main process has 
   message reaches a style, and there is no new channel (`theme:changed` and `app:info` carry the look).
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
-  run ("More info" > "Run anyway"). Verify downloads against the release page.
+  run ("More info" > "Run anyway"). Verify downloads against the release page. The Rust app's release build takes its
+  installer from the same releases over HTTPS, checks the size and SHA-256 that GitHub lists (again right before it runs
+  it), keeps it only under its own data folder, and installs it only when you press "Restart to update"; it installs for
+  the user, never elevated.
 - **What Beekeeper can put back is a closed register, and only you ask for the undo (GU-18).** `src/shared/guardian/rollback.ts` lists, as the catalogue of the
   kinds of step is listed, what can be undone and how: a kind that is not there cannot be recorded, so no tool promises an undo that nothing carries out. What it
   takes to put each thing back is a strict schema of numbers, ids and paths (never a word of a person), checked when it is recorded and again when it is read.
@@ -1891,8 +1894,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   camera or the screen. The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded,
   so nothing it records outlives the dictation. The bar's page, once given the microphone, is loaded anew after the bar
   is hidden: at once after Esc or the hotkey, otherwise once a reply that was on its way has been said, at the latest
-  after a minute, which ends any stream it kept. Switching the microphone off hides the bar and loads these pages anew at
-  once, which ends a recording.
+  after a minute, which ends any stream it kept. Only a request that was under way when the bar was hidden, or an answer
+  with something to say, holds this off, and the page's word that it speaks counts only for those. Switching the
+  microphone off hides the bar and loads these pages anew at once, which ends a recording.
 - Where it can, the app hears the bar's requests and a dictation itself instead of their pages, with its own recogniser
   on this PC: only while the bar is shown or the dictation runs. Hiding the bar, ending the dictation or switching the
   microphone off ends it, and the microphone is let go of within a few seconds; the sound stays in memory and is not
@@ -1991,7 +1995,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   questions on this PC" on, or the app's own model chosen, a request that no command reads is not sent to a search engine
   or a model off this PC; with the toggle on a model sends nothing off it, and with the model on this PC, what a model
   would send is asked about first, with the words in the question (for weather with no place, the saved city, or that the
-  PC is found from its internet address), in read-only mode too, where the yes is taken: a look-up changes nothing.
+  PC is found from its internet address and any saved city used if that fails), in read-only mode too, where the yes is
+  taken: a look-up changes nothing. Under "Suggest only" it is said instead, with no button.
 - A request that no command reads goes to a language model when one is set up (`ai.llmProviders`, Azure, or the app's
   own server on this PC), to one off this PC only with "Keep questions on this PC" off and the app's own model not chosen
   and, for words about your own things, never. It carries the words, the day and time, the program in front (never a
