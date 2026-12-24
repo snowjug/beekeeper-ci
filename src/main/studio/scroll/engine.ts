@@ -10,8 +10,11 @@ import { Stitcher, wordsOf } from './stitch';
 export interface ScrollPorts {
   /** Whether the wheel at this point reaches the window that is scrolled: it is under the point and in front. */
   reaches(point: Point): Promise<boolean>;
-  /** A picture of the area, with what may not be taken blacked out. */
-  grab(area: PixelRect): Promise<Frame>;
+  /**
+   * A picture of the area, with what may not be taken blacked out; null when the window may not be taken any more (it
+   * became one that is never touched).
+   */
+  grab(area: PixelRect): Promise<Frame | null>;
   cursor(): Point | null;
   moveCursor(point: Point): void;
   /** A key or a mouse button was pressed since the capture was asked for: the user is doing something. */
@@ -97,15 +100,15 @@ export async function scrollAndStitch(
     return takenOver;
   };
 
-  /** The picture once the scrolling has come to rest. */
-  const rest = async (): Promise<Frame> => {
+  /** The picture once the scrolling has come to rest; null when the window may not be taken any more. */
+  const rest = async (): Promise<Frame | null> => {
     await ports.sleep(SETTLE.first);
     let previous = await ports.grab(area);
     // The keys are looked at between pictures too, so that a short press is not missed.
-    for (let tries = 0; tries < SETTLE.tries && !stopped() && !userActs(); tries += 1) {
+    for (let tries = 0; previous && tries < SETTLE.tries && !stopped() && !userActs(); tries += 1) {
       await ports.sleep(SETTLE.between);
       const next = await ports.grab(area);
-      if (settled(previous, next)) return next;
+      if (!next || settled(previous, next)) return next;
       previous = next;
     }
     return previous;
@@ -150,7 +153,11 @@ export async function scrollAndStitch(
   let recoveries = 0;
   try {
     place(park);
-    stitcher = new Stitcher(await rest());
+    const first = await rest();
+    if (!first) {
+      return { frame: { width: 0, height: 0, data: Buffer.alloc(0) }, scrolled: 0, end: 'covered' };
+    }
+    stitcher = new Stitcher(first);
     for (let step = 0; step < SCROLL_LIMITS.steps; step += 1) {
       const sent = await turn(-notches);
       if (sent !== 'sent') {
@@ -158,6 +165,10 @@ export async function scrollAndStitch(
         break;
       }
       const frame = await rest();
+      if (!frame) {
+        end = 'covered';
+        break;
+      }
       const added = stitcher.add(frame, (perNotch ?? notch) * notches);
       if (added.status === 'moved') {
         scrolled += added.offset;

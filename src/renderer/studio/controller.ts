@@ -287,7 +287,10 @@ export class StudioController {
         title: 'Saved',
         ...(place ? { message: place } : {}),
         tone: 'success',
-        action: { label: 'Show in folder', onClick: () => void this.share('reveal') },
+        // Not after "Save as": it would show the Studio's own file, not the one that was chosen.
+        ...(saveAs
+          ? {}
+          : { action: { label: 'Show in folder', onClick: () => void this.share('reveal') } }),
       });
       this.store.getState().announce('Screenshot saved');
     } else if (result.message) {

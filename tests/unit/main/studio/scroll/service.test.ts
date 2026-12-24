@@ -420,6 +420,27 @@ describe('scroll capture on this PC', () => {
     }
   });
 
+  it('gives no picture of the window once it is retitled into one that is never touched', async () => {
+    const pc = fakePc({ offLimits: (w) => w.title.includes('Confidential') }, HEIGHT + 400);
+    const grabber = (await pc.deps.grabber())!;
+    // A page that renames its window as it loads more of itself, without the black-out.
+    pc.deps.grabber = () =>
+      Promise.resolve({
+        grab: (rect) => {
+          if (pc.state.turns === 2) {
+            pc.state.list = [window('1', { title: 'Report - Confidential' })];
+          }
+          return grabber.grab(rect);
+        },
+      });
+    await expect(run(pc.deps)).resolves.toMatchObject({
+      status: 'ok',
+      end: 'covered',
+      height: HEIGHT + 40,
+    });
+    expect(pc.state.turns).toBe(2);
+  });
+
   it('stops at Esc and at the emergency stop, and keeps what it has', async () => {
     for (const stopIt of ['esc', 'stop'] as const) {
       const pc = fakePc({
