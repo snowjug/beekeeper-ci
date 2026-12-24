@@ -17,7 +17,7 @@ use beekeeper_core::security::own_page;
 use beekeeper_core::studio::capture_folder;
 use beekeeper_core::{commands, ipc, settings};
 use beekeeper_platform::SystemPlatform;
-use beekeeper_platform::documents;
+use beekeeper_platform::documents::SettingsFile;
 use chrono::Utc;
 use serde_json::{Value, json};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -62,6 +62,8 @@ pub struct Shell {
     aside: AtomicBool,
     /// A private session is on: nothing that is asked is saved in the history.
     private: AtomicBool,
+    /// The Electron app's settings file, where there is a folder for it.
+    file: Option<SettingsFile>,
 }
 
 /// A lock that a panic elsewhere cannot make unusable.
@@ -85,29 +87,37 @@ pub fn data_folder() -> String {
 }
 
 /// The Electron app's settings file.
-fn settings_file() -> Option<PathBuf> {
-    electron_data().map(|folder| folder.join("settings.json"))
+fn settings_file() -> Option<SettingsFile> {
+    electron_data().map(|folder| SettingsFile::new(folder.join("settings.json")))
 }
 
-fn read_settings() -> Value {
-    let read = match settings_file() {
-        Some(file) => documents::settings(&file).unwrap_or_else(settings::locked),
-        None => settings::read_stored(None),
+fn read_settings(file: Option<&SettingsFile>) -> Value {
+    let Some(file) = file else {
+        return settings::for_native(settings::read_stored(None));
     };
+    // While another program holds it, nothing that reaches out, changes or listens.
+    let mut read = settings::locked();
+    file.read(|stored| read = stored);
     settings::for_native(read)
 }
 
 impl Shell {
     pub fn new() -> Self {
+        let file = settings_file();
         Shell {
             started: Instant::now(),
             bar: Mutex::new(Bar::default()),
-            settings: Mutex::new(read_settings()),
+            settings: Mutex::new(read_settings(file.as_ref())),
+            file,
             pages: Mutex::new(HashMap::new()),
             looks: AtomicU64::new(1),
             aside: AtomicBool::new(false),
             private: AtomicBool::new(false),
         }
+    }
+
+    pub fn settings_file(&self) -> Option<&SettingsFile> {
+        self.file.as_ref()
     }
 
     fn now(&self) -> u64 {
@@ -451,15 +461,12 @@ fn other_pages(app: &AppHandle) -> impl Iterator<Item = &'static str> {
 /// `settings:update`, also for the tray's wake-word switch: written into the settings file and applied at once; the
 /// settings as the window of `role` sees them.
 pub fn change_settings(app: &AppHandle, role: &str, patch: &Value) -> Result<Value, String> {
-    let file = settings_file().ok_or("There is no folder for the settings.")?;
+    let shell = app.state::<Shell>();
+    let file = shell
+        .settings_file()
+        .ok_or("There is no folder for the settings.")?;
     let now = Utc::now().timestamp_millis();
-    let next = documents::change_settings(&file, patch, now, |next, written| {
-        // What tightens holds for this session though it could not be saved: the microphone above all.
-        if written || settings::restricts(patch) {
-            let applied = next.clone();
-            on_main(app, move |app| apply_settings(app, applied));
-        }
-    })?;
+    let next = file.change(patch, now, |next| apply_later(app, next))?;
     // Turned on, the wake word gets its model, which it can't listen without.
     if patch["voice"]["wakeWord"] == true {
         app.state::<Wake>().ensure_model(app);
@@ -469,6 +476,12 @@ pub fn change_settings(app: &AppHandle, role: &str, patch: &Value) -> Result<Val
         &settings::for_native(next),
         |_| false,
     ))
+}
+
+/// Applies settings on the main thread, in the order that they are given.
+pub fn apply_later(app: &AppHandle, settings: &Value) {
+    let settings = settings.clone();
+    on_main(app, move |app| apply_settings(app, settings));
 }
 
 /// `hotkeys:status`: each shortcut of the settings and whether it is registered.
@@ -504,17 +517,15 @@ impl hotkeys::Registry for Keys<'_> {
 
 /// `hotkeys:set`: the shortcut is registered, written into the settings file and applied.
 pub fn set_shortcut(app: &AppHandle, id: &str, requested: &str) -> Result<Value, String> {
-    let file = settings_file().ok_or("There is no folder for the settings.")?;
-    let settings = app.state::<Shell>().settings();
+    let shell = app.state::<Shell>();
+    let file = shell
+        .settings_file()
+        .ok_or("There is no folder for the settings.")?;
+    let settings = shell.settings();
     hotkeys::change(&settings, id, requested, &mut Keys(app), |shown| {
         let now = Utc::now().timestamp_millis();
-        documents::set_shortcut(&file, id, shown, now, |next, written| {
-            if written {
-                let applied = next.clone();
-                on_main(app, move |app| apply_settings(app, applied));
-            }
-        })
-        .map(|_| ())
+        file.set_shortcut(id, shown, now, |next| apply_later(app, next))
+            .map(|_| ())
     })
 }
 
@@ -925,7 +936,11 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     {
         eprintln!("The first-run screen could not be opened: {error}");
     }
-    if let Some(file) = settings_file() {
+    let file = app
+        .state::<Shell>()
+        .settings_file()
+        .map(|file| file.path().to_path_buf());
+    if let Some(file) = file {
         watch::run(app.clone(), file);
     }
     Ok(())

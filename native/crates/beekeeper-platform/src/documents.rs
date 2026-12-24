@@ -3,8 +3,8 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Write};
-use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -50,71 +50,147 @@ pub fn settings(path: &Path) -> Option<Value> {
     Some(beekeeper_core::settings::read_stored(user.as_ref()))
 }
 
-/// One change of the settings at a time.
-static CHANGING: Mutex<()> = Mutex::new(());
+/// Said for a change that restricts Beekeeper and could not be written (`NOT_SAVED`, src/main/ipc/handlers.ts).
+const NOT_SAVED: &str = "Beekeeper could not save that setting to your disk. It is changed for now, and it may go back when Beekeeper is started again. Try again in a moment.";
 
-/// Writes a page's change into the settings file, as `SettingsStore.update` does: refused while another program holds
-/// the file, and one that is no JSON is put aside first. `keep` is given the settings and whether they reached the disk.
-/// Changes go one after another, from the read until `keep` has them, so that none is lost under another and they are
-/// taken up in the order they were written.
-pub fn change_settings(
-    path: &Path,
-    patch: &Value,
-    now: i64,
-    keep: impl FnOnce(&Value, bool),
-) -> Result<Value, String> {
-    rewrite(
-        path,
-        now,
-        |current| beekeeper_core::settings::patched(&current, patch),
-        keep,
-    )
+/// The settings file as this app reads and writes it. A change that restricts Beekeeper (the microphone turned off,
+/// above all) and could not be written holds over whatever the file says, until a change is written.
+pub struct SettingsFile {
+    path: PathBuf,
+    /// Taken for a whole read or change, so that they go one after another and are taken up in that order.
+    held: Mutex<Held>,
 }
 
-/// Writes the shortcut `id` as `accelerator` (`SettingsStore.setHotkey`): the hotkeys are no part of a page's change.
-pub fn set_shortcut(
-    path: &Path,
-    id: &str,
-    accelerator: &str,
-    now: i64,
-    keep: impl FnOnce(&Value, bool),
-) -> Result<Value, String> {
-    let set = |mut current: Value| {
-        current["hotkeys"][id] = accelerator.into();
-        Ok(current)
-    };
-    rewrite(path, now, set, keep)
+#[derive(Default)]
+struct Held {
+    /// The restrictions that are not on the disk, in the order they were made.
+    unwritten: Vec<Value>,
+    /// The settings as last read or written, for while another program holds the file.
+    last: Option<Value>,
 }
 
-fn rewrite(
-    path: &Path,
-    now: i64,
-    change: impl FnOnce(Value) -> Result<Value, String>,
-    keep: impl FnOnce(&Value, bool),
-) -> Result<Value, String> {
-    let _changing = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
-    let stored = match read(path) {
-        Document::Unreadable => {
-            return Err("Another program holds the settings file. Try again.".to_string());
+impl Held {
+    /// `settings` with what is not on the disk over them.
+    fn over(&self, settings: Value) -> Value {
+        self.unwritten.iter().fold(settings, |settings, patch| {
+            beekeeper_core::settings::patched(&settings, patch).unwrap_or(settings)
+        })
+    }
+}
+
+impl SettingsFile {
+    pub fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            held: Mutex::default(),
         }
-        Document::Missing => None,
-        Document::Text(text) => match serde_json::from_str::<Value>(&text) {
-            Ok(value) => Some(value),
-            Err(why) => {
-                eprintln!("The settings file could not be read and is put aside: {why}");
-                put_aside(path, now).map_err(|error| error.to_string())?;
-                None
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn held(&self) -> MutexGuard<'_, Held> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Gives `keep` the settings to hold to; false, without it, while another program holds the file.
+    pub fn read(&self, keep: impl FnOnce(Value)) -> bool {
+        let mut held = self.held();
+        let Some(stored) = settings(&self.path) else {
+            return false;
+        };
+        held.last = Some(stored.clone());
+        keep(held.over(stored));
+        true
+    }
+
+    /// Writes a page's change into the file, as `SettingsStore.update` does: refused while another program holds the
+    /// file, and one that is no JSON is put aside first. `keep` is given the settings to hold to: after a write, and
+    /// after a restriction that could not be written.
+    pub fn change(
+        &self,
+        patch: &Value,
+        now: i64,
+        keep: impl FnOnce(&Value),
+    ) -> Result<Value, String> {
+        let restriction = beekeeper_core::settings::restricts(patch).then(|| patch.clone());
+        self.rewrite(
+            now,
+            |current| beekeeper_core::settings::patched(&current, patch),
+            restriction,
+            keep,
+        )
+    }
+
+    /// Writes the shortcut `id` as `accelerator` (`SettingsStore.setHotkey`): the hotkeys are no part of a page's change.
+    pub fn set_shortcut(
+        &self,
+        id: &str,
+        accelerator: &str,
+        now: i64,
+        keep: impl FnOnce(&Value),
+    ) -> Result<Value, String> {
+        let set = |mut current: Value| {
+            current["hotkeys"][id] = accelerator.into();
+            Ok(current)
+        };
+        self.rewrite(now, set, None, keep)
+    }
+
+    fn rewrite(
+        &self,
+        now: i64,
+        change: impl FnOnce(Value) -> Result<Value, String>,
+        restriction: Option<Value>,
+        keep: impl FnOnce(&Value),
+    ) -> Result<Value, String> {
+        let mut held = self.held();
+        let stored = match read(&self.path) {
+            Document::Unreadable => {
+                Err("Another program holds the settings file. Try again.".to_string())
             }
-        },
-    };
-    let current = beekeeper_core::settings::read_stored(stored.as_ref());
-    let next = change(current)?;
-    let written = serde_json::to_string_pretty(&written_over(stored, &next))
-        .map_err(std::io::Error::from)
-        .and_then(|text| write(path, &text));
-    keep(&next, written.is_ok());
-    written.map_err(|error| format!("Your change couldn't be saved: {}", error.kind()))?;
-    Ok(next)
+            Document::Missing => Ok(None),
+            Document::Text(text) => match serde_json::from_str::<Value>(&text) {
+                Ok(value) => Ok(Some(value)),
+                Err(why) => {
+                    eprintln!("The settings file could not be read and is put aside: {why}");
+                    put_aside(&self.path, now)
+                        .map(|()| None)
+                        .map_err(|error| error.to_string())
+                }
+            },
+        };
+        let current = match &stored {
+            Ok(stored) => beekeeper_core::settings::read_stored(stored.as_ref()),
+            Err(_) => held
+                .last
+                .clone()
+                .unwrap_or_else(beekeeper_core::settings::locked),
+        };
+        let next = change(held.over(current))?;
+        let written = stored.and_then(|stored| {
+            serde_json::to_string_pretty(&written_over(stored, &next))
+                .map_err(std::io::Error::from)
+                .and_then(|text| write(&self.path, &text))
+                .map_err(|error| format!("Your change couldn't be saved: {}", error.kind()))
+        });
+        match (written, restriction) {
+            (Ok(()), _) => {
+                held.unwritten.clear();
+                held.last = Some(next.clone());
+                keep(&next);
+                Ok(next)
+            }
+            (Err(why), Some(patch)) => {
+                eprintln!("A restriction holds for this session only: {why}");
+                held.unwritten.push(patch);
+                keep(&next);
+                Err(NOT_SAVED.to_string())
+            }
+            (Err(why), None) => Err(why),
+        }
+    }
 }
 
 /// `next` written over what the file held, so that what a newer version wrote and this one does not know stays.
