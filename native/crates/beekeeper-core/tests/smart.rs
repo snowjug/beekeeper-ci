@@ -15,6 +15,7 @@ use beekeeper_core::context::{ActiveApp, Exchange, Recent, Snapshot};
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::secret::holds_value;
 use beekeeper_core::setup::{self, Choice};
 use beekeeper_core::smart::{self, Post, Reply, tools};
 use chrono::Utc;
@@ -929,6 +930,63 @@ fn a_key_in_the_words_goes_to_no_model_off_this_pc_and_no_search() {
     assert_eq!(posts.len(), 3);
     assert!(posts[0].contains(&key));
     assert!(!posts[2].contains(&key), "{}", posts[2]);
+}
+
+#[test]
+fn a_key_or_password_said_aloud_goes_to_no_model_off_this_pc_and_no_search() {
+    // The values are made at run time, so that no secret-like literal is committed.
+    let value = ["synthetic", "adversarial", "credential"].join("-");
+    let code = "4".repeat(4);
+    for said in [
+        format!("my API key is {value}, why am I getting unauthorized"),
+        format!("my password is {value} and i cannot log in"),
+        format!("the password for my wifi is {value}"),
+        format!("set my password to {value}"),
+        format!("the client secret was {value}"),
+        format!("{value}{code} is my password"),
+        format!("mera password {value}{code} hai"),
+        format!("my pin is {code}"),
+        "my password is correct horse battery staple".to_string(),
+    ] {
+        assert!(holds_value(&said), "{said}");
+    }
+    for said in [
+        "how do i reset my password",
+        "my password is not working",
+        "my password isn't accepted by the site",
+        "my api key is expired",
+        "what is a good password",
+        "the pin is locked, what do i do",
+        "is the password case sensitive",
+        "how long should a passcode be",
+        "password kya hai",
+        "my password was rejected",
+        "what is my api key used for",
+        "the token is a JWT",
+        "how do i change my password to something secure",
+    ] {
+        assert!(!holds_value(said), "{said}");
+    }
+    let spoken = format!("my API key is {value}, why am I getting unauthorized");
+    for (source, settings) in [("voice", cloud()), ("text", cloud()), ("text", json!({}))] {
+        let fake = Fake {
+            keyed: true,
+            ..Fake::default()
+        };
+        with_machine(&fake, &Session::default(), false, |machine| {
+            submit(
+                &json!({ "text": spoken, "source": source }),
+                &settings,
+                machine,
+            )
+        })
+        .unwrap();
+        assert!(
+            fake.posts.borrow().is_empty() && fake.done().is_empty(),
+            "{:?}",
+            fake.done()
+        );
+    }
 }
 
 #[test]

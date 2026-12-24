@@ -1890,9 +1890,9 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   camera or the screen. The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded,
   so nothing it records outlives the dictation. The bar's page, once given the microphone, is loaded anew after the bar
   is hidden: at once after Esc or the hotkey, otherwise once a reply that was on its way has been said, at the latest
-  after a minute, which ends any stream it kept. Only a request that was under way when the bar was hidden, or an answer
-  with something to say, holds this off, and the page's word that it speaks counts only for those. Switching the
-  microphone off hides the bar and loads these pages anew at once, which ends a recording.
+  after a minute, which ends any stream it kept. Only work that was under way when the bar was hidden, or the voice of an
+  answer that was not said yet (made once), holds this off, and the page's word that it speaks counts only for what
+  comes of them. Switching the microphone off hides the bar and loads these pages anew at once, which ends a recording.
 - Where it can, the app hears the bar's requests and a dictation itself instead of their pages, with its own recogniser
   on this PC: only while the bar is shown or the dictation runs. After a voice cuts a reply, the bar's page stays the
   microphone and passes what it hears to the app. Hiding the bar, ending the dictation or switching the microphone off
@@ -2020,12 +2020,12 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   stopped. When the words point at the screen ("search for this"), a model on this PC is also given the text selected in
   the program in front (never a password field or a password manager); then every change it calls, and anything it would
   send off this PC, is asked about first, and what comes of that request, or of a later one that is told about it, goes
-  to no cloud model. A password or key in the words or in an earlier exchange (a token, or one given with its name) goes
-  to no model off this PC and into no search of a request that no command reads, and a model's call for such words sends
-  nothing off. One with neither a shape nor a name beside it is not told from other words, and "search for …" searches
-  what it says. Rules are judged on the window's program or the
-  remembered browser that a name comes to, and a step acts only on what was judged, also after a yes (an app by its
-  name, kind, file and what its shortcut starts).
+  to no cloud model. A password or key in the words or in an earlier exchange (a token, or one given with its name, also
+  as said: "my password is …") goes to no model off this PC and into no search of a request that no command reads, and a
+  model's call for such words sends nothing off. One with neither a shape nor a name beside it is not told from other
+  words, and "search for …" searches what it says. Rules are judged on the window's program or the remembered browser
+  that a name comes to, and a step acts only on what was judged, also after a yes (an app by its name, kind, file and
+  what its shortcut starts).
 - A follow-up ("open that in brave", "wahi youtube pe chalao") repeats the earlier command with its own values, which
   are never read as words again, and never points at a step that a model only proposed. What a button names is never
   split into several commands.

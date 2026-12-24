@@ -5,6 +5,7 @@ pub mod apps;
 mod browsers;
 mod clipboard;
 pub mod documents;
+mod fast_png;
 mod http;
 pub mod keys;
 pub mod llm_server;

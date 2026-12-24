@@ -26,7 +26,7 @@ pub const MATCHERS: &[(&str, Matcher)] = &[
 ];
 
 /// Bare forms only: "play lofi beats on youtube" is a request of its own.
-static MEDIA: LazyLock<[(Regex, &'static str); 5]> = LazyLock::new(|| {
+static MEDIA: LazyLock<[(Regex, &'static str); 7]> = LazyLock::new(|| {
     let what = r"(?:\s+(?:the\s+|my\s+|this\s+)?(?:music|song|video|media|track|playback))";
     [
         (
@@ -37,6 +37,17 @@ static MEDIA: LazyLock<[(Regex, &'static str); 5]> = LazyLock::new(|| {
         (regex(&format!(r"^stop{what}$")), "stop"),
         (regex(&format!(r"^(?:next|skip){what}?$")), "next"),
         (regex(&format!(r"^previous{what}$")), "previous"),
+        // "go to the next track" is no window to switch to.
+        (
+            regex(r"^(?:go|skip|jump)\s+to\s+(?:the\s+)?next\s+(?:song|track|video)$"),
+            "next",
+        ),
+        (
+            regex(
+                r"^(?:go|skip|jump)\s+(?:back\s+)?to\s+(?:the\s+)?previous\s+(?:song|track|video)$",
+            ),
+            "previous",
+        ),
     ]
 });
 

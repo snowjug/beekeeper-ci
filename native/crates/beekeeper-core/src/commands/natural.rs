@@ -27,6 +27,11 @@ patterns! {
     PULL_UP_YOUTUBE = r"(?i)^(?:bring|pull)\s+up\s+(youtube\b.*)$";
     // "music chalu karo": the music is started again.
     MUSIC_ON = r"(?i)^(?:music|म्यूजिक|म्यूज़िक)\s+(?:chalu|chaalu|on|चालू|ऑन)\s+(?:karo|kar\s+do|kardo|करो|कर\s+दो)$";
+    // Radios are not switched from here: their settings page is opened, as "bluetooth chalu karo" opens it.
+    RADIO = r"(?i)^(?:(?:turn|switch)\s+(?:(?:on|off)\s+)?|(?:enable|disable)\s+)(?:the\s+|my\s+)?(wi-?fi|wi\s+fi|bluetooth)(?:\s+(?:on|off))?$";
+    NIGHT_LIGHT = r"(?i)^(?:(?:turn|switch)\s+(?:(?:on|off)\s+)?|(?:enable|disable)\s+)(?:the\s+)?night\s+light(?:\s+(?:on|off))?$";
+    SHOW_DESKTOP = r"(?i)^show\s+(?:me\s+)?(?:the\s+|my\s+)?desktop$";
+    HALF = r"(?i)^(?:(?:set|put|turn)\s+)?(?:the\s+)?(volume|brightness)\s+(?:to\s+)?half$";
     // "पंद्रह प्रतिशत ऑफ दो हज़ार": "of" said in English in a Hindi sum.
     PERCENT_OF = r"^(.+?)\s+(?:प्रतिशत|परसेंट)\s+(?:ऑफ|ऑफ़|आफ|of)\s+(.+?)(?:\s+कितना\s+(?:होता\s+)?है)?\s*[?।]?$";
 }
@@ -91,6 +96,23 @@ fn rephrased(words: &str) -> Option<String> {
     }
     if js::test(&MUSIC_ON, words) {
         return Some("play music".to_string());
+    }
+    if let Some(radio) = part(&RADIO) {
+        let page = if radio.to_lowercase().starts_with('b') {
+            "bluetooth"
+        } else {
+            "wifi"
+        };
+        return Some(format!("open {page} settings"));
+    }
+    if js::test(&NIGHT_LIGHT, words) {
+        return Some("open display settings".to_string());
+    }
+    if js::test(&SHOW_DESKTOP, words) {
+        return Some("minimize all windows".to_string());
+    }
+    if let Some(setting) = part(&HALF) {
+        return Some(format!("set the {} to 50", setting.to_lowercase()));
     }
     let sum = js::captures(&PERCENT_OF, words)?;
     Some(format!("{} का {} प्रतिशत कितना होता है", sum[2]?, sum[1]?))
