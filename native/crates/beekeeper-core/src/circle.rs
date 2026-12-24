@@ -499,7 +499,10 @@ pub fn open_text(
 /// What one of the smart actions found in the text does.
 #[derive(Debug, PartialEq)]
 pub enum Smart {
+    /// A web address, for the browser.
     Open(String),
+    /// A `mailto:` of a validated address, for the mail app.
+    Mail(String),
     CopyPhone(String),
     /// A reminder at this time, in ms since the epoch.
     Remind(i64),
@@ -537,6 +540,10 @@ pub fn perform(
             true => json!({ "ok": true }),
             false => done(false, "It could not be opened."),
         },
+        (Smart::Mail(link), None) => match platform.open_mail(&link) {
+            true => json!({ "ok": true }),
+            false => done(false, "No mail app could be opened."),
+        },
         (Smart::CopyPhone(number), None) => match platform.copy_text(&number) {
             true => done(true, "Phone number copied."),
             false => done(false, "It could not be copied."),
@@ -556,7 +563,7 @@ pub fn smart_action<Z: TimeZone>(kind: &str, value: &str, now: i64, zone: &Z) ->
             None => Smart::Refused("That link cannot be opened."),
         },
         "email" => match mailto(value) {
-            Some(link) => Smart::Open(link),
+            Some(link) => Smart::Mail(link),
             None => Smart::Refused("That e-mail address looks invalid."),
         },
         "phone" => Smart::CopyPhone(value.to_string()),

@@ -70,6 +70,10 @@ impl Platform for Fake {
         self.note(format!("open {url}"));
         true
     }
+    fn open_mail(&self, link: &str) -> bool {
+        self.note(format!("mail {link}"));
+        true
+    }
     fn volume(&self) -> Result<Volume, SystemError> {
         Ok(Volume {
             percent: 40,
@@ -1272,6 +1276,7 @@ fn every_circle_action(fake: &Fake, gate: &Gate<'_>) -> (Vec<bool>, Vec<Value>) 
             result: "4".into(),
             message: "2+2 = 4".into(),
         },
+        Smart::Mail("mailto:a@b.com".into()),
     ];
     let told = smart
         .into_iter()
