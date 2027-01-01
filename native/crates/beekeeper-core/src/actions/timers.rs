@@ -5,6 +5,7 @@ use std::cmp::Ordering;
 
 use serde_json::{Value, json};
 
+use super::scheduled::MAX_TIMER_MS;
 use super::store::{self, Revisions, number};
 use super::web::head;
 use crate::text::js_trim;
@@ -252,6 +253,25 @@ impl TimerBook {
             return None;
         }
         self.add(id, kind, label, now, at)
+    }
+
+    /// Makes a running timer last `ms` longer, to at most a day from `now`. None when nothing was added: for one that
+    /// is not running, an alarm or a reminder.
+    pub fn extend(&mut self, id: &str, ms: f64, now: i64) -> Option<TimerRecord> {
+        let record = self
+            .records
+            .iter_mut()
+            .find(|record| record.id == id && !record.done && record.kind == TimerKind::Timer)?;
+        let ends_at = (record.ends_at + ms).min(now as f64 + MAX_TIMER_MS);
+        let added = ends_at - record.ends_at;
+        if !(added.is_finite() && added > 0.0) {
+            return None;
+        }
+        record.duration_ms += added;
+        record.ends_at = ends_at;
+        let record = record.clone();
+        self.revisions.changed();
+        Some(record)
     }
 
     /// Removes a running record; false when there is none.

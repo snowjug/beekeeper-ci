@@ -7,6 +7,7 @@ pub mod cards;
 pub mod lyrics;
 pub mod playback;
 pub mod sound;
+pub mod timer;
 pub mod weather;
 
 use std::path::PathBuf;
