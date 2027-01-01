@@ -5,7 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::Platform as _;
 use beekeeper_core::llm::{self, Provider};
@@ -27,6 +27,8 @@ use crate::shell::{self, Shell};
 const PATIENCE: Duration = Duration::from_secs(600);
 /// How often a running server is looked at.
 const WATCH: Duration = Duration::from_secs(5);
+/// How often an idle model on this PC reads ahead again.
+const WARM: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Default)]
 struct Server {
@@ -116,8 +118,11 @@ impl Local {
 }
 
 /// Until another server is started or the choice ends this one: one that ends on its own (short of memory, or ended by
-/// another program) shows so in an open setup, and the next request starts it again (`providers`).
+/// another program) shows so in an open setup, and the next request starts it again (`providers`). On mains power it
+/// reads ahead again every so often, so that the system does not page it out and the first request after an idle hour is
+/// as quick as any.
 fn watch(app: &AppHandle, local: &Local, load: u64) {
+    let mut warmed = Instant::now();
     loop {
         std::thread::sleep(WATCH);
         let mut server = lock(&local.server);
@@ -131,6 +136,17 @@ fn watch(app: &AppHandle, local: &Local, load: u64) {
             drop(server);
             shell::on_main(app, tell);
             return;
+        }
+        if warmed.elapsed() < WARM {
+            continue;
+        }
+        let may_act = guard::may_act(&app.state::<Shell>().settings());
+        let post = smart::warm_up(&local.provider(running), may_act);
+        drop(server);
+        warmed = Instant::now();
+        let platform = app.state::<SystemPlatform>();
+        if platform.battery().is_ok_and(|battery| battery.on_ac) {
+            let _ = platform.post_lines(&post, &mut |_| true);
         }
     }
 }
