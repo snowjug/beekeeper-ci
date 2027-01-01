@@ -185,13 +185,11 @@ fn no_command_that_the_app_reads_is_taken_but_open_timer() {
     let sentences = cases
         .map(|case| &case[0])
         .chain(unchanged.flat_map(|list| list.as_array().unwrap()))
-        .chain(hindi["heard"].as_array().unwrap())
         .filter_map(Value::as_str)
         .chain(
-            hindi["changed"]
-                .as_object()
-                .unwrap()
-                .keys()
+            ["changed", "heard"]
+                .into_iter()
+                .flat_map(|key| hindi[key].as_object().unwrap().keys())
                 .map(String::as_str),
         );
     let taken: Vec<&str> = sentences
@@ -306,6 +304,10 @@ impl Platform for Pc {
     }
     fn set_app_volume(&self, pid: u32, level: f32) -> Result<(), SystemError> {
         self.note(format!("app {pid} volume {}", share(level)));
+        Ok(())
+    }
+    fn set_app_level(&self, pid: u32, level: f32) -> Result<(), SystemError> {
+        self.note(format!("app {pid} level {}", share(level)));
         Ok(())
     }
     fn set_app_muted(&self, pid: u32, muted: bool) -> Result<(), SystemError> {
@@ -606,12 +608,7 @@ fn one_program_is_muted_and_turned_down_on_its_own() {
     );
     assert_eq!(
         pc.done(),
-        [
-            "app 7 muted true",
-            "app 9 volume 40",
-            "app 9 muted true",
-            "app 9 volume 30",
-        ]
+        ["app 7 muted true", "app 9 level 40", "app 9 volume 30",]
     );
 }
 

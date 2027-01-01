@@ -1205,12 +1205,14 @@ fn pages() -> Vec<Scene> {
             m.scrive = Some(Scrive {
                 testo: "a very long note about the call with Anna 18:30 ".into(),
                 no: false,
+                citta: false,
             });
         }),
         page("timer_no", ActiveTab::Timer, |_, m| {
             m.scrive = Some(Scrive {
                 testo: "pizza".into(),
                 no: true,
+                citta: false,
             });
         })
         .each(|m| m.scossa = 0.03),
