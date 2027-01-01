@@ -388,8 +388,11 @@ impl<S: Fn(Snapshot)> Worker<S> {
     }
 
     fn switches(&mut self, controls: &mut Controls) {
-        // Reading the screen's brightness asks the monitor, which takes a while.
-        if due(&mut self.looked.brightness, BRIGHTNESS_EVERY) {
+        // The second slider is the microphone's unless the settings choose the screen's brightness, which is then asked
+        // of the monitor, and that takes a while.
+        if self.settings["notch"]["brightnessSlider"] != true {
+            controls.brightness = None;
+        } else if due(&mut self.looked.brightness, BRIGHTNESS_EVERY) {
             let read = self.app.state::<SystemPlatform>().brightness();
             controls.brightness = read
                 .ok()
