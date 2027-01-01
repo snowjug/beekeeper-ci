@@ -26,6 +26,10 @@ pub(super) fn briefing(run: &Run) -> Outcome {
         .into_iter()
         .flatten()
         .collect();
+    // Esc, "stop" or a newer request ended it while the weather was fetched: nothing is shown or said.
+    if run.ticket.ended() {
+        return Outcome::default();
+    }
     let markdown = std::iter::once(format!("**{date}**"))
         .chain(sections.iter().map(|(markdown, _)| markdown.clone()))
         .collect::<Vec<_>>()
