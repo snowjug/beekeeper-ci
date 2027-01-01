@@ -562,8 +562,9 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     if saved.is_some() {
         intent = None;
     }
-    // "find files named budget and open it" searches, and then opens what it found.
-    let opens = (!single && saved.is_none() && !rewritten_private)
+    // "find files named budget and open it" searches, and then opens what it found. Both stay on this PC, so words
+    // that keep here are composed too.
+    let opens = (!single && saved.is_none())
         .then(|| steps::search_and_open(read, &context))
         .flatten();
     // "youtube aur github.com kholo": the rewriting's openings are done in turn, as the words as said give no verb to
