@@ -772,7 +772,11 @@ mod tests {
                 pick(Pick::Date, "27"),
                 pick(Pick::GpuTemp, "62°"),
                 pick(Pick::GpuLoad, "3%"),
-                pick(Pick::Weather, ""),
+                // No city saved: the app asks for one.
+                Card {
+                    ask_city: true,
+                    ..pick(Pick::Weather, "")
+                },
             ],
             ..Default::default()
         };

@@ -988,7 +988,7 @@ fn place(slots: &Value, media: &Media) -> Option<f32> {
     }
     let seconds = slots["seconds"].as_f64()? as f32;
     (media.duration_secs > 0.0 && seconds <= media.duration_secs)
-        .then(|| seconds / media.duration_secs)
+        .then_some(seconds / media.duration_secs)
 }
 
 /// The panel's lyrics, on its Media page.

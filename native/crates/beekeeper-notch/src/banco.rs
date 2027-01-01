@@ -1682,7 +1682,7 @@ fn the_glass_draws_each_state_and_swells_for_the_voice() {
         ("alerts", 180, false, alerts()),
         ("pages", 510, true, pages),
         ("pages2", 510, true, more_pages),
-        ("glass", 510, false, glass()),
+        ("glass", 510, true, glass()),
     ];
     let dir = pictures();
     for (name, height, halved, scenes) in groups {
