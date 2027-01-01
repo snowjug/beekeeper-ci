@@ -297,7 +297,7 @@ impl Pc {
             routines: &self.routines,
             ticket,
             workspaces: &world.workspaces,
-            switch_on: &|name: &str| world.on.lock().unwrap().iter().any(|on| *on == name),
+            switch_on: &|name: &str| world.on.lock().unwrap().contains(&name),
             clipboard: &Mutex::default(),
             settings_now: &|| serde_json::Value::Null,
             journal: &Mutex::default(),
