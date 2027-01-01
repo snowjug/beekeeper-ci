@@ -283,7 +283,7 @@ function levelOf(notch: NotchSettings): Level {
 /** The switches of `level`; leaving "Custom" keeps its own choices in `customShow`. */
 function atLevel(notch: NotchSettings, level: Level): Partial<NotchSettings> {
   const custom = notch.customShow.split(',');
-  const off = { essential: NOT_ESSENTIAL, everything: [], custom }[level];
+  const off: readonly string[] = { essential: NOT_ESSENTIAL, everything: [], custom }[level];
   const switches: Partial<Record<Switch, boolean>> = Object.fromEntries(
     SHOWN.map((key) => [key, !off.includes(key)]),
   );
