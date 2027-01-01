@@ -3,14 +3,12 @@
 //! `nvml.dll`, and nothing links to it.
 
 use std::ffi::{CStr, c_void};
-use std::os::windows::ffi::OsStrExt;
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use beekeeper_core::panel::Gpu;
 use windows_sys::Win32::Foundation::{FreeLibrary, HMODULE};
 use windows_sys::Win32::System::LibraryLoader::{
-    GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+    GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
 
 const SUCCESS: u32 = 0;
@@ -82,23 +80,22 @@ impl Probe {
 struct Library(HMODULE);
 
 impl Library {
-    /// The driver puts `nvml.dll` in System32; older drivers put it in a folder of their own. Neither the app's folder
-    /// nor the working folder is searched, so that no other `nvml.dll` is loaded.
+    /// `nvml.dll` from System32 alone, where Windows 11's drivers put it: never from the app's folder, the working
+    /// folder or a path that the environment names, so that no other `nvml.dll` is run.
     fn open() -> Option<Library> {
-        let load = |path: &Path, flags| {
-            let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-            // SAFETY: a path that ends with a nul.
-            let module = unsafe { LoadLibraryExW(path.as_ptr(), std::ptr::null_mut(), flags) };
-            (!module.is_null()).then(|| Library(module))
-        };
-        load(Path::new("nvml.dll"), LOAD_LIBRARY_SEARCH_SYSTEM32).or_else(|| {
-            let programs = std::env::var_os("ProgramFiles")?;
-            let old = Path::new(&programs).join(r"NVIDIA Corporation\NVSMI\nvml.dll");
-            load(
-                &old,
-                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
+        let name: Vec<u16> = "nvml.dll\0".encode_utf16().collect();
+        // SAFETY: a name that ends with a nul.
+        let module = unsafe {
+            LoadLibraryExW(
+                name.as_ptr(),
+                std::ptr::null_mut(),
+                LOAD_LIBRARY_SEARCH_SYSTEM32,
             )
-        })
+        };
+        if module.is_null() {
+            return None;
+        }
+        Some(Library(module))
     }
 
     /// # Safety
