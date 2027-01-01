@@ -412,16 +412,16 @@ pixel tests and the pictures `notch-*.png`.
 - [ ] G81 · Up to 4 of 12 items, user order (GPU/CPU temp and load, RAM, VRAM, GPU W, network, weather, date, AI agents, battery); default GPU, CPU, weather · `src/voci.rs:251`
 - [x] G82 · Item type: label 10.15 alpha .62, value 14.5 semibold .97, gap 4; icons in 1.12x box; network arrows .62; small labels .6 lower to share the baseline · `src/voci.rs:123`
 - [ ] G83 · Smart items: no city shows RAM instead of weather; no CPU temp shows load once; a temp+load pair shares one label; empty items leave no gap · `src/voci.rs:251`
-- [ ] G84 · Agent item: 23 DIP double ring (radii .445w/.27w, stroke .105w; session outside, week inside), quota ramp in segments, number tinted from 80% used · `src/voci.rs:200`
+- [x] G84 · Agent item: 23 DIP double ring (radii .445w/.27w, stroke .105w; session outside, week inside), quota ramp in segments, number tinted from 80% used · `src/voci.rs:200`
 - [ ] G85 · Pill width fits its text: trailing non-ring items dropped past 512; re-measured only when the text changes · `src/voci.rs:337`
 - [x] G86 · Music pill: art clamp(h-14,18,34), corner .27 of side, 8 from left; title 12.5 semibold; artist 11, or the lyric line in the accent colour · `src/pannelli.rs:250`
-- [ ] G87 · Music pill right side: clock plus the items that fit in 108 DIP at .76 scale (clock 13 above them, else 14 alone); EQ 18 high at the edge · `src/pannelli.rs:256`
-- [ ] G88 · "My picks" mode keeps the normal pill while music plays and appends a 15 DIP EQ · `src/pannelli.rs:307`
+- [x] G87 · Music pill right side: clock plus the items that fit in 108 DIP at .76 scale (clock 13 above them, else 14 alone); EQ 18 high at the edge · `src/pannelli.rs:256`
+- [x] G88 · "My picks" mode keeps the normal pill while music plays and appends a 15 DIP EQ · `src/pannelli.rs:307`
 - [x] G89 · EQ: 5 bars 2.8 wide, gap 2.4, bands drawn in order 2,0,4,1,3, height max(level*H, 2.8), H 15/18/20/26 by place, lifted accent colour · `src/pannelli.rs:197`
 - [ ] G90 · Privacy dots after the items: mic orange, camera green, r 3.2 with r 5.6 halo (.22), spring pop .34/.6 · `src/pannelli.rs:348`
 - [x] G91 · Pointer over the closed pill: grows +12x+4 and leans toward it (offset*.035, max 5; spring .5/.7); not while bubbles are out · `src/animation.rs:1336`
 - [x] G92 · Rolling digits: only changed chars move min(.95size,13), up if rising, down if falling; old fades 1-2.1p, new 1.7p-.5; spring .42/.78; slot widths glide · `src/pannelli.rs:166`
-- [ ] G93 · Volume/brightness HUD: speaker-level or sun icon 18 at 24; track from 44 to w-56, 8 high, white .18 + white fill; percent 12.5 at right · `src/pannelli.rs:495`
+- [x] G93 · Volume/brightness HUD: speaker-level or sun icon 18 at 24; track from 44 to w-56, 8 high, white .18 + white fill; percent 12.5 at right · `src/pannelli.rs:495`
 - [ ] G94 · Toast HUD: green check-circle + 12.5 text. Timer done: timer icon pulsing 1+.06sin(3.2 phase), "`<name>` time's up" in 13 · `src/pannelli.rs:550`
 - [ ] G95 · Banner: app icon 42 pops; title 13.5 then wrapped body 12.5 slide in 14 from the right, 70 ms apart; time 11; x on hover; repeat badge r 8.5 · `src/pannelli.rs:505`
 - [ ] G96 · Live alerts: tinted glass lens r18 (11 one-line) pops, 2 rings for audio/controller/mic/cam, per-type gesture (card flip, shake, slide, ring to check, flash) · `src/pannelli.rs:677`
