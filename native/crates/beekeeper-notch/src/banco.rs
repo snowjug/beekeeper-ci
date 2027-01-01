@@ -92,20 +92,22 @@ fn card(pick: Pick, title: &'static str, value: &str, detail: &str, bar: Option<
         Pick::Network => "arrows-down-up",
         _ => "",
     };
+    let weather = pick == Pick::Weather;
     Card {
         pick,
         title,
         icon,
         value: value.into(),
-        unit: "",
+        unit: if pick == Pick::Network { "Mb/s" } else { "" },
         tint: [255, 255, 255],
         detail: detail.into(),
         extra: String::new(),
         hot: false,
         graph,
-        bar,
-        sky: (pick == Pick::Weather).then_some(("sun", [255, 226, 156])),
-        range: None,
+        bar: if weather { Some(0.625) } else { bar },
+        // The original's night in Rome: the moon, and today's range with now on it
+        sky: weather.then_some(("moon-stars", [206, 200, 255])),
+        range: weather.then(|| ("1°".to_string(), "9°".to_string())),
         ask_city: false,
     }
 }
