@@ -1,4 +1,5 @@
-//! The default playback device through Core Audio (`audio.ps1`, with no PowerShell to start).
+//! The default playback device through Core Audio (`audio.ps1`, with no PowerShell to start). The notch's mixer
+//! (`panel::mixer`) shares its parts.
 
 use beekeeper_core::actions::{ErrorKind, SystemError, Volume};
 use windows::Win32::Foundation::ERROR_NOT_FOUND;
@@ -17,7 +18,7 @@ pub(crate) fn audio(change: Change) -> Result<Volume, SystemError> {
     sound::change(&device, change)
 }
 
-fn failed(error: windows::core::Error) -> SystemError {
+pub(crate) fn failed(error: windows::core::Error) -> SystemError {
     if error.code() == HRESULT::from_win32(ERROR_NOT_FOUND.0) {
         SystemError::new(
             ErrorKind::Unsupported,
@@ -31,16 +32,21 @@ fn failed(error: windows::core::Error) -> SystemError {
     }
 }
 
+/// The list of audio devices; COM must be initialized on the thread.
+pub(crate) fn devices() -> windows::core::Result<IMMDeviceEnumerator> {
+    // SAFETY: no outer object; without COM the call fails.
+    unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
+}
+
 fn endpoint() -> windows::core::Result<IAudioEndpointVolume> {
     // SAFETY: COM is initialized on this thread, and every out value is read only after its call succeeded.
     unsafe {
-        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let device = devices.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
+        let device = devices()?.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
         device.Activate(CLSCTX_ALL, None)
     }
 }
 
-struct Endpoint(IAudioEndpointVolume);
+pub(crate) struct Endpoint(pub(crate) IAudioEndpointVolume);
 
 impl Device for Endpoint {
     fn volume(&self) -> Result<Volume, SystemError> {
