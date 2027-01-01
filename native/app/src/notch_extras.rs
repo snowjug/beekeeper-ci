@@ -3,6 +3,7 @@
 //! glass draws them; it hides in full screen itself, so games only add their alerts and hold back the passing ones.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
@@ -145,7 +146,12 @@ fn answer_commands(platform: &SystemPlatform) {
     });
     platform.shelf_with(|| {
         let extras = EXTRAS.get()?;
-        shelf::enabled(&extras.app.state::<Shell>().settings()).then(|| extras.shelf.clone())
+        if !shelf::enabled(&extras.app.state::<Shell>().settings()) {
+            return None;
+        }
+        // As when the tab opens: what was deleted or moved leaves it.
+        extras.shelf.prune();
+        Some(extras.shelf.clone())
     });
     platform.agents_with(|| lock(&EXTRAS.get()?.bubbles).clone());
     platform.alerts_with(|alert| {
@@ -254,8 +260,9 @@ pub fn heard(app: &AppHandle, event: &view::Event) -> bool {
                 Some(Open::Home) => extras.notch.open(Some(view::Page::Data(Data::Home))),
                 Some(Open::Clipboard) => extras.notch.open(Some(view::Page::Clipboard)),
                 Some(Open::Update) => open_settings(app, "about"),
-                // The player is the panel's action (`panel::Action::OpenPlayer`).
-                Some(Open::Player) | None => {}
+                // The song's player is brought forward by the panel; here its page opens.
+                Some(Open::Player) => extras.notch.open(Some(view::Page::Data(Data::Media))),
+                None => {}
                 Some(open) => {
                     tauri::async_runtime::spawn_blocking(move || system::alerts::open(&open));
                 }
