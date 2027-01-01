@@ -37,6 +37,35 @@ const CHOSEN: [(Key, &str, &str, &str); 5] = [
     (Key::Agents, "keyAgents", "Ctrl+Alt+A", "Win+Alt+A"),
 ];
 
+/// What a press of the panel's, the notifications' or the call's shortcut does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Press {
+    /// Calls the notch over what fills the screen, taking a captured mouse, or sends it away again.
+    pub call: bool,
+    pub show: Show,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Show {
+    Panel,
+    Notifications,
+    /// The card of the agent that asks, over a full screen.
+    Request,
+}
+
+/// As LiquidNotch: over a full screen each of these calls the notch, and an agent that asks comes first, with its card
+/// rather than the panel. None for the other shortcuts.
+pub fn press(key: Key, full_screen: bool, asking: bool) -> Option<Press> {
+    let show = match key {
+        Key::Panel | Key::Call if full_screen && asking => Show::Request,
+        Key::Panel | Key::Call => Show::Panel,
+        Key::Notifications => Show::Notifications,
+        Key::CopyText | Key::Microphone | Key::Agents => return None,
+    };
+    let call = full_screen || key == Key::Call;
+    Some(Press { call, show })
+}
+
 /// The shortcuts to register now, each combination once: one that the app's own shortcuts hold stays theirs.
 pub fn bindings(settings: &Value, full_screen: bool) -> Vec<(Key, Accelerator)> {
     let notch = &settings["notch"];
@@ -88,6 +117,19 @@ mod tests {
             .into_iter()
             .map(|(key, combo)| (key, combo.shown()))
             .collect()
+    }
+
+    #[test]
+    fn over_a_full_screen_the_keys_call_the_notch_and_an_asking_agent_first() {
+        let pressed = |key, full_screen, asking| {
+            press(key, full_screen, asking).map(|press| (press.call, press.show))
+        };
+        assert_eq!(pressed(Key::Panel, false, true), Some((false, Show::Panel)));
+        assert_eq!(pressed(Key::Panel, true, false), Some((true, Show::Panel)));
+        assert_eq!(pressed(Key::Call, true, true), Some((true, Show::Request)));
+        let list = pressed(Key::Notifications, true, true);
+        assert_eq!(list, Some((true, Show::Notifications)));
+        assert_eq!(pressed(Key::Microphone, true, false), None);
     }
 
     #[test]
