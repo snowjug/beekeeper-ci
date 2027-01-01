@@ -20,6 +20,11 @@ export const DOCTOR_INVOKE = {
   'doctor:history': ['settings'],
   /** Tries that deletion again. It does nothing when there is none to finish. */
   'doctor:removeHistory': ['settings'],
+  /**
+   * The Rust app's fix of a finding of a check: a page of Windows Settings, or emptying the temporary files, which is asked first, refused in read-only mode and put on record.
+   * The Electron app offers its fixes to tasks, not to this page, and answers that it did not work.
+   */
+  'doctor:fix': ['settings'],
 } as const satisfies Record<string, Roles>;
 
 export const DOCTOR_EVENTS = {

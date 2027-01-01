@@ -1,10 +1,13 @@
 /**
  * The health of this PC on the Doctor page (UX-14, DO-01): figures that are read every few seconds while the page is open and shown, and one check when the user asks for it.
- * Nothing is sent and nothing is offered: to do something about what it says, the user asks in the bar. The figures are not kept, and a check only in memory, for half an hour.
+ * To do something about what it says, the user asks in the bar; the Rust app instead offers, next to a finding, a page of Windows Settings or emptying the temporary files. The
+ * figures are not kept, and a check only in memory, for half an hour.
  */
 import { useEffect, useRef, useState } from 'react';
 import { SEVERITY_WORDS } from '@shared/hive/doctor/describe';
 import type {
+  DoctorFix,
+  FixAnswer,
   HealthCheck,
   HealthRefusal,
   LiveAnswer,
@@ -86,6 +89,53 @@ export function useLiveHealth(): LiveAnswer | null {
   return live;
 }
 
+const FIX_LABELS: Record<DoctorFix, string> = {
+  'empty-temp': 'Empty temporary files',
+  startup: 'Open Startup apps',
+  storage: 'Open Storage settings',
+  network: 'Open Network settings',
+  proxy: 'Open Proxy settings',
+  update: 'Open Windows Update',
+};
+
+const FIX_REFUSALS: Record<Extract<FixAnswer, { ok: false }>['reason'], string> = {
+  ...REFUSALS,
+  'read-only': 'Read-only mode is on, so nothing was changed.',
+  declined: 'Nothing was deleted.',
+  failed: 'It did not work.',
+};
+
+/** What a finding offers, and what came of the click. */
+function FixButton({ fix }: { fix: DoctorFix }) {
+  const controller = useController();
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState('');
+
+  const run = async (): Promise<void> => {
+    setBusy(true);
+    setSaid('');
+    try {
+      const answer = await controller.bridge.invoke('doctor:fix', { fix });
+      setSaid(answer.ok ? (answer.message ?? '') : FIX_REFUSALS[answer.reason]);
+    } catch (error) {
+      controller.report('doctor:fix', error);
+      setSaid(FIX_REFUSALS.failed);
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-2">
+      <Button size="sm" disabled={busy} onClick={() => void run()}>
+        {FIX_LABELS[fix]}
+      </Button>
+      <span role="status" className="text-fg-muted">
+        {said}
+      </span>
+    </div>
+  );
+}
+
 function CheckResult({ check }: { check: HealthCheck }) {
   if (!check.ok) {
     return <InlineNotice tone="warning">{REFUSALS[check.reason]}</InlineNotice>;
@@ -103,6 +153,7 @@ function CheckResult({ check }: { check: HealthCheck }) {
                 {SEVERITY_WORDS[finding.severity]}: {finding.title}.
               </span>
               <More about={finding.title}>{finding.summary}</More>
+              {finding.fix === undefined ? null : <FixButton fix={finding.fix} />}
             </li>
           ))}
         </ul>

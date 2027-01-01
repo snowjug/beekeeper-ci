@@ -49,6 +49,7 @@
     'doctor:forgetMemory',
     'doctor:history',
     'doctor:removeHistory',
+    'doctor:fix',
     'guardian:audit',
     'guardian:verifyAudit',
     'guardian:clearAudit',
