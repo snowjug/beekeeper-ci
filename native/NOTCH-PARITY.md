@@ -541,7 +541,7 @@ pixel tests and the pictures `notch-*.png`.
 - [ ] B1 · The glass swells, glows and ripples with his voice, shows the words live, then the answer · owner: tools2
 - [ ] B2 · Every panel action also by voice in English, Hindi and Hinglish · owner: a, tools
 - [ ] B3 · Lower idle CPU and faster to open than the original · owner: tools2 · measure both
-- [ ] B4 · Right on mixed-DPI and several screens · owner: tools2
+- [h] B4 · Right on mixed-DPI and several screens · owner: tools2 · check: with a second screen at another scale, choose it in Settings > Notch: the notch sits at its top centre and clicks land where you see them
 - [ ] B5 · Weak spots found in the original fixed · owner: all · list each in Notes
 
 ## Notes
