@@ -182,8 +182,10 @@ pub fn elenco(d: &AppData) -> Vec<NotificationItem> {
             {
                 let t = if f.errore {
                     tr("Si è fermato per un errore").into()
-                } else {
+                } else if f.lavoro.inizio > 0 {
                     tf("Ha finito · {}", &[&durata(f.fine - f.lavoro.inizio)])
+                } else {
+                    tr("Ha finito").into()
                 };
                 if f.lavoro.chi.is_empty() {
                     t

@@ -36,10 +36,18 @@ const RESPIRO: f32 = 30.0;
 
 static PERIODO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-static FERME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+thread_local! {
+    /// Animations off. Per thread: only the drawing thread reads it, and tests share the process.
+    static FERME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
+/// Called on the thread that moves the glass.
 pub fn animazioni(si: bool) {
-    FERME.store(!si, std::sync::atomic::Ordering::Relaxed);
+    FERME.set(!si);
+}
+
+fn ferme() -> bool {
+    FERME.get()
 }
 
 /// Quanti aggiornamenti saltare per restare attorno ai 60 al secondo, qualunque sia il monitor.
@@ -497,7 +505,7 @@ impl Spring {
 
     pub fn step(&mut self, dt: f32) {
         // Senza animazioni si arriva subito
-        if self.is_at_rest() || FERME.load(std::sync::atomic::Ordering::Relaxed) {
+        if self.is_at_rest() || ferme() {
             self.pos = self.target;
             self.vel = 0.0;
             return;
@@ -1411,7 +1419,7 @@ impl MotionState {
 
     /// Un'onda nel vetro che parte da un punto.
     pub fn onda_da(&mut self, x: f32, y: f32, forza: f32) {
-        if FERME.load(std::sync::atomic::Ordering::Relaxed) {
+        if ferme() {
             return;
         }
         self.ripples[self.next_ripple_idx] = GlassRipple {
@@ -1988,7 +1996,7 @@ impl MotionState {
         {
             m.step(dt);
         }
-        self.scossa = if FERME.load(std::sync::atomic::Ordering::Relaxed) {
+        self.scossa = if ferme() {
             1.0
         } else {
             (self.scossa + dt).min(1.0)
@@ -2197,9 +2205,7 @@ impl MotionState {
 
     /// Respira solo all'inizio: poi resta accesa e ferma, così un'attesa di ore non costa fotogrammi.
     fn respira(&self) -> bool {
-        self.chiama.target > 0.5
-            && self.chiama_eta < RESPIRO
-            && !FERME.load(std::sync::atomic::Ordering::Relaxed)
+        self.chiama.target > 0.5 && self.chiama_eta < RESPIRO && !ferme()
     }
 
     /// Quanto è acceso il bordo, da 0 a 1.
@@ -3283,5 +3289,402 @@ mod tests {
             m.step_dt(1.0 / 120.0, None, false, &data);
         }
         assert!(!m.is_animating(&data));
+    }
+
+    /// Moves the glass for `secs` at 120 steps a second, the panel closed or open on `tab`.
+    fn corri(m: &mut MotionState, d: &AppData, aperto: bool, tab: ActiveTab, secs: f32) {
+        for _ in 0..(secs * 120.0).round() as usize {
+            m.sync_targets(
+                aperto, tab, false, false, false, false, false, d, None, None, None, None,
+            );
+            m.step_dt(1.0 / 120.0, None, false, d);
+        }
+    }
+
+    /// One look at what the app says, without moving.
+    fn guarda(m: &mut MotionState, d: &AppData) {
+        m.sync_targets(
+            false,
+            ActiveTab::Casa,
+            false,
+            false,
+            false,
+            false,
+            false,
+            d,
+            None,
+            None,
+            None,
+            None,
+        );
+    }
+
+    fn avvisa(d: &mut AppData, avvisi: &[(Tipo, &str)]) {
+        for (tipo, apri) in avvisi {
+            d.eventi_seq += 1;
+            d.eventi.push(Evento {
+                id: d.eventi_seq,
+                tipo: *tipo,
+                titolo: "a".into(),
+                sotto: String::new(),
+                apri: apri.to_string(),
+                quando: Instant::now(),
+                mini: None,
+                altro: None,
+            });
+        }
+    }
+
+    fn notifica(d: &mut AppData, tinta: [u8; 3]) {
+        d.notifications.latest_seq += 1;
+        d.notifications.items.insert(
+            0,
+            NotificationItem {
+                id: d.notifications.latest_seq,
+                app_id: "posta".into(),
+                app_name: "Posta".into(),
+                app_accent_rgb: tinta,
+                title: "t".into(),
+                body: "b".into(),
+                time_hhmm: "12:00".into(),
+                arrival_unix: 0,
+                read: false,
+                attiva: String::new(),
+                protocollo: false,
+            },
+        );
+    }
+
+    #[test]
+    fn la_forma_di_ogni_stato_e_quella_dell_originale() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        let forma = |m: &MotionState| (m.w.target, m.h.target);
+        let orecchie = |m: &MotionState| (m.top_y.target, m.ear_r.target, m.bottom_r.target);
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        let pillola = crate::voci::larga_pillola(&d);
+        assert_eq!(forma(&m), (pillola, 36.0));
+        assert_eq!(orecchie(&m), (7.0, 0.0, 18.0));
+        // Under the pointer it swells a little and leans to it, by 5 at most
+        m.set_cursor(CANVAS_W * 0.5 + 100.0, 25.0, true);
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        assert_eq!(forma(&m), (pillola + 12.0, 40.0));
+        assert!((m.lean.target - 3.5).abs() < 0.01);
+        m.set_cursor(CANVAS_W * 0.5 - 300.0, 25.0, true);
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        assert_eq!(m.lean.target, -5.0);
+        // Not with a bubble beside it, which would move from under the mouse
+        d.t3 = vec![lavoro_di("a", false)];
+        corri(&mut m, &d, false, ActiveTab::Casa, 1.0);
+        assert_eq!(forma(&m), (crate::voci::larga_pillola(&d), 36.0));
+        assert_eq!(m.lean.target, 0.0);
+        m.set_cursor(0.0, 0.0, false);
+        d.t3.clear();
+
+        d.media.playing = true;
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        assert_eq!(forma(&m), (392.0, 44.0), "music");
+        d.audio.hud_seq += 1;
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.2);
+        assert_eq!(forma(&m), (300.0, 42.0), "the volume bar");
+        notifica(&mut d, [200, 10, 10]);
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.2);
+        assert_eq!(forma(&m), (408.0, 74.0), "a banner");
+        assert_eq!(orecchie(&m), (7.0, 0.0, 28.0));
+        corri(&mut m, &d, true, ActiveTab::Casa, 0.2);
+        assert_eq!(forma(&m), (552.0, 238.0), "the panel");
+        assert_eq!(orecchie(&m), (7.0, 0.0, 36.0));
+
+        // Attached to the screen's edge: no gap, ears, squarer corners
+        d.config.style = NotchStyle::BezelNotch;
+        d.media.playing = false;
+        corri(&mut m, &d, true, ActiveTab::Casa, 0.1);
+        assert_eq!(orecchie(&m), (0.0, 16.5, 34.0));
+        corri(&mut m, &d, false, ActiveTab::Casa, 6.0);
+        assert_eq!(orecchie(&m), (0.0, 11.5, 15.0));
+        notifica(&mut d, [200, 10, 10]);
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.2);
+        assert_eq!(orecchie(&m), (0.0, 14.5, 24.0));
+    }
+
+    #[test]
+    fn la_larghezza_precede_l_altezza_e_chiudendo_non_rimbalza() {
+        let (mut m, d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        // Width, height, the panel's content and the opening: the step each is 90% there, and how far past it goes
+        let moto = |m: &mut MotionState, aperto: bool| {
+            let da = [m.w.pos, m.h.pos, m.rivela.pos, m.expand_t.pos];
+            let mut arrivo = [usize::MAX; 4];
+            let mut oltre = [0.0f32; 4];
+            for passo in 0..240 {
+                corri(m, &d, aperto, ActiveTab::Casa, 1.0 / 120.0);
+                let ora = [&m.w, &m.h, &m.rivela, &m.expand_t].map(|s| (s.pos, s.target));
+                for (i, (pos, a)) in ora.into_iter().enumerate() {
+                    let verso = (a - da[i]).signum();
+                    if (pos - da[i]) * verso >= 0.9 * (a - da[i]).abs() {
+                        arrivo[i] = arrivo[i].min(passo);
+                    }
+                    oltre[i] = oltre[i].max((pos - a) * verso);
+                }
+            }
+            (arrivo, oltre)
+        };
+        let (apre, su) = moto(&mut m, true);
+        assert!(apre[0] < apre[1], "the width leads: {apre:?}");
+        assert!(
+            su[0] > 1.0 && su[1] > 1.0 && su[3] > 0.005,
+            "opening bounces: {su:?}"
+        );
+        let (chiude, giu) = moto(&mut m, false);
+        assert!(
+            giu[0] < 0.5 && giu[1] < 0.5 && giu[3] < 0.003,
+            "closing does not: {giu:?}"
+        );
+        assert!(chiude[2] < apre[2], "and the content goes at once");
+    }
+
+    /// Seconds until the bar or drop-down shown now goes, within a twentieth of `secondi`.
+    fn dura(m: &mut MotionState, d: &AppData, secondi: f32) {
+        let mut passi = 0;
+        loop {
+            corri(m, d, false, ActiveTab::Casa, 1.0 / 120.0);
+            passi += 1;
+            if m.hud_remaining <= 0.0 || passi > 120 * 30 {
+                break;
+            }
+        }
+        let t = passi as f32 / 120.0;
+        assert!((t - secondi).abs() < 0.05, "{t} s, not {secondi}");
+        corri(m, d, false, ActiveTab::Casa, 0.5);
+    }
+
+    #[test]
+    fn ogni_avviso_resta_il_suo_tempo_e_rimbalza_solo_entrando() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        d.audio.hud_seq += 1;
+        let (mut su, mut giu) = (0.0f32, 0.0f32);
+        for _ in 0..360 {
+            corri(&mut m, &d, false, ActiveTab::Casa, 1.0 / 120.0);
+            su = su.max(m.hud_t.pos);
+            giu = giu.min(m.hud_t.pos);
+        }
+        assert!(su > 1.005 && giu > -0.003, "in and out: {su} {giu}");
+
+        d.audio.hud_seq += 1;
+        dura(&mut m, &d, 1.85);
+        d.brightness.hud_seq += 1;
+        dura(&mut m, &d, 1.85);
+        (d.toast_seq, d.action_toast) = (d.toast_seq + 1, "Done".into());
+        dura(&mut m, &d, 2.1);
+        d.timer.finished_seq += 1;
+        dura(&mut m, &d, 3.5);
+        (d.timer.finished_seq, d.timer.etichetta) = (d.timer.finished_seq + 1, "pizza".into());
+        dura(&mut m, &d, 7.0);
+        for (durata, fattore) in [
+            (crate::state::Durata::Normale, 1.0),
+            (crate::state::Durata::Lunga, 1.8),
+            (crate::state::Durata::Breve, 0.65),
+        ] {
+            d.config.durata = durata;
+            notifica(&mut d, [1, 2, 3]);
+            dura(&mut m, &d, 5.0 * fattore);
+        }
+        d.config.durata = crate::state::Durata::Normale;
+        for (tipo, secondi) in [
+            (Tipo::MicAcceso, 1.5),
+            (Tipo::Disco, 3.0),
+            (Tipo::T3Finito, 7.0),
+            (Tipo::Partita, 12.0),
+        ] {
+            avvisa(&mut d, &[(tipo, "x")]);
+            dura(&mut m, &d, secondi);
+        }
+        d.config.durata = crate::state::Durata::Lunga;
+        avvisa(&mut d, &[(Tipo::Disco, "x")]);
+        dura(&mut m, &d, 5.4);
+    }
+
+    #[test]
+    fn in_coda_ne_restano_tre_e_di_un_argomento_l_ultimo() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        avvisa(&mut d, &[(Tipo::Disco, "E:")]);
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        avvisa(
+            &mut d,
+            &[
+                (Tipo::Audio, ""),
+                (Tipo::Controller, ""),
+                (Tipo::Scaricato, "f"),
+                (Tipo::Sblocco, ""),
+                (Tipo::MicAcceso, ""),
+                (Tipo::MicSpento, ""),
+            ],
+        );
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        assert_eq!(m.evento.as_ref().map(|e| e.tipo), Some(Tipo::Disco));
+        let coda: Vec<Tipo> = m.coda.iter().map(|e| e.tipo).collect();
+        assert_eq!(coda, [Tipo::Scaricato, Tipo::Sblocco, Tipo::MicSpento]);
+    }
+
+    #[test]
+    fn chi_arriva_da_un_colpo_al_vetro() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        notifica(&mut d, [1, 2, 3]);
+        guarda(&mut m, &d);
+        assert!(m.w.vel >= 160.0 && m.h.vel >= 120.0 && m.top_y.vel >= 110.0);
+        assert!(m.ripples.iter().any(|r| r.active));
+        assert!(m.drop_neck_t == 0.0 && m.notif_wave_t == 0.0);
+        // The wave of its arrival lasts about 0.69 s
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.6);
+        assert!(m.notif_wave_t < 1.0);
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        assert_eq!(m.notif_wave_t, 1.0);
+        corri(&mut m, &d, false, ActiveTab::Casa, 6.0);
+        // A device drops from the edge; Caps Lock does not
+        avvisa(&mut d, &[(Tipo::Disco, "E:")]);
+        guarda(&mut m, &d);
+        assert!(m.top_y.vel >= 70.0 && m.drop_neck_t == 0.0);
+        corri(&mut m, &d, false, ActiveTab::Casa, 6.0);
+        avvisa(&mut d, &[(Tipo::Maiusc, "")]);
+        guarda(&mut m, &d);
+        assert!(m.top_y.vel.abs() < 1.0 && m.drop_neck_t == 1.0);
+    }
+
+    #[test]
+    fn le_piccole_cose_durano_quanto_nell_originale() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        m.onda_da(100.0, 20.0, 1.0);
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.6);
+        assert!(m.ripples.iter().any(|r| r.active));
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        assert!(!m.ripples.iter().any(|r| r.active));
+        notifica(&mut d, [1, 2, 3]);
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.3);
+        assert!(m.bell_swing_angle().abs() > 0.01, "the bell swings");
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        assert_eq!(m.bell_swing_angle(), 0.0);
+
+        // The music bars jump up fast and fall back slowly
+        d.media.playing = true;
+        (d.audio.peak, d.audio.bands) = (1.0, [1.0; 5]);
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        assert!(m.eq_bars.iter().all(|&b| b > 0.8), "{:?}", m.eq_bars);
+        d.media.playing = false;
+        (d.audio.peak, d.audio.bands) = (0.0, [0.0; 5]);
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        assert!(
+            m.eq_bars.iter().all(|&b| b > 0.4 && b < 0.8),
+            "{:?}",
+            m.eq_bars
+        );
+    }
+
+    #[test]
+    fn il_vetro_prende_il_colore_di_chi_parla() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        let vicino = |m: &MotionState, c: [u8; 3]| {
+            let ora = m.current_accent();
+            assert!(
+                (0..3).all(|i| ora[i].abs_diff(c[i]) <= 2),
+                "{ora:?}, not {c:?}"
+            );
+        };
+        corri(&mut m, &d, false, ActiveTab::Casa, 1.0);
+        vicino(&m, crate::theme::ACCENTO);
+        (d.media.has_session, d.media.accent_rgb) = (true, [200, 100, 10]);
+        corri(&mut m, &d, false, ActiveTab::Casa, 1.0);
+        vicino(&m, [200, 100, 10]);
+        avvisa(&mut d, &[(Tipo::Disco, "E:")]);
+        corri(&mut m, &d, false, ActiveTab::Casa, 1.0);
+        vicino(&m, crate::theme::VERDE);
+        notifica(&mut d, [10, 10, 200]);
+        corri(&mut m, &d, false, ActiveTab::Casa, 1.0);
+        vicino(&m, [10, 10, 200]);
+    }
+
+    #[test]
+    fn senza_animazioni_tutto_e_subito_al_suo_posto() {
+        animazioni(false);
+        let (mut m, d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 1.0 / 120.0);
+        corri(&mut m, &d, true, ActiveTab::Casa, 1.0 / 120.0);
+        let ora = (m.w.pos, m.h.pos, m.expand_t.pos);
+        m.onda_da(0.0, 0.0, 1.0);
+        let onde = m.ripples.iter().any(|r| r.active);
+        animazioni(true);
+        assert_eq!(ora, (552.0, 238.0, 1.0));
+        assert!(!onde);
+    }
+
+    #[test]
+    fn le_tessere_entrano_una_dopo_l_altra_e_copiato_dura_poco() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::File, 0.1);
+        d.ripiano = (1..=3)
+            .map(|id| crate::ripiano::Voce {
+                id,
+                percorso: format!("C:\\{id}.txt"),
+                nome: format!("{id}.txt"),
+            })
+            .collect();
+        corri(&mut m, &d, false, ActiveTab::File, 1.0 / 120.0);
+        let eta: Vec<f32> = m.tessere.iter().map(|t| t.eta).collect();
+        assert!(
+            eta.windows(2).all(|w| (w[0] - w[1] - 0.055).abs() < 0.001),
+            "{eta:?}"
+        );
+        m.copiato = Some((1, 0.0));
+        corri(&mut m, &d, false, ActiveTab::File, 1.3);
+        assert!(m.copiato.is_some());
+        corri(&mut m, &d, false, ActiveTab::File, 0.2);
+        assert!(m.copiato.is_none());
+    }
+
+    #[test]
+    fn le_bolle_escono_rimbalzando_e_cambiano_lato_passando_da_dentro() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        // A wide pill, with room for two bubbles a side
+        d.media.playing = true;
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        d.t3 = vec![lavoro_di("a", false)];
+        let mut su = 0.0f32;
+        for _ in 0..120 {
+            corri(&mut m, &d, false, ActiveTab::Casa, 1.0 / 120.0);
+            su = su.max(m.bolle[0].t.pos);
+        }
+        assert!(su > 1.02, "out with a bounce: {su}");
+        for t in ["b", "c"] {
+            d.t3.push(lavoro_di(t, false));
+            corri(&mut m, &d, false, ActiveTab::Casa, 0.8);
+        }
+        let fila: [(String, i32, usize); 3] =
+            [("a", 1, 0), ("b", 1, 1), ("c", -1, 0)].map(|(t, l, p)| (t.into(), l, p));
+        assert_eq!(in_fila(&m), fila);
+        // "a" goes, and "c" crosses to its side by going back into the pill first
+        d.t3.remove(0);
+        let c = Satellite::T3("c".into());
+        let mut rientrata = false;
+        for _ in 0..240 {
+            corri(&mut m, &d, false, ActiveTab::Casa, 1.0 / 120.0);
+            rientrata |= m
+                .bolle
+                .iter()
+                .any(|b| b.cosa.stessa(&c) && b.lato < 0.0 && b.t.pos < 0.1);
+        }
+        assert!(rientrata);
+        let fila: [(String, i32, usize); 2] =
+            [("b", 1, 0), ("c", 1, 1)].map(|(t, l, p)| (t.into(), l, p));
+        assert_eq!(in_fila(&m), fila);
+        assert_eq!(m.bolle.len(), 2, "and \"a\" is gone");
+    }
+
+    #[test]
+    fn a_risparmio_circa_sessanta_al_secondo() {
+        for (hz, salta) in [(60.0, 0), (120.0, 1), (144.0, 1), (240.0, 3), (360.0, 5)] {
+            assert_eq!(salti(60.0, 1.0 / hz), salta, "{hz} Hz");
+        }
     }
 }

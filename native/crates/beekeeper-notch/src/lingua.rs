@@ -182,6 +182,7 @@ fn inglese(it: &str) -> Option<&'static str> {
         "Al lavoro" => "Working",
         "Si è fermato per un errore" => "Stopped with an error",
         "Ha finito · {}" => "Finished · {}",
+        "Ha finito" => "Finished",
         "rimasto" => "left",
         "usato" => "used",
         "Sessione" => "Session",

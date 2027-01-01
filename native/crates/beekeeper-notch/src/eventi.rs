@@ -349,4 +349,29 @@ mod tests {
             assert_eq!(dove(t, ""), Dove::Niente, "{t:?}");
         }
     }
+
+    #[test]
+    fn un_avviso_e_grande_quanto_il_suo_testo() {
+        let misura = |tipo, lungo: usize| {
+            Evento {
+                id: 1,
+                tipo,
+                titolo: "x".repeat(lungo),
+                sotto: String::new(),
+                apri: String::new(),
+                quando: Instant::now(),
+                mini: None,
+                altro: None,
+            }
+            .misura()
+        };
+        assert_eq!(misura(Tipo::MicAcceso, 5), (170.0, 38.0));
+        assert_eq!(misura(Tipo::MicAcceso, 60), (280.0, 38.0));
+        assert_eq!(misura(Tipo::Disco, 3), (236.0, 54.0));
+        assert_eq!(misura(Tipo::Disco, 60), (372.0, 54.0));
+        // A track and a screenshot have something beside the words
+        let largo = |tipo| misura(tipo, 22).0 - misura(Tipo::Disco, 22).0;
+        assert!((largo(Tipo::Brano) - 34.0).abs() < 0.01);
+        assert!((largo(Tipo::Schermata) - 16.0).abs() < 0.01);
+    }
 }

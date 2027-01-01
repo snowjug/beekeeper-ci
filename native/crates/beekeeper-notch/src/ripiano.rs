@@ -323,7 +323,7 @@ pub fn registra(hwnd: HWND, su: impl Fn(Trascina) -> bool + 'static) {
 // ── Uscita ───────────────────────────────────────────────────────────────────
 
 /// Lo stesso oggetto che userebbe Esplora file, così lo accettano tutti i programmi.
-fn oggetto(percorsi: &[String]) -> Option<IDataObject> {
+pub(crate) fn oggetto(percorsi: &[String]) -> Option<IDataObject> {
     unsafe {
         let mut liste: Vec<*const ITEMIDLIST> = Vec::new();
         for p in percorsi {

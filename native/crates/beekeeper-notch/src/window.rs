@@ -172,6 +172,8 @@ struct Shared {
     /// The last snapshot drawn: the same again needs no new frame. Forgotten at a click or a wheel, which change what
     /// shows on their own.
     ultimo: Mutex<Option<Snapshot>>,
+    /// What fills the screen is a game.
+    gioco: AtomicBool,
 }
 
 /// Shows the notch. The process has one at a time.
@@ -195,6 +197,7 @@ pub fn start(
         seen: Default::default(),
         durata: Default::default(),
         ultimo: Default::default(),
+        gioco: Default::default(),
     });
     let (pronta, esito) = mpsc::sync_channel(1);
     let filo = shared.clone();
@@ -232,6 +235,13 @@ impl Notch {
     /// How loud the microphone or the speech is, 0..=1; about 25 times a second.
     pub fn level(&self, level: f32) {
         self.metti(|d| crate::feed::level(d, level));
+    }
+
+    /// Whether what fills the screen is a game, as the app knows. Over a game the glass lets the clicks through, does
+    /// not come at a push on the top edge and takes no live picture; over anything else full screen it can be used.
+    pub fn game(&self, game: bool) {
+        self.shared.gioco.store(game, Ordering::Relaxed);
+        sveglia();
     }
 
     /// What the panel's pages show.
@@ -422,6 +432,8 @@ struct UiState {
     /// After a click on a bubble or an alert the panel stays closed until the pointer leaves.
     dalla_bolla: Option<(POINT, Instant)>,
     leave_grace_since: Option<Instant>,
+    /// After files are let go on it, it stays open at least until then.
+    tenuto_fino: Option<Instant>,
     expanded_hover: bool,
     /// Hidden from the menu, until `open` or the voice.
     user_hidden: bool,
@@ -432,6 +444,8 @@ struct UiState {
     spinge: u8,
     fullscreen_hidden: bool,
     visibile: bool,
+    /// The input window is shown with the glass (not over a game).
+    clic: bool,
     anim_timer_on: bool,
     /// Refreshes skipped between two frames.
     lento: u8,
@@ -484,6 +498,10 @@ struct Speed {
     frames: u32,
     drawing: Duration,
     longest: Duration,
+    /// Times the input window was moved.
+    moves: u32,
+    /// Its width, and how far the panel had grown, when it first moved after opening.
+    first: Option<(i32, f32)>,
 }
 
 #[cfg(test)]
@@ -604,6 +622,7 @@ fn crea(shared: Arc<Shared>) -> windows::core::Result<()> {
         fermo: (0.0, 0.0),
         dalla_bolla: None,
         leave_grace_since: None,
+        tenuto_fino: None,
         expanded_hover: false,
         user_hidden: false,
         in_gioco: false,
@@ -611,6 +630,7 @@ fn crea(shared: Arc<Shared>) -> windows::core::Result<()> {
         spinge: 0,
         fullscreen_hidden: false,
         visibile: true,
+        clic: true,
         anim_timer_on: false,
         lento: 0,
         saltati: 0,
@@ -811,7 +831,13 @@ fn messaggio(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
                 _ => None,
             };
             if let Some(t) = tasto {
-                con_ui(|ui| ui.tasto(t));
+                con_ui(|ui| {
+                    if ui.motion.scrive.is_none() && matches!(t, Tasto::Esc) {
+                        ui.basta();
+                    } else {
+                        ui.tasto(t);
+                    }
+                });
             }
         }
         WM_CHAR => {
@@ -1133,24 +1159,34 @@ impl UiState {
     /// Shows or hides the windows as the state asks.
     fn aggiorna_visibilita(&mut self) {
         let visibile = !self.nascosto();
+        // An alert over a game shows, but the clicks stay the game's
+        let clic = !(self.in_gioco && self.gioco());
         if visibile == self.visibile {
+            if visibile && clic != self.clic {
+                self.clic = clic;
+                let come = if clic { SW_SHOWNOACTIVATE } else { SW_HIDE };
+                unsafe {
+                    let _ = ShowWindow(self.hwnd, come);
+                }
+            }
             self.sync_backdrop();
             return;
         }
         self.visibile = visibile;
+        self.clic = clic;
         let escludi = !blocca(&self.data).config.capturable;
         if visibile {
             self.sync_backdrop();
             // Drawn before it shows, or the last picture flashes
             self.motion.reset_clock();
             self.tick_and_present();
-            mostra(self.hwnd, self.vetro, true, escludi);
+            mostra(self.hwnd, self.vetro, true, escludi, clic);
             self.manda_sfondo(BackdropCommand::Refresh);
             self.ensure_anim_timer();
         } else {
             self.smetti_di_scrivere();
             self.interrompi();
-            mostra(self.hwnd, self.vetro, false, escludi);
+            mostra(self.hwnd, self.vetro, false, escludi, false);
             self.sync_backdrop();
             self.stop_anim_timer_if_idle(false);
             self.mostra_pagina(false);
@@ -1234,6 +1270,7 @@ impl UiState {
         if self.drag_mode != DragMode::None {
             self.leave_grace_since = None;
         } else if !self.menu_aperto
+            && self.motion.scrive.is_none()
             && self
                 .leave_grace_since
                 .is_some_and(|g| now.saturating_duration_since(g).as_millis() >= LEAVE_GRACE_MS)
@@ -1259,6 +1296,8 @@ impl UiState {
         }
         if expanded && self.notif_panel_open && snapshot.notifications.unread_count > 0 {
             self.segna_lette();
+            // Read as they arrive with the list in view: the app marks them so too
+            self.evento(Event::Opened(view::Page::Notifications));
         }
         let posto = self.hovered_hit.and_then(|h| {
             HitId::NOTIFICA
@@ -1403,6 +1442,14 @@ impl UiState {
         };
         if q != self.area {
             self.area = q;
+            #[cfg(test)]
+            {
+                self.speed.moves += 1;
+                if self.speed.opened.is_some() {
+                    let first = (q.right - q.left, self.motion.expand_t.pos);
+                    self.speed.first.get_or_insert(first);
+                }
+            }
             let (w, h) = (q.right - q.left, q.bottom - q.top);
             // Not above our own menu
             let come = if self.menu_aperto {
@@ -1781,7 +1828,8 @@ impl UiState {
             self.motion.set_cursor(0.0, 0.0, false);
             self.hovered_hit = None;
             if self.expanded_hover && self.leave_grace_since.is_none() {
-                self.leave_grace_since = Some(Instant::now());
+                let now = Instant::now();
+                self.leave_grace_since = Some(self.tenuto_fino.map_or(now, |t| t.max(now)));
             }
             self.ensure_anim_timer();
         }
@@ -2634,8 +2682,9 @@ impl UiState {
         self.tab_prima = None;
         let (mx, my) = self.renderer.punto(x - self.win_x, y - self.win_y);
         self.motion.onda_da(mx, my, 1.0);
-        // Time to see them arrive; it stays open if the pointer stays
-        self.leave_grace_since = Some(Instant::now() + Duration::from_millis(1500));
+        // Time to see them arrive, even if the pointer goes at once; it stays open if the pointer stays
+        self.tenuto_fino = Some(Instant::now() + Duration::from_millis(1500));
+        self.leave_grace_since = self.tenuto_fino;
         self.evento(evento);
     }
 
@@ -2762,15 +2811,9 @@ impl UiState {
             && self.motion.expand_t.pos < 0.02
             && !self.is_expanded(config.pinned)
             && schermi::mouse_altrove();
-        self.altrove = if !fuori {
-            0
-        } else if schermi::lo_cerca() {
-            3
-        } else {
-            self.altrove + 1
-        };
-        if self.altrove >= 3 {
-            self.altrove = 0;
+        let (altrove, sposta) = segui(self.altrove, fuori, fuori && schermi::lo_cerca());
+        self.altrove = altrove;
+        if sposta {
             self.riposiziona();
         }
         ridisegna |= self.schermo_intero(config.hide_in_fullscreen);
@@ -2841,8 +2884,12 @@ impl UiState {
             }
         }
         let fs = davanti && self.chiamato.is_none();
-        let chiamabile =
-            fs && self.in_gioco && !self.user_hidden && blocca(&self.data).config.chiama_dal_bordo;
+        // A push at the top edge does not call it over a game
+        let chiamabile = fs
+            && self.in_gioco
+            && !self.user_hidden
+            && !self.gioco()
+            && blocca(&self.data).config.chiama_dal_bordo;
         self.spinge = match self.spinge {
             _ if !chiamabile || !schermi::lo_chiama() => 0,
             u8::MAX => u8::MAX,
@@ -2882,6 +2929,15 @@ impl UiState {
         self.motion.scendi();
         self.motion.reset_clock();
         self.ensure_anim_timer();
+    }
+
+    /// Closed on purpose while out over something full screen: it goes back at once.
+    fn basta(&mut self) {
+        if let Some(c) = &mut self.chiamato {
+            c.basta = true;
+            self.expanded_hover = false;
+            self.ensure_anim_timer();
+        }
     }
 
     /// Counts the ticks in which nobody uses the called notch.
@@ -2936,10 +2992,11 @@ impl UiState {
         self.ridisegna();
     }
 
-    /// Puts the settings in force, redoing only what changed (`feed::config` set the clock and animation switches).
+    /// Puts the settings in force, redoing only what changed (`feed::config` set the clock switch).
     fn applica(&mut self) {
         risparmia_a_batteria();
         let config = blocca(&self.data).config.clone();
+        animation::animazioni(config.animazioni);
         let prima = std::mem::replace(&mut self.in_vigore, config.clone());
         let (ora, giorno) = monitors::read_clock();
         {
@@ -2997,13 +3054,20 @@ impl UiState {
         });
     }
 
-    /// No capture while hidden or over something full screen: the glass turns dark and costs no frames there.
+    /// No capture while hidden, over something full screen that only an alert came over, or called over a game: the
+    /// glass turns dark and costs no frames there.
     fn sync_backdrop(&mut self) {
-        let attivo = !self.nascosto() && !self.in_gioco && self.chiamato.is_none();
+        let attivo =
+            !self.nascosto() && !self.in_gioco && !(self.chiamato.is_some() && self.gioco());
         if self.sfondo.is_some() && attivo != self.sfondo_attivo {
             self.sfondo_attivo = attivo;
             self.manda_sfondo(BackdropCommand::Active(attivo));
         }
+    }
+
+    /// What fills the screen is a game (`Notch::game`).
+    fn gioco(&self) -> bool {
+        self.shared.gioco.load(Ordering::Relaxed)
     }
 
     /// The window is closing: its helpers stop.
@@ -3084,16 +3148,31 @@ fn cursore() -> POINT {
     p
 }
 
+/// Following the pointer to another screen: after it has been there for three looks, or at once when it pushes at
+/// where the notch would be. Takes and gives back the looks counted so far, and says whether to move.
+fn segui(giri: u8, fuori: bool, cerca: bool) -> (u8, bool) {
+    let giri = match (fuori, cerca) {
+        (false, _) => 0,
+        (true, true) => 3,
+        (true, false) => giri + 1,
+    };
+    if giri >= 3 { (0, true) } else { (giri, false) }
+}
+
 /// Fewer frames, to save power, as the settings say: by default on battery, as the original.
 fn risparmia_a_batteria() {
     let mut s = SYSTEM_POWER_STATUS::default();
     let batteria = unsafe { GetSystemPowerStatus(&mut s) }.is_ok() && s.ACLineStatus == 0;
-    let risparmia = match crate::PRESTAZIONI.load(Ordering::Relaxed) {
+    let risparmia = risparmio(crate::PRESTAZIONI.load(Ordering::Relaxed), batteria);
+    crate::RISPARMIA.store(risparmia, Ordering::Relaxed);
+}
+
+fn risparmio(prestazioni: u8, batteria: bool) -> bool {
+    match prestazioni {
         p if p == view::Performance::Smooth as u8 => false,
         p if p == view::Performance::Saver as u8 => true,
         _ => batteria,
-    };
-    crate::RISPARMIA.store(risparmia, Ordering::Relaxed);
+    }
 }
 
 /// Windows' notification centre: Win+N.
@@ -3126,11 +3205,13 @@ fn centro_notifiche() {
 
 /// Shows or hides both windows. The capture exclusion comes off before hiding and goes back after showing: else
 /// Windows 11 leaves a black square in captures for a window that was hidden and shown again.
-fn mostra(hwnd: HWND, vetro: HWND, visibile: bool, escludi: bool) {
+fn mostra(hwnd: HWND, vetro: HWND, visibile: bool, escludi: bool, clic: bool) {
     unsafe {
         if visibile {
             let _ = ShowWindow(vetro, SW_SHOWNOACTIVATE);
-            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            if clic {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
             set_capture_exclusion(vetro, false);
             if escludi {
                 set_capture_exclusion(vetro, true);
@@ -3259,5 +3340,36 @@ fn copre_lo_schermo(fg: HWND) -> bool {
             return false;
         }
         wr.left <= mr.left && wr.top <= mr.top && wr.right >= mr.right && wr.bottom >= mr.bottom
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_follows_the_pointer_after_three_looks_or_at_once_at_the_top() {
+        let mut giri = 0;
+        let moves: Vec<bool> = [true, true, false, true, true, true]
+            .into_iter()
+            .map(|there| {
+                let (seen, go) = segui(giri, there, false);
+                giri = seen;
+                go
+            })
+            .collect();
+        assert_eq!(moves, [false, false, false, false, false, true]);
+        assert_eq!(segui(0, true, true), (0, true));
+    }
+
+    #[test]
+    fn saver_saves_smooth_never_auto_on_battery() {
+        let auto = view::Performance::Auto as u8;
+        let saver = view::Performance::Saver as u8;
+        let smooth = view::Performance::Smooth as u8;
+        assert_eq!(
+            [saver, smooth, auto].map(|p| (risparmio(p, false), risparmio(p, true))),
+            [(true, true), (false, false), (false, true)]
+        );
     }
 }

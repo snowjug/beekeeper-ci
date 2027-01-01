@@ -55,6 +55,12 @@ fn sfocatura(larga: u32) -> f32 {
 const PASSO_APERTO: Duration = Duration::from_millis(16);
 const PASSO_CHIUSO: Duration = Duration::from_millis(33);
 
+/// The least time between two looks at the screen; twice it while saving power.
+fn cadenza(aperto: bool, risparmia: bool) -> Duration {
+    let passo = if aperto { PASSO_APERTO } else { PASSO_CHIUSO };
+    passo * if risparmia { 2 } else { 1 }
+}
+
 /// Altezza in pixel che il vetro mostra adesso (0 = tutta). Quello che cambia più in basso si copia ma non si elabora.
 static ALTEZZA_UTILE: AtomicI32 = AtomicI32::new(0);
 
@@ -1136,16 +1142,11 @@ pub fn spawn_backdrop_worker(data: SharedData, rx: Receiver<BackdropCommand>) {
                 }
             }
 
-            // Look at most once a step (~60 Hz open, 30 closed): the duplication gathers what changes meanwhile, also
-            // elsewhere on the screen, which would otherwise wake this at every refresh.
+            // Look at most once a step: the duplication gathers what changes meanwhile, also elsewhere on the screen,
+            // which would otherwise wake this at every refresh.
             let since = last_look.elapsed();
             let aperto = ALTEZZA_UTILE.load(Ordering::Relaxed) == 0;
-            let passo = if aperto { PASSO_APERTO } else { PASSO_CHIUSO };
-            let passo = if crate::RISPARMIA.load(Ordering::Relaxed) {
-                passo * 2
-            } else {
-                passo
-            };
+            let passo = cadenza(aperto, crate::RISPARMIA.load(Ordering::Relaxed));
             if since < passo {
                 thread::sleep(passo - since);
             }
@@ -1276,6 +1277,47 @@ mod tests {
             v.extend_from_slice(&[b, g, r, 0]);
         }
         v
+    }
+
+    #[test]
+    fn it_looks_less_often_when_closed_and_when_saving() {
+        let every = [(true, false), (false, false), (true, true), (false, true)]
+            .map(|(aperto, risparmia)| cadenza(aperto, risparmia).as_millis());
+        assert_eq!(every, [16, 33, 32, 66]);
+    }
+
+    #[test]
+    fn the_same_picture_again_is_not_published() {
+        let data: SharedData = Arc::new(Mutex::new(crate::state::AppData::default()));
+        let picture = |id, px: u8| BackdropFrame {
+            id,
+            origin_x: 0,
+            origin_y: 0,
+            phys_w: 4,
+            phys_h: 4,
+            width: 1,
+            height: 1,
+            bgra_premul: Arc::new(vec![px; 4]),
+            sharp_w: 2,
+            sharp_h: 2,
+            sharp_bgra: Arc::new(vec![px; 16]),
+            avg_luma: 0.5,
+        };
+        let shown = || data.lock().unwrap().backdrop.frame.as_ref().map(|f| f.id);
+        publish(&data, Some(picture(1, 7)));
+        publish(&data, Some(picture(2, 7)));
+        assert_eq!(shown(), Some(1));
+        publish(&data, Some(picture(3, 8)));
+        assert_eq!(shown(), Some(3));
+    }
+
+    /// What stands in where the duplication cannot: HDR, a turned screen, or no first frame.
+    #[test]
+    fn a_plain_screen_copy_can_stand_in_for_the_duplication() {
+        let ReadResult::Ok(p) = capture_region_gdi((0, 0, 400, 200)) else {
+            panic!("the screen could not be copied");
+        };
+        assert_eq!((p.width, p.height), (100, 50));
     }
 
     /// Con "Visibile negli screenshot" il notch si vede da sé: le sue scritte non devono finire nel suo vetro.
