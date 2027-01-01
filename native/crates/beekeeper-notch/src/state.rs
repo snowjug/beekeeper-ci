@@ -479,6 +479,13 @@ pub struct TimerState {
     pub etichetta: String,
 }
 
+impl TimerState {
+    /// Counting, or paused part way: that time is kept until it ends or is reset. A countdown that reached 0 is not.
+    pub fn in_corso(&self) -> bool {
+        self.running || (self.remaining_secs > 0 && self.remaining_secs < self.total_secs)
+    }
+}
+
 impl Default for TimerState {
     fn default() -> Self {
         Self {

@@ -582,5 +582,8 @@ mod tests {
         let car = Caratteri::new().expect("DirectWrite");
         assert!(in_pillola(&car, &d).len() < fila(&d).len());
         assert!(larga_pillola(&d) <= 512.0);
+        println!(
+            "notch seen T12: the pill is as wide as what it shows, at most 512, and drops the last picks"
+        );
     }
 }

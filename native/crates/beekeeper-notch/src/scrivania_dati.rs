@@ -1520,12 +1520,17 @@ fn timer(notch: &Notch, registro: &Registro, report: &mut Report, wheel: bool) {
         (HitId::TimerPreset25, 1500),
     ] {
         set_timer(notch, false, 1500, 1500);
-        presets &= click_asks(registro, id, starts(secs));
+        clear(registro);
+        presets &= hit(id) && {
+            pause(300);
+            nothing_asked(registro) && click_asks(registro, HitId::TimerStartPause, starts(secs))
+        };
     }
     set_timer(notch, true, 1000, 1500);
     let added = click_asks(registro, HitId::TimerAddMin, |a| {
         *a == Action::TimerAddMinute
     });
+    let kept = settled(HitId::TimerAddMin).is_some() && !look().has(HitId::TimerPreset5);
     set_timer(notch, false, 1500, 1500);
     clear(registro);
     let longer = hit(HitId::TimerAddMin) && {
@@ -1534,8 +1539,9 @@ fn timer(notch: &Notch, registro: &Registro, report: &mut Report, wheel: bool) {
     };
     report.check(
         "T109",
-        "the presets start 5, 15 and 25 minutes; +1 min asks for a minute, or makes a timer not started longer",
-        presets && added && longer,
+        "the presets choose 5, 15 and 25 minutes, which play starts, and wait while it counts; +1 min asks for a \
+         minute, or makes a timer not started longer",
+        presets && added && kept && longer,
     );
 
     // The drum
@@ -1612,7 +1618,8 @@ fn timer(notch: &Notch, registro: &Registro, report: &mut Report, wheel: bool) {
             point(ring(to));
         }
         release();
-        asked(registro, starts(secs))
+        pause(300);
+        nothing_asked(registro) && click_asks(registro, HitId::TimerStartPause, starts(secs))
     };
     let quarter = turned(90.0, 90.0, 15 * 60);
     let half = turned(90.0, 180.0, 30 * 60);
@@ -1620,8 +1627,20 @@ fn timer(notch: &Notch, registro: &Registro, report: &mut Report, wheel: bool) {
     let least = turned(30.0, 330.0, 60);
     report.check(
         "T107",
-        "the ring turns the minutes, starts them on release, and stops at 60 and 1",
+        "the ring turns the minutes, which play then starts, and stops at 60 and 1",
         quarter && half && most && least,
+    );
+    // Ended at 0:00, it turns again
+    set_timer(notch, false, 0, 1500);
+    clear(registro);
+    point(ring(90.0));
+    press();
+    release();
+    pause(300);
+    report.check(
+        "T107",
+        "a countdown that ended can be set again",
+        nothing_asked(registro) && click_asks(registro, HitId::TimerStartPause, starts(15 * 60)),
     );
     set_timer(notch, false, 100, 1500);
     clear(registro);

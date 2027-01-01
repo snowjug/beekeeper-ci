@@ -3291,7 +3291,7 @@ impl Renderer {
         let (cx, cy, raggio) = (sx + 83.0, y + 83.0, 73.0);
         let q = m.anello.pos.clamp(0.0, 1.0);
         self.cerchio(cx, cy, raggio - 6.0, bianco(0.04));
-        let (h, p) = if t.running {
+        let (h, p) = if t.in_corso() {
             (0.0, 0.0)
         } else {
             (
@@ -3299,7 +3299,7 @@ impl Renderer {
                 m.press[HitId::TimerAnello as usize],
             )
         };
-        if !t.running {
+        if !t.in_corso() {
             // Da fermo si gira come una manopola: un giro è un'ora
             self.zona(
                 ok,
@@ -3343,7 +3343,7 @@ impl Renderer {
             t.etichetta.as_str()
         } else if t.running {
             tr("in corso")
-        } else if t.remaining_secs < t.total_secs {
+        } else if t.in_corso() {
             tr("in pausa")
         } else {
             tr("pronto")
@@ -3405,6 +3405,12 @@ impl Renderer {
             let h = m.hover[id as usize];
             let scelto = s > 0 && t.total_secs == s;
             let (px, py) = ((q.left + q.right) * 0.5, (q.top + q.bottom) * 0.5);
+            // A preset waits while a countdown runs or is paused: it must not end it.
+            let attivo = s == 0 || !t.in_corso();
+            let prima = self.alfa;
+            if !attivo {
+                self.alfa = prima * 0.45;
+            }
             self.attorno(
                 px,
                 py,
@@ -3423,7 +3429,8 @@ impl Renderer {
                     );
                 },
             );
-            self.zona(ok, q, id);
+            self.alfa = prima;
+            self.zona(ok && attivo, q, id);
         }
 
         self.scrivi_timer(
@@ -3441,7 +3448,7 @@ impl Renderer {
         let q = r(sx + 324.0, y, dx - sx - 324.0, 121.0);
         self.tessera(q, RAGGIO, 0.0);
         let (cx, cy) = ((q.left + q.right) * 0.5, y + 60.5);
-        let libero = if t.running { 0.45 } else { 1.0 };
+        let libero = if t.in_corso() { 0.45 } else { 1.0 };
         // Tacche come su una ghiera, che scorrono con i numeri
         for k in -14..=14 {
             let dist = k as f32 / 4.0 - m.ruota.pos.fract()
@@ -3511,7 +3518,7 @@ impl Renderer {
             self.icona(s, x, ay, 10.0, bianco((T2 + 0.3 * h) * libero));
             // Tutta la metà fa da pulsante
             self.zona(
-                ok && !t.running,
+                ok && !t.in_corso(),
                 r(
                     q.left,
                     if id == HitId::MinutiPiu { y } else { cy + 15.0 },

@@ -159,13 +159,9 @@ fn carta<'a>(c: &'a Card, d: &AppData) -> Carta<'a> {
     {
         return agenti;
     }
-    let icona = match (c.pick, d.batteria) {
-        (Pick::Battery, Some(b)) => b.icona(),
-        _ => c.icon,
-    };
     // The card as the app says it: its icon and tint, the watts where they fit, the weather's sky and range.
     Carta {
-        icona,
+        icona: c.icon,
         nome: c.title.into(),
         valore: c.value.clone(),
         unita: c.unit,

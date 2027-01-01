@@ -7,7 +7,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::actions::{Platform, SystemError, TimerKind, TimerRecord};
+use beekeeper_core::actions::{ErrorKind, Platform, SystemError, TimerKind, TimerRecord};
 use beekeeper_core::panel::cards::{History, WeatherNow};
 use beekeeper_core::panel::downloads;
 use beekeeper_core::panel::limits::{self, Agent, Alerts, UsageAlert, Use};
@@ -44,7 +44,7 @@ const IDLE: Duration = Duration::from_millis(250);
 const PROGRAMS_SHOWN: usize = 12;
 const WEATHER_TIMEOUT_MS: u64 = 7000;
 const WEATHER_LOOK: Duration = Duration::from_secs(5);
-const RING_FOR: Duration = Duration::from_secs(60);
+const RING_FOR: Duration = Duration::from_secs(600);
 const RING_EVERY: Duration = Duration::from_secs(3);
 /// How often the AI agents' files are read, as LiquidNotch reads them, and how often what they say is laid out again.
 const USAGE_EVERY: Duration = Duration::from_secs(5);
@@ -90,6 +90,8 @@ struct Kept {
     jobs: Mutex<Option<Receiver<Job>>>,
     dial: Mutex<Dial>,
     weather: Mutex<Weather>,
+    /// Wakes the weather's reader when a city is chosen.
+    weather_due: Mutex<Option<Sender<()>>>,
     /// Why the city typed last was not saved.
     city_problem: Mutex<Option<CityProblem>>,
     /// The glass, once it shows: voice opens, closes and pins it.
@@ -122,6 +124,7 @@ pub fn new(app: &AppHandle) -> Arc<dyn Panel> {
         jobs: Mutex::new(Some(jobs)),
         dial: Mutex::default(),
         weather: Mutex::default(),
+        weather_due: Mutex::default(),
         city_problem: Mutex::default(),
         glass: OnceLock::new(),
         rings: AtomicU64::new(0),
@@ -163,8 +166,15 @@ pub fn clicked(app: &AppHandle, id: u64) -> bool {
     usage
 }
 
+/// A card was answered or closed, as the notch tells: a ringing timer has been heard.
+pub fn dismissed(app: &AppHandle) {
+    if let Some(kept) = app.try_state::<Kept>() {
+        kept.rings.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
 /// A timer of Beekeeper's fired: the panel shows it done, and a timer or an alarm rings until the notch is opened or
-/// clicked.
+/// clicked, or its card is answered.
 pub fn fired(app: &AppHandle, record: &TimerRecord) {
     if let Some(kept) = app.try_state::<Kept>() {
         lock(&kept.dial).note(record);
@@ -175,7 +185,7 @@ pub fn fired(app: &AppHandle, record: &TimerRecord) {
     }
 }
 
-/// Windows' sound every few seconds, for at most a minute, but not under Quiet.
+/// Windows' sound every few seconds until dismissed (or for ten minutes, on a desk left empty), but not under Quiet.
 fn ring(app: &AppHandle) {
     let turn = app.state::<Kept>().rings.fetch_add(1, Ordering::SeqCst) + 1;
     let app = app.clone();
@@ -204,13 +214,15 @@ pub fn start(app: &AppHandle, notch: Notch) {
     let usage = app.clone();
     let app = app.clone();
     let (opened, opens) = mpsc::channel();
+    let (due, chosen) = mpsc::channel();
+    *lock(&app.state::<Kept>().weather_due) = Some(due);
     let spawned = std::thread::Builder::new()
         .name("panel".into())
         .spawn(move || Worker::new(app, notch, opened).serve(&jobs))
         .and_then(|_| {
             std::thread::Builder::new()
                 .name("panel-weather".into())
-                .spawn(move || read_weather(&weather))
+                .spawn(move || read_weather(&weather, &chosen))
         })
         .and_then(|_| {
             std::thread::Builder::new()
@@ -329,7 +341,7 @@ fn read_usage(app: &AppHandle, opens: &Receiver<bool>) {
     }
 }
 
-fn read_weather(app: &AppHandle) {
+fn read_weather(app: &AppHandle, chosen: &Receiver<()>) {
     let mut weather = PanelWeather::default();
     loop {
         let settings = app.state::<Shell>().settings();
@@ -349,7 +361,8 @@ fn read_weather(app: &AppHandle) {
             now: weather.now_weather(),
             forecast,
         };
-        std::thread::sleep(WEATHER_LOOK);
+        // Looked again at once for a city chosen in the panel.
+        let _ = chosen.recv_timeout(WEATHER_LOOK);
     }
 }
 
@@ -417,6 +430,8 @@ struct Worker {
     player: Player,
     history: History,
     sensors: Sensors,
+    /// When the sensors were last read: on a beat of its own, which opening a page does not restart.
+    sampled: Option<Instant>,
     /// The cards of this PC and the AI pick's, which `lay_cards` puts together.
     pc_cards: Vec<Card>,
     ai_card: Option<Card>,
@@ -449,6 +464,7 @@ impl Worker {
             player: Player::new(),
             history: History::default(),
             sensors: Sensors::default(),
+            sampled: None,
             pc_cards: Vec::new(),
             ai_card: None,
             page: None,
@@ -661,9 +677,11 @@ impl Worker {
                 self.screen = screen;
                 (controls.brightness, self.dimmer, self.looked.brightness) = (None, None, None);
             } else if due(&mut self.looked.brightness, BRIGHTNESS_EVERY) {
-                let read = self.read_brightness();
-                self.dimmer = read.map(|(dimmer, _)| dimmer);
-                controls.brightness = read.map(|(_, percent)| f32::from(percent) / 100.0);
+                // One reading that fails keeps this screen's last level, as LiquidNotch does.
+                if let Some((dimmer, percent)) = self.read_brightness() {
+                    self.dimmer = Some(dimmer);
+                    controls.brightness = Some(f32::from(percent) / 100.0);
+                }
             }
         }
         if self.page == Some(Page::Controls) && due(&mut self.looked.night_light, NIGHT_LIGHT_EVERY)
@@ -696,6 +714,15 @@ impl Worker {
 
     /// The picks, the header's temperatures and the System page.
     fn pc(&mut self) {
+        let app = self.app.clone();
+        let platform = app.state::<SystemPlatform>();
+        // Every 1.5 s, closed too and whatever the picks, as LiquidNotch: the graphs keep an even history, and a page
+        // that opens shows the last reading at once.
+        if due(&mut self.sampled, SENSORS_EVERY) {
+            self.sensors = platform.panel_probes().sensors();
+            self.history.push(&self.sensors);
+            self.looked.sensors = None;
+        }
         if !due(&mut self.looked.sensors, SENSORS_EVERY) {
             return;
         }
@@ -710,10 +737,6 @@ impl Worker {
             }
             return;
         }
-        let app = self.app.clone();
-        let platform = app.state::<SystemPlatform>();
-        self.sensors = platform.panel_probes().sensors();
-        self.history.push(&self.sensors);
         let now = lock(&self.app.state::<Kept>().weather).now;
         let weather = match saved_city(&self.settings) {
             Some(_) => cards::Weather::from(now.as_ref()),
@@ -947,6 +970,12 @@ impl Worker {
                     Some(Err(error)) => log::why("sound", &error.message),
                     None => {
                         if let Some(done) = self.player.act(&sound) {
+                            // Said in the pill, as a program's name that brings no window is.
+                            if let (Action::OpenPlayer, Err(error)) = (&sound, &done)
+                                && error.kind == ErrorKind::NotFound
+                            {
+                                self.say(error.message.clone());
+                            }
                             note("player", done);
                             self.looked.media = None;
                         }
@@ -1043,8 +1072,15 @@ impl Worker {
             }
             let location = json!({ "mode": "manual", "city": city.trim() });
             let patch = json!({ "general": { "weatherLocation": location } });
-            if let Err(error) = shell::change_settings(&app, SETTINGS, &patch) {
-                log::why("weather", &format!("the city could not be saved: {error}"));
+            match shell::change_settings(&app, SETTINGS, &patch) {
+                Ok(_) => {
+                    if let Some(due) = &*lock(&app.state::<Kept>().weather_due) {
+                        let _ = due.send(());
+                    }
+                }
+                Err(error) => {
+                    log::why("weather", &format!("the city could not be saved: {error}"));
+                }
             }
         });
     }

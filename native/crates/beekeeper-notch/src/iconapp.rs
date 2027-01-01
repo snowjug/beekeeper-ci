@@ -230,4 +230,24 @@ mod tests {
         );
         assert_eq!(vera("MSEdge"), "MSEdge");
     }
+
+    #[test]
+    fn a_programs_icon_loads_off_the_drawing_thread() {
+        let windows = std::env::var("SystemRoot").unwrap();
+        let explorer = format!(r"exe:{windows}\explorer.exe");
+        assert_eq!(chiedi(&explorer), None, "not ready yet");
+        let end = Instant::now() + Duration::from_secs(30);
+        let icon = loop {
+            if let Some(icon) = chiedi(&explorer) {
+                break icon;
+            }
+            assert!(Instant::now() < end, "no answer from the shell");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert_eq!(
+            icon.map(|pixels| pixels.len()),
+            Some((DIM * DIM * 4) as usize)
+        );
+        println!("notch seen T133: File Explorer's own icon, 64 px, loaded off the drawing thread");
+    }
 }

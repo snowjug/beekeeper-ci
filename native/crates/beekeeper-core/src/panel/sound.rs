@@ -5,9 +5,6 @@ use std::f32::consts::TAU;
 
 use crate::panel::AppSound;
 
-/// The most programs that the mixer lists.
-pub const APPS_SHOWN: usize = 6;
-
 /// A volume that is set above this can be heard, and unmutes.
 pub const AUDIBLE: f32 = 0.005;
 
@@ -17,20 +14,31 @@ pub fn step(level: f32, by: f32) -> (f32, bool) {
     (next, by > 0.0 && next > AUDIBLE)
 }
 
-/// Whether `pid` is `ancestor` or a process that it started, however deep: Beekeeper's web views play its pages'
-/// sounds. `look` gives a process's parent and when it started; a "parent" that started after its child is another
-/// program that took a dead one's id.
-pub fn descends(pid: u32, ancestor: u32, look: impl Fn(u32) -> Option<(Option<u32>, u64)>) -> bool {
+/// The programs that Beekeeper starts to be part of itself: the web views that show its pages, and its model server.
+const HELPERS: [&str; 2] = ["msedgewebview2", "llama-server"];
+
+/// Whether the process `pid` is Beekeeper's: `own` itself, or one of its helpers that it started, or that such a helper
+/// did. What it opens for the user ("open Spotify") is not. `look` gives a process's parent, when it started and its
+/// program's file name; a "parent" that started after its child is another program that took a dead one's id.
+pub fn own_process(
+    pid: u32,
+    own: u32,
+    look: impl Fn(u32) -> Option<(Option<u32>, u64, String)>,
+) -> bool {
     let mut child = pid;
     // Deeper than a web view's processes go.
     for _ in 0..16 {
-        if child == ancestor {
+        if child == own {
             return true;
         }
-        let Some((Some(parent), started)) = look(child) else {
+        let Some((Some(parent), started, name)) = look(child) else {
             return false;
         };
-        if parent == child || look(parent).is_none_or(|(_, before)| before > started) {
+        let name = name.to_ascii_lowercase();
+        if !HELPERS.contains(&name.trim_end_matches(".exe"))
+            || parent == child
+            || look(parent).is_none_or(|(_, before, _)| before > started)
+        {
             return false;
         }
         child = parent;
@@ -196,7 +204,7 @@ pub fn rows(sessions: impl IntoIterator<Item = AppSound>) -> Vec<AppSound> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bands, app_name, descends, device_name, rows, step};
+    use super::{Bands, app_name, device_name, own_process, rows, step};
     use crate::panel::{AppSound, Level};
 
     /// Said past the test harness after the asserts before it, so that the Windows CI's report lists the checklist rows.
@@ -215,33 +223,39 @@ mod tests {
     }
 
     #[test]
-    fn the_processes_that_beekeeper_started_are_its_own() {
-        // Id, parent and start: a web view (20) and its sound process (30), another program (40), and one (50) whose
-        // parent's id went to a newer program (60).
-        let processes: [(u32, Option<u32>, u64); 6] = [
-            (10, None, 1),
-            (20, Some(10), 2),
-            (30, Some(20), 3),
-            (40, Some(1), 4),
-            (50, Some(60), 5),
-            (60, Some(10), 9),
+    fn beekeeper_and_its_helpers_are_its_own_and_what_it_opens_is_not() {
+        // Id, parent, start and program: Beekeeper (10), its web view (20) and that one's sound process (30), a
+        // program that it opened for the user (40) with a web view of its own (45), its model server (60), another
+        // program's web view (70), and one (50) whose parent's id went to a newer program (80).
+        let processes: [(u32, Option<u32>, u64, &str); 9] = [
+            (10, None, 1, "beekeeper.exe"),
+            (20, Some(10), 2, "msedgewebview2.exe"),
+            (30, Some(20), 3, "MsEdgeWebView2.exe"),
+            (40, Some(10), 4, "ms-teams.exe"),
+            (45, Some(40), 5, "msedgewebview2.exe"),
+            (50, Some(80), 6, "msedgewebview2.exe"),
+            (60, Some(10), 7, "llama-server.exe"),
+            (70, Some(1), 8, "msedgewebview2.exe"),
+            (80, Some(10), 9, "msedgewebview2.exe"),
         ];
         let look = |pid: u32| {
             processes
                 .iter()
                 .find(|(id, ..)| *id == pid)
-                .map(|&(_, parent, started)| (parent, started))
+                .map(|&(_, parent, started, name)| (parent, started, name.to_string()))
         };
         for (pid, own) in [
             (10, true),
             (20, true),
             (30, true),
             (40, false),
+            (45, false),
             (50, false),
             (60, true),
             (70, false),
+            (90, false),
         ] {
-            assert_eq!(descends(pid, 10, look), own, "{pid}");
+            assert_eq!(own_process(pid, 10, look), own, "{pid}");
         }
     }
 
@@ -256,6 +270,10 @@ mod tests {
         }
         assert!(silent.iter().all(|&band| band < 0.01), "{silent:?}");
         assert_eq!(Bands::default().update(0.95, 0.95, true, 0.033), [0.0; 5]);
+        proven(
+            "T83",
+            "the five bars rise with the left and right peaks, fall to nothing, and rest when muted",
+        );
     }
 
     #[test]

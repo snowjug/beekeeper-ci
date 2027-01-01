@@ -1533,6 +1533,8 @@ impl MotionState {
             // Over a game it waits for the game to end (the sound still says it)
             if data.timer.finished_seq != self.last_timer_done_seq && !self.gioco {
                 self.last_timer_done_seq = data.timer.finished_seq;
+                // Its icon swings, also when no banner came before
+                self.bell_ring_t = 0.0;
                 // Con un nome c'è da leggere: resta di più
                 self.trigger_hud(
                     TransientHudKind::TimerDone,
@@ -2465,6 +2467,9 @@ mod tests {
         assert!(giu && c[0] == (Some('1'), None));
         assert!(va("-2°").0 && va("-5°").0 && !va("1°").0);
         assert!(!va("9,8").0 && !va("10").0 && !va("1:00:00").0 && va("59:59").0);
+        println!(
+            "notch seen T40: only the changed digits roll, up when rising; the first show does not roll"
+        );
     }
 
     #[test]
@@ -2503,6 +2508,9 @@ mod tests {
             [60, 60, 50]
         );
         assert_eq!([giro(Some(2), a(58.0)), giro(Some(1), a(4.0))], [1, 4]);
+        println!(
+            "notch seen T107: one turn of the ring is 60 minutes, in the drum's steps, stopping at both ends"
+        );
     }
 
     #[test]
@@ -2510,6 +2518,7 @@ mod tests {
         assert_eq!([0, 29, 30, DURATE - 1].map(minuti), [1, 30, 35, 180]);
         assert!((0..DURATE).all(|i| posto_durata(minuti(i) * 60) == i));
         assert_eq!(minuti(posto_durata(37 * 60)), 35);
+        println!("notch seen T110: the drum runs 1 to 30 minutes, then in 5-minute steps to 180");
     }
 
     #[test]

@@ -9,9 +9,7 @@ use chrono::{Datelike, NaiveDate};
 use super::pill::{MAX_PICKS, possible};
 use super::{Card, Disk, Heat, Pick, Sensors, tint};
 
-/// From these on a card is drawn in the warning colour. The temperatures (°C) are LiquidNotch's default alarms.
-const CPU_HOT_C: f32 = 90.0;
-const GPU_HOT_C: f32 = 85.0;
+/// From these on a card is drawn in the warning colour. Temperatures keep their own tint, as LiquidNotch's do.
 const FULL_PERCENT: u32 = 90;
 const LOW_BATTERY: u8 = 20;
 /// The lowest tops of the graphs of watts and of the network (Mb/s), which grow with a sample above them.
@@ -258,7 +256,6 @@ fn card(
                 Card {
                     tint: heat.tint,
                     detail: format!("Load {usage}"),
-                    hot: gpu.temp_c.round() >= GPU_HOT_C,
                     ..plain("GPU", "graphics-card", heat.value)
                 }
             } else {
@@ -287,9 +284,8 @@ fn card(
             let full = used >= FULL_PERCENT;
             let [_, heat] = heat(sensors, fahrenheit);
             let (value, colour, detail, hot) = match sensors.cpu_temp_c {
-                Some(temp) if pick == Pick::CpuTemp => {
-                    let hot = temp.round() >= CPU_HOT_C;
-                    (heat.value, heat.tint, format!("Load {usage}"), hot)
+                Some(_) if pick == Pick::CpuTemp => {
+                    (heat.value, heat.tint, format!("Load {usage}"), false)
                 }
                 Some(_) => (usage, tint::share(used), heat.value, full),
                 // Without MSI Afterburner there is only the load.

@@ -51,8 +51,8 @@ fn inglese(it: &str) -> Option<&'static str> {
         "{} nuove da {}" => "{} new from {}",
         "{} notifiche da leggere" => "{} new notifications",
         "Download in corso" => "Downloading",
-        "{} download in corso" => "{} downloads running",
-        "Timer terminato" => "Timer done",
+        "{} download in corso" => "{} downloads in progress",
+        "Timer terminato" => "Timer finished",
         "{} · tempo scaduto" => "{} · time's up",
         "L'agente" => "The agent",
         "Nega" => "Deny",
@@ -99,7 +99,7 @@ fn inglese(it: &str) -> Option<&'static str> {
         "Chiudo…" => "Closing…",
         "Forza" => "Force",
         "Cambia città" => "Change city",
-        "La tua città, poi Invio" => "Your city, then Enter",
+        "La tua città, poi Invio" => "City (or City, Country), then Enter",
         "Città non trovata: prova il nome completo" => "City not found: try the full name",
         "Non riesco a collegarmi, riprova" => "Can't connect, try again",
         "Cerco..." => "Searching...",
@@ -107,7 +107,7 @@ fn inglese(it: &str) -> Option<&'static str> {
             "Feels like {}° · Humidity {}% · Wind {} km/h"
         }
         "dati vecchi" => "old data",
-        "Previsioni in arrivo…" => "Forecast coming…",
+        "Previsioni in arrivo…" => "Forecast on its way…",
         "in corso" => "running",
         "in pausa" => "paused",
         "pronto" => "ready",
@@ -116,7 +116,8 @@ fn inglese(it: &str) -> Option<&'static str> {
         "Prima i minuti o l'ora" => "Minutes or a time first",
         "Ancora niente" => "Nothing yet",
         "Le quote compaiono quando usi un agente in T3 Code" => {
-            "Limits show once you use an AI agent"
+            // Claude Code and Codex count too, without T3 Code
+            "Limits show up once you use an AI agent"
         }
         "non usata" => "unused",
         "Quello che copi compare qui. Resta solo in memoria, mai su disco" => {
@@ -161,7 +162,7 @@ fn inglese(it: &str) -> Option<&'static str> {
         "A batteria" => "On battery",
         "riparte tra {}" => "resets in {}",
         "Scegli cosa mettere qui" => "Choose what goes here",
-        "Impostazioni, Primo piano" => "In Settings",
+        "Impostazioni, Primo piano" => "Settings, Notch",
         // Weather
         "Sereno" => "Clear",
         "Quasi sereno" => "Mostly clear",

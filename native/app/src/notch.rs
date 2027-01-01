@@ -73,8 +73,14 @@ mod glass {
 
     fn heard(app: &AppHandle, event: view::Event) {
         match event {
-            view::Event::Button(id) => act(app, json!({ "type": "button", "id": id })),
-            view::Event::Cancel => act(app, json!({ "type": "cancel" })),
+            view::Event::Button(id) => {
+                notch_panel::dismissed(app);
+                act(app, json!({ "type": "button", "id": id }));
+            }
+            view::Event::Cancel => {
+                notch_panel::dismissed(app);
+                act(app, json!({ "type": "cancel" }));
+            }
             view::Event::Listen => act(app, json!({ "type": "listen" })),
             view::Event::Pinned(pinned) => save_pinned(app, pinned),
             view::Event::Settings => {

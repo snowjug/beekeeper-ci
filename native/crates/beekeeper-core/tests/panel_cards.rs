@@ -201,17 +201,21 @@ fn weather_that_is_missing_says_why_and_old_weather_says_so() {
 }
 
 #[test]
-fn warnings_come_from_temperature_load_and_a_low_battery() {
+fn warnings_come_from_load_and_a_low_battery_and_temperatures_keep_their_tint() {
     let mut busy = sensors();
     busy.cpu_load = 0.95;
-    busy.cpu_temp_c = Some(89.0);
-    busy.gpu.as_mut().unwrap().temp_c = 85.0;
+    busy.cpu_temp_c = Some(92.0);
+    busy.gpu.as_mut().unwrap().temp_c = 86.0;
     let picks = [Pick::CpuTemp, Pick::GpuTemp, Pick::Battery];
-    let hot: Vec<bool> = shown(&picks, &busy, false)
-        .iter()
-        .map(|card| card.hot)
-        .collect();
-    assert_eq!(hot, [false, true, true]);
+    let shown_hot = shown(&picks, &busy, false);
+    let hot: Vec<bool> = shown_hot.iter().map(|card| card.hot).collect();
+    assert_eq!(hot, [false, false, true]);
+    let [gpu_heat, cpu_heat] = heat(&busy, false);
+    assert_eq!(
+        (shown_hot[0].tint, shown_hot[1].tint),
+        (cpu_heat.tint, gpu_heat.tint)
+    );
+    assert_ne!(cpu_heat.tint, tint::ORANGE);
     // The load's own card warns by the load, and a battery that charges does not warn.
     busy.battery = Some((15, true));
     let cards = shown(&[Pick::CpuLoad, Pick::Battery], &busy, false);

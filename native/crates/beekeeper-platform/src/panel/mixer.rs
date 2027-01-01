@@ -15,7 +15,7 @@ mod core_audio {
 
     use beekeeper_core::actions::{ErrorKind, SystemError};
     use beekeeper_core::panel::sound::{
-        APPS_SHOWN, AUDIBLE, Bands, app_name, descends, device_name, rows, step,
+        AUDIBLE, Bands, app_name, device_name, own_process, rows, step,
     };
     use beekeeper_core::panel::{Action, AppSound, Controls, Device, Level, Mic, log};
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -303,9 +303,7 @@ mod core_audio {
             let Ok(manager) = self.current_sessions() else {
                 return Vec::new();
             };
-            let mut apps = self.apps_on(&manager);
-            apps.truncate(APPS_SHOWN);
-            apps
+            self.apps_on(&manager)
         }
 
         /// One row for each program on the device, but Beekeeper's own.
@@ -386,7 +384,7 @@ mod core_audio {
     }
 
     impl Own {
-        /// Leaves out the sessions of this program and of those that it started.
+        /// Leaves out the sessions of this program and of its helpers.
         fn leave_out(&mut self, sessions: &mut Vec<Session>) {
             if sessions
                 .iter()
@@ -399,14 +397,19 @@ mod core_audio {
                     ProcessRefreshKind::nothing(),
                 );
                 let look = |pid| {
-                    system
-                        .process(Pid::from_u32(pid))
-                        .map(|process| (process.parent().map(Pid::as_u32), process.start_time()))
+                    system.process(Pid::from_u32(pid)).map(|process| {
+                        let name = process.name().to_string_lossy().into_owned();
+                        (
+                            process.parent().map(Pid::as_u32),
+                            process.start_time(),
+                            name,
+                        )
+                    })
                 };
                 let me = std::process::id();
                 self.0 = sessions
                     .iter()
-                    .map(|session| (session.pid, descends(session.pid, me, look)))
+                    .map(|session| (session.pid, own_process(session.pid, me, look)))
                     .collect();
             }
             sessions.retain(|session| self.0.get(&session.pid) != Some(&true));
