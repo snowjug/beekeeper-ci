@@ -78,7 +78,7 @@ pub fn listen(app: &AppHandle, mode: &str, audio: &Value) -> Result<Value, Strin
         {
             ask::prepare(&pages, words.clone(), ticket.clone());
         }
-        if let Heard::Partial(words) = &heard
+        if let Heard::Partial(words) | Heard::Preview(words) = &heard
             && !words.is_empty()
             && !shown_words.swap(true, Ordering::Relaxed)
         {
@@ -119,7 +119,7 @@ pub fn feed(app: &AppHandle, session: u64, audio: &Value) {
 fn payload(heard: Heard) -> Option<Value> {
     Some(match heard {
         Heard::Level(level) => json!({ "kind": "level", "level": level }),
-        Heard::Partial(text) => json!({ "kind": "partial", "text": text }),
+        Heard::Partial(text) | Heard::Preview(text) => json!({ "kind": "partial", "text": text }),
         Heard::Final { text, lang } => json!({ "kind": "final", "text": text, "lang": lang }),
         Heard::Nothing => json!({ "kind": "nothing" }),
         Heard::Failed(message) => json!({ "kind": "failed", "message": message }),
