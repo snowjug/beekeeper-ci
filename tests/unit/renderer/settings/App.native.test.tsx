@@ -24,6 +24,7 @@ const ANSWERED = new Set([
   'assistant:clearHistory',
   'assistant:history',
   'capture:start',
+  'clipboard:status',
   'doctor:check',
   'doctor:checkUnderWay',
   'doctor:fix',
@@ -33,6 +34,7 @@ const ANSWERED = new Set([
   'doctor:memory',
   'doctor:pendingCheck',
   'doctor:removeHistory',
+  'focus:status',
   'guardian:audit',
   'guardian:clearAudit',
   'guardian:setPrivate',
@@ -252,16 +254,21 @@ describe('the settings window of the Rust app', () => {
     expect(await screen.findByRole('radio', { name: 'Risky steps only' })).toBeChecked();
   });
 
-  it('turns on the looking for files and the arranging of windows, of the tools the ones it has', async () => {
+  it('turns on the tools that it has, and shows no row of the one group that it lacks', async () => {
     const user = userEvent.setup();
     const h = await startController({ section: 'tools', handlers: RUST });
     renderWithController(<App />, h.controller);
     await heading('Everyday tools');
-    expect(screen.queryByText('Organize files and folders')).not.toBeInTheDocument();
+    expect(screen.queryByText('Suggest matches as you type')).not.toBeInTheDocument();
     await user.click(screen.getByRole('switch', { name: 'Look for files and folders' }));
     expect(h.calls).toContainEqual({
       channel: 'settings:update',
       input: { tools: { files: true } },
+    });
+    await user.click(screen.getByRole('switch', { name: 'Organize files and folders' }));
+    expect(h.calls).toContainEqual({
+      channel: 'settings:update',
+      input: { tools: { fileChanges: true } },
     });
     await user.click(screen.getByRole('switch', { name: WINDOWS_SWITCH_LABEL }));
     expect(h.calls).toContainEqual({
@@ -315,7 +322,8 @@ describe('the settings window of the Rust app', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Tools' }));
     await heading('Everyday tools');
-    expect(screen.queryByText('Organize files and folders')).not.toBeInTheDocument();
+    expect(screen.queryByText('Suggest matches as you type')).not.toBeInTheDocument();
+    expect(screen.queryByText('Also suggest file names')).not.toBeInTheDocument();
     await user.click(screen.getByRole('switch', { name: 'Run saved workflows by voice' }));
     expect(h.inputsOf('settings:update')).toContainEqual({ workflows: { enabled: true } });
 
