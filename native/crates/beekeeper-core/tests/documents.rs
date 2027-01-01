@@ -121,6 +121,29 @@ fn slides_are_read_in_the_order_of_the_presentation_or_not_at_all() {
 }
 
 #[test]
+fn a_flood_of_namespaces_is_not_followed() {
+    let slide = "<p:sld><a:p><a:r><a:t>x</a:t></a:r></a:p></p:sld>";
+    let relations =
+        "<Relationships><Relationship Id=\"rId1\" Target=\"slides/slide1.xml\"/></Relationships>";
+    let many: String = (0..100).map(|n| format!(" xmlns:n{n}=\"u\"")).collect();
+    let long = format!(" xmlns=\"{}\"", "a".repeat(10_000));
+    for declared in [many, long] {
+        let list = format!(
+            "<p:presentation{declared}><p:sldIdLst><p:sldId r:id=\"rId1\"/></p:sldIdLst></p:presentation>"
+        );
+        let deck = zipped(&[
+            part("ppt/presentation.xml", &list),
+            part("ppt/_rels/presentation.xml.rels", relations),
+            part("ppt/slides/slide1.xml", slide),
+        ]);
+        assert_eq!(
+            extract_text(DocumentKind::Slides, &deck, false),
+            Err(ExtractError::Unreadable)
+        );
+    }
+}
+
+#[test]
 fn an_open_document_is_its_content_without_deletions_and_comments() {
     let content = "<office:text><!-- <office:annotation>PRIVATE</office:annotation> -->\
         <text:tracked-changes a=\"x>y\"><text:p>old price</text:p></text:tracked-changes>\

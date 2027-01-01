@@ -16,6 +16,10 @@ pub const MAX_PART_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_SLIDES: usize = 500;
 /// The deepest that the elements of a presentation's list of slides are followed.
 const MAX_DEPTH: usize = 64;
+/// The most namespaces in scope, and the longest of their addresses: a presentation has a few short ones, and each
+/// element that adds one copies those in scope.
+const MAX_SPACES: usize = 64;
+const MAX_SPACE_BYTES: usize = 512;
 
 /// The words of a package, and whether some of them were left out; None when it cannot be read.
 pub(super) fn text(kind: DocumentKind, bytes: &[u8]) -> Option<(String, bool)> {
@@ -436,12 +440,13 @@ fn value_of(tag: &Tag, wanted: impl Fn(&str) -> bool) -> Option<String> {
 
 /// The tags of the slides of the presentation's list of slides: the list that is a child of its root, and its children,
 /// in the namespace of the root (its sections, further in, name the slides again, by number alone). A prefix means what
-/// the element, or one around it, declares for it. None when the elements are nested too deep to be followed.
+/// the element, or one around it, declares for it. None when the elements are nested too deep, or declare more or longer
+/// namespaces than a presentation does, to be followed.
 fn listed_slides(presentation: &str) -> Option<Vec<Tag<'_>>> {
     let mut listed = Vec::new();
     // Each open element's namespaces, and whether it is the list.
-    let mut open: Vec<(Rc<HashMap<&str, String>>, bool)> = Vec::new();
-    let mut root_space = None;
+    let mut open: Vec<(Rc<HashMap<&str, Rc<str>>>, bool)> = Vec::new();
+    let mut root_space: Option<Rc<str>> = None;
     for found in tags(presentation) {
         if found.close {
             open.pop();
@@ -460,15 +465,20 @@ fn listed_slides(presentation: &str) -> Option<Vec<Tag<'_>>> {
                 },
                 None => continue,
             };
-            Rc::make_mut(&mut spaces).insert(prefix, unescape(value));
+            let address = unescape(value);
+            let scope = Rc::make_mut(&mut spaces);
+            scope.insert(prefix, address.as_str().into());
+            if address.len() > MAX_SPACE_BYTES || scope.len() > MAX_SPACES {
+                return None;
+            }
         }
         let (prefix, local) = found.name.split_once(':').unwrap_or(("", found.name));
         // A prefix that is bound to nothing stands for itself.
-        let space = spaces
+        let space: Rc<str> = spaces
             .get(prefix)
             .cloned()
-            .unwrap_or_else(|| format!("unbound {prefix}"));
-        let own = root_space.get_or_insert_with(|| space.clone());
+            .unwrap_or_else(|| format!("unbound {prefix}").into());
+        let own = root_space.get_or_insert_with(|| Rc::clone(&space));
         let in_list = open.last().is_some_and(|(_, list)| *list);
         let is_list = open.len() == 1 && local == "sldIdLst" && space == *own;
         let slide = in_list && local == "sldId" && space == *own;
