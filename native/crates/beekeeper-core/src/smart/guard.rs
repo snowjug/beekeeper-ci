@@ -40,8 +40,11 @@ pub fn say(settings: &Value, intent: &Intent, app: &[String]) -> Say {
     if level == "suggest" {
         return Say::Suggest;
     }
-    // Shut down, restart, sleep and emptying the Recycle Bin ask on their own: one question, not two.
-    if matches!(intent.id, "power" | "recycle-bin") {
+    // Shut down, restart, sleep, emptying the Recycle Bin, sorting files and starting a workspace ask on their own: one
+    // question, not two.
+    let own_question = matches!(intent.id, "power" | "recycle-bin" | "organize-files")
+        || (intent.id == "workspace" && intent.slots["action"] == "start");
+    if own_question {
         return Say::Run;
     }
     if access == Some(Access::Ask) || (screenshot && screen != "allow") {
@@ -49,7 +52,9 @@ pub fn say(settings: &Value, intent: &Intent, app: &[String]) -> Say {
     }
     // A small step that is undone at once, in an app's window or not; None for the rest.
     let small = match intent.id {
-        "volume" | "brightness" | "dark-mode" | "timer" | "alarm" | "reminder" => Some(false),
+        "volume" | "brightness" | "dark-mode" | "timer" | "alarm" | "reminder" | "focus" => {
+            Some(false)
+        }
         "notes" if intent.slots["action"] == "add" => Some(false),
         "open-app" | "window-control" | "settings-pages" => Some(true),
         // A known site's front page is as opening an app; a search, video or page that a model wrote cannot be taken
@@ -182,6 +187,25 @@ pub fn describe(intent: &Intent, when: impl Fn(i64) -> String) -> String {
         },
         "define" => format!("look up the word \"{}\"", slot("word")),
         "notes" => format!("save the note \"{}\"", slot("text")),
+        "search-files" => format!("look for files: {}", slot("request")),
+        "organize-files" => "sort your files".to_string(),
+        "find-duplicates" => "look for duplicate files".to_string(),
+        "summarize-document" => "summarize a file".to_string(),
+        "clipboard-writing" => "work on what you copied".to_string(),
+        "clipboard-history" => "show what you copied".to_string(),
+        "search-everything" => format!("search everything for {}", slot("query")),
+        "focus" => match action {
+            "end" => "end focus mode".to_string(),
+            _ => "start focus mode".to_string(),
+        },
+        "workspace" => {
+            let name = slot("name");
+            match action {
+                "capture" => format!("save your windows as \"{name}\""),
+                "list" => "list your workspaces".to_string(),
+                _ => format!("{action} the \"{name}\" workspace"),
+            }
+        }
         other => format!("run {other}"),
     }
 }

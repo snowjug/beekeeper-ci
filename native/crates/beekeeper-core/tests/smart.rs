@@ -351,6 +351,85 @@ fn titles(answer: &Value) -> Vec<String> {
 }
 
 #[test]
+fn a_model_reaches_the_everyday_tools_by_the_words_the_person_would_say() {
+    let context = Context {
+        now: NOW,
+        zone: &Utc,
+        heard: false,
+        turns: &[],
+    };
+    for (name, args, command) in [
+        (
+            "find_files",
+            json!({ "query": "tax pdfs from last month" }),
+            "search-files",
+        ),
+        (
+            "organize_files",
+            json!({ "folder": "downloads" }),
+            "organize-files",
+        ),
+        (
+            "find_duplicates",
+            json!({ "folder": "pictures" }),
+            "find-duplicates",
+        ),
+        (
+            "summarize_file",
+            json!({ "name": "budget.docx" }),
+            "summarize-document",
+        ),
+        (
+            "copied_text",
+            json!({ "action": "polite" }),
+            "clipboard-writing",
+        ),
+        (
+            "copied_text",
+            json!({ "action": "shorter" }),
+            "clipboard-writing",
+        ),
+        (
+            "copied_text",
+            json!({ "action": "translate", "language": "Hindi" }),
+            "clipboard-writing",
+        ),
+        ("clipboard_history", json!({}), "clipboard-history"),
+        (
+            "workspace",
+            json!({ "action": "start", "name": "writing" }),
+            "workspace",
+        ),
+        (
+            "workspace",
+            json!({ "action": "save", "name": "writing" }),
+            "workspace",
+        ),
+        ("focus", json!({ "minutes": 25 }), "focus"),
+        ("focus", json!({ "end": true }), "focus"),
+        (
+            "search_everything",
+            json!({ "query": "budget" }),
+            "search-everything",
+        ),
+    ] {
+        let intent = tools::intent(name, &args, &context);
+        assert_eq!(
+            intent.map(|intent| intent.id),
+            Some(command),
+            "{name} {args}"
+        );
+    }
+    // An argument that would turn it into something else is dropped.
+    let other = tools::intent(
+        "summarize_file",
+        &json!({ "name": "my clipboard" }),
+        &context,
+    );
+    assert!(other.is_none(), "{other:?}");
+}
+
+#[test]
 fn what_no_command_takes_is_done_by_the_model_each_call_as_it_arrives() {
     let fake = Fake::default();
     fake.answers.borrow_mut().push_back(Ok(vec![
@@ -706,6 +785,27 @@ fn a_yes_opens_only_what_was_asked_about_and_a_stop_while_writing_sends_nothing(
         .push_back(Ok(vec![call(0, Some("define"), "{\"word\":\"canary\"}")]));
     say_in(&fake, &session, "help me with the bird word", &local());
     assert!(fake.done().is_empty(), "{:?}", fake.done());
+}
+
+#[test]
+fn a_sorting_that_would_wait_for_a_yes_offers_to_show_its_plan_instead() {
+    let fake = Fake::default();
+    fake.answers.borrow_mut().push_back(Ok(vec![
+        call(0, Some("volume"), "{\"action\":\"down\"}"),
+        call(1, Some("organize_files"), "{\"folder\":\"downloads\"}"),
+    ]));
+    let mut settings = local();
+    settings["guardian"] = json!({});
+    let asked = say(&fake, "quieter, and tidy up", &settings);
+    assert!(fake.done().is_empty(), "{:?}", fake.done());
+    assert_eq!(
+        titles(&asked),
+        ["Sort your downloads?", "Turn the volume down?"]
+    );
+    assert_eq!(
+        asked["cards"][0]["actions"][0]["text"],
+        "organize my downloads"
+    );
 }
 
 #[test]
