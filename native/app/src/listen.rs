@@ -33,6 +33,7 @@ use crate::desk::Desk;
 use crate::latency;
 use crate::shell::{self, Shell};
 use crate::speech::{Speech, sherpa_library};
+use crate::wake::{self, Wake};
 
 /// The audio of one listening, in chunks of this many milliseconds.
 const CHUNK_MS: u32 = 20;
@@ -49,6 +50,8 @@ pub enum Heard {
     Level(f32),
     /// All the words of the utterance so far.
     Partial(String),
+    /// Words to show that go beyond them, from the preview; nothing else is to come of them.
+    Preview(String),
     /// Words that already make a command: what can do no harm may be got ready.
     Likely(String),
     Final {
@@ -276,12 +279,16 @@ pub fn warm(app: &AppHandle) {
     let checked = std::env::var_os("BEEKEEPER_MIC_WAV").is_some();
     if ears.packs.folder(LISTENING_PACK).is_some() {
         ears.load();
-        // The first reading of a long history takes a moment: done now, not at the first listening.
+        // The first reading of a long history takes a moment: done now, not at the first listening. So is the loading of
+        // the model that shows the words as they come.
         let ready = app.clone();
         let spawned = thread::Builder::new()
-            .name("past-names".into())
+            .name("listening-ready".into())
             .spawn(move || {
                 ready.state::<Ears>().past_names(&ready);
+                if ready.try_state::<Wake>().is_some() {
+                    wake::load_for_preview(&ready);
+                }
             });
         if let Err(error) = spawned {
             eprintln!("The first request may be slow: {error}");
@@ -391,6 +398,12 @@ fn run(
         .stream(&hotwords_of(app, &apps))
         .map_err(|error| error.to_string())?;
     let mut listening = Listening::new(mode, stream);
+    // The words as they are said, ahead of the recogniser's, which reads them in chunks of 1.3 s.
+    if let Some(model) = app.try_state::<Wake>().and_then(|wake| wake.loaded())
+        && let Ok(preview) = model.preview(rate)
+    {
+        listening = listening.previewed(preview);
+    }
     let mut said = Recorded::default();
     let habits = habits_of(app);
     let judge = |words: &str| judge_now(mode, words, &habits, &apps);
@@ -461,6 +474,7 @@ fn run(
                     said.worded();
                     heard(Heard::Partial(words));
                 }
+                Event::Preview(words) => heard(Heard::Preview(words)),
                 Event::Likely(words) => heard(Heard::Likely(words)),
                 Event::Final(words) => {
                     latency::reached("decoded");

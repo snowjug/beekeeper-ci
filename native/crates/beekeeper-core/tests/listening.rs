@@ -7,7 +7,7 @@ use std::sync::mpsc::Receiver;
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::listener::Audio;
 use beekeeper_core::listening::{
-    Event, Listening, Mode, Recorded, Streaming, feed as page_feed, to_16k,
+    Event, Listening, Mode, Recorded, Streaming, ahead, feed as page_feed, to_16k,
 };
 use beekeeper_core::pace::Pace;
 use beekeeper_core::reflex::Habits;
@@ -139,6 +139,85 @@ fn words_the_recogniser_holds_back_are_flushed_out_before_the_end() {
         end_of(lagging(Mode::Command, &[(200, "volume up")], 1200), 600),
         (100, Event::Final("volume up".into()))
     );
+}
+
+#[test]
+fn words_not_yet_read_are_shown_as_the_quick_reading_has_them() {
+    for (read, quick, shown) in [
+        ("", "open you", "Open you"),
+        // A cough or a chair is not shown.
+        ("", "the", ""),
+        ("", "", ""),
+        ("Open", "open you tube in brave", "Open you tube in brave"),
+        ("Open YouTube.", "open you tube", "Open YouTube."),
+        (
+            "Open YouTube.",
+            "open you tube in brave",
+            "Open YouTube in brave",
+        ),
+        // A word cut by the end of a chunk is whole in the quick reading.
+        ("Open you", "open youtube in brave", "Open youtube in brave"),
+        ("Set a timer", "set a time for", "Set a timer for"),
+        ("Mute the volume", "you the volume", "Mute the volume"),
+        ("What time", "what time is it", "What time is it"),
+        (
+            "What time is it in",
+            "what time is it",
+            "What time is it in",
+        ),
+        ("Play", "[unk]", "Play"),
+        // Alone, what the small model makes of a noise is not shown.
+        ("", "oh you", ""),
+    ] {
+        assert_eq!(ahead(read, quick), shown, "{read:?} + {quick:?}");
+    }
+}
+
+#[test]
+fn a_preview_shows_the_words_before_the_recogniser_reads_them_and_decides_nothing() {
+    // The preview hears each word as it is said; the recogniser a second later, in one go.
+    let preview = Script {
+        words: vec![(100, "volume"), (300, "volume up"), (500, "volume up now")],
+        ..Script::default()
+    };
+    let mut listening = lagging(Mode::Command, &[(300, "volume up")], 1200).previewed(preview);
+    let mut clock = 0;
+    let speaking = feed(&mut listening, true, 600, &mut clock);
+    assert_eq!(
+        speaking,
+        [
+            (100, Event::Preview("Volume".into())),
+            (300, Event::Preview("Volume up".into())),
+            (500, Event::Preview("Volume up now".into())),
+        ]
+    );
+    // The recogniser's words come with the flush: they are the request, and nothing of the preview's "now" is.
+    let quiet = feed(&mut listening, false, 400, &mut clock);
+    assert_eq!(
+        quiet.last(),
+        Some(&(700, Event::Final("volume up".into()))),
+        "{quiet:?}"
+    );
+}
+
+#[test]
+fn a_dictation_starts_the_preview_anew_with_each_phrase() {
+    let preview = Script {
+        words: vec![(100, "hello"), (1100, "hello again")],
+        ..Script::default()
+    };
+    let resets = Rc::clone(&preview.resets);
+    let mut listening = lagging(Mode::Dictation, &[(200, "Hello there.")], 300).previewed(preview);
+    let mut clock = 0;
+    feed(&mut listening, true, 400, &mut clock);
+    let events = feed(&mut listening, false, 800, &mut clock);
+    assert!(
+        events
+            .iter()
+            .any(|(_, event)| *event == Event::Final("Hello there.".into())),
+        "{events:?}"
+    );
+    assert_eq!(resets.get(), 1);
 }
 
 #[test]

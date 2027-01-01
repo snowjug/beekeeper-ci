@@ -94,6 +94,7 @@ fn take_words(app: &AppHandle, session: u64, heard: mpsc::Receiver<Heard>) {
         match said {
             Heard::Level(level) => dictation.heard_level(session, level),
             Heard::Partial(words) => dictation.heard_partial(session, &words),
+            Heard::Preview(words) => dictation.heard_ahead(session, &words),
             Heard::Final { text, .. } => dictation.heard_phrase(session, &text),
             Heard::Failed(why) => failed = Some(why),
             Heard::Likely(_) | Heard::Nothing => {}

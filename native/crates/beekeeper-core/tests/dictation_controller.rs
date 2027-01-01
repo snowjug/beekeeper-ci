@@ -764,6 +764,19 @@ fn a_phrase_that_takes_a_while_to_read_does_not_end_the_dictation() {
 }
 
 #[test]
+fn what_the_preview_shows_neither_starts_nor_delays_the_end() {
+    let (dictation, heard) = heard_by_the_app();
+    let (_, quiet) = last(&dictation, Timer::Quiet);
+    // Noise that only the preview makes words of: shown, and the silence from the start still ends it.
+    dictation.heard_ahead(heard, "oh it");
+    assert!(dictation.ports().has("status listening oh it"));
+    assert_eq!(last(&dictation, Timer::Quiet).0, 10_000);
+    dictation.ports().now.set(10_000);
+    dictation.expired(quiet);
+    assert!(dictation.ports().has("finish listening"));
+}
+
+#[test]
 fn speech_heard_by_its_level_keeps_a_dictation_while_its_words_are_late() {
     let (dictation, heard) = heard_by_the_app();
     dictation.heard_partial(heard, "one");
