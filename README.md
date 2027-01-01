@@ -762,6 +762,8 @@ Settings > About: Electron, React, Vosk, Tesseract, Open-Meteo data, [sherpa-onn
 (Apache-2.0), OpenAI Whisper (MIT), the Supertonic 3 voice model (OpenRAIL-M, Supertone Inc.) and, in the Rust app, the
 [Kroko](https://huggingface.co/Banafo/Kroko-ASR) streaming speech model (CC-BY-SA, Banafo). The HiveDrive
 engine, [DeskDive](https://github.com/lymvista/DeskDive) (`MIT OR Apache-2.0`), is downloaded on demand and is not part of 1.1.1.
+The licences of LiquidNotch (which the notch of the Rust app is modelled on), Inter and Phosphor are in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 <img src="docs/assets/divider.svg" alt="" width="100%">
 

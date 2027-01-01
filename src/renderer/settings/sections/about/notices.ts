@@ -1,8 +1,27 @@
+import thirdPartyNotices from '../../../../../THIRD-PARTY-NOTICES.md?raw';
+
 export interface Notice {
   name: string;
   license: string;
   use: string;
 }
+
+export interface Licence {
+  name: string;
+  about: string;
+  /** The licence as it was given, when there is one to show. */
+  text: string | undefined;
+}
+
+/** The `##` parts of THIRD-PARTY-NOTICES.md at the root of the repository: a name, a line about it and its licence. */
+export const LICENCES: readonly Licence[] = thirdPartyNotices
+  .split(/^## /m)
+  .slice(1)
+  .map((part) => {
+    const [name = '', ...rest] = part.split('\n');
+    const [about = '', text] = rest.join('\n').split(/^```.*$/m);
+    return { name: name.trim(), about: about.trim(), text: text?.trim() };
+  });
 
 /**
  * The main building blocks, with the license each one comes under. Everything is open source except

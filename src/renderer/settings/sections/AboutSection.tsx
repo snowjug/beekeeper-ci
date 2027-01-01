@@ -4,7 +4,7 @@ import { SettingRow, SettingsGroup } from '@renderer/components/forms';
 import { useController, useSettingsStore } from '../context';
 import { ISSUES_URL, REPO_URL } from '../lib/links';
 import { SectionPage } from '../ui/SectionPage';
-import { LicenseCard, ThirdPartyNotices } from './about/Legal';
+import { LicenseCard, Licences, ThirdPartyNotices } from './about/Legal';
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
@@ -87,6 +87,7 @@ export function AboutSection() {
 
       <LicenseCard />
       <ThirdPartyNotices />
+      <Licences />
     </SectionPage>
   );
 }
