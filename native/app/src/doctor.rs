@@ -1,13 +1,17 @@
 //! The channels of the PC doctor's page (`main/doctor/handlers.ts`): the figures while it is open, one check when asked,
-//! and what the checks found, remembered in this app's data folder. Nothing of the PC is changed and nothing leaves it.
+//! what the checks found, remembered in this app's data folder, and what a finding offers: a page of Windows Settings,
+//! or emptying the temporary files, which is asked first and put on record. Nothing leaves this PC but, while the
+//! internet checks are on, their probes.
 
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::SystemTime;
 
 use beekeeper_core::actions::Platform as _;
+use beekeeper_core::audit::{self, Confirmation, Outcome};
 use beekeeper_core::doctor::history::{self, History};
-use beekeeper_core::doctor::{self, Check, Os, Reading, Refusal};
+use beekeeper_core::doctor::{self, Check, Fix, Os, Reading, Refusal, cleanup};
 use beekeeper_platform::{SystemPlatform, documents, health, seal};
 use chrono::{Local, NaiveDate, Utc};
 use serde_json::{Value, json};
@@ -29,6 +33,8 @@ struct Doctor {
     cpu: Mutex<health::Cpu>,
     /// One reading or writing of the file at a time.
     file: Mutex<()>,
+    /// One emptying of the temporary files at a time.
+    fixing: Mutex<()>,
 }
 
 #[derive(Default)]
@@ -104,8 +110,12 @@ fn allowed(app: &AppHandle) -> Result<(), Refusal> {
 
 /// A `doctor:` channel of the settings, on a blocking thread.
 pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, String> {
+    let invalid = || format!("Invalid input for {channel}");
+    if channel == "doctor:fix" {
+        return Ok(fix(app, doctor::fix_request(input).ok_or_else(invalid)?));
+    }
     if !input.is_null() {
-        return Err(format!("Invalid input for {channel}"));
+        return Err(invalid());
     }
     Ok(match channel {
         "doctor:live" => live(app),
@@ -160,10 +170,12 @@ fn live(app: &AppHandle) -> Value {
     }
 }
 
-/// What the probes read of this PC, one after the other, so that none of them measures the others.
-fn read(app: &AppHandle) -> Reading {
+/// What the probes read of this PC, one after the other, so that none of them measures the others; the internet checks
+/// end between any two when `go_on` no longer holds.
+fn read(app: &AppHandle, go_on: &dyn Fn() -> bool) -> Reading {
     let activity = health::activity();
     let os = os();
+    let internet = app.state::<Shell>().settings()["doctor"]["internetChecks"] == true;
     Reading {
         os,
         cpu_percent: activity.cpu_percent,
@@ -175,7 +187,79 @@ fn read(app: &AppHandle) -> Reading {
         startup: health::startup(),
         battery: app.state::<SystemPlatform>().battery().ok(),
         temp: health::temp(),
+        now: Utc::now().timestamp_millis(),
+        network: health::network(internet, go_on),
+        services: health::services(),
+        system_log: health::system_log(),
+        app_log: health::app_log(),
+        graphics: health::graphics(),
     }
+}
+
+/// A page of Windows Settings, or emptying the temporary files; neither while read-only mode is on.
+fn fix(app: &AppHandle, wanted: Fix) -> Value {
+    if let Err(refusal) = allowed(app) {
+        return refusal.json();
+    }
+    if app.state::<Shell>().read_only() {
+        return Refusal::ReadOnly.json();
+    }
+    match wanted.page() {
+        Some(page) if health::open_page(page) => doctor::fixed_json(None),
+        Some(_) => Refusal::Failed.json(),
+        None => empty_temp(app),
+    }
+}
+
+/// Asked in a window of the system first; the question, the answer and what came of it are put on record.
+fn empty_temp(app: &AppHandle) -> Value {
+    let doctor = state(app);
+    let Ok(_fixing) = doctor.fixing.try_lock() else {
+        return Refusal::Busy.json();
+    };
+    let Some(folder) = health::temp_to_empty() else {
+        return Refusal::Failed.json();
+    };
+    let stop = app.state::<Desk>().stops.confirmed();
+    let _running = guardian_page::running(app);
+    // Nothing is asked, or done, that cannot be put on record.
+    let record = |event| guardian_page::write(app, audit::temp_cleanup(event));
+    if !record(Confirmation::Asked) {
+        return Refusal::Failed.json();
+    }
+    let yes = shell::confirmed_in_a_window(app, cleanup::QUESTION, "Delete");
+    // Esc, read-only mode or a switch may have come while the question was up.
+    let refused = if !yes {
+        Some((Confirmation::Declined, Refusal::Declined))
+    } else if stop.ended() {
+        Some((Confirmation::Withdrawn, Refusal::Stopped))
+    } else if app.state::<Shell>().read_only() {
+        Some((Confirmation::Withdrawn, Refusal::ReadOnly))
+    } else {
+        allowed(app)
+            .err()
+            .map(|refusal| (Confirmation::Withdrawn, refusal))
+    };
+    if let Some((event, refusal)) = refused {
+        record(event);
+        return refusal.json();
+    }
+    if !record(Confirmation::Approved) {
+        return Refusal::Failed.json();
+    }
+    let go_on = || !stop.ended() && !app.state::<Shell>().read_only();
+    let cleaned = health::empty_temp(&folder, SystemTime::now(), &go_on);
+    let outcome = if !go_on() {
+        Outcome::Cancelled
+    } else if cleaned.files == 0 && cleaned.left > 0 {
+        Outcome::Failed
+    } else {
+        Outcome::Ok
+    };
+    record(Confirmation::Answered(outcome));
+    // What the last check counted is not there any more.
+    lock(&doctor.checks).last = None;
+    doctor::fixed_json(Some(cleanup::said(cleaned)))
 }
 
 fn check(app: &AppHandle) -> Value {
@@ -203,7 +287,7 @@ fn check(app: &AppHandle) -> Value {
     let private = app.state::<Shell>().private();
     let stop = app.state::<Desk>().stops.confirmed();
     let _running = guardian_page::running(app);
-    let judged = doctor::check(&read(app));
+    let judged = doctor::check(&read(app, &|| !stop.ended()));
     // Esc, or a switch turned while it ran.
     let mut found = if stop.ended() {
         Err(Refusal::Stopped)

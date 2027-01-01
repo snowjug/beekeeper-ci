@@ -52,25 +52,25 @@ const WHAT_IT_DOES: readonly FeatureItem[] = [
   },
 ];
 
-/** The Rust app only reads: it has no tasks, closes nothing and sends nothing. */
+/** The Rust app closes nothing and has no tasks; it changes only what is clicked. */
 const NATIVE_WHAT_IT_DOES: readonly FeatureItem[] = [
   {
     icon: 'cpu',
     title: 'What it reads',
     text: 'Numbers and names, not your documents.',
-    more: 'How busy the processor is, the memory in use, the room on your drives, the time since a restart, the battery, the programs that use the most, the names of what starts when you sign in and how big your temporary folder is. It does not open your documents or see what you type.',
+    more: 'How busy the processor is, the memory in use, the room on your drives, the time since a restart, the battery, the programs that use the most, the names of what starts when you sign in and how big your temporary folder is. On Windows also: which network adapters are connected, what Windows says the connection reaches and whether a proxy is set (never a network’s name or an address), a short list of services, how often a few kinds of error are in the logs of the last 7 days, which programs crashed and the date of your graphics driver (never the text of a log entry). It does not open your documents or see what you type.',
   },
   {
     icon: 'shield',
     title: 'What it changes',
-    text: 'Nothing.',
-    more: 'It closes no program, turns nothing off and deletes nothing. It says what looks wrong and where you can fix it.',
+    text: 'Only what you click.',
+    more: 'It closes no program and turns nothing off. A button next to a finding opens a page of Windows Settings, or empties your temporary files: only what is more than a day old in your own temporary folder, after you say yes, never in read-only mode, and recorded in Guardian’s audit log.',
   },
   {
     icon: 'lock',
     title: 'Where it goes',
     text: 'Nowhere.',
-    more: 'What it reads stays on this PC: no model takes part and nothing is sent.',
+    more: 'What it reads stays on this PC: no model takes part. Nothing is sent, unless you switch on “Let the check test the internet too”.',
   },
 ];
 
@@ -120,8 +120,8 @@ function NativeDoctorSection() {
     <SectionPage section="doctor">
       <SettingsGroup
         title="PC doctor"
-        footer="It only looks. Nothing leaves this PC."
-        more="It reads how this PC is doing and says what it found. It changes nothing: what to do about it is up to you. It is off until you turn it on."
+        footer="It changes only what you click."
+        more="It reads how this PC is doing and says what it found. It changes nothing by itself: next to a finding it may offer to open a page of Windows Settings, or to empty your temporary files, which it asks first. It is off until you turn it on."
       >
         <ToggleRow
           label="Let Beekeeper check this PC"
@@ -129,6 +129,15 @@ function NativeDoctorSection() {
           checked={doctor.enabled}
           onChange={(on) => setDoctor('enabled', on)}
         />
+        {doctor.enabled ? (
+          <ToggleRow
+            label="Let the check test the internet too"
+            description="Pings your router and one Microsoft address."
+            more={`A check then also asks your router to answer, looks up the name of ${INTERNET_CHECK_HOST} (the address that Windows itself uses to tell whether you are online) and fetches a small page from it. Microsoft sees this PC’s internet address and the time, as it does for Windows itself; nothing of yours is sent. Off, the check only reads what Windows already knows and sends nothing.`}
+            checked={doctor.internetChecks}
+            onChange={(on) => setDoctor('internetChecks', on)}
+          />
+        ) : null}
         {doctor.enabled ? (
           <ToggleRow
             label="Remember what the doctor finds"

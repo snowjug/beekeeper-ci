@@ -13,7 +13,7 @@ use super::summaries::{self, Prepared};
 use super::{
     MAX_TURNS, Machine, Outcome, Pasting, PowerAction, Run, SystemError, Ticket, TimerKind,
     Writing, answer, changes, clipboard, duplicates, lock, model, notes, open, organize, paste,
-    scheduled, workspaces, writing,
+    perform, recording, scheduled, workspaces, writing,
 };
 use crate::audit::{Confirmation, note_confirmation};
 use crate::commands::normalize::normalize;
@@ -261,7 +261,8 @@ fn run_steps(
         if let Some(refused) = run.refused_step(id, slots) {
             return refused;
         }
-        let outcome = answer(words, Some(&intent), run);
+        let outcome = perform(words, Some(&intent), run);
+        recording::note(&intent, words, &outcome, true, run);
         done.push((intent, outcome));
     }
     // As after calls that ran at once, the turn is that of the first step that asks something, else of the last.

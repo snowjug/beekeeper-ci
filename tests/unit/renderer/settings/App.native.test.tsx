@@ -26,6 +26,7 @@ const ANSWERED = new Set([
   'capture:start',
   'doctor:check',
   'doctor:checkUnderWay',
+  'doctor:fix',
   'doctor:forgetMemory',
   'doctor:history',
   'doctor:live',

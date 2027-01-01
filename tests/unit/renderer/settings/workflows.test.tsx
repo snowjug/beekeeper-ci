@@ -2769,6 +2769,21 @@ describe('Workflows page: learning a workflow by watching (LE-01, LE-02)', () =>
   const recordButton = () => screen.getByRole('button', { name: 'Record what you do…' });
   const recording = (state: 'recording' | 'ended', apps: number) =>
     view({ recording: { state, since: Date.now(), apps } });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('in the Rust app counts the steps noted while recording, and edits a workflow too', async () => {
+    vi.stubEnv('VITE_NATIVE', '1');
+    const h = await mount({
+      main: view({
+        workflows: [workflow(1)],
+        recording: { state: 'recording', since: Date.now(), apps: 2 },
+      }),
+    });
+    expect(await screen.findByText('Recording: 2 steps.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop and save…' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Edit: Workflow 1' })).toBeInTheDocument();
+    h.stop();
+  });
 
   it('asks to record, shows what has been noticed while it does, and keeps it on Stop and review', async () => {
     const user = userEvent.setup();

@@ -386,4 +386,33 @@ describe('listening in the Rust app', () => {
     expect(hoisted.openMic).toHaveBeenCalledTimes(1);
     expect(store().listening).toBe(true);
   });
+
+  it('keeps what the app says of its reading once the request is sent', async () => {
+    const mic = fakeMic();
+    hoisted.openMic.mockImplementation(() => Promise.resolve(mic.session));
+    const bed = await boot({
+      handlers: {
+        'voice:listen': () => null,
+        'speech:transcribe': () => ({
+          text: 'open notepad',
+          notice: 'Azure Speech is not reachable, so I used on-device recognition.',
+        }),
+      },
+    });
+    // Sending a request clears the notice, as the bar does.
+    bed.submit.mockImplementation(() => {
+      store().setNotice(null);
+      return Promise.resolve({ speech: null });
+    });
+    await bed.listen();
+    mic.level = 0.1;
+    mic.feed(new Float32Array(16_000));
+    bed.frames.run(3);
+    mic.level = 0;
+    bed.frames.run(12);
+    await settle();
+
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+    expect(store().notice?.text).toContain('Azure Speech is not reachable');
+  });
 });

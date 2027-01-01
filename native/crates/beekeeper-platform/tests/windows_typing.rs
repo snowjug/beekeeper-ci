@@ -18,6 +18,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 /// `ES_MULTILINE | ES_AUTOVSCROLL` of an edit control.
 const MULTILINE: u32 = 0x0004 | 0x0040;
 
+/// An unassigned key: pressed while Alt is held, its release opens no window's menu.
+const MASK_KEY: u8 = 0xE8;
+
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
@@ -52,10 +55,13 @@ fn edit() -> Edit {
         )
     };
     assert!(!window.is_null(), "no window");
-    // Only the process that had the last input takes the foreground: a press of Alt makes that this one.
-    // SAFETY: a key pressed and let go, and the window made above.
+    // Only the process that had the last input takes the foreground: a press of Alt makes that this one. Alt alone would
+    // open this window's menu, whose own loop never returns to the test.
+    // SAFETY: keys pressed and let go, and the window made above.
     unsafe {
         keybd_event(VK_MENU as u8, 0, 0, 0);
+        keybd_event(MASK_KEY, 0, 0, 0);
+        keybd_event(MASK_KEY, 0, KEYEVENTF_KEYUP, 0);
         keybd_event(VK_MENU as u8, 0, KEYEVENTF_KEYUP, 0);
         SetForegroundWindow(window);
         SetFocus(window);

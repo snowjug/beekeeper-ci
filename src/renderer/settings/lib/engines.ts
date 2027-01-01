@@ -162,7 +162,6 @@ function hearsItself(view: SettingsView, speech: SpeechState | null): boolean {
     inNativeApp() &&
     speech?.listening === true &&
     voice.language !== 'hi' &&
-    !(voice.sttEngine === 'azure' && speechConfigured(view)) &&
     dictation.language !== 'hi'
   );
 }
@@ -173,7 +172,14 @@ export function describeDictationNotice(
   resolved: ResolvedEngines,
   speech: SpeechState | null = null,
 ): FallbackNote | null {
-  if (resolved.stt === 'none' && !hearsItself(view, speech)) {
+  // The Rust app never types what Azure hears: dictation is then read by a Whisper pack here, whichever is installed.
+  const whisperReady =
+    speech !== null &&
+    (speech.packs['whisper-small'].state === 'ready' ||
+      speech.packs['whisper-base'].state === 'ready');
+  const nothingReads =
+    resolved.stt === 'none' || (inNativeApp() && resolved.stt === 'azure' && !whisperReady);
+  if (nothingReads && !hearsItself(view, speech)) {
     return {
       tone: 'warning',
       text: 'Dictation needs speech recognition and none is ready yet. Download Whisper under Voice.',

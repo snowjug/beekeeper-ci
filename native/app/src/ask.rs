@@ -19,6 +19,7 @@ use crate::guardian_page;
 use crate::latency;
 use crate::preferences;
 use crate::shell::{self, ASSISTANT, Shell};
+use crate::workflows_page;
 
 /// Answers with the app's machine; `ticket` ends what runs, its helpers too.
 pub(crate) fn with_machine<T>(
@@ -28,6 +29,7 @@ pub(crate) fn with_machine<T>(
 ) -> T {
     let zone_name = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
     latency::reached("zone");
+    let recording = workflows_page::recording_changes(app);
     let platform = app.state::<SystemPlatform>();
     let desk = app.state::<Desk>();
     let new_id = || desk.new_id();
@@ -87,6 +89,10 @@ pub(crate) fn with_machine<T>(
     desk.wake_clock();
     // "focus for 25 minutes" shows its chip at once.
     focus_mode::changed(app);
+    // The Workflows page shows a recording as it goes.
+    if workflows_page::recording_changes(app) != recording {
+        workflows_page::changed(app);
+    }
     result
 }
 

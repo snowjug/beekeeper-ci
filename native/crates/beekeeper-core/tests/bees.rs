@@ -387,6 +387,24 @@ fn a_step_on_a_condition_waits_for_what_it_depends_on() {
 }
 
 #[test]
+fn a_change_named_before_its_look_up_waits_for_it_too() {
+    let fake = Fake::answering(vec![
+        calls(&[("volume", MUTE), ("tell", BATTERY)]),
+        calls(&[("volume", MUTE)]),
+    ]);
+    let words = "check the juice and if it is low hush everything";
+    let answer = say(&fake, words, &local());
+    assert!(fake.done().is_empty(), "{:?}", fake.done());
+    assert!(
+        told(&fake, 1)[0].starts_with("Not done yet"),
+        "{:?}",
+        fake.posts
+    );
+    let last = cards(&answer).last().unwrap();
+    assert_eq!(last["title"], "Mute the sound?");
+}
+
+#[test]
 fn a_model_off_this_pc_is_told_neither_what_was_opened_nor_where_the_pc_is() {
     let fake = Fake::answering(vec![
         calls(&[("open_app", r#"{"name":"my browser"}"#), ("weather", "{}")]),
@@ -435,10 +453,7 @@ fn stop_ends_it_and_nothing_is_run_after_it() {
     let stops = Stops::default();
     let fake = Fake {
         stop_at_post: Some((2, stops.clone())),
-        ..Fake::answering(vec![
-            calls(&[("volume", DOWN)]),
-            calls(&[("volume", MUTE)]),
-        ])
+        ..Fake::answering(vec![calls(&[("volume", DOWN)]), calls(&[("volume", MUTE)])])
     };
     say_in(&fake, &stops, &memory(), words, &local());
     assert_eq!(fake.done(), ["adjust -10"]);
