@@ -763,7 +763,8 @@ impl Worker {
             }
             return;
         }
-        let platform = self.app.state::<SystemPlatform>();
+        let app = self.app.clone();
+        let platform = app.state::<SystemPlatform>();
         self.sensors = platform.panel_probes().sensors();
         self.history.push(&self.sensors);
         let now = lock(&self.app.state::<Kept>().weather).now;
