@@ -184,17 +184,26 @@ const NATIVE_USES: readonly NetworkUse[] = [
   'ElevenLabs (optional)',
 ]
   .flatMap((title) =>
-    NETWORK_USES.filter((use) => use.title === title).map((use) =>
-      title === 'Web search, Translate and websites'
-        ? {
-            ...use,
-            title: 'Web search and websites',
-            text: '"search ..." and typed words that no command understands open bing.com in your default browser; spoken ones show a Search button first. "google ..." and "... on youtube" open those sites with your words, and "open github.com" opens that address. Beekeeper sends nothing itself: your browser asks the site.',
-          }
-        : use,
-    ),
+    NETWORK_USES.filter((use) => use.title === title).map((use) => {
+      if (title === 'Web search, Translate and websites') {
+        return {
+          ...use,
+          title: 'Web search and websites',
+          text: '"search ..." and typed words that no command understands open bing.com in your default browser; spoken ones show a Search button first. "google ..." and "... on youtube" open those sites with your words, and "open github.com" opens that address. Beekeeper sends nothing itself: your browser asks the site.',
+        };
+      }
+      return title === 'Weather'
+        ? { ...use, text: `${use.text} With a weather city set, the notch asks every 15 minutes.` }
+        : use;
+    }),
   )
   .concat(
+    {
+      icon: 'speaker',
+      title: 'Song lyrics (optional)',
+      short: 'Sends the song’s title and artist to LRCLIB.',
+      text: 'Only while Lyrics is on in the notch (off until you turn it on) and something plays: the title and artist of the song go to lrclib.net, with no account or key. Never in a private session.',
+    },
     {
       icon: 'cloud',
       title: 'Azure Speech (optional)',
