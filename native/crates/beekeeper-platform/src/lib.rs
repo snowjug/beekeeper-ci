@@ -181,6 +181,7 @@ type Circle = Box<dyn Fn() + Send + Sync>;
 type Notifications = Box<dyn Fn(&mut dyn FnMut(&mut Center)) -> bool + Send + Sync>;
 type ShelfNow = Box<dyn Fn() -> Option<Arc<Shelf>> + Send + Sync>;
 type Agents = Box<dyn Fn() -> Option<Vec<Bubble>> + Send + Sync>;
+type Press = Box<dyn Fn(&str) -> bool + Send + Sync>;
 type AlertSink = Box<dyn Fn(Alert) + Send + Sync>;
 /// The app's models for the smart path, with their keys and its own server.
 type Models = Box<dyn Fn(&Value) -> Vec<Provider> + Send + Sync>;
@@ -215,6 +216,7 @@ pub struct SystemPlatform {
     notifications: OnceLock<Notifications>,
     shelf: OnceLock<ShelfNow>,
     agents: OnceLock<Agents>,
+    agent_press: OnceLock<Press>,
     alerts: OnceLock<AlertSink>,
     models: OnceLock<Models>,
     pending: OnceLock<Pending>,
@@ -276,6 +278,7 @@ impl SystemPlatform {
             notifications: OnceLock::new(),
             shelf: OnceLock::new(),
             agents: OnceLock::new(),
+            agent_press: OnceLock::new(),
             alerts: OnceLock::new(),
             models: OnceLock::new(),
             pending: OnceLock::new(),
@@ -386,6 +389,11 @@ impl SystemPlatform {
     /// Set once, by the app whose notch watches the AI agents.
     pub fn agents_with(&self, agents: impl Fn() -> Option<Vec<Bubble>> + Send + Sync + 'static) {
         let _ = self.agents.set(Box::new(agents));
+    }
+
+    /// Set once, by that app: presses a button of an agent's card; false while the agents are not watched.
+    pub fn agent_press_with(&self, press: impl Fn(&str) -> bool + Send + Sync + 'static) {
+        let _ = self.agent_press.set(Box::new(press));
     }
 
     /// Set once, by the app whose notch shows what its other parts say as live alerts.
@@ -986,6 +994,10 @@ impl Platform for SystemPlatform {
 
     fn notch_agents(&self) -> Option<Vec<Bubble>> {
         self.agents.get().and_then(|agents| agents())
+    }
+
+    fn notch_press(&self, choice: &str) -> bool {
+        self.agent_press.get().is_some_and(|press| press(choice))
     }
 
     #[cfg(windows)]

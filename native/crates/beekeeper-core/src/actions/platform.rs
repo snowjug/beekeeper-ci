@@ -434,6 +434,11 @@ pub trait Platform {
     fn notch_agents(&self) -> Option<Vec<Bubble>> {
         None
     }
+    /// Presses that button of an agent's card as a click does: a no goes at once, a yes is asked again in a window of
+    /// the system. False while the agents are not watched.
+    fn notch_press(&self, _choice: &str) -> bool {
+        false
+    }
     /// Puts a copy of the clipboard history back on the clipboard; false when it could not.
     fn copy_again(&self, _content: &Content) -> bool {
         false

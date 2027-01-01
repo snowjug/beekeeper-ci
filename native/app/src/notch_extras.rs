@@ -175,6 +175,11 @@ fn answer_commands(platform: &SystemPlatform) {
         Some(extras.shelf.clone())
     });
     platform.agents_with(|| lock(&EXTRAS.get()?.bubbles).clone());
+    platform.agent_press_with(|choice| {
+        EXTRAS
+            .get()
+            .is_some_and(|extras| ask_agents(extras, AgentAsk::Answer(choice.to_string())))
+    });
     platform.alerts_with(|alert| {
         // While notifications are read, the update's own Windows notification drops from the notch already.
         let toasted = alert.kind == beekeeper_core::notch::alerts::Kind::UpdateReady
@@ -425,8 +430,12 @@ pub fn heard(app: &AppHandle, event: view::Event) -> Option<view::Event> {
                 extras.shelf.drop_bytes(files.collect());
             }
         }
-        view::Event::Agent(id) => ask_agents(extras, AgentAsk::Open(id)),
-        view::Event::AgentAnswer(_, choice) => ask_agents(extras, AgentAsk::Answer(choice)),
+        view::Event::Agent(id) => {
+            ask_agents(extras, AgentAsk::Open(id));
+        }
+        view::Event::AgentAnswer(_, choice) => {
+            ask_agents(extras, AgentAsk::Answer(choice));
+        }
         view::Event::Clipboard(id, action) => clipboard(app, id, action),
         // Looked at: the toasts are read, and the files that went leave the shelf.
         view::Event::Opened(view::Page::Notifications) => {
@@ -484,10 +493,11 @@ fn watch_agents(extras: &'static Extras, on: bool) {
     }
 }
 
-fn ask_agents(extras: &Extras, ask: AgentAsk) {
-    if let Some(agents) = lock(&extras.agents).as_ref() {
-        let _ = agents.send(ask);
-    }
+/// False while the agents are not watched.
+fn ask_agents(extras: &Extras, ask: AgentAsk) -> bool {
+    lock(&extras.agents)
+        .as_ref()
+        .is_some_and(|agents| agents.send(ask).is_ok())
 }
 
 /// Looks at the agents once a second and answers the presses, until the sender is dropped.
@@ -981,7 +991,9 @@ fn key_pressed(app: &AppHandle, pressed: &Shortcut) {
         Some(Key::Notifications) => extras.notch.toggle(Some(view::Page::Notifications)),
         Some(Key::CopyText) => crate::circle::copy_from_screen(app),
         Some(Key::Microphone) => toggle_microphone(extras),
-        Some(Key::Agents) => ask_agents(extras, AgentAsk::Go),
+        Some(Key::Agents) => {
+            ask_agents(extras, AgentAsk::Go);
+        }
         Some(Key::Call) => {
             if let Some(games) = lock(&extras.games).as_ref() {
                 games.call();

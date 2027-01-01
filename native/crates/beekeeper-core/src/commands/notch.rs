@@ -16,6 +16,7 @@ pub const MATCHERS: &[(&str, Matcher)] = &[
     ("notch-clear-shelf", clear_shelf),
     ("notch-restore-shelf", restore_shelf),
     ("notch-agents", agents),
+    ("notch-answer-agent", answer_agent),
     ("clipboard-history", clipboard_history),
 ];
 
@@ -180,6 +181,65 @@ fn agents(input: &Input, _: &Context) -> Option<Found> {
     found(&AGENTS, input, 0.95, json!({}))
 }
 
+/// The agents whose questions the notch can answer, as they are named.
+const AGENT: &str =
+    r"(?:claude(?:\s+code)?|codex|(?:the\s+|my\s+)?(?:(?:ai|coding)\s+)?agent)(?:'s request)?";
+const AGENT_HI: &str = r"(?:क्ल(?:ॉ|ाउ)ड|कोडेक्स|एजे(?:ं|न्)ट)";
+
+fn answers(forms: &[&str]) -> Regex {
+    let forms: Vec<String> = forms
+        .iter()
+        .map(|form| {
+            form.replace("{agent}", AGENT)
+                .replace("{agent_hi}", AGENT_HI)
+        })
+        .collect();
+    whole(&forms.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+static ALLOW_AGENT: LazyLock<Regex> = LazyLock::new(|| {
+    answers(&[
+        r"(?:allow|approve)\s+{agent}",
+        r"let\s+(?:claude(?:\s+code)?|codex|(?:the|my)\s+agent)\s+(?:do it|run it|go ahead)",
+        r"{agent}\s+ko\s+(?:(?:allow|approve)\s+(?:karo|kar do|kardo)|(?:ija+zat|permission)\s+(?:do|de do|dedo))",
+        r"{agent_hi}\s+को\s+(?:अनुमति|इजाज\u{093c}?त)\s+(?:दो|दे दो)",
+    ])
+});
+
+static DENY_AGENT: LazyLock<Regex> = LazyLock::new(|| {
+    answers(&[
+        r"(?:deny|reject|refuse|decline)\s+{agent}",
+        r"say no to\s+{agent}",
+        r"{agent}\s+ko\s+(?:mana|deny|reject)\s+(?:karo|kar do|kardo)",
+        r"{agent_hi}\s+को\s+(?:मना|रिजेक्ट)\s+(?:करो|कर दो)",
+    ])
+});
+
+fn answer_agent(input: &Input, _: &Context) -> Option<Found> {
+    let named = |names: &[&str]| names.iter().any(|name| input.text.contains(name));
+    let who = if named(&["claude", "क्लॉड", "क्लाउड"]) {
+        "claude"
+    } else if named(&["codex", "कोडेक्स"]) {
+        "codex"
+    } else {
+        ""
+    };
+    found(
+        &ALLOW_AGENT,
+        input,
+        0.96,
+        json!({ "allow": true, "who": who }),
+    )
+    .or_else(|| {
+        found(
+            &DENY_AGENT,
+            input,
+            0.96,
+            json!({ "allow": false, "who": who }),
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
@@ -233,6 +293,26 @@ mod tests {
             ("restore the shelf", "notch-restore-shelf", json!({})),
             ("what are my agents doing", "notch-agents", json!({})),
             (
+                "allow claude",
+                "notch-answer-agent",
+                json!({ "allow": true, "who": "claude" }),
+            ),
+            (
+                "deny the agent",
+                "notch-answer-agent",
+                json!({ "allow": false, "who": "" }),
+            ),
+            (
+                "codex ko mana kar do",
+                "notch-answer-agent",
+                json!({ "allow": false, "who": "codex" }),
+            ),
+            (
+                "क्लॉड को अनुमति दो",
+                "notch-answer-agent",
+                json!({ "allow": true, "who": "claude" }),
+            ),
+            (
                 "clipboard history dikhao",
                 "clipboard-history",
                 json!({ "action": "list", "query": "" }),
@@ -245,7 +325,12 @@ mod tests {
         ] {
             assert_eq!(read(text), Some((id, slots)), "{text}");
         }
-        for other in ["dismiss the notification", "notification settings"] {
+        for other in [
+            "dismiss the notification",
+            "notification settings",
+            "allow it",
+            "deny access to my camera",
+        ] {
             let id = read(other).map(|(id, _)| id);
             assert!(!id.is_some_and(|id| id.starts_with("notch-")), "{other}");
         }
