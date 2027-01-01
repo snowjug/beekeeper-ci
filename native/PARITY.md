@@ -12,7 +12,7 @@ can't be read.
 | 1    | Wake word                                       | done               |
 | 2    | Commands (typed or spoken)                      | partly             |
 | 3    | Screenshot, Capture Studio, scroll capture      | partly (see below) |
-| 4    | Speech in and out, push-to-talk, dictation      | partly (see below) |
+| 4    | Speech in and out, push-to-talk, dictation      | done (see below)   |
 | 5    | First-run tour                                  | done (see below)   |
 | 5    | Settings window                                 | done (see below)   |
 | 5    | Edge glow while the bar listens                 | done               |
@@ -37,29 +37,41 @@ program looks for beside itself (or `BEEKEEPER_SHERPA_LIB`); the voice makes the
 shortcut, the tray and the wake word open the bar listening, where the app can listen itself or a Whisper pack is there,
 and a question of a command is listened to for its answer; push-to-talk sends the words when the shortcut is let go.
 Dictation (its shortcut, the tray item or "start dictation") types into the window that has the keyboard on Windows and
-X11, and copies on macOS and Wayland; its paste method types too. Into a window of an elevated program (on X11, of root's
-or another user's) it types nothing and copies instead, unless on Windows Beekeeper itself runs as administrator. Esc
-stops it also while it types (the Electron app finishes typing). ElevenLabs and Azure are not there yet.
+X11, and copies on macOS and Wayland; its paste method pastes there with Ctrl+V and puts back what was on the clipboard,
+and types instead where a password manager marked the clipboard or it holds what couldn't be put back.
+Into a window of an elevated program (on X11, of root's or another user's) it types nothing and copies instead, unless on
+Windows Beekeeper itself runs as administrator. Esc stops it also while it types (the Electron app finishes typing).
+
+ElevenLabs and Azure Speech work as in the Electron app, with your own keys: saved, tested and removed in Settings >
+Voice and AI, and kept by the system, each for its own service (Azure's for the region that is set, so another region
+wants its key again). The cloud voice that is chosen says the replies (Azure's only the bar's); without its key (or
+ElevenLabs' voice ID, or Azure's switch and region) the voices of this PC do. With Azure as the recognition engine the
+bar's page records and Azure's short-audio API reads it, in US English as in the Electron app; where Azure can't be
+reached, Whisper reads it and the bar says so. Dictation stays on this PC. As in the Electron app, a private session,
+"Keep questions on this PC" and the monthly limit on cloud models leave cloud speech as it is.
 
 While the bar listens, the app itself hears (`app/src/listen.rs`) once the streaming recogniser is there, instead of the
 page: the microphone is shared with the wake word, so words said in the same breath as "Hey Beekeeper" are kept. The
-recogniser (Kroko's English streaming model) reads 1.3 s of audio at a time, so words appear as each stretch is read; at a
-pause the app hands it 2 s of silence ahead of time, so that the last words come at once, and reads the sentence again
-if the speaker goes on; a soft sound that is going on when the end is due is waited for, up to 1 s, so that a quiet "in
-Brave" is not cut off. The request ends by what was said: after 0.1 s of quiet for a step such as "volume up" or
-"mute", and for opening an app that no other app's name goes on from; 0.3 s for "open youtube", "open visual studio" or
-"what time is it", 0.7 s for a search or anything destructive. It is biased to the names of this PC's apps, known sites
-and browsers, and of past requests (from the saved history only, so a private session and "Clear history" forget them).
+recogniser (Kroko's English streaming model) reads 1.3 s of audio at a time. Meanwhile the wake word's small model,
+where it is there (libvosk and its download), shows the words as they are said, and Kroko's replace them; only Kroko's
+words are acted on. At a pause the app hands Kroko 2 s of silence ahead of time, so that the last words come at once,
+and reads the sentence again if the speaker goes on; a soft sound that is going on when the end is due is waited for, up
+to 1 s, so that a quiet "in Brave" is not cut off. A second reading that hears a "not" wins, and a soft sound can add a
+close, lock or cancel only by going on from what was said. The request ends by what was said: after 0.1 s of quiet for a
+step such as "volume up" or "mute", and for opening an app that no other app's name goes on from; 0.3 s for
+"open youtube", "open visual studio" or "what time is it", 0.7 s for a search or anything destructive. It is biased to
+the names of this PC's apps, known sites and browsers, and of past requests (from the saved history only, so a private
+session and "Clear history" forget them).
 Once the words so far make a weather request (or a briefing), the forecast is fetched while the rest is said, for the
 saved city or a place looked up in the last six hours only.
 Whisper reads again only what is no command (where the language is not set to English: questions, Hindi). Dictation
 hears the same way: the pill shows the words, and each phrase is typed at a pause; a command split by a pause ("full"
 ... "stop") is still read as one. A dictation set to Hindi, or (where a Whisper model is installed) to automatic while
 the voice is set to English, is recorded by the pill and read by Whisper; otherwise the app hears it. The model (57 MB,
-CC-BY-SA, Banafo) comes with a Whisper download or when the wake word is turned on; without it, or with Hindi or Azure
-set, the page records as before. It runs on the CPU (the sherpa-onnx builds have no DirectML, only CUDA, and it needs a
-small part of real time), stays loaded (about 200 MB), and Whisper and the voice stay loaded while the wake word is on
-or the PC is on mains power (about 1.2 GB with Whisper small, as the Electron app's README measures).
+CC-BY-SA, Banafo) comes with a Whisper download or when the wake word is turned on; without it, with Hindi, or where
+Azure Speech hears, the page records as before. It runs on the CPU (the sherpa-onnx builds have no DirectML, only CUDA,
+and it needs a small part of real time), stays loaded (about 200 MB), and Whisper and the voice stay loaded while the
+wake word is on or the PC is on mains power (about 1.2 GB with Whisper small, as the Electron app's README measures).
 `examples/listen_bench.rs` times the whole path on recordings. Talking over a reply (Settings > Voice > Interrupt by
 talking: off at first, with the natural voice) works as in the Electron app; without a Whisper model the app hears what
 was said over the reply, from its first word.
@@ -96,11 +108,11 @@ runs, it copies nothing, asks you to quit it (right-click its tray icon, then Qu
 gone. It then removes the Electron app's start at sign-in (once this app's is registered, if the setting wants one); an
 Electron app that runs anyway, also one started later, is named in a notice, and the shortcuts are taken once it is quit.
 A shortcut that another app holds is named in a notification. The settings file is shared; notes, timers and history are
-copied once, from the files the Electron app left. So are the saved keys of your models (Azure and the ones you added):
-Windows opens them for you, and they go into the Credential Manager, each for the address it was saved for (a key added
-to the Electron app later isn't copied). A notification then says that it is running, and, where no model is set up yet,
-that one is chosen in Settings > AI. The Clear buttons of the history (bar and Settings) and of the notes (Settings) also
-delete the Electron app's copy.
+copied once, from the files the Electron app left. So are the saved keys of your models (Azure and the ones you added),
+of Azure Speech and of ElevenLabs: Windows opens them for you, and they go into the Credential Manager, each for the
+address it was saved for (a key added to the Electron app later isn't copied). A notification then says that it is
+running, and, where no model is set up yet, that one is chosen in Settings > AI. The Clear buttons of the history (bar
+and Settings) and of the notes (Settings) also delete the Electron app's copy.
 
 ## Settings
 
