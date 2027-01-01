@@ -37,6 +37,11 @@ use tauri::Manager;
 const LOGIN_NAME: &str = "Beekeeper Rust";
 
 fn main() {
+    // An agent's hook (Settings > Notch) started this run: it has done its work, and no window opens.
+    #[cfg(windows)]
+    if beekeeper_platform::notch::agents::hook_asked() {
+        return;
+    }
     latency::launched();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
