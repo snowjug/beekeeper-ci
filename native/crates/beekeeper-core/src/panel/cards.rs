@@ -162,7 +162,7 @@ pub fn heat(sensors: &Sensors, fahrenheit: bool) -> [Heat; 2] {
         },
         None => Heat {
             label: "GPU",
-            value: "--".to_string(),
+            value: if sensors.gpu_asleep { "off" } else { "--" }.to_string(),
             tint: tint::GREY,
         },
     };
@@ -243,6 +243,13 @@ fn card(
     };
     Some(match pick {
         Pick::GpuTemp | Pick::GpuLoad => {
+            if sensors.gpu_asleep {
+                return Some(Card {
+                    tint: tint::GREY,
+                    detail: "Asleep to save battery".to_string(),
+                    ..plain("GPU", "graphics-card", "off".to_string())
+                });
+            }
             let gpu = sensors.gpu.as_ref()?;
             let load = gpu.load.clamp(0.0, 1.0);
             let usage = format!("{}%", percent(load));

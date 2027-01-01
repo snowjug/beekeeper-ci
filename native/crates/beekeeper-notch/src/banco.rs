@@ -130,6 +130,7 @@ fn sensors() -> panel::Sensors {
             vram_used: gib(4.8),
             vram_total: gib(12.0),
         }),
+        gpu_asleep: false,
         net_down: 6_000_000,
         net_up: 750_000,
         battery: None,

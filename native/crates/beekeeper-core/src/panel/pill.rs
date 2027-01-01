@@ -110,7 +110,9 @@ pub fn tidy(picks: &[Pick]) -> Vec<Pick> {
 /// Whether this PC has what the pick reads, so that offering it makes sense.
 pub fn possible(pick: Pick, sensors: &Sensors) -> bool {
     match pick {
-        Pick::GpuTemp | Pick::GpuLoad | Pick::Vram | Pick::GpuWatts => sensors.gpu.is_some(),
+        Pick::GpuTemp | Pick::GpuLoad | Pick::Vram | Pick::GpuWatts => {
+            sensors.gpu.is_some() || sensors.gpu_asleep
+        }
         Pick::Battery => sensors.battery.is_some(),
         // Nothing here tells how much of the AI limits is left.
         Pick::AiUsage => false,

@@ -1,15 +1,23 @@
 // Ported from LiquidNotch (MIT), Copyright (c) 2026 Heska99.
 //! An NVIDIA card's readings through NVML (`monitors.rs`), loaded while the app runs: a PC without one has no
-//! `nvml.dll`, and nothing links to it.
+//! `nvml.dll`, and nothing links to it. A laptop with a second graphics chip powers the NVIDIA card down while nothing
+//! uses it; a card that sleeps is not woken to be read.
 
 use std::ffi::{CStr, c_void};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::panel::{Gpu, log};
-use windows_sys::Win32::Foundation::{FreeLibrary, HMODULE};
+use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
+    CM_Get_DevNode_PropertyW, CR_SUCCESS, DIGCF_PRESENT, GUID_DEVCLASS_DISPLAY, SP_DEVINFO_DATA,
+    SPDRP_HARDWAREID, SetupDiDestroyDeviceInfoList, SetupDiEnumDeviceInfo, SetupDiGetClassDevsW,
+    SetupDiGetDeviceRegistryPropertyW,
+};
+use windows_sys::Win32::Devices::Properties::{DEVPKEY_Device_PowerData, DEVPROPTYPE};
+use windows_sys::Win32::Foundation::{FreeLibrary, HMODULE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
+use windows_sys::Win32::System::Power::PowerDeviceD3;
 
 use super::sensors::short_name;
 
@@ -18,6 +26,8 @@ const SUCCESS: u32 = 0;
 const TEMPERATURE_GPU: u32 = 0;
 /// After a card stopped answering (as while its driver is updated), how long until NVML is loaded again.
 const RETRY: Duration = Duration::from_secs(60);
+/// How long an idle card of such a laptop is left alone, so that it can power itself down.
+const REST: Duration = Duration::from_secs(30);
 
 type Device = *mut c_void;
 /// `nvmlInit_v2` and `nvmlShutdown`.
@@ -46,10 +56,28 @@ struct Memory {
     used: u64,
 }
 
+/// What the NVIDIA card tells now.
+pub(super) enum Reading {
+    Card(Gpu),
+    /// A laptop's card that is powered down.
+    Asleep,
+    /// No NVIDIA card, or none that answers.
+    Nothing,
+}
+
 /// Where NVML stands on this PC. Nothing is loaded before the first reading. Where it reads no card, the sampler asks
 /// MSI Afterburner.
 #[derive(Default)]
-pub(super) enum Probe {
+pub(super) struct Probe {
+    nvml: Nvml,
+    /// The device nodes of the NVIDIA cards that sit beside an Intel or AMD chip; None before the first reading.
+    sleepers: Option<Vec<u32>>,
+    /// The last reading of an idle card, shown while it is left to power down.
+    resting: Option<(Instant, Gpu)>,
+}
+
+#[derive(Default)]
+enum Nvml {
     #[default]
     Untried,
     Ready(Card),
@@ -59,30 +87,144 @@ pub(super) enum Probe {
 }
 
 impl Probe {
-    /// The first card's readings.
-    pub(super) fn read(&mut self) -> Option<Gpu> {
+    /// The first card's readings; `laptop` where there is a battery to save.
+    pub(super) fn read(&mut self, laptop: bool) -> Reading {
+        let sleepers: &[u32] = self.sleepers.get_or_insert_with(|| hybrid(&adapters()));
+        let sleeps = laptop && !sleepers.is_empty();
+        if sleeps {
+            if sleepers.iter().all(|&node| powered_down(node)) {
+                self.resting = None;
+                log::why(
+                    "gpu",
+                    "the NVIDIA card is powered down: it is not woken to be read",
+                );
+                return Reading::Asleep;
+            }
+            if let Some((at, gpu)) = &self.resting
+                && at.elapsed() < REST
+            {
+                return Reading::Card(gpu.clone());
+            }
+        }
+        let Some(gpu) = self.nvml.read() else {
+            return Reading::Nothing;
+        };
+        self.resting = (sleeps && gpu.load == 0.0).then(|| (Instant::now(), gpu.clone()));
+        Reading::Card(gpu)
+    }
+}
+
+impl Nvml {
+    fn read(&mut self) -> Option<Gpu> {
         match self {
-            Probe::Untried => {
-                *self = Card::load().map_or(Probe::Absent, Probe::Ready);
-                if matches!(self, Probe::Absent) {
+            Nvml::Untried => {
+                *self = Card::load().map_or(Nvml::Absent, Nvml::Ready);
+                if matches!(self, Nvml::Absent) {
                     log::why("gpu", "no NVIDIA readings: nvml.dll or a card is missing");
                 }
             }
-            Probe::Lost(at) if at.elapsed() >= RETRY => {
-                *self = Card::load().map_or_else(|| Probe::Lost(Instant::now()), Probe::Ready);
+            Nvml::Lost(at) if at.elapsed() >= RETRY => {
+                *self = Card::load().map_or_else(|| Nvml::Lost(Instant::now()), Nvml::Ready);
             }
             _ => {}
         }
-        let Probe::Ready(card) = self else {
+        let Nvml::Ready(card) = self else {
             return None;
         };
         let read = card.read();
         if read.is_none() {
             log::why("gpu", "the NVIDIA card stopped answering");
-            *self = Probe::Lost(Instant::now());
+            *self = Nvml::Lost(Instant::now());
         }
         read
     }
+}
+
+/// The present display adapters: their device nodes and hardware ids.
+fn adapters() -> Vec<(u32, String)> {
+    let mut found = Vec::new();
+    // SAFETY: the present devices of the display class, of every enumerator.
+    let list = unsafe {
+        SetupDiGetClassDevsW(
+            &GUID_DEVCLASS_DISPLAY,
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            DIGCF_PRESENT,
+        )
+    };
+    if list == INVALID_HANDLE_VALUE as isize {
+        return found;
+    }
+    // SAFETY: a plain struct, whose size is set before the call that takes it.
+    let mut info: SP_DEVINFO_DATA = unsafe { std::mem::zeroed() };
+    info.cbSize = size_of::<SP_DEVINFO_DATA>() as u32;
+    let mut index = 0;
+    // SAFETY: the list and a place for each of its devices.
+    while unsafe { SetupDiEnumDeviceInfo(list, index, &mut info) } != 0 {
+        index += 1;
+        let mut id = [0u16; 512];
+        // SAFETY: the buffer, and its length in bytes.
+        let told = unsafe {
+            SetupDiGetDeviceRegistryPropertyW(
+                list,
+                &info,
+                SPDRP_HARDWAREID,
+                std::ptr::null_mut(),
+                id.as_mut_ptr().cast(),
+                size_of_val(&id) as u32,
+                std::ptr::null_mut(),
+            )
+        };
+        if told != 0 {
+            // The first of the ids, each ending with a nul.
+            let first = id.split(|&unit| unit == 0).next().unwrap_or_default();
+            found.push((info.DevInst, String::from_utf16_lossy(first)));
+        }
+    }
+    // SAFETY: the list from above, freed once.
+    unsafe { SetupDiDestroyDeviceInfoList(list) };
+    found
+}
+
+/// The maker of a PCI device's hardware id ("PCI\VEN_10DE&...").
+fn maker(id: &str) -> Option<u16> {
+    let at = id.find("VEN_")? + 4;
+    u16::from_str_radix(id.get(at..at + 4)?, 16).ok()
+}
+
+/// The NVIDIA cards among `adapters`, only beside an Intel or AMD chip that can drive the screen without them.
+fn hybrid(adapters: &[(u32, String)]) -> Vec<u32> {
+    let second = adapters
+        .iter()
+        .any(|(_, id)| matches!(maker(id), Some(0x8086 | 0x1002)));
+    if !second {
+        return Vec::new();
+    }
+    adapters
+        .iter()
+        .filter(|(_, id)| maker(id) == Some(0x10de))
+        .map(|&(node, _)| node)
+        .collect()
+}
+
+/// Whether Windows last put the device in D3, its power off. Asking Windows does not wake the device.
+fn powered_down(node: u32) -> bool {
+    // `CM_POWER_DATA`: its size, then the device's most recent power state.
+    let mut data = [0u32; 16];
+    let mut size = size_of_val(&data) as u32;
+    let mut kind: DEVPROPTYPE = 0;
+    // SAFETY: a property of a device node, into a buffer of the size given.
+    let told = unsafe {
+        CM_Get_DevNode_PropertyW(
+            node,
+            &DEVPKEY_Device_PowerData,
+            &mut kind,
+            data.as_mut_ptr().cast(),
+            &mut size,
+            0,
+        )
+    };
+    told == CR_SUCCESS && size >= 8 && data[1] == PowerDeviceD3 as u32
 }
 
 /// A loaded DLL, freed when dropped.
@@ -237,5 +379,20 @@ impl Drop for Card {
     fn drop(&mut self) {
         // SAFETY: NVML was started, and is shut down once, before the library is freed.
         unsafe { (self.shutdown)() };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::hybrid;
+
+    #[test]
+    fn only_an_nvidia_card_beside_another_chip_may_sleep() {
+        let intel = (7, r"PCI\VEN_8086&DEV_9A49&SUBSYS_0000".to_string());
+        let nvidia = (9, r"PCI\VEN_10DE&DEV_1FBC&SUBSYS_0000".to_string());
+        let basic = (11, r"ROOT\BasicDisplay".to_string());
+        assert_eq!(hybrid(&[intel.clone(), nvidia.clone()]), [9]);
+        assert!(hybrid(&[nvidia, basic]).is_empty());
+        assert!(hybrid(&[intel]).is_empty());
     }
 }

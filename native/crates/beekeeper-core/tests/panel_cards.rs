@@ -19,6 +19,7 @@ fn sensors() -> Sensors {
             vram_used: 3 << 30,
             vram_total: 12 << 30,
         }),
+        gpu_asleep: false,
         net_down: 1_500_000,
         net_up: 150_000,
         battery: Some((15, false)),
@@ -223,6 +224,17 @@ fn the_header_shows_both_temperatures_or_what_stands_in_for_them() {
     };
     assert_eq!(written(&bare), ["--", "45%"]);
     assert_eq!(heat(&bare, false)[0].tint, tint::GREY);
+    // A laptop's card that sleeps is not woken: it says so instead.
+    let asleep = Sensors {
+        gpu_asleep: true,
+        ..bare
+    };
+    assert_eq!(written(&asleep), ["off", "45%"]);
+    let card = shown(&[Pick::GpuTemp], &asleep, false).remove(0);
+    assert_eq!(
+        (card.value.as_str(), card.detail.as_str()),
+        ("off", "Asleep to save battery")
+    );
     // Processors run hotter than graphics cards.
     assert_eq!(tint::cpu(92), tint::gpu(84));
 }

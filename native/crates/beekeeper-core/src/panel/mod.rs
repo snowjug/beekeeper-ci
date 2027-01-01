@@ -301,6 +301,8 @@ pub struct Sensors {
     pub ram_used: u64,
     pub ram_total: u64,
     pub gpu: Option<Gpu>,
+    /// A laptop's graphics card that is powered down: it is not woken to be read.
+    pub gpu_asleep: bool,
     /// Bytes a second.
     pub net_down: u64,
     pub net_up: u64,

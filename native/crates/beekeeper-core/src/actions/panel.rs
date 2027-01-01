@@ -84,6 +84,7 @@ type Figure = (String, Option<String>, String);
 type Missing = (&'static str, &'static str);
 
 const NO_GPU: Missing = ("No GPU figures", "The graphics card does not tell them.");
+const GPU_ASLEEP: Missing = ("The GPU is asleep", "It is powered down to save battery.");
 const NO_GPU_POWER: Missing = ("GPU power unknown", "The graphics card does not tell it.");
 const NO_CPU_TEMP: Missing = (
     "CPU temperature unknown",
@@ -96,9 +97,14 @@ fn figure(stat: &str, sensors: &Sensors) -> Result<Figure, Missing> {
     let cpu = percent(sensors.cpu_load);
     let cpu_temp = sensors.cpu_temp_c.map(degrees);
     let gpu = sensors.gpu.as_ref();
+    let no_gpu = if sensors.gpu_asleep {
+        GPU_ASLEEP
+    } else {
+        NO_GPU
+    };
     Ok(match stat {
         "gpu-temp" => {
-            let gpu = gpu.ok_or(NO_GPU)?;
+            let gpu = gpu.ok_or(no_gpu)?;
             let temp = degrees(gpu.temp_c);
             (
                 format!("GPU {temp}°C"),
@@ -107,7 +113,7 @@ fn figure(stat: &str, sensors: &Sensors) -> Result<Figure, Missing> {
             )
         }
         "gpu-load" => {
-            let gpu = gpu.ok_or(NO_GPU)?;
+            let gpu = gpu.ok_or(no_gpu)?;
             let load = percent(gpu.load);
             (
                 format!("GPU {load}%"),
@@ -116,7 +122,7 @@ fn figure(stat: &str, sensors: &Sensors) -> Result<Figure, Missing> {
             )
         }
         "gpu" => {
-            let gpu = gpu.ok_or(NO_GPU)?;
+            let gpu = gpu.ok_or(no_gpu)?;
             let (load, temp) = (percent(gpu.load), degrees(gpu.temp_c));
             let memory = (gpu.vram_total > 0)
                 .then(|| format!("VRAM {}", share_of(gpu.vram_used, gpu.vram_total)));
@@ -127,7 +133,7 @@ fn figure(stat: &str, sensors: &Sensors) -> Result<Figure, Missing> {
             )
         }
         "gpu-power" => {
-            let gpu = gpu.ok_or(NO_GPU)?;
+            let gpu = gpu.ok_or(no_gpu)?;
             let power = watts(gpu).ok_or(NO_GPU_POWER)?;
             (
                 format!("GPU {power}"),
@@ -140,7 +146,7 @@ fn figure(stat: &str, sensors: &Sensors) -> Result<Figure, Missing> {
             )
         }
         "vram" => {
-            let gpu = gpu.filter(|gpu| gpu.vram_total > 0).ok_or(NO_GPU)?;
+            let gpu = gpu.filter(|gpu| gpu.vram_total > 0).ok_or(no_gpu)?;
             let (used, total) = (gpu.vram_used, gpu.vram_total);
             (
                 format!("VRAM {}", share_of(used, total)),

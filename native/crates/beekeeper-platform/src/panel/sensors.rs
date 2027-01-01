@@ -105,31 +105,40 @@ impl Sampler {
         let (net_down, net_up) = rates(&self.octets, &octets, elapsed);
         self.octets = octets;
         let total = self.system.total_memory();
+        let battery = battery();
         #[cfg(windows)]
-        let (cpu_temp_c, gpu) = {
+        let (cpu_temp_c, gpu, gpu_asleep) = {
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |since| since.as_secs());
             let shared = afterburner();
             let shared = shared.as_deref();
             // Afterburner's card only where NVML reads none.
-            let gpu = self.gpu.read().or_else(|| afterburner_gpu(shared?, now));
+            let (gpu, asleep) = match self.gpu.read(battery.is_some()) {
+                nvml::Reading::Card(gpu) => (Some(gpu), false),
+                nvml::Reading::Asleep => (None, true),
+                nvml::Reading::Nothing => {
+                    (shared.and_then(|data| afterburner_gpu(data, now)), false)
+                }
+            };
             (
                 shared.and_then(|data| afterburner_temperature(data, now)),
                 gpu,
+                asleep,
             )
         };
         #[cfg(not(windows))]
-        let (cpu_temp_c, gpu) = (None, None);
+        let (cpu_temp_c, gpu, gpu_asleep) = (None, None, false);
         Sensors {
             cpu_load,
             cpu_temp_c,
             ram_used: total.saturating_sub(self.system.available_memory()),
             ram_total: total,
             gpu,
+            gpu_asleep,
             net_down,
             net_up,
-            battery: battery(),
+            battery,
         }
     }
 
