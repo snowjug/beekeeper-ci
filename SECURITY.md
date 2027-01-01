@@ -2070,6 +2070,15 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   audit log without its words.
 - The PC doctor needs no administrator rights and starts no program. Its one deletion (old files of your own temporary
   folder, never through a link or a junction) needs a yes, is refused in read-only mode and is recorded in the audit log.
+- The notch's shelf opens only folders and files of kinds that run nothing; anything else, a shortcut too, is shown in
+  its folder. A notification's address opens at once only for kinds that show something (web, mail, settings, a few chat
+  and music apps), after a yes that shows it for other kinds, and never for ones that can run code. A download alert
+  shows the file in its folder, never runs it. The notch takes the keyboard from a game only when you call it.
+- AI agents: hooks are added only after your yes, recorded in the audit log, with a backup of the agent's settings. An
+  agent's question is answered only over a local pipe between Beekeeper's own processes (per request, your account only,
+  both ends checked, tied to the request by a secret), never through a file; "Allow" is offered only when everything that
+  will happen shows on the card, and is confirmed again in a window of the system, default Cancel. Code already running
+  as you can still interfere (inject into Beekeeper, fake clicks or edit the agent's settings).
 
 ## Dependencies
 

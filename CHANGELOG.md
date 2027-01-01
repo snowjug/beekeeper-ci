@@ -11,6 +11,9 @@ All notable changes to Beekeeper are documented here. The format follows
 - **Rust app: Dashboard, Workflows, PC doctor and Guardian's audit log in Settings.** Saved workflows are listed, run,
   renamed by their phrase, deleted, exported and imported; Guardian keeps a tamper-evident log of what models and
   workflows did and has a Stop button.
+- **Rust app on Windows: the liquid glass notch.** The bar shows as a glass notch at the top of the screen (ported from
+  LiquidNotch, MIT) that glows while you speak, with notifications, a file shelf, clipboard history, live alerts, games
+  mode and, if you turn them on, your AI agents; Settings > Notch sets it up.
 - **Rust app: more of what you ask.** Requests in several steps ("find my resume and open it") are carried out one step
   at a time while "Do what you ask" is on; workflows can be recorded by voice or typing ("record a workflow") and their
   steps edited; the PC doctor (off at first) also finds network, service, blue screen, drive, crash and graphics driver
