@@ -5,6 +5,7 @@ mod answers;
 mod arrange;
 mod briefing;
 mod calc;
+mod clipboard;
 mod close;
 mod confirm;
 mod control;
@@ -869,7 +870,8 @@ fn perform(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "close-app" => close::close_app(slots, run),
         "media" => control::media(slots, run),
         "screenshot" => screenshot::screenshot(slots, run),
-        "circle-to-search" => screenshot::circle(run),
+        "circle-to-search" => screenshot::circle(slots, run),
+        "clipboard-history" => clipboard::history(slots, run),
         "window-control" => control::window_control(slots, run),
         "arrange-windows" => arrange::arrange(slots, run),
         "search-files" => files::search(slots, run),
@@ -889,12 +891,13 @@ fn perform(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
     outcome
 }
 
-/// Commands whose answers show what was saved on this PC (notes, reminders, meetings, the day, the programs of focus)
-/// or say an earlier answer again: no model off this PC is given their exchange.
+/// Commands whose answers show what was saved on this PC (notes, reminders, meetings, the day, the programs of focus,
+/// what was copied) or say an earlier answer again: no model off this PC is given their exchange.
 fn shows_saved(id: &str) -> bool {
     matches!(
         id,
         "notes"
+            | "clipboard-history"
             | "timer"
             | "alarm"
             | "reminder"

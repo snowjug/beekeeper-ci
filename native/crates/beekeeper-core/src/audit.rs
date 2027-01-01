@@ -2029,6 +2029,7 @@ pub fn confirmation_records(pending: &Pending, event: Confirmation) -> Vec<Recor
             one("timer.set", format!("Cancel {count} {what}{s}"))
         }
         Pending::EmptyBin => one("trash.empty", "Empty the Recycle Bin".into()),
+        Pending::ClearClipboard => vec![(None, Some("Clear the clipboard history".into()))],
         Pending::Power(PowerAction::Shutdown) => one("power.shutdown", "Shut down the PC".into()),
         Pending::Power(PowerAction::Restart) => one("power.restart", "Restart the PC".into()),
         Pending::Power(PowerAction::Sleep) => one("power.sleep", "Put the PC to sleep".into()),

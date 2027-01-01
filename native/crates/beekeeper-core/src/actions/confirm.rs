@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 
 use super::steps::asks;
 use super::{
-    MAX_TURNS, Machine, PowerAction, Run, SystemError, Ticket, TimerKind, changes, lock, model,
-    notes, perform, recording, scheduled,
+    MAX_TURNS, Machine, PowerAction, Run, SystemError, Ticket, TimerKind, changes, clipboard, lock,
+    model, notes, perform, recording, scheduled,
 };
 use crate::audit::{Confirmation, note_confirmation};
 use crate::commands::normalize::normalize;
@@ -38,6 +38,8 @@ pub enum Pending {
     CancelTimers { kind: TimerKind, ids: Vec<String> },
     /// Delete what is in the Recycle Bin.
     EmptyBin,
+    /// Forget the notch's clipboard history.
+    ClearClipboard,
     /// Shut down, restart or sleep, after a countdown.
     Power(PowerAction),
     /// What a model chose to do, asked about first (Guardian): the request's words, each command with its slots, and the
@@ -129,6 +131,7 @@ impl Pending {
             Pending::DeleteNote { .. } => "delete the note",
             Pending::CancelTimers { .. } => "cancel them",
             Pending::EmptyBin => "empty the Recycle Bin",
+            Pending::ClearClipboard => "clear the clipboard history",
             Pending::Power(action) => action.words().phrase,
             Pending::Steps { .. } => "do that",
         }
@@ -142,10 +145,12 @@ impl Pending {
         }
     }
 
-    /// False only for a model's steps that all just look something up.
+    /// False only for a model's steps that all just look something up, and for forgetting what was kept, which read-only
+    /// mode lets be done.
     fn changes(&self) -> bool {
         match self {
             Pending::Steps { steps, .. } => steps.iter().any(|(id, slots)| changes(id, slots)),
+            Pending::ClearClipboard => false,
             _ => true,
         }
     }
@@ -157,6 +162,7 @@ impl Pending {
             Pending::ForceClose { name, targets } => force_close(name, targets, run),
             Pending::DeleteNote { id } => notes::delete_asked(id, run),
             Pending::CancelTimers { kind, ids } => scheduled::cancel_asked(*kind, ids, run),
+            Pending::ClearClipboard => clipboard::clear_asked(run),
             // Windows counts the bin first, which takes a while: the yes is looked at again right before it is emptied.
             Pending::EmptyBin => match run.platform.empty_bin(&|| run.refused_yes().is_none()) {
                 Ok(()) => Done::Executed(None),

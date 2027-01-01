@@ -77,6 +77,9 @@ use beekeeper_core::apps::{InstalledApp, merge_apps};
 use beekeeper_core::arrange::{Arranged, Desktop, Move};
 use beekeeper_core::file_search::{Files, Folder};
 use beekeeper_core::llm::{self, Provider};
+use beekeeper_core::notch::clipboard::Clips;
+#[cfg(windows)]
+use beekeeper_core::notch::clipboard::Content;
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::recorder::Recorder;
 use beekeeper_core::scroll::engine::Area;
@@ -197,6 +200,9 @@ pub struct SystemPlatform {
     dictate: OnceLock<Dictate>,
     open_settings: OnceLock<OpenSettings>,
     circle: OnceLock<Circle>,
+    circle_copy: OnceLock<Circle>,
+    /// The notch's clipboard history.
+    clips: OnceLock<Arc<Clips>>,
     models: OnceLock<Models>,
     pending: OnceLock<Pending>,
     apps: Arc<Mutex<Option<AppList>>>,
@@ -252,6 +258,8 @@ impl SystemPlatform {
             dictate: OnceLock::new(),
             open_settings: OnceLock::new(),
             circle: OnceLock::new(),
+            circle_copy: OnceLock::new(),
+            clips: OnceLock::new(),
             models: OnceLock::new(),
             pending: OnceLock::new(),
             apps: Arc::default(),
@@ -333,6 +341,16 @@ impl SystemPlatform {
     /// Set once, by the app that has Circle to Search.
     pub fn circle_with(&self, circle: impl Fn() + Send + Sync + 'static) {
         let _ = self.circle.set(Box::new(circle));
+    }
+
+    /// Set once, by the app whose Circle to Search can copy what is circled at once.
+    pub fn circle_copies_with(&self, circle: impl Fn() + Send + Sync + 'static) {
+        let _ = self.circle_copy.set(Box::new(circle));
+    }
+
+    /// Set once, by the app that keeps the notch's clipboard history, which `notch::clipboard::watch` fills.
+    pub fn clipboard_with(&self, clips: Arc<Clips>) {
+        let _ = self.clips.set(clips);
     }
 
     /// Set once, by the app that keeps the model keys and runs its own model.
@@ -901,6 +919,19 @@ impl Platform for SystemPlatform {
 
     fn open_circle(&self) -> bool {
         self.circle.get().map(|circle| circle()).is_some()
+    }
+
+    fn open_circle_to_copy(&self) -> bool {
+        self.circle_copy.get().map(|circle| circle()).is_some()
+    }
+
+    fn clipboard_history(&self) -> Option<&Clips> {
+        self.clips.get().map(Arc::as_ref)
+    }
+
+    #[cfg(windows)]
+    fn copy_again(&self, content: &Content) -> bool {
+        notch::clipboard::copy_again(content)
     }
 
     fn remove_picture(&self, path: &str) -> Result<(), SystemError> {

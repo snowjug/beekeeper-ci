@@ -53,6 +53,8 @@ struct Open {
     stop: Ticket,
     /// Told to close: nothing more is done for it.
     leaving: bool,
+    /// Done with the first text read of it, in place of the setting's default action.
+    auto: Option<&'static str>,
     /// The model that the overlay was told would translate, and whether it runs on this PC.
     translator: Option<(String, bool)>,
     /// What was read of it: the words that looked secret in any reading, which stay held back, and the words of each line
@@ -90,29 +92,47 @@ impl Circle {
 
 /// The Circle to Search shortcut and "circle to search": opens the overlay, or closes it when it is up.
 pub fn toggle(app: &AppHandle) {
-    let circle = app.state::<Circle>();
-    let up = circle
-        .lock()
-        .as_ref()
-        .is_some_and(|open| open.pending.is_none());
-    if up {
+    if up(app) {
         cancel(app, "hotkey");
         return;
     }
+    raise(app, None);
+}
+
+/// "Copy text from screen": the overlay, where the text of what is circled is copied at once. One that is up stays.
+pub fn copy_from_screen(app: &AppHandle) {
+    if !up(app) {
+        raise(app, Some("copy"));
+    }
+}
+
+fn up(app: &AppHandle) -> bool {
+    let circle = app.state::<Circle>();
+    let open = circle.lock();
+    open.as_ref().is_some_and(|open| open.pending.is_none())
+}
+
+fn raise(app: &AppHandle, auto: Option<&'static str>) {
+    let circle = app.state::<Circle>();
     latency::start("circle");
     // Taken now: a "stop" or another opening while it waits for a worker ends this one.
     let ticket = app.state::<Desk>().stops.confirmed();
     let asked = circle.asked.fetch_add(1, Ordering::SeqCst) + 1;
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if let Err(why) = start(&app, ticket, asked) {
+        if let Err(why) = start(&app, ticket, asked, auto) {
             desk::notify(&app, "Circle to Search could not start", &why);
         }
     });
 }
 
 /// Takes the picture and puts the overlay over it, unless `ticket` or a later opening than `asked` ended it.
-fn start(app: &AppHandle, ticket: Ticket, asked: u64) -> Result<(), String> {
+fn start(
+    app: &AppHandle,
+    ticket: Ticket,
+    asked: u64,
+    auto: Option<&'static str>,
+) -> Result<(), String> {
     // Esc stops it while there is no overlay of it to close.
     let _escape = escape::Capture::arm(app);
     let ended: Ended = {
@@ -164,6 +184,7 @@ fn start(app: &AppHandle, ticket: Ticket, asked: u64) -> Result<(), String> {
         pending: Some(ended.clone()),
         stop: ticket,
         leaving: false,
+        auto,
         translator,
         secrets: HashSet::new(),
         readings: Vec::new(),
@@ -268,7 +289,7 @@ fn describe(app: &AppHandle, open: &Open) -> Value {
             .translator
             .as_ref()
             .map(|(model, local)| json!({ "model": model, "local": local })),
-        "defaultAction": text("defaultAction", "show"),
+        "defaultAction": open.auto.map_or_else(|| text("defaultAction", "show"), str::to_string),
         "translateTo": text("translateTo", "hi"),
     })
 }

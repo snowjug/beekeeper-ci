@@ -9,6 +9,7 @@ use crate::apps::InstalledApp;
 use crate::arrange::{Arranged, Desktop, Move};
 use crate::file_search::Files;
 use crate::llm::{self, Provider};
+use crate::notch::clipboard::{Clips, Content};
 use crate::processes::RunningProcess;
 use crate::recorder::Recorder;
 use crate::scroll::engine::Area;
@@ -408,6 +409,18 @@ pub trait Platform {
     }
     /// Opens Circle to Search over the screen ("circle to search"); false where the app has none.
     fn open_circle(&self) -> bool {
+        false
+    }
+    /// Opens Circle to Search to copy what is circled at once ("copy text from screen"); false where the app has none.
+    fn open_circle_to_copy(&self) -> bool {
+        false
+    }
+    /// The notch's clipboard history, where the app keeps one.
+    fn clipboard_history(&self) -> Option<&Clips> {
+        None
+    }
+    /// Puts a copy of the clipboard history back on the clipboard; false when it could not.
+    fn copy_again(&self, _content: &Content) -> bool {
         false
     }
     /// Starts a dictation ("start dictation"); false where the app has none.

@@ -22,6 +22,7 @@ use beekeeper_core::context::Recent;
 use beekeeper_core::file_search::{Files, Folder};
 use beekeeper_core::focus::Focus;
 use beekeeper_core::memory::{Keep, Memory, Stored};
+use beekeeper_core::notch::clipboard::{Clips, Content, Keeping};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::recorder::Recorder;
 use beekeeper_core::routines::Routines;
@@ -98,6 +99,8 @@ struct Fake {
     keeps: bool,
     /// The recorded workflows that were kept.
     kept_workflows: RefCell<Vec<Value>>,
+    /// The notch's clipboard history, where a test keeps one.
+    clips: Option<Clips>,
 }
 
 impl Fake {
@@ -351,6 +354,19 @@ impl Platform for Fake {
     }
     fn open_circle(&self) -> bool {
         self.note("circle".into());
+        true
+    }
+    fn open_circle_to_copy(&self) -> bool {
+        self.note("circle to copy".into());
+        true
+    }
+    fn clipboard_history(&self) -> Option<&Clips> {
+        self.clips.as_ref()
+    }
+    fn copy_again(&self, content: &Content) -> bool {
+        if let Content::Text(text) = content {
+            self.note(format!("copy again {text}"));
+        }
         true
     }
     fn start_dictation(&self) -> bool {
@@ -870,6 +886,81 @@ fn circle_to_search_opens_the_overlay_and_closes_the_bar() {
     let answer = send(&fake, &Kept::default(), "circle to search", &json!({}));
     assert_eq!(answer["closeNow"], true, "{answer}");
     assert_eq!(*fake.log.borrow(), ["circle"]);
+}
+
+#[test]
+fn copy_text_from_the_screen_opens_circle_to_search_to_copy() {
+    for said in [
+        "copy text from screen",
+        "screen se text copy karo",
+        "स्क्रीन से टेक्स्ट कॉपी करो",
+    ] {
+        let fake = Fake::default();
+        let answer = send(&fake, &Kept::default(), said, &json!({}));
+        assert_eq!(answer["closeNow"], true, "{said}: {answer}");
+        assert_eq!(*fake.log.borrow(), ["circle to copy"], "{said}");
+    }
+}
+
+#[test]
+fn the_clipboard_history_is_listed_copied_again_searched_and_cleared() {
+    let clips = Clips::new(|| Keeping::On);
+    for copied in ["alpha invoice", "beta"] {
+        clips.keep(Content::Text(copied.into()), NOW);
+    }
+    let fake = Fake {
+        clips: Some(clips),
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let list = send(&fake, &kept, "clipboard history", &json!({}));
+    assert_eq!(list["cards"][1]["sensitive"], true, "{list}");
+    let rows = list["cards"][1]["markdown"].as_str().unwrap();
+    assert!(
+        rows.starts_with("1. `beta`") && rows.contains("2. `alpha invoice`"),
+        "{rows}"
+    );
+    send(&fake, &kept, "copy clipboard item 2", &json!({}));
+    assert_eq!(*fake.log.borrow(), ["copy again alpha invoice"]);
+
+    let found = send(&fake, &kept, "find invoice in my clipboard history", &json!({}));
+    let rows = found["cards"][1]["markdown"].as_str().unwrap();
+    assert!(!rows.contains("beta"), "{found}");
+    // Item 1 of the search.
+    send(&fake, &kept, "delete clipboard item 1", &json!({}));
+    let entries = fake.clips.as_ref().unwrap().entries();
+    let left: Vec<&str> = entries.iter().map(|entry| &*entry.preview).collect();
+    assert_eq!(left, ["beta"]);
+
+    // Nothing that was copied is kept for a follow-up or saved, and no model off this PC is given these exchanges.
+    let exchanges = kept.recent.lock().unwrap().exchanges();
+    assert!(
+        exchanges
+            .iter()
+            .all(|e| e.keeps_here && !e.answered.contains("alpha")),
+        "{exchanges:?}"
+    );
+    assert!(!kept.history.lock().unwrap().dump().contains("alpha"));
+
+    // Asked first; forgetting is allowed in read-only mode.
+    let asked = send(&fake, &kept, "clear my clipboard history", &json!({}));
+    let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+    assert_eq!(fake.clips.as_ref().unwrap().entries().len(), 1);
+    let done = yes(&fake, &kept, id, true);
+    assert_eq!(done["status"], "executed", "{done}");
+    assert!(fake.clips.as_ref().unwrap().entries().is_empty());
+}
+
+#[test]
+fn a_private_session_shows_nothing_of_the_clipboard_history() {
+    let clips = Clips::new(|| Keeping::Private);
+    let fake = Fake {
+        clips: Some(clips),
+        ..Fake::default()
+    };
+    let paused = send(&fake, &Kept::default(), "clipboard history", &json!({}));
+    let title = &paused["cards"][0]["title"];
+    assert_eq!(title, "The clipboard history is paused", "{paused}");
 }
 
 #[test]

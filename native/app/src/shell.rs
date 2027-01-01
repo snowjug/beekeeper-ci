@@ -4,6 +4,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(windows)]
+use std::sync::Arc;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -18,6 +20,8 @@ use beekeeper_core::hotkeys::{
     self, Accelerator, SHORTCUTS, opens_bar, opens_circle, shortcut_of, takes_screenshot,
 };
 use beekeeper_core::login::{self, LoginItem};
+#[cfg(windows)]
+use beekeeper_core::notch::clipboard::{Clips, Keeping};
 use beekeeper_core::security::own_page;
 use beekeeper_core::studio::capture_folder;
 use beekeeper_core::{commands, ipc, settings};
@@ -1320,6 +1324,12 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     if settings["tools"]["windows"] != true {
         app.state::<SystemPlatform>().forget_arrangements();
     }
+    // Switched off, the clipboard history is forgotten at once.
+    if old["notch"] != settings["notch"]
+        && let Some(clips) = app.state::<SystemPlatform>().clipboard_history()
+    {
+        clips.keeping();
+    }
     app.state::<Wake>().apply(app, &settings);
     let ai = old["ai"] != settings["ai"];
     if (ai || old["guardian"]["autonomy"] != settings["guardian"]["autonomy"])
@@ -1395,6 +1405,21 @@ fn user_folders(app: &AppHandle) -> Vec<Folder> {
         })
     })
     .collect()
+}
+
+/// The notch's clipboard history: what is copied from now on, while it is on and no private session is.
+#[cfg(windows)]
+fn keep_clipboard(app: &AppHandle) {
+    let keeping = app.clone();
+    let clips = Arc::new(Clips::new(move || {
+        let shell = keeping.state::<Shell>();
+        Keeping::of(&shell.settings(), shell.private())
+    }));
+    if beekeeper_platform::notch::clipboard::watch(clips.clone()) {
+        app.state::<SystemPlatform>().clipboard_with(clips);
+    } else {
+        eprintln!("The clipboard history could not be started.");
+    }
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
@@ -1473,6 +1498,11 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let circling = app.clone();
     app.state::<SystemPlatform>()
         .circle_with(move || circle::toggle(&circling));
+    let copying = app.clone();
+    app.state::<SystemPlatform>()
+        .circle_copies_with(move || circle::copy_from_screen(&copying));
+    #[cfg(windows)]
+    keep_clipboard(app);
     create_assistant(app)?;
     let windows = app.clone();
     app.state::<SystemPlatform>()

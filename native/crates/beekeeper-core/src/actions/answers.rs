@@ -41,7 +41,10 @@ pub(super) fn help(slots: &Value, run: &Run) -> Outcome {
             ..Outcome::default()
         },
         Some("help") => {
-            let groups = gallery(|id| !NOT_LISTED.contains(&id));
+            // The clipboard history only where the app keeps one.
+            let kept = run.platform.clipboard_history().is_some();
+            let groups =
+                gallery(|id| !NOT_LISTED.contains(&id) || (kept && id == "clipboard-history"));
             Outcome {
                 cards: vec![run.card("gallery", json!({ "groups": groups }))],
                 speech: Some("Here's what I can do.".to_string()),
