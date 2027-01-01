@@ -26,6 +26,7 @@ use chrono::{Local, Utc};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt as _, MessageDialogButtons};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, ShortcutState};
 
 use crate::desk::Desk;
 use crate::preferences::{self, SETTINGS};
@@ -52,6 +53,8 @@ const USAGE_LAID_EVERY: Duration = Duration::from_millis(500);
 enum Job {
     Act(Action),
     Showing(Option<Page>),
+    /// The microphone's shortcut was pressed.
+    MicKey,
 }
 
 struct Glass(Sender<Job>);
@@ -75,6 +78,8 @@ struct Weather {
 /// What the app keeps for the panel.
 struct Kept {
     jobs: Mutex<Option<Receiver<Job>>>,
+    /// For what comes from outside the glass, as a shortcut does.
+    sender: Sender<Job>,
     dial: Mutex<Dial>,
     weather: Mutex<Weather>,
     /// Why the city typed last was not saved.
@@ -109,6 +114,7 @@ pub fn new(app: &AppHandle) -> Arc<dyn Panel> {
     let (sender, jobs) = mpsc::channel();
     app.manage(Kept {
         jobs: Mutex::new(Some(jobs)),
+        sender: sender.clone(),
         dial: Mutex::default(),
         weather: Mutex::default(),
         city_problem: Mutex::default(),
@@ -359,6 +365,8 @@ struct Worker<S> {
     notices: u64,
     /// Quiet and Stay awake: as the settings last had them, and as the switches were at that look.
     kept_switches: Option<((bool, bool), (bool, bool))>,
+    /// The microphone's shortcut that is registered, or that could not be.
+    mic_key: String,
 }
 
 impl<S: Fn(Snapshot)> Worker<S> {
@@ -381,6 +389,7 @@ impl<S: Fn(Snapshot)> Worker<S> {
             by_memory: false,
             notices: 0,
             kept_switches: None,
+            mic_key: String::new(),
         }
     }
 
@@ -409,6 +418,7 @@ impl<S: Fn(Snapshot)> Worker<S> {
                         match job {
                             Job::Act(action) => self.act(action),
                             Job::Showing(page) => self.open(page),
+                            Job::MicKey => self.mic_key_pressed(),
                         }
                     }
                 }
@@ -437,6 +447,7 @@ impl<S: Fn(Snapshot)> Worker<S> {
         if due(&mut self.looked.settings, SETTINGS_EVERY) {
             self.settings = self.app.state::<Shell>().settings();
             self.keep_switches();
+            self.keep_mic_key();
         }
         let mut wait = IDLE;
         self.media();
@@ -492,6 +503,71 @@ impl<S: Fn(Snapshot)> Worker<S> {
             }
         }
         self.kept_switches = Some((saved, live));
+    }
+
+    /// The microphone's shortcut of the settings, registered while one is chosen.
+    fn keep_mic_key(&mut self) {
+        let wanted = self.settings["notch"]["micHotkey"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        if wanted == self.mic_key {
+            return;
+        }
+        let shortcuts = self.app.global_shortcut();
+        if !self.mic_key.is_empty() {
+            let _ = shortcuts.unregister(self.mic_key.as_str());
+        }
+        self.mic_key = wanted.clone();
+        if wanted.is_empty() {
+            return;
+        }
+        let registered = shortcuts.on_shortcut(wanted.as_str(), |app, _, event| {
+            if event.state() == ShortcutState::Pressed
+                && let Some(kept) = app.try_state::<Kept>()
+            {
+                let _ = kept.sender.send(Job::MicKey);
+            }
+        });
+        if let Err(error) = registered {
+            log::why(
+                "microphone",
+                &format!("its shortcut could not be registered: {error}"),
+            );
+        }
+    }
+
+    /// Mutes or unmutes the microphone, and says which, as LiquidNotch.
+    fn mic_key_pressed(&mut self) {
+        if self.app.state::<Shell>().read_only() {
+            return;
+        }
+        let done = self.mixer.mic().and_then(|mic| {
+            let muted = !mic.sound.muted;
+            self.mixer.set_mic_muted(muted).map(|()| muted)
+        });
+        match done {
+            Ok(muted) => {
+                let words = if muted {
+                    "Microphone muted"
+                } else {
+                    "Microphone on"
+                };
+                self.say(words.to_string());
+                self.looked.sound = None;
+            }
+            Err(error) => log::why("microphone", &error.message),
+        }
+    }
+
+    /// A line that the glass shows for a moment.
+    fn say(&mut self, text: String) {
+        self.notices += 1;
+        self.snapshot.notice = Some(Notice {
+            id: self.notices,
+            text,
+        });
+        self.changed = true;
     }
 
     fn media(&mut self) {
@@ -785,12 +861,7 @@ impl<S: Fn(Snapshot)> Worker<S> {
                 let shown = matches!(self.mixer.show_app(&name), Some(Ok(())))
                     || programs::show(platform.inner(), &name);
                 if !shown {
-                    self.notices += 1;
-                    self.snapshot.notice = Some(Notice {
-                        id: self.notices,
-                        text: format!("{name} has no open windows"),
-                    });
-                    self.changed = true;
+                    self.say(format!("{name} has no open windows"));
                 }
             }
             Action::ShowDownload(path) => {
