@@ -98,6 +98,26 @@ fn a_focus_tells_of_its_last_minute_once_and_ends_by_itself() {
 }
 
 #[test]
+fn a_window_that_did_not_go_is_asked_again_and_not_taken_for_one_brought_back() {
+    let mut focus = Focus::default();
+    focus
+        .start(NOW, None, vec!["slack.exe".into()], true)
+        .unwrap();
+    // "slack .exe" and "slack.exe.exe" are other programs, whose names the system gives without the last ".exe".
+    let desktop = [
+        window(1, "Slack", State::Normal),
+        window(2, "slack ", State::Normal),
+        window(3, "slack.exe.exe", State::Normal),
+    ];
+    for _ in 0..3 {
+        assert_eq!(focus.to_minimize(&desktop), [(1, 100)]);
+        focus.not_minimized((1, 100));
+    }
+    // Left to the person after three tries.
+    assert!(focus.to_minimize(&desktop).is_empty());
+}
+
+#[test]
 fn windows_are_minimized_only_while_focus_may() {
     let mut focus = Focus::default();
     assert_eq!(focus.keeping_of(), None);

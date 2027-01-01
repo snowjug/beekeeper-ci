@@ -16,7 +16,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetForegroundWindow, GetWindowLongW,
     GetWindowPlacement, GetWindowRect, IsHungAppWindow, IsIconic, IsWindow, IsZoomed, SW_MAXIMIZE,
     SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPlacement,
-    SetWindowPos, ShowWindow, WINDOWPLACEMENT, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_THICKFRAME,
+    SetWindowPos, ShowWindow, ShowWindowAsync, WINDOWPLACEMENT, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    WS_THICKFRAME,
 };
 
 use crate::placing::{self, Arrangements, Placing, Spot};
@@ -205,7 +206,8 @@ pub(crate) fn arrange(moves: &[Move]) -> Result<Arranged, SystemError> {
     refused.map(|()| Arranged { fit, changed })
 }
 
-/// Focus mode's: minimized without taking the keyboard from anyone, and not noted to be put back.
+/// Focus mode's: minimized without taking the keyboard from anyone, and not noted to be put back. Asked without
+/// waiting for the program, so that one that stops answering holds nothing up; false when it was left.
 pub(crate) fn keep_minimized((id, pid): (u64, u32)) -> bool {
     let window = id as usize as HWND;
     // SAFETY: a handle that may be gone, which these answer.
@@ -222,15 +224,14 @@ pub(crate) fn keep_minimized((id, pid): (u64, u32)) -> bool {
         let front = GetForegroundWindow();
         let typed_in =
             !front.is_null() && (front == window || GetAncestor(front, GA_ROOTOWNER) == window);
-        ShowWindow(
+        ShowWindowAsync(
             window,
             if typed_in {
                 SW_MINIMIZE
             } else {
                 SW_SHOWMINNOACTIVE
             },
-        );
-        IsIconic(window) != 0
+        ) != 0
     }
 }
 

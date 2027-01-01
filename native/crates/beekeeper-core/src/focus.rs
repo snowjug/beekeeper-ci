@@ -2,7 +2,7 @@
 //! themselves are held back and the windows of the programs that were named are kept minimized. Kept in memory only:
 //! quitting ends it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::arrange::{State, Window};
 
@@ -79,6 +79,9 @@ pub enum Notice {
 /// A window, by its handle and process: a new window given the handle of a closed one is another one.
 pub type Key = (u64, u32);
 
+/// How often a window that did not go is asked again before it is left to the person.
+const TRIES: u8 = 3;
+
 struct Session {
     number: u64,
     started: i64,
@@ -92,6 +95,8 @@ struct Session {
     handled: HashSet<Key>,
     /// Windows that the person minimized before, or brought back: theirs.
     released: HashSet<Key>,
+    /// How often a window did not go.
+    failed: HashMap<Key, u8>,
     looked: bool,
 }
 
@@ -116,11 +121,17 @@ pub fn keep(
         .count()
 }
 
-/// A program as the list of focus names it: "Slack.exe" and " slack " are one.
-fn program(name: &str) -> String {
-    let name = name.trim().to_lowercase();
-    name.strip_suffix(".exe")
-        .map_or(name.clone(), str::to_string)
+/// The names a list of focus goes by: "Slack.exe" and " slack " are slack. A window's program is compared as the system
+/// names it, without ".exe", so that "slack .exe" and "slack.exe.exe" are other programs.
+fn programs(listed: &[String]) -> HashSet<String> {
+    listed
+        .iter()
+        .flat_map(|name| {
+            let name = name.trim().to_lowercase();
+            let stem = name.strip_suffix(".exe").map(str::to_string);
+            std::iter::once(name).chain(stem)
+        })
+        .collect()
 }
 
 impl Focus {
@@ -168,6 +179,7 @@ impl Focus {
             private: before.is_some_and(|session| session.private),
             handled: HashSet::new(),
             released: HashSet::new(),
+            failed: HashMap::new(),
             looked: false,
         });
         Ok((self.view().ok_or(Refusal::NotOn)?, restarted))
@@ -268,11 +280,11 @@ impl Focus {
         if session.keeping != Keeping::Keeping {
             return Vec::new();
         }
-        let names: HashSet<String> = session.apps.iter().map(|name| program(name)).collect();
+        let names = programs(&session.apps);
         let mut minimize = Vec::new();
         for window in windows {
             let key = (window.id, window.pid);
-            if !names.contains(&program(&window.app)) || session.released.contains(&key) {
+            if !names.contains(&window.app.to_lowercase()) || session.released.contains(&key) {
                 continue;
             }
             let shown = window.state != State::Minimized;
@@ -292,6 +304,20 @@ impl Focus {
         }
         session.looked = true;
         minimize
+    }
+
+    /// A window of `to_minimize` that did not go (hung, or refused): it is not taken for one brought back, and is tried
+    /// again at the next looks, a few times.
+    pub fn not_minimized(&mut self, window: Key) {
+        if let Some(session) = self.session.as_mut()
+            && session.handled.remove(&window)
+        {
+            let tries = session.failed.entry(window).or_default();
+            *tries += 1;
+            if *tries >= TRIES {
+                session.released.insert(window);
+            }
+        }
     }
 }
 

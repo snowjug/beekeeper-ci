@@ -142,7 +142,8 @@ fn start(duration: Option<i64>, run: &Run) -> Outcome {
     routines.start(now, duration, timer);
     drop(routines);
     let mut actions = Vec::new();
-    if let Some(ms) = duration {
+    // Focus lasts eight hours at the most: a longer meeting offers none.
+    if let Some(ms) = duration.filter(|&ms| ms <= crate::focus::MAX_MS) {
         let length = format_duration(ms as f64);
         actions.push(json!({
             "type": "command",
