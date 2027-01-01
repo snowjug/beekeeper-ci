@@ -1,22 +1,27 @@
 //! Questions before what cannot be undone (`services/confirmation.ts`): the button runs the action once, within two
 //! minutes, and never while read-only mode is on, except a model's look-ups, which are asked about for what they send
-//! and change nothing.
+//! and change nothing. A summary in the cloud says itself why it is not sent while read-only mode is on.
 
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use super::steps::asks;
+use super::summaries::{self, Prepared};
 use super::{
-    MAX_TURNS, Machine, PowerAction, Run, SystemError, Ticket, TimerKind, changes, lock, model,
-    notes, perform, recording, scheduled,
+    MAX_TURNS, Machine, Outcome, Pasting, PowerAction, Run, SystemError, Ticket, TimerKind,
+    Writing, changes, clipboard, duplicates, lock, model, notes, open, organize, paste, perform,
+    recording, scheduled, workspaces, writing,
 };
 use crate::audit::{Confirmation, note_confirmation};
 use crate::commands::normalize::normalize;
 use crate::commands::{Context, Intent, Turn};
+use crate::file_changes::duplicates::DuplicatePlan;
+use crate::file_changes::{FilePlan, PlanKind};
 use crate::processes::{RunningProcess, may_end};
+use crate::workspaces::Workspace;
 
 const TTL_MS: i64 = 120_000;
 /// An answer is remembered this long, so that a second click gets the same one.
@@ -38,8 +43,26 @@ pub enum Pending {
     CancelTimers { kind: TimerKind, ids: Vec<String> },
     /// Delete what is in the Recycle Bin.
     EmptyBin,
+    /// Forget the clipboard history.
+    ClearClipboard,
+    /// Give what was copied to a model in the cloud, after the question that showed it.
+    Write(Box<Writing>),
+    /// Paste into the window that the question named.
+    Paste(Box<Pasting>),
     /// Shut down, restart or sleep, after a countdown.
     Power(PowerAction),
+    /// Start the workspace that was shown, in the session that it was shown in.
+    StartWorkspace { workspace: Workspace, session: u64 },
+    /// Keep the windows that are open in the place of the workspace that was shown.
+    ReplaceWorkspace { workspace: Workspace, session: u64 },
+    /// Delete a workspace: the person's own list, which read-only mode does not keep.
+    DeleteWorkspace { id: String },
+    /// Sort or rename the files as the plan that was shown says.
+    ChangeFiles(Arc<FilePlan>),
+    /// Put back what the change with this id did, if it is still the last one.
+    UndoChange { batch: String },
+    /// Move the copies that were listed to the Recycle Bin.
+    RemoveCopies(Arc<DuplicatePlan>),
     /// What a model chose to do, asked about first (Guardian): the request's words, each command with its slots, and the
     /// settings it was asked under, which the steps run with.
     Steps {
@@ -49,6 +72,8 @@ pub enum Pending {
         /// The number of the request that planned them, whose turns they are.
         request: u64,
     },
+    /// Send a document's words to a model in the cloud, and show its summary.
+    Summarize(Box<Prepared>),
 }
 
 /// Seconds between the yes and a shutdown, restart or sleep, in which Cancel, Esc or "stop" still end it.
@@ -129,23 +154,42 @@ impl Pending {
             Pending::DeleteNote { .. } => "delete the note",
             Pending::CancelTimers { .. } => "cancel them",
             Pending::EmptyBin => "empty the Recycle Bin",
+            Pending::ClearClipboard => "clear the clipboard history",
+            Pending::Write(_) => "send it to the cloud model",
+            Pending::Paste(_) => "paste it",
             Pending::Power(action) => action.words().phrase,
+            Pending::StartWorkspace { .. } => "start that workspace",
+            Pending::ReplaceWorkspace { .. } => "replace that workspace",
+            Pending::DeleteWorkspace { .. } => "delete that workspace",
             Pending::Steps { .. } => "do that",
+            Pending::Summarize(_) => "summarize it",
+            Pending::ChangeFiles(plan) if plan.kind == PlanKind::Rename => "rename the files",
+            Pending::ChangeFiles(_) => "move the files",
+            Pending::UndoChange { .. } => "put them back",
+            Pending::RemoveCopies(_) => "remove the copies",
         }
     }
 
     fn stopped(&self) -> &'static str {
         match self {
             Pending::ForceClose { .. } => "Nothing more was closed.",
+            Pending::StartWorkspace { .. } => "Nothing more was opened.",
             Pending::Steps { .. } => "Nothing more was done.",
+            Pending::Write(_) => "Nothing was sent.",
+            Pending::Paste(_) => "Nothing was pasted.",
+            Pending::Summarize(_) => "Nothing was summarized.",
             _ => "Nothing was changed.",
         }
     }
 
-    /// False only for a model's steps that all just look something up.
+    /// False only for a model's steps that all just look something up, for the person's own list, for forgetting what
+    /// was kept (which read-only mode does not hold back) and for a summary, which changes nothing.
     fn changes(&self) -> bool {
         match self {
+            Pending::DeleteWorkspace { .. } => false,
             Pending::Steps { steps, .. } => steps.iter().any(|(id, slots)| changes(id, slots)),
+            Pending::ClearClipboard => false,
+            Pending::Summarize(_) => false,
             _ => true,
         }
     }
@@ -157,6 +201,9 @@ impl Pending {
             Pending::ForceClose { name, targets } => force_close(name, targets, run),
             Pending::DeleteNote { id } => notes::delete_asked(id, run),
             Pending::CancelTimers { kind, ids } => scheduled::cancel_asked(*kind, ids, run),
+            Pending::ClearClipboard => clipboard::clear_asked(run),
+            Pending::Write(job) => writing::write_asked(job, run),
+            Pending::Paste(job) => paste::paste_asked(job, run),
             // Windows counts the bin first, which takes a while: the yes is looked at again right before it is emptied.
             Pending::EmptyBin => match run.platform.empty_bin(&|| run.refused_yes().is_none()) {
                 Ok(()) => Done::Executed(None),
@@ -166,12 +213,23 @@ impl Pending {
             Pending::Power(action) => run
                 .refused_yes()
                 .unwrap_or_else(|| changed(run.platform.power(*action))),
+            Pending::StartWorkspace { workspace, session } => {
+                workspaces::start_asked(workspace, *session, run)
+            }
+            Pending::ReplaceWorkspace { workspace, session } => {
+                workspaces::replace_asked(workspace, *session, run)
+            }
+            Pending::DeleteWorkspace { id } => workspaces::delete_asked(id, run),
             Pending::Steps {
                 words,
                 steps,
                 request,
                 ..
             } => run_steps(words, steps, *request, run, turns),
+            Pending::Summarize(prepared) => summaries::confirmed(prepared, run),
+            Pending::ChangeFiles(plan) => organize::apply_asked(plan, run),
+            Pending::UndoChange { batch } => organize::undo_asked(batch, run),
+            Pending::RemoveCopies(plan) => duplicates::remove_asked(plan, run),
         }
     }
 }
@@ -211,14 +269,53 @@ fn run_steps(
     let asking = done
         .iter()
         .position(|(_, outcome)| asks(outcome.context.as_ref()));
+    // A bar holds one question of which app was meant: the further ones are asked once it is answered.
+    let chooses = |outcome: &Outcome| {
+        outcome
+            .context
+            .as_ref()
+            .is_some_and(|context| context.get("chooseFrom").is_some())
+    };
+    let later: Vec<Value> = match asking {
+        Some(first) if chooses(&done[first].1) => done[first + 1..]
+            .iter()
+            .filter_map(|(_, outcome)| open::later_question(outcome))
+            .collect(),
+        _ => Vec::new(),
+    };
     if !run.ticket.ended()
         && let Some((intent, outcome)) = asking.map_or(done.last(), |at| done.get(at))
     {
-        keep_turn(turns, run, request, intent.clone(), outcome.context.clone());
+        let mut context = outcome.context.clone();
+        if let Some(offered) = context.as_mut().and_then(|held| held.get_mut("chooseFrom"))
+            && !later.is_empty()
+        {
+            offered["then"] = json!(later);
+        }
+        keep_turn(turns, run, request, intent.clone(), context);
     }
     let asked = asking.and_then(|at| done[at].1.cards.first().cloned());
-    let cards = done.into_iter().flat_map(|(_, outcome)| outcome.cards);
-    Done::Executed(one_card(cards.collect(), asked, run))
+    let mut cards: Vec<Value> = done
+        .into_iter()
+        .flat_map(|(_, outcome)| outcome.cards)
+        .collect();
+    cards.retain(|card| later.iter().all(|next| next["card"]["id"] != card["id"]));
+    let mut card = one_card(cards, asked, run);
+    if let Some(card) = card.as_mut().filter(|card| card["kind"] != "confirm")
+        && !later.is_empty()
+    {
+        let names: Vec<String> = later
+            .iter()
+            .filter_map(|next| next["chooseFrom"]["query"].as_str())
+            .map(|query| format!("\"{query}\""))
+            .collect();
+        let detail = card["detail"].as_str().unwrap_or_default();
+        card["detail"] = json!(format!(
+            "{detail} Then I'll ask about {}.",
+            names.join(" and ")
+        ));
+    }
+    Done::Executed(card)
 }
 
 /// The turn of a step that was agreed to, kept as `submit` keeps one, unless the conversation was forgotten meanwhile.
@@ -612,6 +709,8 @@ fn carry_out(id: &str, pending: &Pending, machine: &Machine) -> Value {
         _ => &Value::Null,
     };
     let run = machine.run(&context, machine.read_only_now, settings);
+    let private_session = (machine.private_now)();
+    lock(machine.clipboard).set_private(private_session);
     let before = machine.revisions();
     let done = if machine.ticket.ended() {
         Done::Stopped
@@ -620,6 +719,10 @@ fn carry_out(id: &str, pending: &Pending, machine: &Machine) -> Value {
     } else {
         pending.run(&run, machine.turns)
     };
+    // "copy that" after a model in the cloud answered means that answer.
+    if let (Pending::Write(job), Done::Executed(Some(card))) = (pending, &done) {
+        writing::answered(job, card, machine);
+    }
     let answer = match done {
         Done::Executed(card) => {
             let card = if machine.keep(before) {

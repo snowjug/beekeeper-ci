@@ -854,6 +854,11 @@ export function bootstrap(mainDir: string): AppContext {
   } catch (error) {
     logger.warn('The last conversation could not be brought back', failureForLog(error));
   }
+  // As with shell.openExternal above, a test run starts no browser unless it asks for the real one.
+  const openInBrowser =
+    e2e && process.env['BEEKEEPER_E2E_BROWSER'] !== '1'
+      ? () => Promise.resolve(true)
+      : createBrowserOpener({ logger, exists: (path) => nodeFs.exists(path) }).open;
   const services: CommandServices = {
     system,
     weather,
@@ -875,11 +880,7 @@ export function bootstrap(mainDir: string): AppContext {
       startCapture: (source) => void features?.studio.capture(source),
       openCaptureStudio: (shot) => void features?.studio.openFile(shot, 'voice'),
       startDictation: () => features?.dictation.toggle('voice'),
-      // As with shell.openExternal above, a test run starts no browser unless it asks for the real one.
-      openInBrowser:
-        e2e && process.env['BEEKEEPER_E2E_BROWSER'] !== '1'
-          ? () => Promise.resolve(true)
-          : createBrowserOpener({ logger, exists: (path) => nodeFs.exists(path) }).open,
+      openInBrowser,
       logger,
     }),
     // Late-bound: the Queen is made once the IPC router exists.
@@ -1028,6 +1029,7 @@ export function bootstrap(mainDir: string): AppContext {
     timers,
     confirmations,
     stop,
+    openInBrowser,
     speech,
     audit: guardianCore.audit,
     models,

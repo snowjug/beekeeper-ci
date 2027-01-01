@@ -293,9 +293,22 @@ fn serve<B: Board>(copies: Receiver<Copy>, open: impl Fn() -> Option<B>) {
             }
             _ => (false, None),
         };
+        if reply.0 {
+            note_own();
+        }
         let _ = done.send(reply);
     }
 }
+
+/// This app's copies name no window to Windows (arboard opens the clipboard with none): their number is noted, so that
+/// they are told from another program's.
+#[cfg(windows)]
+fn note_own() {
+    crate::windows_clipboard::copied();
+}
+
+#[cfg(not(windows))]
+fn note_own() {}
 
 fn owner() -> Sender<Copy> {
     let (sender, receiver) = channel::<Copy>();

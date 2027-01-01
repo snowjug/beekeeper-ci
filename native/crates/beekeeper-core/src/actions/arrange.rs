@@ -15,18 +15,9 @@ const MOST: usize = 40;
 pub(super) fn arrange(slots: &Value, run: &Run) -> Outcome {
     // "show desktop" is done as a key of the keyboard is, whatever Settings > Tools says, and can be put back.
     let everywhere = slots["action"] == "desktop";
+    // Putting back moves only what is still kept, and what was kept before a switch-off is forgotten with it.
     if !run.arrange_on && !everywhere && slots["action"] != "undo" {
-        let card = run.status(
-            "warning",
-            "app",
-            "Arranging windows is off",
-            Some("Turn it on in Settings > Tools to move and size windows by voice."),
-        );
-        return Outcome {
-            cards: vec![card],
-            speech: Some("Arranging windows is off.".to_string()),
-            ..Outcome::default()
-        };
+        return switched_off(run);
     }
     if let Some(refused) = run.refused_now() {
         return refused;
@@ -67,6 +58,10 @@ pub(super) fn arrange(slots: &Value, run: &Run) -> Outcome {
     if let Some(refused) = run.refused_now() {
         return refused;
     }
+    // Switched off meanwhile: a record made now would outlive the switch.
+    if !everywhere && !(run.switch_on)("windows") {
+        return switched_off(run);
+    }
     let what = match operation["kind"].as_str() {
         Some("snap") => "Snapped",
         Some("monitor") => "Moved",
@@ -93,6 +88,20 @@ pub(super) fn arrange(slots: &Value, run: &Run) -> Outcome {
         Err(error) => return run.failure("arrange windows", &error),
     };
     noting(outcome, &missing)
+}
+
+fn switched_off(run: &Run) -> Outcome {
+    let card = run.status(
+        "warning",
+        "app",
+        "Arranging windows is off",
+        Some("Turn it on in Settings > Tools to move and size windows by voice."),
+    );
+    Outcome {
+        cards: vec![card],
+        speech: Some("Arranging windows is off.".to_string()),
+        ..Outcome::default()
+    }
 }
 
 /// The names of programs, as a sentence says them.

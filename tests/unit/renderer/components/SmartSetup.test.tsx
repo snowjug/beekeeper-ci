@@ -116,6 +116,12 @@ describe('the setup of the smart answers', () => {
     expect(llm.act).toHaveBeenCalledWith({ removeLimit: true });
   });
 
+  it('takes away the limit of a provider of the Electron app that has no card here', async () => {
+    const { llm, user } = await shown({ chosen: 'openrouter', limit: 5 });
+    await user.click(screen.getByRole('button', { name: 'Remove limit' }));
+    expect(llm.act).toHaveBeenCalledWith({ removeLimit: true });
+  });
+
   it('says where a saved model of Ollama’s cloud sends the questions, and offers to keep them here', async () => {
     await shown({ chosen: 'ollama', ollama: ['llama3.2'], ollamaModel: 'gpt-oss:120b-cloud' });
     expect(

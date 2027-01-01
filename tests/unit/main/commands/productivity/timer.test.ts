@@ -151,6 +151,7 @@ describe('adding time to a timer', () => {
       'add a 5 minute timer',
       'add a 5 minute timer to make tea',
       'add a timer for 5 minutes to make tea',
+      'add a countdown for 5 minutes to make tea',
       'add 5 minutes to a timer called tea',
     ]) {
       expect(timerCommand.match(normalizeInput(words), h.parseContext([])), words).not.toBeNull();

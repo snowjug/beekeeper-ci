@@ -24,6 +24,16 @@ describe('normalizeInput', () => {
     ['what’s the date', "what's the date"],
     ['open spotify for me', 'open spotify'],
     ['', ''],
+    // "Bray browser" is Brave only where a browser is opened, closed or named as the place.
+    ['Hey Beekeeper, open bray browser', 'open brave browser'],
+    ['can you close the braves browser', 'close the brave browser'],
+    ['open you tube and bray browser', 'open youtube and brave browser'],
+    ['open bray browser and go to github', 'open brave browser and go to github'],
+    ['search cats in bray browser', 'search cats in brave browser'],
+    ['bray browser', 'brave browser'],
+    ['search for "open bray browser"', 'search for "open bray browser"'],
+    ['search for "how to open bray browser"', 'search for "how to open bray browser"'],
+    ['find notes about how to open bray browser', 'find notes about how to open bray browser'],
   ])('normalises %j to %j', (raw, expected) => {
     expect(normalizeInput(raw).text).toBe(expected);
   });

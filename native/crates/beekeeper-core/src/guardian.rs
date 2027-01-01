@@ -54,7 +54,7 @@ pub fn access(settings: &Value, names: &[String]) -> Option<Access> {
 }
 
 /// "C:\Program Files\Notepad\Notepad.EXE" -> "notepad".
-fn program(value: &str) -> String {
+pub(crate) fn program(value: &str) -> String {
     let base = value.trim().rsplit(['\\', '/']).next().unwrap_or_default();
     let base = base.to_lowercase();
     base.strip_suffix(".exe").unwrap_or(&base).to_string()
@@ -110,6 +110,15 @@ fn is_control_panel(title: &str) -> bool {
 /// Whether the window of `app` with `title` is one that is never touched. A rule with words of a title that cannot be
 /// read, or not in full (`title_cut`), holds: it only makes things stricter.
 pub fn off_limits(settings: &Value, app: &str, title: &str, title_cut: bool) -> bool {
+    ruled_out(settings, app, title, title_cut, &["never"])
+}
+
+/// `off_limits`, where the rules that say "ask" hold too: for what is done with no question to put (a copy is kept).
+pub(crate) fn held_back(settings: &Value, app: &str, title: &str, title_cut: bool) -> bool {
+    ruled_out(settings, app, title, title_cut, &["never", "ask"])
+}
+
+fn ruled_out(settings: &Value, app: &str, title: &str, title_cut: bool, holds: &[&str]) -> bool {
     let name = program(app);
     if is_blocked(&name) {
         return true;
@@ -118,7 +127,10 @@ pub fn off_limits(settings: &Value, app: &str, title: &str, title_cut: bool) -> 
     let control_panel = name == "explorer" && is_control_panel(&title);
     let rules = settings["guardian"]["appRules"].as_array();
     rules.into_iter().flatten().any(|rule| {
-        if rule["access"] != "never" {
+        if !rule["access"]
+            .as_str()
+            .is_some_and(|access| holds.contains(&access))
+        {
             return false;
         }
         let ruled = rule["app"].as_str().unwrap_or_default();

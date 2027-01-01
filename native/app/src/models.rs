@@ -5,7 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::Platform as _;
 use beekeeper_core::llm::{self, Provider};
@@ -14,7 +14,7 @@ use beekeeper_core::packs::Packs;
 use beekeeper_core::setup::{self, Choice};
 use beekeeper_core::smart::{self, guard};
 use beekeeper_platform::keys::KeyStore;
-use beekeeper_platform::llm_server::{LlmServer, Stopper, unpack};
+use beekeeper_platform::llm_server::{LlmServer, Stopper, graphics, unpack};
 use beekeeper_platform::{Https, KeyCheck, SystemPlatform, check_key, ollama_models};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
@@ -27,6 +27,8 @@ use crate::shell::{self, Shell};
 const PATIENCE: Duration = Duration::from_secs(600);
 /// How often a running server is looked at.
 const WATCH: Duration = Duration::from_secs(5);
+/// How often an idle model on this PC reads ahead again.
+const WARM: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Default)]
 struct Server {
@@ -40,6 +42,10 @@ struct Server {
     closing: bool,
     /// How many servers have been started: the watch of an earlier one ends.
     loads: u64,
+    /// The running one uses the graphics card.
+    on_graphics: bool,
+    /// One on the graphics card ended by itself: the processor runs the model from then on.
+    no_graphics: bool,
 }
 
 struct Local {
@@ -92,8 +98,8 @@ impl Local {
         }
     }
 
-    /// Unpacks the server anew from its checked archive, and starts it.
-    fn start(&self) -> Result<LlmServer, String> {
+    /// Unpacks the server anew from its checked archive: its program, and the model's file.
+    fn unpacked(&self) -> Result<(PathBuf, PathBuf), String> {
         let folder = self.folder().ok_or("The model is not downloaded.")?;
         let archive = &self.model.pack.files[0];
         let runtime = folder.join(format!("runtime-{}", &archive.sha256[..8]));
@@ -104,15 +110,19 @@ impl Local {
             &runtime,
         )
         .map_err(|error| error.to_string())?;
-        let program = runtime.join(&self.model.server);
-        LlmServer::start(&program, &folder.join(&self.model.file))
-            .map_err(|error| error.to_string())
+        Ok((
+            runtime.join(&self.model.server),
+            folder.join(&self.model.file),
+        ))
     }
 }
 
 /// Until another server is started or the choice ends this one: one that ends on its own (short of memory, or ended by
-/// another program) shows so in an open setup, and the next request starts it again (`providers`).
+/// another program) shows so in an open setup, and the next request starts it again (`providers`). On mains power it
+/// reads ahead again every so often, so that the system does not page it out and the first request after an idle hour is
+/// as quick as any.
 fn watch(app: &AppHandle, local: &Local, load: u64) {
+    let mut warmed = Instant::now();
     loop {
         std::thread::sleep(WATCH);
         let mut server = lock(&local.server);
@@ -127,25 +137,49 @@ fn watch(app: &AppHandle, local: &Local, load: u64) {
             shell::on_main(app, tell);
             return;
         }
+        if warmed.elapsed() < WARM {
+            continue;
+        }
+        let may_act = guard::may_act(&app.state::<Shell>().settings());
+        let post = smart::warm_up(&local.provider(running), may_act);
+        drop(server);
+        warmed = Instant::now();
+        let platform = app.state::<SystemPlatform>();
+        if platform.battery().is_ok_and(|battery| battery.on_ac) {
+            let _ = platform.post_lines(&post, &mut |_| true);
+        }
     }
 }
 
-/// Starts the server and waits until it is ready; None when the choice changed meanwhile.
+/// Starts the server and waits until it is ready; None when the choice changed meanwhile. A discrete graphics card
+/// with room for the model runs it; the processor does where there is none, or the server does not come up on it.
 fn load(app: &AppHandle, local: &Local) -> Result<Option<LlmServer>, String> {
-    let mut server = local.start()?;
-    {
-        let mut state = lock(&local.server);
-        if state.closing || !wanted(&app.state::<Shell>().settings()) {
-            return Ok(None);
+    let (program, model) = local.unpacked()?;
+    let needed = local.model.pack.files[1].bytes / (1024 * 1024) + 800;
+    let mut device = if lock(&local.server).no_graphics {
+        None
+    } else {
+        graphics(&program, needed)
+    };
+    loop {
+        let mut server = LlmServer::start(&program, &model, device.as_deref())
+            .map_err(|error| error.to_string())?;
+        {
+            let mut state = lock(&local.server);
+            if state.closing || !wanted(&app.state::<Shell>().settings()) {
+                return Ok(None);
+            }
+            state.loading = Some(server.stopper());
+            state.on_graphics = device.is_some();
         }
-        state.loading = Some(server.stopper());
-    }
-    let ready = server.wait_ready(PATIENCE);
-    // Taken by `follow` or `stop`, which ended it while it loaded (c-adv 065009 F4).
-    match lock(&local.server).loading.take() {
-        None => Ok(None),
-        Some(_) if ready => Ok(Some(server)),
-        Some(_) => Err("The model server did not start.".to_string()),
+        let ready = server.wait_ready(PATIENCE);
+        // Taken by `follow` or `stop`, which ended it while it loaded (c-adv 065009 F4).
+        match lock(&local.server).loading.take() {
+            None => return Ok(None),
+            Some(_) if ready => return Ok(Some(server)),
+            Some(_) if device.is_some() => device = None,
+            Some(_) => return Err("The model server did not start.".to_string()),
+        }
     }
 }
 
@@ -410,6 +444,7 @@ impl Models {
             let running = server.running.as_mut()?;
             if !running.running() {
                 server.running = None;
+                server.no_graphics |= server.on_graphics;
                 ended = true;
                 return None;
             }

@@ -17,6 +17,7 @@ import type { SettingsStore } from './services/settingsStore';
 import type { TimersServiceImpl } from './services/timers';
 import type { NotesService } from './commands/types';
 import type { HotkeyManager } from './hotkeys';
+import type { BrowserOpener } from './system/browsers';
 import type { TrayController } from './tray';
 import type { UpdateController } from './updater';
 import type { AssistantController } from './windows/assistantController';
@@ -57,6 +58,8 @@ export interface AppContext {
   confirmations: ConfirmationServiceImpl;
   /** The emergency stop: Esc, "stop" and the Stop buttons all end up here. */
   stop: EmergencyStop;
+  /** Opens an address in a browser that was named; false when it is not on this PC or did not start. */
+  openInBrowser: BrowserOpener['open'];
   /** Whether the bar is speaking, as it tells: what a stop that interrupts speech counts. */
   speech: SpeechActivity;
   /** Guardian's audit log, opened on first use. */

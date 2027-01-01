@@ -52,6 +52,19 @@ describe('adding notes', () => {
     expect(found.cards[0]).toMatchObject({ kind: 'notes', total: 1 });
   });
 
+  it('finds a note by the words that were said, a browser named as the place among them', async () => {
+    const h = createHarness();
+    await execute(h, notesCommand, 'take a note how to open Bray browser');
+    await execute(h, notesCommand, 'take a note check the tabs in Bray browser');
+    for (const words of [
+      'find notes about how to open Bray browser',
+      'find notes about tabs in Bray browser',
+    ]) {
+      const found = await execute(h, notesCommand, words);
+      expect(found.cards[0], words).toMatchObject({ kind: 'notes', total: 1 });
+    }
+  });
+
   it('asks what to write and takes the next message as the note', async () => {
     const h = createHarness();
     const question = await execute(h, notesCommand, 'take a note');

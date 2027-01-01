@@ -9,6 +9,8 @@
     'assistant:cancelPending',
     'assistant:cardAction',
     'focus:programs',
+    'clipboard:status',
+    'clipboard:clear',
     'app:openExternal',
     'app:copyText',
     'capture:start',

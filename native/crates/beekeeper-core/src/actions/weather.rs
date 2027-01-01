@@ -741,9 +741,9 @@ pub(super) fn today(run: &Run) -> Option<(String, String)> {
 
 pub(super) fn weather(slots: &Value, run: &Run) -> Outcome {
     let forecast = match forecast(run, slots["place"].as_str()) {
+        // Esc, "stop" or a newer request ended it: nothing is shown or said, and that is no failure to tell.
+        _ if run.ticket.ended() => return Outcome::default(),
         Ok(forecast) => forecast,
-        // Esc, "stop" or a newer request ended it: that is no failure to tell.
-        Err(_) if run.ticket.ended() => return Outcome::default(),
         Err(error) => return failed(error, slots, run),
     };
     let Some((focus, day)) =

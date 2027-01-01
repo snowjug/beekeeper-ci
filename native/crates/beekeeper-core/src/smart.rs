@@ -211,6 +211,11 @@ impl Reply {
         self.cut_short
     }
 
+    /// What it has written so far, its thinking too.
+    pub fn said(&self) -> &str {
+        &self.content
+    }
+
     /// The calls that are whole, in the order the model said them: one whose arguments are still to come holds back
     /// those after it, as several calls may be streamed in turns.
     fn complete(&mut self) -> Vec<(String, Value)> {

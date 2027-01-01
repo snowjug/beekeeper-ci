@@ -111,12 +111,14 @@ fn right(case: &Case, got: &[(String, Value)]) -> bool {
 
 /// The requests that the instant path reads nothing in go to the model at `BEEKEEPER_SMART_URL` (the app's llama-server
 /// or another OpenAI-compatible address), as the app sends them: how often it calls what was meant, and how long until
-/// the first call. Nothing is done. Not run without that address.
+/// the first call. Nothing is done. Not run without that address. With `BEEKEEPER_SMART_ALL` set every request goes to
+/// the model, to compare models.
 #[test]
 fn the_smart_path_reads_what_the_instant_path_does_not() {
     let Ok(url) = std::env::var("BEEKEEPER_SMART_URL") else {
         return;
     };
+    let all = std::env::var_os("BEEKEEPER_SMART_ALL").is_some();
     let provider = Provider {
         id: "local".into(),
         base_url: url,
@@ -138,6 +140,7 @@ fn the_smart_path_reads_what_the_instant_path_does_not() {
     let mut score: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
     let mut missed = Vec::new();
     let mut first_calls = Vec::new();
+    let mut replies = Vec::new();
     let (mut asked, mut read_right) = (0, 0);
     for case in &cases {
         let instant = read(&case.say);
@@ -147,7 +150,7 @@ fn the_smart_path_reads_what_the_instant_path_does_not() {
             entry.0 += 1;
         }
         // Only what no command reads reaches a model.
-        if !instant.is_empty() {
+        if !instant.is_empty() && !all {
             continue;
         }
         let post = smart::request(
@@ -180,6 +183,7 @@ fn the_smart_path_reads_what_the_instant_path_does_not() {
         let whole = started.elapsed();
         assert!(ok(&status), "{:?}: {status:?}", case.say);
         asked += 1;
+        replies.push(whole);
         if right(case, &got) {
             entry.1 += 1;
             read_right += 1;
@@ -193,18 +197,26 @@ fn the_smart_path_reads_what_the_instant_path_does_not() {
         }
     }
     first_calls.sort();
-    let at = |share: usize| {
-        first_calls
-            .get(first_calls.len().saturating_sub(1) * share / 100)
+    replies.sort();
+    let of = |times: &[Duration], share: usize| {
+        times
+            .get(times.len().saturating_sub(1) * share / 100)
             .copied()
             .unwrap_or_default()
     };
+    let at = |share: usize| of(&first_calls, share);
     println!("first call: p50 {:?}, p95 {:?}", at(50), at(95));
+    let (whole50, whole95) = (of(&replies, 50), of(&replies, 95));
+    println!("whole answer: p50 {whole50:?}, p95 {whole95:?}");
     for (lang, (instant, model, total)) in &score {
-        println!(
-            "{lang}: {instant}/{total} instantly, {model} more by the model: {}%",
-            (instant + model) * 100 / total
-        );
+        if all {
+            println!("{lang}: {model}/{total} by the model alone, {instant} instantly");
+        } else {
+            println!(
+                "{lang}: {instant}/{total} instantly, {model} more by the model: {}%",
+                (instant + model) * 100 / total
+            );
+        }
     }
     println!("missed by the model:\n{}", missed.join("\n"));
     // The floors are well under what Qwen3-1.7B measured (52% of the misses; a first call in seconds under load).

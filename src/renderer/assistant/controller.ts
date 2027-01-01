@@ -1,3 +1,4 @@
+import type { BrowserId } from '@shared/browsers';
 import type { Bridge } from '@shared/ipc/bridge';
 import type {
   Appearance,
@@ -808,8 +809,10 @@ export class AssistantController {
     showToast({ title: 'Copied to clipboard', tone: 'success', durationMs: 1800 });
   }
 
-  async openUrl(url: string): Promise<void> {
-    const ok = await this.bridge.invoke('app:openExternal', { url }).catch(() => false);
+  async openUrl(url: string, browser?: BrowserId): Promise<void> {
+    const ok = await this.bridge
+      .invoke('app:openExternal', browser === undefined ? { url } : { url, browser })
+      .catch(() => false);
     if (!ok) showToast({ title: "I couldn't open that link", tone: 'warning' });
   }
 

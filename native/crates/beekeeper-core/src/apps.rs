@@ -2,6 +2,7 @@
 //! `decideLaunch` of `open-app.ts`). The names that people say for apps, the known sites and the Windows built-ins are
 //! generated from the TypeScript.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -66,6 +67,45 @@ impl InstalledApp {
 pub struct AppMatch {
     pub app: InstalledApp,
     pub score: f64,
+}
+
+/// What an app starts, by which its windows are found and the app of a program is told (`leadOfShortcut` of
+/// `system/apps.ts`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Started {
+    /// The program's file name, lower case and without ".exe".
+    pub program: String,
+    /// The app is not the program itself but something that the program opens: a web app, a folder or a document.
+    pub content: bool,
+    /// What it runs is in its arguments (a shell, Explorer, a script host), so it is not taken for the program.
+    pub hidden: bool,
+}
+
+impl Started {
+    /// An app that is the program itself.
+    pub fn itself(program: impl Into<String>) -> Self {
+        Self {
+            program: program.into(),
+            content: false,
+            hidden: false,
+        }
+    }
+}
+
+/// The program whose windows a built-in app shows (`builtinApps.ts`); none where another program draws them, or where it
+/// is a place of Explorer.
+pub fn builtin_started(app: &InstalledApp) -> Option<Started> {
+    if app.kind != AppKind::Builtin {
+        return None;
+    }
+    let program = match app.target.as_str() {
+        // These only hand over to the app whose windows show.
+        "calc.exe" => "calculatorapp",
+        "ms-settings:" => "systemsettings",
+        "cmd.exe" | "powershell.exe" | "control.exe" => return None,
+        target => target.strip_suffix(".exe")?,
+    };
+    Some(Started::itself(program))
 }
 
 #[derive(Debug, Deserialize)]
@@ -357,39 +397,233 @@ pub fn rank_apps(query: &str, apps: &[InstalledApp], limit: usize) -> Vec<AppMat
         return Vec::new();
     }
     let hits = match_aliases(&variants, true);
-    let score = |app: &InstalledApp| {
-        let said = variants
-            .iter()
-            .map(|variant| score_name(variant, &app.key))
-            .fold(0.0, f64::max);
-        hits.iter().fold(said, |best, (alias, exact)| {
-            let factor = if *exact { 0.98 } else { 0.9 };
-            alias
-                .names
-                .iter()
-                .map(|name| factor * score_name(name, &app.key))
-                .fold(best, f64::max)
-        })
-    };
     let mut matches: Vec<AppMatch> = apps
         .iter()
         .filter_map(|app| {
-            let score = score(app);
+            let score = score_app(&variants, &hits, app);
             (score >= MIN_APP_SCORE).then(|| AppMatch {
                 app: app.clone(),
                 score,
             })
         })
         .collect();
-    matches.sort_by(|a, b| {
-        b.score
-            .total_cmp(&a.score)
-            .then_with(|| (a.app.kind as u8).cmp(&(b.app.kind as u8)))
-            .then_with(|| a.app.key.chars().count().cmp(&b.app.key.chars().count()))
-            .then_with(|| a.app.key.cmp(&b.app.key))
-    });
+    matches.sort_by(by_rank);
     matches.truncate(limit.clamp(1, 25));
     matches
+}
+
+/// How well an app answers a name: by its own, or by the names of the aliases that the name hit.
+fn score_app(variants: &[String], hits: &[(&Alias, bool)], app: &InstalledApp) -> f64 {
+    let said = variants
+        .iter()
+        .map(|variant| score_name(variant, &app.key))
+        .fold(0.0, f64::max);
+    hits.iter().fold(said, |best, (alias, exact)| {
+        let factor = if *exact { 0.98 } else { 0.9 };
+        alias
+            .names
+            .iter()
+            .map(|name| factor * score_name(name, &app.key))
+            .fold(best, f64::max)
+    })
+}
+
+/// The best first.
+fn by_rank(a: &AppMatch, b: &AppMatch) -> Ordering {
+    b.score
+        .total_cmp(&a.score)
+        .then_with(|| (a.app.kind as u8).cmp(&(b.app.kind as u8)))
+        .then_with(|| a.app.key.chars().count().cmp(&b.app.key.chars().count()))
+        .then_with(|| a.app.key.cmp(&b.app.key))
+}
+
+/// Without one ".exe" at its end, in any case.
+fn without_exe(name: &str) -> &str {
+    match name.len().checked_sub(4) {
+        Some(at) if name.is_char_boundary(at) && name[at..].eq_ignore_ascii_case(".exe") => {
+            &name[..at]
+        }
+        _ => name,
+    }
+}
+
+/// What a program is told by: its name in lower case, without ".exe" (`programIdentity`).
+pub fn program_identity(name: &str) -> String {
+    without_exe(name.trim()).to_lowercase()
+}
+
+/// The name that a program is kept by: that of its file without ".exe", unless the shorter one would name another file
+/// (`programNameOfFile`).
+pub fn program_name_of_file(file: &str) -> &str {
+    let stem = without_exe(file);
+    if program_identity(stem) == stem.to_lowercase() {
+        stem
+    } else {
+        file
+    }
+}
+
+/// Whether a window of the program `window` (its file's name without ".exe") is one of the program `name`.
+pub fn same_program(name: &str, window: &str) -> bool {
+    name.chars().any(char::is_alphanumeric) && program_identity(name) == window.to_lowercase()
+}
+
+/// The aliases whose apps show their windows as this program (`aliasesRunningAs`).
+fn aliases_running_as(program: &str) -> Vec<&'static Alias> {
+    ALIASES
+        .iter()
+        .filter(|alias| alias.processes.iter().any(|one| one == program))
+        .collect()
+}
+
+static IN_BRACKETS: LazyLock<Regex> = LazyLock::new(|| regex(r"\([^()]*\)\s*$"));
+static NAME_QUALIFIERS: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"(?: (?:\d+|x64|x86|arm64|bit))+$"));
+
+/// Whether the app is one of these apps itself, with no more than a version or a build after its name, and not something
+/// else that starts their programs: "Chrome Remote Desktop" is not Chrome (`isNameOfApp`).
+fn is_name_of(app: &InstalledApp, aliases: &[&Alias]) -> bool {
+    let bare = normalize_app_name(&IN_BRACKETS.replace(&app.name, ""));
+    let office = bare.strip_prefix("microsoft office ").unwrap_or(&bare);
+    let bare = NAME_QUALIFIERS.replace(office, "");
+    aliases.iter().any(|alias| {
+        alias
+            .names
+            .iter()
+            .any(|name| *name == app.key || *name == bare)
+    })
+}
+
+/// How many apps a name or a program is looked for among (`APP_LOOKUP_LIMIT`).
+const WORKSPACE_LOOKUP: usize = 8;
+
+/// The installed apps that start `program`, told by what each starts and not by what it is called, the one whose name
+/// also fits it first (`findAppsByProgram`).
+fn apps_starting(
+    program: &str,
+    apps: &[InstalledApp],
+    started: &dyn Fn(&InstalledApp) -> Option<Started>,
+) -> Vec<AppMatch> {
+    let lower = program.trim().to_lowercase();
+    let wanted = program_name_of_file(&lower);
+    if wanted.is_empty() {
+        return Vec::new();
+    }
+    let aliases = aliases_running_as(wanted);
+    let starts = |app: &InstalledApp| match app.kind {
+        AppKind::Packaged => aliases.iter().any(|alias| alias.names.contains(&app.key)),
+        kind => started(app).is_some_and(|told| {
+            told.program == wanted
+                && !told.content
+                && !told.hidden
+                && (kind == AppKind::Builtin || aliases.is_empty() || is_name_of(app, &aliases))
+        }),
+    };
+    let variants = query_variants(wanted);
+    let hits: Vec<(&Alias, bool)> = aliases.iter().map(|alias| (*alias, true)).collect();
+    let mut matches: Vec<AppMatch> = apps
+        .iter()
+        .filter(|&app| starts(app))
+        .map(|app| AppMatch {
+            app: app.clone(),
+            score: score_app(&variants, &hits, app).max(MIN_APP_SCORE),
+        })
+        .collect();
+    matches.sort_by(by_rank);
+    matches.truncate(WORKSPACE_LOOKUP);
+    matches
+}
+
+/// Whether a shortcut that a name found starts its program and is not that app (`isSubstitute`).
+fn is_substitute(
+    query: &str,
+    app: &InstalledApp,
+    started: &dyn Fn(&InstalledApp) -> Option<Started>,
+) -> bool {
+    if app.kind != AppKind::Shortcut {
+        return false;
+    }
+    let Some(told) = started(app) else {
+        return false;
+    };
+    // Chrome and Edge start their web apps through a helper of theirs ("chrome_proxy").
+    let program = told.program.strip_suffix("_proxy").unwrap_or(&told.program);
+    let lower = query.trim().to_lowercase();
+    let known = match_aliases(&query_variants(query), true)
+        .into_iter()
+        .any(|(alias, exact)| exact && alias.processes.iter().any(|one| one == program));
+    if program != program_name_of_file(&lower) && !known {
+        return false;
+    }
+    if told.content {
+        return true;
+    }
+    let aliases = aliases_running_as(program);
+    !aliases.is_empty() && !query_variants(query).contains(&app.key) && !is_name_of(app, &aliases)
+}
+
+/// What a name of an app of a workspace comes to.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Named {
+    One(InstalledApp),
+    /// More than one app comes to it, or none comes close enough.
+    Unclear,
+    Missing,
+}
+
+/// The one of the apps that start `program` that is meant (`startedBy`).
+fn started_by(program: &str, starting: &[AppMatch]) -> Named {
+    if starting.is_empty() {
+        return Named::Missing;
+    }
+    match decide_launch(program, starting) {
+        Decision::Launch(found) => Named::One(found.app.clone()),
+        _ if starting.len() == 1 => Named::Missing,
+        _ => Named::Unclear,
+    }
+}
+
+/// The app that a name in a workspace is, and may be opened for it: the app that starts the program of that name, else
+/// the one that the name is clearly of, never a shortcut that only starts its program (`appNamed`).
+pub fn app_named(
+    name: &str,
+    apps: &[InstalledApp],
+    started: &dyn Fn(&InstalledApp) -> Option<Started>,
+) -> Named {
+    match started_by(name, &apps_starting(name, apps, started)) {
+        Named::Missing => {}
+        found => return found,
+    }
+    let named: Vec<AppMatch> = rank_apps(name, apps, WORKSPACE_LOOKUP)
+        .into_iter()
+        .filter(|found| !is_substitute(name, &found.app, started))
+        .collect();
+    match decide_launch(name, &named) {
+        Decision::Launch(found) => Named::One(found.app.clone()),
+        Decision::Choose(_) => Named::Unclear,
+        _ => Named::Missing,
+    }
+}
+
+/// The name that the person knows a program by, that was seen in a window: that of the app that starts it, when the name
+/// comes to the same app again; none otherwise (`knownAs`).
+pub fn name_of_program(
+    program: &str,
+    apps: &[InstalledApp],
+    started: &dyn Fn(&InstalledApp) -> Option<Started>,
+) -> Option<String> {
+    let starting = apps_starting(program, apps, started);
+    let app = match started_by(program, &starting) {
+        Named::One(app) => app,
+        // The only one that starts it, however little its name says of the program: the window was seen.
+        Named::Missing => starting.into_iter().next()?.app,
+        Named::Unclear => return None,
+    };
+    started(&app)?;
+    match app_named(&app.name, apps, started) {
+        Named::One(again) if again.target == app.target => Some(app.name),
+        _ => None,
+    }
 }
 
 /// The names that sites are known by, for the recogniser's hot words.

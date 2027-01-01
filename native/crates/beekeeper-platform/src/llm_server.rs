@@ -1,7 +1,7 @@
 //! The app's own language model server: llama.cpp's `llama-server`, unpacked from its pinned archive, run hidden on this
 //! PC alone with a key of its own, on a port that it picks and then names, and ended with the app.
 
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, BufRead, BufReader, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
@@ -10,6 +10,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use beekeeper_core::download::verified;
+use beekeeper_core::local_model::pick_gpu;
 
 /// The system's `tar`, which on Windows reads zip archives as well.
 fn tar() -> PathBuf {
@@ -58,11 +59,35 @@ pub fn unpack(archive: &Path, bytes: u64, sha256: &str, into: &Path) -> io::Resu
     std::fs::rename(partial, into)
 }
 
+/// The graphics card that should run the model, as the server lists its devices (`pick_gpu`); none when it does not
+/// answer in time.
+pub fn graphics(server: &Path, needed_mib: u64) -> Option<String> {
+    let mut child = hidden(&mut Command::new(server))
+        .arg("--list-devices")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut out = child.stdout.take()?;
+    let (said, listed) = channel();
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = out.read_to_string(&mut text);
+        let _ = said.send(text);
+    });
+    let listed = listed.recv_timeout(Duration::from_secs(30));
+    let _ = child.kill();
+    let _ = child.wait();
+    pick_gpu(&listed.ok()?, needed_mib)
+}
+
 /// What the server is started with: on this PC alone, on a port that it picks itself, tool calls in the model's own
-/// template (`--jinja`), no "thinking" before an answer, and no busy waiting for work. Its key is not among them: other
-/// users of this PC can read a command line.
-fn arguments(model: &Path) -> Vec<String> {
-    [
+/// template (`--jinja`), no "thinking" before an answer, no busy waiting for work, and on the graphics card `device`
+/// where one was picked (the processor else; macOS keeps its own choice). Its key is not among them: other users of
+/// this PC can read a command line.
+fn arguments(model: &Path, device: Option<&str>) -> Vec<String> {
+    let mut arguments: Vec<String> = [
         "-m",
         &model.to_string_lossy(),
         "--host",
@@ -79,9 +104,18 @@ fn arguments(model: &Path) -> Vec<String> {
         "1",
         "--poll",
         "0",
+        // The prompts kept for when another kind of prompt takes the only slot; llama-server's default is 8 GB.
+        "--cache-ram",
+        "1024",
     ]
     .map(String::from)
-    .to_vec()
+    .to_vec();
+    match device {
+        Some(device) => arguments.extend(["--device", device, "-ngl", "99"].map(String::from)),
+        None if cfg!(target_os = "macos") => {}
+        None => arguments.extend(["--device", "none"].map(String::from)),
+    }
+    arguments
 }
 
 /// A key that only this run of the app and its server know.
@@ -147,10 +181,10 @@ pub struct LlmServer {
 }
 
 impl LlmServer {
-    pub fn start(server: &Path, model: &Path) -> io::Result<Self> {
+    pub fn start(server: &Path, model: &Path, device: Option<&str>) -> io::Result<Self> {
         let key = new_key()?;
         let mut child = hidden(&mut Command::new(server))
-            .args(arguments(model))
+            .args(arguments(model, device))
             .env("LLAMA_API_KEY", &key)
             .stdin(Stdio::null())
             .stdout(Stdio::null())

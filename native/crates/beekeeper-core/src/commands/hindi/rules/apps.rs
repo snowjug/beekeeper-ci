@@ -173,8 +173,9 @@ fn is_browser_word(u: &Utterance, at: usize) -> bool {
         .is_some_and(|token| matches!(token.text.as_str(), "browser" | "ब्राउज़र" | "ब्राउजर"))
 }
 
-/// The first browser that a place follows ("brave mein", "edge browser par"), and the words without the two.
-fn placed_in(u: &Utterance) -> Option<(&str, Utterance)> {
+/// The first browser that a place follows ("brave mein", "edge browser par"): where it was said, its name, and the
+/// words without the two.
+fn placed_in(u: &Utterance) -> Option<(usize, &str, Utterance)> {
     let after = |at: usize| at + if is_browser_word(u, at + 1) { 2 } else { 1 };
     let (at, browser) = u.toks.iter().enumerate().find_map(|(at, token)| {
         let browser = browser_of(token)?;
@@ -182,7 +183,7 @@ fn placed_in(u: &Utterance) -> Option<(&str, Utterance)> {
     })?;
     let toks = u.toks[..at].iter().chain(&u.toks[after(at) + 1..]);
     let toks = toks.cloned().collect();
-    Some((browser, Utterance { toks }))
+    Some((at, browser, Utterance { toks }))
 }
 
 /// What `rule` reads of the words without "<browser> mein/par", in that browser; else what it reads of all of them.
@@ -191,7 +192,7 @@ fn in_browser(u: &Utterance, rule: fn(&Utterance) -> Option<String>) -> Option<S
         return rule(&rest).map(|read| format!("{read} in {browser}"));
     }
     // The first browser that a place follows: "firefox ke features chrome mein …" is Chrome.
-    let Some((browser, rest)) = placed_in(u) else {
+    let Some((_, browser, rest)) = placed_in(u) else {
         return rule(u);
     };
     match rule(&rest) {
@@ -415,14 +416,20 @@ fn is_engine(token: &Tok) -> bool {
 }
 
 /// "youtube kholo aur github.com chalao", "google kholo aur notepad kholo": two things to open. As said it would be a
-/// search of the first site ("youtube …"), so it is read as the openings, which are done in turn.
+/// search of the first site ("youtube …"), so it is read as the openings, which are done in turn. A browser said with
+/// them ("brave mein …") opens each page in it; one said after an opening ("… aur brave mein github.com …"), the pages
+/// after it.
 pub fn open_two(u: &Utterance) -> Option<String> {
     if u.has(&["NO", "PAST"]) {
         return None;
     }
     // "brave mein" only says where.
     let placed = placed_in(u);
-    let toks = placed.as_ref().map_or(&u.toks, |(_, rest)| &rest.toks);
+    let toks = placed.as_ref().map_or(&u.toks, |(_, _, rest)| &rest.toks);
+    let browser = placed.as_ref().map(|&(at, browser, _)| {
+        let later = u.toks[..at].iter().any(|token| is_launch(token.sym));
+        (if later { at } else { 0 }, browser)
+    });
     let at = toks.iter().position(is_engine)?;
     if !framed(toks, at) {
         return None;
@@ -440,8 +447,15 @@ pub fn open_two(u: &Utterance) -> Option<String> {
         .iter()
         .map(|part| to_open(part))
         .collect::<Option<_>>()?;
-    let names =
-        opened.into_iter().flat_map(
+    let said_at = |wanted: &Tok| {
+        toks.iter()
+            .position(|token| std::ptr::eq(token, wanted))
+            .unwrap_or(0)
+    };
+    // Each opening: its name, whether it is a page, and where it was said.
+    let names: Vec<(String, bool, usize)> = opened
+        .into_iter()
+        .flat_map(
             |named| match named.iter().find(|token| token.sym == "DOT") {
                 Some(dot) => {
                     let name: String = named
@@ -450,15 +464,34 @@ pub fn open_two(u: &Utterance) -> Option<String> {
                         .map(|token| name_of(token))
                         .collect();
                     let name: String = name.chars().filter(|&c| !js::is_space(c)).collect();
-                    vec![format!("{name}{}", dot.payload.as_deref().unwrap_or(""))]
+                    let name = format!("{name}{}", dot.payload.as_deref().unwrap_or(""));
+                    vec![(name, true, said_at(named[0]))]
                 }
                 None => named
                     .iter()
-                    .map(|token| token.payload.clone().unwrap_or_else(|| token.text.clone()))
+                    .map(|token| {
+                        let name = token.payload.clone().unwrap_or_else(|| token.text.clone());
+                        (
+                            name,
+                            token.sym == "DOMAIN" || is_site(token),
+                            said_at(token),
+                        )
+                    })
                     .collect(),
             },
-        );
-    let said: Vec<String> = names.map(|name| format!("open {name}")).collect();
+        )
+        .collect();
+    let any_after =
+        browser.is_some_and(|(from, _)| names.iter().any(|&(_, page, at)| page && at >= from));
+    let said: Vec<String> = names
+        .into_iter()
+        .map(|(name, page, at)| match browser {
+            Some((from, browser)) if page && (at >= from || !any_after) => {
+                format!("open {name} in {browser}")
+            }
+            _ => format!("open {name}"),
+        })
+        .collect();
     Some(said.join(" and "))
 }
 

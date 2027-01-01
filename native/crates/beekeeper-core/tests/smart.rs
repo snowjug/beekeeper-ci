@@ -317,6 +317,11 @@ fn with_machine<T>(
         focus: &Mutex::default(),
         routines: &session.routines,
         ticket: &ticket,
+        workspaces: &Mutex::default(),
+        switch_on: &|_: &str| true,
+        clipboard: &Mutex::default(),
+        settings_now: &|| Value::Null,
+        journal: &Mutex::default(),
     })
 }
 
@@ -343,6 +348,85 @@ fn titles(answer: &Value) -> Vec<String> {
         .iter()
         .map(|card| card["title"].as_str().unwrap_or_default().to_string())
         .collect()
+}
+
+#[test]
+fn a_model_reaches_the_everyday_tools_by_the_words_the_person_would_say() {
+    let context = Context {
+        now: NOW,
+        zone: &Utc,
+        heard: false,
+        turns: &[],
+    };
+    for (name, args, command) in [
+        (
+            "find_files",
+            json!({ "query": "tax pdfs from last month" }),
+            "search-files",
+        ),
+        (
+            "organize_files",
+            json!({ "folder": "downloads" }),
+            "organize-files",
+        ),
+        (
+            "find_duplicates",
+            json!({ "folder": "pictures" }),
+            "find-duplicates",
+        ),
+        (
+            "summarize_file",
+            json!({ "name": "budget.docx" }),
+            "summarize-document",
+        ),
+        (
+            "copied_text",
+            json!({ "action": "polite" }),
+            "clipboard-writing",
+        ),
+        (
+            "copied_text",
+            json!({ "action": "shorter" }),
+            "clipboard-writing",
+        ),
+        (
+            "copied_text",
+            json!({ "action": "translate", "language": "Hindi" }),
+            "clipboard-writing",
+        ),
+        ("clipboard_history", json!({}), "clipboard-history"),
+        (
+            "workspace",
+            json!({ "action": "start", "name": "writing" }),
+            "workspace",
+        ),
+        (
+            "workspace",
+            json!({ "action": "save", "name": "writing" }),
+            "workspace",
+        ),
+        ("focus", json!({ "minutes": 25 }), "focus"),
+        ("focus", json!({ "end": true }), "focus"),
+        (
+            "search_everything",
+            json!({ "query": "budget" }),
+            "search-everything",
+        ),
+    ] {
+        let intent = tools::intent(name, &args, &context);
+        assert_eq!(
+            intent.map(|intent| intent.id),
+            Some(command),
+            "{name} {args}"
+        );
+    }
+    // An argument that would turn it into something else is dropped.
+    let other = tools::intent(
+        "summarize_file",
+        &json!({ "name": "my clipboard" }),
+        &context,
+    );
+    assert!(other.is_none(), "{other:?}");
 }
 
 #[test]
@@ -704,6 +788,27 @@ fn a_yes_opens_only_what_was_asked_about_and_a_stop_while_writing_sends_nothing(
 }
 
 #[test]
+fn a_sorting_that_would_wait_for_a_yes_offers_to_show_its_plan_instead() {
+    let fake = Fake::default();
+    fake.answers.borrow_mut().push_back(Ok(vec![
+        call(0, Some("volume"), "{\"action\":\"down\"}"),
+        call(1, Some("organize_files"), "{\"folder\":\"downloads\"}"),
+    ]));
+    let mut settings = local();
+    settings["guardian"] = json!({});
+    let asked = say(&fake, "quieter, and tidy up", &settings);
+    assert!(fake.done().is_empty(), "{:?}", fake.done());
+    assert_eq!(
+        titles(&asked),
+        ["Sort your downloads?", "Turn the volume down?"]
+    );
+    assert_eq!(
+        asked["cards"][0]["actions"][0]["text"],
+        "organize my downloads"
+    );
+}
+
+#[test]
 fn by_default_every_change_is_asked_about_and_a_yes_does_them_in_order() {
     let fake = Fake::default();
     let session = Session::default();
@@ -732,6 +837,62 @@ fn by_default_every_change_is_asked_about_and_a_yes_does_them_in_order() {
             "asked lock",
             "approved volume",
             "approved lock"
+        ]
+    );
+}
+
+#[test]
+fn a_second_app_chooser_of_a_yes_is_asked_after_the_first_is_answered() {
+    let fake = Fake::default();
+    let shortcut = |name: &str| InstalledApp::new(name, AppKind::Shortcut, format!("{name}.lnk"));
+    *fake.apps.borrow_mut() = Some(
+        [
+            "Photo Editor Pro",
+            "Photo Editor Max",
+            "Text Editor Pro",
+            "Text Editor Max",
+        ]
+        .map(shortcut)
+        .to_vec(),
+    );
+    fake.answers.borrow_mut().push_back(Ok(vec![
+        call(0, Some("volume"), "{\"action\":\"mute\"}"),
+        call(1, Some("open_app"), "{\"name\":\"photo editor\"}"),
+        call(2, Some("open_app"), "{\"name\":\"text editor\"}"),
+    ]));
+    let session = Session::default();
+    let mut settings = local();
+    settings["guardian"] = json!({ "autonomy": "ask" });
+    let asked = say_in(&fake, &session, "please do the usual setup now", &settings);
+    let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+    let done = with_machine(&fake, &session, true, |machine| confirm(id, machine));
+    let press = |card: &Value, label: &str| {
+        let action = card["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|action| action["label"] == label)
+            .unwrap();
+        let button = json!({ "text": action["text"], "source": "chip" });
+        with_machine(&fake, &session, false, |machine| {
+            submit(&button, &settings, machine)
+        })
+        .unwrap()
+    };
+    let next = press(&done["card"], "Open Photo Editor Max");
+    let second = next["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|card| card["title"] == "Which one did you mean?")
+        .unwrap_or_else(|| panic!("{next}"));
+    press(second, "Open Text Editor Max");
+    assert_eq!(
+        fake.done(),
+        [
+            "muted true",
+            "launch Photo Editor Max",
+            "launch Text Editor Max"
         ]
     );
 }
