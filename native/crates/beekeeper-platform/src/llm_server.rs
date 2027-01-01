@@ -104,6 +104,9 @@ fn arguments(model: &Path, device: Option<&str>) -> Vec<String> {
         "1",
         "--poll",
         "0",
+        // The prompts kept for when another kind of prompt takes the only slot; llama-server's default is 8 GB.
+        "--cache-ram",
+        "1024",
     ]
     .map(String::from)
     .to_vec();
