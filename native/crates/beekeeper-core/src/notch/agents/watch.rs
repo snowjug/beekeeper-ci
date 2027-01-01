@@ -115,6 +115,8 @@ pub trait Machine {
     fn t3_in_front(&mut self) -> bool {
         false
     }
+    /// T3 Code is no longer looked at: what was read of it is not kept.
+    fn forget_t3(&mut self) {}
     /// The Antigravity CLIs open in terminals.
     fn antigravity(&mut self) -> Vec<Agy> {
         Vec::new()
@@ -220,12 +222,12 @@ impl Watcher {
         now: Instant,
     ) -> Look {
         let mut news = Vec::new();
-        self.read_t3(machine, &mut news);
+        let ended = self.read_t3(machine, &mut news);
         self.answered
             .retain(|a| now.saturating_duration_since(a.2) < ANSWERED);
         let (waits, heard) = self.read_notes(notes, machine, now_ms, now);
         let mut shown = Vec::new();
-        self.t3_bubbles(&heard, (now_ms / 1000) as i64, &mut shown);
+        self.t3_bubbles(&heard, &ended, (now_ms / 1000) as i64, &mut shown);
         shown.extend(
             waits
                 .into_iter()
@@ -291,31 +293,32 @@ impl Watcher {
             let since = known.unwrap_or(now_ms);
             waiting.insert((agy.pid, agy.born), since);
             let id = format!("cli:agy-{}-{}:{since}", agy.pid, agy.born);
+            let detail = if chat.is_empty() {
+                "waiting for you".to_string()
+            } else {
+                format!("{chat} · waiting for you")
+            };
+            let title = if chat.is_empty() {
+                "Antigravity".to_string()
+            } else {
+                format!("Antigravity · {chat}")
+            };
             if known.is_none() && !machine.in_front(agy.pid) {
-                let title = if chat.is_empty() {
-                    "Antigravity".to_string()
-                } else {
-                    format!("Antigravity · {chat}")
-                };
                 news.push(News {
                     bubble: id.clone(),
-                    title,
+                    title: title.clone(),
                     detail: "Waiting for your reply".to_string(),
                     logo: "antigravity",
                     state: State::Waiting,
                     seconds: NEWS_WAITING,
                 });
             }
-            let detail = if chat.is_empty() {
-                "waiting for you".to_string()
-            } else {
-                format!("{chat} · waiting for you")
-            };
             let bubble = Bubble {
                 id,
                 name: "Antigravity".to_string(),
                 logo: "antigravity",
                 state: State::Waiting,
+                title,
                 detail,
                 seconds: seconds((now_ms / 1000) as i64, (since / 1000) as i64),
                 question: None,
@@ -334,9 +337,16 @@ impl Watcher {
         self.waiting_agy = waiting;
     }
 
-    /// A click on a bubble: goes to the agent's window.
+    /// A click on a bubble or its drop-down: goes to the agent's window.
     pub fn open(&mut self, bubble: &str, machine: &mut dyn Machine) {
         let Some(shown) = self.shown.iter_mut().find(|s| s.bubble.id == bubble) else {
+            // A finished chat's news can be clicked before its bubble shows.
+            if let (Some(id), Some(snapshot)) = (bubble.strip_prefix("t3:"), &self.t3) {
+                if let Some(done) = snapshot.finished.iter().find(|f| f.thread.id == id) {
+                    self.opened.push((id.to_string(), done.at));
+                }
+                machine.open(&Target::T3(t3::link(&snapshot.environment, id)));
+            }
             return;
         };
         if let Some(at) = shown.finished
@@ -449,10 +459,13 @@ impl Watcher {
         }
     }
 
-    fn read_t3(&mut self, machine: &mut dyn Machine, news: &mut Vec<News>) {
+    /// What T3 Code says now, and what is news; the chats that ended this round.
+    fn read_t3(&mut self, machine: &mut dyn Machine, news: &mut Vec<News>) -> Vec<String> {
+        let mut ended = Vec::new();
         let read = if self.options.t3 {
             machine.t3()
         } else {
+            machine.forget_t3();
             t3::Read::Closed
         };
         match read {
@@ -464,6 +477,15 @@ impl Watcher {
             t3::Read::New(snapshot) => {
                 if let Some(before) = &self.before {
                     let mut changes = t3::changes(before, &snapshot.runs);
+                    ended = changes
+                        .iter()
+                        .filter_map(|change| match change {
+                            Change::Done(thread, _) | Change::Failed(thread) => {
+                                Some(thread.id.clone())
+                            }
+                            Change::Waiting(_) => None,
+                        })
+                        .collect();
                     let quick =
                         |change: &Change| matches!(change, Change::Done(_, took) if *took < QUICK);
                     if changes.iter().any(quick) && machine.t3_in_front() {
@@ -482,6 +504,7 @@ impl Watcher {
                 self.t3 = Some(snapshot);
             }
         }
+        ended
     }
 
     /// The questions that hooks left: those of terminals, and those of T3 Code's conversations, which it shows itself.
@@ -589,8 +612,9 @@ impl Watcher {
         (waits, heard)
     }
 
-    /// T3 Code's conversations: working or waiting, then those finished and not opened since.
-    fn t3_bubbles(&self, heard: &[Heard], now: i64, shown: &mut Vec<Shown>) {
+    /// T3 Code's conversations: working or waiting, then those finished and not opened since. One that `ended` just now
+    /// waits a round: the glass would drop its own news for it, next to the app's.
+    fn t3_bubbles(&self, heard: &[Heard], ended: &[String], now: i64, shown: &mut Vec<Shown>) {
         let Some(snapshot) = &self.t3 else {
             return;
         };
@@ -600,10 +624,12 @@ impl Watcher {
             if !seen.insert(thread.id.as_str()) {
                 continue;
             }
+            // Answered here, and T3 Code may not have noted it yet; another request of the chat still shows.
             let answered = self
                 .answered
                 .iter()
-                .any(|a| a.0 == thread.id && a.1 == run.asked);
+                .any(|a| a.0 == thread.id && a.1 == run.asked)
+                && !heard.iter().any(|h| h.thread == thread.id);
             let waiting = thread.waiting && !answered;
             let (called, logo) = t3::provider(&thread.provider);
             let id = format!("t3:{}", thread.id);
@@ -630,6 +656,7 @@ impl Watcher {
                 } else {
                     State::Working
                 },
+                title: thread.title.clone(),
                 detail,
                 seconds: seconds(now, thread.since),
                 question,
@@ -647,7 +674,8 @@ impl Watcher {
         for done in &snapshot.finished {
             let id = done.thread.id.as_str();
             let opened = self.opened.iter().any(|o| o.0 == id && o.1 >= done.at);
-            if now - done.at < JUST || seen.contains(id) || opened {
+            if now - done.at < JUST || seen.contains(id) || opened || ended.iter().any(|e| e == id)
+            {
                 continue;
             }
             let (called, logo) = t3::provider(&done.thread.provider);
@@ -661,6 +689,7 @@ impl Watcher {
                 name: called,
                 logo,
                 state,
+                title: done.thread.title.clone(),
                 detail: format!("{} · {how}", done.thread.title),
                 seconds: seconds(now, done.at),
                 question: None,
@@ -737,7 +766,7 @@ fn waiting(
     if new {
         news.push(News {
             bubble: id.clone(),
-            title,
+            title: title.clone(),
             detail: "Waiting for your reply".to_string(),
             logo: tool.key(),
             state: State::Waiting,
@@ -752,6 +781,7 @@ fn waiting(
         name,
         logo: tool.key(),
         state: State::Waiting,
+        title,
         detail,
         seconds: seconds((now_ms / 1000) as i64, (note.since / 1000) as i64),
         question,
@@ -801,9 +831,7 @@ fn choose<'a>(
 /// The card of a request: only a hook that waits can be answered, and a yes is only for what the card shows in full.
 fn card(id: &str, agent: &str, place: &str, ask: &Request, listening: bool) -> Question {
     let (body, fits) = ask.card();
-    let labels = ask.options.iter().map(String::as_str).chain(["Open"]);
-    let whole =
-        ask.intact && fits && (ask.options.is_empty() || request::card_holds(&body, labels));
+    let whole = ask.intact && fits;
     let choice = |name: &str, label: &str, kind: ChoiceKind| Choice {
         id: format!("{CHOICE}{id}#{name}"),
         label: label.to_string(),
@@ -1365,6 +1393,158 @@ mod tests {
         let after = |s| started + Duration::from_secs(s);
         assert!(!memory.resumed(&[7], started) && !memory.resumed(&[8], after(5)));
         assert!(memory.resumed(&[8], after(9)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn t3_thread(id: &str, waiting: bool) -> Thread {
+        Thread {
+            id: id.into(),
+            title: format!("Fix {id}"),
+            provider: "codex".into(),
+            since: 100,
+            waiting,
+        }
+    }
+
+    fn t3_snapshot(
+        runs: Vec<(&str, bool, Option<i64>)>,
+        finished: Vec<(&str, i64)>,
+    ) -> Option<t3::Read> {
+        Some(t3::Read::New(t3::Snapshot {
+            runs: runs
+                .into_iter()
+                .map(|(id, waiting, at)| t3::Run {
+                    run: id.into(),
+                    thread: t3_thread(id, waiting),
+                    status: if at.is_some() { "completed" } else { "running" }.into(),
+                    finished: at,
+                    asked: if waiting {
+                        "10:00".into()
+                    } else {
+                        String::new()
+                    },
+                })
+                .collect(),
+            finished: finished
+                .into_iter()
+                .map(|(id, at)| t3::Finished {
+                    thread: t3_thread(id, false),
+                    at,
+                    failed: false,
+                })
+                .collect(),
+            asked: vec![("w".into(), Request::new(Kind::Command, "ls"))],
+            environment: "env".into(),
+        }))
+    }
+
+    #[test]
+    fn a_finished_chat_is_news_at_once_and_a_bubble_three_seconds_later() {
+        let (dir, _) = folder("ended");
+        let (mut watcher, mut pc, now) = (Watcher::default(), Fake::default(), Instant::now());
+        pc.t3 = t3_snapshot(vec![("a", false, None)], vec![]);
+        watcher.look(&dir, &mut pc, 150_000, now);
+        pc.t3 = t3_snapshot(vec![("a", false, Some(151))], vec![("a", 151)]);
+        let look = watcher.look(&dir, &mut pc, 152_000, now);
+        assert_eq!(look.news[0].detail, "Finished · 51 s");
+        assert!(look.bubbles.is_empty());
+        let look = watcher.look(&dir, &mut pc, 155_000, now);
+        assert_eq!(states(&look), [("t3:a", State::Done)]);
+        assert_eq!(look.bubbles[0].title, "Fix a");
+        // With none waiting, the shortcut goes to it, and opened it is gone.
+        assert!(watcher.go(&mut pc));
+        assert!(watcher.look(&dir, &mut pc, 156_000, now).bubbles.is_empty());
+        // A click on the drop-down opens it before its bubble shows.
+        pc.t3 = t3_snapshot(vec![("b", false, None)], vec![]);
+        watcher.look(&dir, &mut pc, 200_000, now);
+        pc.t3 = t3_snapshot(vec![("b", false, Some(240))], vec![("b", 240)]);
+        // Seen late, as after a window that was up: the bubble still waits a round.
+        assert!(watcher.look(&dir, &mut pc, 260_000, now).bubbles.is_empty());
+        watcher.open("t3:b", &mut pc);
+        assert_eq!(
+            pc.opened.last(),
+            Some(&Target::T3(Some("t3code://threads/env/b".into())))
+        );
+        assert!(watcher.look(&dir, &mut pc, 261_000, now).bubbles.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn waiting_first_then_working_then_the_newest_finished() {
+        let (dir, log) = folder("order");
+        note::write(&dir, "claude-1", &waits(&log, 90_000, "ls")).unwrap();
+        let (mut watcher, mut pc, now) = (Watcher::default(), Fake::default(), Instant::now());
+        pc.t3 = t3_snapshot(
+            vec![("x", false, None), ("w", true, None)],
+            vec![("old", 150), ("new", 170)],
+        );
+        let look = watcher.look(&dir, &mut pc, 200_000, now);
+        let ids: Vec<_> = look.bubbles.iter().map(|b| b.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["cli:claude-1:90000", "t3:w", "t3:x", "t3:new", "t3:old"]
+        );
+        let titles: Vec<_> = look.bubbles.iter().map(|b| b.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            ["Claude Code · site", "Fix w", "Fix x", "Fix new", "Fix old"]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn another_request_of_the_chat_stays_after_an_answer() {
+        let (dir, log) = folder("two");
+        let mut pc = Fake::default();
+        for (stem, since, line) in [("claude-1", 1000, "ls"), ("claude-2", 1001, "pwd")] {
+            let note = Note {
+                thread: Some("w".into()),
+                ..waits(&log, since, line)
+            };
+            note::write(&dir, stem, &note).unwrap();
+            pc.hooks.push(Hook {
+                id: since,
+                stem: stem.into(),
+                note,
+            });
+        }
+        pc.t3 = t3_snapshot(vec![("w", true, None)], vec![]);
+        let (mut watcher, now) = (Watcher::default(), Instant::now());
+        for (line, later) in [("command: ls", 2000), ("command: pwd", 2100)] {
+            let look = watcher.look(&dir, &mut pc, later, now);
+            let question = look.bubbles[0].question.clone().unwrap();
+            assert!(question.body.contains(line), "{}", question.body);
+            let deny = &question.choices[1];
+            assert_eq!(deny.kind, ChoiceKind::Deny);
+            watcher.press(&deny.id, &mut pc, now);
+        }
+        let answers: Vec<_> = pc.sent.iter().map(|s| s.0).collect();
+        assert_eq!(answers, [1000, 1001]);
+        // Answered: it shows at work until T3 Code notes it, or else it waits again after 2.5 s.
+        let look = watcher.look(&dir, &mut pc, 2200, now);
+        assert_eq!(states(&look), [("t3:w", State::Working)]);
+        let look = watcher.look(&dir, &mut pc, 2300, now + Duration::from_secs(3));
+        assert_eq!(states(&look), [("t3:w", State::Waiting)]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_click_ends_a_wait_only_when_its_log_cannot_tell() {
+        let (dir, log) = folder("click");
+        note::write(&dir, "claude-1", &waits(&log, 1000, "ls")).unwrap();
+        let without = Note {
+            log: None,
+            pid: 6,
+            ..waits(&log, 2000, "ls")
+        };
+        note::write(&dir, "claude-2", &without).unwrap();
+        let (mut watcher, mut pc, now) = (Watcher::default(), Fake::default(), Instant::now());
+        watcher.look(&dir, &mut pc, 3000, now);
+        watcher.open("cli:claude-1:1000", &mut pc);
+        watcher.open("cli:claude-2:2000", &mut pc);
+        assert_eq!(pc.opened, [Target::Terminal(5), Target::Terminal(6)]);
+        let left: Vec<_> = note::read_all(&dir).into_iter().map(|n| n.0).collect();
+        assert_eq!(left, ["claude-1"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

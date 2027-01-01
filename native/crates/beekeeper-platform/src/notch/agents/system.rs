@@ -25,9 +25,10 @@ use windows_sys::Win32::System::Console::{
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
+use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
 use windows_sys::Win32::System::Threading::{
     CreateMutexW, GetProcessTimes, OpenMutexW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-    SYNCHRONIZATION_SYNCHRONIZE,
+    QueryFullProcessImageNameW, SYNCHRONIZATION_SYNCHRONIZE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, EnumWindows, GW_OWNER, GetClassNameW, GetForegroundWindow, GetWindow,
@@ -208,6 +209,70 @@ pub fn window_of(processes: &Processes, pid: u32, or_terminal: bool) -> Option<H
         .find_map(|p| tops.iter().find(|w| w.pid == p))
         .or_else(|| tops.iter().find(|w| or_terminal && w.terminal))
         .map(|w| w.window)
+}
+
+/// The path of an open process's program, in small letters.
+pub fn image(process: HANDLE) -> Option<String> {
+    let mut path = vec![0u16; 32_768];
+    let mut length = path.len() as u32;
+    // SAFETY: the buffer and its length, and an open process.
+    if unsafe { QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut length) } == 0 {
+        return None;
+    }
+    Some(String::from_utf16_lossy(path.get(..length as usize)?).to_lowercase())
+}
+
+/// The path of the program that shows `window`, in small letters.
+pub fn window_program(window: HWND) -> Option<String> {
+    let mut pid = 0;
+    // SAFETY: a window handle, which is answered even once it is gone.
+    unsafe { GetWindowThreadProcessId(window, &mut pid) };
+    // SAFETY: asks only what any user may know of a process, closed at once.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let path = image(process);
+        CloseHandle(process);
+        path
+    }
+}
+
+/// A window of the program at `path` (in small letters), if it shows one.
+pub fn window_of_program(path: &str) -> Option<HWND> {
+    top_windows()
+        .into_iter()
+        .map(|top| top.window)
+        .find(|&window| window_program(window).is_some_and(|p| p == path))
+}
+
+/// T3 Code's program as its links are registered for this user, in small letters.
+pub fn t3_program() -> Option<String> {
+    let key = wide(r"Software\Classes\t3code\shell\open\command");
+    let mut text = [0u16; 1024];
+    let mut size = std::mem::size_of_val(&text) as u32;
+    // SAFETY: the key ends with a zero, no name asks for its own value, and `text` holds `size` bytes.
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            std::ptr::null(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            text.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    if read != 0 {
+        return None;
+    }
+    let end = text.iter().position(|&c| c == 0).unwrap_or(text.len());
+    let command = String::from_utf16_lossy(&text[..end]);
+    let path = command.trim_start_matches('"').split('"').next()?;
+    std::path::Path::new(path)
+        .is_file()
+        .then(|| path.to_lowercase())
 }
 
 pub fn foreground() -> HWND {

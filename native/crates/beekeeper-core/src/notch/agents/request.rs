@@ -18,9 +18,11 @@ pub const OPTIONS: usize = 4;
 
 /// Beyond this many characters the text is cut.
 const MOST: usize = 2000;
-/// The answer card of the notch shows this many lines of this width (in ems of its 13.5 px text) without cutting any.
+/// The card of the glass (`beekeeper-notch`, as LiquidNotch lays it out) shows this many lines above Allow and Deny
+/// without cutting any, each of this many columns.
 const LINES: usize = 7;
-const LINE_EMS: f32 = 340.0 / 13.5;
+const COLUMNS: usize = 72;
+const QUESTION_COLUMNS: usize = 62;
 /// A button's label, in ems of its 13 px text, that is not cut.
 const LABEL_EMS: f32 = 22.0;
 /// Starts a line that goes on from the one before, so that it cannot pass for a line of its own.
@@ -44,6 +46,13 @@ pub struct Request {
     /// The ready answers of a question.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<String>,
+    /// The lines at the end of a question's `text` that say what each answer means.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub notes: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl Request {
@@ -60,11 +69,17 @@ impl Request {
             text,
             intact: !hidden && !long && !reordered,
             options: Vec::new(),
+            notes: 0,
         }
     }
 
     /// From what the agent tells its hook: the tool it wants to use and every argument of it.
     pub fn from_hook(value: &Value) -> Option<Self> {
+        Self::from_hook_in(value, &std::env::var("USERPROFILE").unwrap_or_default())
+    }
+
+    /// `from_hook` for the user whose folder is `home`, which shows as "~".
+    fn from_hook_in(value: &Value, home: &str) -> Option<Self> {
         let name = value["tool_name"].as_str().filter(|n| !n.is_empty())?;
         let input = &value["tool_input"];
         let cwd = value["cwd"].as_str().unwrap_or_default();
@@ -83,7 +98,7 @@ impl Request {
                 request.intact = false;
                 request
             }
-            _ => everything(name, input, cwd),
+            _ => everything(name, input, cwd, home),
         };
         // Nothing unseen anywhere in what the tool gets, not even where it is written as JSON.
         request.intact &= !odd_anywhere(input) && !name.chars().any(odd) && !cwd.chars().any(odd);
@@ -127,12 +142,14 @@ impl Request {
             })
             .collect();
         // What each choice means is part of the question.
+        let asked = lines.len();
         for (label, description) in &options {
             if !description.is_empty() {
                 lines.extend(format!("{label}: {description}").split('\n').map(spaced));
             }
         }
         let mut request = Self::new(Kind::Question, &lines.join("\n"));
+        request.notes = request.text.split('\n').count().saturating_sub(asked);
         // Several questions or answers at once, or too many choices: that is for the chat. A label that is missing
         // would shift which choice a button is.
         request.intact &= all.len() == 1
@@ -152,6 +169,7 @@ impl Request {
     pub fn checked(&self) -> Self {
         let mut checked = Self::new(self.kind, &self.text);
         checked.intact &= self.intact;
+        checked.notes = self.notes.min(checked.text.split('\n').count() - 1);
         if self.options.len() > OPTIONS {
             checked.intact = false;
             return checked;
@@ -214,10 +232,19 @@ impl Request {
 
     /// The text in the lines that the card shows as they are, and whether that is all of it.
     pub fn card(&self) -> (String, bool) {
-        let mut lines = wrap(&self.text, LINE_EMS);
-        let fits = lines.len() <= LINES;
+        let question = self.kind == Kind::Question;
+        let columns = if question { QUESTION_COLUMNS } else { COLUMNS };
+        let most = holds(self.options.len());
+        let mut lines = wrap(&self.text, columns, question);
+        if lines.len() > most && question && self.notes > 0 {
+            // What the answers mean is said again in the window that asks before one is sent.
+            let all: Vec<&str> = self.text.split('\n').collect();
+            let asked = all[..all.len().saturating_sub(self.notes).max(1)].join("\n");
+            lines = wrap(&asked, columns, question);
+        }
+        let fits = lines.len() <= most;
         if !fits {
-            lines.truncate(LINES);
+            lines.truncate(most);
             if let Some(last) = lines.last_mut() {
                 last.push('…');
             }
@@ -259,23 +286,18 @@ pub fn response(value: &Value, choice: &str) -> Option<Value> {
     }))
 }
 
-/// Whether the card shows the body and the buttons at once: 19 px a line and 36 a row of buttons, as it lays them out
-/// at its narrowest.
-pub fn card_holds<'a>(body: &str, labels: impl Iterator<Item = &'a str>) -> bool {
-    let (mut rows, mut x) = (1, 0.0);
-    for label in labels {
-        let width = (ems_of(label) * 13.0 + 28.0).max(64.0);
-        if x > 0.0 && x + width > 364.0 {
-            rows += 1;
-            x = 0.0;
-        }
-        x += width + 8.0;
+/// The lines that the glass's card shows at once under the row of the one who waits: 182 px, 15.5 a line, and under
+/// them Allow and Deny (38) or each ready answer (29).
+fn holds(answers: usize) -> usize {
+    if answers == 0 {
+        return LINES;
     }
-    19 * body.lines().count() + 36 * rows <= 181
+    let under = answers as f32 * 29.0 + 4.0;
+    (((182.0 - 26.0 - under) / 15.5) as usize).max(1)
 }
 
 /// The tool's name and every argument that it is given, each on lines of its own, as it would happen.
-fn everything(name: &str, input: &Value, cwd: &str) -> Request {
+fn everything(name: &str, input: &Value, cwd: &str, home: &str) -> Request {
     let kind = match name {
         "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "apply_patch" => Kind::File,
         _ if input["command"].is_string() => Kind::Command,
@@ -303,7 +325,7 @@ fn everything(name: &str, input: &Value, cwd: &str) -> Request {
                 patch
                     .split('\n')
                     .filter(|l| !matches!(l.trim_end(), "*** Begin Patch" | "*** End Patch"))
-                    .map(spaced),
+                    .map(|l| spaced(&patched(l, home))),
             ),
             ("Write", "content", Some(content)) => marked(&mut lines, key, '+', content),
             ("Edit", "old_string", Some(old)) => marked(&mut lines, key, '−', old),
@@ -311,6 +333,9 @@ fn everything(name: &str, input: &Value, cwd: &str) -> Request {
             _ => {
                 let value = match value.as_str() {
                     Some("") => "\"\"".to_string(),
+                    Some(path) if matches!(key, "file_path" | "notebook_path") => {
+                        in_home(path, home)
+                    }
                     Some(text) => text.to_string(),
                     None => value.to_string(),
                 };
@@ -326,9 +351,38 @@ fn everything(name: &str, input: &Value, cwd: &str) -> Request {
     }
     // Where a command runs, and where a patch's paths lead, is part of what it does.
     if (kind == Kind::Command || name == "apply_patch") && !cwd.is_empty() {
-        lines.push(spaced(&format!("cwd: {cwd}")));
+        lines.push(spaced(&format!("cwd: {}", in_home(cwd, home))));
     }
     Request::new(kind, &lines.join("\n"))
+}
+
+/// A path in the user's folder starts with "~", as LiquidNotch shortens it; any other is as it is.
+fn in_home(path: &str, home: &str) -> String {
+    let plain = |s: &str| s.replace('/', "\\").to_lowercase();
+    match (path.get(..home.len()), path.get(home.len()..)) {
+        (Some(start), Some(rest))
+            if !home.is_empty() && rest.starts_with(['\\', '/']) && plain(start) == plain(home) =>
+        {
+            format!("~{rest}")
+        }
+        _ => path.to_string(),
+    }
+}
+
+/// A line of a patch, with the path of the file that it names shortened as above.
+fn patched(line: &str, home: &str) -> String {
+    [
+        "*** Add File: ",
+        "*** Update File: ",
+        "*** Delete File: ",
+        "*** Move to: ",
+    ]
+    .iter()
+    .find_map(|head| {
+        line.strip_prefix(head)
+            .map(|path| format!("{head}{}", in_home(path, home)))
+    })
+    .unwrap_or_else(|| line.to_string())
 }
 
 /// The lines of a file or of a change, each with its mark.
@@ -423,7 +477,7 @@ fn right_to_left(c: char) -> bool {
         | '\u{10800}'..='\u{10fff}' | '\u{1e800}'..='\u{1efff}')
 }
 
-/// A character's width in ems, as the notch lays text out, rounded up.
+/// A character's width in ems of a button's label, rounded up.
 fn ems(c: char) -> f32 {
     match c {
         'i' | 'j' | 'l' | '.' | ',' | ':' | ';' | '\'' | '!' | '|' => 0.30,
@@ -441,13 +495,26 @@ fn ems_of(text: &str) -> f32 {
     text.chars().map(ems).sum()
 }
 
+/// The columns that a character takes on the card: Consolas sets plain and European ones in one; any other, and the
+/// wide letters of a question's proportional text, count two, so that no line is ever cut at its end.
+fn cols(c: char, question: bool) -> usize {
+    match c {
+        'M' | 'W' | 'm' | 'w' | '@' | '%' | '&' if question => 2,
+        ' '..='~' | '·' | '…' | '│' | '−' | '\u{a1}'..='\u{24f}' | '\u{370}'..='\u{52f}' => {
+            1
+        }
+        _ => 2,
+    }
+}
+
 /// Breaks at a space near the end of a line, else anywhere, and marks the lines that go on. Nothing is lost on the way.
-fn wrap(text: &str, most: f32) -> Vec<String> {
+fn wrap(text: &str, most: usize, question: bool) -> Vec<String> {
+    let wide = |s: &str| s.chars().map(|c| cols(c, question)).sum::<usize>();
     let mut lines = Vec::new();
     for paragraph in text.split('\n') {
         let (mut line, mut start) = (String::new(), 0);
         for c in paragraph.chars() {
-            if ems_of(&line) + ems(c) > most && line.len() > start {
+            if wide(&line) + cols(c, question) > most && line.len() > start {
                 let cut = line
                     .rfind(' ')
                     .map(|i| i + 1)
@@ -456,7 +523,7 @@ fn wrap(text: &str, most: f32) -> Vec<String> {
                 let tail = line.split_off(cut);
                 lines.push(std::mem::replace(&mut line, MORE.to_string()));
                 start = MORE.len();
-                if ems_of(&line) + ems_of(&tail) + ems(c) <= most {
+                if wide(&line) + wide(&tail) + cols(c, question) <= most {
                     line.push_str(&tail);
                 } else {
                     lines.push(format!("{MORE}{tail}"));
@@ -491,7 +558,7 @@ mod tests {
         assert!(short.approvable());
         // Too long, pushed down by empty lines, or with something that cannot be seen or reads otherwise.
         for command in [
-            "x ".repeat(200),
+            "x ".repeat(300),
             format!("ls{}rm -rf /", "\n".repeat(30)),
             "ls \u{202e}fr- mr".into(),
             "a\u{200b}b".into(),
@@ -570,17 +637,63 @@ mod tests {
             "a b  c   d",
             "",
         ] {
-            for most in [5.0, 12.0, LINE_EMS] {
-                let lines = wrap(text, most);
+            for most in [6, 15, COLUMNS] {
+                let lines = wrap(text, most, false);
                 let joined: String = lines
                     .iter()
                     .map(|l| l.strip_prefix(MORE).unwrap_or(l))
                     .collect();
                 assert_eq!(joined, text);
-                assert!(lines.iter().all(|l| ems_of(l) <= most + 0.001), "{lines:?}");
+                let wide = |l: &String| l.chars().map(|c| cols(c, false)).sum::<usize>();
+                assert!(lines.iter().all(|l| wide(l) <= most), "{lines:?}");
             }
         }
-        assert_eq!(wrap("one\n\ntwo", 10.0), ["one", "", "two"]);
+        assert_eq!(wrap("one\n\ntwo", 10, false), ["one", "", "two"]);
+    }
+
+    #[test]
+    fn the_card_wraps_as_the_glass_does() {
+        // 72 columns of code, 62 of a question; wide characters take two.
+        let lines = |r: &Request| r.card().0.lines().map(str::to_string).collect::<Vec<_>>();
+        let long = lines(&run(&"a".repeat(140)));
+        assert_eq!(long[1].chars().count(), COLUMNS);
+        assert_eq!(long.len(), 4);
+        let wide = lines(&run(&"漢".repeat(60)));
+        assert!(wide.iter().all(|l| l.chars().count() <= COLUMNS / 2 + 5));
+        let question = Request::new(Kind::Question, &"q ".repeat(60));
+        assert!(
+            lines(&question)
+                .iter()
+                .all(|l| l.chars().count() <= QUESTION_COLUMNS)
+        );
+    }
+
+    #[test]
+    fn the_home_folder_shows_as_a_tilde() {
+        let home = r"C:\Users\Al";
+        let short = |p| in_home(p, home);
+        assert_eq!(
+            [
+                short("C:/users/al/x.txt"),
+                short(r"C:\Users\Alba\x"),
+                short(r"C:\Users\Al"),
+                short("è"),
+            ],
+            ["~/x.txt", r"C:\Users\Alba\x", r"C:\Users\Al", "è"]
+        );
+        let value = json!({ "tool_name": "Write", "tool_input": {
+            "file_path": r"C:\Users\Al\a.txt", "content": "C:\\Users\\Al stays in a file" } });
+        assert_eq!(
+            Request::from_hook_in(&value, home).unwrap().text,
+            "Write\nfile_path: ~\\a.txt\n+ C:\\Users\\Al stays in a file"
+        );
+        let patch = "*** Begin Patch\n*** Update File: C:\\Users\\Al\\p.rs\n+x\n*** End Patch";
+        let value = json!({ "tool_name": "apply_patch", "cwd": r"C:\Users\Al\site",
+            "tool_input": { "command": patch } });
+        assert_eq!(
+            Request::from_hook_in(&value, home).unwrap().text,
+            "apply_patch\n*** Update File: ~\\p.rs\n+x\ncwd: ~\\site"
+        );
     }
 
     #[test]
@@ -608,16 +721,21 @@ mod tests {
         );
         assert_eq!(described.text, "Q?\nA: Keep");
         assert!(Request::from_t3("command", " ", "").is_none());
-        // Buttons in many rows leave less room for the text.
-        assert!(card_holds("a\nb\nc", ["Yes", "No", "Open"].into_iter()));
-        let long = [
-            "Keep the old files as they are",
-            "Replace them all now",
-            "Ask me for each one",
-            "Stop here",
-            "Open",
-        ];
-        assert!(!card_holds("a\nb\nc\nd\ne", long.into_iter()));
+        // Each ready answer is a button below, which leaves less room for the question.
+        let tall = |answers: usize| {
+            let mut q = question(answers, false);
+            q["question"] = json!("1\n2\n3\n4\n5");
+            ask(json!([q]))
+        };
+        assert!(tall(1).approvable() && !tall(4).approvable());
+        // What the answers mean shows under the question while it fits; the window of a yes says it all.
+        let long = ask(json!([{ "question": "Q?", "options": [
+            { "label": "A", "description": "Keep" },
+            { "label": "B", "description": "x ".repeat(200) },
+        ] }]));
+        assert!(long.approvable() && long.card().0 == "Q?");
+        assert!(long.text.contains("\nB: x x"));
+        assert_eq!(long.checked().notes, 2);
     }
 
     #[test]

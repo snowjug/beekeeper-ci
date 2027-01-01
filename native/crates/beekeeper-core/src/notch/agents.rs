@@ -100,7 +100,9 @@ pub struct Bubble {
     /// "claude", "codex", "gemini", "copilot"…: its logo.
     pub logo: &'static str,
     pub state: State,
-    /// What it does or asks, for the pill when pointed at.
+    /// The chat's name, as the pill, its row and the list say it: "Claude Code · site", a T3 Code chat's title.
+    pub title: String,
+    /// What it does or asks.
     pub detail: String,
     /// Seconds in this state.
     pub seconds: u32,
