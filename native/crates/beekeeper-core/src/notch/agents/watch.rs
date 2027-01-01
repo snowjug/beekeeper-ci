@@ -161,6 +161,8 @@ struct Wait {
     note: Note,
     hook: Option<u64>,
     new: bool,
+    /// Its terminal is in front.
+    front: bool,
 }
 
 /// A question that a hook waits on, for a conversation of T3 Code.
@@ -226,8 +228,14 @@ impl Watcher {
         self.answered
             .retain(|a| now.saturating_duration_since(a.2) < ANSWERED);
         let (waits, heard) = self.read_notes(notes, machine, now_ms, now);
+        // Who has T3 Code in front sees its questions already.
+        let t3_front = self
+            .t3
+            .as_ref()
+            .is_some_and(|s| s.runs.iter().any(|run| run.thread.waiting))
+            && machine.t3_in_front();
         let mut shown = Vec::new();
-        self.t3_bubbles(&heard, &ended, (now_ms / 1000) as i64, &mut shown);
+        self.t3_bubbles(&heard, &ended, t3_front, (now_ms / 1000) as i64, &mut shown);
         shown.extend(
             waits
                 .into_iter()
@@ -303,7 +311,8 @@ impl Watcher {
             } else {
                 format!("Antigravity · {chat}")
             };
-            if known.is_none() && !machine.in_front(agy.pid) {
+            let front = machine.in_front(agy.pid);
+            if known.is_none() && !front {
                 news.push(News {
                     bubble: id.clone(),
                     title: title.clone(),
@@ -321,6 +330,8 @@ impl Watcher {
                 title,
                 detail,
                 seconds: seconds((now_ms / 1000) as i64, (since / 1000) as i64),
+                took: None,
+                quiet: front,
                 question: None,
             };
             // Its title says when it is answered.
@@ -593,7 +604,8 @@ impl Watcher {
                 continue;
             }
             // Who has that terminal in front sees it already.
-            let new = first && age < 60_000 && !machine.in_front(note.pid);
+            let front = machine.in_front(note.pid);
+            let new = first && age < 60_000 && !front;
             kept.insert(key.clone());
             waits.push(Wait {
                 key,
@@ -601,6 +613,7 @@ impl Watcher {
                 note,
                 hook,
                 new,
+                front,
             });
         }
         // A hook whose note is gone: its question is over.
@@ -614,7 +627,14 @@ impl Watcher {
 
     /// T3 Code's conversations: working or waiting, then those finished and not opened since. One that `ended` just now
     /// waits a round: the glass would drop its own news for it, next to the app's.
-    fn t3_bubbles(&self, heard: &[Heard], ended: &[String], now: i64, shown: &mut Vec<Shown>) {
+    fn t3_bubbles(
+        &self,
+        heard: &[Heard],
+        ended: &[String],
+        front: bool,
+        now: i64,
+        shown: &mut Vec<Shown>,
+    ) {
         let Some(snapshot) = &self.t3 else {
             return;
         };
@@ -659,6 +679,8 @@ impl Watcher {
                 title: thread.title.clone(),
                 detail,
                 seconds: seconds(now, thread.since),
+                took: None,
+                quiet: waiting && front,
                 question,
             };
             shown.push(Shown {
@@ -692,6 +714,8 @@ impl Watcher {
                 title: done.thread.title.clone(),
                 detail: format!("{} · {how}", done.thread.title),
                 seconds: seconds(now, done.at),
+                took: u32::try_from(done.at - done.thread.since).ok(),
+                quiet: false,
                 question: None,
             };
             shown.push(Shown {
@@ -744,6 +768,7 @@ fn waiting(
         note,
         hook,
         new,
+        front,
     } = wait;
     let tool = Tool::named(&note.agent)?;
     let name = tool.name().to_string();
@@ -784,6 +809,8 @@ fn waiting(
         title,
         detail,
         seconds: seconds((now_ms / 1000) as i64, (note.since / 1000) as i64),
+        took: None,
+        quiet: front,
         question,
     };
     let target = match note.chat {

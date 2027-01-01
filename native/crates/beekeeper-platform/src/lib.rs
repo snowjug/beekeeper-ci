@@ -235,6 +235,7 @@ pub struct SystemPlatform {
     shelf: OnceLock<ShelfNow>,
     agents: OnceLock<Agents>,
     agent_press: OnceLock<Press>,
+    agent_confirming: OnceLock<Box<dyn Fn() -> bool + Send + Sync>>,
     alerts: OnceLock<AlertSink>,
     models: OnceLock<Models>,
     /// The models that answer in words, also those that cannot call tools.
@@ -306,6 +307,7 @@ impl SystemPlatform {
             shelf: OnceLock::new(),
             agents: OnceLock::new(),
             agent_press: OnceLock::new(),
+            agent_confirming: OnceLock::new(),
             alerts: OnceLock::new(),
             models: OnceLock::new(),
             word_models: OnceLock::new(),
@@ -423,6 +425,11 @@ impl SystemPlatform {
     /// Set once, by that app: presses a button of an agent's card; false while the agents are not watched.
     pub fn agent_press_with(&self, press: impl Fn(&str) -> bool + Send + Sync + 'static) {
         let _ = self.agent_press.set(Box::new(press));
+    }
+
+    /// Set once, by that app: whether a window that asks for a yes to an agent is open.
+    pub fn agent_confirming_with(&self, confirming: impl Fn() -> bool + Send + Sync + 'static) {
+        let _ = self.agent_confirming.set(Box::new(confirming));
     }
 
     /// Set once, by the app whose notch shows what its other parts say as live alerts.
@@ -1101,6 +1108,12 @@ impl Platform for SystemPlatform {
 
     fn notch_press(&self, choice: &str) -> bool {
         self.agent_press.get().is_some_and(|press| press(choice))
+    }
+
+    fn notch_confirming(&self) -> bool {
+        self.agent_confirming
+            .get()
+            .is_some_and(|confirming| confirming())
     }
 
     #[cfg(windows)]

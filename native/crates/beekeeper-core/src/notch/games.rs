@@ -199,10 +199,11 @@ impl FullScreen {
         Some(self.bring(false, now))
     }
 
-    /// The shortcut: calls it while it is away, sends it back once called. None while nothing fills the screen.
+    /// The shortcut: brings it back over a full screen. Closing the panel sends it away (the glass), as does leaving
+    /// it unused. None while nothing fills the screen or once called.
     pub fn call(&mut self, pointer_captured: bool, now: Instant) -> Option<Order> {
         if self.called.is_some() {
-            return self.dismiss();
+            return None;
         }
         self.hidden?;
         Some(self.bring(pointer_captured, now))
@@ -616,6 +617,7 @@ mod tests {
         assert_eq!(screen.due(), None);
         let bring = Order::Bring { take_keys: true };
         assert_eq!(screen.call(true, t), Some(bring));
+        assert_eq!(screen.call(true, t), None, "again, it stays");
         assert_eq!(screen.busy(true, t), None);
         let ours = Scene {
             full: false,

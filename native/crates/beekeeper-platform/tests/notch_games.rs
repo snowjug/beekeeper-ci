@@ -425,7 +425,7 @@ fn games_mode_on_a_real_screen() {
         "a called notch leaves after a moment unused and gives the keys back",
     );
 
-    // The shortcut again calls it and sends it away.
+    // The shortcut calls it again; a second press keeps it, and left unused it goes back.
     heard.clear();
     watcher.call();
     assert!(heard.wait(SOON, bring).is_some());

@@ -71,8 +71,6 @@ struct Extras {
     agent_settings: Mutex<(Options, Length)>,
     /// A game fills the screen: toasts wait in the list (LiquidNotch drops them over games).
     gaming: AtomicBool,
-    /// A game fills the screen, also while the notch is called over it: the glass captures nothing of it then.
-    game: AtomicBool,
     /// The notch's shortcuts as registered now.
     keys: Mutex<Vec<(Key, Accelerator)>>,
     /// Something fills the screen: the shortcut that calls the notch is on.
@@ -141,7 +139,6 @@ pub fn start(app: &AppHandle, notch: &'static Notch) {
         confirming: AtomicBool::new(false),
         agent_settings: Mutex::default(),
         gaming: AtomicBool::new(false),
-        game: AtomicBool::new(false),
         keys: Mutex::default(),
         full_screen: AtomicBool::new(false),
         bubbles: Mutex::new(None),
@@ -197,6 +194,11 @@ fn answer_commands(platform: &SystemPlatform) {
         EXTRAS
             .get()
             .is_some_and(|extras| ask_agents(extras, AgentAsk::Answer(choice.to_string())))
+    });
+    platform.agent_confirming_with(|| {
+        EXTRAS
+            .get()
+            .is_some_and(|extras| extras.confirming.load(Ordering::SeqCst))
     });
     platform.alerts_with(|alert| {
         let Some(extras) = EXTRAS.get() else { return };
@@ -338,30 +340,17 @@ pub fn settings_changed(settings: &Value) {
         }
     }
     drop(games);
-    // The app has just given the glass its settings; over a game they change.
-    if extras.game.load(Ordering::Relaxed) {
-        configure(extras, settings);
-    }
     *lock(&extras.agent_settings) = (Options::of(notch), Length::of(notch));
     watch_agents(extras, notch["agents"] == true);
     register_keys(extras, settings.clone());
     preview_size(extras, notch);
 }
 
-/// The glass's settings, over a game with no capture of the screen and no call from the top edge.
-fn configure(extras: &Extras, settings: &Value) {
-    let mut config = view::Config::from_settings(&settings["notch"]);
-    if extras.game.load(Ordering::Relaxed) {
-        (config.live_glass, config.call_from_edge) = (false, false);
-    }
-    extras.notch.config(config);
-}
-
-/// A game fills the screen, or no longer.
+/// A game fills the screen, or no longer: nothing of it is captured, also while the notch is called over it.
 fn set_game(game: bool) {
-    let Some(extras) = EXTRAS.get() else { return };
-    extras.game.store(game, Ordering::Relaxed);
-    configure(extras, &extras.app.state::<Shell>().settings());
+    if let Some(extras) = EXTRAS.get() {
+        crate::notch::game(&extras.app, game);
+    }
 }
 
 /// As the panel's size is changed, it shows for a moment, as LiquidNotch previews it.
@@ -641,10 +630,10 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
             .notch
             .agents(look.bubbles.iter().map(agent).collect());
         for item in look.news {
-            // The glass drops the row of one that waits by itself; an end is news here.
-            let (badge, accent) = match item.state {
-                State::Done => ("check!", DONE_GREEN),
-                State::Failed => ("x!", FAILED_RED),
+            // The glass drops the card of one that waits by itself; an end is news here, badged as the glass does.
+            let (kind, accent) = match item.state {
+                State::Done => (view::AlertKind::AgentDone, DONE_GREEN),
+                State::Failed => (view::AlertKind::AgentFailed, FAILED_RED),
                 State::Working | State::Waiting => continue,
             };
             news += 1;
@@ -653,12 +642,12 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
             extras.notch.alert(view::Alert {
                 id,
                 app: logo(item.logo),
-                icon: badge.into(),
                 title: item.title,
                 detail: item.detail,
                 accent,
                 seconds: item.seconds * length.factor(),
                 clickable: true,
+                kind,
                 ..view::Alert::default()
             });
         }
@@ -681,9 +670,12 @@ fn press(extras: &'static Extras, watcher: &mut system::agents::Watcher, choice:
             crate::guardian_page::write(&app, record);
         }
         Pressed::Done(None) => {}
-        // While a window is up, another yes does nothing: its card stays.
+        // While a window is up, another yes does nothing: its card stays, and the window is answered first.
         Pressed::Confirm(confirm) => {
-            if !extras.confirming.swap(true, Ordering::SeqCst) {
+            if extras.confirming.swap(true, Ordering::SeqCst) {
+                let length = lock(&extras.agent_settings).1;
+                toast(extras.notch, "Answer the open window first", length);
+            } else {
                 tauri::async_runtime::spawn_blocking(move || {
                     let yes = shell::confirmed_in_a_window(&app, &confirm.text, confirm.button);
                     extras.confirming.store(false, Ordering::SeqCst);
@@ -707,6 +699,8 @@ fn agent(bubble: &Bubble) -> view::Agent {
         },
         detail: bubble.title.clone(),
         seconds: bubble.seconds,
+        took: bubble.took,
+        quiet: bubble.quiet,
         ask: bubble.question.as_ref().map(ask),
     }
 }
@@ -760,7 +754,7 @@ fn clipboard(app: &AppHandle, id: u64, action: view::ItemAction) {
         // As the shelf's: a click brings it back for a while (LiquidNotch has no way back).
         view::ItemAction::Clear => {
             if clips.set_aside(now_ms()) > 0 {
-                push_alert(Alert::cleared(Open::ClipboardBack, "Clipboard cleared"));
+                push_own(Alert::cleared(Open::ClipboardBack, "Clipboard cleared"));
             }
         }
     }
@@ -903,6 +897,7 @@ fn notification(item: &Notification) -> view::Notification {
         body: item.body.clone(),
         time: item.time.clone(),
         read: item.read,
+        arrived: item.arrived,
     }
 }
 
@@ -1023,8 +1018,10 @@ fn set_full_screen(order: Order) {
     };
     lock(&extras.room).full_screen = full;
     extras.gaming.store(game, Ordering::Relaxed);
+    // Over a game the glass lets clicks through and does not come at a push on the top edge.
+    extras.notch.game(game);
     wake(extras);
-    // The call's key stays on while the notch is called, so that it can send it away again.
+    // The call's key stays on while the notch is called, so that it can close it again.
     let keyed = match order {
         Order::Hide { .. } => true,
         Order::Show => false,

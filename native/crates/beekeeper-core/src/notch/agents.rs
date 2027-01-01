@@ -106,6 +106,10 @@ pub struct Bubble {
     pub detail: String,
     /// Seconds in this state.
     pub seconds: u32,
+    /// For one that finished or failed, how long it had worked, in seconds.
+    pub took: Option<u32>,
+    /// While it waits: its own window is in front, so no card needs to drop for it.
+    pub quiet: bool,
     /// The card of what it asks.
     pub question: Option<Question>,
 }

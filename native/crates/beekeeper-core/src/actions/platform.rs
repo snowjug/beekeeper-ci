@@ -549,6 +549,10 @@ pub trait Platform {
     fn notch_press(&self, _choice: &str) -> bool {
         false
     }
+    /// Whether a window of the system is open that asks for a yes to an agent.
+    fn notch_confirming(&self) -> bool {
+        false
+    }
     /// Puts a copy of the clipboard history back on the clipboard; false when it could not.
     fn copy_again(&self, _content: &Content) -> bool {
         false

@@ -171,6 +171,12 @@ pub(super) fn answer_agent(slots: &Value, run: &Run) -> Outcome {
             return run.reply(card, format!("{why}."), 5000);
         }
     };
+    // The open window asks about something else: its OK must not be taken for this one.
+    if allow && run.platform.notch_confirming() {
+        let why = "Answer the open window first";
+        let card = run.status("neutral", "info", why, None);
+        return run.reply(card, format!("{why}."), 5000);
+    }
     if !run.platform.notch_press(&choice.id) {
         return off(run, "AI agents");
     }
@@ -311,6 +317,8 @@ mod tests {
             title: String::new(),
             detail: String::new(),
             seconds: 0,
+            took: None,
+            quiet: false,
             question: Some(Question {
                 id: logo.into(),
                 kind: Kind::Command,

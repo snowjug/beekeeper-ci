@@ -19,7 +19,7 @@ pub enum Key {
     Microphone,
     /// Goes to the agent that waits.
     Agents,
-    /// Calls the notch over a full screen, or sends it away.
+    /// Calls the notch over a full screen.
     Call,
 }
 
@@ -40,7 +40,7 @@ const CHOSEN: [(Key, &str, &str, &str); 5] = [
 /// What a press of the panel's, the notifications' or the call's shortcut does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Press {
-    /// Calls the notch over what fills the screen, taking a captured mouse, or sends it away again.
+    /// Calls the notch over what fills the screen, taking a captured mouse; closing the panel sends it back.
     pub call: bool,
     pub show: Show,
 }

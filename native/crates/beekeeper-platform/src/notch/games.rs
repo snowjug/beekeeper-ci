@@ -153,7 +153,7 @@ impl Watcher {
         self.ask(Ask::Busy(busy));
     }
 
-    /// The shortcut: brings it back over a full screen, or sends it away again.
+    /// The shortcut: brings it back over a full screen.
     pub fn call(&self) {
         self.ask(Ask::Call);
     }

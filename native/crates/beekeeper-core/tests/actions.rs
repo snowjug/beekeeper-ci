@@ -22,6 +22,7 @@ use beekeeper_core::context::Recent;
 use beekeeper_core::file_search::{Files, Folder};
 use beekeeper_core::focus::Focus;
 use beekeeper_core::memory::{Keep, Memory, Stored};
+use beekeeper_core::notch::agents::{self, Bubble, Choice, ChoiceKind, State, request};
 use beekeeper_core::notch::clipboard::{Clips, Content, Keeping};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::recorder::Recorder;
@@ -103,6 +104,10 @@ struct Fake {
     kept_workflows: RefCell<Vec<Value>>,
     /// The notch's clipboard history, where a test keeps one.
     clips: Option<Clips>,
+    /// The AI agents' bubbles, where the notch watches them.
+    agents: Option<Vec<Bubble>>,
+    /// A window of the system that asks for a yes to an agent is open.
+    agent_window: bool,
 }
 
 impl Fake {
@@ -364,6 +369,16 @@ impl Platform for Fake {
     }
     fn clipboard_history(&self) -> Option<&Clips> {
         self.clips.as_ref()
+    }
+    fn notch_agents(&self) -> Option<Vec<Bubble>> {
+        self.agents.clone()
+    }
+    fn notch_press(&self, choice: &str) -> bool {
+        self.note(format!("press {choice}"));
+        true
+    }
+    fn notch_confirming(&self) -> bool {
+        self.agent_window
     }
     fn copy_again(&self, content: &Content) -> bool {
         if let Content::Text(text) = content {
@@ -970,6 +985,52 @@ fn the_clipboard_history_is_listed_copied_again_searched_and_cleared() {
     let done = yes(&fake, &kept, id, true);
     assert_eq!(done["status"], "executed", "{done}");
     assert!(fake.clips.as_ref().unwrap().entries().is_empty());
+}
+
+#[test]
+fn a_spoken_yes_presses_nothing_while_the_window_of_another_yes_is_open() {
+    let choice = |id: &str, kind| Choice {
+        id: id.into(),
+        label: String::new(),
+        kind,
+    };
+    let codex = Bubble {
+        id: "cli:codex".into(),
+        name: "Codex".into(),
+        logo: "codex",
+        state: State::Waiting,
+        title: "Codex".into(),
+        detail: String::new(),
+        seconds: 0,
+        took: None,
+        quiet: false,
+        question: Some(agents::Question {
+            id: "codex".into(),
+            kind: request::Kind::Command,
+            title: "Codex wants to run".into(),
+            detail: String::new(),
+            body: "cargo test".into(),
+            footnote: String::new(),
+            choices: vec![
+                choice("yes", ChoiceKind::Allow),
+                choice("no", ChoiceKind::Deny),
+            ],
+        }),
+    };
+    let fake = Fake {
+        agents: Some(vec![codex]),
+        agent_window: true,
+        ..Fake::default()
+    };
+    let refused = send(&fake, &Kept::default(), "allow codex", &json!({}));
+    assert_eq!(
+        refused["cards"][0]["title"], "Answer the open window first",
+        "{refused}"
+    );
+    assert!(fake.log.borrow().is_empty());
+    // A no needs no window.
+    send(&fake, &Kept::default(), "deny codex", &json!({}));
+    assert_eq!(*fake.log.borrow(), ["press no"]);
 }
 
 #[test]

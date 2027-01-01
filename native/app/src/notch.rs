@@ -28,6 +28,8 @@ mod glass {
     static BROKEN: AtomicBool = AtomicBool::new(false);
     /// "Copy text from screen" is selecting (`selecting`).
     static SELECTING: AtomicBool = AtomicBool::new(false);
+    /// A game fills the screen (`game`).
+    static GAME: AtomicBool = AtomicBool::new(false);
     /// The bar window's style before the cloak, to go back to.
     static PLAIN: AtomicIsize = AtomicIsize::new(0);
 
@@ -77,17 +79,29 @@ mod glass {
         }
     }
 
-    /// The glass's settings: a panel kept open is not while "Copy text from screen" selects.
+    /// The glass's settings: a panel kept open is not while "Copy text from screen" selects, and over a game nothing
+    /// of the screen is captured.
     fn config(settings: &Value) -> view::Config {
         let mut config = view::Config::from_settings(&settings["notch"]);
         config.pinned &= !SELECTING.load(Ordering::Acquire);
+        config.live_glass &= !GAME.load(Ordering::Acquire);
         config
     }
 
     pub fn selecting(app: &AppHandle, on: bool) {
-        if SELECTING.swap(on, Ordering::AcqRel) != on
-            && let Some(notch) = GLASS.get()
-        {
+        if SELECTING.swap(on, Ordering::AcqRel) != on {
+            reconfigure(app);
+        }
+    }
+
+    pub fn game(app: &AppHandle, on: bool) {
+        if GAME.swap(on, Ordering::AcqRel) != on {
+            reconfigure(app);
+        }
+    }
+
+    fn reconfigure(app: &AppHandle) {
+        if let Some(notch) = GLASS.get() {
             notch.config(config(&app.state::<Shell>().settings()));
         }
     }
@@ -241,6 +255,12 @@ pub fn selecting(app: &AppHandle, on: bool) {
 
 #[cfg(not(windows))]
 pub fn selecting(_: &AppHandle, _: bool) {}
+
+/// A game fills the screen, or no longer: nothing of it is captured, also while the notch is called over it.
+#[cfg(windows)]
+pub fn game(app: &AppHandle, on: bool) {
+    glass::game(app, on);
+}
 
 /// `notch:voice`.
 #[cfg(windows)]
