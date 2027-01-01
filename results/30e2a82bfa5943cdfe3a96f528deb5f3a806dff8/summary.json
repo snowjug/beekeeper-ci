@@ -1,0 +1,38 @@
+{
+  "source": "df7c39fe91cf0c33e5e12ac620d3c34c57b28c6c",
+  "mode": "full",
+  "ok": true,
+  "outcomes": {
+    "install": "success",
+    "typecheck": "success",
+    "unit": "success",
+    "windows": "success",
+    "installer": "success",
+    "e2e": "success"
+  },
+  "run": "https://github.com/snowjug/beekeeper-ci/actions/runs/53146711059",
+  "failures": [],
+  "e2e": {
+    "startTime": "2027-01-01T13:59:34.520Z",
+    "duration": 1197047.1570000001,
+    "expected": 153,
+    "skipped": 4,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "skipped": [
+    "basics.spec.ts: sets, raises, mutes and unmutes the volume (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: sets the brightness (This screen has no software brightness)",
+    "basics.spec.ts: \"set volume to thirty\" sets it (No sound device on this machine: No audio output device is available.)",
+    "basics.spec.ts: \"set brightness to forty\" sets it (This screen has no software brightness)"
+  ],
+  "native": [
+    "== said\r\nwake_ms\tpartial_ms\tlikely_ms\tend_ms\twait_ms\tdecode_ms\tcommand\twords\tfile\r\nloaded in 2329 ms\r\n-\t897\t157\t300\t300\t97\tdatetime\tWhat time is it?\tD:\\a\\_temp\\bench\\said\\10.wav\r\n-\t1302\t101\t101\t100\t62\topen-website\tOpen YouTube in Brave Browser\tD:\\a\\_temp\\bench\\said\\11.wav\r\n-\t596\t-224\t130\t100\t70\topen-app\tOpen Notepad\tD:\\a\\_temp\\bench\\said\\12.wav\r\n-\t869\t-101\t300\t300\t70\ttimer\tset a timer for five minutes\tD:\\a\\_temp\\bench\\said\\13.wav\r\n-\t458\t127\t127\t100\t67\tvolume\tturn up the volume\tD:\\a\\_temp\\bench\\said\\14.wav\r\n-\t1130\t130\t300\t300\t70\tweather\tWhat's the weather today?\tD:\\a\\_temp\\bench\\said\\15.wav\r\n-\t1090\t130\t300\t300\t70\tscreenshot\ttake a screenshot\tD:\\a\\_temp\\bench\\said\\16.wav\r\n-\t930\t110\t110\t80\t70\tvolume\tMute the volume\tD:\\a\\_temp\\bench\\said\\17.wav\r\n8 commands, median and p90: last word to decision 300 and 300 ms; of it, silence waited for 300 and 300 ms; longest decode 70 and 97 ms\r\n== woken\r\nwake_ms\tpartial_ms\tlikely_ms\tend_ms\twait_ms\tdecode_ms\tcommand\twords\tfile\r\nloaded in 2526 ms\r\nwake: 79 ms of audio after the phrase, then 29 ms of work\r\n108\t-\t-\t-\t-\t259\t-\t\tD:\\a\\_temp\\bench\\woken\\10.wav\r\nwake: 339 ms of audio after the phrase, then 36 ms of work\r\n375\t702\t127\t311\t311\t175\tdatetime\tWhat time is it?\tD:\\a\\_temp\\bench\\woken\\11.wav\r\nwake: 339 ms of audio after the phrase, then 37 ms of work\r\n376\t609\t126\t126\t111\t181\topen-app\tOpen notepad\tD:\\a\\_temp\\bench\\woken\\12.wav\r\nwake: 339 ms of audio after the phrase, then 38 ms of work\r\n377\t708\t108\t108\t91\t220\tvolume\tmute the volume\tD:\\a\\_temp\\bench\\woken\\13.wav\r\nwake: 339 ms of audio after the phrase, then 38 ms of work\r\n377\t733\t79\t91\t91\t179\topen-website\tOpen youtube in Brave Browser\tD:\\a\\_temp\\bench\\woken\\14.wav\r\n4 commands, median and p90: last word to decision 126 and 311 ms; of it, silence waited for 111 and 311 ms; longest decode 181 and 220 ms",
+    "installer exit 0\r\ninstalled beekeeper.exe into C:\\Users\\runneradmin\\AppData\\Local\\Beekeeper Rust Preview\r\ntook over the old notes\r\nstarts at sign-in\r\nuninstalled",
+    "cold start ms: setup 303, ready 398 (budget 1000)\r\n\r\n| ms | first | after idle | warm | typed | typed app | budget |\r\n|---|---|---|---|---|---|---|\r\n| bar shown | 18 | 12 | 11 | 10 | 11 | 100 |\r\n| listening | 86 | 41 | 29 | 27 | 54 | 300 |\r\n| silence waited | 105 | 181 | 126 | 120 | 114 | - |\r\n| recognition | 165 | 159 | 177 | 184 | 178 | - |\r\n| action | 25 | 9 | 3 | 3 | 3 | - |\r\n| last word to action | 309 | 364 | 314 | 319 | 306 | 150 |",
+    "- Linux: present=yes pages=success contract=success clippy=success test=success build=success photo=skipped vosk=success sherpa=success bundle=skipped installed=skipped latency=skipped listenbench=skipped",
+    "- macOS: present=yes pages=success contract=skipped clippy=success test=success build=success photo=success vosk=success sherpa=success bundle=skipped installed=skipped latency=skipped listenbench=skipped",
+    "webview fake microphone: False",
+    "- Windows: present=yes pages=success contract=skipped clippy=success test=success build=success photo=success vosk=success sherpa=success bundle=success installed=success latency=success listenbench=success\n    installed: installer exit 0\n    installed: installed beekeeper.exe into C:\\Users\\runneradmin\\AppData\\Local\\Beekeeper Rust Preview\n    installed: took over the old notes\n    installed: starts at sign-in\n    installed: uninstalled\n    cold start ms: setup 303, ready 398 (budget 1000)\n    \n    | ms | first | after idle | warm | typed | typed app | budget |\n    |---|---|---|---|---|---|---|\n    | bar shown | 18 | 12 | 11 | 10 | 11 | 100 |\n    | listening | 86 | 41 | 29 | 27 | 54 | 300 |\n    | silence waited | 105 | 181 | 126 | 120 | 114 | - |\n    | recognition | 165 | 159 | 177 | 184 | 178 | - |\n    | action | 25 | 9 | 3 | 3 | 3 | - |\n    | last word to action | 309 | 364 | 314 | 319 | 306 | 150 |\n    == said\n    wake_ms\tpartial_ms\tlikely_ms\tend_ms\twait_ms\tdecode_ms\tcommand\twords\n    loaded in 2329 ms\n    -\t897\t157\t300\t300\t97\tdatetime\tWhat time is it?\n    -\t1302\t101\t101\t100\t62\topen-website\tOpen YouTube in Brave Browser\n    -\t596\t-224\t130\t100\t70\topen-app\tOpen Notepad\n    -\t869\t-101\t300\t300\t70\ttimer\tset a timer for five minutes\n    -\t458\t127\t127\t100\t67\tvolume\tturn up the volume\n    -\t1130\t130\t300\t300\t70\tweather\tWhat's the weather today?\n    -\t1090\t130\t300\t300\t70\tscreenshot\ttake a screenshot\n    -\t930\t110\t110\t80\t70\tvolume\tMute the volume\n    8 commands, median and p90: last word to decision 300 and 300 ms; of it, silence waited for 300 and 300 ms; longest decode 70 and 97 ms\n    == woken\n    wake_ms\tpartial_ms\tlikely_ms\tend_ms\twait_ms\tdecode_ms\tcommand\twords\n    loaded in 2526 ms\n    wake: 79 ms of audio after the phrase, then 29 ms of work\n    108\t-\t-\t-\t-\t259\t-\t\n    wake: 339 ms of audio after the phrase, then 36 ms of work\n    375\t702\t127\t311\t311\t175\tdatetime\tWhat time is it?\n    wake: 339 ms of audio after the phrase, then 37 ms of work\n    376\t609\t126\t126\t111\t181\topen-app\tOpen notepad\n    wake: 339 ms of audio after the phrase, then 38 ms of work\n    377\t708\t108\t108\t91\t220\tvolume\tmute the volume\n    wake: 339 ms of audio after the phrase, then 38 ms of work\n    377\t733\t79\t91\t91\t179\topen-website\tOpen youtube in Brave Browser\n    4 commands, median and p90: last word to decision 126 and 311 ms; of it, silence waited for 111 and 311 ms; longest decode 181 and 220 ms\n    webview fake microphone: False\n    latency: setup 303\n    latency: ready 398\n    latency: start hotkey\n    latency: shown 18\n    latency: listening 86\n    latency: listening 110\n    latency: heard 1263\n    latency: words 1265\n    latency: decoded 1426\n    latency: ended-Soon-behind0-reread0-gap79-read77 1428\n    latency: recognized 1428\n    latency: asked 1442\n    latency: zone 1446\n    latency: acted 1467\n    latency: start hotkey\n    latency: shown 12\n    latency: listening 41\n    latency: listening 110\n    latency: heard 1294\n    latency: words 1295\n    latency: decoded 1450\n    latency: ended-Soon-behind0-reread0-gap85-read83 1452\n    latency: recognized 1453\n    latency: asked 1468\n    latency: zone 1475\n    latency: acted 1477\n    latency: start hotkey\n    latency: shown 11\n    latency: listening 29\n    latency: listening 63"
+  ]
+}
