@@ -35,6 +35,10 @@ sha2 = "0.10"
 # The rename that replaces nothing, in one call.
 libc = "0.2"
 
+# The glass, which tests/notch_live_notifications.rs feeds and clicks on the CI's desktop.
+[target.'cfg(windows)'.dev-dependencies]
+beekeeper-notch = { path = "../beekeeper-notch" }
+
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 # The X protocol in Rust, for the screenshot.
 x11rb = { version = "0.13", features = ["randr", "res", "xkb", "xtest"] }

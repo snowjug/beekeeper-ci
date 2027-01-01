@@ -130,6 +130,19 @@ impl fmt::Debug for Notification {
     }
 }
 
+/// What decides whether a notification that has just arrived drops down, or only waits in the list.
+#[derive(Debug, Clone, Copy)]
+pub struct Rules {
+    /// Do not disturb.
+    pub quiet: bool,
+    /// The notch's banners are on.
+    pub banners: bool,
+    /// Screenshot alerts are on, which say what the Snipping Tool's toast says.
+    pub screenshots: bool,
+    /// A game fills the screen.
+    pub game: bool,
+}
+
 /// A toast and when it arrived: one that Windows replaces arrives anew.
 type Key = (u64, i64);
 
@@ -207,6 +220,37 @@ impl Center {
         newest_first(&mut arrivals);
         self.items = items;
         arrivals
+    }
+
+    /// Takes all that Windows has now and returns the lists to give the glass in turn, at `now` (Unix seconds). The
+    /// glass drops down the newest of what is new to it and not read, so when that one is to wait in the list, all that
+    /// has just arrived is given to it first as read.
+    pub fn arrive(&mut self, toasts: &[Toast], rules: Rules, now: i64) -> Vec<Vec<Notification>> {
+        let new = self.update(toasts);
+        let list = self.view(now, &new);
+        let held = new.first().is_some_and(|item| {
+            rules.quiet || !rules.banners || !item.drops(rules.screenshots, rules.game)
+        });
+        if !held {
+            return vec![list];
+        }
+        let mut first = list.clone();
+        for item in &mut first {
+            item.read |= new.iter().any(|arrived| arrived.id == item.id);
+        }
+        vec![first, list]
+    }
+
+    /// The list as the glass shows it at `now`: each one's time as LiquidNotch's list says it ("5 min", "yesterday"),
+    /// but the clock for those `fresh`, which their drop-down shows.
+    pub fn view(&self, now: i64, fresh: &[Notification]) -> Vec<Notification> {
+        let mut items = self.items.clone();
+        for item in &mut items {
+            if !fresh.iter().any(|arrived| arrived.id == item.id) {
+                item.time = item.when(now);
+            }
+        }
+        items
     }
 
     /// Newest first.
@@ -916,6 +960,124 @@ mod tests {
         );
         assert!(snip.drops(false, false));
         assert!(!snip.drops(true, false) && !snip.drops(false, true));
+    }
+
+    #[test]
+    fn one_to_wait_is_given_to_the_glass_as_read_first() {
+        let free = Rules {
+            quiet: false,
+            banners: true,
+            screenshots: true,
+            game: false,
+        };
+        let snip = "Microsoft.ScreenSketch_8wekyb3d8bbwe!App";
+        for (rules, app, lists) in [
+            (free, "a", 1),
+            (
+                Rules {
+                    quiet: true,
+                    ..free
+                },
+                "a",
+                2,
+            ),
+            (
+                Rules {
+                    banners: false,
+                    ..free
+                },
+                "a",
+                2,
+            ),
+            (Rules { game: true, ..free }, "a", 2),
+            (free, snip, 2),
+            (
+                Rules {
+                    screenshots: false,
+                    ..free
+                },
+                snip,
+                1,
+            ),
+        ] {
+            let mut center = Center::new(UNIX_EPOCH);
+            let given = center.arrive(&[toast(1, app, 50)], rules, 60);
+            assert_eq!(given.len(), lists, "{rules:?} {app}");
+            assert_eq!(given[0][0].read, lists == 2, "{rules:?} {app}");
+            // It still lands in the list, unread.
+            assert!(!given[lists - 1][0].read && center.missed() == 1);
+        }
+        // Nothing new: one list.
+        let mut center = Center::new(UNIX_EPOCH);
+        center.arrive(&[toast(1, "a", 50)], free, 60);
+        let quiet = Rules {
+            quiet: true,
+            ..free
+        };
+        assert_eq!(center.arrive(&[toast(1, "a", 50)], quiet, 70).len(), 1);
+    }
+
+    #[test]
+    fn the_list_says_how_long_ago_but_the_drop_down_the_clock() {
+        let mut center = Center::new(UNIX_EPOCH);
+        let clock = shown(&toast(1, "a", 100), false).time;
+        let free = Rules {
+            quiet: false,
+            banners: true,
+            screenshots: true,
+            game: false,
+        };
+        assert_eq!(
+            center.arrive(&[toast(1, "a", 100)], free, 400)[0][0].time,
+            clock
+        );
+        assert_eq!(center.view(400, &[])[0].time, "5 min");
+        assert_eq!(center.view(130, &[])[0].time, "now");
+        assert_eq!(
+            center.items()[0].time,
+            clock,
+            "the list itself is unchanged"
+        );
+    }
+
+    #[test]
+    fn the_newest_fifty_are_kept_and_long_words_cut() {
+        let toasts: Vec<Toast> = (0..60).map(|id| toast(id, "a", 100 + id as i64)).collect();
+        let mut center = Center::new(UNIX_EPOCH);
+        center.update(&toasts);
+        let kept = ids(center.items());
+        assert_eq!(
+            (kept.len(), kept.first(), kept.last()),
+            (MOST, Some(&59), Some(&10))
+        );
+
+        let mut long = toast(1, "Contoso.Weird_abc!App", 10);
+        long.payload = format!(
+            "<toast><visual><binding><text>{}</text><text>{}</text><text>{}</text></binding></visual></toast>",
+            "t".repeat(100),
+            "b".repeat(200),
+            "c".repeat(100),
+        );
+        let item = shown(&long, false);
+        assert_eq!(item.title, "t".repeat(89) + "…");
+        assert_eq!(item.body, "b".repeat(200) + "\n" + &"c".repeat(18) + "…");
+        long.payload = "<toast/>".into();
+        assert_eq!(
+            shown(&long, false).title,
+            "Weird",
+            "no words: the app's name"
+        );
+    }
+
+    #[test]
+    fn notifications_are_read_unless_switched_off() {
+        assert!(enabled(&serde_json::json!({})));
+        assert!(enabled(
+            &serde_json::json!({ "notch": { "notifications": true } })
+        ));
+        assert!(!enabled(
+            &serde_json::json!({ "notch": { "notifications": false } })
+        ));
     }
 
     #[test]

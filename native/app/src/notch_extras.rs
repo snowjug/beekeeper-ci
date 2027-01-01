@@ -2,7 +2,8 @@
 //! the shelf, the clipboard history, live alerts and games (`beekeeper_core::notch`, `beekeeper_platform::notch`). The
 //! glass draws them; it hides in full screen itself, so games only add their alerts and hold back the passing ones.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+use std::io::Write as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
@@ -14,11 +15,13 @@ use beekeeper_core::hotkeys::{self, Accelerator};
 use beekeeper_core::notch::agents::request::Kind;
 use beekeeper_core::notch::agents::watch::{Options, Pressed};
 use beekeeper_core::notch::agents::{Bubble, ChoiceKind, Question, State};
-use beekeeper_core::notch::alerts::{Alert, Length, Open, Queue, Room, Wanted};
+use beekeeper_core::notch::alerts::{self, Alert, Length, Open, Queue, Room, Wanted};
 use beekeeper_core::notch::clipboard::{Content, Entry};
 use beekeeper_core::notch::games::{Order, Rules};
 use beekeeper_core::notch::keys::{self, Key};
-use beekeeper_core::notch::notifications::{self, Activation, Center, Notification, Toast};
+use beekeeper_core::notch::notifications::{
+    self, Activation, Center, Notification, Rules as ToastRules, Toast,
+};
 use beekeeper_core::notch::shelf::{self, Shelf};
 use beekeeper_core::panel::{Page as Data, Snapshot};
 use beekeeper_notch::{Notch, view};
@@ -35,9 +38,6 @@ use crate::shell::{self, Shell};
 const AGENT: u64 = 1 << 62;
 /// How often the agents are looked at, while they are on.
 const AGENTS_LOOK: Duration = Duration::from_secs(1);
-/// T3 Code's own toast says what the notch says itself, with its buttons: it waits this long for that (LiquidNotch's).
-const T3_APP: &str = "com.t3tools.t3code";
-const T3_HELD: Duration = Duration::from_millis(1600);
 /// How long a change of the panel's size shows it (LiquidNotch's).
 const PREVIEW: Duration = Duration::from_millis(1600);
 /// A web view's microphone stays its own this long after it stops recording.
@@ -67,8 +67,6 @@ struct Extras {
     full_screen: AtomicBool,
     /// The agents' bubbles, while they are watched.
     bubbles: Mutex<Option<Vec<Bubble>>>,
-    /// When the last agent's drop-down showed.
-    agent_alerted: Mutex<Option<Instant>>,
     /// The panel's size as last set, and how many previews of it there were.
     panel_scale: AtomicU64,
     previews: AtomicU64,
@@ -126,7 +124,6 @@ pub fn start(app: &AppHandle, notch: &'static Notch) {
         keys: Mutex::default(),
         full_screen: AtomicBool::new(false),
         bubbles: Mutex::new(None),
-        agent_alerted: Mutex::new(None),
         panel_scale: AtomicU64::new(0),
         previews: AtomicU64::new(0),
         recording: AtomicU8::new(0),
@@ -541,7 +538,6 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
             news += 1;
             let id = AGENT | news;
             lock(&extras.agent_news).insert(id, item.bubble);
-            *lock(&extras.agent_alerted) = Some(Instant::now());
             extras.notch.alert(view::Alert {
                 id,
                 app: format!("logo:{}", item.logo),
@@ -692,7 +688,11 @@ fn watch_notifications(extras: &'static Extras, on: bool) {
     }
     if notices.watcher.is_none() {
         notices.center = center(&extras.app);
-        notices.watcher = system::notifications::watch(arrived);
+        // The glass drops down only what comes after the first list it got: on a PC with no toasts yet, the watcher's
+        // first list would be the first toast.
+        extras.notch.notifications(Vec::new());
+        let data = extras.app.path().app_data_dir().unwrap_or_default();
+        notices.watcher = system::notifications::watch(arrived, move |why| log_trouble(&data, why));
     }
 }
 
@@ -702,84 +702,66 @@ fn center(app: &AppHandle) -> Center {
     Center::new(SystemTime::now()).remembering(data.join("notifications-dismissed.json"))
 }
 
-/// What Windows has now: the list. The glass drops down the newest of what is new to it and not read, so one that is not
-/// to drop down (do not disturb, Windows' own switches, a game) is first given to it as read.
+/// What Windows has now: the list. The glass drops down the newest of what is new to it and not read, and holds T3
+/// Code's own toast while the agents say the same (LiquidNotch's).
 fn arrived(toasts: Vec<Toast>) {
     let Some(extras) = EXTRAS.get() else { return };
     let settings = extras.app.state::<Shell>().settings();
-    let screenshots = Wanted::of(&settings["notch"]).screenshots;
-    let banners = settings["notch"]["notificationBanners"] != false;
-    let quiet = lock(&extras.room).quiet;
-    let game = extras.gaming.load(Ordering::Relaxed);
-    let t3_watched = lock(&extras.agents).is_some() && lock(&extras.agent_settings).0.t3;
-    let (items, held, t3) = {
+    let notch = &settings["notch"];
+    let rules = ToastRules {
+        quiet: lock(&extras.room).quiet,
+        banners: notch["notificationBanners"] != false,
+        screenshots: Wanted::of(notch).allows(alerts::Kind::Screenshot),
+        game: extras.gaming.load(Ordering::Relaxed),
+    };
+    let lists = {
         let mut notices = lock(&extras.notifications);
         // Switched off while this read was on its way.
         if notices.watcher.is_none() {
             return;
         }
-        let new = notices.center.update(&toasts);
-        let newest_held = new
-            .first()
-            .is_some_and(|item| quiet || !banners || !item.drops(screenshots, game));
-        let t3 = new
-            .first()
-            .filter(|item| !newest_held && t3_watched && item.app_id == T3_APP)
-            .map(|item| item.id);
-        let held: HashSet<u64> = if newest_held {
-            new.iter().map(|item| item.id).collect()
-        } else {
-            HashSet::new()
-        };
-        let items: Vec<_> = notices.center.items().iter().map(notification).collect();
-        (items, held, t3)
+        notices.center.arrive(&toasts, rules, unix_now())
     };
-    if !held.is_empty() {
-        let mut first = items.clone();
-        for item in first.iter_mut().filter(|item| held.contains(&item.id)) {
-            item.read = true;
-        }
-        extras.notch.notifications(first);
+    for list in lists {
+        extras
+            .notch
+            .notifications(list.iter().map(notification).collect());
     }
-    let Some(id) = t3 else {
-        extras.notch.notifications(items);
-        return;
-    };
-    // Kept out for a moment: as it comes in, it drops down.
-    let rest = items.into_iter().filter(|item| item.id != id).collect();
-    extras.notch.notifications(rest);
-    tauri::async_runtime::spawn_blocking(move || {
-        thread::sleep(T3_HELD);
-        show_t3(extras, id);
-    });
-}
-
-/// T3 Code's toast after the wait: it drops down only if the agents showed no drop-down of their own.
-fn show_t3(extras: &Extras, id: u64) {
-    let said = lock(&extras.agent_alerted).is_some_and(|at| at.elapsed() < Duration::from_secs(8));
-    let items: Vec<_> = lock(&extras.notifications)
-        .center
-        .items()
-        .iter()
-        .map(notification)
-        .collect();
-    if said {
-        let mut first = items.clone();
-        for item in first.iter_mut().filter(|item| item.id == id) {
-            item.read = true;
-        }
-        extras.notch.notifications(first);
-    }
-    extras.notch.notifications(items);
 }
 
 fn change_notifications(extras: &Extras, change: impl FnOnce(&mut Center)) {
     let items = {
         let mut notices = lock(&extras.notifications);
         change(&mut notices.center);
-        notices.center.items().iter().map(notification).collect()
+        notices.center.view(unix_now(), &[])
     };
-    extras.notch.notifications(items);
+    extras
+        .notch
+        .notifications(items.iter().map(notification).collect());
+}
+
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs() as i64)
+}
+
+/// Why Windows' notifications cannot be read, in `notch.log` of the app's folder, which can be sent: nothing of what
+/// they say.
+fn log_trouble(data: &Path, why: &str) {
+    eprintln!("Windows' notifications: {why}");
+    let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+    let written = std::fs::create_dir_all(data).and_then(|()| {
+        let file = data.join("notch.log");
+        let mut log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(file)?;
+        writeln!(log, "{now} notifications: {why}")
+    });
+    if let Err(error) = written {
+        eprintln!("notch.log could not be written: {error}");
+    }
 }
 
 fn notification(item: &Notification) -> view::Notification {

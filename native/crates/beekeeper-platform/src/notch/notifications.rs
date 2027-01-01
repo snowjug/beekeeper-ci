@@ -2,9 +2,9 @@
 //! click on one asks for.
 //!
 //! Windows keeps every toast in `%LOCALAPPDATA%\Microsoft\Windows\Notifications\wpndatabase.db(-wal)`. A thread waits on
-//! that folder's change notifications and looks twice a second at the WAL-index header, which SQLite rewrites at each
+//! that folder's change notifications and looks every 80 ms at the WAL-index header, which SQLite rewrites at each
 //! commit (the folder's notifications can come late). After a change it copies the database into %TEMP%, reads the copy
-//! with Windows' own SQLite and removes the copy. Idle, that is a 48-byte read twice a second.
+//! with Windows' own SQLite and removes the copy. Idle, that is a 48-byte read 12 times a second.
 //!
 //! Ported from LiquidNotch (MIT, Copyright (c) 2026 Heska99)
 
@@ -15,7 +15,7 @@ use std::io::{ErrorKind, Read as _};
 use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::SystemTime;
 
 use beekeeper_core::notch::notifications::{
@@ -33,6 +33,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE,
     FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification,
 };
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
     RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW,
@@ -51,10 +52,12 @@ const WAL: &str = "wpndatabase.db-wal";
 const QUERY: &str = "select n.Id, n.ArrivalTime, ifnull(h.PrimaryId,''), cast(n.Payload as text) \
     from Notification n left join NotificationHandler h on h.RecordId = n.HandlerId \
     where n.Type = 'toast' order by n.ArrivalTime desc limit 50";
-/// How often the WAL-index header is looked at, in ms.
-const LOOK_MS: u32 = 500;
-/// Left to Windows after a change to finish writing, in ms.
-const SETTLE_MS: u32 = 150;
+/// How often the WAL-index header is looked at, in ms (LiquidNotch's).
+const LOOK_MS: u32 = 80;
+/// Left to Windows after a change to finish writing, in ms (LiquidNotch batches for as long).
+const SETTLE_MS: u32 = 15;
+/// After this many failed reads in a row, the reason is told.
+const TELL_AFTER: u32 = 3;
 /// `System.AppUserModel.ToastActivatorCLSID`.
 const ACTIVATOR: PROPERTYKEY = PROPERTYKEY {
     fmtid: GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3),
@@ -74,11 +77,26 @@ impl Drop for Watcher {
 }
 
 /// Reads Windows' notifications on a thread of its own: `changed` is given all that Windows has, newest first, at the
-/// start and after each change. Nothing of them is logged or stays on disk. None when the folder cannot be known or the
-/// thread cannot start.
-pub fn watch(changed: impl FnMut(Vec<Toast>) + Send + 'static) -> Option<Watcher> {
-    let folder =
-        PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"Microsoft\Windows\Notifications");
+/// start and after each change. Nothing of them is logged or stays on disk. `trouble` is told why they cannot be read,
+/// once each time that goes on. None when the folder cannot be known or the thread cannot start.
+pub fn watch(
+    changed: impl FnMut(Vec<Toast>) + Send + 'static,
+    trouble: impl FnMut(&str) + Send + 'static,
+) -> Option<Watcher> {
+    let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+    watch_folder(
+        local.join(r"Microsoft\Windows\Notifications"),
+        changed,
+        trouble,
+    )
+}
+
+/// `watch`, of the database in `folder`.
+pub fn watch_folder(
+    folder: PathBuf,
+    changed: impl FnMut(Vec<Toast>) + Send + 'static,
+    trouble: impl FnMut(&str) + Send + 'static,
+) -> Option<Watcher> {
     // SAFETY: an event of this process with no name; the pointers may be null.
     let event = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
     if event.is_null() {
@@ -90,14 +108,19 @@ pub fn watch(changed: impl FnMut(Vec<Toast>) + Send + 'static) -> Option<Watcher
     std::thread::Builder::new()
         .name("notifications".into())
         .spawn(move || {
-            follow(&folder, &until, changed);
+            follow(&folder, &until, changed, trouble);
             forget_copies();
         })
         .ok()?;
     Some(Watcher { stop })
 }
 
-fn follow(folder: &Path, stop: &OwnedHandle, mut changed: impl FnMut(Vec<Toast>)) {
+fn follow(
+    folder: &Path,
+    stop: &OwnedHandle,
+    mut changed: impl FnMut(Vec<Toast>),
+    mut trouble: impl FnMut(&str),
+) {
     let changes = Changes::of(folder);
     let mut handles = vec![stop.as_raw_handle()];
     handles.extend(changes.as_ref().map(|changes| changes.0));
@@ -126,18 +149,18 @@ fn follow(folder: &Path, stop: &OwnedHandle, mut changed: impl FnMut(Vec<Toast>)
         }
         let before = stamp(folder);
         match read(folder, &mut names) {
-            Some(toasts) if !stopped(stop, 0) => {
+            Ok(toasts) if !stopped(stop, 0) => {
                 changed(toasts);
                 (read_at, failures) = (Some(before), 0);
             }
-            Some(_) => return,
+            Ok(_) => return,
             // Busy or gone: again later, less often while it goes on failing (32 s at most).
-            None => {
-                failures = (failures + 1).min(6);
-                wait = LOOK_MS << failures;
+            Err(why) => {
+                failures = (failures + 1).min(7);
+                wait = 500 << (failures - 1);
                 // Said once: a Windows whose database changed shape would else fail unnoticed.
-                if failures == 5 {
-                    eprintln!("Windows' notifications cannot be read now; trying again.");
+                if failures == TELL_AFTER {
+                    trouble(why);
                 }
             }
         }
@@ -195,23 +218,32 @@ fn stamp(folder: &Path) -> Stamp {
     }))
 }
 
-/// All that Windows has.
-fn read(folder: &Path, names: &mut HashMap<String, Option<String>>) -> Option<Vec<Toast>> {
-    let copy = WorkingCopy::of(folder)?;
-    let rows = sqlite::query(&copy.0.join(DATABASE), QUERY)?;
+/// All that Windows has, or why it cannot be read.
+fn read(
+    folder: &Path,
+    names: &mut HashMap<String, Option<String>>,
+) -> Result<Vec<Toast>, &'static str> {
+    let copy = WorkingCopy::of(folder).ok_or("Windows' database could not be copied")?;
+    let rows = sqlite::query(&copy.0.join(DATABASE), QUERY).ok_or(
+        "Windows' database could not be read; Windows may keep notifications differently now",
+    )?;
     let mut toasts: Vec<Toast> = rows.into_iter().filter_map(Toast::from_row).collect();
     // Asked at each read: Windows' switches may change meanwhile.
+    let quiet = do_not_disturb() == Some(true);
     let mut silent = HashMap::new();
     for toast in &mut toasts {
         toast.app_name = names
             .entry(toast.app_id.clone())
-            .or_insert_with(|| display_name(&toast.app_id))
+            .or_insert_with(|| {
+                display_name(&toast.app_id).or_else(|| registered_name(&toast.app_id))
+            })
             .clone();
-        toast.silent = *silent
-            .entry(toast.app_id.clone())
-            .or_insert_with(|| silenced(&toast.app_id));
+        toast.silent = quiet
+            || *silent
+                .entry(toast.app_id.clone())
+                .or_insert_with(|| silenced(&toast.app_id));
     }
-    Some(toasts)
+    Ok(toasts)
 }
 
 /// Windows' own switches in Settings > System > Notifications: all off, or this app's banners.
@@ -222,6 +254,47 @@ fn silenced(app_id: &str) -> bool {
     registry_number(PUSH, "ToastEnabled") == Some(0)
         || registry_number(&app, "Enabled") == Some(0)
         || registry_number(&app, "ShowBanner") == Some(0)
+}
+
+/// Whether Windows' Do Not Disturb (Focus assist before Windows 11) is on, in any of its modes; None where that cannot
+/// be told. Windows publishes it only as a WNF state, which no documented call reads.
+pub fn do_not_disturb() -> Option<bool> {
+    type Query = unsafe extern "system" fn(
+        *const [u32; 2],
+        *const c_void,
+        *const c_void,
+        *mut u32,
+        *mut c_void,
+        *mut u32,
+    ) -> i32;
+    // WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED: 0 off, 1 priority only, 2 alarms only.
+    const QUIET_HOURS: [u32; 2] = [0xA3BF_1C75, 0x0D83_063E];
+    static QUERY_STATE: OnceLock<Option<Query>> = OnceLock::new();
+    let query = (*QUERY_STATE.get_or_init(|| {
+        // SAFETY: ntdll is loaded in every process; the names end with a zero, and `Query` is the function's type.
+        unsafe {
+            let ntdll = GetModuleHandleW(wide("ntdll.dll").as_ptr());
+            let found = GetProcAddress(ntdll, c"NtQueryWnfStateData".as_ptr().cast())?;
+            Some(std::mem::transmute::<
+                unsafe extern "system" fn() -> isize,
+                Query,
+            >(found))
+        }
+    }))?;
+    let (mut changes, mut mode, mut size) = (0_u32, 0_u32, 4_u32);
+    // SAFETY: `mode` holds the `size` bytes that may be written; the other pointers may be null.
+    let status = unsafe {
+        query(
+            &QUIET_HOURS,
+            std::ptr::null(),
+            std::ptr::null(),
+            &mut changes,
+            (&raw mut mode).cast(),
+            &mut size,
+        )
+    };
+    // A state that was never set has no bytes: off.
+    (status >= 0).then_some(size == 4 && mode != 0)
 }
 
 /// A DWORD of the current user's registry.
@@ -307,6 +380,16 @@ fn display_name(app_id: &str) -> Option<String> {
     (!name.trim().is_empty()).then_some(name)
 }
 
+/// The name that an app without a Start menu entry registered for its toasts.
+fn registered_name(app_id: &str) -> Option<String> {
+    let key = format!(r"Software\Classes\AppUserModelId\{app_id}");
+    [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
+        .into_iter()
+        .find_map(|hive| registry_string(hive, &key, "DisplayName"))
+        // "@file,-123" names a resource; the id says more than that.
+        .filter(|name| !name.starts_with('@') && !name.trim().is_empty())
+}
+
 /// Does what Windows does on a click, so that the message opens and not only the program: an address that only shows
 /// something is opened, one of another kind only after `ask` says yes to it, never one that can run code; or the app's
 /// notification activator is called with the toast's arguments; failing that, the app is opened. It blocks while the app
@@ -323,24 +406,24 @@ pub fn open(activation: &Activation, ask: &dyn Fn(&str) -> bool) -> bool {
             Link::Never => false,
         }
     } else {
-        activate(activation)
+        // Not while Beekeeper runs as administrator, as COM would then start the app so too: the app is opened as the
+        // user instead.
+        !elevated() && call_activator(&activation.app_id, &activation.arguments)
     };
     // At least the program, which comes to the front when it already runs.
     done || (item(&activation.app_id).is_some()
         && open_url(&format!(r"shell:AppsFolder\{}", activation.app_id)))
 }
 
-/// Calls the app's own activator, as Windows does. Not while Beekeeper runs as administrator, as COM would then start the
-/// app so too: the app is opened as the user instead.
-fn activate(activation: &Activation) -> bool {
-    if elevated() {
-        return false;
-    }
-    let Some(class) = activator(&activation.app_id) else {
+/// Calls the app's own notification activator with a toast's arguments, as Windows does on a click. False when the app
+/// has none, or it did not take them.
+pub fn call_activator(app_id: &str, arguments: &str) -> bool {
+    let _com = Com::new(COINIT_APARTMENTTHREADED);
+    let Some(class) = activator(app_id) else {
         return false;
     };
-    let app = HSTRING::from(activation.app_id.as_str());
-    let arguments = HSTRING::from(activation.arguments.as_str());
+    let app = HSTRING::from(app_id);
+    let arguments = HSTRING::from(arguments);
     // SAFETY: COM is on for this thread, and the strings live through the calls.
     unsafe {
         CoCreateInstance::<_, INotificationActivationCallback>(
