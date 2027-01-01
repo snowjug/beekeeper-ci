@@ -208,7 +208,7 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 - [ ] T17 · Mic (orange) and camera (green) dots in the pill: r3.2 dot in a r5.6 halo at 22%, 11px apart, spring pop in and out (.34s, damping .6) · `src/pannelli.rs:348` · also A59
 - [ ] T18 · Panel header: GPU and CPU temps stacked, 12px, tinted; "--" without NVIDIA, CPU load % without a CPU sensor · `src/pannelli.rs:889`
 - [ ] T19 · Stats every 1.5s even when closed: CPU (GetSystemTimes), RAM (GlobalMemoryStatusEx); 32 samples of history for the graphs · `src/monitors.rs:664`
-- [ ] T20 · GPU temp, load, watts, VRAM from NVML device 0, no processes; else nvidia-smi every 3s (never retried if missing); name shortened ("RTX 5070") · `src/monitors.rs:111` · fix: NVIDIA only; also read AMD and Intel GPUs
+- [ ] T20 · GPU temp, load, watts, VRAM from NVML device 0, no processes; else nvidia-smi every 3s (never retried if missing); name shortened ("RTX 5070") · `src/monitors.rs:111` · fix: NVIDIA only; also read AMD and Intel GPUs · differs: without NVML, any card's readings from MSI Afterburner while it runs (none without its temperature)
 - [ ] T21 · CPU temp from MSI Afterburner shared memory MAHMSharedMemory ("CPU temperature"), only if updated within 30s and 0-130°; else CPU load everywhere · `src/monitors.rs:588`
 - [ ] T22 · Network Mb/s from GetIfTable2, up hardware NICs only (no loopback, tunnel, filter); free space of fixed disks every 30s · `src/monitors.rs:354`
 - [ ] T23 · °F and 12-hour settings apply everywhere: temps, header, forecast hours ("2 PM"), clock, timer "ends at" · `src/lingua.rs:66`

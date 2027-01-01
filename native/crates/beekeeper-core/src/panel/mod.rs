@@ -284,8 +284,10 @@ pub struct Gpu {
     pub temp_c: f32,
     /// 0..=1.
     pub load: f32,
+    /// 0 where the card does not tell its power draw.
     pub watts: f32,
     pub vram_used: u64,
+    /// 0 where the card does not tell its memory.
     pub vram_total: u64,
 }
 

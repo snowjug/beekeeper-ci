@@ -2619,7 +2619,12 @@ impl Renderer {
     fn sistema(&mut self, ok: bool, sx: f32, dx: f32, y: f32, m: &MotionState, d: &AppData) {
         // Quattro anelli sottili; oltre il 90% cambiano tinta
         let g = &d.gpu;
-        let vram = g.vram_used_gb / g.vram_total_gb.max(0.1);
+        // Without the card's total there is no share to draw.
+        let vram = if g.vram_total_gb > 0.0 {
+            g.vram_used_gb / g.vram_total_gb
+        } else {
+            0.0
+        };
         let voci = [
             (
                 "CPU",
@@ -2726,7 +2731,7 @@ impl Renderer {
         let fine = self.calore(x, ty + 22.0, 13.0, "GPU", gradi_gpu(d));
         self.calore(fine + 9.0, ty + 22.0, 13.0, "CPU", gradi_cpu(d));
         let mut sotto = Vec::new();
-        if g.available {
+        if g.available && g.power_w > 0 {
             sotto.push(format!("{} W", g.power_w));
         }
         // Con più dischi si danno il cambio

@@ -11,6 +11,8 @@ use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
 };
 
+use super::sensors::short_name;
+
 const SUCCESS: u32 = 0;
 /// `NVML_TEMPERATURE_GPU`.
 const TEMPERATURE_GPU: u32 = 0;
@@ -44,7 +46,8 @@ struct Memory {
     used: u64,
 }
 
-/// Where NVML stands on this PC. Nothing is loaded before the first reading.
+/// Where NVML stands on this PC. Nothing is loaded before the first reading. Where it reads no card, the sampler asks
+/// MSI Afterburner.
 #[derive(Default)]
 pub(super) enum Probe {
     #[default]
@@ -235,15 +238,4 @@ impl Drop for Card {
         // SAFETY: NVML was started, and is shut down once, before the library is freed.
         unsafe { (self.shutdown)() };
     }
-}
-
-/// "RTX 5070" from "NVIDIA GeForce RTX 5070".
-fn short_name(name: &str) -> String {
-    let name = name.trim();
-    ["NVIDIA GeForce ", "NVIDIA ", "GeForce "]
-        .iter()
-        .find_map(|prefix| name.strip_prefix(prefix))
-        .unwrap_or(name)
-        .trim()
-        .to_string()
 }

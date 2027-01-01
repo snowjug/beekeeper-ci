@@ -577,6 +577,10 @@ fn figures_and_busy_programs_are_answered_and_stay_on_this_pc() {
         ..Program::default()
     });
     assert_eq!(title(&ask(&pc, &session, "how hot is my GPU")), "GPU 62°C");
+    // The card tells no memory: no VRAM is made up.
+    let card = ask(&pc, &session, "my GPU stats");
+    assert_eq!(title(&card), "GPU 40% · 62°C");
+    assert_eq!(card["cards"][0]["detail"], "120 W");
     let network = ask(&pc, &session, "what's my network speed");
     assert_eq!(title(&network), "↓ 12 Mb/s · ↑ 2 Mb/s");
     let busiest = ask(&pc, &session, "which app is using the most memory");

@@ -47,8 +47,15 @@ fn degrees(temp: f32) -> i32 {
     temp.round() as i32
 }
 
-fn watts(gpu: &Gpu) -> String {
-    format!("{:.0} W", gpu.watts)
+/// None where the card does not tell its power draw, which reads zero.
+fn watts(gpu: &Gpu) -> Option<String> {
+    (gpu.watts > 0.0).then(|| format!("{:.0} W", gpu.watts))
+}
+
+/// What the card tells of `parts`, as "61°C · 120 W"; None where it tells none.
+fn joined<const N: usize>(parts: [Option<String>; N]) -> Option<String> {
+    let parts: Vec<String> = parts.into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// "6.1 GB / 8 GB".
@@ -77,6 +84,7 @@ type Figure = (String, Option<String>, String);
 type Missing = (&'static str, &'static str);
 
 const NO_GPU: Missing = ("No GPU figures", "The graphics card does not tell them.");
+const NO_GPU_POWER: Missing = ("GPU power unknown", "The graphics card does not tell it.");
 const NO_CPU_TEMP: Missing = (
     "CPU temperature unknown",
     "It needs MSI Afterburner running.",
@@ -94,7 +102,7 @@ fn figure(stat: &str, sensors: &Sensors) -> Result<Figure, Missing> {
             let temp = degrees(gpu.temp_c);
             (
                 format!("GPU {temp}°C"),
-                Some(format!("{}% · {}", percent(gpu.load), watts(gpu))),
+                joined([Some(format!("{}%", percent(gpu.load))), watts(gpu)]),
                 format!("GPU {temp} degrees."),
             )
         }
@@ -103,24 +111,26 @@ fn figure(stat: &str, sensors: &Sensors) -> Result<Figure, Missing> {
             let load = percent(gpu.load);
             (
                 format!("GPU {load}%"),
-                Some(format!("{}°C · {}", degrees(gpu.temp_c), watts(gpu))),
+                joined([Some(format!("{}°C", degrees(gpu.temp_c))), watts(gpu)]),
                 format!("GPU at {load} percent."),
             )
         }
         "gpu" => {
             let gpu = gpu.ok_or(NO_GPU)?;
             let (load, temp) = (percent(gpu.load), degrees(gpu.temp_c));
-            let memory = share_of(gpu.vram_used, gpu.vram_total);
+            let memory = (gpu.vram_total > 0)
+                .then(|| format!("VRAM {}", share_of(gpu.vram_used, gpu.vram_total)));
             (
                 format!("GPU {load}% · {temp}°C"),
-                Some(format!("VRAM {memory} · {}", watts(gpu))),
+                joined([memory, watts(gpu)]),
                 format!("GPU at {load} percent, {temp} degrees."),
             )
         }
         "gpu-power" => {
             let gpu = gpu.ok_or(NO_GPU)?;
+            let power = watts(gpu).ok_or(NO_GPU_POWER)?;
             (
-                format!("GPU {}", watts(gpu)),
+                format!("GPU {power}"),
                 Some(format!(
                     "{}% · {}°C",
                     percent(gpu.load),

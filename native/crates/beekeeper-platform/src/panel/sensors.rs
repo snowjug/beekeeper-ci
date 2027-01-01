@@ -7,6 +7,8 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
+#[cfg(any(windows, test))]
+use beekeeper_core::panel::Gpu;
 use beekeeper_core::panel::{Disk, Sensors};
 use sysinfo::System;
 #[cfg(not(windows))]
@@ -83,8 +85,9 @@ impl Sampler {
         }
     }
 
-    /// The load, memory, network and battery now, and on Windows an NVIDIA card's readings and the processor's
-    /// temperature. The first sample, or one after a long pause, takes a quarter of a second.
+    /// The load, memory, network and battery now, and on Windows a graphics card's readings (an NVIDIA card's from
+    /// NVML, else any card's that MSI Afterburner tells) and the processor's temperature. The first sample, or one after
+    /// a long pause, takes a quarter of a second.
     pub fn sample(&mut self) -> Sensors {
         if self.sampled.is_none_or(|at| at.elapsed() > STALE) {
             self.cpu_load();
@@ -102,15 +105,28 @@ impl Sampler {
         let (net_down, net_up) = rates(&self.octets, &octets, elapsed);
         self.octets = octets;
         let total = self.system.total_memory();
+        #[cfg(windows)]
+        let (cpu_temp_c, gpu) = {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs());
+            let shared = afterburner();
+            let shared = shared.as_deref();
+            // Afterburner's card only where NVML reads none.
+            let gpu = self.gpu.read().or_else(|| afterburner_gpu(shared?, now));
+            (
+                shared.and_then(|data| afterburner_temperature(data, now)),
+                gpu,
+            )
+        };
+        #[cfg(not(windows))]
+        let (cpu_temp_c, gpu) = (None, None);
         Sensors {
             cpu_load,
-            cpu_temp_c: cpu_temperature(),
+            cpu_temp_c,
             ram_used: total.saturating_sub(self.system.available_memory()),
             ram_total: total,
-            #[cfg(windows)]
-            gpu: self.gpu.read(),
-            #[cfg(not(windows))]
-            gpu: None,
+            gpu,
             net_down,
             net_up,
             battery: battery(),
@@ -324,41 +340,37 @@ fn battery() -> Option<(u8, bool)> {
     None
 }
 
-/// The processor's temperature, which MSI Afterburner shares while it runs: Windows tells none without a driver.
+/// A copy of what MSI Afterburner shares while it runs: the processor's temperature, which Windows tells none of
+/// without a driver, and the graphics cards' readings.
 #[cfg(windows)]
-fn cpu_temperature() -> Option<f32> {
+fn afterburner() -> Option<Vec<u8>> {
     let name: Vec<u16> = "MAHMSharedMemory\0".encode_utf16().collect();
     // SAFETY: a name that ends with a nul.
     let mapping = unsafe { OpenFileMappingW(FILE_MAP_READ, 0, name.as_ptr()) };
     if mapping.is_null() {
         return None;
     }
-    let mut temperature = None;
+    let mut shared = None;
     // SAFETY: the mapping is open; all of it is viewed, for reading.
     let view = unsafe { MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0) };
     if !view.Value.is_null() {
         // SAFETY: a view that stays mapped until right after.
-        temperature = unsafe { read_shared(view.Value.cast_const().cast()) };
+        shared = unsafe { copy_shared(view.Value.cast_const().cast()) };
         // SAFETY: mapped above, unmapped once.
         unsafe { UnmapViewOfFile(view) };
     }
     // SAFETY: opened above, closed once.
     unsafe { CloseHandle(mapping) };
-    temperature
+    shared
 }
 
-#[cfg(not(windows))]
-fn cpu_temperature() -> Option<f32> {
-    None
-}
-
-/// Reads a view of Afterburner's memory. Afterburner writes it meanwhile, so it is copied before it is read, only as
+/// Copies a view of Afterburner's memory. Afterburner writes it meanwhile, so it is copied before it is read, only as
 /// far as its header says and never past the view's end.
 ///
 /// # Safety
 /// `view` is the start of a mapped view.
 #[cfg(windows)]
-unsafe fn read_shared(view: *const u8) -> Option<f32> {
+unsafe fn copy_shared(view: *const u8) -> Option<Vec<u8>> {
     let mut region = MEMORY_BASIC_INFORMATION::default();
     let size = size_of::<MEMORY_BASIC_INFORMATION>();
     // SAFETY: the structure and its size.
@@ -371,52 +383,83 @@ unsafe fn read_shared(view: *const u8) -> Option<f32> {
         unsafe { std::ptr::copy_nonoverlapping(view, bytes.as_mut_ptr(), bytes.len()) };
         bytes
     };
-    let length = Mahm::read(&copy(Mahm::HEADER))?.length();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_secs();
-    afterburner_temperature(&copy(length), now)
+    let length = Mahm::read(&copy(Mahm::HEADER_2))?.length();
+    Some(copy(length))
 }
 
 /// The header of Afterburner's `MAHM_SHARED_MEMORY`: "MAHM", the version, its own size, how many entries follow it and
-/// the size of each, and when they were written (seconds since 1970).
+/// the size of each, when they were written (seconds since 1970) and, from version 2.0, how many graphics cards follow
+/// the entries and the size of each.
 #[cfg(any(windows, test))]
 struct Mahm {
     header: usize,
     entries: usize,
     entry: usize,
     written: u32,
+    cards: usize,
+    card: usize,
 }
 
 #[cfg(any(windows, test))]
 impl Mahm {
+    /// The header's size before version 2.0, and from it.
     const HEADER: usize = 24;
+    const HEADER_2: usize = 32;
     const SIGNATURE: u32 = 0x4D41_484D;
-    /// An entry begins with five strings of `MAX_PATH`, the name and the unit first; its value follows.
+    /// An entry begins with five strings of `MAX_PATH`, the name and the unit first; its value follows, then its limits
+    /// and flags, and from version 2.0 the number of its graphics card.
     const UNIT_AT: usize = 260;
     const VALUE_AT: usize = 5 * 260;
+    const CARD_AT: usize = Self::VALUE_AT + 16;
+    /// A card's entry begins with five strings, the third its name; its memory in KB follows.
+    const NAME_AT: usize = 2 * 260;
+    const MEMORY_AT: usize = 5 * 260;
 
     /// None unless the sizes are ones that Afterburner could write.
     fn read(data: &[u8]) -> Option<Mahm> {
         if u32_at(data, 0)? != Self::SIGNATURE {
             return None;
         }
-        let header = usize::try_from(u32_at(data, 8)?).ok()?;
-        let entries = usize::try_from(u32_at(data, 12)?).ok()?.min(512);
-        let entry = usize::try_from(u32_at(data, 16)?).ok()?;
-        let sane =
-            (Self::HEADER..=4096).contains(&header) && (Self::VALUE_AT + 4..=8192).contains(&entry);
+        let word = |at| usize::try_from(u32_at(data, at)?).ok();
+        let (header, entries, entry) = (word(8)?, word(12)?, word(16)?);
+        let sane = (Self::HEADER..=4096).contains(&header)
+            && entries <= 4096
+            && (Self::VALUE_AT + 4..=8192).contains(&entry);
+        let (cards, card) = word(24)
+            .zip(word(28))
+            .filter(|&(cards, card)| {
+                header >= Self::HEADER_2
+                    && cards <= 64
+                    && (Self::MEMORY_AT + 4..=8192).contains(&card)
+            })
+            .unwrap_or_default();
         sane.then_some(Mahm {
             header,
             entries,
             entry,
             written: u32_at(data, 20)?,
+            cards,
+            card,
         })
     }
 
-    fn length(&self) -> usize {
+    /// Where the entries end and the graphics cards' table begins.
+    fn entries_end(&self) -> usize {
         self.header + self.entries * self.entry
+    }
+
+    #[cfg(windows)]
+    fn length(&self) -> usize {
+        self.entries_end() + self.cards * self.card
+    }
+
+    /// The graphics card numbered `index`.
+    fn card_entry<'a>(&self, data: &'a [u8], index: u32) -> Option<&'a [u8]> {
+        let index = usize::try_from(index)
+            .ok()
+            .filter(|&index| index < self.cards)?;
+        let at = self.entries_end() + index * self.card;
+        data.get(at..at + self.card)
     }
 }
 
@@ -426,77 +469,277 @@ fn u32_at(data: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(*bytes))
 }
 
-/// "CPU temperature" among the readings, in °C; None if they were not written in the last half minute, as after
-/// Afterburner closed.
+/// The entries, while they were written in the last half minute: not as after Afterburner closed.
 #[cfg(any(windows, test))]
-fn afterburner_temperature(data: &[u8], now: u64) -> Option<f32> {
+fn fresh_entries(data: &[u8], now: u64) -> Option<(Mahm, std::slice::Chunks<'_, u8>)> {
     let memory = Mahm::read(data)?;
     if now.abs_diff(u64::from(memory.written)) > 30 {
         return None;
     }
-    let reading = data
-        .get(memory.header..data.len().min(memory.length()))?
-        .chunks(memory.entry)
-        .find(|reading| reading.starts_with(b"CPU temperature\0"))?;
-    let value = f32::from_bits(u32_at(reading, Mahm::VALUE_AT)?);
+    let end = data.len().min(memory.entries_end());
+    let entries = data.get(memory.header..end)?.chunks(memory.entry);
+    Some((memory, entries))
+}
+
+/// The string at `at` of an entry, up to its nul.
+#[cfg(any(windows, test))]
+fn text_at(entry: &[u8], at: usize) -> &[u8] {
+    let rest = entry.get(at..).unwrap_or_default();
+    rest.split(|&byte| byte == 0).next().unwrap_or_default()
+}
+
+/// What an entry measures; None where Afterburner has no value (`FLT_MAX`).
+#[cfg(any(windows, test))]
+fn value_of(entry: &[u8]) -> Option<f32> {
+    u32_at(entry, Mahm::VALUE_AT)
+        .map(f32::from_bits)
+        .filter(|&value| value.is_finite() && value < f32::MAX)
+}
+
+/// A temperature entry in whole °C, as LiquidNotch shows and compares them; None for one that no chip has.
+#[cfg(any(windows, test))]
+fn celsius(entry: &[u8]) -> Option<f32> {
+    let value = value_of(entry)?;
     // The unit ends in F where Afterburner shows Fahrenheit.
-    let unit = reading
-        .get(Mahm::UNIT_AT..2 * Mahm::UNIT_AT)?
-        .split(|&byte| byte == 0)
-        .next()?;
-    let celsius = if unit.ends_with(b"F") {
+    let celsius = if text_at(entry, Mahm::UNIT_AT).ends_with(b"F") {
         (value - 32.0) / 1.8
     } else {
         value
     };
-    // Whole degrees, as LiquidNotch shows and compares them.
     (celsius > 0.0 && celsius < 130.0).then(|| celsius.round())
+}
+
+/// "CPU temperature" among the readings, in °C.
+#[cfg(any(windows, test))]
+fn afterburner_temperature(data: &[u8], now: u64) -> Option<f32> {
+    let (_, mut entries) = fresh_entries(data, now)?;
+    celsius(entries.find(|entry| text_at(entry, 0) == b"CPU temperature")?)
+}
+
+/// The first graphics card with a temperature among the readings. Afterburner names what it measures "GPU
+/// temperature", "GPU usage" (%), "Memory usage" (MB) and "Power" (W), and with more cards "GPU1 temperature", "GPU1
+/// usage", "GPU1 memory usage" and "GPU1 power". What it does not tell stays zero, as with NVML; without a temperature
+/// there is no card.
+#[cfg(any(windows, test))]
+fn afterburner_gpu(data: &[u8], now: u64) -> Option<Gpu> {
+    let (memory, entries) = fresh_entries(data, now)?;
+    let (temperature, number, temp_c) = entries.clone().find_map(|entry| {
+        let number = text_at(entry, 0)
+            .strip_prefix(b"GPU")?
+            .strip_suffix(b" temperature")?;
+        if !number.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        Some((entry, number, celsius(entry)?))
+    })?;
+    // A single card's memory and power have no "GPU" in their names; with more, each name has its card's number.
+    let numbered = |alone: &str, name: &str| {
+        if number.is_empty() {
+            alone.to_string()
+        } else {
+            format!("GPU{} {name}", String::from_utf8_lossy(number))
+        }
+    };
+    let measured = |name: String, unit: &str| {
+        entries
+            .clone()
+            .filter(|entry| {
+                text_at(entry, 0).eq_ignore_ascii_case(name.as_bytes())
+                    && text_at(entry, Mahm::UNIT_AT) == unit.as_bytes()
+            })
+            .find_map(value_of)
+            .filter(|&value| value >= 0.0)
+    };
+    let load = measured(numbered("GPU usage", "usage"), "%")
+        .map_or(0.0, |percent| (percent / 100.0).min(1.0));
+    let watts = measured(numbered("Power", "power"), "W").unwrap_or(0.0);
+    let used = measured(numbered("Memory usage", "memory usage"), "MB")
+        .map(|megabytes| (f64::from(megabytes) * f64::from(1u32 << 20)) as u64);
+    let card = u32_at(temperature, Mahm::CARD_AT).and_then(|index| memory.card_entry(data, index));
+    let name = card
+        .map(|card| short_name(&String::from_utf8_lossy(text_at(card, Mahm::NAME_AT))))
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "GPU".to_string());
+    let total = card
+        .and_then(|card| u32_at(card, Mahm::MEMORY_AT))
+        .map_or(0, |kilobytes| u64::from(kilobytes) << 10);
+    Some(Gpu {
+        name,
+        temp_c,
+        load,
+        watts,
+        vram_used: used.unwrap_or(0),
+        // Only beside what is used; and an integrated card's own share, which the use goes past, is not its total.
+        vram_total: used.filter(|&used| used <= total).map_or(0, |_| total),
+    })
+}
+
+/// "RTX 5070" from "NVIDIA GeForce RTX 5070", "RX 7800 XT" from "AMD Radeon RX 7800 XT", "UHD Graphics 770" from
+/// "Intel(R) UHD Graphics 770".
+#[cfg(any(windows, test))]
+pub(super) fn short_name(name: &str) -> String {
+    let name = name.replace("(R)", "").replace("(TM)", "");
+    let name = name.trim();
+    [
+        "NVIDIA GeForce ",
+        "NVIDIA ",
+        "GeForce ",
+        "AMD Radeon ",
+        "AMD ",
+        "Intel ",
+    ]
+    .iter()
+    .find_map(|prefix| name.strip_prefix(prefix))
+    // An AMD processor's own is "AMD Radeon Graphics": "Graphics" alone names nothing.
+    .filter(|&rest| rest != "Graphics")
+    .unwrap_or(name)
+    .trim()
+    .to_string()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Afterburner's memory with a GPU and a processor temperature, written at second 1000.
-    fn afterburner(value: f32, unit: &[u8]) -> Vec<u8> {
-        let mut data = vec![0u8; 32 + 2 * 1324];
-        for (at, word) in [
-            (0, Mahm::SIGNATURE),
-            (8, 32),
-            (12, 2),
-            (16, 1324),
-            (20, 1000),
-        ] {
-            data[at..at + 4].copy_from_slice(&word.to_le_bytes());
+    /// Afterburner's memory (version 2.0) written at second 1000: entries as (name, unit, value, card's number), then
+    /// the graphics cards as (name, memory in KB).
+    fn memory(entries: &[(&str, &[u8], f32, u32)], cards: &[(&str, u32)]) -> Vec<u8> {
+        let (entry, card) = (1324, 1304);
+        let table = 32 + entries.len() * entry;
+        let mut data = vec![0u8; table + cards.len() * card];
+        let header = [
+            Mahm::SIGNATURE,
+            0x0002_0000,
+            32,
+            entries.len() as u32,
+            entry as u32,
+            1000,
+            cards.len() as u32,
+            card as u32,
+        ];
+        let mut put = |at: usize, bytes: &[u8]| data[at..at + bytes.len()].copy_from_slice(bytes);
+        for (i, word) in header.into_iter().enumerate() {
+            put(4 * i, &word.to_le_bytes());
         }
-        data[32..47].copy_from_slice(b"GPU temperature");
-        let cpu = 32 + 1324;
-        data[cpu..cpu + 15].copy_from_slice(b"CPU temperature");
-        data[cpu + 260..cpu + 260 + unit.len()].copy_from_slice(unit);
-        data[cpu + 1300..cpu + 1304].copy_from_slice(&value.to_le_bytes());
+        for (i, &(name, unit, value, number)) in entries.iter().enumerate() {
+            let at = 32 + i * entry;
+            put(at, name.as_bytes());
+            put(at + 260, unit);
+            put(at + 1300, &value.to_le_bytes());
+            put(at + 1316, &number.to_le_bytes());
+        }
+        for (i, &(name, kilobytes)) in cards.iter().enumerate() {
+            let at = table + i * card;
+            put(at + 520, name.as_bytes());
+            put(at + 1300, &kilobytes.to_le_bytes());
+        }
         data
+    }
+
+    /// With a GPU and a processor temperature.
+    fn processor(value: f32, unit: &[u8]) -> Vec<u8> {
+        memory(
+            &[
+                ("GPU temperature", b"", 0.0, 0),
+                ("CPU temperature", unit, value, 0),
+            ],
+            &[],
+        )
     }
 
     #[test]
     fn afterburners_processor_temperature_is_read_while_it_is_fresh_and_whole() {
-        let data = afterburner(56.4, b"\xB0C");
+        let data = processor(56.4, b"\xB0C");
         assert_eq!(afterburner_temperature(&data, 1005), Some(56.0));
         assert_eq!(afterburner_temperature(&data, 2000), None, "closed");
         assert_eq!(afterburner_temperature(&data[..500], 1005), None);
         assert_eq!(
-            afterburner_temperature(&afterburner(131.0, b"\xB0F"), 1005),
+            afterburner_temperature(&processor(131.0, b"\xB0F"), 1005),
             Some(55.0)
         );
         assert_eq!(
-            afterburner_temperature(&afterburner(f32::NAN, b""), 1005),
+            afterburner_temperature(&processor(f32::NAN, b""), 1005),
             None
         );
         // Sizes that it could not write are refused rather than read.
-        for (at, word) in [(0, 0xDEAD_u32), (8, u32::MAX), (16, 12), (16, u32::MAX)] {
+        for (at, word) in [
+            (0, 0xDEAD_u32),
+            (8, u32::MAX),
+            (12, u32::MAX),
+            (16, 12),
+            (16, u32::MAX),
+        ] {
             let mut broken = data.clone();
             broken[at..at + 4].copy_from_slice(&word.to_le_bytes());
             assert_eq!(afterburner_temperature(&broken, 1005), None, "{at} {word}");
         }
+    }
+
+    #[test]
+    fn afterburners_first_graphics_card_is_read_by_its_names() {
+        // One card, in °F, beside what is the processor's or one program's.
+        let one = memory(
+            &[
+                ("CPU temperature", b"\xB0C", 50.0, u32::MAX),
+                ("GPU temperature", b"\xB0F", 146.0, 0),
+                ("GPU usage", b"%", 37.0, 0),
+                ("Memory usage \\ process", b"MB", 900.0, 0),
+                ("Memory usage", b"MB", 4096.0, 0),
+                ("Power", b"%", 60.0, 0),
+                ("Power", b"W", 180.5, 0),
+            ],
+            &[("AMD Radeon RX 7800 XT", 16 << 20)],
+        );
+        let read = Gpu {
+            name: "RX 7800 XT".to_string(),
+            temp_c: 63.0,
+            load: 0.37,
+            watts: 180.5,
+            vram_used: 4 << 30,
+            vram_total: 16 << 30,
+        };
+        assert_eq!(afterburner_gpu(&one, 1005), Some(read));
+        assert_eq!(afterburner_gpu(&one, 2000), None, "closed");
+        // Of two cards, the first with a temperature, and only what is its own.
+        let two = memory(
+            &[
+                ("GPU1 usage", b"%", 5.0, 0),
+                ("GPU2 temperature", b"\xB0C", 70.0, 1),
+                ("GPU1 power", b"W", 9.0, 0),
+                ("GPU2 usage", b"%", 99.0, 1),
+                ("GPU1 memory usage", b"MB", 1.0, 0),
+                ("GPU2 memory usage", b"MB", 2048.0, 1),
+            ],
+            &[("Intel(R) HD Graphics 4600", 0), ("NVIDIA CMP 90HX", 0)],
+        );
+        let read = Gpu {
+            name: "CMP 90HX".to_string(),
+            temp_c: 70.0,
+            load: 0.99,
+            vram_used: 2 << 30,
+            ..Gpu::default()
+        };
+        assert_eq!(afterburner_gpu(&two, 1000), Some(read));
+        // No card without a temperature; no name, no value and no total past what is used are made up.
+        let usage = memory(&[("GPU usage", b"%", 12.0, 0)], &[]);
+        assert_eq!(afterburner_gpu(&usage, 1000), None);
+        let integrated = memory(
+            &[
+                ("GPU temperature", b"\xB0C", 40.0, 0),
+                ("GPU usage", b"%", f32::MAX, 0),
+                ("Memory usage", b"MB", 900.0, 0),
+            ],
+            &[("", 512 << 10)],
+        );
+        let read = Gpu {
+            name: "GPU".to_string(),
+            temp_c: 40.0,
+            vram_used: 900 << 20,
+            ..Gpu::default()
+        };
+        assert_eq!(afterburner_gpu(&integrated, 1000), Some(read));
+        assert_eq!(short_name("Intel(R) UHD Graphics 770"), "UHD Graphics 770");
+        assert_eq!(short_name("AMD Radeon(TM) Graphics"), "AMD Radeon Graphics");
     }
 
     #[test]
