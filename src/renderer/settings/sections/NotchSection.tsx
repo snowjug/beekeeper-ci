@@ -59,6 +59,12 @@ const FEATURES: readonly SwitchRow[] = [
     description: 'They drop down from the notch.',
   },
   {
+    key: 'notificationBanners',
+    label: 'Notification banners',
+    description: 'Off: they only wait in the list.',
+    under: 'notifications',
+  },
+  {
     key: 'clipboard',
     label: 'Clipboard',
     description: 'The last things you copied, kept in memory only.',

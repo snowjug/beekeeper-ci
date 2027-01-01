@@ -33,6 +33,8 @@ export const NotchSchema = z.object({
   callFromEdge: z.boolean().default(true),
   /** Windows notifications drop from it. */
   notifications: z.boolean().default(true),
+  /** Off, they only wait in its list. */
+  notificationBanners: z.boolean().default(true),
   /** The last things copied, in memory only. */
   clipboard: z.boolean().default(true),
   /** Files dragged onto it wait on its shelf. */

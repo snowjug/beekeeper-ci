@@ -607,6 +607,7 @@ fn arrived(toasts: Vec<Toast>) {
     let Some(extras) = EXTRAS.get() else { return };
     let settings = extras.app.state::<Shell>().settings();
     let screenshots = Wanted::of(&settings["notch"]).screenshots;
+    let banners = settings["notch"]["notificationBanners"] != false;
     let quiet = lock(&extras.room).quiet;
     let game = extras.gaming.load(Ordering::Relaxed);
     let t3_watched = lock(&extras.agents).is_some() && lock(&extras.agent_settings).0.t3;
@@ -619,7 +620,7 @@ fn arrived(toasts: Vec<Toast>) {
         let new = notices.center.update(&toasts);
         let newest_held = new
             .first()
-            .is_some_and(|item| quiet || !item.drops(screenshots, game));
+            .is_some_and(|item| quiet || !banners || !item.drops(screenshots, game));
         let t3 = new
             .first()
             .filter(|item| !newest_held && t3_watched && item.app_id == T3_APP)
