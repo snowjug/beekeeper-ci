@@ -84,6 +84,20 @@ describe('AssistantService with Hindi', () => {
     );
   });
 
+  it('opens each thing of a shared-verb request, one after the other', async () => {
+    const both = ['https://www.youtube.com/', 'https://github.com/'];
+    const { service, openExternal } = setup();
+    const result = await service.submit('youtube aur github.com kholo', 'text');
+    expect(openExternal.mock.calls.map(([url]) => url)).toEqual(both);
+    expect(result.cards).toHaveLength(2);
+
+    const inBrave = setup();
+    await inBrave.service.submit('brave mein youtube aur github.com kholo', 'text');
+    expect(inBrave.openExternal.mock.calls.map((call) => call.slice(0, 2))).toEqual(
+      both.map((url) => [url, 'brave']),
+    );
+  });
+
   it('keeps English exactly as it was', async () => {
     const { service } = setup();
     const result = await service.submit('set a timer for 5 minutes', 'text');

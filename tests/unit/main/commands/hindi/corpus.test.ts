@@ -179,6 +179,9 @@ describe('a browser named in Hindi and Hinglish', () => {
   it.each([
     ['youtube kholo aur github.com chalao', 'open youtube and open github.com'],
     ['youtube kholo aur github dot com kholo', 'open youtube and open github.com'],
+    ['youtube aur github.com kholo', 'open youtube and open github.com'],
+    ['brave mein youtube aur github.com kholo', 'open youtube in brave and open github.com in brave'],
+    ['youtube kholo aur brave mein github.com kholo', 'open youtube and open github.com in brave'],
     ['google kholo aur github.com chalao', 'open google and open github.com'],
     ['youtube kholo aur chrome chalao', 'open youtube and open chrome'],
     ['youtube khol ke chrome aur notepad kholo', 'open youtube and open chrome and open notepad'],

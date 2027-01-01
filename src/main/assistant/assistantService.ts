@@ -150,6 +150,11 @@ const OF_WHAT_WAS_FOUND =
 const MEANT_STEP = 0.7;
 /** From this score an installed app is the one that was named (as the command that opens one takes it). */
 const APP_MATCH = 0.75;
+/** The most openings of one request that are done in turn. */
+const MAX_OPENINGS = 3;
+/** Whether an answer waits for more words or a button. */
+const waitsForWords = (context: CommandResult['context']): boolean =>
+  context !== undefined && ('awaiting' in context || 'chooseFrom' in context);
 /** A program's name without spaces, marks and case: "Acme Tool" runs as "acmetool". */
 const bare = (name: string): string => name.toLowerCase().replace(/[\s._-]+/g, '');
 
@@ -678,8 +683,13 @@ export class AssistantService {
         matched === null && (source === 'voice' || source === 'text')
           ? (this.deps.workflowPhrase?.(text) ?? null)
           : null;
+      // "youtube aur github.com kholo": what the Hindi reading opens, one by one.
+      const openings =
+        asked === null && source !== 'circle'
+          ? this.openingsOf(text, spoken, context, source === 'voice')
+          : null;
       let two =
-        asked === null
+        asked === null && openings === null
           ? this.searchAndStep(text, spoken.text, intent, context, source === 'voice')
           : null;
       // Looked up only for a step that may name an app: nothing else waits before a command runs ("stop" counts the answer it ends).
@@ -690,14 +700,27 @@ export class AssistantService {
         !(await namesAnApp(two.step, context))
       )
         two = null;
-      result =
-        asked ??
-        (two !== null
-          ? await this.searchThenStep(two, settings, context)
-          : intent
-            ? (this.readOnlyRefusal(intent.command.id, intent.slots, settings, context) ??
-              (await runIntent(intent, context)))
-            : await this.fallback(text, context, settings, generation, source === 'voice', woken));
+      if (openings !== null) {
+        const opened = await this.openInTurn(openings, settings, context);
+        result = opened.result;
+        intent = opened.turn;
+      } else {
+        result =
+          asked ??
+          (two !== null
+            ? await this.searchThenStep(two, settings, context)
+            : intent
+              ? (this.readOnlyRefusal(intent.command.id, intent.slots, settings, context) ??
+                (await runIntent(intent, context)))
+              : await this.fallback(
+                  text,
+                  context,
+                  settings,
+                  generation,
+                  source === 'voice',
+                  woken,
+                ));
+      }
       // The turn is the step's: it may have asked a question ("delete all notes?"), and what it did (a note) may be for this PC alone.
       if (two !== null) intent = two.step;
     } finally {
@@ -860,6 +883,65 @@ export class AssistantService {
     } catch {
       return true;
     }
+  }
+
+  /**
+   * "youtube aur github.com kholo": the Hindi reading is a list of openings ("open youtube and open github.com"), and each
+   * is a command of its own, as the words as said give no verb to each. Null when it is no such list, or when the words
+   * keep to this PC.
+   */
+  private openingsOf(
+    text: string,
+    spoken: ReturnType<typeof normalizeUtterance>,
+    context: RunContext,
+    heard: boolean,
+  ): ParsedIntent[] | null {
+    if (!spoken.changed || keepsSaid(text)) return null;
+    const parts = spoken.text.split(' and ');
+    if (parts.length < 2 || parts.length > MAX_OPENINGS) return null;
+    if (!parts.every((part) => part.startsWith('open '))) return null;
+    const parseContext = { now: context.now, turns: context.turns, heard };
+    const openings = parts.map((part) => this.deps.engine.parse(part, parseContext));
+    return openings.every((one): one is ParsedIntent => one !== null && one.score >= MEANT_STEP)
+      ? openings
+      : null;
+  }
+
+  /** Each opening in turn, until one is ended (Esc, a newer request). The turn is the first that asks something, else the last. */
+  private async openInTurn(
+    openings: readonly ParsedIntent[],
+    settings: Settings,
+    context: RunContext,
+  ): Promise<{ result: CommandResult; turn: ParsedIntent | null }> {
+    const done: CommandResult[] = [];
+    let turn: ParsedIntent | null = null;
+    let asking: CommandResult['context'];
+    for (const one of openings) {
+      if (context.signal.aborted) break;
+      const result =
+        this.readOnlyRefusal(one.command.id, one.slots, settings, context) ??
+        (await runIntent(one, context));
+      done.push(result);
+      if (asking === undefined) {
+        turn = one;
+        if (waitsForWords(result.context)) asking = result.context;
+      }
+    }
+    const last = done.at(-1);
+    const speech = done.flatMap((one) => (one.speech === undefined ? [] : [one.speech])).join(' ');
+    const pin = done.some((one) => one.pin === true);
+    const kept = asking ?? last?.context;
+    return {
+      turn,
+      result: {
+        cards: done.flatMap((one) => one.cards),
+        ...(speech === '' ? {} : { speech }),
+        ...(pin ? { pin: true } : {}),
+        ...(pin || last?.autoCloseMs === undefined ? {} : { autoCloseMs: last.autoCloseMs }),
+        ...(kept === undefined ? {} : { context: kept }),
+        ...(done.some((one) => one.failed === true) ? { failed: true } : {}),
+      },
+    };
   }
 
   /**

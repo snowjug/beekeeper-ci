@@ -122,8 +122,8 @@ function openedFirst(u: Utterance): { browser: string; rest: Utterance } | null 
   return { browser: browserOf(named) ?? '', rest: new Utterance(toks) };
 }
 
-/** The first browser that a place follows ("brave mein", "edge browser par"), and the words without the two. */
-function placedIn(toks: readonly Tok[]): { browser: string; rest: Tok[] } | null {
+/** The first browser that a place follows ("brave mein", "edge browser par"): where it was said, its name, and the words without the two. */
+function placedIn(toks: readonly Tok[]): { at: number; browser: string; rest: Tok[] } | null {
   const placed = (index: number): number =>
     BROWSER_WORD.test(toks[index + 1]?.text ?? '') ? index + 2 : index + 1;
   const at = toks.findIndex((token, index) => {
@@ -133,7 +133,7 @@ function placedIn(toks: readonly Tok[]): { browser: string; rest: Tok[] } | null
   const named = toks[at];
   if (named === undefined) return null;
   const rest = [...toks.slice(0, at), ...toks.slice(placed(at) + 1)];
-  return { browser: browserOf(named) ?? '', rest };
+  return { at, browser: browserOf(named) ?? '', rest };
 }
 
 /** What `rule` reads of the words without "<browser> mein/par", in that browser; else what it reads of all of them. */
@@ -325,12 +325,18 @@ const isEngine = (token: Tok): boolean =>
 
 /**
  * "youtube kholo aur github.com chalao", "google kholo aur notepad kholo": two things to open. As said it would be a search
- * of the first site ("youtube …"), so it is read as the openings, which are done in turn.
+ * of the first site ("youtube …"), so it is read as the openings, which are done in turn. A browser said with them
+ * ("brave mein …") opens each page in it; one said after an opening ("… aur brave mein github.com …"), the pages after it.
  */
 export const openTwoRule: Rule = (u) => {
   if (u.has('NO', 'PAST')) return null;
   // "brave mein" only says where.
-  const toks = placedIn(u.toks)?.rest ?? u.toks;
+  const placed = placedIn(u.toks);
+  const toks = placed?.rest ?? u.toks;
+  const from =
+    placed !== null && u.toks.slice(0, placed.at).some((token) => LAUNCH.has(token.sym))
+      ? placed.at
+      : 0;
   const at = toks.findIndex(isEngine);
   if (at < 0 || !framed(toks, at)) return null;
   const rest = toks.slice(at);
@@ -339,13 +345,30 @@ export const openTwoRule: Rule = (u) => {
   const parts = partsOf(rest);
   const opened = parts.map(toOpen).filter((named) => named !== null);
   if (parts.length < 2 || opened.length < parts.length) return null;
+  // Each opening: its name, whether it is a page, and where it was said.
   const names = opened.flatMap((named) => {
     const dot = named.find((token) => token.sym === 'DOT');
-    if (dot === undefined) return named.map((token) => token.payload ?? token.text);
+    if (dot === undefined) {
+      return named.map((token) => ({
+        name: token.payload ?? token.text,
+        page: token.sym === 'DOMAIN' || isSite(token),
+        saidAt: toks.indexOf(token),
+      }));
+    }
     const name = named.filter((token) => token.sym !== 'DOT').map(nameOf);
-    return [`${name.join('').replace(/\s+/g, '')}${dot.payload ?? ''}`];
+    const saidAt = toks.findIndex((token) => token === named[0]);
+    return [
+      { name: `${name.join('').replace(/\s+/g, '')}${dot.payload ?? ''}`, page: true, saidAt },
+    ];
   });
-  return names.map((name) => `open ${name}`).join(' and ');
+  const anyAfter = names.some((one) => one.page && one.saidAt >= from);
+  return names
+    .map(({ name, page, saidAt }) =>
+      placed !== null && page && (saidAt >= from || !anyAfter)
+        ? `open ${name} in ${placed.browser}`
+        : `open ${name}`,
+    )
+    .join(' and ');
 };
 
 const searchWords: Rule = (u) => {

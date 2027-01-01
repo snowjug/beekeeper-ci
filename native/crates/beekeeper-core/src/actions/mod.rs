@@ -566,16 +566,28 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     let opens = (!single && saved.is_none() && !rewritten_private)
         .then(|| steps::search_and_open(read, &context))
         .flatten();
+    // "youtube aur github.com kholo": the rewriting's openings are done in turn, as the words as said give no verb to
+    // each. Words that keep to this PC are left whole.
+    let openings = english
+        .as_deref()
+        .filter(|english| {
+            !single && saved.is_none() && !rewritten_private && steps::opens_each(english)
+        })
+        .and_then(|english| steps::in_turn(english, None, &context, &run));
     // "search for cats and close Discord" does both. A rewriting may drop words that keep it all to this PC.
-    let two = (!single && saved.is_none() && opens.is_none() && !rewritten_private)
-        .then(|| steps::search_and_step(read, intent.as_ref(), &context))
-        .flatten()
-        .filter(|compound| compound.is_meant(&run));
+    let two =
+        (!single && saved.is_none() && opens.is_none() && openings.is_none() && !rewritten_private)
+            .then(|| steps::search_and_step(read, intent.as_ref(), &context))
+            .flatten()
+            .filter(|compound| compound.is_meant(&run));
     // "mute and lock my pc" does both too: the parts are split from the words as said, each read as it is.
     let several = match two {
         Some(_) => None,
-        None if single || saved.is_some() || opens.is_some() => None,
-        None => steps::in_turn(text, intent.as_ref(), &context, &run),
+        None => openings.or_else(|| {
+            (!single && saved.is_none() && opens.is_none())
+                .then(|| steps::in_turn(text, intent.as_ref(), &context, &run))
+                .flatten()
+        }),
     };
     // A button of a question that is gone ("open" and an app's key) is never searched for.
     let expired = source == "chip" && intent.is_none() && text.starts_with("open ");

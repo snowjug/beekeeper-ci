@@ -51,6 +51,12 @@ patterns! {
     THEN_OPEN = r"(?i)^(.+?)\s*(?:,\s*)?\b(?:and then|and also|after that|then|and)\s+((?:open|show|reveal|launch|start)\s+.+)$";
 }
 
+/// Whether a rewriting of Hindi says things to open, one by one ("open youtube and open github.com").
+pub(super) fn opens_each(english: &str) -> bool {
+    let parts: Vec<&str> = english.split(" and ").collect();
+    parts.len() > 1 && parts.iter().all(|part| part.starts_with("open "))
+}
+
 /// "mute and lock my pc", "close Discord and open Spotify": the commands of a request that no one command reads whole,
 /// each with its words. None unless every part is a command of its own (a model takes what is left).
 pub(super) fn in_turn(

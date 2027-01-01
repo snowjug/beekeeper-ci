@@ -1353,6 +1353,26 @@ fn no_command_of_a_request_is_lost_or_answered_for_another() {
 }
 
 #[test]
+fn a_shared_verb_hindi_request_opens_each_thing() {
+    let both = ["open https://www.youtube.com/", "open https://github.com/"];
+    for (words, opened) in [
+        ("youtube aur github.com kholo", both),
+        ("youtube kholo aur github.com chalao", both),
+        (
+            "brave mein youtube aur github.com kholo",
+            [
+                "open in Brave https://www.youtube.com/",
+                "open in Brave https://github.com/",
+            ],
+        ),
+    ] {
+        let fake = Fake::default();
+        let answer = send(&fake, &Kept::default(), words, &json!({}));
+        assert_eq!(*fake.log.borrow(), opened, "{words}: {answer}");
+    }
+}
+
+#[test]
 fn hindi_and_hinglish_requests_of_several_steps_and_follow_ups_are_done() {
     for words in [
         "awaaz band karo aur pc lock karo",
