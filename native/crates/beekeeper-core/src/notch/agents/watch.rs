@@ -463,7 +463,8 @@ fn choose<'a>(
 /// The card of a request: only a hook that listens can be answered, and a yes is only for what the card shows in full.
 fn card(id: &str, agent: &str, place: &str, ask: &Request, listening: bool) -> Question {
     let (body, fits) = ask.card();
-    let whole = ask.intact && fits;
+    let labels = ask.options.iter().map(String::as_str).chain(["Open"]);
+    let whole = ask.intact && fits && (ask.options.is_empty() || request::card_holds(&body, labels));
     let choice = |name: &str, label: &str, kind: ChoiceKind| Choice {
         id: format!("{CHOICE}{id}#{name}"),
         label: label.to_string(),
@@ -495,11 +496,21 @@ fn card(id: &str, agent: &str, place: &str, ask: &Request, listening: bool) -> Q
     Question {
         id: id.to_string(),
         title: format!("{agent} {}", ask.verb()),
-        detail: place.to_string(),
+        // One line, so that the card keeps room for all of the body and its buttons.
+        detail: clip(place, 40),
         body,
         footnote: footnote.to_string(),
         choices,
     }
+}
+
+fn clip(text: &str, most: usize) -> String {
+    if text.chars().count() <= most {
+        return text.to_string();
+    }
+    let mut short: String = text.chars().take(most - 1).collect();
+    short.push('…');
+    short
 }
 
 fn t3_news(change: Change) -> News {

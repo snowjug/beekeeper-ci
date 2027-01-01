@@ -240,6 +240,21 @@ pub fn response(value: &Value, home: &str, choice: &str) -> Option<Value> {
     }))
 }
 
+/// Whether the card shows the body and the buttons at once: 19 px a line and 36 a row of buttons, as it lays them out
+/// at its narrowest.
+pub fn card_holds<'a>(body: &str, labels: impl Iterator<Item = &'a str>) -> bool {
+    let (mut rows, mut x) = (1, 0.0);
+    for label in labels {
+        let width = (ems_of(label) * 13.0 + 28.0).max(64.0);
+        if x > 0.0 && x + width > 364.0 {
+            rows += 1;
+            x = 0.0;
+        }
+        x += width + 8.0;
+    }
+    19 * body.lines().count() + 36 * rows <= 181
+}
+
 fn command(line: &str, input: &Value) -> Request {
     let mut text = line.to_string();
     for (key, said) in [
@@ -508,6 +523,10 @@ mod tests {
             assert!(!request.approvable() && request.options.is_empty());
         }
         assert!(Request::from_t3("command", " ", "").is_none());
+        // Buttons in many rows leave less room for the text.
+        assert!(card_holds("a\nb\nc", ["Yes", "No", "Open"].into_iter()));
+        let long = ["Keep the old files as they are", "Replace them all now", "Ask me for each one", "Stop here", "Open"];
+        assert!(!card_holds("a\nb\nc\nd\ne", long.into_iter()));
     }
 
     #[test]
