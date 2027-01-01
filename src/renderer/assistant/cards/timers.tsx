@@ -15,6 +15,8 @@ interface CountdownRingProps {
   startedAt: number;
   endsAt: number;
   running: boolean;
+  /** Paused: what is left, shown as it stands. */
+  left?: number;
   color?: string;
   label: string;
 }
@@ -23,7 +25,7 @@ interface CountdownRingProps {
  * Smooth countdown ring: stroke-dashoffset is written straight to the SVG every frame (no React
  * re-renders) and the digits update once per second.
  */
-function CountdownRing({ startedAt, endsAt, running, color, label }: CountdownRingProps) {
+function CountdownRing({ startedAt, endsAt, running, left, color, label }: CountdownRingProps) {
   const reduceMotion = useReduceMotion();
   const ring = useRef<SVGCircleElement>(null);
   const text = useRef<HTMLSpanElement>(null);
@@ -32,7 +34,7 @@ function CountdownRing({ startedAt, endsAt, running, color, label }: CountdownRi
   const total = Math.max(1, endsAt - startedAt);
 
   const paint = (): void => {
-    const remaining = Math.max(0, endsAt - Date.now());
+    const remaining = left ?? Math.max(0, endsAt - Date.now());
     const label = formatRemaining(remaining);
     if (text.current && label !== shown.current) {
       shown.current = label;
@@ -51,7 +53,7 @@ function CountdownRing({ startedAt, endsAt, running, color, label }: CountdownRi
     const interval = window.setInterval(paint, 1000);
     return () => window.clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [running, reduceMotion, startedAt, endsAt]);
+  }, [running, reduceMotion, startedAt, endsAt, left]);
 
   useAnimationLoop(paint, running && !reduceMotion);
 
@@ -74,6 +76,7 @@ export function TimerCardView({ card, index }: { card: TimerCard; index: number 
   const controller = useController();
   const running = card.state === 'running';
   const done = card.state === 'done';
+  const paused = card.state === 'paused';
   const title =
     card.timerType === 'alarm' ? 'Alarm' : card.timerType === 'reminder' ? 'Reminder' : 'Timer';
 
@@ -101,6 +104,7 @@ export function TimerCardView({ card, index }: { card: TimerCard; index: number 
             endsAt={card.endsAt}
             running={running}
             label={`${title} countdown`}
+            {...(paused ? { left: card.remainingMs ?? 0 } : {})}
             {...(running ? {} : { color: 'var(--bk-border)' })}
           />
         )}
@@ -113,10 +117,12 @@ export function TimerCardView({ card, index }: { card: TimerCard; index: number 
                 : `${title} - now`
               : card.state === 'cancelled'
                 ? 'Cancelled'
-                : `Ends at ${new Date(card.endsAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`}
+                : paused
+                  ? 'Paused'
+                  : `Ends at ${new Date(card.endsAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`}
           </p>
         </div>
-        {running ? (
+        {running || paused ? (
           <Button size="sm" variant="secondary" onClick={() => void controller.cancelTimer(card)}>
             Cancel
           </Button>
