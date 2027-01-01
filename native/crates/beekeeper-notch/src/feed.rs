@@ -342,6 +342,7 @@ pub fn config(d: &mut AppData, c: view::Config) {
         },
         pinned: c.pinned,
         hide_in_fullscreen: c.hide_in_fullscreen,
+        finestre: c.other_windows,
         chiama_dal_bordo: c.call_from_edge,
         capturable: c.capturable,
         ore12: c.clock_12h,
@@ -660,6 +661,10 @@ fn request(ask: view::Ask, thread: Arc<str>) -> Richiesta {
 
 pub fn in_use(d: &mut AppData, in_use: view::InUse) {
     d.in_uso = [in_use.microphone, in_use.camera];
+}
+
+pub fn update(d: &mut AppData, version: Option<String>) {
+    d.novita.uscita = version.map(|versione| crate::aggiorna::Uscita { versione });
 }
 
 #[cfg(test)]
