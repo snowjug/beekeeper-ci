@@ -13,6 +13,7 @@ use base64::engine::general_purpose::STANDARD;
 use beekeeper_core::actions::{Picture, Platform, Ticket, TimerKind};
 use beekeeper_core::bar::{HideReason, Rect};
 use beekeeper_core::circle::{self, Crop, Gate, Geometry, Line};
+use beekeeper_core::notch::alerts::Alert;
 use beekeeper_core::studio::take_picture;
 use beekeeper_core::translation::{self, Reading};
 use beekeeper_core::vision::{self, Question, Told};
@@ -733,6 +734,7 @@ pub fn answer(
             gated(app, about, input, |gate| {
                 circle::copy_text(platform.inner(), gate, text)
             })??;
+            platform.inner().notch_alert(Alert::text_copied(text));
             Value::Null
         }
         // A link of an answer.

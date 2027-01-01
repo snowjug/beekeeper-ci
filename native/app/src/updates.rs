@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use beekeeper_core::actions::Platform as _;
 use beekeeper_core::download::{self, Wanted};
+use beekeeper_core::notch::alerts::Alert;
 use beekeeper_core::update::{self, Installer, Next, NotInstalled};
 use beekeeper_platform::{Https, SystemPlatform};
 use serde_json::{Value, json};
@@ -277,6 +278,8 @@ fn announce(app: &AppHandle, version: &str) {
     }
     let words = format!("Beekeeper {version} is downloaded. Install it in Settings > Updates.");
     desk::notify(app, "Update ready", &words);
+    app.state::<SystemPlatform>()
+        .notch_alert(Alert::update_ready(version));
 }
 
 /// "Restart to update": the downloaded installer runs and the app ends for it, once all it holds is on the disk.

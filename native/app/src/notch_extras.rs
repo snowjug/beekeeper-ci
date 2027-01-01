@@ -128,6 +128,7 @@ pub fn start(app: &AppHandle, notch: &'static Notch) {
         eprintln!("The notch's alerts could not be started: {error}");
     }
     settings_changed(&app.state::<Shell>().settings());
+    say_updated(&data, &app.package_info().version.to_string());
 }
 
 /// The voice and typed commands about the notch are answered from these.
@@ -147,6 +148,32 @@ fn answer_commands(platform: &SystemPlatform) {
         shelf::enabled(&extras.app.state::<Shell>().settings()).then(|| extras.shelf.clone())
     });
     platform.agents_with(|| lock(&EXTRAS.get()?.bubbles).clone());
+    platform.alerts_with(|alert| {
+        // While notifications are read, the update's own Windows notification drops from the notch already.
+        let toasted = alert.kind == beekeeper_core::notch::alerts::Kind::UpdateReady
+            && EXTRAS
+                .get()
+                .is_some_and(|extras| lock(&extras.notifications).watcher.is_some());
+        if !toasted {
+            push_alert(alert);
+        }
+    });
+}
+
+/// "Updated to X · See what's new", once after an update.
+fn say_updated(data: &Path, version: &str) {
+    let file = data.join("notch-version.txt");
+    let before = std::fs::read_to_string(&file).ok();
+    if before.as_deref() == Some(version) {
+        return;
+    }
+    if let Err(error) = std::fs::create_dir_all(data).and_then(|()| std::fs::write(&file, version))
+    {
+        eprintln!("The version could not be kept: {error}");
+    }
+    if before.is_some() {
+        push_alert(Alert::updated(version));
+    }
 }
 
 /// Starts, stops and retunes what watches, as the settings say.

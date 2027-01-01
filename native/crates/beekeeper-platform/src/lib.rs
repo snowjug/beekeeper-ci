@@ -78,6 +78,7 @@ use beekeeper_core::arrange::{Arranged, Desktop, Move};
 use beekeeper_core::file_search::{Files, Folder};
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::notch::agents::Bubble;
+use beekeeper_core::notch::alerts::Alert;
 use beekeeper_core::notch::clipboard::Clips;
 #[cfg(windows)]
 use beekeeper_core::notch::clipboard::Content;
@@ -180,6 +181,7 @@ type Circle = Box<dyn Fn() + Send + Sync>;
 type Notifications = Box<dyn Fn(&mut dyn FnMut(&mut Center)) -> bool + Send + Sync>;
 type ShelfNow = Box<dyn Fn() -> Option<Arc<Shelf>> + Send + Sync>;
 type Agents = Box<dyn Fn() -> Option<Vec<Bubble>> + Send + Sync>;
+type AlertSink = Box<dyn Fn(Alert) + Send + Sync>;
 /// The app's models for the smart path, with their keys and its own server.
 type Models = Box<dyn Fn(&Value) -> Vec<Provider> + Send + Sync>;
 /// Why its own model can't be asked yet, when it is chosen.
@@ -213,6 +215,7 @@ pub struct SystemPlatform {
     notifications: OnceLock<Notifications>,
     shelf: OnceLock<ShelfNow>,
     agents: OnceLock<Agents>,
+    alerts: OnceLock<AlertSink>,
     models: OnceLock<Models>,
     pending: OnceLock<Pending>,
     apps: Arc<Mutex<Option<AppList>>>,
@@ -273,6 +276,7 @@ impl SystemPlatform {
             notifications: OnceLock::new(),
             shelf: OnceLock::new(),
             agents: OnceLock::new(),
+            alerts: OnceLock::new(),
             models: OnceLock::new(),
             pending: OnceLock::new(),
             apps: Arc::default(),
@@ -382,6 +386,18 @@ impl SystemPlatform {
     /// Set once, by the app whose notch watches the AI agents.
     pub fn agents_with(&self, agents: impl Fn() -> Option<Vec<Bubble>> + Send + Sync + 'static) {
         let _ = self.agents.set(Box::new(agents));
+    }
+
+    /// Set once, by the app whose notch shows what its other parts say as live alerts.
+    pub fn alerts_with(&self, alert: impl Fn(Alert) + Send + Sync + 'static) {
+        let _ = self.alerts.set(Box::new(alert));
+    }
+
+    /// A live alert of the app's own ("Text copied"), where the notch takes them.
+    pub fn notch_alert(&self, alert: Alert) {
+        if let Some(show) = self.alerts.get() {
+            show(alert);
+        }
     }
 
     /// Set once, by the app that keeps the model keys and runs its own model.
