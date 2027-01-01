@@ -82,6 +82,14 @@ pub fn same_file(facts: Option<&Facts>, was: &Identity) -> bool {
         && facts.is_some_and(|facts| facts.links == 1 && !facts.hidden && !facts.placeholder)
 }
 
+/// The volume of a file's number, None when it cannot be told.
+fn volume_of(facts: &Facts) -> Option<String> {
+    facts
+        .id
+        .split_once(':')
+        .map(|(volume, _)| volume.to_string())
+}
+
 /// Something is there that the disk could not tell: neither the file nor no file.
 pub fn is_unknown(facts: Option<&Facts>) -> bool {
     facts.is_some_and(|facts| facts.id.is_empty())
@@ -299,8 +307,8 @@ impl<'p> Disk<'p> {
     }
 
     /// Whether `folder`, one inside `root`, is still a plain folder of it: each folder on the way is a folder and no
-    /// link, it really is inside the root and not protected; with `in_sight`, none of them is hidden or only in the
-    /// cloud.
+    /// link, on the root's own volume (a disk or share mounted in it is not it), really inside the root and not
+    /// protected; with `in_sight`, none of them is hidden or only in the cloud.
     pub fn folder_stays_inside(
         &self,
         root: &Path,
@@ -314,11 +322,15 @@ impl<'p> Disk<'p> {
         if odd || !inside(root, folder) || same_path(root, folder) {
             return false;
         }
+        let Some(own) = self.facts(root_real).and_then(|facts| volume_of(&facts)) else {
+            return false;
+        };
         let mut path = root.to_path_buf();
         for part in folder.components().skip(root.components().count()) {
             path.push(part);
             let plain_folder = self.facts(&path).is_some_and(|found| {
                 found.kind == EntryKind::Folder
+                    && volume_of(&found).as_ref() == Some(&own)
                     && !(in_sight && (found.hidden || found.placeholder))
             });
             if !plain_folder {
@@ -339,7 +351,8 @@ impl<'p> Disk<'p> {
         }
     }
 
-    /// Whether a folder of the root, one that need not be there yet, is protected by its name or by where it would be.
+    /// Whether a folder or a file of the root, one that need not be there yet, is protected by its name or by where it
+    /// would be.
     pub fn protected_folder(&self, root: &Path, root_real: &Path, folder: &Path) -> bool {
         if self.is_protected(folder) {
             return true;

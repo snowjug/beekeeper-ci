@@ -319,6 +319,18 @@ pub fn apply_plan(
                 batch.moves[at].state = MoveState::Moved;
                 applied.moved += 1;
                 filled.insert(folder);
+                // A FAT volume numbers a file by where its entry lies, so a move can give it another number, which the
+                // undo goes by: it is written down at once.
+                if let Some(there) = disk.facts(&one.to).filter(|there| {
+                    there.kind == EntryKind::File
+                        && !there.id.is_empty()
+                        && there.id != one.was.id
+                        && there.size == one.was.size
+                        && there.modified == one.was.modified
+                }) {
+                    batch.moves[at].was = there.identity();
+                    since_save = SAVE_EVERY;
+                }
             }
             // It stays a move that may have been made: the undo looks for it where it waits.
             Moved::Stranded => {

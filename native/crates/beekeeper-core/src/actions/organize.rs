@@ -274,6 +274,7 @@ fn skip_words(skip: Skip, kind: PlanKind) -> (&'static str, &'static str) {
             "file with more than one name",
             "files with more than one name",
         ),
+        Skip::Protected => ("file of Beekeeper itself", "files of Beekeeper itself"),
         Skip::Name if kind == PlanKind::Rename => (
             "file whose new name Windows would refuse",
             "files whose new names Windows would refuse",

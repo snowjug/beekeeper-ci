@@ -142,6 +142,12 @@ struct Fake {
     /// Each move is looked up in the record first.
     recorded: Cell<bool>,
     bin: RefCell<Vec<String>>,
+    /// A FAT volume numbers a file by where its entry lies: every move gives it a new number.
+    fat: Cell<bool>,
+    /// Never changed, as Beekeeper's own program is.
+    protected: RefCell<Vec<PathBuf>>,
+    /// Folders that another disk or share is mounted on.
+    mounted: RefCell<Vec<PathBuf>>,
 }
 
 /// Names that differ only in case are one name on Windows.
@@ -186,7 +192,7 @@ impl Platform for Fake {
                     path: self.root.join(name),
                 })
                 .to_vec(),
-            protected: Vec::new(),
+            protected: self.protected.borrow().clone(),
         }
     }
 
@@ -200,8 +206,13 @@ impl Platform for Fake {
             self.next.set(self.next.get() + 1);
             self.next.get()
         });
+        let mounted = self
+            .mounted
+            .borrow()
+            .iter()
+            .any(|folder| path.starts_with(folder));
         Some(FileId {
-            volume: 1,
+            volume: if mounted { 2 } else { 1 },
             index,
             links: 1,
         })
@@ -228,7 +239,9 @@ impl Platform for Fake {
         fs::rename(from, to).map_err(|_| MoveError::Failed)?;
         let mut ids = self.ids.borrow_mut();
         if let Some(id) = ids.remove(&key(from)) {
-            ids.insert(key(to), id);
+            if !self.fat.get() {
+                ids.insert(key(to), id);
+            }
         }
         if self.stop_after.get() > 0 {
             self.stop_after.set(self.stop_after.get() - 1);
@@ -306,6 +319,9 @@ impl App {
             saved: saved.clone(),
             recorded: Cell::new(true),
             bin: RefCell::default(),
+            fat: Cell::default(),
+            protected: RefCell::default(),
+            mounted: RefCell::default(),
         };
         App {
             home,
@@ -523,6 +539,42 @@ fn a_sorting_is_shown_first_done_after_the_yes_and_put_back_as_it_was() {
     assert_eq!(app.home.tree(), before);
     let again = app.send("undo the sorting", &on());
     assert_eq!(title_of(&again), "There is nothing to undo", "{again}");
+}
+
+#[test]
+fn undo_works_where_a_move_gives_a_file_a_new_number() {
+    let mut app = App::new("fat");
+    app.fake.fat.set(true);
+    for name in ["report.pdf", "photo.jpg"] {
+        app.home.write(&format!("Downloads/{name}"), name);
+    }
+    let before = app.home.tree();
+    app.yes(&app.send("organize my downloads", &on()));
+    app.restart();
+    let done = app.yes(&app.send("undo the sorting", &on()));
+    assert_eq!(done["card"]["title"], "Put back 2 files", "{done}");
+    assert_eq!(app.home.tree(), before);
+}
+
+#[test]
+fn a_protected_file_and_a_mounted_folder_are_left_alone() {
+    let app = App::new("left");
+    for name in ["tool.exe", "notes.txt", "shared/notes (2).txt"] {
+        app.home.write(&format!("Downloads/{name}"), "same words");
+    }
+    let downloads = app.home.0.join("Downloads");
+    app.fake
+        .protected
+        .borrow_mut()
+        .push(downloads.join("tool.exe"));
+    app.fake.mounted.borrow_mut().push(downloads.join("shared"));
+
+    let copies = app.send("find duplicate files in downloads", &on());
+    assert!(confirm_of(&copies).is_none(), "{copies}");
+
+    app.yes(&app.send("organize my downloads", &on()));
+    assert!(app.home.read("Downloads/tool.exe").is_some());
+    assert!(app.home.read("Downloads/Documents/notes.txt").is_some());
 }
 
 #[test]

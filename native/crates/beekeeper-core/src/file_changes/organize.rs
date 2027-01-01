@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use super::disk::{Disk, EntryKind, Facts};
+use super::disk::{Disk, EntryKind, Facts, real_path};
 use super::names::{child_path, is_name, is_temporary, unique_name};
 use super::{FilePlan, Look, MAX_LOOKED, MAX_MOVES, PlanFolder, PlanKind, PlanMove, Skip, Unread};
 use crate::commands::Zone;
@@ -241,12 +241,18 @@ pub fn scan_folder(disk: &Disk, root: &Path, look: &Look) -> Result<Scan, Unread
         left: BTreeMap::new(),
         more,
     };
+    let root_real = real_path(root).unwrap_or_else(|| root.to_path_buf());
     for name in names {
         if (look.stopped)() {
             return Err(Unread::Stopped);
         }
-        let facts = disk.facts(&root.join(&name));
-        match (why_left(&name, facts.as_ref(), look.now), facts) {
+        let path = root.join(&name);
+        let facts = disk.facts(&path);
+        let why = why_left(&name, facts.as_ref(), look.now).or_else(|| {
+            disk.protected_folder(root, &root_real, &path)
+                .then_some(Skip::Protected)
+        });
+        match (why, facts) {
             (None, Some(facts)) => scan.files.push((name, facts)),
             (why, _) => {
                 *scan

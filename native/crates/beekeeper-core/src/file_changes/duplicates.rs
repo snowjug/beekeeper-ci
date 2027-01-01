@@ -109,6 +109,7 @@ fn left_of(skip: Skip) -> Left {
         Skip::Placeholder => Left::Placeholder,
         Skip::Linked => Left::Linked,
         Skip::Recent => Left::Recent,
+        Skip::Protected => Left::Protected,
         Skip::Name => Left::Name,
         _ => Left::Unreadable,
     }
@@ -410,7 +411,10 @@ pub fn scan_for_copies(
                 }
                 continue;
             }
-            let why = why_left(&name, facts.as_ref(), look.now);
+            let why = why_left(&name, facts.as_ref(), look.now).or_else(|| {
+                disk.protected_folder(root, root_real, &child)
+                    .then_some(Skip::Protected)
+            });
             let facts = match (why, facts) {
                 (None, Some(facts)) => facts,
                 (why, _) => {

@@ -73,6 +73,8 @@ pub enum Skip {
     Downloading,
     Recent,
     Linked,
+    /// Beekeeper's own program, or another that is never changed.
+    Protected,
     Name,
     Place,
     /// The folder that it would go to is hidden, or only in the cloud.

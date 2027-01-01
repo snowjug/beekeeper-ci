@@ -488,7 +488,12 @@ pub fn make_rename_plan(
             break;
         }
         checked += 1;
-        match (why_left(&name, facts.as_ref(), look.now), facts) {
+        let path = root.join(&name);
+        let why = why_left(&name, facts.as_ref(), look.now).or_else(|| {
+            disk.protected_folder(root, root_real, &path)
+                .then_some(Skip::Protected)
+        });
+        match (why, facts) {
             (None, Some(facts)) => chosen.push((name, facts)),
             (why, _) => *left.entry(why.unwrap_or(Skip::Unreadable)).or_default() += 1,
         }
