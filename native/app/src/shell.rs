@@ -1231,7 +1231,8 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     }
     app.state::<SystemPlatform>()
         .set_capture_folder(capture_folder(&settings));
-    if settings["tools"]["windows"] != true {
+    // Only as it is switched off: what "show desktop" keeps while it is off stays through other changes.
+    if old["tools"]["windows"] == true && settings["tools"]["windows"] != true {
         app.state::<SystemPlatform>().forget_arrangements();
     }
     // A question about a workspace opens nothing once this came, even when it is switched back meanwhile.
