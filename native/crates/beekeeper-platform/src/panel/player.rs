@@ -14,9 +14,8 @@ mod session {
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     use beekeeper_core::actions::{ErrorKind, SystemError};
-    use beekeeper_core::apps::{AppKind, InstalledApp};
     use beekeeper_core::panel::art::{self, DEFAULT_ACCENT};
-    use beekeeper_core::panel::playback::{Position, player_name, program_of};
+    use beekeeper_core::panel::playback::{Position, player_name};
     use beekeeper_core::panel::{Action, Art, Media};
     use windows::Graphics::Imaging::{
         BitmapAlphaMode, BitmapBounds, BitmapDecoder, BitmapInterpolationMode, BitmapPixelFormat,
@@ -29,18 +28,12 @@ mod session {
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
     };
     use windows::Storage::Streams::IRandomAccessStreamReference;
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
     use windows::Win32::System::Com::COINIT_MULTITHREADED;
-    use windows::Win32::UI::Shell::PropertiesSystem::{
-        IPropertyStore, SHGetPropertyStoreForWindow,
-    };
     use windows::core::HSTRING;
-    use windows_sys::Win32::Foundation::HWND as Window;
 
     use crate::panel::lyrics::Lyrics;
+    use crate::panel::open;
     use crate::process::check_change;
-    use crate::windows::{app_pid, app_windows, bring_forward, launch, process_name};
     use crate::windows_com::Com;
     use crate::windows_media::{answer, refused};
 
@@ -49,11 +42,10 @@ mod session {
     const COMMAND: Duration = Duration::from_secs(5);
     /// How long until Windows' list of sessions is asked for again while there is none.
     const MANAGER_EVERY: Duration = Duration::from_secs(5);
-    /// Some players give a new song's cover a little after its name: it is read a few times, this far apart.
-    const COVER_TRIES: u8 = 4;
-    const COVER_EVERY: Duration = Duration::from_millis(400);
-    /// The cover's side at most, and the largest thumbnail that is decoded: its bytes, and its longer side.
-    const COVER_SIDE: u32 = 256;
+    /// A cover that is still the one before after this many reads is the new song's too (the same album).
+    const SAME_COVER_READS: u32 = 8;
+    /// The cover's side, as LiquidNotch, and the largest thumbnail that is decoded: its bytes, and its longer side.
+    const COVER_SIDE: u32 = 160;
     const COVER_BYTES: u64 = 8 << 20;
     const COVER_PIXELS: u32 = 8192;
     /// Windows' times count 100 ns.
@@ -69,28 +61,26 @@ mod session {
         last: Option<Art>,
         /// The id of the picture shown before this song, which a player may still give for a moment.
         before: Option<u64>,
-        tries: u8,
-        tried: Option<Instant>,
+        reads: u32,
+        /// When to read it (again); None once it is the song's.
+        due: Option<Instant>,
         ids: u64,
     }
 
     impl Cover {
-        /// Reads the cover of `song` after it changed, and again a few times while there is none or it is the one before.
+        /// Reads the cover of `song` after it changed, and again while there is none or it is the one before: at each
+        /// call at first, then ever less often (`art::retry_after`).
         fn update(&mut self, song: String, properties: &Properties, now: Instant) {
             if song != self.song {
                 self.before = self.last.as_ref().map(|art| art.id);
                 (self.song, self.art) = (song, None);
-                (self.tries, self.tried) = (COVER_TRIES, None);
+                (self.reads, self.due) = (0, Some(now));
             }
-            if self.tries == 0
-                || self
-                    .tried
-                    .is_some_and(|at| now.duration_since(at) < COVER_EVERY)
-            {
+            if self.due.is_none_or(|due| now < due) {
                 return;
             }
-            self.tries -= 1;
-            self.tried = Some(now);
+            self.reads += 1;
+            self.due = Some(now + art::retry_after(self.reads));
             let Some(picture) = properties.Thumbnail().ok().and_then(decode) else {
                 return;
             };
@@ -106,8 +96,8 @@ mod session {
                     }
                 }
             };
-            if self.before != Some(cover.id) {
-                self.tries = 0;
+            if self.before != Some(cover.id) || self.reads >= SAME_COVER_READS {
+                self.due = None;
             }
             self.last = Some(cover.clone());
             let accent = art::accent(&cover.bgra);
@@ -120,8 +110,9 @@ mod session {
     pub struct Player {
         manager: Option<Sessions>,
         manager_asked: Option<Instant>,
-        /// The app id of the player seen last.
+        /// The app id of the player seen last, and its song's title.
         app: String,
+        title: String,
         cover: Cover,
         position: Position,
         lyrics: Lyrics,
@@ -137,6 +128,9 @@ mod session {
     }
 
     impl Player {
+        /// How often to `sample`, as LiquidNotch; also right after each `act`.
+        pub const EVERY: Duration = Duration::from_millis(250);
+
         pub fn new() -> Self {
             Self {
                 // The apartment where WinRT's answers arrive while this thread waits.
@@ -144,6 +138,7 @@ mod session {
                 manager: None,
                 manager_asked: None,
                 app: String::new(),
+                title: String::new(),
                 cover: Cover::default(),
                 position: Position::default(),
                 lyrics: Lyrics::new(),
@@ -175,7 +170,7 @@ mod session {
                     self.press(|session, until| answer!(session.TrySkipPreviousAsync(), until))
                 }
                 Action::Seek(to) => self.seek(*to),
-                Action::OpenPlayer => open(&self.app),
+                Action::OpenPlayer => open::player(&self.app, &self.title),
                 _ => return None,
             })
         }
@@ -184,6 +179,10 @@ mod session {
             let session = self.session()?;
             let info = session.GetPlaybackInfo().ok()?;
             let status = info.PlaybackStatus().ok()?;
+            // A closed or stopped session neither plays nor is paused.
+            if matches!(status, Status::Closed | Status::Stopped) {
+                return None;
+            }
             let playing = status == Status::Playing;
             let until = Instant::now() + QUERY;
             let properties = answer!(session.TryGetMediaPropertiesAsync(), until).ok();
@@ -194,27 +193,24 @@ mod session {
                 Some(p) => (text(p.Title()), text(p.Artist()), text(p.AlbumTitle())),
                 None => Default::default(),
             };
-            // A stopped or empty session neither plays nor is paused.
-            if !playing && (title.is_empty() || matches!(status, Status::Stopped | Status::Closed))
-            {
-                return None;
-            }
             self.app = session
                 .SourceAppUserModelId()
                 .map_or_else(|_| String::new(), |id| id.to_string());
+            let app = player_name(&self.app);
             let now = Instant::now();
             let mut new_song = false;
             if let Some(properties) = &properties {
-                let song = format!("{}\n{title}\n{artist}\n{album}", self.app);
+                let song = format!("{app}\n{title}\n{artist}\n{album}");
                 new_song = song != self.cover.song;
                 self.cover.update(song, properties, now);
+                self.title.clone_from(&title);
             }
             let mut media = Media {
                 playing,
                 title,
                 artist,
                 album,
-                app: player_name(&self.app),
+                app,
                 can_seek: info
                     .Controls()
                     .and_then(|controls| controls.IsPlaybackPositionEnabled())
@@ -300,7 +296,7 @@ mod session {
         }
     }
 
-    /// The thumbnail's middle square, at most `COVER_SIDE`, in premultiplied BGRA; its id is still to be given.
+    /// The thumbnail's middle square, `COVER_SIDE` wide, in premultiplied BGRA; its id is still to be given.
     fn decode(thumbnail: IRandomAccessStreamReference) -> Option<Art> {
         let until = Instant::now() + QUERY;
         let stream = answer!(thumbnail.OpenReadAsync(), until).ok()?;
@@ -333,7 +329,7 @@ mod session {
                 BitmapAlphaMode::Premultiplied,
                 &transform,
                 ExifOrientationMode::IgnoreExifOrientation,
-                ColorManagementMode::ColorManageToSRgb,
+                ColorManagementMode::DoNotColorManage,
             ),
             until
         )
@@ -345,49 +341,6 @@ mod session {
             height: fit.side,
             bgra: Arc::from(&pixels[..]),
         })
-    }
-
-    /// Brings the player's window forward; a Store app with no window found is started again, which brings it up.
-    fn open(id: &str) -> Result<(), SystemError> {
-        if id.is_empty() {
-            return Err(nothing_plays());
-        }
-        if let Some(window) = window_of(id) {
-            return bring_forward(window);
-        }
-        if id.contains('!') {
-            return launch(&InstalledApp::new(player_name(id), AppKind::Packaged, id));
-        }
-        Err(SystemError::new(
-            ErrorKind::NotFound,
-            "The player's window was not found.",
-        ))
-    }
-
-    /// A window that carries the player's app id, else one of the program that the id names.
-    fn window_of(id: &str) -> Option<Window> {
-        let listed = app_windows();
-        let program = program_of(id);
-        listed
-            .iter()
-            .find(|&&window| app_id(window).is_some_and(|own| own.eq_ignore_ascii_case(id)))
-            .or_else(|| {
-                listed.iter().find(|&&window| {
-                    process_name(app_pid(window))
-                        .is_some_and(|name| name.eq_ignore_ascii_case(program))
-                })
-            })
-            .copied()
-    }
-
-    /// The app id that a window carries, as players set it on theirs.
-    fn app_id(window: Window) -> Option<String> {
-        // SAFETY: a window handle, which may be gone; the store and the value are let go of as they drop.
-        let id = unsafe {
-            SHGetPropertyStoreForWindow::<IPropertyStore>(HWND(window))
-                .and_then(|store| store.GetValue(&PKEY_AppUserModel_ID))
-        };
-        id.ok().map(|id| id.to_string()).filter(|id| !id.is_empty())
     }
 
     fn seconds(ticks: i64) -> f32 {
@@ -410,6 +363,8 @@ mod session {
 
 #[cfg(not(windows))]
 mod none {
+    use std::time::Duration;
+
     use beekeeper_core::actions::SystemError;
     use beekeeper_core::panel::{Action, Media};
 
@@ -418,6 +373,8 @@ mod none {
     pub struct Player;
 
     impl Player {
+        pub const EVERY: Duration = Duration::from_millis(250);
+
         pub fn new() -> Self {
             Self
         }

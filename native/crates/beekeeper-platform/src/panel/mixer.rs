@@ -9,12 +9,16 @@ pub use none::Mixer;
 
 #[cfg(windows)]
 mod core_audio {
+    use std::collections::HashMap;
     use std::ffi::c_void;
     use std::time::{Duration, Instant};
 
     use beekeeper_core::actions::{ErrorKind, SystemError};
-    use beekeeper_core::panel::sound::{APPS_SHOWN, Bands, app_name, device_name, rows};
+    use beekeeper_core::panel::sound::{
+        APPS_SHOWN, AUDIBLE, Bands, app_name, descends, device_name, rows, step,
+    };
     use beekeeper_core::panel::{Action, AppSound, Controls, Device, Level, Mic};
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
     use windows::Win32::Foundation::S_OK;
     use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
@@ -29,14 +33,20 @@ mod core_audio {
     };
     use windows::core::{GUID, HRESULT, IUnknown, IUnknown_Vtbl, Interface, PCWSTR, PWSTR};
 
+    use crate::panel::open;
     use crate::process::check_change;
-    use crate::sound::{self, Change};
-    use crate::windows_audio::{self, Endpoint, failed};
+    use crate::windows_audio::{self, failed};
     use crate::windows_com::Com;
 
     /// How often the devices and the programs' sessions are listed again; levels and peaks are read on each call.
     const DEVICES_EVERY: Duration = Duration::from_millis(2500);
     const SESSIONS_EVERY: Duration = Duration::from_millis(650);
+    /// Between two `fill`s: while something plays or has sounded lately, and else.
+    const FAST: Duration = Duration::from_millis(33);
+    const SLOW: Duration = Duration::from_millis(120);
+    /// How long after the last sound the bands still move fast, and the peak that counts as one.
+    const SOUNDING: Duration = Duration::from_millis(1600);
+    const HEARD: f32 = 0.008;
 
     /// The default output device.
     struct Output {
@@ -62,6 +72,11 @@ mod core_audio {
         volume: ISimpleAudioVolume,
     }
 
+    /// Beekeeper's own programs: this one and those it started, whose web views play its pages' sounds. Looked up once
+    /// for each process that sounds.
+    #[derive(Default)]
+    struct Own(HashMap<u32, bool>);
+
     /// The sound's probe and controls, made, used and dropped on one thread. Nothing runs between calls.
     pub struct Mixer {
         devices: Option<IMMDeviceEnumerator>,
@@ -69,8 +84,11 @@ mod core_audio {
         mic: Option<Capture>,
         outputs: Vec<Device>,
         apps: Vec<AppSound>,
+        own: Own,
         bands: Bands,
         stepped: Instant,
+        /// When something sounded last.
+        sounded: Option<Instant>,
         listed: Option<Instant>,
         sessions_listed: Option<Instant>,
         // Last: the interfaces above are released before COM is.
@@ -92,10 +110,22 @@ mod core_audio {
                 mic: None,
                 outputs: Vec::new(),
                 apps: Vec::new(),
+                own: Own::default(),
                 bands: Bands::default(),
                 stepped: Instant::now(),
+                sounded: None,
                 listed: None,
                 sessions_listed: None,
+            }
+        }
+
+        /// How long to wait until the next `fill`, as LiquidNotch: 30 a second while something plays or has sounded in
+        /// the last 1.6 s, so that the bands move; else 8.
+        pub fn pace(&self, playing: bool) -> Duration {
+            if playing || self.sounded.is_some_and(|at| at.elapsed() < SOUNDING) {
+                FAST
+            } else {
+                SLOW
             }
         }
 
@@ -118,16 +148,19 @@ mod core_audio {
                 self.sessions_listed = Some(now);
             }
             let mut volume = Level::default();
-            let (mut left, mut right) = (0.0, 0.0);
+            let (mut peak, mut left, mut right) = (0.0, 0.0, 0.0);
             if let Some(output) = &self.output {
                 match level(&output.volume) {
                     Ok(read) => {
                         volume = read;
-                        (left, right) = output.meter.as_ref().map_or((0.0, 0.0), peaks);
+                        (peak, left, right) = output.meter.as_ref().map_or((0.0, 0.0, 0.0), peaks);
                     }
                     // The device is gone: the next call finds the new one.
                     Err(_) => (self.output, self.listed) = (None, None),
                 }
+            }
+            if !volume.muted && peak > HEARD {
+                self.sounded = Some(now);
             }
             let dt = now.duration_since(self.stepped).as_secs_f32();
             self.stepped = now;
@@ -146,17 +179,63 @@ mod core_audio {
             Some(match action {
                 Action::Volume(to) => self
                     .output_volume()
-                    .and_then(|volume| set(&volume, Change::Set(percent(*to)))),
+                    .and_then(|volume| set_level(&volume, *to)),
+                Action::VolumeStep(by) => {
+                    self.output_volume().and_then(|volume| nudge(&volume, *by))
+                }
                 Action::ToggleMute => self.output_volume().and_then(|volume| toggle(&volume)),
-                Action::Output(id) => self.select(id),
-                Action::MicVolume(to) => self
-                    .mic_volume()
-                    .and_then(|volume| set(&volume, Change::Set(percent(*to)))),
+                Action::Output(id) => self.set_output(id),
+                Action::MicVolume(to) => {
+                    self.mic_volume().and_then(|volume| set_level(&volume, *to))
+                }
                 Action::ToggleMic => self.mic_volume().and_then(|volume| toggle(&volume)),
-                Action::AppVolume(pid, to) => self.set_app(*pid, Some(*to)),
-                Action::ToggleApp(pid) => self.set_app(*pid, None),
+                // Raising a program's volume unmutes it.
+                Action::AppVolume(pid, to) => {
+                    let to = to.clamp(0.0, 1.0);
+                    self.set_app(*pid, Some(to), |_| (to > AUDIBLE).then_some(false))
+                }
+                Action::ToggleApp(pid) => self.set_app(*pid, None, |muted| Some(!muted)),
+                Action::OpenApp(pid) => self.open_app(*pid),
                 _ => return None,
             })
+        }
+
+        /// Every program's sound, those that play first, for voice.
+        pub fn app_sounds(&mut self) -> Result<Vec<AppSound>, SystemError> {
+            let manager = self.sessions_manager()?;
+            Ok(self.apps_on(&manager))
+        }
+
+        /// Sets a program's volume (0..=1); its mute stays as it is.
+        pub fn set_app_volume(&mut self, pid: u32, level: f32) -> Result<(), SystemError> {
+            self.set_app(pid, Some(level.clamp(0.0, 1.0)), |_| None)
+        }
+
+        pub fn set_app_muted(&mut self, pid: u32, muted: bool) -> Result<(), SystemError> {
+            self.set_app(pid, None, move |_| Some(muted))
+        }
+
+        /// The devices that sound can play on, the one that it plays on marked current.
+        pub fn audio_outputs(&mut self) -> Result<Vec<Device>, SystemError> {
+            self.list_devices();
+            if self.devices.is_none() {
+                return Err(no_output());
+            }
+            Ok(self.outputs.clone())
+        }
+
+        /// Makes the output with `id` the default one, for every role.
+        pub fn set_output(&mut self, id: &str) -> Result<(), SystemError> {
+            check_change()?;
+            set_default(id).map_err(failed)?;
+            // Read anew on the next call: the device, its level and its programs.
+            (self.output, self.listed) = (None, None);
+            Ok(())
+        }
+
+        pub fn set_mic_muted(&mut self, muted: bool) -> Result<(), SystemError> {
+            let volume = self.mic_volume()?;
+            set_muted(&volume, muted)
         }
 
         /// Reads which devices are there, and takes the default ones.
@@ -178,23 +257,25 @@ mod core_audio {
             self.outputs = outputs(devices, current).unwrap_or_default();
         }
 
-        fn list_apps(&self) -> Vec<AppSound> {
-            let Some(manager) = self
-                .output
-                .as_ref()
-                .and_then(|output| output.sessions.as_ref())
-            else {
+        fn list_apps(&mut self) -> Vec<AppSound> {
+            let Ok(manager) = self.current_sessions() else {
                 return Vec::new();
             };
-            let sessions = sessions(manager).unwrap_or_default();
-            let mut apps = rows(sessions.iter().map(|session| AppSound {
+            let mut apps = self.apps_on(&manager);
+            apps.truncate(APPS_SHOWN);
+            apps
+        }
+
+        /// One row for each program on the device, but Beekeeper's own.
+        fn apps_on(&mut self, manager: &IAudioSessionManager2) -> Vec<AppSound> {
+            let mut sessions = sessions(manager).unwrap_or_default();
+            self.own.leave_out(&mut sessions);
+            rows(sessions.iter().map(|session| AppSound {
                 pid: session.pid,
                 name: session.name(),
                 sound: session.sound(),
                 active: session.active,
-            }));
-            apps.truncate(APPS_SHOWN);
-            apps
+            }))
         }
 
         fn output_volume(&mut self) -> Result<IAudioEndpointVolume, SystemError> {
@@ -207,6 +288,20 @@ mod core_audio {
                 .ok_or_else(no_output)
         }
 
+        fn current_sessions(&self) -> Result<IAudioSessionManager2, SystemError> {
+            self.output
+                .as_ref()
+                .and_then(|output| output.sessions.clone())
+                .ok_or_else(no_output)
+        }
+
+        fn sessions_manager(&mut self) -> Result<IAudioSessionManager2, SystemError> {
+            if self.output.is_none() {
+                self.list_devices();
+            }
+            self.current_sessions()
+        }
+
         fn mic_volume(&mut self) -> Result<IAudioEndpointVolume, SystemError> {
             if self.mic.is_none() {
                 self.list_devices();
@@ -214,68 +309,75 @@ mod core_audio {
             self.mic
                 .as_ref()
                 .map(|mic| mic.volume.clone())
-                .ok_or_else(|| {
-                    SystemError::new(ErrorKind::Unsupported, "No microphone is available.")
-                })
+                .ok_or_else(|| SystemError::new(ErrorKind::Unsupported, "No microphone"))
         }
 
-        /// Makes the output with `id` the default one.
-        fn select(&mut self, id: &str) -> Result<(), SystemError> {
-            check_change()?;
-            set_default(id).map_err(failed)?;
-            // Read anew on the next call: the device, its level and its programs.
-            (self.output, self.listed) = (None, None);
-            Ok(())
-        }
-
-        /// Sets the volume of one program's sessions to `to`, or toggles their mute.
-        fn set_app(&mut self, pid: u32, to: Option<f32>) -> Result<(), SystemError> {
-            if self.output.is_none() {
-                self.list_devices();
-            }
-            let manager = self
-                .output
-                .as_ref()
-                .and_then(|output| output.sessions.clone())
-                .ok_or_else(no_output)?;
+        /// Sets each of a program's sessions to `level`, where given, and to the mute that `mute` answers for the one
+        /// shown.
+        fn set_app(
+            &mut self,
+            pid: u32,
+            level: Option<f32>,
+            mute: impl FnOnce(bool) -> Option<bool>,
+        ) -> Result<(), SystemError> {
+            let manager = self.sessions_manager()?;
             let mut found = sessions(&manager).map_err(failed)?;
             found.retain(|session| session.pid == pid);
             // What is shown is the state of a session that plays, if any (`sound::rows`).
-            let muted = found
+            let shown = found
                 .iter()
                 .find(|session| session.active)
                 .or_else(|| found.first())
-                .ok_or_else(|| {
-                    SystemError::new(ErrorKind::NotFound, "That program plays nothing now.")
-                })?
+                .ok_or_else(plays_nothing)?
                 .sound()
                 .muted;
+            let mute = mute(shown);
+            // As LiquidNotch, a session that refuses does not keep the others from changing.
+            let mut done = Err(plays_nothing());
             for session in &found {
                 check_change()?;
-                // SAFETY: a live session, and no event context.
-                unsafe {
-                    match to.map(|to| to.clamp(0.0, 1.0)) {
-                        Some(to) => {
-                            if to > 0.005 {
-                                session
-                                    .volume
-                                    .SetMute(false, std::ptr::null())
-                                    .map_err(failed)?;
-                            }
-                            session
-                                .volume
-                                .SetMasterVolume(to, std::ptr::null())
-                                .map_err(failed)?;
-                        }
-                        None => session
-                            .volume
-                            .SetMute(!muted, std::ptr::null())
-                            .map_err(failed)?,
-                    }
-                }
+                done = done.or(session.apply(mute, level).map_err(failed));
             }
             self.sessions_listed = None;
-            Ok(())
+            done
+        }
+
+        /// Brings the program's window forward.
+        fn open_app(&mut self, pid: u32) -> Result<(), SystemError> {
+            let name = self
+                .apps
+                .iter()
+                .find(|app| app.pid == pid)
+                .map_or_else(|| "That program".to_string(), |app| app.name.clone());
+            open::program(pid, &name)
+        }
+    }
+
+    impl Own {
+        /// Leaves out the sessions of this program and of those that it started.
+        fn leave_out(&mut self, sessions: &mut Vec<Session>) {
+            if sessions
+                .iter()
+                .any(|session| !self.0.contains_key(&session.pid))
+            {
+                let mut system = System::new();
+                system.refresh_processes_specifics(
+                    ProcessesToUpdate::All,
+                    true,
+                    ProcessRefreshKind::nothing(),
+                );
+                let look = |pid| {
+                    system
+                        .process(Pid::from_u32(pid))
+                        .map(|process| (process.parent().map(Pid::as_u32), process.start_time()))
+                };
+                let me = std::process::id();
+                self.0 = sessions
+                    .iter()
+                    .map(|session| (session.pid, descends(session.pid, me, look)))
+                    .collect();
+            }
+            sessions.retain(|session| self.0.get(&session.pid) != Some(&true));
         }
     }
 
@@ -331,6 +433,19 @@ mod core_audio {
                     level: self.volume.GetMasterVolume().unwrap_or(1.0).clamp(0.0, 1.0),
                     muted: self.volume.GetMute().is_ok_and(|muted| muted.as_bool()),
                 }
+            }
+        }
+
+        /// The mute and then the level, each where given; both are tried.
+        fn apply(&self, muted: Option<bool>, level: Option<f32>) -> windows::core::Result<()> {
+            // SAFETY: a live session, and no event context.
+            unsafe {
+                let muting =
+                    muted.map_or(Ok(()), |muted| self.volume.SetMute(muted, std::ptr::null()));
+                let setting = level.map_or(Ok(()), |level| {
+                    self.volume.SetMasterVolume(level, std::ptr::null())
+                });
+                muting.and(setting)
             }
         }
 
@@ -424,13 +539,13 @@ mod core_audio {
         }
     }
 
-    /// The left and right channels' peaks now.
-    fn peaks(meter: &IAudioMeterInformation) -> (f32, f32) {
+    /// The output's peak now, and its left and right channels'.
+    fn peaks(meter: &IAudioMeterInformation) -> (f32, f32, f32) {
         // SAFETY: a live meter, and a buffer of the length that is passed.
         unsafe {
             let peak = meter.GetPeakValue().unwrap_or(0.0).clamp(0.0, 1.0);
             if peak < 0.002 {
-                return (0.0, 0.0);
+                return (0.0, 0.0, 0.0);
             }
             let mut channels = [0.0_f32; 16];
             match meter.GetMeteringChannelCount() {
@@ -439,16 +554,16 @@ mod core_audio {
                         .GetChannelsPeakValues(&mut channels[..count as usize])
                         .is_ok() =>
                 {
-                    (channels[0].clamp(0.0, 1.0), channels[1].clamp(0.0, 1.0))
+                    let [left, right] = [channels[0], channels[1]].map(|at| at.clamp(0.0, 1.0));
+                    (peak, left, right)
                 }
-                _ => (peak, peak),
+                _ => (peak, peak, peak),
             }
         }
     }
 
-    /// The sessions of programs on the device: not the sounds of Windows, nor Beekeeper's own.
+    /// The sessions of programs on the device, not the sounds of Windows.
     fn sessions(manager: &IAudioSessionManager2) -> windows::core::Result<Vec<Session>> {
-        let own = std::process::id();
         // SAFETY: a live manager and its enumerator; each index is below the count.
         unsafe {
             let list = manager.GetSessionEnumerator()?;
@@ -462,7 +577,7 @@ mod core_audio {
                         return None;
                     }
                     let pid = owner.GetProcessId().ok()?;
-                    if pid == 0 || pid == own {
+                    if pid == 0 {
                         return None;
                     }
                     Some(Session {
@@ -476,17 +591,42 @@ mod core_audio {
         }
     }
 
-    fn set(volume: &IAudioEndpointVolume, change: Change) -> Result<(), SystemError> {
-        sound::change(&Endpoint(volume.clone()), change).map(drop)
+    /// Sets a device's volume (0..=1), and unmutes it where that can be heard.
+    fn set_level(volume: &IAudioEndpointVolume, to: f32) -> Result<(), SystemError> {
+        let to = to.clamp(0.0, 1.0);
+        write_level(volume, to, to > AUDIBLE)
+    }
+
+    /// A step of the wheel from the device's volume as it is: only a raise unmutes.
+    fn nudge(volume: &IAudioEndpointVolume, by: f32) -> Result<(), SystemError> {
+        let (to, unmute) = step(level(volume).map_err(failed)?.level, by);
+        write_level(volume, to, unmute)
+    }
+
+    fn write_level(
+        volume: &IAudioEndpointVolume,
+        to: f32,
+        unmute: bool,
+    ) -> Result<(), SystemError> {
+        if unmute {
+            check_change()?;
+            // SAFETY: a live endpoint, and no event context. The level is set even where this is refused.
+            let _ = unsafe { volume.SetMute(false, std::ptr::null()) };
+        }
+        check_change()?;
+        // SAFETY: as above.
+        unsafe { volume.SetMasterVolumeLevelScalar(to, std::ptr::null()) }.map_err(failed)
+    }
+
+    fn set_muted(volume: &IAudioEndpointVolume, muted: bool) -> Result<(), SystemError> {
+        check_change()?;
+        // SAFETY: a live endpoint, and no event context.
+        unsafe { volume.SetMute(muted, std::ptr::null()) }.map_err(failed)
     }
 
     fn toggle(volume: &IAudioEndpointVolume) -> Result<(), SystemError> {
         let muted = level(volume).map_err(failed)?.muted;
-        set(volume, Change::Mute(!muted))
-    }
-
-    fn percent(level: f32) -> u8 {
-        (level.clamp(0.0, 1.0) * 100.0).round() as u8
+        set_muted(volume, !muted)
     }
 
     fn no_output() -> SystemError {
@@ -494,6 +634,10 @@ mod core_audio {
             ErrorKind::Unsupported,
             "No audio output device is available.",
         )
+    }
+
+    fn plays_nothing() -> SystemError {
+        SystemError::new(ErrorKind::NotFound, "That program plays nothing now.")
     }
 
     const CLSID_POLICY_CONFIG: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
@@ -510,7 +654,8 @@ mod core_audio {
         set_default_endpoint: unsafe extern "system" fn(*mut c_void, PCWSTR, ERole) -> HRESULT,
     }
 
-    /// Makes the device with `id` the default output of every role, as Windows' sound settings do.
+    /// Makes the device with `id` the default output of every role, as Windows' sound settings do; done where it became
+    /// the console's or the multimedia default.
     fn set_default(id: &str) -> windows::core::Result<()> {
         let id: Vec<u16> = id.encode_utf16().chain([0]).collect();
         // SAFETY: no outer object; COM is initialized on this thread.
@@ -522,21 +667,22 @@ mod core_audio {
         let policy = unsafe { IUnknown::from_raw(policy) };
         // SAFETY: an `IPolicyConfig` pointer leads to its table.
         let table = unsafe { &**policy.as_raw().cast::<*const PolicyConfigVtbl>() };
-        let mut result = Ok(());
-        for role in [eConsole, eMultimedia, eCommunications] {
+        let set = |role| {
             // SAFETY: a live object, an id that ends with a zero, and a role.
-            let done =
-                unsafe { (table.set_default_endpoint)(policy.as_raw(), PCWSTR(id.as_ptr()), role) };
-            result = result.and(done.ok());
-        }
-        result
+            unsafe { (table.set_default_endpoint)(policy.as_raw(), PCWSTR(id.as_ptr()), role) }.ok()
+        };
+        let (console, multimedia) = (set(eConsole), set(eMultimedia));
+        let _ = set(eCommunications);
+        console.or(multimedia)
     }
 }
 
 #[cfg(not(windows))]
 mod none {
+    use std::time::Duration;
+
     use beekeeper_core::actions::SystemError;
-    use beekeeper_core::panel::{Action, Controls};
+    use beekeeper_core::panel::{Action, AppSound, Controls, Device};
 
     /// The sound's controls need Windows for now: nothing is read.
     #[derive(Debug, Default)]
@@ -547,6 +693,10 @@ mod none {
             Self
         }
 
+        pub fn pace(&self, _playing: bool) -> Duration {
+            Duration::from_millis(120)
+        }
+
         pub fn fill(&mut self, _: &mut Controls) {}
 
         /// An error for a sound action; None for any other.
@@ -554,14 +704,44 @@ mod none {
             matches!(
                 action,
                 Action::Volume(_)
+                    | Action::VolumeStep(_)
                     | Action::ToggleMute
                     | Action::Output(_)
                     | Action::MicVolume(_)
                     | Action::ToggleMic
                     | Action::AppVolume(..)
                     | Action::ToggleApp(_)
+                    | Action::OpenApp(_)
             )
-            .then(|| Err(crate::unsupported("The mixer needs Windows for now.")))
+            .then(|| Err(unsupported()))
         }
+
+        pub fn app_sounds(&mut self) -> Result<Vec<AppSound>, SystemError> {
+            Err(unsupported())
+        }
+
+        pub fn set_app_volume(&mut self, _pid: u32, _level: f32) -> Result<(), SystemError> {
+            Err(unsupported())
+        }
+
+        pub fn set_app_muted(&mut self, _pid: u32, _muted: bool) -> Result<(), SystemError> {
+            Err(unsupported())
+        }
+
+        pub fn audio_outputs(&mut self) -> Result<Vec<Device>, SystemError> {
+            Err(unsupported())
+        }
+
+        pub fn set_output(&mut self, _id: &str) -> Result<(), SystemError> {
+            Err(unsupported())
+        }
+
+        pub fn set_mic_muted(&mut self, _muted: bool) -> Result<(), SystemError> {
+            Err(unsupported())
+        }
+    }
+
+    fn unsupported() -> SystemError {
+        crate::unsupported("The mixer needs Windows for now.")
     }
 }

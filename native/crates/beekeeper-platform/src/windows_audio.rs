@@ -46,7 +46,7 @@ fn endpoint() -> windows::core::Result<IAudioEndpointVolume> {
     }
 }
 
-pub(crate) struct Endpoint(pub(crate) IAudioEndpointVolume);
+struct Endpoint(IAudioEndpointVolume);
 
 impl Device for Endpoint {
     fn volume(&self) -> Result<Volume, SystemError> {
