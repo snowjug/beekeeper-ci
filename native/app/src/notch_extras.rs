@@ -806,6 +806,11 @@ fn pump() {
         let room = *lock(&extras.room);
         if let Some(alert) = queue.next(room, Instant::now()) {
             drop(queue);
+            // A screenshot's alert shows it.
+            let picture = match &alert.open {
+                Some(Open::Picture(path)) => system::alerts::preview(path),
+                _ => None,
+            };
             extras.notch.alert(view::Alert {
                 id: alert.id,
                 icon: alert.icon.into(),
@@ -815,6 +820,11 @@ fn pump() {
                 progress: alert.progress,
                 seconds: alert.seconds,
                 clickable: alert.clickable(),
+                picture: picture.map(|(width, height, bgra)| view::Picture {
+                    width,
+                    height,
+                    bgra: bgra.into(),
+                }),
                 ..view::Alert::default()
             });
             queue = lock(&extras.queue);

@@ -238,6 +238,42 @@ fn keep(path: &Path) -> Option<PathBuf> {
     Some(kept)
 }
 
+/// A screenshot's miniature for its alert, twice LiquidNotch's 52 × 36 for sharpness: width, height and BGRA.
+pub fn preview(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
+    /// No screenshot is this large; a file that is holds something else.
+    const MOST: u64 = 64 << 20;
+    if std::fs::metadata(path).ok()?.len() > MOST {
+        return None;
+    }
+    let (width, height, rgba) = crate::screen::rgba(&std::fs::read(path).ok()?)?;
+    let scale = (width as f64 / 104.0).max(height as f64 / 72.0).max(1.0);
+    let small = |side: usize| ((side as f64 / scale) as usize).max(1);
+    let (across, down) = (small(width), small(height));
+    let mut bgra = Vec::with_capacity(across * down * 4);
+    for y in 0..down {
+        let top = y * height / down;
+        let bottom = ((y + 1) * height / down).max(top + 1);
+        for x in 0..across {
+            let left = x * width / across;
+            let right = ((x + 1) * width / across).max(left + 1);
+            // The average of the pixels that each one covers.
+            let mut sum = [0u64; 3];
+            for row in top..bottom {
+                let line = rgba.get((row * width + left) * 4..(row * width + right) * 4)?;
+                for pixel in line.chunks_exact(4) {
+                    for (total, &value) in sum.iter_mut().zip(pixel) {
+                        *total += u64::from(value);
+                    }
+                }
+            }
+            let count = ((bottom - top) * (right - left)) as u64;
+            let [red, green, blue] = sum.map(|total| (total / count) as u8);
+            bgra.extend([blue, green, red, 255]);
+        }
+    }
+    Some((across as u32, down as u32, bgra))
+}
+
 /// Brings forward a window of the program that a ConsentStore key names.
 fn to_program(key: &str) -> bool {
     let window = crate::windows::app_windows().into_iter().find(|&window| {
