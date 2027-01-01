@@ -23,6 +23,7 @@ use beekeeper_core::file_search::{Files, Folder};
 use beekeeper_core::focus::Focus;
 use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::recorder::Recorder;
 use beekeeper_core::routines::Routines;
 use beekeeper_core::scroll::engine::Area;
 use beekeeper_core::scroll::service::{Screen, Shown};
@@ -32,6 +33,7 @@ use beekeeper_core::studio::{
     capture_folder, copy_read_text, lost_notice, save_chosen, search_read_text, take_picture,
     text_found,
 };
+use beekeeper_core::workflow_page::Question;
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -90,6 +92,12 @@ struct Fake {
     launch_ms: u64,
     /// One more installed app, by this name.
     extra_app: Option<&'static str>,
+    /// A workflow that is being recorded.
+    recording: Mutex<Recorder>,
+    /// The yes in the windows that ask before a recorded workflow is kept.
+    keeps: bool,
+    /// The recorded workflows that were kept.
+    kept_workflows: RefCell<Vec<Value>>,
 }
 
 impl Fake {
@@ -144,6 +152,17 @@ impl Platform for Fake {
     }
     fn saved_workflows(&self) -> Option<(String, String)> {
         self.workflows.clone()
+    }
+    fn recorder(&self) -> Option<&Mutex<Recorder>> {
+        Some(&self.recording)
+    }
+    fn ask_to_keep(&self, question: &Question) -> bool {
+        self.note(format!("ask {} {}", question.title, question.detail));
+        self.keeps
+    }
+    fn keep_workflow(&self, workflow: &Value) -> Result<(String, bool), &'static str> {
+        self.kept_workflows.borrow_mut().push(workflow.clone());
+        Ok(("recorded-1".to_string(), false))
     }
     fn ask_to_run(&self, question: &str, steps: &str) -> bool {
         self.note(format!("ask {question} {steps}"));
@@ -3995,6 +4014,101 @@ fn a_saved_workflow_runs_by_its_phrase_after_a_yes() {
             .all(|line| line.starts_with("ask ") || !line.contains("example.com")),
         "{log:?}"
     );
+}
+
+#[test]
+fn a_recording_keeps_the_commands_that_ran_after_a_yes() {
+    let on = json!({ "workflows": { "enabled": true } });
+    let fake = Fake {
+        keeps: true,
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let started = send(&fake, &kept, "record a workflow", &on);
+    assert_eq!(started["cards"][0]["title"], "Recording", "{started}");
+    let volume = send(&fake, &kept, "set volume to 30", &on);
+    assert_eq!(
+        volume["cards"][1]["title"], "Recording · step 1",
+        "{volume}"
+    );
+    send(&fake, &kept, "open chrome", &on);
+    // A workflow can't lock the PC, and no secret is noted.
+    let locked = send(&fake, &kept, "lock my pc", &on);
+    assert_eq!(locked["cards"][1]["title"], "Not recorded", "{locked}");
+    send(&fake, &kept, "take a note my password is hunter2", &on);
+    fake.log.borrow_mut().clear();
+
+    let saved = send(&fake, &kept, "save recording as Morning", &on);
+    assert_eq!(saved["cards"][0]["title"], "Saved “Morning”", "{saved}");
+    let asked = fake.log.borrow().join("\n");
+    for line in [
+        "| set the volume to 30%",
+        "| open chrome",
+        "Left out: 2 commands that a workflow can't hold.",
+    ] {
+        assert!(asked.contains(line), "{asked}");
+    }
+    assert!(!asked.contains("hunter2"), "{asked}");
+    let workflow = fake.kept_workflows.borrow()[0].clone();
+    assert_eq!(
+        (&workflow["name"], &workflow["source"]),
+        (&json!("Morning"), &json!("recorded"))
+    );
+    let steps: Vec<(&Value, &Value)> = workflow["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| (&step["tool"], &step["args"]))
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            (
+                &json!("set_volume"),
+                &json!({ "action": "set", "percent": 30 })
+            ),
+            (&json!("open_app"), &json!({ "name": "chrome" })),
+        ]
+    );
+    let gone = send(&fake, &kept, "stop recording", &on);
+    assert_eq!(gone["cards"][0]["title"], "Nothing is being recorded");
+}
+
+#[test]
+fn a_saved_workflow_a_stop_or_a_private_session_adds_nothing_to_a_recording() {
+    let on = json!({ "workflows": { "enabled": true } });
+    let open =
+        json!({ "id": "a", "tool": "open_app", "args": { "name": "chrome" }, "maxRisk": "low" });
+    let fake = Fake {
+        workflows: Some(saved_morning(json!([open]))),
+        yes_in_window: true,
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let off = send(&fake, &kept, "record a workflow", &json!({}));
+    assert_eq!(off["cards"][0]["title"], "Workflows are off", "{off}");
+    send(&fake, &kept, "record a workflow", &on);
+    send(&fake, &kept, "morning routine", &on);
+    assert!(fake.recording.lock().unwrap().steps().is_empty());
+    send(&fake, &kept, "set volume to 30", &on);
+    send(&fake, &kept, "stop", &on);
+    send(&fake, &kept, "set volume to 50", &on);
+    assert_eq!(fake.recording.lock().unwrap().steps().len(), 1);
+    // Nothing is kept without a yes.
+    let refused = send(&fake, &kept, "save recording", &on);
+    assert_eq!(refused["cards"][0]["title"], "Not saved", "{refused}");
+    assert!(fake.kept_workflows.borrow().is_empty());
+
+    let private = Kept {
+        private: true,
+        ..Kept::default()
+    };
+    let refused = send(&fake, &private, "save recording", &on);
+    assert_eq!(
+        refused["cards"][0]["title"], "Not in a private session",
+        "{refused}"
+    );
+    assert!(fake.recording.lock().unwrap().steps().is_empty());
 }
 
 #[test]

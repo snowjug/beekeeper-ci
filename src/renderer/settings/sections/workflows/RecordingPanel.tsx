@@ -7,6 +7,8 @@ export interface RecordingPanelProps {
   recording: RecordingView | null;
   /** Nothing can be asked now: something is asked about, or a private session is on. */
   disabled: boolean;
+  /** The Rust app: it notes the commands that it runs, and watches nothing; what it counts are steps. */
+  native: boolean;
   onRecord: () => void;
   onReview: () => void;
   onDiscard: () => void;
@@ -16,6 +18,7 @@ export interface RecordingPanelProps {
 export function RecordingPanel({
   recording,
   disabled,
+  native,
   onRecord,
   onReview,
   onDiscard,
@@ -24,14 +27,20 @@ export function RecordingPanel({
     return (
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1 text-[12px] leading-[18px] text-fg-muted">
-          Or record it: programs, volume, brightness, dark mode.
-          <More about="recording">
-            Beekeeper notes the programs that you open and your changes to the volume, the
-            brightness and dark mode, and you check the steps before anything is kept.
-          </More>
+          {native ? (
+            'Record: press Record, or say “record a workflow”.'
+          ) : (
+            <>
+              Or record it: programs, volume, brightness, dark mode.
+              <More about="recording">
+                Beekeeper notes the programs that you open and your changes to the volume, the
+                brightness and dark mode, and you check the steps before anything is kept.
+              </More>
+            </>
+          )}
         </div>
         <Button size="sm" disabled={disabled} onClick={onRecord}>
-          Record what you do…
+          {native ? 'Record' : 'Record what you do…'}
         </Button>
       </div>
     );
@@ -41,6 +50,11 @@ export function RecordingPanel({
     recording.apps === 0
       ? 'No program yet.'
       : `${pluralize(recording.apps, 'program')} noticed so far.`;
+  const words = native
+    ? `${watching ? 'Recording' : 'Not saved yet'}: ${pluralize(recording.apps, 'step')}.`
+    : watching
+      ? `Recording what you do. ${noticed}`
+      : `A recording waits to be reviewed. ${pluralize(recording.apps, 'program')} noticed.`;
   return (
     <div
       role="group"
@@ -48,12 +62,10 @@ export function RecordingPanel({
       className="flex flex-wrap items-center gap-3 rounded-control border border-line bg-sunken px-3 py-2.5"
     >
       <p role="status" className="min-w-0 flex-1 text-[13px] leading-5 text-fg">
-        {watching
-          ? `Recording what you do. ${noticed}`
-          : `A recording waits to be reviewed. ${pluralize(recording.apps, 'program')} noticed.`}
+        {words}
       </p>
       <Button size="sm" variant="primary" disabled={disabled} onClick={onReview}>
-        {watching ? 'Stop and review…' : 'Review…'}
+        {watching ? (native ? 'Stop and save…' : 'Stop and review…') : native ? 'Save…' : 'Review…'}
       </Button>
       <Button size="sm" variant="ghost" onClick={onDiscard}>
         Discard

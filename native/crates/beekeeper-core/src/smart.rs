@@ -149,6 +149,9 @@ struct Call {
     arguments: String,
     /// Handed out already.
     taken: bool,
+    /// What its result is told under, and what a service wants back with the call (Gemini's thought signature).
+    id: String,
+    extra: Value,
 }
 
 /// A chat completion, streamed as server-sent events or whole.
@@ -193,6 +196,7 @@ impl Reply {
                 self.calls.resize_with(index + 1, Call::default);
             }
             self.add(index, &call["function"]);
+            self.identify(index, call);
             ready.extend(self.complete());
         }
         if let Some(reason) = choice["finish_reason"].as_str() {
@@ -238,6 +242,7 @@ impl Reply {
             {
                 self.calls.resize_with(index + 1, Call::default);
                 self.add(index, &call["function"]);
+                self.identify(index, call);
             }
         }
         let take = if self.cut_short {
@@ -259,6 +264,44 @@ impl Reply {
         }
         let text = text.trim();
         (!text.is_empty()).then(|| text.to_string())
+    }
+
+    /// The calls handed out, in that order, as the next request says them back to the model; one that came without an id
+    /// is given one of this `round`.
+    pub fn tool_calls(&self, round: usize) -> Vec<Value> {
+        let taken = self.calls.iter().filter(|call| call.taken);
+        taken
+            .enumerate()
+            .map(|(at, call)| {
+                let id = match call.id.as_str() {
+                    "" => format!("call_{round}_{at}"),
+                    id => id.to_string(),
+                };
+                let arguments = serde_json::from_str::<Value>(&call.arguments)
+                    .map_or_else(|_| "{}".to_string(), |arguments| arguments.to_string());
+                let mut said = json!({
+                    "id": id,
+                    "type": "function",
+                    "function": { "name": call.name, "arguments": arguments },
+                });
+                if !call.extra.is_null() {
+                    said["extra_content"] = call.extra.clone();
+                }
+                said
+            })
+            .collect()
+    }
+
+    fn identify(&mut self, index: usize, said: &Value) {
+        let call = &mut self.calls[index];
+        if let Some(id) = said["id"].as_str()
+            && call.id.is_empty()
+        {
+            call.id = id.to_string();
+        }
+        if call.extra.is_null() {
+            call.extra = said["extra_content"].clone();
+        }
     }
 
     fn add_content(&mut self, content: &str) {

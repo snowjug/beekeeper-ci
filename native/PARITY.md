@@ -18,12 +18,12 @@ can't be read.
 | 5    | Edge glow while the bar listens                 | done               |
 | 5    | Circle to Search                                | partly (see below) |
 | 5    | History and private session                     | done               |
-| 5    | Memory ("remember that …")                      | partly: Windows    |
+| 5    | Memory ("remember that …")                      | done               |
 | 5    | Workflows (by voice and Settings > Workflows)   | done (see below)   |
 | 5    | Guardian: rules, audit log, Stop                | done (see below)   |
-| 5    | PC doctor (Settings > Doctor)                   | partly: checks     |
+| 5    | PC doctor (Settings > Doctor)                   | partly (see below) |
 | 5    | Dashboard                                       | done (no bees)     |
-| 5    | Bees (planning agents)                          | not yet            |
+| 5    | Bees (planning agents)                          | partly (see below) |
 | 5    | Focus mode                                      | done (no tray)     |
 | 5    | Start at sign-in (its tray)                     | done               |
 | 5    | Installer, updates                              | done (see below)   |
@@ -83,25 +83,33 @@ was said over the reply, from its first word.
 History keeps the last 200 requests in the app's own `history.json`, copied from the Electron app's on the first start
 while "Save conversation history" is on; after that the two are apart. A private session (the bar's lock) saves none.
 
-"Remember that …", "what do you remember" and "forget …" answer as the Electron app does, with its refusals of secrets,
-on Windows only for now: the memory is the Rust app's own `memory.bin`, sealed with DPAPI, not the Electron app's. It is
-on when Settings > Memory is; the settings page lists, edits and forgets it. "Open my browser" opens the browser that
-was said ("remember that my browser is Brave").
+"Remember that …", "what do you remember" and "forget …" answer as the Electron app does, with its refusals of secrets.
+The memory is the Rust app's own `memory.bin`, not the Electron app's, sealed for your account: by DPAPI on Windows,
+elsewhere with a key kept in the Keychain on macOS and in a file that only you can read on Linux. It is on when
+Settings > Memory is; the settings page lists, edits and forgets it. "Open my browser" opens the browser that was said
+("remember that my browser is Brave").
 
 A workflow saved by the Electron app runs by its voice command, said or typed, while workflows are on (Settings >
 Tools), never in a private session: a window of the system lists every step, and OK runs them, as Guardian lets each. A
 value that would be asked for, or a tool that only the Electron app has, runs nothing. Settings > Workflows lists them
 from the same files, runs one the same way, changes its phrase, deletes, exports and imports, and shows the latest runs.
-Recording, drafting, editing, undoing and timing workflows stay in the Electron app.
+Workflows can also be recorded by voice or typing ("record a workflow", then "save recording as Morning"), or from
+Settings > Workflows: the commands Beekeeper runs become steps, and a window of the system lists them before they are
+saved. Their steps can be changed, reordered, removed and renamed there. Drafting, undoing and timing workflows stay in
+the Electron app.
 
 Guardian's audit log is the Rust app's own (`audit/` in its data folder, the Electron log's chained format): what a
-model and saved workflows do, questions and answers, stops, private sessions and changes of the Guardian settings.
-Settings > Guardian shows, checks and clears it, and has the Stop button, which ends what runs for you as Esc does.
+model and saved workflows do, saved recordings and edits of workflows, questions and answers, stops, private sessions and
+changes of the Guardian settings. Settings > Guardian shows, checks and clears it, and has the Stop button, which ends
+what runs for you as Esc does.
 
 The PC doctor (Settings > Doctor, off at first) shows processor, memory, system drive and uptime, and a check says what
 may slow the PC down: drives nearly full, memory or processor pressure, heavy programs, many startup entries, large
-temporary files and a long time without a restart, remembered by kind and day if you say so. It changes nothing; fixes,
-the network, event log, services, crash and graphics checks of the Electron app are not there.
+temporary files and a long time without a restart, remembered by kind and day if you say so. On Windows it also checks
+the network, services that should run, the System and Application logs of the last 7 days (unexpected shutdowns, blue
+screens, drive and display errors, crashed programs) and the age of the graphics driver. It changes only what you click:
+old temporary files (asked first) or a page of Windows Settings. Closing programs, turning off startup entries, history
+and notices are not there.
 
 ## Installing and updating
 
@@ -159,7 +167,12 @@ asked while the app's own model downloads or starts says so. While a model on th
 With the toggle on, a model's call sends nothing off the PC; with the model on this PC, what a model would send (a
 search, a video, a place, a page) is asked about first, with the words in the question; a weather question with no place
 names the saved city, or says that it finds the PC from its internet address. The setup's **Do what you ask**
-(`ai.agentEnabled`) lets the model act through Guardian, asking about each step or only the risky ones. While the
+(`ai.agentEnabled`) lets the model act through Guardian, asking about each step or only the risky ones. With it on, a
+request in several steps ("find my resume and open it") is carried out one step at a time: the model is told what each
+step did and goes on, within the task's step and time limits. Once it has read a result, every change and send is asked
+about, and a model off this PC is told only whether a step was done and what a few look-ups said (time, battery, system
+information, volume, brightness, weather, definitions, sums). It is one model: the Electron app's team of bees, its task
+card and custom bees are not there. While the
 Electron app's monthly limit on cloud models is set, none is asked, as this app can't count spending; Settings > AI can
 take the limit away.
 

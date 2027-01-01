@@ -18,6 +18,7 @@ mod notes;
 mod open;
 mod platform;
 mod prepare;
+mod recording;
 mod routines;
 mod scheduled;
 mod screenshot;
@@ -40,6 +41,7 @@ pub use platform::{
     PowerAction, SettingsPage, SystemError, SystemInfo, Volume,
 };
 pub use prepare::{prepare, to_prepare};
+pub use recording::{Saved, save_recording};
 pub use steps::commands_in_turn;
 pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
@@ -480,6 +482,11 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     };
     let read_only_at_start = settings["guardian"]["readOnly"] == true;
     let read_only = || read_only_at_start || (machine.read_only_now)();
+    recording::drop_if_barred(settings, machine.private_now, machine.platform);
+    let voiced = machine.run(&context, &read_only, settings);
+    if let Some(outcome) = recording::asked(asked, source, settings, machine.private_now, &voiced) {
+        return Ok(outcome.into_submit_result(&(machine.new_id)()));
+    }
     if let Some(answer) = remembered(asked, settings, &context, &read_only, machine) {
         return Ok(answer);
     }
@@ -506,6 +513,7 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     let rewritten_private = english.is_some() && commands::this_pc::keeps_said(text);
     // Taken before anything runs: what a workflow's steps change is saved before it is said to be done.
     let before = machine.revisions();
+    let recorded = recording::status(&run).filter(|held| held.on);
     // A saved workflow's phrase (LE-06) gives way to every command, as to the memory above, but not to a looser reading
     // of words that none reads.
     let mut saved = ((matches!(source, "voice" | "text") || replay) && !followed)
@@ -542,7 +550,7 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         match (&two, &several) {
             (Some(compound), _) => steps::search_then_step(read, compound, &run),
             (None, Some(steps)) => {
-                let done = steps::one_by_one(steps, &run);
+                let done = steps::one_by_one(steps, &run, answer);
                 (turn_step, steps_said) = (done.turn, done.answer);
                 done.outcome
             }
@@ -577,6 +585,9 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     if !machine.keep(before) {
         outcome = run.not_saved(outcome);
     }
+    // A private session may have begun while this ran.
+    recording::drop_if_barred(settings, machine.private_now, machine.platform);
+    recording::say_noted(&mut outcome, recorded, &run);
     // What "repeat that" and "copy that" mean from now on: an answer that holds something private leaves nothing.
     let private = outcome.cards.iter().any(|card| card["sensitive"] == true);
     let said = steps_said.or_else(|| answer_text(&outcome.cards));
@@ -795,8 +806,19 @@ pub fn changes(id: &str, slots: &Value) -> bool {
     }
 }
 
-/// Answers a request: the command it names, or what becomes of a request that no command read.
+/// Answers a request: the command it names, or what becomes of a request that no command read. While a workflow is
+/// recorded, a command that did what it was asked is noted.
 pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
+    let outcome = perform(text, intent, run);
+    if let Some(intent) = intent {
+        recording::note(intent, text, &outcome, false, run);
+    }
+    outcome
+}
+
+/// `answer` without the recording: for the steps of a saved workflow, which are not recorded again, and of a model,
+/// which are noted as its choice.
+fn perform(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
     let Some(intent) = intent else {
         return web::fallback(text, run);
     };
@@ -835,6 +857,10 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
             // "never mind" only closes the bar: focus keeps its windows.
             if slots["dismissal"] != true {
                 lock(run.focus).stop_keeping();
+                // A stop ends a recording too; what it noted waits.
+                if let Some(recording) = run.platform.recorder() {
+                    lock(recording).end();
+                }
             }
             system::stop()
         }

@@ -346,6 +346,9 @@
     "doctor:removeHistory": [
       "settings"
     ],
+    "doctor:fix": [
+      "settings"
+    ],
     "developer:chooseFolder": [
       "settings"
     ],

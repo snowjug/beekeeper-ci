@@ -155,6 +155,9 @@ export function registerDoctorHandlers(deps: DoctorHandlerDeps): DoctorHandlers 
     return { ok: await trends.forget() };
   });
 
+  // The fixes of this app's doctor are offered to tasks; the page's buttons are the Rust app's.
+  router.handle('doctor:fix', () => ({ ok: false, reason: 'failed' }));
+
   return { letGo };
 }
 

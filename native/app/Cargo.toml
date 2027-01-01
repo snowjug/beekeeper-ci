@@ -37,6 +37,8 @@ tauri-plugin-single-instance = "2"
 
 # The glow's window (glow.rs) and the pages' microphone (microphone.rs), in the versions that Tauri uses.
 [target.'cfg(windows)'.dependencies]
+# Start at sign-in for this user only (shell.rs), in the version that the autostart plugin uses.
+auto-launch = "0.6"
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_UI_WindowsAndMessaging",

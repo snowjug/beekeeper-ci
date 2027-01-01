@@ -35,6 +35,7 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Theme, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Window, WindowEvent, Wry,
 };
+#[cfg(not(windows))]
 use tauri_plugin_autostart::ManagerExt as _;
 #[cfg(not(windows))]
 use tauri_plugin_dialog::MessageDialogResult;
@@ -769,10 +770,11 @@ fn keep_bar(app: &AppHandle) -> Box<dyn FnOnce()> {
     })
 }
 
-/// Asks in a window of the system, which no page can press, whether to run these steps. The bar stays under it.
-fn ask_in_a_window(app: &AppHandle, question: &str, steps: &str) -> bool {
+/// A question in a window of the system, which no page can press: true only for the button that does `action`. The bar
+/// stays under it.
+fn ask_in_a_window(app: &AppHandle, text: &str, action: &str) -> bool {
     let release = keep_bar(app);
-    let yes = confirmed_in_a_window(app, &format!("{question}\n\n{steps}"), "Run");
+    let yes = confirmed_in_a_window(app, text, action);
     release();
     yes
 }
@@ -1009,8 +1011,10 @@ fn switch_setting(
 }
 
 /// The system's registration of this app's start at sign-in.
+#[cfg_attr(windows, allow(dead_code))]
 struct SignIn<'a>(&'a AppHandle);
 
+#[cfg(not(windows))]
 impl LoginItem for SignIn<'_> {
     fn is_on(&self) -> bool {
         self.0.autolaunch().is_enabled().unwrap_or(false)
@@ -1023,6 +1027,32 @@ impl LoginItem for SignIn<'_> {
         } else {
             autostart.disable()
         };
+        done.map_err(|error| error.to_string())
+    }
+}
+
+/// For this user only, as the Electron app registers: the autostart plugin writes it for all users where the app runs
+/// elevated, and the uninstaller would leave it there.
+#[cfg(windows)]
+fn login_entry() -> Result<auto_launch::AutoLaunch, String> {
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    auto_launch::AutoLaunchBuilder::new()
+        .set_app_name(crate::LOGIN_NAME)
+        .set_app_path(&exe.display().to_string())
+        .set_windows_enable_mode(auto_launch::WindowsEnableMode::CurrentUser)
+        .build()
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(windows)]
+impl LoginItem for SignIn<'_> {
+    fn is_on(&self) -> bool {
+        login_entry().is_ok_and(|entry| entry.is_enabled().unwrap_or(false))
+    }
+
+    fn set(&self, on: bool) -> Result<(), String> {
+        let entry = login_entry()?;
+        let done = if on { entry.enable() } else { entry.disable() };
         done.map_err(|error| error.to_string())
     }
 }
@@ -1459,7 +1489,15 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .notify_with(move |title, body| desk::notify(&notices, title, body));
     let asks = app.clone();
     app.state::<SystemPlatform>()
-        .asks_with(move |question, steps| ask_in_a_window(&asks, question, steps));
+        .asks_with(move |question, steps| {
+            ask_in_a_window(&asks, &format!("{question}\n\n{steps}"), "Run")
+        });
+    let keeping = app.clone();
+    app.state::<SystemPlatform>()
+        .asks_to_keep_with(move |text, ok| ask_in_a_window(&keeping, text, ok));
+    let workflows = app.clone();
+    app.state::<SystemPlatform>()
+        .keeps_workflows_with(move |workflow| workflows_page::keep_new(&workflows, workflow));
     let recording = app.clone();
     app.state::<SystemPlatform>()
         .keeps_runs_with(move |run| workflows_page::record(&recording, run));

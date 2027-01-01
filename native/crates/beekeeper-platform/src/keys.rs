@@ -39,6 +39,22 @@ impl KeyStore {
         store::delete(&self.dir, name).map_err(|why| format!("The key could not be removed: {why}"))
     }
 
+    /// A random 32-byte key that this PC alone keeps as `name`, for sealing a file of its own (Windows seals with DPAPI).
+    /// With `make`, one is made when the store says that there is none, never when the store cannot be read.
+    #[cfg(not(windows))]
+    pub(crate) fn secret(&self, name: &str, make: bool) -> Option<[u8; 32]> {
+        match store::find(&self.dir, name) {
+            Ok(Some(saved)) => return from_hex(&saved),
+            Ok(None) if make => {}
+            _ => return None,
+        }
+        let mut key = [0; 32];
+        getrandom::fill(&mut key).ok()?;
+        let hex: String = key.iter().map(|byte| format!("{byte:02x}")).collect();
+        store::write(&self.dir, name, &hex).ok()?;
+        Some(key)
+    }
+
     /// Saves each key of the Electron app in `folder` that this store has none of (core's `electron_keys`), and says how
     /// many; `unseal` is Windows' (DPAPI). An error when a file cannot be read, so that it is tried again.
     pub fn import_electron(
@@ -95,6 +111,18 @@ impl KeyStore {
             )))
         }
     }
+}
+
+#[cfg(not(windows))]
+fn from_hex(text: &str) -> Option<[u8; 32]> {
+    if text.len() != 64 || !text.is_ascii() {
+        return None;
+    }
+    let mut bytes = [0; 32];
+    for (at, byte) in bytes.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[2 * at..2 * at + 2], 16).ok()?;
+    }
+    Some(bytes)
 }
 
 /// The file that keeps the keys where the system has no store.
@@ -245,6 +273,15 @@ mod store {
         String::from_utf8(get_generic_password(SERVICE, name).ok()?).ok()
     }
 
+    /// The value under `name`: none when there is none, an error when the Keychain cannot say.
+    pub fn find(_: &Path, name: &str) -> io::Result<Option<String>> {
+        match get_generic_password(SERVICE, name) {
+            Ok(value) => String::from_utf8(value).map(Some).map_err(io::Error::other),
+            Err(error) if error.code() == NOT_FOUND => Ok(None),
+            Err(error) => Err(io::Error::other(error)),
+        }
+    }
+
     pub fn delete(_: &Path, name: &str) -> io::Result<()> {
         match delete_generic_password(SERVICE, name) {
             Err(error) if error.code() != NOT_FOUND => Err(io::Error::other(error)),
@@ -296,6 +333,14 @@ mod store {
 
     pub fn read(dir: &Path, name: &str) -> Option<String> {
         all(dir).ok()?.get(name)?.as_str().map(str::to_string)
+    }
+
+    /// The value under `name`: none when there is none, an error when the file cannot be read.
+    pub fn find(dir: &Path, name: &str) -> io::Result<Option<String>> {
+        Ok(all(dir)?
+            .get(name)
+            .and_then(Value::as_str)
+            .map(str::to_string))
     }
 
     pub fn delete(dir: &Path, name: &str) -> io::Result<()> {
