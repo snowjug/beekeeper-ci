@@ -72,6 +72,18 @@ static CATALOG: LazyLock<Value> = LazyLock::new(|| {
             &["action"]
         ),
         tool(
+            "app_volume",
+            "Mute, unmute or change the volume of one app.",
+            json!({ "app": text("App name"), "action": level_actions, "level": number("Percent, for set") }),
+            &["app", "action"]
+        ),
+        tool(
+            "audio_output",
+            "Play the sound on other speakers or headphones.",
+            json!({ "device": text("Like headphones") }),
+            &["device"]
+        ),
+        tool(
             "brightness",
             "Change the screen brightness: down when too bright (screen tez hai), up when too dim.",
             json!({ "action": one_of(&["up", "down", "set"]), "level": number("Percent, for set") }),
@@ -82,6 +94,12 @@ static CATALOG: LazyLock<Value> = LazyLock::new(|| {
             "Dark or light mode.",
             json!({ "mode": one_of(&["dark", "light"]) }),
             &["mode"]
+        ),
+        tool(
+            "quiet_toggle",
+            "Switch on or off: keeping the PC awake, night light, Do Not Disturb or the microphone.",
+            json!({ "what": one_of(&SWITCHES), "on": { "type": "boolean" } }),
+            &["what", "on"]
         ),
         tool(
             "media",
@@ -138,6 +156,18 @@ static CATALOG: LazyLock<Value> = LazyLock::new(|| {
             "Say the time, date, day, battery or PC details.",
             json!({ "what": one_of(&["time", "date", "day", "battery", "system"]) }),
             &["what"]
+        ),
+        tool(
+            "pc_stats",
+            "The PC's temperatures, usage, memory and network speed now.",
+            json!({ "what": one_of(&FIGURES) }),
+            &["what"]
+        ),
+        tool(
+            "show_panel",
+            "Show a page of Beekeeper's panel.",
+            json!({ "page": one_of(&PAGES) }),
+            &["page"]
         ),
         tool(
             "weather",
@@ -221,6 +251,9 @@ static CATALOG: LazyLock<Value> = LazyLock::new(|| {
 });
 
 const FOLDERS: [&str; 4] = ["downloads", "documents", "desktop", "pictures"];
+const FIGURES: [&str; 6] = ["temps", "gpu", "cpu", "ram", "vram", "network"];
+const PAGES: [&str; 5] = ["home", "controls", "media", "system", "timer"];
+const SWITCHES: [&str; 4] = ["stay_awake", "night_light", "do_not_disturb", "microphone"];
 const COPIED_ACTIONS: [&str; 7] = [
     "summarize",
     "proofread",
@@ -263,6 +296,15 @@ fn number(args: &Value, name: &str, range: std::ops::RangeInclusive<f64>) -> Opt
         _ => None,
     }?;
     range.contains(&value).then_some(value)
+}
+
+/// true or false, also written as words ("on", "off").
+fn flag(args: &Value, name: &str) -> Option<bool> {
+    match &args[name] {
+        Value::Bool(on) => Some(*on),
+        _ => choice(args, name, &["on", "off", "true", "false"])
+            .map(|said| matches!(said, "on" | "true")),
+    }
 }
 
 /// The browser, when one of the four is named; anything else is the default one.
@@ -332,6 +374,40 @@ fn call(name: &str, args: &Value, context: &Context) -> Option<(&'static str, Va
             ("youtube", with_browser(slots, args))
         }
         "volume" => ("volume", level(args)?),
+        "app_volume" => {
+            let app = words(args, "app", 100)?.to_lowercase();
+            if commands::panel::is_system_sound(&app) {
+                return None;
+            }
+            let mut slots = level(args)?;
+            slots["app"] = app.into();
+            ("app-volume", slots)
+        }
+        "audio_output" => {
+            let device = words(args, "device", 100)?.to_lowercase();
+            (
+                "audio-output",
+                json!({ "action": "switch", "device": device }),
+            )
+        }
+        "quiet_toggle" => {
+            let what = match choice(args, "what", &SWITCHES)? {
+                "stay_awake" => "stay-awake",
+                "night_light" => "night-light",
+                "do_not_disturb" => "do-not-disturb",
+                _ => "mic",
+            };
+            let on = flag(args, "on")?;
+            ("quiet-toggle", json!({ "what": what, "on": on }))
+        }
+        "pc_stats" => (
+            "pc-stats",
+            json!({ "stat": choice(args, "what", &FIGURES)? }),
+        ),
+        "show_panel" => (
+            "show-panel",
+            json!({ "page": choice(args, "page", &PAGES)? }),
+        ),
         "brightness" => {
             let slots = level(args)
                 .filter(|slots| !matches!(slots["action"].as_str(), Some("mute" | "unmute")))?;

@@ -7,6 +7,7 @@ use serde_json::Value;
 use crate::actions::changes;
 use crate::apps::is_known_address;
 use crate::commands::Intent;
+use crate::commands::words::title_case;
 use crate::guardian::{self, Access};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +53,10 @@ pub fn say(settings: &Value, intent: &Intent, app: &[String]) -> Say {
     }
     // A small step that is undone at once, in an app's window or not; None for the rest.
     let small = match intent.id {
-        "volume" | "brightness" | "dark-mode" | "timer" | "alarm" | "reminder" | "focus" => {
+        "volume" | "brightness" | "dark-mode" | "timer" | "alarm" | "reminder" | "focus"
+        | "app-volume" | "audio-output" => Some(false),
+        // Turning the microphone on is asked about: others may hear.
+        "quiet-toggle" if intent.slots["what"] != "mic" || intent.slots["on"] != true => {
             Some(false)
         }
         "notes" if intent.slots["action"] == "add" => Some(false),
@@ -94,6 +98,24 @@ fn capitalized(word: &str) -> String {
     letters.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(letters).collect()
     })
+}
+
+/// A figure of `pc-stats` in words.
+fn figure_words(stat: &str) -> &str {
+    match stat {
+        "gpu" => "GPU",
+        "cpu" => "CPU",
+        "ram" => "RAM",
+        "vram" => "video memory",
+        "network" => "network speed",
+        "gpu-temp" => "GPU temperature",
+        "cpu-temp" => "CPU temperature",
+        "temps" => "temperatures",
+        "gpu-load" => "GPU usage",
+        "cpu-load" => "CPU usage",
+        "gpu-power" => "GPU power",
+        other => other,
+    }
 }
 
 /// "5-minute", "90-second".
@@ -194,10 +216,45 @@ pub fn describe(intent: &Intent, when: impl Fn(i64) -> String) -> String {
         "clipboard-writing" => "work on what you copied".to_string(),
         "clipboard-history" => "show what you copied".to_string(),
         "search-everything" => format!("search everything for {}", slot("query")),
+        "focus" if intent.slots["doNotDisturb"] == true => {
+            let state = if action == "end" { "off" } else { "on" };
+            format!("turn {state} do not disturb")
+        }
         "focus" => match action {
             "end" => "end focus mode".to_string(),
             _ => "start focus mode".to_string(),
         },
+        "pc-stats" => format!("check the {}", figure_words(slot("stat"))),
+        "show-panel" => format!("show the {} page", slot("page")),
+        "app-volume" => {
+            let app = title_case(slot("app"));
+            match action {
+                "set" => {
+                    let percent = intent.slots["percent"].as_f64().unwrap_or_default();
+                    format!("set the volume of {app} to {percent:.0}%")
+                }
+                "step" => format!("turn {app} {}", slot("direction")),
+                "get" => format!("check the volume of {app}"),
+                other => format!("{other} {app}"),
+            }
+        }
+        "audio-output" => match action {
+            "list" => "list the audio outputs".to_string(),
+            _ => format!("switch the sound to {}", slot("device")),
+        },
+        "quiet-toggle" => {
+            let on = intent.slots["on"] == true;
+            let state = if on { "on" } else { "off" };
+            match slot("what") {
+                "stay-awake" if on => "keep the PC awake".to_string(),
+                "stay-awake" => "let the PC sleep".to_string(),
+                "night-light" => format!("turn {state} night light"),
+                "do-not-disturb" => format!("turn {state} do not disturb"),
+                "mic" if on => "unmute the microphone".to_string(),
+                "mic" => "mute the microphone".to_string(),
+                other => format!("turn {state} {other}"),
+            }
+        }
         "workspace" => {
             let name = slot("name");
             match action {
