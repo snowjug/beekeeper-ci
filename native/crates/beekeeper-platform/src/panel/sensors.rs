@@ -2,15 +2,18 @@
 //! What the notch panel shows of this PC now (`monitors.rs`, `batteria.rs`), read only when asked: nothing here runs
 //! on its own.
 
-use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::collections::HashMap;
+#[cfg(not(windows))]
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use beekeeper_core::panel::{Disk, Sensors};
-use sysinfo::{DiskRefreshKind, Disks, System};
+use sysinfo::System;
+#[cfg(not(windows))]
+use sysinfo::{DiskRefreshKind, Disks};
 #[cfg(windows)]
 use windows_sys::Win32::{
-    Foundation::CloseHandle,
+    Foundation::{CloseHandle, FILETIME},
     NetworkManagement::{
         IpHelper::{
             FreeMibTable, GetIfTable2, IF_TYPE_SOFTWARE_LOOPBACK, IF_TYPE_TUNNEL, MIB_IF_ROW2,
@@ -18,12 +21,15 @@ use windows_sys::Win32::{
         },
         Ndis::IfOperStatusUp,
     },
+    Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives},
     System::{
         Memory::{
             FILE_MAP_READ, MEMORY_BASIC_INFORMATION, MapViewOfFile, OpenFileMappingW,
             UnmapViewOfFile, VirtualQuery,
         },
         Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
+        Threading::GetSystemTimes,
+        WindowsProgramming::DRIVE_FIXED,
     },
 };
 
@@ -43,6 +49,9 @@ type Octets = HashMap<String, (u64, u64)>;
 /// Keeps what the next reading is compared with. NVML is loaded at the first sample, on Windows with an NVIDIA card.
 pub struct Sampler {
     system: System,
+    /// The processors' idle and total time at the last reading.
+    #[cfg(windows)]
+    times: Option<(u64, u64)>,
     #[cfg(not(windows))]
     networks: sysinfo::Networks,
     octets: Octets,
@@ -62,6 +71,8 @@ impl Sampler {
     pub fn new() -> Self {
         Sampler {
             system: System::new(),
+            #[cfg(windows)]
+            times: None,
             #[cfg(not(windows))]
             networks: sysinfo::Networks::new(),
             octets: Octets::new(),
@@ -76,12 +87,12 @@ impl Sampler {
     /// temperature. The first sample, or one after a long pause, takes a quarter of a second.
     pub fn sample(&mut self) -> Sensors {
         if self.sampled.is_none_or(|at| at.elapsed() > STALE) {
-            self.system.refresh_cpu_usage();
+            self.cpu_load();
             self.octets = self.read_octets();
             self.sampled = Some(Instant::now());
             std::thread::sleep(PRIME);
         }
-        self.system.refresh_cpu_usage();
+        let cpu_load = self.cpu_load();
         self.system.refresh_memory();
         let octets = self.read_octets();
         let elapsed = self
@@ -92,7 +103,7 @@ impl Sampler {
         self.octets = octets;
         let total = self.system.total_memory();
         Sensors {
-            cpu_load: share(self.system.global_cpu_usage()),
+            cpu_load,
             cpu_temp_c: cpu_temperature(),
             ram_used: total.saturating_sub(self.system.available_memory()),
             ram_total: total,
@@ -116,6 +127,30 @@ impl Sampler {
                 disks
             }
         }
+    }
+
+    /// The processors' load since the last reading, from their times as `monitors.rs` computes it.
+    #[cfg(windows)]
+    fn cpu_load(&mut self) -> f32 {
+        let Some((idle, total)) = system_times() else {
+            return 0.0;
+        };
+        let load = match self.times {
+            Some((idle_before, total_before)) if total > total_before => {
+                let idle = idle.saturating_sub(idle_before) as f64;
+                let busy = 1.0 - idle / (total - total_before) as f64;
+                (busy * 100.0).round().clamp(0.0, 100.0) as f32 / 100.0
+            }
+            _ => 0.0,
+        };
+        self.times = Some((idle, total));
+        load
+    }
+
+    #[cfg(not(windows))]
+    fn cpu_load(&mut self) -> f32 {
+        self.system.refresh_cpu_usage();
+        share(self.system.global_cpu_usage())
     }
 
     #[cfg(not(windows))]
@@ -199,7 +234,23 @@ fn rates(before: &Octets, now: &Octets, elapsed: Duration) -> (u64, u64) {
     (per_second(down), per_second(up))
 }
 
+/// Idle, and kernel and user together (the kernel's holds the idle), in units of 100 ns.
+#[cfg(windows)]
+fn system_times() -> Option<(u64, u64)> {
+    let mut idle = FILETIME::default();
+    let mut kernel = FILETIME::default();
+    let mut user = FILETIME::default();
+    // SAFETY: places for the three times.
+    if unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } == 0 {
+        return None;
+    }
+    let units =
+        |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+    Some((units(idle), units(kernel) + units(user)))
+}
+
 /// A percentage as a share, 0..=1.
+#[cfg(not(windows))]
 fn share(percent: f32) -> f32 {
     if percent.is_finite() {
         (percent / 100.0).clamp(0.0, 1.0)
@@ -208,6 +259,31 @@ fn share(percent: f32) -> f32 {
     }
 }
 
+/// The internal drives, or those that behave so, as "C:": no sticks, discs or network folders (`monitors.rs`).
+#[cfg(windows)]
+fn read_disks() -> Vec<Disk> {
+    // SAFETY: no arguments.
+    let drives = unsafe { GetLogicalDrives() };
+    (0..26u8)
+        .filter(|letter| (drives >> letter) & 1 == 1)
+        .filter_map(|letter| {
+            let name = format!("{}:", char::from(b'A' + letter));
+            let root: Vec<u16> = format!("{name}\\").encode_utf16().chain([0]).collect();
+            // SAFETY: a root that ends with a nul.
+            if unsafe { GetDriveTypeW(root.as_ptr()) } != DRIVE_FIXED {
+                return None;
+            }
+            let (mut free, mut total) = (0, 0);
+            // SAFETY: places for the two sizes; the free space of all users is not asked.
+            let told = unsafe {
+                GetDiskFreeSpaceExW(root.as_ptr(), &mut free, &mut total, std::ptr::null_mut())
+            };
+            (told != 0 && total > 0).then_some(Disk { name, free, total })
+        })
+        .collect()
+}
+
+#[cfg(not(windows))]
 fn read_disks() -> Vec<Disk> {
     let listed =
         Disks::new_with_refreshed_list_specifics(DiskRefreshKind::nothing().with_storage());
@@ -217,10 +293,10 @@ fn read_disks() -> Vec<Disk> {
         .list()
         .iter()
         .filter(|disk| !disk.is_removable() && disk.total_space() > 0)
-        .filter(|disk| cfg!(windows) || devices.insert(disk.name().to_os_string()))
+        .filter(|disk| devices.insert(disk.name().to_os_string()))
         .filter_map(|disk| {
             Some(Disk {
-                name: drive_name(disk.mount_point())?,
+                name: disk.mount_point().to_str()?.to_string(),
                 free: disk.available_space(),
                 total: disk.total_space(),
             })
@@ -230,17 +306,7 @@ fn read_disks() -> Vec<Disk> {
     disks
 }
 
-/// "C:" for `C:\` on Windows, where a volume that is mounted in a folder is left out; elsewhere the mount point.
-fn drive_name(mount: &Path) -> Option<String> {
-    let mount = mount.to_str()?;
-    if !cfg!(windows) {
-        return Some(mount.to_string());
-    }
-    let drive = mount.trim_end_matches('\\');
-    (drive.len() == 2 && drive.ends_with(':')).then(|| drive.to_string())
-}
-
-/// Percent, and whether the charger is in (which `batteria.rs` calls charging).
+/// Percent, and whether the charger is in, which `batteria.rs` calls charging.
 #[cfg(windows)]
 fn battery() -> Option<(u8, bool)> {
     let mut status = SYSTEM_POWER_STATUS::default();
@@ -248,13 +314,9 @@ fn battery() -> Option<(u8, bool)> {
     if unsafe { GetSystemPowerStatus(&mut status) } == 0 {
         return None;
     }
-    let battery = crate::parse::windows_battery(
-        status.BatteryFlag,
-        status.ACLineStatus,
-        status.BatteryLifePercent,
-        status.BatteryLifeTime,
-    )?;
-    Some((battery.percent?, battery.on_ac))
+    // A flag of 128 is no battery, of 255 unknown.
+    (status.BatteryFlag & 128 == 0 && status.BatteryFlag != 255 && status.BatteryLifePercent <= 100)
+        .then_some((status.BatteryLifePercent, status.ACLineStatus == 1))
 }
 
 #[cfg(not(windows))]
@@ -387,7 +449,8 @@ fn afterburner_temperature(data: &[u8], now: u64) -> Option<f32> {
     } else {
         value
     };
-    (celsius > 0.0 && celsius < 130.0).then_some(celsius)
+    // Whole degrees, as LiquidNotch shows and compares them.
+    (celsius > 0.0 && celsius < 130.0).then(|| celsius.round())
 }
 
 #[cfg(test)]
@@ -416,8 +479,8 @@ mod tests {
 
     #[test]
     fn afterburners_processor_temperature_is_read_while_it_is_fresh_and_whole() {
-        let data = afterburner(56.5, b"\xB0C");
-        assert_eq!(afterburner_temperature(&data, 1005), Some(56.5));
+        let data = afterburner(56.4, b"\xB0C");
+        assert_eq!(afterburner_temperature(&data, 1005), Some(56.0));
         assert_eq!(afterburner_temperature(&data, 2000), None, "closed");
         assert_eq!(afterburner_temperature(&data[..500], 1005), None);
         assert_eq!(

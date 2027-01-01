@@ -236,6 +236,8 @@ fn busiest(by_memory: bool, run: &Run) -> Outcome {
         Ok(programs) => programs,
         Err(error) => return run.failure("see which programs are busy", &error),
     };
+    // Windows' own and Beekeeper are never offered to be closed.
+    programs.retain(|program| !program.protected);
     // Reading them takes a moment, in which Esc or "stop" may have come.
     if run.ticket.ended() {
         return Outcome::default();

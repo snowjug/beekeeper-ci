@@ -105,6 +105,12 @@ impl PanelWeather {
             low_c: read.low,
             high_c: read.high,
             code: read.code,
+            is_day: read.day,
+            // It could not be renewed for as long as makes the forecast old.
+            stale: self
+                .failed
+                .zip(self.fetched)
+                .is_some_and(|(failed, fetched)| failed - fetched >= STALE_MS),
         })
     }
 

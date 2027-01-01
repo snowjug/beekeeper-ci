@@ -6,9 +6,11 @@ pub mod art;
 pub mod cards;
 pub mod downloads;
 pub mod lyrics;
+pub mod pill;
 pub mod playback;
 pub mod sound;
 pub mod timer;
+pub mod tint;
 pub mod weather;
 
 use std::path::PathBuf;
@@ -28,8 +30,12 @@ pub enum Page {
 /// What the app tells the glass. A section of a page that is not open is None: it is not sampled.
 #[derive(Debug, Clone, Default)]
 pub struct Snapshot {
-    /// The picks, in the person's order (at most four): next to the clock, and large on Home.
+    /// The picks, in the person's order (at most four): large on Home.
     pub cards: Vec<Card>,
+    /// The same picks next to the clock, a group of pieces each, ready to draw (`pill::pill`).
+    pub pill: Vec<Vec<pill::Piece>>,
+    /// The graphics card's and the processor's temperatures at the top of the open panel (`cards::heat`).
+    pub heat: Option<[Heat; 2]>,
     pub controls: Option<Controls>,
     /// Some whenever something plays or is paused, whether or not a page shows it (the pill names the song).
     pub media: Option<Media>,
@@ -144,17 +150,38 @@ pub struct Card {
     pub pick: Pick,
     /// "GPU".
     pub title: &'static str,
-    /// "62°", "45%", "12 Mb/s" without its unit.
+    /// The Phosphor icon beside the title; empty for the weather that shows its large `sky` icon instead.
+    pub icon: &'static str,
+    /// "62°", "45%", "12 Mb/s" without its unit; empty where the detail says that there is nothing to show.
     pub value: String,
     pub unit: &'static str,
+    /// The value's colour.
+    pub tint: [u8; 3],
     /// The smaller line under it, such as "Usage 45%".
     pub detail: String,
+    /// Added after the detail where it fits, such as " · 118 W".
+    pub extra: String,
     /// Drawn in the warning colour.
     pub hot: bool,
     /// The last samples, oldest first, each 0..=1; empty for a pick that has no graph.
     pub graph: Vec<f32>,
     /// 0..=1.
     pub bar: Option<f32>,
+    /// The sky's large icon and its colour, for the weather.
+    pub sky: Option<(&'static str, [u8; 3])>,
+    /// Today's lowest and highest, at both ends of the weather's bar.
+    pub range: Option<(String, String)>,
+    /// The weather card without a city: a click asks for one (`Action::SetCity`).
+    pub ask_city: bool,
+}
+
+/// One chip's temperature as the top of the open panel shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Heat {
+    /// "GPU".
+    pub label: &'static str,
+    pub value: String,
+    pub tint: [u8; 3],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -270,13 +297,33 @@ pub struct Disk {
     pub total: u64,
 }
 
-/// A program as the System page lists it: all its processes together.
-#[derive(Debug, Clone, PartialEq)]
+/// A program as the System page lists it: all its processes together, an interpreter's one tree of them.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Program {
     pub name: String,
     /// Share of all processors, 0..=1.
     pub cpu: f32,
     pub memory: u64,
+    /// The process that holds the most of it, for the program's icon.
+    pub pid: u32,
+    /// Windows needs it, or it is Beekeeper: it is never closed.
+    pub protected: bool,
+    /// It is Beekeeper.
+    pub own: bool,
+    /// It has a window, which a click on its row brings forward.
+    pub window: bool,
+    pub closing: Closing,
+}
+
+/// What became of asking a program to close.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Closing {
+    #[default]
+    No,
+    /// Asked, and it may still be saving.
+    Asked,
+    /// It stays open: it may be ended, once confirmed.
+    Stuck,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -285,6 +332,8 @@ pub struct System {
     pub disks: Vec<Disk>,
     /// The busiest first.
     pub programs: Vec<Program>,
+    /// The network's last samples, each 0..=1 of the highest (`cards::History::network_graph`).
+    pub network: Vec<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -351,6 +400,12 @@ pub enum Action {
     CloseProgram(String),
     /// Brings the window of the program, by its name as listed, forward.
     ShowProgram(String),
+    /// Ends a program that did not close when asked; asked about first.
+    ForceCloseProgram(String),
+    /// The list of programs by memory, or by the processors.
+    SortPrograms {
+        by_memory: bool,
+    },
     TaskManager,
     /// The ring, or a preset.
     TimerStart {
