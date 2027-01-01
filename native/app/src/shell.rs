@@ -740,10 +740,11 @@ fn keep_bar(app: &AppHandle) -> Box<dyn FnOnce()> {
     })
 }
 
-/// Asks in a window of the system, which no page can press, whether to run these steps. The bar stays under it.
-fn ask_in_a_window(app: &AppHandle, question: &str, steps: &str) -> bool {
+/// A question in a window of the system, which no page can press: true only for the button that does `action`. The bar
+/// stays under it.
+fn ask_in_a_window(app: &AppHandle, text: &str, action: &str) -> bool {
     let release = keep_bar(app);
-    let yes = confirmed_in_a_window(app, &format!("{question}\n\n{steps}"), "Run");
+    let yes = confirmed_in_a_window(app, text, action);
     release();
     yes
 }
@@ -1459,8 +1460,15 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.state::<SystemPlatform>()
         .notify_with(move |title, body| desk::notify(&notices, title, body));
     let asks = app.clone();
+    app.state::<SystemPlatform>().asks_with(move |question, steps| {
+        ask_in_a_window(&asks, &format!("{question}\n\n{steps}"), "Run")
+    });
+    let keeping = app.clone();
     app.state::<SystemPlatform>()
-        .asks_with(move |question, steps| ask_in_a_window(&asks, question, steps));
+        .asks_to_keep_with(move |text, ok| ask_in_a_window(&keeping, text, ok));
+    let workflows = app.clone();
+    app.state::<SystemPlatform>()
+        .keeps_workflows_with(move |workflow| workflows_page::keep_new(&workflows, workflow));
     let recording = app.clone();
     app.state::<SystemPlatform>()
         .keeps_runs_with(move |run| workflows_page::record(&recording, run));

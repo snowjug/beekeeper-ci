@@ -19,6 +19,7 @@ use crate::dictation;
 use crate::focus_mode;
 use crate::shell::{self, ASSISTANT, Shell};
 use crate::voice;
+use crate::workflows_page;
 
 /// The requests under way, and how many stops have counted them: what a stop ended is not counted again.
 static RUNNING: Mutex<(u64, usize)> = Mutex::new((0, 0));
@@ -173,6 +174,8 @@ fn stop_everything(app: &AppHandle) -> Value {
         kept
     };
     focus_mode::changed(app);
+    // A recording of a workflow stops noting too; what it noted waits.
+    workflows_page::stop_recording(app);
     let focus = kept && !app.state::<Shell>().private();
     let ended = [
         ("confirmations", confirmations),
