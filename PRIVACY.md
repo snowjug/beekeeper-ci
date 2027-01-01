@@ -248,13 +248,22 @@ when the words point at the screen. “Ask about this” in Circle to Search sen
 your model that reads pictures, and “Translate here” the text of your selection, without what looks like a password, a
 key or a card number, to your model (each off this PC only without a model on this PC chosen, “Keep questions on this PC”
 and a monthly spending limit; where Circle to Search said that a model on this PC translates, the text stays here). While
-"Plan tasks" is on, the model may act as Guardian lets it. Its steps, saved workflows, questions and answers, stops,
+"Plan tasks" is on, the model may act as Guardian lets it, and for a request in several steps it is told what each step
+did: a model off this PC only whether it was done and what a few look-ups said (time, battery, system information,
+volume, brightness, weather, definitions, sums), never names of files, your notes or anything else. Its steps, saved
+workflows, questions and answers, stops,
 Guardian settings and private sessions are written to Guardian's audit log (`audit/` in the data folder, in the format
 of the app's log, 5 files of 1 MB at most): words that are not plain, secrets, and in a private session all words of a
 step are left out. Settings > Guardian shows, checks and clears it. The PC doctor (Settings > Doctor, off at first)
-reads figures and names of this PC and sends nothing; with "Remember what the doctor finds" on it keeps only kinds of
-problem and their days, sealed on Windows. Settings > Workflows reads and writes the app's workflow files
-(`workflows.json`, their phrases and run history), and exports or imports only a file that you choose. A command that you often say as it stands runs as soon
+reads figures and names of this PC (on Windows also the kinds of network adapter, whether a proxy is set, the states of a
+short list of services, counts of known events of the System log, the names of crashed programs and the graphics driver's
+date) and sends nothing, unless "Let the check test the internet too" is on (the probe in the table below); emptying your
+temporary files deletes only what is old in your own temporary folder, after your yes; with "Remember what the doctor
+finds" on it keeps only kinds of problem and their days, sealed on Windows. Settings > Workflows reads and writes the
+app's workflow files (`workflows.json`, their phrases and run history), and exports or imports only a file that you
+choose. While a workflow is recorded, only the commands that it runs are noted, never secrets, and they are held in
+memory until you save or cancel; a private session or switching workflows off throws them away. A command that you often
+say as it stands runs as soon
 as you stop, which is read from the saved history alone. While you are still saying a request for the weather, the
 forecast may be fetched for the city you saved, or for where this PC was found in the last six hours; nothing that a
 finished request would not send. A release build named "Beekeeper Rust" also updates itself: it asks GitHub for the
