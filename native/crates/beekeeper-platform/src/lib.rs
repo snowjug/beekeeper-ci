@@ -81,7 +81,7 @@ use beekeeper_core::smart::Post;
 use beekeeper_core::studio::Captures;
 use serde_json::Value;
 
-pub use clipboard::copy_text;
+pub use clipboard::{Before, copy_text, lend_text, put_back};
 pub use http::{Https, KeyCheck, check_key, ollama_models};
 pub use process::{guarded, holding, stopping};
 #[cfg(windows)]

@@ -14,7 +14,7 @@ use beekeeper_core::dictation::{PILL_SIZE, listening_reads, pill_bounds};
 use beekeeper_core::hotkeys::Accelerator;
 use beekeeper_core::security::own_page;
 use beekeeper_platform::typing::TypingSystem;
-use beekeeper_platform::{SystemPlatform, copy_text};
+use beekeeper_platform::{SystemPlatform, copy_text, lend_text, put_back};
 use serde_json::{Value, json};
 use tauri::webview::NewWindowResponse;
 use tauri::{
@@ -33,6 +33,8 @@ use crate::speech::{self, Speech};
 pub const PILL: &str = "dictation";
 /// How long the pill's page may take to come up.
 const READY_WAIT: Duration = Duration::from_secs(10);
+/// How long a window may take to read what was pasted into it, before the clipboard is put back.
+const PASTE_READ: Duration = Duration::from_millis(600);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -50,6 +52,8 @@ pub struct AppPorts {
     paused: AtomicBool,
     /// The pill's page records: only then is it given the microphone.
     recording: AtomicBool,
+    /// Puts the clipboard back after a paste: the next paste waits for it, so that what was there is what comes back.
+    restoring: Mutex<Option<thread::JoinHandle<()>>>,
     /// What the app hears of a dictation; dropping it ends the hearing.
     hearing: Mutex<Option<listen::Session>>,
     started: Instant,
@@ -68,6 +72,7 @@ pub fn state(app: &AppHandle) -> State {
         ready: (Mutex::new(false), Condvar::new()),
         paused: AtomicBool::new(false),
         recording: AtomicBool::new(false),
+        restoring: Mutex::new(None),
         hearing: Mutex::new(None),
         started: Instant::now(),
     })))
@@ -238,6 +243,35 @@ fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
 }
 
 impl AppPorts {
+    /// Pastes `text` and puts back what was on the clipboard once the window has read it; none where the clipboard could
+    /// not be borrowed, so that it is typed.
+    fn paste(&self, text: &str, go_on: &dyn Fn() -> bool) -> Option<Typed> {
+        if let Some(earlier) = lock(&self.restoring).take() {
+            let _ = earlier.join();
+        }
+        let before = lend_text(text)?;
+        let pasted = go_on()
+            && lock(&self.typist)
+                .as_mut()
+                .is_some_and(|typist| typist.paste(go_on));
+        if !pasted {
+            put_back(text, before);
+            return Some(Typed::Stopped(0));
+        }
+        let text = text.to_string();
+        let restoring = thread::Builder::new()
+            .name("dictation-paste".into())
+            .spawn(move || {
+                thread::sleep(PASTE_READ);
+                put_back(&text, before);
+            });
+        match restoring {
+            Ok(restoring) => *lock(&self.restoring) = Some(restoring),
+            Err(error) => eprintln!("The clipboard could not be put back: {error}"),
+        }
+        Some(Typed::All)
+    }
+
     /// The pill's window, made if there is none.
     fn pill(&self) -> Option<WebviewWindow> {
         let _making = lock(&self.making);
@@ -428,10 +462,12 @@ impl Ports for AppPorts {
         &self,
         _target: &Target,
         text: &str,
-        // Pasting would replace what is on the clipboard: it is typed for now.
-        _paste: bool,
+        paste: bool,
         go_on: &dyn Fn() -> bool,
     ) -> Typed {
+        if paste && let Some(typed) = self.paste(text, go_on) {
+            return typed;
+        }
         let typed = lock(&self.typist)
             .as_mut()
             .map_or(0, |typist| typist.type_text(text, go_on));
