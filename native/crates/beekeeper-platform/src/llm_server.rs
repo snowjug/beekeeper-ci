@@ -282,3 +282,28 @@ mod job {
         }
     }
 }
+
+#[cfg(all(test, windows))]
+mod job_tests {
+    use std::process::{Command, Stdio};
+    use std::thread::sleep;
+    use std::time::{Duration, Instant};
+
+    /// Windows ends what the job holds when it closes, which it does with the app, however the app ends.
+    #[test]
+    fn what_the_job_holds_ends_with_it() {
+        let mut child = Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let job = super::job::Job::holding(&child).unwrap();
+        assert!(child.try_wait().unwrap().is_none());
+        drop(job);
+        let until = Instant::now() + Duration::from_secs(10);
+        while child.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < until, "still running");
+            sleep(Duration::from_millis(50));
+        }
+    }
+}

@@ -80,6 +80,22 @@ fn is_an_app(whole: &Intent, run: &Run) -> bool {
             .is_ok_and(|apps| apps.iter().any(|app| app.key == key))
 }
 
+/// The parts of `text` that joins separate, with none read inside a quoted span: the mask keeps every byte's place.
+fn joined(text: &str) -> Vec<&str> {
+    let mut from = 0;
+    let mut parts = Vec::new();
+    for (start, end) in js::match_all(&JOINS, &mask_quotes(text)) {
+        parts.push(&text[from..start]);
+        from = end;
+    }
+    parts.push(&text[from..]);
+    parts
+        .into_iter()
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
 /// `in_turn` without running anything; `has_app` says whether an app of this PC has the name that a step only guesses
 /// at.
 pub fn commands_in_turn(
@@ -88,11 +104,7 @@ pub fn commands_in_turn(
     context: &Context,
     has_app: impl Fn(&Intent) -> bool,
 ) -> Option<Vec<(String, Intent)>> {
-    let parts: Vec<&str> = js::split(&JOINS, text)
-        .into_iter()
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-        .collect();
+    let parts = joined(text);
     if !(2..=MOST_STEPS).contains(&parts.len()) {
         return None;
     }
@@ -122,15 +134,14 @@ pub fn commands_in_turn(
     // A command that read the whole request is left whole (a note's words). One that read only one of its parts, as a
     // timer does ("set a timer for 5 minutes and mute"), leaves the rest out: each part is done. A search that read the
     // whole ("search for cats and mute and lock my pc") took the commands after it into its words: each is done too,
-    // unless a quoted title or a how-to makes it one question.
+    // unless a how-to makes it one question.
     let search_first = |whole: &Intent| {
         SEARCHES_THE_WEB.contains(&whole.id)
             && steps.first().is_some_and(|(_, first)| first.id == whole.id)
             && steps[1..]
                 .iter()
                 .all(|(_, step)| !SEARCHES_THE_WEB.contains(&step.id))
-            && mask_quotes(text) == text
-            && !asks_how(&normalize(&steps[0].0).text)
+            && !asks_how(&normalize(&mask_quotes(&steps[0].0)).text)
     };
     let whole_read = intent.is_some_and(|whole| {
         whole.score >= MEANT_STEP
@@ -282,11 +293,7 @@ pub(super) fn search_and_step(
         return None;
     }
     // More than one command after the search ("… and set a timer and mute"): each is done in turn instead.
-    let tail: Vec<&str> = js::split(&JOINS, split.step)
-        .into_iter()
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-        .collect();
+    let tail = joined(split.step);
     let a_command =
         |part: &&str| commands::parse(part, context).is_some_and(|one| one.score >= MEANT_STEP);
     if tail.len() > 1 && tail.iter().all(a_command) {

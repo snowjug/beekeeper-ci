@@ -236,7 +236,8 @@ fn clearing_removes_only_that_file_of_the_electron_app() {
 fn what_a_newer_version_wrote_is_kept() {
     let dir = folder("newer");
     let file = dir.join("settings.json");
-    let newer = r#"{"voice":{"wakeWord":false,"fromTomorrow":1},"tomorrow":{"a":true}}"#;
+    let newer = r#"{"voice":{"wakeWord":false,"fromTomorrow":1},"tomorrow":{"a":true},
+        "general":{"weatherLocation":{"mode":"manual","city":"Tokyo","later":1}}}"#;
     fs::write(&file, newer).unwrap();
     let patch = json!({ "voice": { "wakeWord": true } });
     SettingsFile::new(file.clone())
@@ -246,6 +247,7 @@ fn what_a_newer_version_wrote_is_kept() {
     assert_eq!(written["voice"]["wakeWord"], true);
     assert_eq!(written["voice"]["fromTomorrow"], 1);
     assert_eq!(written["tomorrow"]["a"], true);
+    assert_eq!(written["general"]["weatherLocation"]["later"], 1);
     fs::remove_dir_all(dir).unwrap();
 }
 

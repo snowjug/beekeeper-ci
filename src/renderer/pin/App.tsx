@@ -189,7 +189,7 @@ export function App() {
   };
 
   const announcement = announcementFor(buttons.copy, buttons.save);
-  // The Rust app's windows cannot be made see-through, so the page is; and it cannot let clicks through.
+  // The Rust app's windows cannot be made see-through, so the page is.
   const native = inNativeApp();
 
   return (
@@ -292,15 +292,13 @@ export function App() {
                   }
                 />
               </label>
-              {native ? null : (
-                <BarButton
-                  icon="pointer"
-                  label="Let clicks pass through"
-                  secondary
-                  testId="pin-click-through"
-                  onClick={() => controller.setClickThrough(true)}
-                />
-              )}
+              <BarButton
+                icon="pointer"
+                label="Let clicks pass through"
+                secondary
+                testId="pin-click-through"
+                onClick={() => controller.setClickThrough(true)}
+              />
               <BarButton
                 icon="close"
                 label="Close pin"

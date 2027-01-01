@@ -82,6 +82,8 @@ describe('the first-run screens of the Rust app', () => {
 
   it('say that the bar has the microphone while the wake word is paused, not the battery', () => {
     const paused = { wakeWord: true, modelReady: true, worker: { state: 'paused' as const } };
-    expect(describeWakeHint(paused)?.text).toBe('Paused while the bar is open.');
+    expect(describeWakeHint(paused)?.text).toBe(
+      'Paused while the bar or dictation has the microphone.',
+    );
   });
 });

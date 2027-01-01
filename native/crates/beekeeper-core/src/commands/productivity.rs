@@ -11,6 +11,8 @@ mod steps;
 mod timer;
 
 use super::Matcher;
+pub(crate) use notes::DELETE_VERBS;
+pub(crate) use scheduled::CANCEL_VERBS;
 
 pub const MATCHERS: &[(&str, Matcher)] = &[
     ("timer", timer::match_timer),

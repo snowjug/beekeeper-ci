@@ -4,11 +4,47 @@
 use beekeeper_core::bar::Rect;
 use beekeeper_core::pin::{
     Action, Display, Entry, action, cascaded, chosen, clamp_scale, initial_scale, kept_on_screen,
-    menu, moved, window_size, zoomed,
+    menu, moved, over_lock, window_size, zoomed,
 };
 use serde_json::{Value, json};
 
 const CASES: &str = include_str!("../generated/pin-cases.json");
+/// The page's styles, where the lock that gives the clicks back is placed.
+const STYLES: &str = include_str!("../../../../src/renderer/pin/pin.css");
+
+#[test]
+fn a_pin_that_lets_clicks_through_takes_them_over_its_lock_only() {
+    let lock = STYLES.split(".bk-pin-unlock {").nth(1).unwrap();
+    let lock = lock.split('}').next().unwrap();
+    let px = |name: &str| -> f64 {
+        lock.lines()
+            .find_map(|line| {
+                line.trim()
+                    .strip_prefix(name)?
+                    .strip_prefix(": ")?
+                    .strip_suffix("px;")
+            })
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    let (top, right, width, height) = (px("top"), px("right"), px("width"), px("height"));
+    let window = 300.0;
+    for (x, y) in [
+        (window - right - width, top),
+        (window - right - 1.0, top + height - 1.0),
+    ] {
+        assert!(over_lock((x, y), window), "{x} {y}");
+    }
+    for (x, y) in [
+        (window / 2.0, 10.0),
+        (window - 10.0, 60.0),
+        (window + 1.0, 10.0),
+        (window - 10.0, -1.0),
+    ] {
+        assert!(!over_lock((x, y), window), "{x} {y}");
+    }
+}
 
 fn number(value: &Value) -> f64 {
     value.as_f64().unwrap()
@@ -64,7 +100,11 @@ fn a_pin_takes_only_what_the_contract_lets_its_page_ask() {
     );
     assert_eq!(
         asked(json!({ "type": "interactive", "value": true })),
-        Some(Action::ClickThrough)
+        Some(Action::Interactive)
+    );
+    assert_eq!(
+        asked(json!({ "type": "clickThrough", "value": true })),
+        Some(Action::ClickThrough(true))
     );
     for refused in [
         json!({ "type": "opacity", "value": 0.05 }),
@@ -72,6 +112,7 @@ fn a_pin_takes_only_what_the_contract_lets_its_page_ask() {
         json!({ "type": "scale", "value": 9 }),
         json!({ "type": "scale", "value": 1, "anchor": { "x": 1 } }),
         json!({ "type": "move", "x": 2e7, "y": 0 }),
+        json!({ "type": "clickThrough" }),
         json!({ "type": "resize" }),
         json!({}),
     ] {
@@ -81,7 +122,7 @@ fn a_pin_takes_only_what_the_contract_lets_its_page_ask() {
 
 #[test]
 fn the_menu_marks_what_is_so_and_asks_for_what_is_chosen() {
-    let entries = menu(0.5, 0.75, 2);
+    let entries = menu(0.5, 0.75, false, 2);
     let checked: Vec<&str> = entries
         .iter()
         .filter_map(|entry| match entry {
@@ -107,13 +148,25 @@ fn the_menu_marks_what_is_so_and_asks_for_what_is_chosen() {
             .iter()
             .any(|entry| matches!(entry, Entry::Item { label, .. } if label == "Close all 2 pins"))
     );
-    assert!(!menu(1.0, 1.0, 1).iter().any(|entry| matches!(
+    assert!(!menu(1.0, 1.0, false, 1).iter().any(|entry| matches!(
         entry,
         Entry::Item {
             id: "pin:close-all",
             ..
         }
     )));
+    let through = |on| {
+        menu(1.0, 1.0, on, 1).contains(&Entry::Check {
+            id: "pin:click-through",
+            label: "Let clicks pass through".to_string(),
+            checked: on,
+        })
+    };
+    assert!(through(false) && through(true));
+    assert_eq!(
+        chosen("pin:click-through"),
+        Some(Action::ToggleClickThrough)
+    );
     assert_eq!(chosen("pin:opacity:25"), Some(Action::Opacity(0.25)));
     assert_eq!(
         chosen("pin:size:200"),

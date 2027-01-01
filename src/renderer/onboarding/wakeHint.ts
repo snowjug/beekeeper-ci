@@ -62,10 +62,12 @@ export function describeWakeHint({
     case 'loading':
       return { tone: 'info', text: 'Getting ready…' };
     case 'paused':
-      // The Rust app pauses only while the bar has the microphone; it does not watch the battery.
+      // The Rust app pauses only while the bar or dictation has the microphone; it does not watch the battery.
       return {
         tone: 'info',
-        text: inNativeApp() ? 'Paused while the bar is open.' : 'Paused for now to save battery.',
+        text: inNativeApp()
+          ? 'Paused while the bar or dictation has the microphone.'
+          : 'Paused for now to save battery.',
       };
     case 'error':
       return { tone: 'bad', text: worker.message ?? 'The wake word couldn’t start.' };

@@ -10,10 +10,11 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const TARGETS = { shown: 100, listening: 300, speechToAction: 150, onScreen: 150, ready: 1000 };
 /** What CI fails over: tighten as the app gets faster, never loosen. The warm request's are unset until measured. */
 const LIMITS = { ready: TARGETS.ready };
-/** The screenshot and Circle to Search: their names, and the stage at which they are on screen. */
+/** The screenshot, Circle to Search and its text reading: names, the stage at which each is done, and its budget. */
 const CAPTURES = {
-  capture: ['screenshot', 'studio-shown'],
-  circle: ['Circle to Search', 'circle-shown'],
+  capture: ['screenshot', 'studio-shown', TARGETS.onScreen],
+  circle: ['Circle to Search', 'circle-shown', TARGETS.onScreen],
+  ocr: ['Circle text read', 'text-read'],
 };
 
 const LEAD_MS = 200;
@@ -154,8 +155,8 @@ export function tables(all, speechEndMs) {
     '| capture ms | screen read | on screen | budget |',
     '|---|---|---|---|',
     ...taken.map((request) => {
-      const [name, shown] = CAPTURES[request.source];
-      return `| ${name} | ${cell(request['screen-read'])} | ${cell(request[shown])} | ${TARGETS.onScreen} |`;
+      const [name, done, budget] = CAPTURES[request.source];
+      return `| ${name} | ${cell(request['screen-read'])} | ${cell(request[done])} | ${cell(budget)} |`;
     }),
   ];
 }

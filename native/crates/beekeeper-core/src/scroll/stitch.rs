@@ -171,7 +171,7 @@ fn rough_score(
         rows += 1;
     }
     let enough = ((end - top) as f64 * 0.03).round().max(8.0) as usize;
-    (rows >= enough).then(|| total / rows as f64)
+    (rows >= enough).then_some(total / rows as f64)
 }
 
 /// The share of the rows that say something which do not look alike at this offset; None once it is over `most`.

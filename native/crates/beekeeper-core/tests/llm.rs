@@ -106,6 +106,10 @@ fn choosing_ollama_on_this_pc_keeps_the_questions_here_and_its_cloud_models_do_n
     };
     assert_eq!(asked("llama3.2"), ["ollama"]);
     assert_eq!(asked("gpt-oss:120b-cloud"), ["ollama", "azure"]);
+    // Chosen with no entry left: still nothing else is asked.
+    let gone = json!({ "preferredFast": "ollama", "useAzureOpenAi": true,
+        "openAiEndpoint": "https://mine.openai.azure.com", "openAiDeployment": "d" });
+    assert!(providers(&settings(gone), keys, None).is_empty());
 }
 
 #[test]

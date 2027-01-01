@@ -1,10 +1,13 @@
 //! "Pin to screen" (`src/main/studio/pins.ts`): a screenshot in a small window of its own above the others, moved,
-//! zoomed and made see-through, its picture held in memory until it is closed. Letting clicks pass through is not
-//! offered: a window that lets them through is told nothing that could make it take them again.
+//! zoomed, made see-through and, if asked, letting clicks pass through, its picture held in memory until it is closed.
+//! A window that lets clicks through is told nothing of the mouse, so the pointer is watched meanwhile: the window takes
+//! it again over the lock in its corner.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -25,6 +28,8 @@ use crate::shell::{self, Shell};
 use crate::studio;
 
 const PREFIX: &str = "pin-";
+/// How often the pointer is looked at while a pin lets clicks through.
+const WATCH: Duration = Duration::from_millis(80);
 
 #[derive(Clone)]
 struct Pin {
@@ -33,6 +38,10 @@ struct Pin {
     height: u32,
     scale: f64,
     opacity: f64,
+    /// Whether clicks pass through it.
+    through: bool,
+    /// Whether its window takes the pointer now.
+    taking: bool,
 }
 
 /// The pinned screenshots, by the labels of their windows.
@@ -40,6 +49,8 @@ struct Pin {
 pub struct Pins {
     open: Mutex<HashMap<String, Pin>>,
     made: AtomicU32,
+    /// Whether the pointer is being watched for the pins that let clicks through.
+    watching: AtomicBool,
 }
 
 impl Pins {
@@ -49,6 +60,14 @@ impl Pins {
 
     fn get(&self, label: &str) -> Option<Pin> {
         self.lock().get(label).cloned()
+    }
+
+    fn through(&self) -> Vec<String> {
+        self.lock()
+            .iter()
+            .filter(|(_, pin)| pin.through)
+            .map(|(label, _)| label.clone())
+            .collect()
     }
 }
 
@@ -142,6 +161,8 @@ pub fn create(
                 height,
                 scale,
                 opacity,
+                through: false,
+                taking: true,
             },
         );
         bounds
@@ -183,7 +204,7 @@ fn describe(label: &str, pin: &Pin, with_picture: bool) -> Value {
         "height": pin.height,
         "scale": pin.scale,
         "opacity": pin.opacity,
-        "clickThrough": false,
+        "clickThrough": pin.through,
     })
 }
 
@@ -244,12 +265,94 @@ fn run(app: &AppHandle, label: &str, action: Action, pressed: &Ticket) -> Result
         Action::Opacity(value) => update(app, label, |pin| pin.opacity = value),
         Action::Scale { value, anchor } => zoom(app, label, value, anchor).map_err(failed)?,
         Action::ResetScale => zoom(app, label, 1.0, None).map_err(failed)?,
-        // Not offered.
-        Action::ClickThrough => {}
+        Action::ClickThrough(value) => set_through(app, label, value).map_err(failed)?,
+        Action::ToggleClickThrough => set_through(app, label, !pin.through).map_err(failed)?,
+        // The pointer is watched here.
+        Action::Interactive => {}
         Action::Move { x, y } => move_to(app, label, (x, y)).map_err(failed)?,
         Action::Menu => menu(app, label, &pin).map_err(failed)?,
     }
     Ok(())
+}
+
+/// Lets clicks pass through the pin, or takes them again. On the main thread, as `look` is, so that neither undoes
+/// the other.
+fn set_through(app: &AppHandle, label: &str, through: bool) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window(label) else {
+        return Ok(());
+    };
+    window.set_ignore_cursor_events(through)?;
+    update(app, label, |pin| {
+        pin.through = through;
+        pin.taking = !through;
+    });
+    if through {
+        watch(app);
+    }
+    Ok(())
+}
+
+/// Looks at the pointer for as long as some pin lets clicks through.
+fn watch(app: &AppHandle) {
+    if app.state::<Pins>().watching.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    thread::spawn(move || {
+        loop {
+            thread::sleep(WATCH);
+            let pins = app.state::<Pins>();
+            {
+                let open = pins.lock();
+                if !open.values().any(|pin| pin.through) {
+                    // Under the lock: one that starts to let clicks through after this is watched anew.
+                    pins.watching.store(false, Ordering::SeqCst);
+                    break;
+                }
+            }
+            let looking = app.clone();
+            if app.run_on_main_thread(move || look(&looking)).is_err() {
+                pins.watching.store(false, Ordering::SeqCst);
+                break;
+            }
+        }
+    });
+}
+
+/// Each pin that lets clicks through takes the pointer while it is over its lock.
+fn look(app: &AppHandle) {
+    for label in app.state::<Pins>().through() {
+        let Some(window) = app.get_webview_window(&label) else {
+            continue;
+        };
+        let Ok(over) = pointer_on_lock(&window) else {
+            continue;
+        };
+        let changed = app
+            .state::<Pins>()
+            .lock()
+            .get_mut(&label)
+            .filter(|pin| pin.through && pin.taking != over)
+            .map(|pin| pin.taking = over)
+            .is_some();
+        if changed && let Err(error) = window.set_ignore_cursor_events(!over) {
+            eprintln!("A pinned screenshot could not change what its clicks do: {error}");
+        }
+    }
+}
+
+fn pointer_on_lock(window: &WebviewWindow) -> tauri::Result<bool> {
+    let factor = window.scale_factor()?;
+    let (pointer, position, size) = (
+        window.cursor_position()?,
+        window.outer_position()?,
+        window.inner_size()?,
+    );
+    let local = (
+        (pointer.x - f64::from(position.x)) / factor,
+        (pointer.y - f64::from(position.y)) / factor,
+    );
+    Ok(pin::over_lock(local, f64::from(size.width) / factor))
 }
 
 /// Changes the pin and tells its page.
@@ -371,7 +474,11 @@ fn menu(app: &AppHandle, label: &str, pin: &Pin) -> tauri::Result<()> {
         return Ok(());
     };
     let count = app.state::<Pins>().lock().len();
-    let items = items(app, label, &pin::menu(pin.scale, pin.opacity, count))?;
+    let items = items(
+        app,
+        label,
+        &pin::menu(pin.scale, pin.opacity, pin.through, count),
+    )?;
     let items: Vec<&dyn IsMenuItem<Wry>> = items.iter().map(Box::as_ref).collect();
     window.popup_menu(&Menu::with_items(app, &items)?)
 }

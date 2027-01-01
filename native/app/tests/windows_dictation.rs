@@ -1,8 +1,8 @@
 //! Dictation in the built app on real Windows, end to end: the Windows voice says a sentence into a recording that takes
 //! the microphone's place (BEEKEEPER_MIC_WAV), Alt+Shift+D dictates it, and the words must arrive once in a text box of
 //! this test. Only on a CI machine with sherpa-onnx (`GITHUB_ACTIONS`, BEEKEEPER_SHERPA_LIB): it presses global
-//! shortcuts, and the app downloads its listening model, which is removed again. A picture of the pill and the app's log
-//! go to `native-result/shots/`, the log named as a picture, as CI keeps only pictures from there.
+//! shortcuts, and the app downloads its listening model, which is removed again. A picture of the pill, the app's log and
+//! how far the test got go to `native-result/shots/`, the two logs named as pictures, as CI keeps only pictures there.
 #![cfg(windows)]
 
 use std::fs::{self, File};
@@ -29,14 +29,42 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 /// `ES_MULTILINE | ES_AUTOVSCROLL` of an edit control.
 const MULTILINE: u32 = 0x0004 | 0x0040;
 const SAID: &str = "Please send the report to the team tomorrow morning.";
+/// A test stuck in a call that never returns ends itself, rather than let CI cut the whole test step off.
+const STUCK: Duration = Duration::from_secs(420);
 
-/// The app, ended with the test.
+/// The app, ended with its child processes, which would keep the test's output open.
 struct App(Child);
 
 impl Drop for App {
     fn drop(&mut self) {
-        let _ = self.0.kill();
+        end(self.0.id());
         let _ = self.0.wait();
+    }
+}
+
+fn end(process: u32) {
+    let _ = Command::new("taskkill")
+        .args(["/F", "/T", "/PID", &process.to_string()])
+        .stdout(Stdio::null())
+        .status();
+}
+
+/// Says how far the test is, as it goes: a step that CI cuts off keeps this file and the last lines of the output.
+#[derive(Clone)]
+struct Steps {
+    started: Instant,
+    file: PathBuf,
+}
+
+impl Steps {
+    fn note(&self, step: &str) {
+        let line = format!("dictation test, {:?}: {step}", self.started.elapsed());
+        // Not captured by the test harness.
+        let _ = writeln!(std::io::stdout(), "{line}");
+        let appending = File::options().append(true).create(true).open(&self.file);
+        if let Ok(mut file) = appending {
+            let _ = writeln!(file, "{line}");
+        }
     }
 }
 
@@ -191,8 +219,13 @@ fn what_is_said_is_typed_once_into_the_window_with_the_keyboard() {
         r#"{"onboarding":{"completed":true},"dictation":{"language":"en"}}"#,
     )
     .unwrap();
+    let steps = Steps {
+        started: Instant::now(),
+        file: shots.join("rust-dictation-steps.txt.png"),
+    };
     let wav = folder.join("said.wav");
     say(SAID, &wav);
+    steps.note("the sentence recorded");
     let recording =
         Duration::from_millis(fs::metadata(&wav).unwrap().len().saturating_sub(46) / 32);
     // The app keeps its models in its own folder of the roaming profile.
@@ -212,6 +245,14 @@ fn what_is_said_is_typed_once_into_the_window_with_the_keyboard() {
         .stderr(log)
         .spawn()
         .expect("the app starts"));
+    let (process, stuck) = (app.0.id(), steps.clone());
+    thread::spawn(move || {
+        thread::sleep(STUCK);
+        stuck.note("stuck: ending the app and the test");
+        end(process);
+        std::process::exit(101);
+    });
+    steps.note("the app started");
     let pill = wide("Beekeeper Dictation");
     wait(
         "the dictation pill",
@@ -222,12 +263,14 @@ fn what_is_said_is_typed_once_into_the_window_with_the_keyboard() {
             !unsafe { FindWindowW(null(), pill.as_ptr()) }.is_null()
         },
     );
+    steps.note("the dictation pill made");
     wait(
         "the listening model",
-        Duration::from_secs(300),
+        Duration::from_secs(240),
         &log_path,
         || pack.installed_in(&model),
     );
+    steps.note("the listening model there");
     // The app loads it as soon as it is there, and the pill's page takes a moment more.
     thread::sleep(Duration::from_secs(5));
 
@@ -235,7 +278,7 @@ fn what_is_said_is_typed_once_into_the_window_with_the_keyboard() {
     pump();
     // SAFETY: no arguments.
     if unsafe { GetForegroundWindow() } != window.0 {
-        eprintln!("skipped: the test window could not take the keyboard");
+        steps.note("skipped: the test window could not take the keyboard");
         return;
     }
     let expected = ["please", "send", "report", "team", "tomorrow", "morning"];
@@ -247,10 +290,12 @@ fn what_is_said_is_typed_once_into_the_window_with_the_keyboard() {
     };
     let pressed = Instant::now();
     press(&[VK_MENU as u8, VK_SHIFT as u8, b'D']);
+    steps.note("the dictation shortcut pressed");
     pump_for(Duration::from_millis(1500));
     let platform = SystemPlatform::new(folder.join("platform"), None);
     let picture = platform.capture_screen().expect("a screenshot");
     fs::write(shots.join("rust-dictation.png"), picture.png).unwrap();
+    steps.note("the screen photographed");
     wait("the words", Duration::from_secs(40), &log_path, || {
         heard(&text_of(&window))
     });
@@ -260,8 +305,7 @@ fn what_is_said_is_typed_once_into_the_window_with_the_keyboard() {
     pump_for(Duration::from_secs(3));
     let text = text_of(&window);
     let line = format!("dictated after {typed:?} (a recording of {recording:?}): {text:?}");
-    // Not captured by the test harness, so that the log of a CI run shows it.
-    let _ = writeln!(std::io::stdout(), "{line}");
+    steps.note(&line);
     drop(app);
     let mut log = File::options().append(true).open(&log_path).unwrap();
     writeln!(log, "{line}").unwrap();

@@ -61,13 +61,27 @@ fn only_the_pinned_archive_is_unpacked_whole_or_not_at_all() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// A stand-in program for llama-server.
+/// A stand-in program for llama-server, written by another process: written here, it could still be held open by the
+/// child of another test's thread when it is started, which fails ("Text file busy").
 #[cfg(unix)]
 fn stand_in(dir: &Path, script: &str) -> PathBuf {
-    use std::os::unix::fs::PermissionsExt as _;
+    use std::io::Write as _;
+    use std::process::Stdio;
+
     let program = dir.join("llama-server");
-    fs::write(&program, script).unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut writer = Command::new("sh")
+        .args(["-c", r#"cat > "$0" && chmod 755 "$0""#])
+        .arg(&program)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writer
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(script.as_bytes())
+        .unwrap();
+    assert!(writer.wait().unwrap().success());
     program
 }
 

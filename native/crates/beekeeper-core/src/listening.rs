@@ -6,7 +6,10 @@ use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use serde_json::Value;
 
 use crate::apps::InstalledApp;
+use crate::commands::productivity::{CANCEL_VERBS, DELETE_VERBS};
+use crate::commands::system::EMPTY_VERBS;
 use crate::commands::time::unit_ms;
+use crate::commands::web::apps::CLOSE_VERBS;
 use crate::commands::{self, Context, Zone};
 use crate::listener::Audio;
 use crate::pace::{Pace, names_one_app, pace};
@@ -286,11 +289,12 @@ fn same_words(a: &str, b: &str) -> bool {
     words_of(a) == words_of(b)
 }
 
-/// Whether `new` says all that `old` does, and maybe more: the words as they were (see `compared`), or, where it has more of
-/// them, in their order but for one word of three or more (one in five of long ones) that was only heard better in its
-/// place, beginning the same ("fifty", "fifteen"). With `only_goes_on`, or a word of a command that closes or cancels,
-/// there is no such word.
-fn goes_on_from(old: &str, new: &str, only_goes_on: bool) -> bool {
+/// Whether `new` says all that `old` does, and maybe more: the words as they were (see `compared`), or with a negation
+/// put before their verb ("please do not close …"), or, where it has more of them, in their order but for one word of
+/// three or more (one in five of long ones) that was only heard better in its place, beginning the same ("fifty",
+/// "fifteen"). Where the words are `acted_on` (a dictation only types them), a command that only goes on
+/// (`only_goes_on`), or a word of one that closes, cancels or deletes in either reading, leaves no such word.
+fn goes_on_from(old: &str, new: &str, acted_on: bool, only_goes_on: bool) -> bool {
     let (heard, again) = (words_of(old), words_of(new));
     let (old, new) = (compared(&heard), compared(&again));
     if old.is_empty() {
@@ -299,23 +303,25 @@ fn goes_on_from(old: &str, new: &str, only_goes_on: bool) -> bool {
     if new.starts_with(&old) {
         return true;
     }
-    // A negation heard before the words ("do not", "you shouldn't") is never given up for them without it; one after
-    // them, as in a name ("No Man's Sky"), is not such a negation.
+    // A negation put before the verb ("please do not close …") is never given up for the words without it: the command
+    // engine does nothing of them. One after it, as in a name ("No Man's Sky"), is not such a negation.
     let places = places_in(&old, &new);
-    if let Some(first) = places.iter().flatten().next()
-        && new[..*first]
+    let verb = old
+        .iter()
+        .zip(&places)
+        .find_map(|(word, place)| place.filter(|_| !OPENERS.contains(&word.as_str())));
+    if let Some(verb) = verb
+        && new[..verb]
             .iter()
             .any(|word| NEGATIONS.contains(&word.as_str()))
     {
         return places.iter().flatten().count() * 2 >= old.len();
     }
-    // Nor is a word taken back where either reading closes, cancels, locks or deletes: "clock" may not become "close".
-    let acts = |words: &[String]| {
-        words
-            .iter()
-            .any(|word| ONLY_GOES_ON.contains(&word.as_str()))
-    };
-    if only_goes_on || new.len() <= old.len() || old.len() < 3 || acts(&old) || acts(&new) {
+    // "clock" may not become "close", nor "fifteen" "fifty" where a timer is cancelled.
+    if acted_on && (only_goes_on || destructive(&old) || destructive(&new)) {
+        return false;
+    }
+    if new.len() <= old.len() || old.len() < 3 {
         return false;
     }
     // A lost word is only one that was heard better where it stood: by the new word in its place.
@@ -340,12 +346,38 @@ const NEGATIONS: &[&str] = &[
     "wasnt", "wont", "wouldnt",
 ];
 
-/// Words of commands that act on what they name or on the PC, at once or for good.
+/// Words that a request may open with, before its verb.
 #[rustfmt::skip]
-const ONLY_GOES_ON: &[&str] = &[
-    "cancel", "clear", "close", "delete", "empty", "end", "exit", "hibernate", "kill", "lock", "quit", "reboot",
-    "recycle", "remove", "restart", "shut", "sleep", "stop", "terminate",
+const OPENERS: &[&str] = &[
+    "and", "beekeeper", "can", "could", "hey", "just", "kindly", "now", "ok", "okay", "please", "so", "then", "uh", "um",
+    "will", "would", "yeah", "yes", "you",
 ];
+
+/// Verbs that put the PC away, lock it or take something back, besides the command engine's verbs that close, cancel,
+/// delete and empty.
+#[rustfmt::skip]
+const PC_VERBS: &[&str] = &[
+    "hibernate", "hibernation", "lock", "power cycle", "power down", "power off", "reboot", "recycle", "restart",
+    "revert", "shut off", "shutdown", "sleep", "standby", "suspend", "undo",
+];
+
+/// Whether the words hold a verb that closes, cancels, deletes or puts the PC away: its words in order, so that "turn
+/// off" is in "turn the timer off" too.
+fn destructive(words: &[String]) -> bool {
+    [
+        CANCEL_VERBS,
+        DELETE_VERBS,
+        &EMPTY_VERBS,
+        &CLOSE_VERBS,
+        PC_VERBS,
+    ]
+    .into_iter()
+    .flatten()
+    .any(|verb| {
+        let mut words = words.iter();
+        verb.split(' ').all(|part| words.any(|word| word == part))
+    })
+}
 
 /// The words that two readings are compared by: without articles, but with "one" for an "a" or "an" that counts a unit
 /// ("a minute", "7 a m").
@@ -574,7 +606,12 @@ impl<R: Streaming> Listening<R> {
             self.heard(words, 0, events);
         }
         if let Some(flushed) = flushed
-            && !goes_on_from(&flushed, &self.words, only_goes_on)
+            && !goes_on_from(
+                &flushed,
+                &self.words,
+                self.mode != Mode::Dictation,
+                only_goes_on,
+            )
         {
             self.words = flushed;
         }

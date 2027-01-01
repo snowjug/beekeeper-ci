@@ -25,6 +25,8 @@ trash = "5"
 ureq = { version = "3.6", default-features = false, features = ["json", "native-tls-no-default"] }
 
 [dev-dependencies]
+# The Electron app's sealed keys, which a Windows test makes.
+base64 = "0.23"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # The pins of the model server's archive.
 sha2 = "0.10"

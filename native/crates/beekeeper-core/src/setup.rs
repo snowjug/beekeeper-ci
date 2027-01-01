@@ -259,7 +259,7 @@ pub fn welcome(settings: &Value) -> Option<&'static str> {
 /// The choice in use: the preferred model, else the app's own, else the first one set up.
 pub fn chosen(settings: &Value) -> Option<String> {
     let ai = &settings["ai"];
-    let preferred = ai["preferredFast"].as_str().unwrap_or_default();
+    let preferred = ai["preferredFast"].as_str().unwrap_or_default().trim();
     if !preferred.is_empty() {
         return Some(preferred.to_string());
     }

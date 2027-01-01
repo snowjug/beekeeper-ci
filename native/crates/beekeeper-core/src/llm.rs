@@ -5,6 +5,8 @@
 use serde_json::Value;
 use url::{Host, Url};
 
+use crate::setup;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Provider {
     pub id: String,
@@ -81,21 +83,22 @@ pub fn stays_here(settings: &Value) -> bool {
     ai["localOnly"] == true
         || preferred == "local"
         || (preferred.is_empty() && ai["localModel"] == true)
-        || (preferred == "ollama" && ollama_runs_here(ai))
+        || (setup::chosen(settings).as_deref() == Some("ollama") && ollama_runs_here(ai))
 }
 
+/// Whether the chosen Ollama runs on this PC: unless its entry names one of Ollama's cloud models or another machine.
+/// Turned off, it is still what was chosen.
 fn ollama_runs_here(ai: &Value) -> bool {
     ai["llmProviders"]
         .as_array()
         .into_iter()
         .flatten()
-        .any(|entry| {
+        .filter(|entry| entry["id"] == "ollama")
+        .all(|entry| {
             let url = base_url(entry["baseUrl"].as_str().unwrap_or_default())
                 .and_then(|base| Url::parse(&base).ok());
-            entry["id"] == "ollama"
-                && entry["enabled"] != false
-                && !passed_on(entry["model"].as_str().unwrap_or_default().trim())
-                && url.is_some_and(|url| on_this_pc(&url))
+            !passed_on(entry["model"].as_str().unwrap_or_default().trim())
+                && url.is_none_or(|url| on_this_pc(&url))
         })
 }
 

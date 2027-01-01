@@ -662,9 +662,11 @@ pub fn answer(
     Ok(match channel {
         "circle:ocr" => {
             let started = Instant::now();
+            latency::start("ocr");
             let (picture, geometry, scale) = session(app, input)?;
             let crop = crop_of(geometry, &input["rect"])?;
             let lines = read(&picture, geometry, scale, crop)?;
+            latency::reached("text-read");
             remember(app, input, &lines, Some(&lines));
             circle::reading(&lines, millis(started))
         }

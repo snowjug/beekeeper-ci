@@ -184,8 +184,12 @@ pub enum Action {
         anchor: Option<(f64, f64)>,
     },
     ResetScale,
-    /// Letting clicks through, or taking them again while the pointer is over a control.
-    ClickThrough,
+    /// Letting clicks pass through the pin, or taking them again.
+    ClickThrough(bool),
+    /// The menu's entry, which turns it the other way round.
+    ToggleClickThrough,
+    /// The page's word that the pointer is over its lock; the Rust app watches the pointer itself.
+    Interactive,
     Move {
         x: f64,
         y: f64,
@@ -222,7 +226,11 @@ pub fn action(input: &Value) -> Option<Action> {
             },
         },
         "resetScale" => Action::ResetScale,
-        "clickThrough" | "interactive" => Action::ClickThrough,
+        "clickThrough" => Action::ClickThrough(input["value"].as_bool()?),
+        "interactive" => {
+            input["value"].as_bool()?;
+            Action::Interactive
+        }
         "move" => {
             let (x, y) = point(input)?;
             Action::Move { x, y }
@@ -269,8 +277,17 @@ fn percent(value: f64) -> String {
     format!("{}%", round(value * 100.0))
 }
 
-/// The right-click menu of a pin (`pinMenu.ts`), without "Let clicks pass through".
-pub fn menu(scale: f64, opacity: f64, pins: usize) -> Vec<Entry> {
+/// How far in from its top right corner a pin that lets clicks through takes them: its lock (`.bk-pin-unlock` in
+/// pin.css) and a little around it.
+const LOCK_REACH: f64 = 38.0;
+
+/// Whether the pointer, in the window's logical pixels, is where the lock of a pin `width` wide is.
+pub fn over_lock((x, y): (f64, f64), width: f64) -> bool {
+    (0.0..=LOCK_REACH).contains(&y) && (width - LOCK_REACH).max(0.0) <= x && x <= width
+}
+
+/// The right-click menu of a pin (`pinMenu.ts`).
+pub fn menu(scale: f64, opacity: f64, click_through: bool, pins: usize) -> Vec<Entry> {
     let item = |id, label: &str| Entry::Item {
         id,
         label: label.to_string(),
@@ -298,6 +315,11 @@ pub fn menu(scale: f64, opacity: f64, pins: usize) -> Vec<Entry> {
                 false => percent(value),
             }),
         },
+        Entry::Check {
+            id: "pin:click-through",
+            label: "Let clicks pass through".to_string(),
+            checked: click_through,
+        },
         Entry::Separator,
         item("pin:close", "Close pin"),
     ];
@@ -321,6 +343,7 @@ pub fn chosen(id: &str) -> Option<Action> {
         "pin:copy" => Action::Copy,
         "pin:save" => Action::Save,
         "pin:close" => Action::Close,
+        "pin:click-through" => Action::ToggleClickThrough,
         _ => match (of(OPACITIES), of(SIZES)) {
             (Some(opacity), _) => Action::Opacity(opacity),
             (_, Some(value)) => Action::Scale {

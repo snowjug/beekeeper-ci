@@ -124,6 +124,19 @@ describe('the setup of the smart answers', () => {
     expect(screen.getByRole('switch', { name: 'Keep questions on this PC' })).not.toBeChecked();
   });
 
+  it('shows no error for a change that failed after a newer state came', async () => {
+    let fail: (why: Error) => void = () => undefined;
+    const change = () => new Promise<LlmStatus>((_, reject) => (fail = reject));
+    const { user, emit } = await shown({ chosen: 'openai', acts: true }, { act: change });
+    await user.click(screen.getByRole('switch', { name: 'Do what you ask' }));
+    emit({ ...STATUS, chosen: 'openai', acts: false });
+    await act(() => {
+      fail(new Error('The settings file is held.'));
+      return Promise.resolve();
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('says that Ollama isn’t running rather than "Ready."', async () => {
     await shown({ chosen: 'ollama', ollama: [], ollamaModel: 'qwen3:1.7b' });
     expect(screen.getByText('Ollama isn’t running.')).toBeInTheDocument();

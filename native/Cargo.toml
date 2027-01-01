@@ -66,6 +66,13 @@ opt-level = 3
 [profile.dev.package.simd-adler32]
 opt-level = 3
 
+# The model packs that the app downloads are hashed and unpacked: unoptimised, a debug build takes several times as long.
+[profile.dev.package.libbz2-rs-sys]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 4

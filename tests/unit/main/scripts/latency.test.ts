@@ -69,10 +69,13 @@ describe('the latency check', () => {
       'latency: shown 20',
       'latency: start circle',
       'latency: circle-shown 90',
+      'latency: start ocr',
+      'latency: text-read 180',
     ].join('\n');
     const lines = tables(requests(log), 1000);
     expect(lines).toContain('| bar shown | 20 | - | - | 100 |');
     expect(lines).toContain('| screenshot | 40 | 120 | 150 |');
     expect(lines).toContain('| Circle to Search | - | 90 | 150 |');
+    expect(lines).toContain('| Circle text read | - | 180 | - |');
   });
 });

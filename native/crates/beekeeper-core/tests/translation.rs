@@ -364,3 +364,26 @@ fn nothing_is_sent_once_ended() {
     assert_eq!(ended.unwrap_err(), "Stopped.");
     assert!(asked.borrow().is_empty());
 }
+
+/// The rules are a heuristic, as PARITY.md and SECURITY.md say: a password that nothing marks as one is not held back,
+/// and goes to the model with the other words.
+#[test]
+fn a_password_that_nothing_marks_as_one_is_sent() {
+    let marked = vec!["Password: hunter2!x9".to_string()];
+    let unmarked = vec!["2345 Winter2024! hunter2!x9".to_string()];
+    // As the app does: the secrets of the pieces, and the reading that they are of.
+    let held_of = |pieces: &[String]| {
+        let reading: Reading = vec![pieces[0].split(' ').map(str::to_string).collect()];
+        held(pieces, &secrets_of_pieces(pieces), &[&reading])
+    };
+    assert_eq!(held_of(&marked), BTreeSet::from([0]));
+    assert!(held_of(&unmarked).is_empty());
+    let (send, asked) = streaming(vec![(200, delta(r#"{"0":"x"}"#, "stop"))]);
+    let providers = [provider("cloud", false)];
+    ask(&providers, &unmarked, "Spanish", &|_| true, send, &|| false).unwrap();
+    assert!(
+        asked.borrow()[0].contains("Winter2024! hunter2!x9"),
+        "{:?}",
+        asked.borrow()
+    );
+}

@@ -3937,7 +3937,9 @@ For the Rust preview (`native/`); CI opens and photographs it on real Windows, t
    the message. **Photo assist > Extract text**, then **Search web**, opens Bing with the text.
 4. **Pin to screen** keeps the picture on top of other windows: drag it, zoom with the wheel, make it see-through with
    the slider (also Ctrl+wheel), copy it and save it from its bar or its right-click menu, and close it with Esc or a
-   double-click. With Read-only mode on, copying and saving from a pin are refused.
+   double-click. **Let clicks pass through** (the arrow in its bar, or the right-click menu) makes clicks and the wheel
+   reach what is behind it; the lock in its top right corner gives them back to the pin. With Read-only mode on, copying
+   and saving from a pin are refused.
 
 ## What PRIVACY.md says
 
