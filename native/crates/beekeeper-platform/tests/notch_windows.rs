@@ -1394,6 +1394,8 @@ fn press(player: &mut Player, vlc: &Started, action: &Action) -> String {
 fn a_media_session_is_read_and_driven() {
     let rows = "T71 T72 T73 T74 T78 T79 T80 T81 T84 T85 T86";
     let dir = folder("media");
+    // Before the first look, so that why a cover does not come is kept.
+    let _ = notch_log();
     let mut player = Player::new();
     match player.sample(false, false) {
         None => seen("T77", "no media session: nothing plays"),
@@ -1466,7 +1468,17 @@ fn a_media_session_is_read_and_driven() {
                 format!("the coral cover's accent is {accent:?}"),
             );
         }
-        _ => unseen("T73 T74", "the thumbnail did not come"),
+        _ => {
+            let written = fs::read_to_string(notch_log()).unwrap_or_default();
+            let why: Vec<&str> = written
+                .lines()
+                .filter(|line| line.contains(" cover: "))
+                .collect();
+            unseen(
+                "T73 T74",
+                format!("the thumbnail did not come; notch.log says {why:?}"),
+            );
+        }
     }
     match within(Duration::from_secs(8), || {
         player.sample(true, false)?.lyrics

@@ -81,8 +81,13 @@ mod session {
             }
             self.reads += 1;
             self.due = Some(now + art::retry_after(self.reads));
-            let Some(picture) = properties.Thumbnail().ok().and_then(decode) else {
-                return;
+            let picture = properties
+                .Thumbnail()
+                .map_err(|error| format!("none given: {}", error.message()))
+                .and_then(decode);
+            let picture = match picture {
+                Ok(picture) => picture,
+                Err(cause) => return log::why("cover", &cause),
             };
             let cover = match &self.last {
                 Some(last) if last.width == picture.width && last.bgra == picture.bgra => {
@@ -298,33 +303,47 @@ mod session {
         }
     }
 
-    /// The thumbnail's middle square, `COVER_SIDE` wide, in premultiplied BGRA; its id is still to be given.
-    fn decode(thumbnail: IRandomAccessStreamReference) -> Option<Art> {
+    /// The thumbnail's middle square, `COVER_SIDE` wide, in premultiplied BGRA; its id is still to be given. An error
+    /// says why there is none, for `notch.log`.
+    fn decode(thumbnail: IRandomAccessStreamReference) -> Result<Art, String> {
+        let told = |what: &str, why: String| format!("{what}: {why}");
         let until = Instant::now() + QUERY;
-        let stream = answer!(thumbnail.OpenReadAsync(), until).ok()?;
-        if !(1..=COVER_BYTES).contains(&stream.Size().ok()?) {
-            return None;
+        let stream = answer!(thumbnail.OpenReadAsync(), until)
+            .map_err(|error| told("not opened", error.message))?;
+        let size = stream
+            .Size()
+            .map_err(|error| told("no size", error.message()))?;
+        if !(1..=COVER_BYTES).contains(&size) {
+            return Err(format!("{size} bytes"));
         }
-        let decoder = answer!(BitmapDecoder::CreateAsync(&stream), until).ok()?;
-        let (width, height) = (decoder.PixelWidth().ok()?, decoder.PixelHeight().ok()?);
+        let decoder = answer!(BitmapDecoder::CreateAsync(&stream), until)
+            .map_err(|error| told("not decoded", error.message))?;
+        let width = decoder
+            .PixelWidth()
+            .map_err(|error| told("no width", error.message()))?;
+        let height = decoder
+            .PixelHeight()
+            .map_err(|error| told("no height", error.message()))?;
         if width.max(height) > COVER_PIXELS {
-            return None;
+            return Err(format!("{width}x{height} pixels"));
         }
-        let fit = art::fit(width, height, COVER_SIDE)?;
-        let transform = BitmapTransform::new().ok()?;
-        transform.SetScaledWidth(fit.scaled_width).ok()?;
-        transform.SetScaledHeight(fit.scaled_height).ok()?;
+        let fit = art::fit(width, height, COVER_SIDE)
+            .ok_or_else(|| format!("{width}x{height} pixels"))?;
+        let transform =
+            BitmapTransform::new().map_err(|error| told("no resize", error.message()))?;
         transform
-            .SetInterpolationMode(BitmapInterpolationMode::Fant)
-            .ok()?;
-        transform
-            .SetBounds(BitmapBounds {
-                X: fit.x,
-                Y: fit.y,
-                Width: fit.side,
-                Height: fit.side,
+            .SetScaledWidth(fit.scaled_width)
+            .and_then(|()| transform.SetScaledHeight(fit.scaled_height))
+            .and_then(|()| transform.SetInterpolationMode(BitmapInterpolationMode::Fant))
+            .and_then(|()| {
+                transform.SetBounds(BitmapBounds {
+                    X: fit.x,
+                    Y: fit.y,
+                    Width: fit.side,
+                    Height: fit.side,
+                })
             })
-            .ok()?;
+            .map_err(|error| told("no resize", error.message()))?;
         let read = answer!(
             decoder.GetPixelDataTransformedAsync(
                 BitmapPixelFormat::Bgra8,
@@ -335,9 +354,14 @@ mod session {
             ),
             until
         )
-        .ok()?;
-        let pixels = read.DetachPixelData().ok()?;
-        (pixels.len() == fit.side as usize * fit.side as usize * 4).then(|| Art {
+        .map_err(|error| told("not read", error.message))?;
+        let pixels = read
+            .DetachPixelData()
+            .map_err(|error| told("not read", error.message()))?;
+        if pixels.len() != fit.side as usize * fit.side as usize * 4 {
+            return Err(format!("{} bytes of pixels", pixels.len()));
+        }
+        Ok(Art {
             id: 0,
             width: fit.side,
             height: fit.side,
