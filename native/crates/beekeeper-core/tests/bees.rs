@@ -124,7 +124,7 @@ impl Platform for Fake {
         post: &Post,
         line: &mut dyn FnMut(&str) -> bool,
     ) -> Result<u16, FetchError> {
-        let body = serde_json::from_str(&post.body).unwrap();
+        let body: Value = serde_json::from_str(&post.body).unwrap();
         self.posts.borrow_mut().push(body);
         if let Some((at, stops)) = &self.stop_at_post
             && self.posts.borrow().len() == *at
