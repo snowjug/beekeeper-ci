@@ -82,6 +82,16 @@ pub(crate) use window::sveglia;
 #[cfg(windows)]
 pub use window::{Notch, start};
 
+/// The screens the notch can live on, for the settings' list: the main one first, then left to right, each as the
+/// `monitor` setting takes it (its stable id) and its model's name.
+#[cfg(windows)]
+pub fn screens() -> Vec<(String, String)> {
+    schermi::tutti()
+        .into_iter()
+        .map(|s| (s.id, s.nome))
+        .collect()
+}
+
 /// Saving work comes before smoothness (a laptop on battery, or the settings).
 #[cfg(windows)]
 pub(crate) static RISPARMIA: std::sync::atomic::AtomicBool =

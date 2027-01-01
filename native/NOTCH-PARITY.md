@@ -326,17 +326,19 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 
 ## tools2: window, glass, shader, backdrop, pill, bubbles, panel, motion, screens, voice
 
-- [ ] G1 · Two windows: an invisible input window (layered, alpha 1/255, topmost, tool, no-activate, popup) gets mouse and keys; a second window only draws · `src/main.rs:2759`
-- [ ] G2 · Glass window: layered, WS_EX_TRANSPARENT (click-through), topmost, tool, no-activate; its pixels come only from UpdateLayeredWindow · `src/main.rs:2785`
+Ticked rows were seen on the Windows CI: `749b59b`, in `notch.txt` (by id) and the pictures `notch-*.png`.
+
+- [x] G1 · Two windows: an invisible input window (layered, alpha 1/255, topmost, tool, no-activate, popup) gets mouse and keys; a second window only draws · `src/main.rs:2759`
+- [x] G2 · Glass window: layered, WS_EX_TRANSPARENT (click-through), topmost, tool, no-activate; its pixels come only from UpdateLayeredWindow · `src/main.rs:2785`
 - [ ] G3 · Canvas 688x300 DIP (room for 2 bubbles a side, shadow, overshoot), centred at the monitor's top edge (rcMonitor, not work area); ceil(688s) x ceil(300s) px · `src/theme.rs:6`
-- [ ] G4 · Each frame is read back to a DIB and shown with UpdateLayeredWindowIndirect (ULW_ALPHA), on purpose: NVIDIA can cap background swapchains and DComp at 30 fps · `src/gpu.rs:355`
+- [x] G4 · Each frame is read back to a DIB and shown with UpdateLayeredWindowIndirect (ULW_ALPHA), on purpose: NVIDIA can cap background swapchains and DComp at 30 fps · `src/gpu.rs:355`
 - [ ] G5 · Only rows down to shape bottom+34 DIP are shaded (scissor), copied and marked dirty (the max of this and last frame's rows) · `src/gpu.rs:306`
 - [ ] G6 · Input window takes the TARGET shape, not the animating one: pad 10 DIP open, 1 closed, plus bubbles when closed; region square on top, rounded below (min(h,60s)) · `src/renderer.rs:747`
 - [ ] G7 · Input window moves only when that rect changes (SetWindowRgn, SetWindowPos topmost); both windows are re-put topmost every 180 ms · `src/main.rs:1004`
 - [ ] G8 · Never takes focus; keyboard only while typing in the timer field (then gives it back) or when summoned over a game; Alt+F4 (WM_CLOSE) ignored · `src/main.rs:2355`
 - [ ] G9 · Hit zones are rebuilt by each drawn frame, last pushed wins; rectangles, except the timer ring = outer 26 DIP annulus only · `src/renderer.rs:24`
-- [ ] G10 · Per-Monitor-V2 DPI; render DPI = max(monitor DPI,96) x max(pill%,panel%)/100; textures and caches rebuilt when it changes · `src/renderer.rs:163`
-- [ ] G11 · Mouse px map back through the zoom about the top centre (input area uses the target state's zoom), so hits match at every size · `src/renderer.rs:234`
+- [x] G10 · Per-Monitor-V2 DPI; render DPI = max(monitor DPI,96) x max(pill%,panel%)/100; textures and caches rebuilt when it changes · `src/renderer.rs:163`
+- [x] G11 · Mouse px map back through the zoom about the top centre (input area uses the target state's zoom), so hits match at every size · `src/renderer.rs:234`
 - [ ] G12 · Screen setting: primary (default), one monitor by stable device path (primary if unplugged) or follow the mouse; list is primary first, then left to right · `src/schermi.rs:79`
 - [ ] G13 · Follow mouse: moves after 3 ticks (~540 ms) on another monitor, at once at its top centre (8 DIP high, ±180, DPI-scaled); only while collapsed and closed · `src/main.rs:2475`
 - [ ] G14 · Display change, DPI change or screen switch: recentre and resize, reset capture exclusion, restart capture, redraw · `src/main.rs:1367`
@@ -350,40 +352,40 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 - [ ] G22 · Hide/show drops capture exclusion before SW_HIDE and re-applies it after showing (avoids the Windows 11 DWM black-box bug) · `src/main.rs:616`
 - [ ] G23 · Tray icon drawn in code (32x32 glass capsule 26x14.4, cyan rim, dot and 3 bars); left click unhides and toggles Keep open · `src/tray.rs:80`
 - [ ] G24 · Right-click on the notch or tray opens the menu (update, settings, hide/show, keep open, restart, quit); launching the app again opens Settings · `src/main.rs:2224`
-- [ ] G25 · One fullscreen-triangle pixel shader composites shadow, glows, backdrop, tint, content, rim and stickers into premultiplied BGRA; ps_5_0, compiled at run time · `src/vetro.hlsl:113`
+- [x] G25 · One fullscreen-triangle pixel shader composites shadow, glows, backdrop, tint, content, rim and stickers into premultiplied BGRA; ps_5_0, compiled at run time · `src/vetro.hlsl:113`
 - [ ] G26 · Shader inputs: t0/t1 soft/sharp backdrop, t2/t3 previous pair, t4 panel, t5 outgoing tab, t6 pill content; linear clamp; cbuffer mirrored in gpu.rs Uniformi · `src/vetro.hlsl:3`
-- [ ] G27 · Pixel to design units: p = SV_Position/scale + (shiftX,0); every shader length below is in these DIP · `src/vetro.hlsl:114`
-- [ ] G28 · Body = rounded-rect SDF, continuous-curvature corners: n = lerp(2, 2.7, sat((min half - r)/30)); capsules stay circular, big panels get squircles · `src/vetro.hlsl:47`
-- [ ] G29 · Liquid merge = IQ polynomial smooth min: h = max(k-abs(a-b),0)/k, min(a,b) - h*h*k/4; bubbles (circles) merge into the body with it · `src/vetro.hlsl:40`
-- [ ] G30 · Attached style: body extends 60 DIP above the screen and is smooth-min'ed with the line y=0 (k = ear_r*1.7), making the concave ears · `src/vetro.hlsl:82`
-- [ ] G31 · Floating drop neck: capsule y=-20 to top+4, radius 20-30t^0.7, k 15; merges with the screen edge only within ~36 DIP and retracts before vanishing · `src/vetro.hlsl:74`
+- [x] G27 · Pixel to design units: p = SV_Position/scale + (shiftX,0); every shader length below is in these DIP · `src/vetro.hlsl:114`
+- [x] G28 · Body = rounded-rect SDF, continuous-curvature corners: n = lerp(2, 2.7, sat((min half - r)/30)); capsules stay circular, big panels get squircles · `src/vetro.hlsl:47`
+- [x] G29 · Liquid merge = IQ polynomial smooth min: h = max(k-abs(a-b),0)/k, min(a,b) - h*h*k/4; bubbles (circles) merge into the body with it · `src/vetro.hlsl:40`
+- [x] G30 · Attached style: body extends 60 DIP above the screen and is smooth-min'ed with the line y=0 (k = ear_r*1.7), making the concave ears · `src/vetro.hlsl:82`
+- [x] G31 · Floating drop neck: capsule y=-20 to top+4, radius 20-30t^0.7, k 15; merges with the screen edge only within ~36 DIP and retracts before vanishing · `src/vetro.hlsl:74`
 - [ ] G32 · Music bulges the bottom edge: d -= amp*sum(band_i*exp(-((x-(i-2)*.42)*3.1)^2))*sat(y/halfH)^2, x = dx/halfW; amp = onda*1.5*(1-expand) · `src/vetro.hlsl:56`
-- [ ] G33 · Edge antialias: coverage = sat(.5 - d*scale), one physical pixel · `src/vetro.hlsl:135`
-- [ ] G34 · Shadow: ambient sat(1-d6/24)^3*.42 (d6 = SDF shifted 6 down) + contact sat(1-d/5)^2*.16; strength 1.0 smoked, .85 crystal; colour (0,0,.012) · `src/vetro.hlsl:137`
-- [ ] G35 · Accent halo outside: exp(-d/6.5)*s*sat(.5+.7(y-cy)/halfH)*(.25+band), gone by 26 DIP, alpha x.75; s = max(onda*(.34-.2expand), 1.1*arrival) · `src/vetro.hlsl:143`
-- [ ] G36 · Amber waiting glow outside: (.62e^(-d/3.2)+.38e^(-d/9))*sat(1-d/26)*.8, only within 26 DIP of pill and bubbles (not along the screen edge) · `src/vetro.hlsl:149`
-- [ ] G37 · Bubble icons and badges are stickers: content within bubble radius+7 is drawn above the glass, unclipped and unrefracted · `src/vetro.hlsl:157`
+- [x] G33 · Edge antialias: coverage = sat(.5 - d*scale), one physical pixel · `src/vetro.hlsl:135`
+- [x] G34 · Shadow: ambient sat(1-d6/24)^3*.42 (d6 = SDF shifted 6 down) + contact sat(1-d/5)^2*.16; strength 1.0 smoked, .85 crystal; colour (0,0,.012) · `src/vetro.hlsl:137`
+- [x] G35 · Accent halo outside: exp(-d/6.5)*s*sat(.5+.7(y-cy)/halfH)*(.25+band), gone by 26 DIP, alpha x.75; s = max(onda*(.34-.2expand), 1.1*arrival) · `src/vetro.hlsl:143`
+- [x] G36 · Amber waiting glow outside: (.62e^(-d/3.2)+.38e^(-d/9))*sat(1-d/26)*.8, only within 26 DIP of pill and bubbles (not along the screen edge) · `src/vetro.hlsl:149`
+- [x] G37 · Bubble icons and badges are stickers: content within bubble radius+7 is drawn above the glass, unclipped and unrefracted · `src/vetro.hlsl:157`
 - [ ] G38 · Edge normal = SDF central differences (e=.8); lens depth max(min(20, .92halfH), 6); pend = 1-sat(inside/lens); curve = 1-sqrt(1-pend^2) · `src/vetro.hlsl:167`
 - [ ] G39 · Edge lens with dispersion: pull = n*curve*26; R,G,B sample at .94/1.04/1.16 pull (+ripple x1.6/1.8/2.0), mixing to the sharp image by .8pend · `src/vetro.hlsl:177`
 - [ ] G40 · Backdrop pairs crossfade while fade < .995; with no live backdrop the glass is flat (.13,.12,.20) · `src/vetro.hlsl:89`
 - [ ] G41 · Grade: saturation x1.28 about luma (.299,.587,.114); bright = sat((average luma - .44)/.40) · `src/vetro.hlsl:189`
 - [ ] G42 · Smoked: c*.90+.035 mixed to (.050,.045,.085) by .46+.16bright. Crystal: c*.96+.065 to (.075,.085,.15) by .20+.40bright. Amount x(1-.45pend): clearer rim · `src/vetro.hlsl:192`
-- [ ] G43 · Album-colour lobes (if art): centres (-.55+.05cos.45T,-.30), (.45+.05sin.35T,.55) x half size, radii (.85,1.5), (.8,1.4); a*exp(-1.7r2), a=.14+.16expand (2nd x.9) · `src/vetro.hlsl:197`
-- [ ] G44 · Lobe colours = mean of the album art's top-left and bottom-right quadrants (every 4th pixel) · `src/renderer.rs:523`
+- [x] G43 · Album-colour lobes (if art): centres (-.55+.05cos.45T,-.30), (.45+.05sin.35T,.55) x half size, radii (.85,1.5), (.8,1.4); a*exp(-1.7r2), a=.14+.16expand (2nd x.9) · `src/vetro.hlsl:197`
+- [x] G44 · Lobe colours = mean of the album art's top-left and bottom-right quadrants (every 4th pixel) · `src/renderer.rs:523`
 - [ ] G45 · Top light: +.05(1-u)^2 then x(1-.07u); u = 0 at the top edge (screen line when attached) to 1 at the bottom · `src/vetro.hlsl:204`
 - [ ] G46 · Cursor light inside the glass: +.055*exp(-dist2/5200) at the spring-followed pointer · `src/vetro.hlsl:211`
-- [ ] G47 · Click ripples (4 slots): front (1-(1-t)^2.2)*190, x=(r-front)/15, w=exp(-x2)(1-t)^1.5*force*smoothstep(0,.08,t), s=sin((r-front)*.24+1.2) · `src/vetro.hlsl:117`
+- [x] G47 · Click ripples (4 slots): front (1-(1-t)^2.2)*190, x=(r-front)/15, w=exp(-x2)(1-t)^1.5*force*smoothstep(0,.08,t), s=sin((r-front)*.24+1.2) · `src/vetro.hlsl:117`
 - [ ] G48 · Ripples refract the backdrop by s*w*6.5 DIP (content by a tenth of it) and brighten the crest by .085 · `src/vetro.hlsl:129`
-- [ ] G49 · Text/icons are textures composited inside the shader (after tint and lobes, before rim), so the liquid silhouette clips them while it morphs · `src/vetro.hlsl:216`
-- [ ] G50 · Content blur: 1 sample below radius .35, else centre .16 + 12 golden-angle (2.39996) taps of .07 at sqrt((i+.7)/12)*radius · `src/vetro.hlsl:99`
-- [ ] G51 · Rim 1.6 physical px, strength .13 + .62*sat(dot(n,(-.50,-.86)))^1.7 (top-left) + .40*sat(dot(n,(.55,.83)))^2.4 (bottom-right) · `src/vetro.hlsl:246`
-- [ ] G52 · Rim colour lerp(white, accent, .18+.20*bottom light); soft inner glow exp(-inside/2.8)*(.15 top + .10 bottom) · `src/vetro.hlsl:250`
+- [x] G49 · Text/icons are textures composited inside the shader (after tint and lobes, before rim), so the liquid silhouette clips them while it morphs · `src/vetro.hlsl:216`
+- [x] G50 · Content blur: 1 sample below radius .35, else centre .16 + 12 golden-angle (2.39996) taps of .07 at sqrt((i+.7)/12)*radius · `src/vetro.hlsl:99`
+- [x] G51 · Rim 1.6 physical px, strength .13 + .62*sat(dot(n,(-.50,-.86)))^1.7 (top-left) + .40*sat(dot(n,(.55,.83)))^2.4 (bottom-right) · `src/vetro.hlsl:246`
+- [x] G52 · Rim colour lerp(white, accent, .18+.20*bottom light); soft inner glow exp(-inside/2.8)*(.15 top + .10 bottom) · `src/vetro.hlsl:250`
 - [ ] G53 · Iridescence 3.4 DIP inside the edge: (.5+.5cos(2pi((0,.33,.67)+dot(n,(.55,.35))+.12)))*exp(-abs(inside-3.4)/1.7)*.05 · `src/vetro.hlsl:253`
 - [ ] G54 · Cursor rim light: exp(-dist2/6400)*(.55 line + .16exp(-inside/3.2)), colour lerp(white, accent, .35) · `src/vetro.hlsl:255`
-- [ ] G55 · Waiting light on the rim: line mixed to amber by .85, plus inner amber exp(-inside/4.5)*.26 · `src/vetro.hlsl:259`
+- [x] G55 · Waiting light on the rim: line mixed to amber by .85, plus inner amber exp(-inside/4.5)*.26 · `src/vetro.hlsl:259`
 - [ ] G56 · Dither ±.5/255 with interleaved gradient noise frac(52.9829189*frac(dot(p,(.06711056,.00583715)))) against banding · `src/vetro.hlsl:87`
 - [ ] G57 · Live-glass worker thread: DXGI Desktop Duplication of the output under the canvas centre, own D3D11 device; region = canvas in px, clamped 16..4096 x 16..2048 · `src/backdrop.rs:446`
-- [ ] G58 · Glass window is excluded from capture: SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE 0x11), so it never sees itself · `src/backdrop.rs:131`
+- [x] G58 · Glass window is excluded from capture: SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE 0x11), so it never sees itself · `src/backdrop.rs:131`
 - [ ] G59 · Sharp layer = half-res box average (edge lens). Soft = quarter-res box + 3 box blurs (sigma 16 physical px: width 9), saturation 1.35, mean luma kept · `src/backdrop.rs:260`
 - [ ] G60 · Works only when dirty or move rects touch the region; a 64-bit pixel hash skips re-blurring unchanged content (e.g. only the notch moved) · `src/backdrop.rs:660`
 - [ ] G61 · Rate cap 16 ms while open or moving, 33 ms closed and still, doubled in power saver · `src/backdrop.rs:45`
@@ -399,22 +401,22 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 - [ ] G71 · Body clamped to 120..676 wide and 24..278 high; bottom radius at least 8 · `src/renderer.rs:609`
 - [ ] G72 · Live-alert size from text length: one-liners 38 high, 74+7.4n wide (170..280); others 54 high, 92+7.4n (+34 track, +16 screenshot) in 236..372 · `src/eventi.rs:214`
 - [ ] G73 · Waiting rows open under the intact pill: 34 each, 4 max plus "others", 216 total; width 236..440, or 340..520 with a request card · `src/animation.rs:851`
-- [ ] G74 · Floating style (default): top gap 7, no ears, radius h/2 (capsule) closed, 28 with banner or rows, 36 open · `src/animation.rs:1383`
+- [x] G74 · Floating style (default): top gap 7, no ears, radius h/2 (capsule) closed, 28 with banner or rows, 36 open · `src/animation.rs:1383`
 - [ ] G75 · Attached style: top 0, ears 11.5 / 14.5 banner / 16.5 open; bottom radius 15 / 24 banner or rows / 34 open · `src/animation.rs:1366`
 - [ ] G76 · Themes smoked and crystal; defaults are floating pill + smoked (enum defaults say attached + crystal: config defaults win) · `src/state.rs:319`
 - [ ] G77 · Pill and panel sizes are independent, 80..150% step 5; the whole drawing zooms about the top centre, blending pill to panel size with expand · `src/renderer.rs:581`
 - [ ] G78 · Changing panel size in settings previews the open panel for 1.6 s · `src/main.rs:2473`
-- [ ] G79 · While opening, panel content scales with the glass: clamp(w/552, .5, 1.03) about the top centre · `src/renderer.rs:664`
+- [x] G79 · While opening, panel content scales with the glass: clamp(w/552, .5, 1.03) about the top centre · `src/renderer.rs:664`
 - [ ] G80 · Idle pill: side margin 17, clock 15 semibold, 1x15 divider (white .22), items spaced 11; clock centred alone when there is nothing else · `src/pannelli.rs:292`
 - [ ] G81 · Up to 4 of 12 items, user order (GPU/CPU temp and load, RAM, VRAM, GPU W, network, weather, date, AI agents, battery); default GPU, CPU, weather · `src/voci.rs:251`
-- [ ] G82 · Item type: label 10.15 alpha .62, value 14.5 semibold .97, gap 4; icons in 1.12x box; network arrows .62; small labels .6 lower to share the baseline · `src/voci.rs:123`
+- [x] G82 · Item type: label 10.15 alpha .62, value 14.5 semibold .97, gap 4; icons in 1.12x box; network arrows .62; small labels .6 lower to share the baseline · `src/voci.rs:123`
 - [ ] G83 · Smart items: no city shows RAM instead of weather; no CPU temp shows load once; a temp+load pair shares one label; empty items leave no gap · `src/voci.rs:251`
 - [ ] G84 · Agent item: 23 DIP double ring (radii .445w/.27w, stroke .105w; session outside, week inside), quota ramp in segments, number tinted from 80% used · `src/voci.rs:200`
 - [ ] G85 · Pill width fits its text: trailing non-ring items dropped past 512; re-measured only when the text changes · `src/voci.rs:337`
-- [ ] G86 · Music pill: art clamp(h-14,18,34), corner .27 of side, 8 from left; title 12.5 semibold; artist 11, or the lyric line in the accent colour · `src/pannelli.rs:250`
+- [x] G86 · Music pill: art clamp(h-14,18,34), corner .27 of side, 8 from left; title 12.5 semibold; artist 11, or the lyric line in the accent colour · `src/pannelli.rs:250`
 - [ ] G87 · Music pill right side: clock plus the items that fit in 108 DIP at .76 scale (clock 13 above them, else 14 alone); EQ 18 high at the edge · `src/pannelli.rs:256`
 - [ ] G88 · "My picks" mode keeps the normal pill while music plays and appends a 15 DIP EQ · `src/pannelli.rs:307`
-- [ ] G89 · EQ: 5 bars 2.8 wide, gap 2.4, bands drawn in order 2,0,4,1,3, height max(level*H, 2.8), H 15/18/20/26 by place, lifted accent colour · `src/pannelli.rs:197`
+- [x] G89 · EQ: 5 bars 2.8 wide, gap 2.4, bands drawn in order 2,0,4,1,3, height max(level*H, 2.8), H 15/18/20/26 by place, lifted accent colour · `src/pannelli.rs:197`
 - [ ] G90 · Privacy dots after the items: mic orange, camera green, r 3.2 with r 5.6 halo (.22), spring pop .34/.6 · `src/pannelli.rs:348`
 - [ ] G91 · Pointer over the closed pill: grows +12x+4 and leans toward it (offset*.035, max 5; spring .5/.7); not while bubbles are out · `src/animation.rs:1336`
 - [ ] G92 · Rolling digits: only changed chars move min(.95size,13), up if rising, down if falling; old fades 1-2.1p, new 1.7p-.5; spring .42/.78; slot widths glide · `src/pannelli.rs:166`
@@ -423,15 +425,15 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 - [ ] G95 · Banner: app icon 42 pops; title 13.5 then wrapped body 12.5 slide in 14 from the right, 70 ms apart; time 11; x on hover; repeat badge r 8.5 · `src/pannelli.rs:505`
 - [ ] G96 · Live alerts: tinted glass lens r18 (11 one-line) pops, 2 rings for audio/controller/mic/cam, per-type gesture (card flip, shake, slide, ring to check, flash) · `src/pannelli.rs:677`
 - [ ] G97 · Alert text slides in from the right, title then subtitle (13.5/12; one-liners 13); the whole alert up to the screen edge is clickable · `src/pannelli.rs:790`
-- [ ] G98 · Request card under a waiting row: Consolas 11.5 on a dark (8,10,22) .34 box (questions 13), Deny/Allow 30 high or choices pitch 29; shows as glass grows · `src/pannelli.rs:619`
+- [x] G98 · Request card under a waiting row: Consolas 11.5 on a dark (8,10,22) .34 box (questions 13), Deny/Allow 30 high or choices pitch 29; shows as glass grows · `src/pannelli.rs:619`
 - [ ] G99 · Waiting row: hairline, agent icon 21 pops, title 13, amber "wants to run" 12, hover wash and caret; rows spring into place (.34/.9) · `src/pannelli.rs:565`
 - [ ] G100 · Up to 4 bubbles by the resting pill (6 drawn while some leave), right side first then left, per side floor((free-8)/(min(h,48)+7)) · `src/animation.rs:1033`
 - [ ] G101 · Bubble priority: waiting agents, timer, downloads, unread, finished, working, shelf; overflow "+N". Priority picks which show; slots follow arrival order · `src/animation.rs:1777`
-- [ ] G102 · Bubble geometry: P=min(h/2,24), radius P(.55+.45t)(1+.07hover); centre goes from P*.55+6 inside the pill edge to 8+P+slot(2P+7) outside · `src/renderer.rs:621`
-- [ ] G103 · Gooey split: fusion k = 24-19min(t,1): the bubble buds from the pill, stretches a neck and snaps off; outer ones pass through inner ones, merging · `src/renderer.rs:629`
+- [x] G102 · Bubble geometry: P=min(h/2,24), radius P(.55+.45t)(1+.07hover); centre goes from P*.55+6 inside the pill edge to 8+P+slot(2P+7) outside · `src/renderer.rs:621`
+- [x] G103 · Gooey split: fusion k = 24-19min(t,1): the bubble buds from the pill, stretches a neck and snaps off; outer ones pass through inner ones, merging · `src/renderer.rs:629`
 - [ ] G104 · Bubble springs: out .46/.68 (overshoot), in .32/1.0, slot .40/.82; removed when retracted (t<.02); changing side retracts and re-emerges · `src/animation.rs:493`
 - [ ] G105 · Bubbles never reshuffle while the pointer is near; a new one takes the first free slot · `src/animation.rs:1060`
-- [ ] G106 · Bubble content fades in from t = .35+.2*slot to .85, so farther ones appear later · `src/renderer.rs:700`
+- [x] G106 · Bubble content fades in from t = .35+.2*slot to .85, so farther ones appear later · `src/renderer.rs:700`
 - [ ] G107 · Timer bubble: 2.2 ring of time left + minutes ("2h" above 99). Download bubble: 28% arc spinning at 1.1x phase, down arrow, count badge · `src/pannelli.rs:367`
 - [ ] G108 · Working agent: spinning 28% arc on a faint track around its logo. Waiting: amber disc+ring breathing (p=.5+.5sin(1.4phase)), dark centre, "?" badge · `src/pannelli.rs:394`
 - [ ] G109 · Finished/error agent: bigger logo (1.12r) and a green/red dot r 4.6 on a dark r 6.5; stays until the chat is opened · `src/pannelli.rs:408`
@@ -439,20 +441,20 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 - [ ] G111 · Hovering a bubble crossfades the pill into its description (13 title, 12 status: "needs you", minutes, "finished", size and speed) · `src/pannelli.rs:441`
 - [ ] G112 · Bubble hit zone: half-width P+3.5 from the screen top edge to below it (no precise aim); only once t>.6 and closed · `src/renderer.rs:706`
 - [ ] G113 · Bubble click: answerable waiting agent reopens rows; agent opens chat; timer/shelf their tab; 1 unread activates; several unread, downloads, +N open the list · `src/main.rs:861`
-- [ ] G114 · Open panel: content 20 DIP in from each side, header centre 25 below the top, body from 52, about 166 high · `src/pannelli.rs:811`
+- [x] G114 · Open panel: content 20 DIP in from each side, header centre 25 below the top, body from 52, about 166 high · `src/pannelli.rs:811`
 - [ ] G115 · Header: clock 13.5 + date 12 (click = notifications); bell circle r15 left of tabs, accent "9+" badge, slashed in Quiet, filled if unread/open, swings on a banner · `src/pannelli.rs:817`
-- [ ] G116 · Tabs Home, Controls, Media, System, Timer, Shelf, Clipboard, Agents; icons house-simple, sliders-horizontal, music-notes, gauge, timer, tray, clipboard-text, robot · `src/pannelli.rs:824`
-- [ ] G117 · Tab capsule 30 high (white .07); icons 15.5; only the active tab widens with its 12 semibold name; closed width 29 (25.5 with 7 tabs, 23 with 8) · `src/pannelli.rs:840`
-- [ ] G118 · Tabs switched off (and Agents with no data) take no room; bell + capsule stay centred between date and temperatures · `src/pannelli.rs:842`
+- [x] G116 · Tabs Home, Controls, Media, System, Timer, Shelf, Clipboard, Agents; icons house-simple, sliders-horizontal, music-notes, gauge, timer, tray, clipboard-text, robot · `src/pannelli.rs:824`
+- [x] G117 · Tab capsule 30 high (white .07); icons 15.5; only the active tab widens with its 12 semibold name; closed width 29 (25.5 with 7 tabs, 23 with 8) · `src/pannelli.rs:840`
+- [x] G118 · Tabs switched off (and Agents with no data) take no room; bell + capsule stay centred between date and temperatures · `src/pannelli.rs:842`
 - [ ] G119 · Selected-tab pill 24 high (white .17) slides to the tab, stretching with speed (up to 12 DIP, flattening); tab icons 1.07x hover, .88x pressed · `src/pannelli.rs:857`
 - [ ] G120 · Header right: GPU over CPU temperature (12, heat tinted), gear turning .52 rad on hover with accent update dot, pin (accent, filled when on) · `src/pannelli.rs:885`
 - [ ] G121 · Notifications view: bell lit, tabs unlit; tab page fades and lifts 8 while the list fades in rising 14 · `src/pannelli.rs:927`
-- [ ] G122 · Glass tile: white .075+.055hover, radius 16, 1 px inset gradient hairline (white .52/.10/.05/.30 at 0/.30/.62/1) slanted (.28,.96), opacity .62+.38hover · `src/renderer.rs:287`
+- [x] G122 · Glass tile: white .075+.055hover, radius 16, 1 px inset gradient hairline (white .52/.10/.05/.30 at 0/.30/.62/1) slanted (.28,.96), opacity .62+.38hover · `src/renderer.rs:287`
 - [ ] G123 · Thick slider: accent .30 fill inset 4, 3 DIP white handle, icon left, number right that jumps left of the handle when it arrives; grows 1.5 dragged · `src/pannelli.rs:208`
 - [ ] G124 · Overdrag rubber band: bar stretches up to 9(1-e^(-x/45)) DIP past the end and loses .32 height per DIP; follows at .16/1, bounces back .42/.5 · `src/main.rs:1250`
 - [ ] G125 · Round buttons grow 5.5% on hover and shrink 7% pressed; page-header buttons (back, trash, task manager) are r13 circles, white .08 (+.10 hover) · `src/pannelli.rs:238`
-- [ ] G126 · Cascade on open/tab change: item i progress sat((min(reveal,tab)-.07i)/.5), ease-out cubic; tiles scale .88 to 1 and fade in · `src/pannelli.rs:45`
-- [ ] G127 · Panel reveal top to bottom: ri = smoothstep(1.55reveal - .55row/238); rows slide down 13 and sharpen from blur 8 · `src/vetro.hlsl:223`
+- [x] G126 · Cascade on open/tab change: item i progress sat((min(reveal,tab)-.07i)/.5), ease-out cubic; tiles scale .88 to 1 and fade in · `src/pannelli.rs:45`
+- [x] G127 · Panel reveal top to bottom: ri = smoothstep(1.55reveal - .55row/238); rows slide down 13 and sharpen from blur 8 · `src/vetro.hlsl:223`
 - [ ] G128 · Tab change wave below the header, incoming side first: old slides 60 away, blur 9, fading; new arrives from 52 with blur 8 · `src/vetro.hlsl:231`
 - [ ] G129 · Pill content leaving as the panel opens: alpha 1-smoothstep(0,.42,reveal), blur up to 9, zoom 1.22; a HUD swap adds blur 5 halfway · `src/renderer.rs:658`
 - [ ] G130 · Pill-to-alert crossfade: pill content gone by hud .55, alert in from .40 · `src/renderer.rs:678`
@@ -463,7 +465,7 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 - [ ] G135 · Clipboard/shelf tiles pop in 55 ms apart, glide (.38/.80, scroll .36/.95), fade at edges, 56x3 scroll bar; "Copied" check overlay for 1.4 s · `src/animation.rs:522`
 - [ ] G136 · Shelf drop zone r24: dashes 4-4 march while files hover, turning blue; icon bounces; zone grows 2 DIP · `src/pannelli.rs:1947`
 - [ ] G137 · Notification cards: y .42/.84, stacked per app peeking 5, new drop from above, cascade 45 ms; swipe shows a trash, flies .34/1 or returns .38/.68 · `src/pile.rs:105`
-- [ ] G138 · Graphs: Bezier line 1.6 at .9 over a .16 accent fill, clipped to the tile's corners · `src/pannelli.rs:1504`
+- [x] G138 · Graphs: Bezier line 1.6 at .9 over a .16 accent fill, clipped to the tile's corners · `src/pannelli.rs:1504`
 - [ ] G139 · Springs: semi-implicit Euler a=-k(x-t)-cv, substeps <=3 ms, dt .5..50 ms; rest at offset <=.035, speed <=.14 (fine .002/.012); all snap to rest at launch · `src/animation.rs:389`
 - [ ] G140 · Springs as macOS: w=2pi/response, k=w^2, c=2zw; "verso" picks the up or down response only when the target changes (grow bouncy, shrink flat) · `src/animation.rs:346`
 - [ ] G141 · Width: grows .38/.74 opening, .36/.72 otherwise; shrinks .36/1 closing the panel, .30/1 otherwise · `src/animation.rs:1354`
@@ -498,15 +500,15 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 - [ ] G170 · Buttons act on mouse down (shelf files and notification cards on up, after drag test); each press makes a ripple at the point and a decaying press value · `src/main.rs:1635`
 - [ ] G171 · Wheel: volume ±4% anywhere (HUD if closed), brightness over its slider, notifications 48 DIP, shelf/clipboard 1 item, timer 1 step per notch · `src/main.rs:2146`
 - [ ] G172 · Hotkeys, off by default, no auto-repeat: panel, notifications, copy text, mic, waiting agent (Ctrl+Alt+N/M/T/V/A or a Win variant) · `src/scorciatoia.rs:9`
-- [ ] G173 · Inter 4.001 variable embedded (wght 100..900, opsz 14..32); weights 450/550/650 asked but named instances are 100 steps: compare renders; locale it-IT · `src/caratteri.rs:8`
-- [ ] G174 · Commands and paths in Consolas 11.5; all laid-out text uses tabular figures · `src/caratteri.rs:16`
+- [x] G173 · Inter 4.001 variable embedded (wght 100..900, opsz 14..32); weights 450/550/650 asked but named instances are 100 steps: compare renders; locale it-IT · `src/caratteri.rs:8` · differs: the same Inter, dates and numbers in English (the app is English)
+- [x] G174 · Commands and paths in Consolas 11.5; all laid-out text uses tabular figures · `src/caratteri.rs:16`
 - [ ] G175 · Text vertically centred, one line with character ellipsis (wraps only where asked), grayscale antialiasing, size quantised to .05 · `src/caratteri.rs:115`
 - [ ] G176 · Text shadow .8 DIP below in (6,8,20): alpha .30k smoked, .16+.44k crystal, k = sat((luma-.40)/.40) · `src/renderer.rs:602`
-- [ ] G177 · Text alphas: primary .97, secondary .76, tertiary .62 · `src/pannelli.rs:22`
-- [ ] G178 · UI colours: accent ice (158,192,255), green (140,224,186), orange (255,200,128), yellow (255,226,156), red (255,132,122), violet (198,178,255), ink (24,22,40) · `src/theme.rs:36`
+- [x] G177 · Text alphas: primary .97, secondary .76, tertiary .62 · `src/pannelli.rs:22`
+- [x] G178 · UI colours: accent ice (158,192,255), green (140,224,186), orange (255,200,128), yellow (255,226,156), red (255,132,122), violet (198,178,255), ink (24,22,40) · `src/theme.rs:36`
 - [ ] G179 · Heat tint 36C (196,220,240), 52C (226,232,234), 64C (240,218,176), 74C (244,182,128), 84C coral (246,128,114), interpolated; CPU uses t-8 · `src/theme.rs:70`
 - [ ] G180 · Quota ramp: 0 green, 45 (206,228,170), 65 yellow, 82 (255,184,122), 96 coral; rings drawn in coloured segments · `src/theme.rs:80`
-- [ ] G181 · Phosphor Duotone + Bold embedded; duotone at 1.12x with tint-layer alpha .24+.50fill; "+" names filled (.92), "!" names bold line only · `src/renderer.rs:384`
+- [x] G181 · Phosphor Duotone + Bold embedded; duotone at 1.12x with tint-layer alpha .24+.50fill; "+" names filled (.92), "!" names bold line only · `src/renderer.rs:384`
 - [ ] G182 · Copy the name-to-glyph table (118 names) verbatim · `src/icone.rs:12`
 - [ ] G183 · Agent logos 64x64 premultiplied BGRA (Claude, Antigravity, OpenAI, Gemini, Copilot, OpenCode, Kilo, Qwen, Cursor, Grok) matched by name substring · `src/loghi.rs:4`
 - [ ] G184 · App icons from the shell at 64 px on a worker thread (pid to exe, file thumbnails), cache 256; fallback rounded square (.26h) in app tint + symbol · `src/iconapp.rs:53`
@@ -516,15 +518,15 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 - [ ] G188 · Power mode Smooth, Saver (about 60 fps, backdrop half rate) or Auto (saver on battery) · `src/main.rs:216`
 - [ ] G189 · Idle 180 ms timer redraws only if a signature of the visible data changed · `src/main.rs:1433`
 - [ ] G190 · Content textures redrawn only when visible; text layouts and widths cached (160 new + 160 old), icon bitmaps cached · `src/caratteri.rs:44`
-- [ ] G191 · Banco (cargo feature): `--banco <bg.bgra> <out>` runs the real Renderer and MotionState off-screen with made-up data (D3D11 or WARP), no window · `src/banco.rs:108`
-- [ ] G192 · Background = raw top-down BGRA of 688x300 times SCALA; each still is the canvas over it as PNG (built-in encoder); fixed 1/164 s steps · `src/banco.rs:282`
-- [ ] G193 · Fake data: floating pill, smoked, 21:47 Sun 27 Dec, GPU 52 37%, CPU 56, RAM 44%, 48/6 Mb, weather 6 night, "Midnight Harbour" with drawn art · `src/banco.rs:13`
-- [ ] G194 · Banco env: SCALA, PILLOLA/PANNELLO (size <=100), CRISTALLO, ITALIANO, SENZA_CITTA, LUMINOSITA, SOLO=prefix · `src/banco.rs:110`
-- [ ] G195 · Modes: PILLOLE 37 pill states, NOVITA 77 stills + mid-motion, ATTIVITA, RIPIANO, FINESTRA, else 51 timeline stills + tempi.txt; never VERE (real toasts) · `src/banco.rs:149`
-- [ ] G196 · FILM mode: backgrounds on stdin; pointer state + canvas pixels on stdout at 60 fps, scripted cursor (docs/demo.py builds demo.mp4) · `src/banco.rs:438`
+- [x] G191 · Banco (cargo feature): `--banco <bg.bgra> <out>` runs the real Renderer and MotionState off-screen with made-up data (D3D11 or WARP), no window · `src/banco.rs:108` · differs: a test draws them on the CI instead of a flag
+- [x] G192 · Background = raw top-down BGRA of 688x300 times SCALA; each still is the canvas over it as PNG (built-in encoder); fixed 1/164 s steps · `src/banco.rs:282` · differs: over a made-up wallpaper at 2x, in fixed steps, cut to the original's width, in sheets
+- [x] G193 · Fake data: floating pill, smoked, 21:47 Sun 27 Dec, GPU 52 37%, CPU 56, RAM 44%, 48/6 Mb, weather 6 night, "Midnight Harbour" with drawn art · `src/banco.rs:13`
+- [x] G194 · Banco env: SCALA, PILLOLA/PANNELLO (size <=100), CRISTALLO, ITALIANO, SENZA_CITTA, LUMINOSITA, SOLO=prefix · `src/banco.rs:110` · differs: no switches, the CI draws the same states each time
+- [x] G195 · Modes: PILLOLE 37 pill states, NOVITA 77 stills + mid-motion, ATTIVITA, RIPIANO, FINESTRA, else 51 timeline stills + tempi.txt; never VERE (real toasts) · `src/banco.rs:149` · differs: no modes, one test draws the states that matter; never real toasts
+- [x] G196 · FILM mode: backgrounds on stdin; pointer state + canvas pixels on stdout at 60 fps, scripted cursor (docs/demo.py builds demo.mp4) · `src/banco.rs:438` · differs: no film; motion is drawn as frames (notch-motion.png)
 - [ ] G197 · NOTCH_VIVO=file: a live run opens and closes itself and records frame intervals and work time (late > 9.2 ms) · `src/banco.rs:1158`
-- [ ] G198 · Our CI renders docs pill/bubble states: PILLOLE base, insieme, rete, testo, spia_musica; NOVITA ev_schermata, bolle, bolle_su, bolle_musica, t3_terminale_sbircia · `src/banco.rs:377`
-- [ ] G199 · Our CI renders docs panels: PILLOLE casa_brano, aperta_media; NOVITA centro, sistema, processi, bolle_elenco, appunti, timer_scrive, agenti, ch_comando, ch_domanda · `src/banco.rs:739`
+- [x] G198 · Our CI renders docs pill/bubble states: PILLOLE base, insieme, rete, testo, spia_musica; NOVITA ev_schermata, bolle, bolle_su, bolle_musica, t3_terminale_sbircia · `src/banco.rs:377`
+- [x] G199 · Our CI renders docs panels: PILLOLE casa_brano, aperta_media; NOVITA centro, sistema, processi, bolle_elenco, appunti, timer_scrive, agenti, ch_comando, ch_domanda · `src/banco.rs:739`
 - [ ] G200 · Original keeps a plain-text copy of the Windows notification database in %TEMP%, never deletes it, and has no off switch · `src/notifications.rs:372` · differs: Read in place or delete at once: no copy left behind; notifications have an off switch
 - [ ] G201 · Original offers Allow for Write/Edit/apply_patch showing only path and line counts, and for commands hides tool name and other arguments · `src/richiesta.rs:66` · differs: Show everything that will run, or offer no Allow
 - [ ] G202 · Original takes approval answers from a plain file that any process, even the asking agent, can write · `src/attese.rs:813` · differs: Answers go through Guardian with a per-request secret or a protected pipe

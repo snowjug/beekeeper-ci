@@ -36,7 +36,19 @@ fn idle_the_glass_costs_next_to_nothing() {
     std::thread::sleep(Duration::from_secs(4));
     let used = processor_time() - before;
     notch.quit();
-    println!("idle: {used:?} of processor time in 4 s");
+    let (build, file) = if cfg!(debug_assertions) {
+        ("debug", "notch-idle.txt")
+    } else {
+        ("release", "notch-idle-release.txt")
+    };
+    let line = format!("notch idle: {used:?} of processor time in 4 s ({build})");
+    println!("{line}");
+    // For the CI's report
+    if let Some(repo) = std::env::var_os("GITHUB_WORKSPACE") {
+        let dir = std::path::PathBuf::from(repo).join("native-result");
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join(file), &line);
+    }
     // Far above what it should use, and far below what a loop that keeps drawing would.
     assert!(
         used < Duration::from_secs(1),
