@@ -3,6 +3,7 @@
 
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
+use chrono::Utc;
 use serde_json::Value;
 
 use crate::apps::InstalledApp;
@@ -379,6 +380,37 @@ fn destructive(words: &[String]) -> bool {
     })
 }
 
+/// What the command engine would close, cancel, delete, lock or put away on these words: the command and its slots.
+fn acts_for_good(text: &str) -> Option<(&'static str, Value)> {
+    let context = Context {
+        now: 0,
+        zone: &Utc,
+        heard: true,
+        turns: &[],
+    };
+    commands::natural::understand_naturally(text, &context)
+        .0
+        // What was read, without greetings, reasons and the like: a search for how to close things closes nothing.
+        .filter(|intent| !matches!(intent.id, "web-search" | "youtube"))
+        .filter(|intent| destructive(&words_of(&intent.input.text)))
+        .map(|intent| (intent.id, intent.slots))
+}
+
+/// Whether the second reading of what was said replaces the first: as `goes_on_from` says, but for what the words would
+/// do. A reading that no longer does anything for good is believed, as it may have heard the "not"; one that would, or
+/// would do something else, only where it goes on from the first.
+fn takes_second(first: &str, second: &str, only_goes_on: bool) -> bool {
+    match (acts_for_good(first), acts_for_good(second)) {
+        (Some(_), None) if !second.trim().is_empty() => true,
+        (was, Some(is))
+            if was.as_ref() != Some(&is) && !words_of(second).starts_with(&words_of(first)) =>
+        {
+            false
+        }
+        _ => goes_on_from(first, second, true, only_goes_on),
+    }
+}
+
 /// The words that two readings are compared by: without articles, but with "one" for an "a" or "an" that counts a unit
 /// ("a minute", "7 a m").
 fn compared(words: &[String]) -> Vec<String> {
@@ -606,12 +638,11 @@ impl<R: Streaming> Listening<R> {
             self.heard(words, 0, events);
         }
         if let Some(flushed) = flushed
-            && !goes_on_from(
-                &flushed,
-                &self.words,
-                self.mode != Mode::Dictation,
-                only_goes_on,
-            )
+            && !match self.mode {
+                // A dictation only types the words.
+                Mode::Dictation => goes_on_from(&flushed, &self.words, false, only_goes_on),
+                _ => takes_second(&flushed, &self.words, only_goes_on),
+            }
         {
             self.words = flushed;
         }

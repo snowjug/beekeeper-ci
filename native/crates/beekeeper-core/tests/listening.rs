@@ -300,6 +300,17 @@ fn a_word_taken_back_when_more_is_heard_keeps_what_follows() {
         ("please close notepad", "please do not close notepad"),
         ("could you close notepad", "could you not close notepad"),
         ("please lock my pc", "please do not lock my pc"),
+        // Whatever the command engine reads past before the verb.
+        (
+            "I want you to close notepad",
+            "I want you to not close notepad",
+        ),
+        (
+            "hello beekeeper close notepad",
+            "hello beekeeper do not close notepad",
+        ),
+        ("let's close notepad", "let's not close notepad"),
+        ("well close notepad", "well do not close notepad"),
         (
             "set a timer for a minute",
             "set a timer for one minute and ten seconds",
@@ -371,6 +382,9 @@ fn a_reading_that_is_no_longer_reading_leaves_the_words() {
         ("close chrome please", "close don't starve please"),
         // A second reading may not turn other words into closing, locking or stopping.
         ("clock notepad please", "close notepad please thanks"),
+        // A "not" in a reason said beside the command negates nothing.
+        ("clock notepad please", "I'm not busy, close notepad please"),
+        ("close chrome", "I'm not busy, close notepad"),
         ("local my pc please", "lock my pc please thanks"),
         ("store the timer please", "stop the timer please thanks"),
         // Whatever verb cancels, and however it is split.
