@@ -83,7 +83,7 @@ pub fn panel(d: &mut AppData, s: Snapshot) {
 fn weather(d: &mut AppData, cards: &[panel::Card], forecast: Option<panel::Forecast>) {
     if let Some(f) = forecast {
         let w = &mut d.weather;
-        (w.available, w.is_day, w.city) = (true, f.day, f.city);
+        (w.available, w.is_day, w.city, w.stale) = (true, f.day, f.city, f.stale);
         (w.temp_c, w.feels_like_c, w.min_c, w.max_c) = (
             f.temp.into(),
             f.feels_like.into(),

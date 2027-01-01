@@ -433,6 +433,8 @@ pub struct WeatherInfo {
     pub ore: Arc<[(u8, i32, bool, i32)]>,
     /// I prossimi giorni: della settimana (0 = domenica), tempo, minima e massima
     pub giorni: Arc<[(u8, i32, i32, i32)]>,
+    /// Not read for a while (offline).
+    pub stale: bool,
 }
 
 /// `WeatherInfo::desc` when no city is chosen: the weather tile then asks for one.
@@ -454,6 +456,7 @@ impl Default for WeatherInfo {
             desc: "Loading...".to_string(),
             ore: Arc::new([]),
             giorni: Arc::new([]),
+            stale: false,
         }
     }
 }

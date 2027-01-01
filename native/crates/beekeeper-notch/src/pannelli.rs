@@ -3066,6 +3066,29 @@ impl Renderer {
                     None => bianco(T1),
                 },
             );
+            // What the original leaves out: how it feels, the air, the wind, and old numbers said so
+            if me.available && !me.ore.is_empty() {
+                let mut dettagli = tf(
+                    "Percepiti {}° · Umidità {}% · Vento {} km/h",
+                    &[&me.feels_like_c, &me.humidity, &me.wind_kmh],
+                );
+                if me.stale {
+                    dettagli = format!("{dettagli} · {}", tr("dati vecchi"));
+                }
+                self.testo(
+                    &dettagli,
+                    D2D_RECT_F {
+                        left: sx + 32.0,
+                        top: y + 12.0,
+                        right: dx,
+                        bottom: y + 26.0,
+                    },
+                    10.5,
+                    M,
+                    Sx,
+                    bianco(T3),
+                );
+            }
         }
         if me.ore.is_empty() && me.giorni.is_empty() {
             self.testo(
