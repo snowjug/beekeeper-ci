@@ -643,6 +643,9 @@ describe('files on this PC', () => {
     ['desktop pe budget file dhundo', 'search-files', { request: 'budget file on desktop' }],
     ['kal ki photos dhundo', 'search-files', { request: 'photos from yesterday' }],
     ['pichle hafte ki pdf files dhundho', 'search-files'],
+    // "is" before a month is "this", though alone it is filler.
+    ['is mahine ki photos dhundo', 'search-files', { request: 'photos from this month' }],
+    ['iss hafte ki pdf files dhundho', 'search-files', { request: 'pdf files from this week' }],
     ['budget ki files dikhao', 'search-files', { request: 'budget files' }],
     ['बजट वाली फाइल ढूंढो', 'search-files', { request: 'budget file' }],
     ['डाउनलोड्स में पीडीएफ फाइलें ढूंढो', 'search-files', { request: 'pdf files in downloads' }],
