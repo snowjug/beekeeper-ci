@@ -54,6 +54,8 @@ fn plain_requests_are_read_without_a_model() {
         ("shut my computer down", "power"),
         ("go back to the previous song", "media"),
         ("give me half an hour on the timer", "timer"),
+        ("give me 5 minutes on the timer", "timer"),
+        ("give me 5 more minutes on the timer", "timer-control"),
         ("don't let me forget to pay the bill at 8 pm", "reminder"),
         ("is my laptop about to die", "battery"),
         ("turn the sound down a bit", "volume"),

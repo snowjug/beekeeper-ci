@@ -1144,6 +1144,14 @@ impl Platform for SystemPlatform {
             .unwrap_or(Ok(()))
     }
 
+    fn set_mic_level(&self, level: f32) -> Result<(), SystemError> {
+        Mixer::new().set_mic_level(level)
+    }
+
+    fn set_app_level(&self, pid: u32, level: f32) -> Result<(), SystemError> {
+        Mixer::new().set_app_volume(pid, level)
+    }
+
     fn set_mic_muted(&self, muted: bool) -> Result<(), SystemError> {
         Mixer::new().set_mic_muted(muted)
     }

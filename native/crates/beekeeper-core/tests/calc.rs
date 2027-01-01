@@ -83,6 +83,7 @@ fn answered(id: &'static str, slots: &Value, now: i64) -> (Value, Value) {
         model_here: false,
         cover_captures: None,
         platform: &NoPlatform,
+        notch: &Value::Null,
         new_id: &|| "id".to_string(),
         general: &Value::Null,
         weather: &Mutex::new(WeatherCache::default()),

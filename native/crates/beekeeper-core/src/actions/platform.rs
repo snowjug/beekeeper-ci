@@ -656,6 +656,14 @@ pub trait Platform {
     fn set_mic_volume(&self, _level: f32) -> Result<(), SystemError> {
         not_here()
     }
+    /// Sets the default microphone's level and leaves it muted or not, as it is.
+    fn set_mic_level(&self, _level: f32) -> Result<(), SystemError> {
+        not_here()
+    }
+    /// Sets the volume of the program of this `AppSound::pid` and leaves it muted or not, as it is.
+    fn set_app_level(&self, _pid: u32, _level: f32) -> Result<(), SystemError> {
+        not_here()
+    }
     /// Mutes or unmutes the default microphone.
     fn set_mic_muted(&self, _muted: bool) -> Result<(), SystemError> {
         not_here()

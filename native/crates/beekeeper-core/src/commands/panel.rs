@@ -592,7 +592,7 @@ macro_rules! timer {
 patterns! {
     TIMER_PAUSE = concat!(r"^(?:pause|hold|freeze) ", timer!(), "$");
     TIMER_RESUME = concat!(r"^(?:resume|continue|unpause) ", timer!(), "$");
-    TIMER_ADD = concat!(r"^(?:add|give me) (?:another )?(?:(\d{1,3}|a|an|one|two|three|four|five|ten|fifteen) )?(?:more |extra )?(minute|min|second|sec|hour)s?(?: more)?(?: (?:to|on) ", timer!(), ")?$");
+    TIMER_ADD = concat!(r"^(?:add|give me(?=.* (?:another|more|extra)\b)) (?:another )?(?:(\d{1,3}|a|an|one|two|three|four|five|ten|fifteen) )?(?:more |extra )?(minute|min|second|sec|hour)s?(?: more)?(?: (?:to|on) ", timer!(), ")?$");
     ONE_MORE = r"^(?:one|1|another) more minute$";
     TIMER_RESET = concat!(r"^reset ", timer!(), "$");
     TIMER_RESTART = concat!(r"^(?:restart ", timer!(), r"|start ", timer!(), r" (?:again|over))$");

@@ -250,14 +250,16 @@ fn busiest(by_memory: bool, run: &Run) -> Outcome {
         let (title, why) = NO_FIGURE;
         return card(run, "warning", "cpu", title, Some(why), format!("{title}."));
     };
+    // An interpreter's row names its process ("Python · 1234"), which is not read out.
+    let name = spoken_name(&first.name);
     let (used, speech) = if by_memory {
         let used = format_bytes(first.memory);
-        let speech = format!("{} uses the most memory: {used}.", first.name);
+        let speech = format!("{name} uses the most memory: {used}.");
         (used, speech)
     } else {
         let used = format!("{}%", percent(first.cpu));
         let busy = percent(first.cpu);
-        let speech = format!("{} is the busiest, at {busy} percent.", first.name);
+        let speech = format!("{name} is the busiest, at {busy} percent.");
         (used, speech)
     };
     let detail = programs
@@ -265,28 +267,33 @@ fn busiest(by_memory: bool, run: &Run) -> Outcome {
         .take(BUSIEST_SHOWN)
         .map(|program| {
             let cpu = percent(program.cpu);
-            format!("{} {cpu}% {}", program.name, format_bytes(program.memory))
+            let memory = format_bytes(program.memory);
+            format!("{} {cpu}% {memory}", spoken_name(&program.name))
         })
         .collect::<Vec<_>>()
         .join(" · ");
-    // As a click on its row in the panel: it is asked to close, never ended.
-    let label = format!("Close {}", first.name);
-    let text = format!("close {}", first.name);
-    let card = run.card(
-        "status",
-        json!({
-            "tone": "neutral",
-            "icon": "cpu",
-            "title": format!("{} · {used}", first.name),
-            "detail": detail,
-            "actions": [{ "type": "command", "label": label, "text": text }],
-        }),
-    );
+    let mut content = json!({
+        "tone": "neutral",
+        "icon": "cpu",
+        "title": format!("{name} · {used}"),
+        "detail": detail,
+    });
+    // As a click on its row in the panel: it is asked to close, never ended. One interpreter of several is closed from
+    // its row alone, as its name would close them all.
+    if name == first.name {
+        let (label, text) = (format!("Close {name}"), format!("close {name}"));
+        content["actions"] = json!([{ "type": "command", "label": label, "text": text }]);
+    }
+    let card = run.card("status", content);
     Outcome {
         cards: vec![card],
         speech: Some(speech),
         ..Outcome::default()
     }
+}
+
+fn spoken_name(name: &str) -> &str {
+    name.split(" · ").next().unwrap_or(name)
 }
 
 /// The card of what this PC's panel does, where the app has none.
@@ -413,11 +420,13 @@ fn silent(wanted: &str, sounds: &[AppSound], run: &Run) -> Outcome {
 }
 
 /// A new level of a sound that is set, turned up or down, muted or unmuted, and how it is then. `set` unmutes above
-/// zero, as the panel's sliders do: turning a muted sound down leaves it muted.
+/// zero, as the panel's sliders do; `level_only` leaves the mute, so that turning a muted sound down never lets it
+/// sound, or hear, for a moment.
 fn adjust(
     slots: &Value,
     sound: Level,
     set: impl Fn(f32) -> Result<(), SystemError>,
+    level_only: impl Fn(f32) -> Result<(), SystemError>,
     mute: impl Fn(bool) -> Result<(), SystemError>,
 ) -> Result<Level, SystemError> {
     let Level { level, muted } = sound;
@@ -441,10 +450,14 @@ fn adjust(
             let by = slots["amount"].as_f64().unwrap_or(10.0) / 100.0;
             let level = f64::from(level) + if up { by } else { -by };
             let level = level.clamp(0.0, 1.0) as f32;
-            set(level)?;
-            // Turning it up is to hear it, as with the volume keys.
-            if muted {
-                mute(!up)?;
+            if muted && !up {
+                level_only(level)?;
+            } else {
+                set(level)?;
+                // Turning it up is to hear it, as with the volume keys.
+                if muted {
+                    mute(false)?;
+                }
             }
             Level {
                 level,
@@ -491,6 +504,7 @@ pub(super) fn app_volume(slots: &Value, run: &Run) -> Outcome {
             slots,
             sound.sound,
             |level| run.platform.set_app_volume(pid, level),
+            |level| run.platform.set_app_level(pid, level),
             |muted| run.platform.set_app_muted(pid, muted),
         );
         match changed {
@@ -800,6 +814,7 @@ pub(super) fn mic_volume(slots: &Value, run: &Run) -> Outcome {
         slots,
         mic.sound,
         |level| run.platform.set_mic_volume(level),
+        |level| run.platform.set_mic_level(level),
         |muted| run.platform.set_mic_muted(muted),
     ) {
         Ok(now) => now,

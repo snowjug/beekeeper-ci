@@ -15,7 +15,7 @@ use beekeeper_core::panel::timer::{self, Dial};
 use beekeeper_core::panel::weather::{self, PanelWeather};
 use beekeeper_core::panel::{
     Action, Card, CityProblem, Controls, Forecast, Notice, Page, Panel, Pick, Sensors, Snapshot,
-    System, cards, log, pill,
+    cards, log, pill,
 };
 use beekeeper_platform::panel::limits::{Places, Reader};
 use beekeeper_platform::panel::mixer::Mixer;
@@ -393,8 +393,9 @@ struct Worker<S> {
     notices: u64,
     /// Quiet and Stay awake: as the settings last had them, and as the switches were at that look.
     kept_switches: Option<((bool, bool), (bool, bool))>,
-    /// The microphone's shortcut that is registered, or that could not be.
+    /// The microphone's shortcut of the settings, and whether it is registered.
     mic_key: String,
+    mic_registered: bool,
 }
 
 impl<S: Fn(Snapshot)> Worker<S> {
@@ -418,6 +419,7 @@ impl<S: Fn(Snapshot)> Worker<S> {
             notices: 0,
             kept_switches: None,
             mic_key: String::new(),
+            mic_registered: false,
         }
     }
 
@@ -543,7 +545,8 @@ impl<S: Fn(Snapshot)> Worker<S> {
             return;
         }
         let shortcuts = self.app.global_shortcut();
-        if !self.mic_key.is_empty() {
+        // Only one that is ours: the same keys may be one of Beekeeper's other shortcuts, which registering did not take.
+        if std::mem::take(&mut self.mic_registered) {
             let _ = shortcuts.unregister(self.mic_key.as_str());
         }
         self.mic_key = wanted.clone();
@@ -557,11 +560,12 @@ impl<S: Fn(Snapshot)> Worker<S> {
                 let _ = kept.sender.send(Job::MicKey);
             }
         });
-        if let Err(error) = registered {
-            log::why(
+        match registered {
+            Ok(()) => self.mic_registered = true,
+            Err(error) => log::why(
                 "microphone",
                 &format!("its shortcut could not be registered: {error}"),
-            );
+            ),
         }
     }
 

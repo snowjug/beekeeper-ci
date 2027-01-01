@@ -76,6 +76,7 @@ impl Desk {
             model_here: false,
             cover_captures: None,
             platform: &Untouched,
+            notch: &Value::Null,
             new_id: &|| {
                 self.ids.set(self.ids.get() + 1);
                 self.ids.get().to_string()

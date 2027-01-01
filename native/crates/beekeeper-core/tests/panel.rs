@@ -333,6 +333,10 @@ impl Platform for Pc {
         self.note(format!("mic {}", share(level)));
         Ok(())
     }
+    fn set_mic_level(&self, level: f32) -> Result<(), SystemError> {
+        self.note(format!("mic level {}", share(level)));
+        Ok(())
+    }
     fn set_mic_muted(&self, muted: bool) -> Result<(), SystemError> {
         self.note(format!("mic muted {muted}"));
         Ok(())
@@ -630,7 +634,8 @@ fn the_microphone_stays_muted_when_it_is_turned_down() {
         "Mic 70%"
     );
     assert_eq!(title(&ask(&pc, &session, "is my mic muted")), "Mic muted");
-    assert_eq!(pc.done(), ["mic 50", "mic muted true", "mic 70"]);
+    // Never unmuted on the way down.
+    assert_eq!(pc.done(), ["mic level 50", "mic 70"]);
 }
 
 #[test]

@@ -269,6 +269,12 @@ mod core_audio {
             set_muted(&volume, muted)
         }
 
+        /// Sets the microphone's level; its mute stays as it is.
+        pub fn set_mic_level(&mut self, level: f32) -> Result<(), SystemError> {
+            let volume = self.mic_volume()?;
+            write_level(&volume, level.clamp(0.0, 1.0), false)
+        }
+
         /// Reads which devices are there, and takes the default ones.
         fn list_devices(&mut self) {
             if self.devices.is_none() {
@@ -779,6 +785,10 @@ mod none {
         }
 
         pub fn set_mic_muted(&mut self, _muted: bool) -> Result<(), SystemError> {
+            Err(unsupported())
+        }
+
+        pub fn set_mic_level(&mut self, _level: f32) -> Result<(), SystemError> {
             Err(unsupported())
         }
     }
