@@ -29,7 +29,6 @@ use tauri::{AppHandle, Manager};
 
 pub use beekeeper_core::listening::Mode;
 
-use crate::cloud;
 use crate::desk::Desk;
 use crate::latency;
 use crate::shell::{self, Shell};
@@ -301,15 +300,11 @@ pub fn warm(app: &AppHandle) {
     }
 }
 
-/// Whether the app can listen itself under these settings; where it can't, the page records and Whisper (or Azure
-/// Speech) reads.
+/// Whether the app can listen itself under these settings; where it can't, the page records and Whisper reads.
 pub fn available(app: &AppHandle) -> bool {
     let settings = app.state::<Shell>().settings();
     let voice = &settings["voice"];
-    voice["microphoneAllowed"] != false
-        && voice["language"] != "hi"
-        && !cloud::azure_hears(app, &settings)
-        && app.state::<Ears>().ready()
+    voice["microphoneAllowed"] != false && voice["language"] != "hi" && app.state::<Ears>().ready()
 }
 
 /// Listens, and tells `heard` of it on its own thread, which must not be kept waiting.
