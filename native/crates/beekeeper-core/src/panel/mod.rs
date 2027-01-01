@@ -2,15 +2,12 @@
 //! (`beekeeper-notch`, which depends on this crate alone); a click, drag or typed line there comes back through `Panel`.
 //! Nothing here talks to Windows: the probes are in `beekeeper-platform`, and the app puts them together.
 
-<<<<<<< HEAD
 pub mod art;
 pub mod cards;
+pub mod downloads;
 pub mod lyrics;
 pub mod playback;
 pub mod sound;
-=======
-pub mod downloads;
->>>>>>> ee1ac9623 (feat(notch): the files still coming into Downloads)
 pub mod timer;
 pub mod weather;
 
