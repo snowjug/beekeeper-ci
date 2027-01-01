@@ -174,7 +174,9 @@ struct Shared {
     gioco: AtomicBool,
 }
 
-/// Shows the notch. The process has one at a time.
+/// Shows the notch. The process has one at a time. Returns as soon as its windows are there, as the app waits for it
+/// while it starts: the glass is drawn a moment later (its shader compiles on its thread), and [`Event::Broken`] says
+/// that it cannot be.
 pub fn start(
     panel: Arc<dyn Panel>,
     events: Arc<dyn Fn(Event) + Send + Sync>,
@@ -546,10 +548,23 @@ fn consegna() {
 /// The window's thread, until `quit`.
 fn corri(shared: Arc<Shared>, pronta: SyncSender<std::io::Result<()>>) {
     unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-    let esito = crea(shared);
-    let riuscito = esito.is_ok();
-    let _ = pronta.send(esito.map_err(std::io::Error::from));
-    if !riuscito {
+    let (hwnd, vetro) = match finestre() {
+        Ok(finestre) => finestre,
+        Err(errore) => {
+            let _ = pronta.send(Err(errore.into()));
+            return;
+        }
+    };
+    // Reachable at once: what is posted now waits for the loop below
+    SVEGLIATA.store(false, Ordering::Release);
+    IN_CODA.store(false, Ordering::Release);
+    COMANDI.store(hwnd.0 as isize, Ordering::Release);
+    VETRO.store(vetro.0 as isize, Ordering::Release);
+    let _ = pronta.send(Ok(()));
+    let eventi = shared.events.clone();
+    if let Err(errore) = crea(shared, hwnd, vetro) {
+        eprintln!("The notch could not be drawn: {errore}");
+        eventi(Event::Broken);
         return;
     }
     consegna();
@@ -565,8 +580,7 @@ fn corri(shared: Arc<Shared>, pronta: SyncSender<std::io::Result<()>>) {
     }
 }
 
-fn crea(shared: Arc<Shared>) -> windows::core::Result<()> {
-    let (hwnd, vetro) = finestre()?;
+fn crea(shared: Arc<Shared>, hwnd: HWND, vetro: HWND) -> windows::core::Result<()> {
     // Before Direct3D: a driver may set up COM on this thread its own way, and then OLE refuses drag and drop
     ripiano::registra(hwnd, |t| {
         let prende = con_ui(|ui| ui.trascina(t)).unwrap_or(false);
@@ -656,10 +670,6 @@ fn crea(shared: Arc<Shared>) -> windows::core::Result<()> {
         #[cfg(test)]
         speed: Speed::default(),
     };
-    SVEGLIATA.store(false, Ordering::Release);
-    IN_CODA.store(false, Ordering::Release);
-    COMANDI.store(hwnd.0 as isize, Ordering::Release);
-    VETRO.store(vetro.0 as isize, Ordering::Release);
     risparmia_a_batteria();
     ui.applica();
     ui.tick_and_present();
@@ -2435,6 +2445,17 @@ impl UiState {
         }
     }
 
+    /// The whole notches of the wheel turned so far. A precision touchpad sends fractions of one, which add up: each
+    /// taken as a whole step would spin the timer, and tiles stopped between their places cannot be clicked.
+    fn scatti(&mut self, tacche: f32) -> f32 {
+        if self.resto.signum() != tacche.signum() {
+            self.resto = 0.0;
+        }
+        let totale = self.resto + tacche;
+        self.resto = totale.fract();
+        totale.trunc()
+    }
+
     fn rotella(&mut self, tacche: f32) {
         if self.voce {
             return;
@@ -2459,9 +2480,7 @@ impl UiState {
             };
             // A touchpad scrolls in fractions of a notch: only whole tiles, or they stop between the places that take
             // clicks (a bug of the original).
-            let totale = self.resto + tacche;
-            self.resto = totale.fract();
-            let passi = totale.trunc();
+            let passi = self.scatti(tacche);
             let rotolo = if file {
                 &mut self.motion.rip_scroll
             } else {
@@ -2469,11 +2488,7 @@ impl UiState {
             };
             rotolo.set_target((rotolo.target - passi).clamp(0.0, n.saturating_sub(posti) as f32));
         } else if aperto && self.tab == ActiveTab::Timer {
-            let passi = if tacche.abs() < 1.0 {
-                tacche.signum()
-            } else {
-                tacche.round()
-            };
+            let passi = self.scatti(tacche);
             self.gira_durata(passi as i32);
         } else if aperto
             && self.tab == ActiveTab::ControlCenter
