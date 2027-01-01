@@ -1,6 +1,6 @@
 use beekeeper_core::panel::cards::{
     History, Weather, WeatherNow, cards, drive_text, heat, hour_label, memory_text, share_text,
-    speed_text,
+    sky, sky_icon, speed_text,
 };
 use beekeeper_core::panel::{Card, Disk, Gpu, Pick, Sensors, tint};
 use chrono::NaiveDate;
@@ -304,6 +304,37 @@ fn the_system_page_writes_shares_memory_speed_and_free_space() {
     proven(
         "T88 T89 T94",
         "shares, memory, speeds and free space written as the System and Programs pages show them",
+    );
+}
+
+#[test]
+fn weather_codes_read_as_skies_with_their_icons() {
+    let codes = [0, 1, 2, 3, 45, 51, 56, 61, 66, 71, 80, 85, 95];
+    assert_eq!(
+        codes.map(sky),
+        [
+            "Clear",
+            "Mostly clear",
+            "Partly cloudy",
+            "Cloudy",
+            "Fog",
+            "Drizzle",
+            "Freezing drizzle",
+            "Rain",
+            "Freezing rain",
+            "Snow",
+            "Showers",
+            "Snow showers",
+            "Thunderstorm",
+        ]
+    );
+    assert_eq!(
+        [sky_icon(0, true).0, sky_icon(0, false).0],
+        ["sun", "moon-stars"]
+    );
+    proven(
+        "T103",
+        "weather codes as descriptions, with sun or moon icons",
     );
 }
 

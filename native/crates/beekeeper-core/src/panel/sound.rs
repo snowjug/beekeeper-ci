@@ -199,6 +199,13 @@ mod tests {
     use super::{Bands, app_name, descends, device_name, rows, step};
     use crate::panel::{AppSound, Level};
 
+    /// Said past the test harness after the asserts before it, so that the Windows CI's report lists the checklist rows.
+    #[allow(clippy::explicit_write)]
+    fn proven(rows: &str, what: &str) {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), "\nnotch seen {rows}: {what}");
+    }
+
     #[test]
     fn the_wheel_unmutes_only_when_it_raises() {
         assert_eq!(step(0.5, 0.04), (0.54, true));
@@ -274,6 +281,10 @@ mod tests {
         ] {
             assert_eq!(app_name(program), name, "{program}");
         }
+        proven(
+            "T52 T72",
+            "device names without the kind around them; players named as people know them",
+        );
     }
 
     #[test]

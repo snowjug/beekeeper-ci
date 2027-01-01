@@ -712,6 +712,27 @@ mod core_audio {
         let _ = set(eCommunications);
         console.or(multimedia)
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        #[allow(clippy::explicit_write)]
+        fn the_sound_is_followed_at_liquidnotchs_pace() {
+            let mixer = Mixer::new();
+            assert_eq!(mixer.pace(true), Duration::from_millis(33));
+            assert_eq!(mixer.pace(false), Duration::from_millis(120));
+            assert_eq!(DEVICES_EVERY, Duration::from_millis(2500));
+            assert_eq!(SESSIONS_EVERY, Duration::from_millis(650));
+            // Past the test harness, for the Windows CI's report of the checklist rows.
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stdout(),
+                "\nnotch seen T58: devices looked at every 2.5 s, programs every 650 ms, levels every 33 or 120 ms"
+            );
+        }
+    }
 }
 
 #[cfg(not(windows))]

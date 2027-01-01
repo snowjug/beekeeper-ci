@@ -140,6 +140,30 @@ fn the_network_and_date_are_written_short() {
 }
 
 #[test]
+fn watts_and_battery_are_written_as_the_pill_shows_them() {
+    let mut sensors = sensors();
+    sensors.gpu.as_mut().unwrap().watts = 118.4;
+    assert_eq!(shown(&[Pick::GpuWatts], &sensors), "118;W;");
+    proven("T7", "GPU watts as \"118\" with a small \"W\"");
+    for (battery, text, colour) in [
+        ((15, false), "battery-low;15%;", tint::ORANGE),
+        ((50, false), "battery-medium;50%;", tint::WHITE),
+        ((88, false), "battery-high;88%;", tint::WHITE),
+        ((97, false), "battery-full;97%;", tint::WHITE),
+        ((40, true), "battery-charging;40%;", tint::GREEN),
+    ] {
+        sensors.battery = Some(battery);
+        let groups = pill(&[Pick::Battery], &sensors, None, &[], sunday(), false);
+        assert_eq!(written(&groups), text);
+        assert_eq!(groups[0][0].tint, colour, "{text}");
+    }
+    proven(
+        "T15",
+        "the battery's icon by level, orange at 20% or less, green with a bolt while it charges",
+    );
+}
+
+#[test]
 fn old_weather_is_greyed() {
     let old = WeatherNow {
         temp_c: 8.0,
