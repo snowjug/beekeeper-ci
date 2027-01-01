@@ -38,17 +38,32 @@ pub fn read(text: &str) -> Option<Intent> {
 
 fn english(text: &str) -> Option<Read> {
     toggles(text)
+        .or_else(|| view(text))
+        .or_else(|| states(text))
         .or_else(|| figures(text))
+        .or_else(|| busiest(text))
+        .or_else(|| downloads(text))
         .or_else(|| pages(text))
+        .or_else(|| songs(text))
+        .or_else(|| timers(text))
+        .or_else(|| mic_level(text))
         .or_else(|| outputs(text))
+        .or_else(|| snip(text))
         .or_else(|| app_volume(text))
 }
 
 /// Hindi and Hinglish, as `canonical` writes them.
 fn hinglish(text: &str) -> Option<Read> {
     hindi_toggles(text)
+        .or_else(|| hindi_view(text))
+        .or_else(|| hindi_states(text))
         .or_else(|| hindi_figures(text))
+        .or_else(|| hindi_busiest(text))
+        .or_else(|| hindi_downloads(text))
         .or_else(|| hindi_pages(text))
+        .or_else(|| hindi_songs(text))
+        .or_else(|| hindi_timers(text))
+        .or_else(|| hindi_mic_level(text))
         .or_else(|| hindi_outputs(text))
         .or_else(|| hindi_app_volume(text))
 }
@@ -117,6 +132,96 @@ fn output(device: &str) -> Read {
     (
         "audio-output",
         json!({ "action": "switch", "device": device }),
+    )
+}
+
+/// Closes, pins or unpins the panel.
+fn panel_view(action: &str) -> Read {
+    ("show-panel", json!({ "action": action }))
+}
+
+/// The output after the one that plays, as a click on its tile in the panel takes it.
+fn next_output() -> Read {
+    ("audio-output", json!({ "action": "next" }))
+}
+
+/// "Is night light on": how a switch is now.
+fn asked(what: &str) -> Read {
+    ("quiet-toggle", json!({ "what": what, "action": "get" }))
+}
+
+fn busiest_by(resource: &str) -> Read {
+    let memory = matches!(resource, "ram" | "memory");
+    figure(if memory {
+        "busiest-memory"
+    } else {
+        "busiest-cpu"
+    })
+}
+
+fn download(action: &str) -> Read {
+    ("download-status", json!({ "action": action }))
+}
+
+fn song(action: &str) -> Read {
+    ("song", json!({ "action": action }))
+}
+
+fn seek(key: &str, value: u32) -> Read {
+    let mut slots = json!({ "action": "seek" });
+    slots[key] = value.into();
+    ("song", slots)
+}
+
+fn timer_control(action: &str) -> Read {
+    ("timer-control", json!({ "action": action }))
+}
+
+/// More time on the timer: "" is one of the unit.
+fn more_time(count: &str, unit: &str) -> Option<Read> {
+    let count = match count {
+        "" | "a" | "an" | "another" => 1.0,
+        _ => match count.parse::<u32>() {
+            Ok(count) => f64::from(count),
+            Err(_) => hindi::number_word(count).or_else(|| english_number(count))?,
+        },
+    };
+    let unit_ms = match unit.chars().next() {
+        Some('h') => 3_600_000.0,
+        Some('s') => 1_000.0,
+        _ => 60_000.0,
+    };
+    let ms = (count * unit_ms).round();
+    (1_000.0..=86_400_000.0)
+        .contains(&ms)
+        .then(|| ("timer-control", json!({ "action": "add", "ms": ms as u64 })))
+}
+
+/// "Two", "twenty five".
+fn english_number(said: &str) -> Option<f64> {
+    let tokens: Vec<String> = said.split(' ').map(str::to_string).collect();
+    words::find_number(&tokens, 0)
+        .filter(|number| number.start == 0 && number.end == tokens.len())
+        .map(|number| number.value)
+}
+
+fn mic_set(said: &str) -> Option<Read> {
+    let percent = level_of(said).or_else(|| hindi::number_word(said).and_then(percentage))?;
+    Some(("mic-volume", json!({ "action": "set", "percent": percent })))
+}
+
+/// The microphone turned up or down; `by` is "" for a tenth.
+fn mic_step(way: &str, by: &str) -> Read {
+    let up = matches!(way, "up" | "increase" | "raise" | "boost");
+    let direction = if up { "up" } else { "down" };
+    let amount = by
+        .parse::<u8>()
+        .ok()
+        .filter(|by| (1..=100).contains(by))
+        .unwrap_or(10);
+    (
+        "mic-volume",
+        json!({ "action": "step", "direction": direction, "amount": amount }),
     )
 }
 
@@ -291,10 +396,12 @@ patterns! {
     SYSTEM_MONITOR = concat!("^(?:", show!(), " )?", my!(), r"system monitor$");
     MEDIA = concat!(r"^(?:", look!(), " ", my!(), r"(?:music|media|now playing|media controls|music controls|what(?:'s| is) playing|current song)|open ", my!(), r"(?:media|media controls|music controls|now playing))$");
     TIMER = concat!(r"^(?:open|bring up|pull up) ", my!(), "timer$");
+    SYSTEM_PAGE = r"^open (?:the )?system$";
+    GO_TO_PAGE = concat!("^go to ", my!(), r"(quick controls|controls|system monitor|system|timer) (?:page|tab|view)$");
 }
 
 fn pages(text: &str) -> Option<Read> {
-    if let Some(g) = groups(&PAGE_NAMED, text) {
+    if let Some(g) = groups(&PAGE_NAMED, text).or_else(|| groups(&GO_TO_PAGE, text)) {
         return Some(page(g[1]));
     }
     [
@@ -302,12 +409,216 @@ fn pages(text: &str) -> Option<Read> {
         (&PANEL, "home"),
         (&CONTROLS, "controls"),
         (&SYSTEM_MONITOR, "system"),
+        (&SYSTEM_PAGE, "system"),
         (&MEDIA, "media"),
         (&TIMER, "timer"),
     ]
     .into_iter()
     .find(|(pattern, _)| js::test(pattern, text))
     .map(|(_, name)| page(name))
+}
+
+macro_rules! notch {
+    () => {
+        r"(?:(?:the|my) )?(?:notch|panel|notch panel|beekeeper panel)"
+    };
+}
+macro_rules! switched {
+    () => {
+        r"(?:on|off|enabled)"
+    };
+}
+
+patterns! {
+    CLOSE_PANEL = concat!(r"^(?:close|hide|dismiss|collapse|shrink|minimi[sz]e) ", notch!(), "$");
+    PIN_PANEL = concat!(r"^(?:pin ", notch!(), r"|keep ", notch!(), r" (?:open|pinned))$");
+    UNPIN_PANEL = concat!(r"^(?:unpin|stop pinning) ", notch!(), "$");
+    // What Do Not Disturb hushes is the notch.
+    HUSH = r"^(?:(?:don'?t|do not) disturb(?: me)?|(?:silence|hush|mute|quiet) (?:the )?(?:notch|panel)|(?:silence|mute) (?:my |the )?notifications)$";
+    UNHUSH = r"^(?:unmute|unsilence) (?:(?:the )?(?:notch|panel)|(?:my |the )?notifications)$";
+    QUIET_MODE = r"^(?:(?:turn|switch) (on|off) quiet mode|(?:(?:turn|switch) )?quiet mode (on|off))$";
+    NIGHT_ASKED = concat!(r"^(?:is (?:the |my )?night ?light ", switched!(), r"|night ?light status)$");
+    DND_ASKED = concat!(r"^(?:is (?:do not disturb|don'?t disturb|dnd|quiet mode)(?: mode)? ", switched!(), r"|(?:do not disturb|dnd) status)$");
+    AWAKE_ASKED = concat!(r"^(?:is (?:my |the |this )?(?:pc|computer|laptop) (?:staying|being kept) awake|is (?:stay|keep) awake(?: mode)? ", switched!(), r"|(?:stay|keep) awake status)$");
+    MIC_ASKED = r"^(?:is (?:my |the )?(?:mic|microphone|mike) (?:on|off|muted|unmuted|live)|(?:mic|microphone) status)$";
+}
+
+/// Closing and pinning the panel.
+fn view(text: &str) -> Option<Read> {
+    [
+        (&CLOSE_PANEL, "close"),
+        (&PIN_PANEL, "pin"),
+        (&UNPIN_PANEL, "unpin"),
+    ]
+    .into_iter()
+    .find(|(pattern, _)| js::test(pattern, text))
+    .map(|(_, action)| panel_view(action))
+}
+
+/// The notch hushed, and how each switch is.
+fn states(text: &str) -> Option<Read> {
+    if js::test(&HUSH, text) {
+        return Some(do_not_disturb(true));
+    }
+    if js::test(&UNHUSH, text) {
+        return Some(do_not_disturb(false));
+    }
+    if let Some(g) = groups(&QUIET_MODE, text) {
+        return Some(do_not_disturb(g[1] == "on" || g[2] == "on"));
+    }
+    [
+        (&NIGHT_ASKED, "night-light"),
+        (&DND_ASKED, "do-not-disturb"),
+        (&AWAKE_ASKED, "stay-awake"),
+        (&MIC_ASKED, "mic"),
+    ]
+    .into_iter()
+    .find(|(pattern, _)| js::test(pattern, text))
+    .map(|(_, what)| asked(what))
+}
+
+macro_rules! running {
+    () => {
+        r"(?:app|program|process|application)s?"
+    };
+}
+macro_rules! taking {
+    () => {
+        r"(?:using|taking(?: up)?|eating(?: up)?|hogging|consuming)"
+    };
+}
+macro_rules! resource {
+    () => {
+        r"(?:(?:my|the|this) )?(cpu|processor|memory|ram)"
+    };
+}
+
+patterns! {
+    MOST_USED = concat!(r"^(?:(?:which|what) ", running!(), r"(?: is| are)?|what(?:'s|s| is| are)?) ", taking!(), r" (?:the )?most(?: (?:of )?(?:", resource!(), r"|(?:(?:my|the) )?(?:resources|power)))?", now!(), "$");
+    EATING = concat!(r"^(?:what(?:'s|s| is)|(?:which|what) ", running!(), r" (?:is|are)) ", taking!(), r" (?:all )?", resource!(), now!(), "$");
+    SLOWING = concat!(r"^(?:what(?:'s|s| is)|(?:which|what) ", running!(), r" (?:is|are)) slowing (?:down )?(?:my |the |this )?(?:pc|computer|laptop)(?: down)?", now!(), "$");
+    HEAVIEST = concat!(r"^(?:(?:which|what)(?:'s| is) )?(?:the |my )?(?:heaviest|busiest) ", running!(), now!(), "$");
+}
+
+/// "Which app is using the most": the busiest programs, by the processor unless memory is named.
+fn busiest(text: &str) -> Option<Read> {
+    if let Some(g) = groups(&MOST_USED, text).or_else(|| groups(&EATING, text)) {
+        return Some(busiest_by(g[1]));
+    }
+    (js::test(&SLOWING, text) || js::test(&HEAVIEST, text)).then(|| busiest_by("cpu"))
+}
+
+patterns! {
+    DOWNLOAD_STATUS = concat!(
+        r"^(?:", ask!(), my!(), r"download (?:status|progress)",
+        r"|how(?:'s| is) ", my!(), r"download(?: going| doing| coming(?: along)?)?",
+        r"|is ", my!(), r"(?:file )?download(?:ed| finished| done)?(?: done| finished| complete| over)?(?: yet)?",
+        r"|how (?:far|much) (?:is|along is) ", my!(), r"download",
+        r"|how much (?:is|has) (?:been )?downloaded",
+        r"|what(?:'s| is) (?:being )?downloading",
+        r"|is (?:anything|something) downloading",
+        r"|check ", my!(), r"download)", now!(), "$"
+    );
+    DOWNLOAD_SHOW = concat!(r"^(?:show(?: me)?|reveal) ", my!(), r"(?:current )?download(?:ing file)?$");
+}
+
+/// The files still coming into Downloads; "show my downloads" stays a file search.
+fn downloads(text: &str) -> Option<Read> {
+    if js::test(&DOWNLOAD_SHOW, text) {
+        return Some(download("show"));
+    }
+    js::test(&DOWNLOAD_STATUS, text).then(|| download("status"))
+}
+
+macro_rules! a_song {
+    () => {
+        r"(?:song|track|tune)"
+    };
+}
+
+patterns! {
+    SONG_NAME = concat!(
+        r"^(?:(?:what|which) ", a_song!(), r" is (?:this|that|playing|on)",
+        r"|what(?:'s| is) (?:this |that |the )?", a_song!(), r"(?: (?:playing|is this|called))?",
+        r"|what(?:'s| is) playing",
+        r"|name (?:this|that) ", a_song!(),
+        r"|who(?:'s| is)? (?:singing|sings)(?: this(?: ", a_song!(), r")?)?)", now!(), "$"
+    );
+    LYRICS = concat!(r"^(?:(?:(?:show(?: me)?|open|display|turn on|what are) )?(?:the )?lyrics(?: on)?|(?:show(?: me)?|what are) the lyrics (?:of|for|to) (?:this|the) ", a_song!(), ")$");
+    NO_LYRICS = r"^(?:(?:hide|turn off|close|stop) (?:the )?lyrics|(?:(?:turn|switch) )?lyrics off)$";
+    RESTART_SONG = concat!(r"^(?:(?:restart|replay) (?:this |the )?", a_song!(), r"|(?:play|start) (?:this |the )?", a_song!(), r" (?:again|over|(?:over )?(?:again )?from (?:the )?(?:start|beginning|top))|start (?:the |this )?", a_song!(), r" over)$");
+    SEEK_PERCENT = concat!(r"^(?:seek|skip|jump) (?:to )?(\d{1,3}) ?(?:%|percent)(?: (?:of|into|in) (?:the|this) ", a_song!(), r")?$");
+    SEEK_TIME = concat!(r"^(?:seek|skip|jump) to (\d{1,2}):([0-5]\d)(?: (?:of|into|in) (?:the|this) ", a_song!(), r")?$");
+    SEEK_MIDDLE = concat!(r"^(?:seek|skip|jump|go) to (?:the )?(?:middle|half ?way)(?: (?:point )?of (?:the|this) ", a_song!(), r")?$");
+    PLAYER = r"^(?:show(?: me)? (?:the )?(?:(?:music|media) )?player|go to (?:the )?(?:(?:music|media) )?player|open (?:the app that(?:'s| is) playing|what(?:'s| is) playing)|bring (?:the )?(?:(?:music|media) )?player (?:up|forward|to the front))$";
+}
+
+/// What plays: its name, its lyrics, moving in it and its player.
+fn songs(text: &str) -> Option<Read> {
+    if let Some(g) = groups(&SEEK_PERCENT, text) {
+        let percent = g[1].parse().ok().filter(|&percent| percent <= 100)?;
+        return Some(seek("percent", percent));
+    }
+    if let Some(g) = groups(&SEEK_TIME, text) {
+        let (minutes, seconds): (u32, u32) = (g[1].parse().ok()?, g[2].parse().ok()?);
+        return Some(seek("seconds", minutes * 60 + seconds));
+    }
+    if js::test(&SEEK_MIDDLE, text) {
+        return Some(seek("percent", 50));
+    }
+    [
+        (&SONG_NAME, "name"),
+        (&LYRICS, "lyrics"),
+        (&NO_LYRICS, "hide-lyrics"),
+        (&RESTART_SONG, "restart"),
+        (&PLAYER, "player"),
+    ]
+    .into_iter()
+    .find(|(pattern, _)| js::test(pattern, text))
+    .map(|(_, action)| song(action))
+}
+
+macro_rules! timer {
+    () => {
+        r"(?:(?:the|my|this) )?timer"
+    };
+}
+
+// "Stop the timer" cancels it, as the timer command reads it.
+patterns! {
+    TIMER_PAUSE = concat!(r"^(?:pause|hold|freeze) ", timer!(), "$");
+    TIMER_RESUME = concat!(r"^(?:resume|continue|unpause) ", timer!(), "$");
+    TIMER_ADD = concat!(r"^(?:add|give me) (?:another )?(?:(\d{1,3}|a|an|one|two|three|four|five|ten|fifteen) )?(?:more |extra )?(minute|min|second|sec|hour)s?(?: more)?(?: (?:to|on) ", timer!(), ")?$");
+    ONE_MORE = r"^(?:one|1|another) more minute$";
+    TIMER_RESET = concat!(r"^reset ", timer!(), "$");
+    TIMER_RESTART = concat!(r"^(?:restart ", timer!(), r"|start ", timer!(), r" (?:again|over))$");
+}
+
+fn timers(text: &str) -> Option<Read> {
+    if let Some(g) = groups(&TIMER_ADD, text) {
+        return more_time(g[1], g[2]);
+    }
+    if js::test(&ONE_MORE, text) {
+        return more_time("", "minute");
+    }
+    [
+        (&TIMER_PAUSE, "pause"),
+        (&TIMER_RESUME, "resume"),
+        (&TIMER_RESET, "reset"),
+        (&TIMER_RESTART, "restart"),
+    ]
+    .into_iter()
+    .find(|(pattern, _)| js::test(pattern, text))
+    .map(|(_, action)| timer_control(action))
+}
+
+patterns! {
+    SNIP = r"^(?:(?:take|start|grab) (?:a )?snip|snip(?: it| karo| lo)?|screen snip)$";
+}
+
+/// The snipping tool's rectangle.
+fn snip(text: &str) -> Option<Read> {
+    js::test(&SNIP, text).then(|| ("snip", json!({})))
 }
 
 macro_rules! kind {
@@ -317,6 +628,7 @@ macro_rules! kind {
 }
 
 patterns! {
+    NEXT_OUTPUT = r"^(?:next|cycle(?: through)?|switch|change|swap|toggle) (?:(?:the|my) )?(?:(?:audio|sound) (?:output|device|output device)s?|output(?: device)?s?|speaker output)$";
     OUTPUT_TO = concat!(r"^(?:switch|change|move|set|send|route|put|swap) ", the!(), r"(?:audio|sound|sound output|audio output|speaker output|output|output device|audio device|sound device|playback device) (?:to|over to|onto|through|on) ", the!(), r"(.+)$");
     SWITCH_TO = concat!(r"^(?:switch|change|swap)(?: over)? to ", the!(), kind!(), "$");
     USE = concat!(r"^use ", the!(), r"(?:(\S+(?: \S+){0,2}) )?", kind!(), r"(?: (?:instead|for (?:audio|sound)|for output|as (?:the )?output))?$");
@@ -345,6 +657,9 @@ fn device_name(said: &str) -> Option<&str> {
 }
 
 fn outputs(text: &str) -> Option<Read> {
+    if js::test(&NEXT_OUTPUT, text) {
+        return Some(next_output());
+    }
     if js::test(&OUTPUTS, text) || js::test(&WHICH_OUTPUT, text) {
         return Some(("audio-output", json!({ "action": "list" })));
     }
@@ -426,9 +741,9 @@ const NOT_IN_APPS: &[&str] = &[
     "current", "default", "full", "global", "half", "highest", "lowest", "main", "master", "max", "maximum", "min",
     "minimum", "overall", "percent", "zero",
     "ad", "ads", "alarm", "alarms", "audio", "beekeeper", "brightness", "call", "computer", "earbuds", "earphones",
-    "headphones", "headset", "laptop", "meeting", "mic", "microphone", "mike", "minute", "minutes", "notification",
-    "notifications", "pc", "reminder", "reminders", "sound", "sounds", "speaker", "speakers", "system", "tab", "tabs",
-    "timer", "timers", "volume",
+    "headphones", "headset", "laptop", "meeting", "mic", "microphone", "mike", "minute", "minutes", "notch",
+    "notification", "notifications", "panel", "pc", "reminder", "reminders", "sound", "sounds", "speaker", "speakers",
+    "system", "tab", "tabs", "timer", "timers", "volume",
     "aap", "ab", "abhi", "apna", "aur", "awaaz", "badhao", "band", "bas", "batao", "chalu", "chup", "dheere",
     "dikhao", "hai", "hamara", "ise", "isko", "ka", "kam", "karao", "karo", "karwao", "khud", "kitna", "ko", "koi",
     "kholo", "kya", "lagao", "mein", "mera", "mujhe", "pe", "sab", "sabhi", "thoda", "toh", "tu", "tum", "usko",
@@ -630,6 +945,43 @@ fn get_level(text: &str) -> Option<Read> {
         })
 }
 
+macro_rules! mic {
+    () => {
+        r"(?:(?:my|the) )?(?:mic|microphone|mike)"
+    };
+}
+macro_rules! gain {
+    () => {
+        r"(?:(?:'s)? (?:volume|level|gain))"
+    };
+}
+
+patterns! {
+    MIC_SET = concat!(r"^(?:(?:set|change|put|turn|make) )?", mic!(), r"(?:", gain!(), r"(?: (?:to|at))?| (?:to|at)) (.+)$");
+    MIC_SET_OF = concat!(r"^(?:set|change|put|turn) (?:the )?(?:volume|level) (?:of|on) ", mic!(), r" (?:to|at) (.+)$");
+    MIC_TURN = concat!("^", turn!(), r" (up|down) ", mic!(), gain!(), "?", by!(), "$");
+    MIC_TURNED_WAY = concat!("^", turn!(), " ", mic!(), gain!(), r"? (up|down)", a_bit!(), by!(), "$");
+    MIC_RAISE = concat!("^", raising!(), " ", mic!(), gain!(), by!(), "$");
+    MIC_WAY = concat!("^", mic!(), gain!(), r"? (up|down)", by!(), "$");
+    MIC_LEVEL = concat!("^", ask!(), mic!(), gain!(), "$");
+}
+
+/// The microphone's own level.
+fn mic_level(text: &str) -> Option<Read> {
+    if let Some(g) = groups(&MIC_SET, text).or_else(|| groups(&MIC_SET_OF, text))
+        && let Some(read) = mic_set(g[1])
+    {
+        return Some(read);
+    }
+    let found = [&MIC_TURN, &MIC_RAISE, &MIC_TURNED_WAY, &MIC_WAY]
+        .into_iter()
+        .find_map(|pattern| groups(pattern, text));
+    if let Some(g) = found {
+        return Some(mic_step(g[1], g[2]));
+    }
+    js::test(&MIC_LEVEL, text).then(|| ("mic-volume", json!({ "action": "get" })))
+}
+
 // Hindi and Hinglish
 
 /// A word and the ways that it is also written or said (`fold` leaves nukta out of both).
@@ -666,10 +1018,22 @@ const SPELLINGS: &[(&str, &str)] = &[
     ("edge", "एज"), ("firefox", "फ़ायरफ़ॉक्स फायरफाक्स"), ("brave", "ब्रेव"), ("vlc", "वीएलसी"), ("steam", "स्टीम"),
     ("zoom", "ज़ूम"), ("teams", "टीम्स"), ("whatsapp", "व्हाट्सएप वॉट्सऐप वाट्सएप व्हाट्सऐप"), ("telegram", "टेलीग्राम"),
     ("youtube", "यूट्यूब"), ("slack", "स्लैक"), ("skype", "स्काइप"), ("obs", "ओबीएस"), ("netflix", "नेटफ्लिक्स"),
+    ("pause", "पॉज़ पॉज पौज"), ("resume", "रिज्यूम रिज़्यूम"), ("reset", "रीसेट रिसेट"), ("restart", "रीस्टार्ट रिस्टार्ट"),
+    ("dobara", "dubara doobara दोबारा दुबारा"), ("shuru", "shuroo शुरू"), ("phir", "fir फिर"), ("se", "से"),
+    ("wapas", "waapas वापस"), ("minute", "minat मिनट मिनिट"), ("ek", "एक"), ("jodo", "jod जोड़ो जोड़"),
+    ("pin", "पिन"), ("unpin", "अनपिन"), ("hatao", "हटाओ"), ("hata", "हटा"), ("chhupao", "chupao chhipao छुपाओ छिपाओ"),
+    ("khula", "khulla खुला"), ("kaun", "kon कौन"), ("sa", "सा"), ("kaunsa", "konsa कौनसा"), ("ye", "yeh ये यह"),
+    ("is", "iss इस"), ("chal", "चल"), ("baj", "बज"), ("naam", "nam नाम"), ("gaa", "ga गा"), ("bol", "बोल"),
+    ("lyrics", "लिरिक्स"), ("singer", "सिंगर"), ("player", "प्लेयर"), ("bajao", "बजाओ"), ("sunao", "सुनाओ"),
+    ("sabse", "सबसे"), ("app", "ऐप एप"), ("heavy", "bhaari भारी"), ("kha", "खा"), ("slow", "स्लो"),
+    ("download", "डाउनलोड"), ("hua", "हुआ"), ("file", "फ़ाइल फाइल"), ("status", "स्टेटस"), ("wala", "wali wale वाला वाली वाले"),
+    ("pareshan", "pareshaan परेशान"), ("notifications", "notification नोटिफ़िकेशन नोटिफिकेशन"), ("badlo", "बदलो"),
+    ("badal", "बदल"), ("output", "आउटपुट"), ("device", "डिवाइस"), ("change", "चेंज"), ("audio", "ऑडियो ओडियो"),
+    ("snip", "स्निप"), ("lo", "लो"),
 ];
 
 /// Words that are one: "जी पी यू" is a gpu, and "kar do" is karo.
-const PHRASES: [(&str, &str); 16] = [
+const PHRASES: [(&str, &str); 22] = [
     (" ji pi yu ", " gpu "),
     (" si pi yu ", " cpu "),
     (" vi ram ", " vram "),
@@ -686,6 +1050,12 @@ const PHRASES: [(&str, &str); 16] = [
     (" badha do ", " badhao "),
     (" laga do ", " lagao "),
     (" chala do ", " chalao "),
+    (" badal do ", " badlo "),
+    (" hata do ", " hatao "),
+    (" jodo do ", " jodo "),
+    (" suna do ", " sunao "),
+    (" baja do ", " bajao "),
+    (" kaun sa ", " kaunsa "),
 ];
 
 /// Said before or after a request, and asking nothing.
@@ -784,8 +1154,8 @@ patterns! {
     VRAM_KITNA = concat!("^", mera!(), r"(?:vram(?: ka usage)? (?:kitna(?: use ho raha| bacha| khali| free| bhara)?(?: hai)?|batao|dikhao)|kitna vram(?: use ho raha| bacha| khali| free)?(?: hai)?)$");
     KA_SPEED = concat!("^", mera!(), r"(?:network|internet|net|download|upload)(?: ka)? speed(?: kya| kitna)?(?: hai)?(?: batao| dikhao)?$");
     KITNA_WATT = concat!("^", mera!(), r"gpu kitna watt (?:le|use kar) raha(?: hai)?$");
-    PAGE_DIKHAO = concat!("^", mera!(), r"(media|system monitor|quick controls|controls|home|panel|notch)(?: wala)?(?: page)? (?:dikhao|kholo)$");
-    NAMED_PAGE = concat!("^", mera!(), r"(system|timer|music|gaana)(?: wala)? page (?:dikhao|kholo)$");
+    PAGE_DIKHAO = concat!("^", mera!(), r"(media|system monitor|system|quick controls|controls|home|panel|notch)(?: wala)?(?: (?:page|tab))? (?:dikhao|kholo)$");
+    NAMED_PAGE = concat!("^", mera!(), r"(system|timer|music|gaana)(?: wala)? (?:page|tab) (?:dikhao|kholo)$");
     MUSIC_DIKHAO = concat!("^", mera!(), r"(music|gaana) dikhao$");
     TIMER_KHOLO = concat!("^", mera!(), r"(timer) kholo$");
     DEVICE_PE = concat!(r"^(?:(?:awaaz|audio|sound|output)(?: ko)? )?", hindi_device!(), r" (?:pe|mein) (?:switch karo|switch|karo|chalao|bhejo|lagao|daalo)$");
@@ -795,6 +1165,124 @@ patterns! {
     APP_SOUND_STATE = r"^(.+?)(?: ka| ko)? (?:awaaz|volume|sound) (?:(band|mute)|(chalu|on|unmute))(?: karo)?$";
     APP_SOUND_STEP = r"^(.+?)(?: ka| ko)? (?:awaaz|volume|sound)(?: thoda| aur| thoda aur)? (?:(kam|dheere)|(badhao|tez|zyada))(?: karo)?$";
     APP_SOUND_SET = r"^(.+?)(?: ka| ko)? (?:awaaz|volume|sound) (\S+?)(?: ?%| percent)?(?: pe| tak)?(?: karo| rakho| set karo)?$";
+}
+
+// `canonical` writes "kaun sa" as "kaunsa".
+patterns! {
+    CLOSE_KARO = r"^(?:notch|panel)(?: ko)? (?:band karo|hatao|chhupao)$";
+    PIN_KARO = r"^(?:notch|panel)(?: ko)? (?:(pin|khula rakho)|(unpin))(?: karo)?$";
+    PARESHAN_MAT = r"^(?:mujhe )?(?:pareshan|disturb) mat karo$";
+    NOTICES_KARO = r"^notifications(?: ko)? (?:(band|mute)|(chalu|on|unmute))(?: karo)?$";
+    NIGHT_POOCHO = r"^(?:kya )?night ?light (?:on|chalu|off|band) hai(?: kya)?$";
+    DND_POOCHO = r"^(?:kya )?(?:do not disturb|dnd)(?: mode)? (?:on|chalu|off|band) hai(?: kya)?$";
+    MIC_POOCHO = concat!(r"^(?:kya )?", mera!(), r"(?:mic|microphone) (?:on|chalu|off|band|mute) hai(?: kya)?$");
+    SABSE_APP = r"^sabse (?:zyada )?(?:heavy|busy) (?:app|program)(?: kaunsa)?(?: hai)?$";
+    SABSE_ZYADA = r"^(?:kaunsa app )?sabse zyada (cpu|ram|memory)(?: ka use)?(?: kaun)? (?:le|kha|use kar) raha(?: hai)?$";
+    SLOW_KAUN = r"^(?:kaunsa app|kaun) (?:pc|computer|laptop)(?: ko)? slow kar raha(?: hai)?$";
+    DOWNLOAD_HUA = concat!("^", mera!(), r"(?:file )?download (?:kitna (?:hua|ho gaya|bacha)(?: hai)?|ho (?:gaya|raha)(?: hai)?(?: kya)?|status)$");
+    DOWNLOAD_DIKHAO = concat!("^", mera!(), r"download (?:wala )?file dikhao$");
+    KAUNSA_GAANA = r"^(?:ye )?kaunsa gaana(?: (?:hai|(?:chal|baj) raha(?: hai)?))?$";
+    GAANE_KA_NAAM = r"^(?:(?:is|ye) )?gaana ka naam(?: kya)?(?: hai| batao)?$";
+    KAUN_GAA = r"^(?:ye )?(?:kaun gaa raha(?: hai)?|singer kaun(?: hai)?)$";
+    BOL = r"^(?:(?:(?:is|ye) )?gaana ka )?(?:lyrics|bol) (?:(dikhao|on karo|chalu karo)|(band karo|hatao|off karo))$";
+    SHURU_SE = r"^(?:ye )?gaana (?:shuru se|dobara|phir se)(?: (?:chalao|bajao|sunao|karo))?$";
+    PLAYER_DIKHAO = r"^(?:music )?player dikhao$";
+    TIMER_PAUSE_KARO = r"^(?:mera )?timer(?: ko)? pause(?: karo)?$";
+    TIMER_WAPAS = r"^(?:mera )?timer(?: ko)? (?:resume|continue|wapas chalu|phir chalu|phir se chalu)(?: karo)?$";
+    TIMER_RESET_KARO = r"^(?:mera )?timer(?: ko)? reset(?: karo)?$";
+    TIMER_DOBARA = r"^(?:mera )?timer(?: ko)? (?:restart|dobara shuru|phir se shuru|dobara chalu)(?: karo)?$";
+    AUR_MINUTE = r"^(?:(?:mera )?timer (?:mein|pe) )?(?:(\S+) (minute|second) (?:aur|aur do|badhao|jodo|add karo)|(?:aur (\S+)|(\S+) aur) (minute|second))$";
+    MIC_AWAAZ_STEP = concat!("^", mera!(), r"(?:mic|microphone)(?: ka)? (?:awaaz|volume|sound)(?: thoda| aur| thoda aur)? (?:(kam|dheere)|(badhao|tez|zyada))(?: karo)?$");
+    MIC_AWAAZ_SET = concat!("^", mera!(), r"(?:mic|microphone)(?: ka)? (?:awaaz|volume) (\S+?)(?: ?%| percent)?(?: pe| tak)?(?: karo| rakho| set karo)?$");
+    OUTPUT_BADLO = r"^(?:(?:(?:audio|sound) (?:output|device)|output)(?: ko)? (?:badlo|change karo|switch karo)|speakers badlo)$";
+}
+
+fn hindi_view(text: &str) -> Option<Read> {
+    if js::test(&CLOSE_KARO, text) {
+        return Some(panel_view("close"));
+    }
+    let g = groups(&PIN_KARO, text)?;
+    Some(panel_view(if g[2].is_empty() { "pin" } else { "unpin" }))
+}
+
+fn hindi_states(text: &str) -> Option<Read> {
+    if js::test(&PARESHAN_MAT, text) {
+        return Some(do_not_disturb(true));
+    }
+    if let Some(g) = groups(&NOTICES_KARO, text) {
+        return Some(do_not_disturb(g[2].is_empty()));
+    }
+    [
+        (&NIGHT_POOCHO, "night-light"),
+        (&DND_POOCHO, "do-not-disturb"),
+        (&MIC_POOCHO, "mic"),
+    ]
+    .into_iter()
+    .find(|(pattern, _)| js::test(pattern, text))
+    .map(|(_, what)| asked(what))
+}
+
+fn hindi_busiest(text: &str) -> Option<Read> {
+    if let Some(g) = groups(&SABSE_ZYADA, text) {
+        return Some(busiest_by(g[1]));
+    }
+    (js::test(&SABSE_APP, text) || js::test(&SLOW_KAUN, text)).then(|| busiest_by("cpu"))
+}
+
+fn hindi_downloads(text: &str) -> Option<Read> {
+    if js::test(&DOWNLOAD_DIKHAO, text) {
+        return Some(download("show"));
+    }
+    js::test(&DOWNLOAD_HUA, text).then(|| download("status"))
+}
+
+fn hindi_songs(text: &str) -> Option<Read> {
+    if let Some(g) = groups(&BOL, text) {
+        let action = if g[1].is_empty() {
+            "hide-lyrics"
+        } else {
+            "lyrics"
+        };
+        return Some(song(action));
+    }
+    [
+        (&KAUNSA_GAANA, "name"),
+        (&GAANE_KA_NAAM, "name"),
+        (&KAUN_GAA, "name"),
+        (&SHURU_SE, "restart"),
+        (&PLAYER_DIKHAO, "player"),
+    ]
+    .into_iter()
+    .find(|(pattern, _)| js::test(pattern, text))
+    .map(|(_, action)| song(action))
+}
+
+fn hindi_timers(text: &str) -> Option<Read> {
+    if let Some(g) = groups(&AUR_MINUTE, text) {
+        let count = [g[1], g[3], g[4]]
+            .into_iter()
+            .find(|count| !count.is_empty())?;
+        let unit = if g[2].is_empty() { g[5] } else { g[2] };
+        return more_time(count, unit);
+    }
+    [
+        (&TIMER_PAUSE_KARO, "pause"),
+        (&TIMER_WAPAS, "resume"),
+        (&TIMER_RESET_KARO, "reset"),
+        (&TIMER_DOBARA, "restart"),
+    ]
+    .into_iter()
+    .find(|(pattern, _)| js::test(pattern, text))
+    .map(|(_, action)| timer_control(action))
+}
+
+fn hindi_mic_level(text: &str) -> Option<Read> {
+    if let Some(g) = groups(&MIC_AWAAZ_STEP, text) {
+        let way = if g[1].is_empty() { "up" } else { "down" };
+        return Some(mic_step(way, ""));
+    }
+    let g = groups(&MIC_AWAAZ_SET, text)?;
+    mic_set(g[1])
 }
 
 fn hindi_toggles(text: &str) -> Option<Read> {
@@ -837,6 +1325,9 @@ fn hindi_pages(text: &str) -> Option<Read> {
 }
 
 fn hindi_outputs(text: &str) -> Option<Read> {
+    if js::test(&OUTPUT_BADLO, text) {
+        return Some(next_output());
+    }
     let g = groups(&DEVICE_PE, text).or_else(|| groups(&DEVICE_USE, text))?;
     Some(output(g[1]))
 }

@@ -22,6 +22,8 @@ patterns! {
     SHUT_APP = r"(?i)^shut\s+(?!(?:down|it|this|that|everything|(?:the\s+)?(?:music|sound))\b)(.+?)\s+down$";
     PREVIOUS = r"(?i)^go\s+back\s+(?:to\s+)?(?:the\s+)?(?:previous|last)\s+(?:song|track|video)$";
     ON_THE_TIMER = r"(?i)^(?:give\s+me|put)\s+(.+?)\s+on\s+(?:the|a|my)\s+timer$";
+    // "10 minute tea timer": the timer command reads the words in another order.
+    NAMED_TIMER = r"(?i)^(?:(?:a|an)\s+)?((?:\d{1,4}|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty\s+five|forty|sixty)[\s-]*(?:seconds?|secs?|minutes?|mins?|hours?|hrs?))\s+(?!(?:ka|ki|ke)\s)(.+?)\s+timer$";
     DONT_FORGET = r"(?i)^(?:don'?t|do\s+not)\s+let\s+me\s+forget\s+to\s+(.+)$";
     DYING = r"(?i)^(?:is\s+(?:my|the)\s+(?:laptop|pc|computer|battery)\s+(?:about\s+to\s+die|dying|running\s+(?:low|out)|almost\s+(?:dead|empty))|how\s+long\s+(?:will|can)\s+(?:my|the)\s+(?:laptop|battery)\s+last)$";
     THE_SOUND = r"(?i)^(?:(?:turn|switch)\s+(?:the\s+)?sound\s+(up|down)|(?:turn|switch)\s+(up|down)\s+(?:the\s+)?sound|(lower|reduce|decrease|raise|increase)\s+(?:the\s+)?sound|sound\s+(up|down))(?:\s+(?:a\s+(?:bit|little)|a\s+notch))?$";
@@ -79,6 +81,9 @@ fn rephrased(words: &str) -> Option<String> {
     }
     if let Some(time) = part(&ON_THE_TIMER) {
         return Some(format!("set a timer for {time}"));
+    }
+    if let Some(found) = js::captures(&NAMED_TIMER, words) {
+        return Some(format!("set a {} {} timer", found[1]?, found[2]?));
     }
     if let Some(task) = part(&DONT_FORGET) {
         return Some(format!("remind me to {task}"));
