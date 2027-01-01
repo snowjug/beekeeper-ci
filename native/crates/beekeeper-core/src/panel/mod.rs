@@ -32,7 +32,7 @@ pub enum Page {
 }
 
 /// What the app tells the glass. A section of a page that is not open is None: it is not sampled.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Snapshot {
     /// The picks, in the person's order (at most four): large on Home.
     pub cards: Vec<Card>,
