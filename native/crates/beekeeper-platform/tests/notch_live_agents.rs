@@ -60,7 +60,8 @@ mod live {
     const OWN_CONSOLE: u32 = 0x0000_0010;
     /// An unassigned key: pressed while Alt is held, its release opens no window's menu.
     const MASK_KEY: u8 = 0xE8;
-    const SOON: Duration = Duration::from_secs(15);
+    /// Generous: a CI runner starts PowerShell slowly, and success never waits for it.
+    const SOON: Duration = Duration::from_secs(30);
 
     pub fn main() -> ExitCode {
         let args: Vec<String> = std::env::args().skip(1).collect();
@@ -1472,9 +1473,19 @@ mod live {
         *mut *mut c_char,
     ) -> i32;
 
+    type Close = unsafe extern "system" fn(*mut c_void) -> i32;
+
     struct Database {
         db: *mut c_void,
         exec: Exec,
+        close: Close,
+    }
+
+    impl Drop for Database {
+        fn drop(&mut self) {
+            // SAFETY: opened by `create`, closed once; then its folder can go.
+            unsafe { (self.close)(self.db) };
+        }
     }
 
     impl Database {
@@ -1490,13 +1501,16 @@ mod live {
                 unsafe { GetProcAddress(module, name.as_ptr()) }.expect("a symbol")
             };
             // SAFETY: the signatures of SQLite's C API, which winsqlite3 exports.
-            let (open, exec) = unsafe {
+            let (open, exec, close) = unsafe {
                 (
                     std::mem::transmute::<unsafe extern "system" fn() -> isize, Open>(symbol(
                         b"sqlite3_open_v2\0",
                     )),
                     std::mem::transmute::<unsafe extern "system" fn() -> isize, Exec>(symbol(
                         b"sqlite3_exec\0",
+                    )),
+                    std::mem::transmute::<unsafe extern "system" fn() -> isize, Close>(symbol(
+                        b"sqlite3_close\0",
                     )),
                 )
             };
@@ -1505,7 +1519,7 @@ mod live {
             // SAFETY: a path that ends in a nul, and a place for the handle (SQLITE_OPEN_READWRITE | CREATE).
             let code = unsafe { open(name.as_ptr(), &mut db, 6, null()) };
             assert_eq!(code, 0, "cannot make the database");
-            let database = Database { db, exec };
+            let database = Database { db, exec, close };
             database.run("PRAGMA journal_mode=WAL");
             database
         }
