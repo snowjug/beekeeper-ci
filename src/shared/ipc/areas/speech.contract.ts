@@ -35,7 +35,8 @@ export interface SynthesizeResult {
   sampleRate: number;
   data: ArrayBuffer;
   durationMs: number;
-  engine: 'natural' | 'elevenlabs';
+  /** `azure` comes from the Rust app only: the Electron app's Azure voice is spoken by its page. */
+  engine: 'natural' | 'elevenlabs' | 'azure';
   lang: 'en' | 'hi';
   /** Milliseconds the synthesis took (for latency tracking). */
   elapsedMs: number;
@@ -45,10 +46,13 @@ export interface TranscribeResult {
   text: string;
   /** Language Whisper decoded in ('en', 'hi', ...). */
   lang: string;
-  model: 'small' | 'base';
+  /** `azure` comes from the Rust app only. */
+  model: 'small' | 'base' | 'azure';
   durationMs: number;
   /** Length of the recording in milliseconds. */
   audioMs: number;
+  /** What the Rust app tells the user when Whisper read it in place of Azure. */
+  notice?: string;
 }
 
 const packId = z.enum(SPEECH_PACK_IDS);

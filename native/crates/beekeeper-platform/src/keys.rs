@@ -1,6 +1,6 @@
-//! The user's own keys for models, in the system's store (the Credential Manager on Windows, the Keychain on macOS, else
-//! a file that only its user reads), each with the origin of the address it was saved for: one that was changed, in the
-//! settings or in their file, is not sent the key (as the Electron app's `secureKeys` does).
+//! The user's own keys for models and cloud speech, in the system's store (the Credential Manager on Windows, the
+//! Keychain on macOS, else a file that only its user reads), each with the origin of the address it was saved for: one
+//! that was changed, in the settings or in their file, is not sent the key (as the Electron app's `secureKeys` does).
 
 use std::path::{Path, PathBuf};
 use std::{fs, io};

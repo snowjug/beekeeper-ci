@@ -126,6 +126,7 @@ export const DEFAULT_SECTION: SettingsPage = 'general';
 
 /** The pages that the Rust app has, so far (native/app/src/preferences.rs lists the same). */
 const NATIVE_PAGES: ReadonlySet<SettingsPage> = new Set<SettingsPage>([
+  'dashboard',
   'general',
   'voice',
   'hotkeys',
@@ -135,7 +136,9 @@ const NATIVE_PAGES: ReadonlySet<SettingsPage> = new Set<SettingsPage>([
   'tools',
   'ai',
   'memory',
+  'workflows',
   'privacy',
+  'doctor',
   'guardian',
   'updates',
   'about',

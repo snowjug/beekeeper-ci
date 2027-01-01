@@ -195,8 +195,8 @@ pub trait Platform {
     fn model_pending(&self, _settings: &Value) -> Option<String> {
         None
     }
-    /// Writes down what a model had done, or asked to do (when, which command and Guardian's say; never its words), before
-    /// it is done; false when that could not be written, and the step is then not done.
+    /// Writes down what a model or a saved workflow did, or asked to do, in Guardian's audit log before it is done
+    /// (`audit::step_records`); false when that could not be written, and the step is then not done.
     fn record_model_step(&self, _step: &Value) -> bool {
         true
     }
@@ -393,6 +393,8 @@ pub trait Platform {
     fn ask_to_run(&self, _question: &str, _steps: &str) -> bool {
         false
     }
+    /// A saved workflow's run (`workflow_page::run_record`), for the history that the Electron app keeps.
+    fn record_workflow_run(&self, _run: &Value) {}
     /// The user's folders that a file search looks in, and the places that it never looks into.
     fn user_files(&self) -> Files {
         Files::default()

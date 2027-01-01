@@ -106,6 +106,8 @@ export class WhisperRecognitionSession {
       known?: () => Promise<unknown>;
       /** The loudness above which the end-of-speech detector takes a sound for speech. */
       threshold?: () => number;
+      /** False: nothing is read at a pause, as what is read is sent to a paid service. */
+      readAhead?: boolean;
     } = {},
   ) {}
 
@@ -126,6 +128,7 @@ export class WhisperRecognitionSession {
    * when nothing more was said. One at a time, so that a sentence with pauses never queues readings before the last one.
    */
   anticipate(): void {
+    if (this.options.readAhead === false) return;
     const speech = this.speechSeconds();
     if (this.closed || this.reading || !Number.isFinite(speech) || this.seconds > MAX_AHEAD) return;
     const audio = this.audio();

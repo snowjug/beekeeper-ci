@@ -157,28 +157,8 @@ function AutonomyGroup() {
   );
 }
 
-/**
- * The Rust app's model acts through Guardian: the level of autonomy and the rules for apps hold for it, as do read-only
- * mode, the microphone switch and, for pictures, the cover switch.
- */
-export function GuardianSection() {
-  if (!inNativeApp()) return <AgentGuardian />;
-  return (
-    <SectionPage section="guardian">
-      <AutonomyGroup />
-      <ReadOnlyGroup />
-      <MicrophoneSwitchGroup />
-      <CoverGroup />
-      <AppRulesGroup />
-      <PrivateGroup />
-    </SectionPage>
-  );
-}
-
-function AgentGuardian() {
+function StopGroup() {
   const controller = useController();
-  const { guardian } = useView();
-  const setGuardian = useSetter('guardian');
 
   const stopNow = async (): Promise<void> => {
     const result = await controller.run('Could not stop', (bridge) =>
@@ -208,6 +188,44 @@ function AgentGuardian() {
       tone: 'success',
     });
   };
+
+  return (
+    <SettingsGroup
+      title="Emergency stop"
+      more="Esc and the stop command do the same: they end everything that is running for you, at once, without asking a model."
+    >
+      <SettingRow label="Stop everything now" description="Esc does the same.">
+        <Button size="sm" variant="danger" icon="stop" onClick={() => void stopNow()}>
+          Stop now
+        </Button>
+      </SettingRow>
+    </SettingsGroup>
+  );
+}
+
+/**
+ * The Rust app's model acts through Guardian: the level of autonomy and the rules for apps hold for it, as do read-only
+ * mode, the microphone switch and, for pictures, the cover switch. What it does is on the audit log.
+ */
+export function GuardianSection() {
+  if (!inNativeApp()) return <AgentGuardian />;
+  return (
+    <SectionPage section="guardian">
+      <AutonomyGroup />
+      <ReadOnlyGroup />
+      <MicrophoneSwitchGroup />
+      <CoverGroup />
+      <AppRulesGroup />
+      <StopGroup />
+      <PrivateGroup />
+      <AuditGroup />
+    </SectionPage>
+  );
+}
+
+function AgentGuardian() {
+  const { guardian } = useView();
+  const setGuardian = useSetter('guardian');
 
   return (
     <SectionPage section="guardian">
@@ -266,16 +284,7 @@ function AgentGuardian() {
 
       <PreviewGroup />
 
-      <SettingsGroup
-        title="Emergency stop"
-        more="Esc and the stop command do the same: they end everything that is running for you, at once, without asking a model."
-      >
-        <SettingRow label="Stop everything now" description="Esc does the same.">
-          <Button size="sm" variant="danger" icon="stop" onClick={() => void stopNow()}>
-            Stop now
-          </Button>
-        </SettingRow>
-      </SettingsGroup>
+      <StopGroup />
 
       <PrivateGroup />
 

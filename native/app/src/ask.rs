@@ -15,12 +15,17 @@ use tauri::{AppHandle, Manager};
 
 use crate::desk::{self, Desk};
 use crate::focus_mode;
+use crate::guardian_page;
 use crate::latency;
 use crate::preferences;
 use crate::shell::{self, ASSISTANT, Shell};
 
 /// Answers with the app's machine; `ticket` ends what runs, its helpers too.
-fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machine) -> T) -> T {
+pub(crate) fn with_machine<T>(
+    app: &AppHandle,
+    ticket: &Ticket,
+    answer: impl FnOnce(&Machine) -> T,
+) -> T {
     let zone_name = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
     latency::reached("zone");
     let platform = app.state::<SystemPlatform>();
@@ -197,7 +202,10 @@ fn memory(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, String
 /// The channels of `ipc_slow`, already allowed for the window.
 pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, String> {
     Ok(match channel {
-        "assistant:submit" => submit(app, input)?,
+        "assistant:submit" => {
+            let _running = guardian_page::heard(app, input);
+            submit(app, input)?
+        }
         channel if channel.starts_with("memory:") => memory(app, channel, input)?,
         "assistant:cancelTimer" => {
             let id = input["id"]
@@ -211,6 +219,7 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
             json!(cancelled)
         }
         "assistant:confirm" => {
+            let _running = guardian_page::running(app);
             let id = input["confirmId"]
                 .as_str()
                 .ok_or("Invalid input for assistant:confirm")?;

@@ -1,4 +1,5 @@
-//! Whether something to be done follows a "then": `stepFollows` of `src/shared/hive/intent.ts`.
+//! Whether something to be done follows a "then", and whether a request is in several steps: `stepFollows`,
+//! `inSeveralSteps` and `wantsAction` of `src/shared/hive/intent.ts`.
 
 use std::sync::LazyLock;
 
@@ -63,6 +64,86 @@ const DESKTOP: &[&str] = &[
 const CLICK_KINDS: &[&str] = &["double", "triple", "single", "left", "right", "middle"];
 const CLICKS: &[&str] = &["click", "tap"];
 
+const QUESTIONS: &[&str] = &[
+    "what",
+    "what's",
+    "whats",
+    "who",
+    "whom",
+    "whose",
+    "why",
+    "how",
+    "when",
+    "where",
+    "which",
+    "is",
+    "are",
+    "was",
+    "were",
+    "do",
+    "does",
+    "did",
+    "explain",
+    "define",
+    "describe",
+    "translate",
+];
+
+/// Where a screen step is done, said first: "in Edge click the address bar".
+const PLACES: &[&str] = &["in", "inside", "on", "within"];
+/// How far into a request the verb may come after such a word.
+const MAX_WORDS_TO_VERB: usize = 6;
+
+const SCREEN_THINGS: &[&str] = &["screen", "window", "desktop", "monitor", "display"];
+/// The things on a screen that "this window" or "my screen" means.
+const ON_SCREEN: &[&str] = &[
+    "screen",
+    "window",
+    "page",
+    "webpage",
+    "tab",
+    "desktop",
+    "display",
+    "monitor",
+    "dialog",
+    "app",
+    "application",
+    "site",
+    "website",
+];
+const THIS_ONE: &[&str] = &["this", "that", "my", "current", "active"];
+const SUMMING: &[&str] = &["summarise", "summarize", "recap"];
+/// The parts of an app that a person points at.
+const PARTS: &[&str] = &[
+    "button",
+    "buttons",
+    "menu",
+    "menus",
+    "field",
+    "fields",
+    "icon",
+    "icons",
+    "tab",
+    "tabs",
+    "link",
+    "links",
+    "checkbox",
+    "checkboxes",
+    "option",
+    "options",
+    "control",
+    "controls",
+    "toolbar",
+    "dropdown",
+    "textbox",
+    "slider",
+];
+
+static SEQUENCE: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r"(?<![A-Za-z0-9_])(?:and then|then|after that|afterwards|after which|next)(?![A-Za-z0-9_])",
+    )
+});
 static STEPS_APART: LazyLock<Regex> = LazyLock::new(|| {
     regex(r"(?<![A-Za-z0-9_])(?:and then|then|after that|afterwards|after which)(?![A-Za-z0-9_])")
 });
@@ -126,4 +207,120 @@ pub(super) fn step_follows(text: &str) -> bool {
         .find_iter(&lower)
         .filter_map(Result::ok)
         .any(|apart| is_step(without_filler(&words_of(&lower[apart.end()..])), 0))
+}
+
+/// "this window", "my screen", "the current page"; with `plain_the`, "the page" too.
+fn about_this_screen(words: &[String], plain_the: bool) -> bool {
+    words.iter().enumerate().any(|(at, word)| {
+        let word = word.as_str();
+        let next = word_at(words, at + 1);
+        let after = word_at(words, at + 2);
+        let this = (THIS_ONE.contains(&word) || (plain_the && word == "the"))
+            && (ON_SCREEN.contains(&next)
+                || (matches!(next, "current" | "active") && ON_SCREEN.contains(&after)));
+        // "what is on the screen": the screen itself is one.
+        let the_screen = matches!(word, "on" | "in")
+            && next == "the"
+            && matches!(after, "screen" | "desktop" | "monitor" | "display");
+        this || the_screen
+    })
+}
+
+/// A request about what is on the screen, to be shown on it or to be guided through an app.
+fn asks_about_screen(words: &[String]) -> bool {
+    let first = word_at(words, 0);
+    let second = word_at(words, 1);
+    if first.is_empty() {
+        return false;
+    }
+    if SUMMING.contains(&first) || (first == "sum" && second == "up") {
+        return about_this_screen(words, true);
+    }
+    let guided = (first == "walk" && second == "me" && word_at(words, 2) == "through")
+        || (first == "guide" && second == "me");
+    let points_at_part = words.iter().any(|word| PARTS.contains(&word.as_str()));
+    if guided || (matches!(first, "highlight" | "point") && points_at_part) {
+        return true;
+    }
+    QUESTIONS.contains(&first)
+        && (about_this_screen(words, false) || (first == "where" && points_at_part))
+}
+
+/// Whether a request asks for something to be done, and is no question or chat.
+fn wants_action(text: &str) -> bool {
+    let all = words_of(text);
+    let words = without_filler(&all);
+    let first = word_at(words, 0);
+    if first.is_empty() {
+        return false;
+    }
+    if first == "describe" && words.iter().any(|w| SCREEN_THINGS.contains(&w.as_str())) {
+        return true;
+    }
+    if asks_about_screen(words) {
+        return true;
+    }
+    if QUESTIONS.contains(&first) || (first == "tell" && word_at(words, 1) == "me") {
+        return false;
+    }
+    if is_step(words, 0) {
+        return true;
+    }
+    if PLACES.contains(&first)
+        && (1..words.len().min(MAX_WORDS_TO_VERB + 1)).any(|at| is_screen_step(words, at))
+    {
+        return true;
+    }
+    SEQUENCE.is_match(&text.to_lowercase()).unwrap_or(false)
+        && (0..words.len()).any(|at| is_step(words, at))
+}
+
+/// `inSeveralSteps`: words on both sides of a "then", or a request with a second verb after an "and".
+fn said_in_steps(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let both_sides = STEPS_APART
+        .find_iter(&lower)
+        .filter_map(Result::ok)
+        .any(|apart| {
+            !words_of(&lower[..apart.start()]).is_empty()
+                && !words_of(&lower[apart.end()..]).is_empty()
+        });
+    if both_sides {
+        return true;
+    }
+    if !wants_action(text) {
+        return false;
+    }
+    let all = words_of(text);
+    let words = without_filler(&all);
+    words
+        .iter()
+        .enumerate()
+        .any(|(at, word)| word == "and" && is_step(without_filler(&words[at + 1..]), 0))
+}
+
+/// Whether a step depends on what is found out first ("if it will rain remind me …", "check the battery and if it is
+/// low …", "turn it down if it is loud"): it may not be done before that is seen.
+pub fn on_a_condition(text: &str) -> bool {
+    let all = words_of(text);
+    let words = without_filler(&all);
+    words.iter().enumerate().any(|(at, word)| {
+        if word != "if" && word != "unless" {
+            return false;
+        }
+        let step_from = |from: usize| (from..words.len()).any(|step| is_step(words, step));
+        match at {
+            // "if it rains remind me": the step follows the condition.
+            0 => step_from(3),
+            _ => {
+                (words[at - 1] == "and" && step_from(at + 2))
+                    || (words.len() > at + 2 && wants_action(text))
+            }
+        }
+    })
+}
+
+/// Whether a request is to be done step by step: `inSeveralSteps`, or a step on a condition.
+pub fn in_several_steps(text: &str) -> bool {
+    said_in_steps(text) || on_a_condition(text)
 }

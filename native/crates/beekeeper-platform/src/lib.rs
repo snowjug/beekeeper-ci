@@ -9,6 +9,7 @@ mod document_reader;
 pub mod documents;
 mod fast_png;
 mod files;
+pub mod health;
 mod http;
 pub mod keys;
 pub mod llm_server;
@@ -96,9 +97,9 @@ use beekeeper_core::smart::Post;
 use beekeeper_core::studio::Captures;
 use serde_json::Value;
 
-pub use clipboard::copy_text;
+pub use clipboard::{Before, copy_text, lend_text, put_back};
 pub use files::ChangeFile;
-pub use http::{Https, KeyCheck, check_key, ollama_models};
+pub use http::{Https, KeyCheck, check_key, ollama_models, post_cloud};
 pub use process::{guarded, holding, stopping};
 #[cfg(windows)]
 pub use windows::{ask_ok_cancel, borderless, composed, elevated, packaged_apps};
@@ -188,6 +189,8 @@ type Models = Box<dyn Fn(&Value) -> Vec<Provider> + Send + Sync>;
 type Pending = Box<dyn Fn(&Value) -> Option<String> + Send + Sync>;
 /// The app's question in a window of the system, with its words and the steps.
 type Ask = Box<dyn Fn(&str, &str) -> bool + Send + Sync>;
+/// The app's history of the runs of the saved workflows.
+type KeepRun = Box<dyn Fn(&Value) + Send + Sync>;
 
 pub struct SystemPlatform {
     /// The app's own data folder.
@@ -221,6 +224,7 @@ pub struct SystemPlatform {
     tools_gate: OnceLock<ToolGate>,
     ask: OnceLock<Ask>,
     hold: OnceLock<StepAside>,
+    keep_run: OnceLock<KeepRun>,
 }
 
 /// The most that a file of the saved workflows may weigh.
@@ -275,6 +279,7 @@ impl SystemPlatform {
             tools_gate: OnceLock::new(),
             ask: OnceLock::new(),
             hold: OnceLock::new(),
+            keep_run: OnceLock::new(),
         }
     }
 
@@ -372,6 +377,11 @@ impl SystemPlatform {
     /// Set once, by the app that can ask in a window of the system before steps run.
     pub fn asks_with(&self, ask: impl Fn(&str, &str) -> bool + Send + Sync + 'static) {
         let _ = self.ask.set(Box::new(ask));
+    }
+
+    /// Set once, by the app that keeps the history of the runs of the saved workflows.
+    pub fn keeps_runs_with(&self, keep: impl Fn(&Value) + Send + Sync + 'static) {
+        let _ = self.keep_run.set(Box::new(keep));
     }
 
     /// Forgets where arranged windows were: a private session ended, or arranging was switched off.
@@ -710,6 +720,12 @@ impl Platform for SystemPlatform {
 
     fn ask_to_run(&self, question: &str, steps: &str) -> bool {
         self.ask.get().is_some_and(|ask| ask(question, steps))
+    }
+
+    fn record_workflow_run(&self, run: &Value) {
+        if let Some(keep) = self.keep_run.get() {
+            keep(run);
+        }
     }
 
     fn may_use_files(&self) -> bool {

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::{Mutex, PoisonError};
 
 use beekeeper_core::listener::{Engine, Recognizer as Recognize};
+use beekeeper_core::listening::Streaming;
 use libloading::Library;
 
 use crate::library;
@@ -49,6 +50,9 @@ struct Api {
     model_new: unsafe extern "C" fn(*const c_char) -> *mut c_void,
     model_free: unsafe extern "C" fn(*mut c_void),
     recognizer_new: unsafe extern "C" fn(*mut c_void, c_float, *const c_char) -> *mut c_void,
+    /// A recogniser that knows every word, not only a grammar's.
+    recognizer_any: unsafe extern "C" fn(*mut c_void, c_float) -> *mut c_void,
+    reset: unsafe extern "C" fn(*mut c_void),
     set_words: unsafe extern "C" fn(*mut c_void, c_int),
     accept: unsafe extern "C" fn(*mut c_void, *const i16, c_int) -> c_int,
     result: unsafe extern "C" fn(*mut c_void) -> *const c_char,
@@ -77,6 +81,8 @@ impl Api {
                 model_new: *library.get(b"vosk_model_new\0").map_err(symbol)?,
                 model_free: *library.get(b"vosk_model_free\0").map_err(symbol)?,
                 recognizer_new: *library.get(b"vosk_recognizer_new_grm\0").map_err(symbol)?,
+                recognizer_any: *library.get(b"vosk_recognizer_new\0").map_err(symbol)?,
+                reset: *library.get(b"vosk_recognizer_reset\0").map_err(symbol)?,
                 set_words: *library
                     .get(b"vosk_recognizer_set_words\0")
                     .map_err(symbol)?,
@@ -123,8 +129,10 @@ impl Vosk {
         .filter(|raw| !raw.is_null())
         .ok_or_else(missing)?;
         Ok(Model {
-            api: Arc::clone(&self.api),
-            raw,
+            loaded: Arc::new(LoadedModel {
+                api: Arc::clone(&self.api),
+                raw,
+            }),
         })
     }
 }
@@ -198,15 +206,23 @@ fn short_name(folder: &Path) -> Option<PathBuf> {
     (length > 0 && length < short.len()).then(|| OsString::from_wide(&short[..length]).into())
 }
 
+/// A loaded model. Copies share it.
+#[derive(Clone)]
 pub struct Model {
+    loaded: Arc<LoadedModel>,
+}
+
+struct LoadedModel {
     api: Arc<Api>,
     raw: *mut c_void,
 }
 
-// SAFETY: a Vosk model is read-only once loaded, and Vosk counts its users atomically.
-unsafe impl Send for Model {}
+// SAFETY: a Vosk model is read-only once loaded, Vosk counts its users atomically, and recognisers may be made of it on
+// several threads at once.
+unsafe impl Send for LoadedModel {}
+unsafe impl Sync for LoadedModel {}
 
-impl Drop for Model {
+impl Drop for LoadedModel {
     fn drop(&mut self) {
         // SAFETY: made by vosk_model_new, freed once; recognisers hold their own reference.
         unsafe { (self.api.model_free)(self.raw) };
@@ -218,19 +234,86 @@ impl Model {
     /// anything else).
     pub fn recognizer(&self, sample_rate: u32, grammar: &str) -> Result<Recognizer, VoskError> {
         let grammar = CString::new(grammar).map_err(|_| VoskError::Recognizer)?;
+        let api = &self.loaded.api;
         // SAFETY: the model is alive and the grammar NUL-terminated.
         let raw = unsafe {
-            (self.api.recognizer_new)(self.raw, sample_rate as c_float, grammar.as_ptr())
+            (api.recognizer_new)(self.loaded.raw, sample_rate as c_float, grammar.as_ptr())
         };
         if raw.is_null() {
             return Err(VoskError::Recognizer);
         }
         // SAFETY: a recogniser that was just made.
-        unsafe { (self.api.set_words)(raw, 1) };
+        unsafe { (api.set_words)(raw, 1) };
         Ok(Recognizer {
-            api: Arc::clone(&self.api),
+            api: Arc::clone(api),
             raw,
         })
+    }
+
+    /// Every word of the audio, as it comes, with no grammar: rough, but there long before a recogniser that reads in long
+    /// chunks has them.
+    pub fn preview(&self, sample_rate: u32) -> Result<Preview, VoskError> {
+        let api = &self.loaded.api;
+        // SAFETY: the model is alive.
+        let raw = unsafe { (api.recognizer_any)(self.loaded.raw, sample_rate as c_float) };
+        if raw.is_null() {
+            return Err(VoskError::Recognizer);
+        }
+        let recognizer = Recognizer {
+            api: Arc::clone(api),
+            raw,
+        };
+        Ok(Preview {
+            recognizer,
+            // Looking at the words takes work: ten times a second is as often as anyone sees them.
+            every: (sample_rate / 10) as usize,
+            unseen: 0,
+            done: String::new(),
+            words: String::new(),
+        })
+    }
+}
+
+/// The words of what is heard, so far (`Model::preview`).
+pub struct Preview {
+    recognizer: Recognizer,
+    every: usize,
+    /// Samples taken since the words were last looked at.
+    unseen: usize,
+    /// What Vosk has ended as utterances.
+    done: String,
+    words: String,
+}
+
+fn joined(first: &str, then: &str) -> String {
+    match (first.is_empty(), then.is_empty()) {
+        (false, false) => format!("{first} {then}"),
+        (false, true) => first.to_string(),
+        (true, _) => then.to_string(),
+    }
+}
+
+impl Streaming for Preview {
+    /// The audio must be at the rate that the preview was made for.
+    fn accept(&mut self, samples: &[f32], _rate: u32) -> String {
+        let ended = self.recognizer.accept(samples);
+        if let Some(heard) = &ended {
+            self.done = joined(&self.done, &heard.text);
+        }
+        self.unseen += samples.len();
+        if ended.is_some() || self.unseen >= self.every {
+            self.unseen = 0;
+            self.words = joined(&self.done, &self.recognizer.partial());
+        }
+        self.words.clone()
+    }
+
+    fn reset(&mut self) {
+        // SAFETY: a live recogniser.
+        unsafe { (self.recognizer.api.reset)(self.recognizer.raw) };
+        self.unseen = 0;
+        self.done.clear();
+        self.words.clear();
     }
 }
 
@@ -244,7 +327,7 @@ unsafe impl Send for Recognizer {}
 
 impl Drop for Recognizer {
     fn drop(&mut self) {
-        // SAFETY: made by vosk_recognizer_new_grm, freed once.
+        // SAFETY: made by vosk_recognizer_new(_grm), freed once.
         unsafe { (self.api.recognizer_free)(self.raw) };
     }
 }

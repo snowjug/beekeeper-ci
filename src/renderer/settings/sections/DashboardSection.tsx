@@ -11,6 +11,7 @@ import { ACCENT_PRESETS } from '@shared/appearance/accent';
 import { clockOf, detailOf } from '@renderer/assistant/history/words';
 import { Button } from '@renderer/components/Button';
 import { SettingsGroup } from '@renderer/components/forms';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useStillThere } from '@renderer/tools/useStillThere';
 import { useController, useView } from '../context';
 import { useHiveActivity } from '../hooks/useHiveActivity';
@@ -342,7 +343,8 @@ export function DashboardSection() {
   return (
     <SectionPage section="dashboard">
       <div className="grid items-start gap-5 [grid-template-columns:repeat(auto-fill,minmax(280px,1fr))]">
-        <BeesCard />
+        {/* The Rust app runs no bees. */}
+        {inNativeApp() ? null : <BeesCard />}
         <HealthCard />
         <RecentCard />
         <MemoryCard />
