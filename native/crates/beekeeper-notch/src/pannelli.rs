@@ -3109,8 +3109,8 @@ impl Renderer {
                 S,
                 Sx,
                 match d.citta_problema {
-                    Some(_) => col(ARANCIO, 1.0),
-                    None => bianco(T1),
+                    Some(CityProblem::NotFound | CityProblem::Offline) => col(ARANCIO, 1.0),
+                    Some(CityProblem::Searching) | None => bianco(T1),
                 },
             );
             // What the original leaves out: how it feels, the air, the wind, and old numbers said so
