@@ -8,6 +8,7 @@ use super::steps::asks;
 use super::{Outcome, Pending, Run, answer, changes, control, lock, open, web};
 use crate::apps::{Decision, decide_launch, rank_apps};
 use crate::commands::Intent;
+use crate::commands::productivity::in_several_steps;
 use crate::commands::this_pc::keeps_said;
 use crate::commands::web::apps::is_browser_request;
 use crate::context::Snapshot;
@@ -17,6 +18,8 @@ use crate::processes::match_processes;
 use crate::secret::{holds_secret, holds_value};
 use crate::smart::guard::{self, Say};
 use crate::smart::{self, Reply, tools};
+
+mod bees;
 
 /// A model that runs away is stopped after this many calls.
 const MAX_CALLS: usize = 5;
@@ -173,6 +176,10 @@ fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run) -> Answered
     // Read off the screen, or out of an earlier answer that keeps to this PC: what comes of it keeps to it too.
     let keeps_here = smart::reads_kept(provider, &snapshot, may_act);
     let post = smart::request(provider, text, &now, &snapshot, may_act);
+    // Words in several steps: the model is told what came of each and goes on.
+    if may_act && in_several_steps(text) {
+        return bees::run(provider, text, settings, run, &post, tainted, keeps_here);
+    }
     let mut reply = Reply::default();
     let mut doing = Doing::default();
     let sent = run.platform.post_lines(&post, &mut |line| {
