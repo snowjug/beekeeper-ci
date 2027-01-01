@@ -9,8 +9,10 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use beekeeper_core::doctor::events::{self, Event, Log, Source};
-use beekeeper_core::doctor::graphics::{self, Adapter};
-use beekeeper_core::doctor::network::{self, Listed, Lookup, Network, Page, Ping, Probes, Proxy};
+use beekeeper_core::doctor::graphics::{self as drivers, Adapter};
+use beekeeper_core::doctor::network::{
+    self as net, Listed, Lookup, Network, Page, Ping, Probes, Proxy,
+};
 use beekeeper_core::doctor::services::{SERVICES, Service, Services, Start, State};
 use beekeeper_core::doctor::{Gap, Probed};
 use windows::Win32::Networking::NetworkListManager::{INetworkListManager, NetworkListManager};
@@ -136,7 +138,7 @@ pub fn network(internet: bool) -> Probed<Network> {
     let listed = listed_adapters().ok();
     let probes = internet.then(|| probes(listed.as_deref().unwrap_or_default()));
     Some(Ok(Network {
-        adapters: listed.as_deref().map(network::adapters),
+        adapters: listed.as_deref().map(net::adapters),
         connectivity: connectivity(),
         proxy: Some(proxy()),
         probes,
@@ -242,7 +244,7 @@ fn listed_adapters() -> Result<Vec<Listed>, u32> {
 }
 
 /// What Windows says that the connection reaches: what it keeps for its icon in the taskbar, asked without traffic.
-fn connectivity() -> Option<network::Connectivity> {
+fn connectivity() -> Option<net::Connectivity> {
     let _com = Com::new(COINIT_MULTITHREADED);
     // SAFETY: COM is up on this thread, and the manager is let go before it ends.
     let flags = unsafe {
@@ -250,7 +252,7 @@ fn connectivity() -> Option<network::Connectivity> {
             CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL).ok()?;
         manager.GetConnectivity().ok()?
     };
-    Some(network::connectivity(flags.0))
+    Some(net::connectivity(flags.0))
 }
 
 fn proxy() -> Proxy {
@@ -260,7 +262,7 @@ fn proxy() -> Proxy {
         .map_or(0, u32::from_le_bytes);
     let server = read("ProxyServer", RRF_RT_REG_SZ).map(registry_text);
     let script = read("AutoConfigURL", RRF_RT_REG_SZ).map(registry_text);
-    network::proxy(
+    net::proxy(
         enabled,
         server.as_deref().unwrap_or_default(),
         script.as_deref().unwrap_or_default(),
@@ -272,7 +274,7 @@ fn proxy() -> Proxy {
 fn probes(listed: &[Listed]) -> Probes {
     let (lookup, found) = lookup();
     let router = best_interface(found.unwrap_or(Ipv4Addr::UNSPECIFIED))
-        .and_then(|interface| network::router(listed, interface))
+        .and_then(|interface| net::router(listed, interface))
         .and_then(ping);
     let page = matches!(lookup, Lookup::Found(_)).then(page);
     Probes {
@@ -287,7 +289,7 @@ fn lookup() -> (Lookup, Option<Ipv4Addr>) {
     let (send, receive) = mpsc::channel();
     // The system's resolver cannot be stopped: it is only waited for so long.
     std::thread::spawn(move || {
-        let found = (network::PROBE_HOST, 80)
+        let found = (net::PROBE_HOST, 80)
             .to_socket_addrs()
             .map(|found| found.collect::<Vec<_>>());
         let _ = send.send(found);
@@ -347,7 +349,7 @@ fn ping(router: Ipv4Addr) -> Option<Ping> {
         .collect();
     // SAFETY: opened above, and closed once.
     unsafe { IcmpCloseHandle(handle) };
-    Some(network::ping(&times))
+    Some(net::ping(&times))
 }
 
 /// The small page of Microsoft: no redirect is followed, no cookie or credential is sent, and at most a few bytes are
@@ -367,7 +369,7 @@ fn page() -> Page {
             ureq::Error::Timeout(_) => Page::TimedOut,
             _ => Page::Failed,
         };
-        let mut response = match agent.get(network::PROBE_URL).call() {
+        let mut response = match agent.get(net::PROBE_URL).call() {
             Ok(response) => response,
             Err(error) => return failed(error),
         };
@@ -376,10 +378,10 @@ fn page() -> Page {
         let read = response
             .body_mut()
             .as_reader()
-            .take(network::PROBE_BYTES as u64)
+            .take(net::PROBE_BYTES as u64)
             .read_to_end(&mut body);
         match read {
-            Ok(_) => network::page(status, &body, millis(started)),
+            Ok(_) => net::page(status, &body, millis(started)),
             Err(_) => Page::Failed,
         }
     };
@@ -721,7 +723,7 @@ pub fn graphics() -> Probed<Vec<Adapter>> {
         };
         let adapter = Adapter {
             provider: read("ProviderName").unwrap_or_default(),
-            date: read("DriverDate").and_then(|date| graphics::driver_date(&date)),
+            date: read("DriverDate").and_then(|date| drivers::driver_date(&date)),
             name,
         };
         // An adapter that was taken out keeps its key: of one name, the newest driver counts.
