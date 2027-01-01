@@ -40,14 +40,32 @@ pub fn read(path: &Path) -> Document {
     }
 }
 
-/// The settings that the Electron app's settings file holds; None while the file is there and cannot be read.
+/// The settings that the Electron app's settings file holds; None while the file is there and cannot be read. One that is
+/// damaged gives its backup's.
 pub fn settings(path: &Path) -> Option<Value> {
     let user = match read(path) {
         Document::Unreadable => return None,
         Document::Missing => None,
-        Document::Text(text) => serde_json::from_str::<Value>(&text).ok(),
+        Document::Text(text) => serde_json::from_str::<Value>(&text)
+            .ok()
+            .or_else(|| backup(path)),
     };
     Some(beekeeper_core::settings::read_stored(user.as_ref()))
+}
+
+/// The copy of the last settings that this app wrote, for when the file is damaged (LiquidNotch's `.prima`).
+fn backup_of(path: &Path) -> PathBuf {
+    let mut backup = path.as_os_str().to_owned();
+    backup.push(".bak");
+    backup.into()
+}
+
+/// What the backup of `path` holds, where it reads.
+fn backup(path: &Path) -> Option<Value> {
+    match read(&backup_of(path)) {
+        Document::Text(text) => serde_json::from_str(&text).ok(),
+        _ => None,
+    }
 }
 
 /// Said for a change that restricts Beekeeper and could not be written (`NOT_SAVED`, src/main/ipc/handlers.ts).
@@ -106,8 +124,8 @@ impl SettingsFile {
     }
 
     /// Writes a page's change into the file, as `SettingsStore.update` does: refused while another program holds the
-    /// file, and one that is no JSON is put aside first. `keep` is given the settings to hold to: after a write, and
-    /// after a restriction that could not be written.
+    /// file, and one that is no JSON is put aside first and its backup taken. `keep` is given the settings to hold to:
+    /// after a write, and after a restriction that could not be written.
     pub fn change(
         &self,
         patch: &Value,
@@ -156,7 +174,7 @@ impl SettingsFile {
                 Err(why) => {
                     eprintln!("The settings file could not be read and is put aside: {why}");
                     put_aside(&self.path, now)
-                        .map(|()| None)
+                        .map(|()| backup(&self.path))
                         .map_err(|error| error.to_string())
                 }
             },
@@ -172,7 +190,13 @@ impl SettingsFile {
         let written = stored.and_then(|stored| {
             serde_json::to_string_pretty(&written_over(stored, &next))
                 .map_err(std::io::Error::from)
-                .and_then(|text| write(&self.path, &text))
+                .and_then(|text| {
+                    write(&self.path, &text)?;
+                    if let Err(why) = write(&backup_of(&self.path), &text) {
+                        eprintln!("The settings have no backup: {why}");
+                    }
+                    Ok(())
+                })
                 .map_err(|error| format!("Your change couldn't be saved: {}", error.kind()))
         });
         match (written, restriction) {
