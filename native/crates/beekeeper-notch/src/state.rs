@@ -39,6 +39,8 @@ pub struct AppConfig {
     pub glass_theme: GlassTheme,
     pub pinned: bool,
     pub hide_in_fullscreen: bool,
+    /// When other windows come where the notch is (LiquidNotch 1.7.0).
+    pub finestre: crate::view::OtherWindows,
     /// Over a full screen video, pushing at the top edge calls it down.
     pub chiama_dal_bordo: bool,
     /// When true the notch window is NOT excluded from screen capture (screenshots/OBS can see it);
@@ -208,6 +210,7 @@ impl Default for AppConfig {
             glass_theme: GlassTheme::Smoked,
             pinned: false,
             hide_in_fullscreen: true,
+            finestre: Default::default(),
             chiama_dal_bordo: true,
             capturable: false,
             avvisi: true,

@@ -100,6 +100,10 @@ pub(crate) static RISPARMIA: std::sync::atomic::AtomicBool =
 #[cfg(windows)]
 pub(crate) static PRESTAZIONI: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
+/// The picture tests share the processor; the test on the real desktop measures times, so it runs alone.
+#[cfg(all(test, windows))]
+pub(crate) static ALONE: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 /// A moment `quanto` ago; right after the PC starts, the clock has no past to take it from.
 #[cfg(windows)]
 pub(crate) fn fa(quanto: std::time::Duration) -> std::time::Instant {

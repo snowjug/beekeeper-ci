@@ -552,4 +552,6 @@ Weak spots of the original (found while reading it) that are fixed here. Each ow
   between the places that take clicks and the timer no longer spins; "5 baje" or "5 o'clock" typed in the timer mean that
   time, not five minutes; a paused timer keeps its time when the wheel turns over it; a file dragged over a switched-off
   Shelf is not taken; a graphics device or shader that fails leaves the bar in place instead of crashing; a finished or
-  failed agent is told by a tick or a cross, not by colour alone.
+  failed agent is told by a tick or a cross, not by colour alone; buttons that throw things away act when let go on
+  them, so a slip can be taken back; drop-downs and bubbles count by the clock, so a busy PC no longer stretches them;
+  `dcomp.dll` is loaded from System32 only, never from beside the app.

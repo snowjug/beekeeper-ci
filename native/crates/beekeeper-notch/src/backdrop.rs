@@ -529,6 +529,12 @@ fn create_session(region: (i32, i32, u32, u32)) -> Option<Session> {
 
         let mut dev: Option<ID3D11Device> = None;
         let mut ctx: Option<ID3D11DeviceContext> = None;
+        let failed = |e: windows::core::Error| {
+            beekeeper_core::panel::log::why(
+                "live glass",
+                &format!("the screen cannot be watched ({e}): a plain copy of it is used"),
+            );
+        };
         D3D11CreateDevice(
             &adapter,
             D3D_DRIVER_TYPE_UNKNOWN,
@@ -540,10 +546,11 @@ fn create_session(region: (i32, i32, u32, u32)) -> Option<Session> {
             None,
             Some(&mut ctx),
         )
+        .map_err(failed)
         .ok()?;
         let (dev, ctx) = (dev?, ctx?);
         let out1: IDXGIOutput1 = output.cast().ok()?;
-        let dup = out1.DuplicateOutput(&dev).ok()?;
+        let dup = out1.DuplicateOutput(&dev).map_err(failed).ok()?;
 
         Some(Session {
             dev,
@@ -1131,6 +1138,10 @@ pub fn spawn_backdrop_worker(data: SharedData, rx: Receiver<BackdropCommand>) {
                             }
                         }
                         ReadResult::Unavailable | ReadResult::Rimandato => {
+                            beekeeper_core::panel::log::why(
+                                "live glass",
+                                "the screen cannot be copied: the glass is tinted, not live",
+                            );
                             if published {
                                 publish(&data, None);
                                 published = false;
