@@ -24,6 +24,8 @@ struct Web {
     gap: Option<usize>,
     /// "Stop" comes while a place is looked up.
     stop: Option<Stops>,
+    /// "Stop" comes while the forecast is fetched.
+    stop_at_forecast: Option<Stops>,
     /// The geocoding of Pune waits until it is let go.
     hold: Option<Hold>,
 }
@@ -60,6 +62,11 @@ impl Platform for Web {
         self.asked.lock().unwrap().push(url.to_string());
         if url.starts_with("https://geocoding-api.open-meteo.com")
             && let Some(stops) = &self.stop
+        {
+            stops.stop();
+        }
+        if url.starts_with("https://api.open-meteo.com")
+            && let Some(stops) = &self.stop_at_forecast
         {
             stops.stop();
         }
@@ -178,6 +185,13 @@ fn ask_about(
         routines: &Mutex::default(),
         files_on: false,
         files_denied: false,
+        workspaces: &Mutex::default(),
+        history: &Mutex::default(),
+        private_now: &|| false,
+        switch_on: &|_: &str| true,
+        clipboard: &Mutex::default(),
+        settings_now: &|| Value::Null,
+        journal: &Mutex::default(),
     };
     answer(id, Some(&intent), &run)
 }
@@ -232,6 +246,11 @@ fn with_machine_at(
         focus: &Mutex::default(),
         routines: &Mutex::default(),
         ticket: &stops.confirmed(),
+        workspaces: &Mutex::default(),
+        switch_on: &|_: &str| true,
+        clipboard: &Mutex::default(),
+        settings_now: &|| Value::Null,
+        journal: &Mutex::default(),
     });
 }
 
@@ -259,6 +278,25 @@ fn the_forecast_of_words_still_being_said_is_read_early_only_where_nothing_new_i
         submit(&said, &settings("manual", "Pune"), machine).unwrap();
     });
     assert_eq!(web.asked.lock().unwrap().len(), read);
+}
+
+#[test]
+fn a_forecast_that_comes_after_a_stop_is_neither_shown_nor_said() {
+    let stops = Stops::default();
+    let web = Web {
+        stop_at_forecast: Some(stops.clone()),
+        ..Web::default()
+    };
+    let settings =
+        json!({ "general": { "weatherLocation": { "mode": "manual", "city": "Paris" } } });
+    for words in ["what's the weather", "good morning"] {
+        with_machine_at(&web, &Mutex::default(), NOW, &stops, |machine| {
+            let said = json!({ "text": words, "source": "voice" });
+            let answer = submit(&said, &settings, machine).unwrap();
+            assert_eq!(answer["cards"], json!([]), "{words}: {answer}");
+            assert_eq!(answer["speech"], Value::Null, "{words}");
+        });
+    }
 }
 
 /// How many requests were made by the time `words` were got ready for, at `now`.

@@ -3,10 +3,19 @@ import type { HistoryEntry, TimerCard } from '@shared/cards';
 import { SettingsSchema } from '@shared/settings';
 import { allCommands, createCommandEngine, type CommandEngine } from '@main/commands';
 import { AssistantService, type AnswerStreamer } from '@main/assistant/assistantService';
+import type { FileToolsService } from '@main/hive/tools/files/service';
+import type { FoundFile } from '@main/hive/tools/ports';
+import type { UiBridge } from '@main/commands/types';
 import { createFakeLogger, createFakeServices, NOW } from '../commands/helpers';
+import { fakeChanges } from '../hive/tools/support/fakeChanges';
 
 function setup(
-  options: { streamer?: AnswerStreamer | null; engine?: CommandEngine; ai?: boolean } = {},
+  options: {
+    streamer?: AnswerStreamer | null;
+    engine?: CommandEngine;
+    ai?: boolean;
+    files?: FileToolsService;
+  } = {},
 ) {
   const historyAdd = vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry }));
   const startTimer = vi.fn((request: { durationMs: number; label?: string }) => ({
@@ -18,8 +27,13 @@ function setup(
     endsAt: NOW.getTime() + request.durationMs,
     state: 'running' as const,
   }));
-  const base = createFakeServices(allCommands);
-  const openExternal = vi.fn(() => Promise.resolve(true));
+  const base = createFakeServices(
+    allCommands,
+    options.files === undefined
+      ? {}
+      : { tools: { files: options.files, changes: fakeChanges().service } },
+  );
+  const openExternal = vi.fn<UiBridge['openExternal']>(() => Promise.resolve(true));
   const services = {
     ...base,
     history: { add: historyAdd, noteTask: () => true, list: () => [], clear: () => 0 },
@@ -81,6 +95,20 @@ describe('AssistantService with Hindi', () => {
         text: 'नोट करो कि दूध लाना है',
         summary: expect.stringContaining('नोट सेव हो गया') as string,
       }),
+    );
+  });
+
+  it('opens each thing of a shared-verb request, one after the other', async () => {
+    const both = ['https://www.youtube.com/', 'https://github.com/'];
+    const { service, openExternal } = setup();
+    const result = await service.submit('youtube aur github.com kholo', 'text');
+    expect(openExternal.mock.calls.map(([url]) => url)).toEqual(both);
+    expect(result.cards).toHaveLength(2);
+
+    const inBrave = setup();
+    await inBrave.service.submit('brave mein youtube aur github.com kholo', 'text');
+    expect(inBrave.openExternal.mock.calls.map((call) => call.slice(0, 2))).toEqual(
+      both.map((url) => [url, 'brave']),
     );
   });
 
@@ -199,5 +227,61 @@ describe('AssistantService with Hindi', () => {
     expect((await service.submit('kal subah saat baje alarm laga do', 'voice')).locale).toBe('hi');
     await service.submit('५ मिनट का टाइमर लगाओ', 'voice');
     expect(startTimer).toHaveBeenCalledWith({ durationMs: 300_000 });
+  });
+});
+
+describe('a file search that goes on to open what it finds', () => {
+  function fileTools(names: readonly string[]) {
+    const found = names.map((name): FoundFile => ({
+      path: `C:\\Users\\me\\Documents\\${name}`,
+      name,
+      folder: 'Documents',
+      modifiedAt: NOW.getTime(),
+      sizeBytes: 10,
+      kind: 'file',
+    }));
+    const open = vi.fn(() => Promise.resolve({ ok: true as const, value: true }));
+    const files: FileToolsService = {
+      unavailable: () => null,
+      roots: () => ['C:\\Users\\me\\Documents'],
+      search: (query) =>
+        Promise.resolve({
+          ok: true,
+          value: {
+            query,
+            description: 'files',
+            found,
+            truncated: false,
+            searched: ['Documents'],
+            places: ['Documents'],
+          },
+        }),
+      open,
+      reveal: () => Promise.resolve({ ok: true, value: true }),
+    };
+    return { files, open };
+  }
+
+  it('opens the one match, in Hindi and in English', async () => {
+    for (const words of ['budget file dhundo aur kholo', 'find files named budget and open it']) {
+      const { files, open } = fileTools(['budget.pdf']);
+      const { service } = setup({ files });
+      await service.submit(words, 'text');
+      expect(open, words).toHaveBeenCalledWith(
+        'C:\\Users\\me\\Documents\\budget.pdf',
+        expect.any(AbortSignal),
+      );
+      expect(service.getTurns()[0]?.commandId, words).toBe('found-file');
+    }
+  });
+
+  it('opens none of several, and asks which one', async () => {
+    const { files, open } = fileTools(['budget.pdf', 'budget.csv']);
+    const { service } = setup({ files });
+    const result = await service.submit('find files named budget and open it', 'text');
+    expect(open).not.toHaveBeenCalled();
+    expect(result.speech).toBe(
+      'I found 2 matches. Say "open 1", or the number of the one you want.',
+    );
   });
 });

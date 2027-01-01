@@ -255,6 +255,11 @@ fn say_in(
         focus: &Mutex::default(),
         routines: &Mutex::default(),
         ticket: &ticket,
+        workspaces: &Mutex::default(),
+        switch_on: &|_: &str| false,
+        clipboard: &Mutex::default(),
+        settings_now: &|| serde_json::Value::Null,
+        journal: &Mutex::default(),
     };
     submit(
         &json!({ "text": text, "source": "text" }),

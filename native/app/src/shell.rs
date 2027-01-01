@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::actions::{Platform, Ticket, files_allowed};
+use beekeeper_core::actions::{Platform, Ticket, files_allowed, tool_allowed};
 use beekeeper_core::bar::{
     Bar, HIDE_FALLBACK_MS, HideReason, Rect, Work, accent_hex, assistant_bounds, numbered,
     own_voice, pick_screen, theme,
@@ -47,6 +47,7 @@ use tauri_plugin_dialog::{DialogExt as _, MessageDialogButtons};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::circle::{self, CIRCLE};
+use crate::clipboard_watch;
 use crate::cloud::{self, CloudKeys};
 use crate::desk::{self, Desk};
 use crate::dictation;
@@ -186,6 +187,11 @@ impl Shell {
 
     pub fn read_only(&self) -> bool {
         lock(&self.settings)["guardian"]["readOnly"] == true
+    }
+
+    /// Whether a tool that changes files may be used, read in place: it is asked before every file.
+    pub fn tool_allowed(&self, switch: &str) -> bool {
+        tool_allowed(&lock(&self.settings), switch)
     }
 
     pub fn private(&self) -> bool {
@@ -1342,15 +1348,24 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     }
     app.state::<SystemPlatform>()
         .set_capture_folder(capture_folder(&settings));
-    if settings["tools"]["windows"] != true {
+    // Only as it is switched off: what "show desktop" keeps while it is off stays through other changes.
+    if old["tools"]["windows"] == true && settings["tools"]["windows"] != true {
         app.state::<SystemPlatform>().forget_arrangements();
     }
-    // Switched off, the clipboard history is forgotten at once.
+    // Switched off, the notch's clipboard history is forgotten at once.
     if old["notch"] != settings["notch"]
         && let Some(clips) = app.state::<SystemPlatform>().clipboard_history()
     {
         clips.keeping();
     }
+    // A question about a workspace opens nothing once this came, even when it is switched back meanwhile.
+    if (settings["tools"]["workspaces"] != true || settings["guardian"]["readOnly"] == true)
+        && let Some(desk) = app.try_state::<Desk>()
+    {
+        desk.halt_workspaces();
+    }
+    // A clipboard history that was switched off is gone at once.
+    clipboard_watch::follow(app);
     app.state::<Wake>().apply(app, &settings);
     let ai = old["ai"] != settings["ai"];
     if (ai || old["guardian"]["autonomy"] != settings["guardian"]["autonomy"])
@@ -1502,6 +1517,10 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let asking = app.clone();
     app.state::<SystemPlatform>()
         .models_with(move |settings| asking.state::<Models>().providers(&asking, settings));
+    // Writing with the clipboard and summaries need words alone: a model that cannot call tools does them too.
+    let words = app.clone();
+    app.state::<SystemPlatform>()
+        .word_models_with(move |settings| words.state::<Models>().word_providers(&words, settings));
     let waiting = app.clone();
     app.state::<SystemPlatform>()
         .pending_with(move |settings| waiting.state::<Models>().pending(settings));
@@ -1555,6 +1574,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let files = app.clone();
     app.state::<SystemPlatform>()
         .files_allowed_while(move || files_allowed(&files.state::<Shell>().settings()));
+    let changing = app.clone();
+    app.state::<SystemPlatform>()
+        .tools_allowed_while(move |switch| changing.state::<Shell>().tool_allowed(switch));
     register_shortcut(app);
     // Where the old app may hold them, `take_over` says it instead.
     if !takes_over() {
@@ -1565,6 +1587,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     take_over(app);
     desk::run_clock(app.clone(), wake_clock);
     focus_mode::run(app.clone());
+    clipboard_watch::run(app.clone());
     show_page_for_a_picture(app);
     let platform = app.clone();
     let warm_up = std::thread::Builder::new()

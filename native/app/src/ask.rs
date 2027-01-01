@@ -3,7 +3,7 @@
 use std::sync::PoisonError;
 use std::time::Duration;
 
-use beekeeper_core::actions::{self, Machine, Platform, Ticket};
+use beekeeper_core::actions::{self, Browser, Machine, Platform, Ticket};
 use beekeeper_core::memory::book::TEXT_CHARS;
 use beekeeper_core::memory::typed::typed_of;
 use beekeeper_core::security::safe_url;
@@ -42,6 +42,8 @@ pub(crate) fn with_machine<T>(
     let read_only_now = || shell.read_only();
     let keeps_history = || shell.keeps_history();
     let private_now = || shell.private();
+    let switch_on = |name: &str| shell.settings()["tools"][name] == true;
+    let settings_now = || shell.settings();
     let machine = Machine {
         now: Utc::now().timestamp_millis(),
         zone: &Local,
@@ -64,6 +66,11 @@ pub(crate) fn with_machine<T>(
         focus: &desk.focus,
         routines: &desk.routines,
         ticket,
+        workspaces: &desk.workspaces,
+        switch_on: &switch_on,
+        clipboard: &desk.clipboard,
+        settings_now: &settings_now,
+        journal: &desk.journal,
     };
     desk.reread();
     let running = ticket.clone();
@@ -141,10 +148,13 @@ fn count_down(app: &AppHandle, id: String, card: &Value, ticket: Ticket) {
     });
 }
 
-/// Opens an address that the app would open.
-fn open(app: &AppHandle, url: Option<&str>) -> bool {
-    url.and_then(safe_url)
-        .is_some_and(|url| app.state::<SystemPlatform>().open_url(&url))
+/// Opens an address that the app would open, in `browser` when one is named.
+fn open(app: &AppHandle, url: Option<&str>, browser: Option<Browser>) -> bool {
+    let platform = app.state::<SystemPlatform>();
+    url.and_then(safe_url).is_some_and(|url| match browser {
+        Some(browser) => platform.open_in(browser, &url),
+        None => platform.open_url(&url),
+    })
 }
 
 /// The settings page's memory (`memory:*`), and what changed is sent to it. The user there is not held by the switch
@@ -236,12 +246,23 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
                 .cancel_pending(input["confirmId"].as_str());
             json!({ "cancelled": cancelled })
         }
-        "app:openExternal" => json!(open(app, input["url"].as_str())),
+        // A result card of a request that named a browser opens again in that one.
+        "app:openExternal" => {
+            let browser = match &input["browser"] {
+                Value::Null => None,
+                name => Some(
+                    name.as_str()
+                        .and_then(Browser::named)
+                        .ok_or("Invalid input for app:openExternal")?,
+                ),
+            };
+            json!(open(app, input["url"].as_str(), browser))
+        }
         // "command" buttons are submitted by the page; "path" ones open or show a picture that was taken.
         "assistant:cardAction" => {
             let action = &input["action"];
             json!(match action["type"].as_str() {
-                Some("url") => open(app, action["url"].as_str()),
+                Some("url") => open(app, action["url"].as_str(), None),
                 Some("path") => action["path"].as_str().is_some_and(|path| {
                     app.state::<SystemPlatform>()
                         .show_picture(path, action["mode"] == "reveal")

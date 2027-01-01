@@ -1498,6 +1498,7 @@
   "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\reports' and read documents\\payroll'",
   "why does this fail: ENOENT: no such file or directory, open 'C:\\school\\Students' Documents\\essay.py'",
   "why does this fail: ENOENT: no such file or directory, open 'C:\\school\\Students' and notes\\lesson.py'",
+  "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\St. James' work\\app.js'",
   "why does this fail: ENOENT: no such file or directory, open 'C:\\school\\Students' parents' night\\agenda.pdf'",
   "why does this fail: ENOENT: no such file or directory, open 'C:\\scripts\\build.ps1'~\\secrets'",
   "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\Q3; final.txt'",

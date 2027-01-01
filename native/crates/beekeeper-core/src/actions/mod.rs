@@ -10,37 +10,46 @@ mod close;
 mod confirm;
 mod control;
 mod define;
+mod duplicates;
 mod files;
 mod focus;
 mod history;
 mod info;
 mod model;
 mod notch;
+mod notch_clipboard;
 mod notes;
 mod open;
+mod organize;
+mod paste;
 mod platform;
 mod prepare;
 mod recording;
 mod routines;
 mod scheduled;
 mod screenshot;
+mod search;
 mod steps;
 mod stops;
 mod store;
+mod summaries;
 mod system;
 mod timers;
 mod weather;
 mod web;
 mod workflow;
+mod workspaces;
+mod writing;
 
 use confirm::Done;
 pub use confirm::{Confirmations, Pending, confirm, counted_down};
-pub use files::files_allowed;
+pub use files::{files_allowed, tool_allowed};
 pub use history::{HistoryBook, Row, summarize};
 pub use notes::{Note, NoteBook};
+pub use paste::Pasting;
 pub use platform::{
-    Battery, Browser, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform,
-    PowerAction, SettingsPage, SystemError, SystemInfo, Volume,
+    Battery, Browser, Drive, ErrorKind, FetchError, FileId, MediaAction, MediaOutcome, MoveError,
+    Picture, Platform, PowerAction, SettingsPage, SystemError, SystemInfo, Volume,
 };
 pub use prepare::{prepare, to_prepare};
 pub use recording::{Saved, save_recording};
@@ -50,15 +59,19 @@ pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
 pub use weather::WeatherCache;
 pub(crate) use web::encode_component;
 pub use workflow::Verdict;
+pub use workspaces::{NotKept, WorkspaceBook};
+pub use writing::Writing;
 
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value, json};
 
+use crate::clipboard::Clipboard;
 use crate::commands::{self, Context, Intent, Turn, Zone};
 use crate::context::{self, Recent};
 use crate::cover;
+use crate::file_changes::journal::ChangeJournal;
 use crate::focus::Focus;
 use crate::llm;
 use crate::memory::{self, Memory};
@@ -159,6 +172,21 @@ pub struct Run<'a> {
     pub files_on: bool,
     /// Guardian's permission to read files is taken away.
     pub files_denied: bool,
+    /// The workspaces that are kept.
+    pub workspaces: &'a Mutex<WorkspaceBook>,
+    /// The saved requests.
+    pub history: &'a Mutex<HistoryBook>,
+    /// A private session is on now.
+    pub private_now: &'a dyn Fn() -> bool,
+    /// Whether a switch of Settings > Tools is on now: one may be turned off while a question or a start waits.
+    pub switch_on: &'a dyn Fn(&str) -> bool,
+    /// The clipboard history, and the switches and private session as it last saw them.
+    pub clipboard: &'a Mutex<Clipboard>,
+    /// The settings as they are now: asked again before a document is read or sent, and at a yes, which is run with the
+    /// settings of no request.
+    pub settings_now: &'a dyn Fn() -> Value,
+    /// The changes of the user's files that can be taken back.
+    pub journal: &'a Mutex<ChangeJournal>,
 }
 
 impl Run<'_> {
@@ -394,6 +422,16 @@ pub struct Machine<'a> {
     pub routines: &'a Mutex<Routines>,
     /// The request's ticket (`Stops::request`).
     pub ticket: &'a Ticket,
+    /// The workspaces that are kept.
+    pub workspaces: &'a Mutex<WorkspaceBook>,
+    /// Whether a switch of Settings > Tools is on now: one may be turned off while a question or a start waits.
+    pub switch_on: &'a dyn Fn(&str) -> bool,
+    /// The clipboard history (`crate::clipboard`).
+    pub clipboard: &'a Mutex<Clipboard>,
+    /// The settings as they are now: they may change while a request waits, and a yes is given none.
+    pub settings_now: &'a dyn Fn() -> Value,
+    /// The changes of the user's files that can be taken back.
+    pub journal: &'a Mutex<ChangeJournal>,
 }
 
 /// As many requests as the app keeps for follow-ups.
@@ -438,20 +476,28 @@ impl Machine<'_> {
             routines: self.routines,
             files_on: settings["tools"]["files"] == true,
             files_denied: settings["guardian"]["fileAccess"] == "deny",
+            workspaces: self.workspaces,
+            history: self.history,
+            private_now: self.private_now,
+            switch_on: self.switch_on,
+            clipboard: self.clipboard,
+            settings_now: self.settings_now,
+            journal: self.journal,
         }
     }
 
     /// One book at a time: meetings hold the notes while they take the timers, and two held at once here would close
     /// the circle.
-    fn revisions(&self) -> (u64, u64) {
+    fn revisions(&self) -> (u64, u64, u64) {
         let timers = lock(self.timers).revision();
         let notes = lock(self.notes).revision();
-        (timers, notes)
+        let workspaces = lock(self.workspaces).revision();
+        (timers, notes, workspaces)
     }
 
     /// A change made since `before` is on the disk before it is said to be done; a lock that just cleared is tried once
     /// more. False when it is not there.
-    fn keep(&self, before: (u64, u64)) -> bool {
+    fn keep(&self, before: (u64, u64, u64)) -> bool {
         self.revisions() == before || (self.save)() || (self.save)()
     }
 }
@@ -484,6 +530,9 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     };
     let read_only_at_start = settings["guardian"]["readOnly"] == true;
     let read_only = || read_only_at_start || (machine.read_only_now)();
+    // The clipboard history is as these settings and the private session of now say.
+    let private_session = (machine.private_now)();
+    lock(machine.clipboard).follow(settings, private_session, machine.platform, machine.now);
     recording::drop_if_barred(settings, machine.private_now, machine.platform);
     let voiced = machine.run(&context, &read_only, settings);
     if let Some(outcome) = recording::asked(asked, source, settings, machine.private_now, &voiced) {
@@ -524,20 +573,33 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     if saved.is_some() {
         intent = None;
     }
-    // "find files named budget and open it" searches, and then opens what it found.
-    let opens = (!single && saved.is_none() && !rewritten_private)
+    // "find files named budget and open it" searches, and then opens what it found. Both stay on this PC, so words
+    // that keep here are composed too.
+    let opens = (!single && saved.is_none())
         .then(|| steps::search_and_open(read, &context))
         .flatten();
+    // "youtube aur github.com kholo": the rewriting's openings are done in turn, as the words as said give no verb to
+    // each. Words that keep to this PC are left whole.
+    let openings = english
+        .as_deref()
+        .filter(|english| {
+            !single && saved.is_none() && !rewritten_private && steps::opens_each(english)
+        })
+        .and_then(|english| steps::in_turn(english, None, &context, &run));
     // "search for cats and close Discord" does both. A rewriting may drop words that keep it all to this PC.
-    let two = (!single && saved.is_none() && opens.is_none() && !rewritten_private)
-        .then(|| steps::search_and_step(read, intent.as_ref(), &context))
-        .flatten()
-        .filter(|compound| compound.is_meant(&run));
+    let two =
+        (!single && saved.is_none() && opens.is_none() && openings.is_none() && !rewritten_private)
+            .then(|| steps::search_and_step(read, intent.as_ref(), &context))
+            .flatten()
+            .filter(|compound| compound.is_meant(&run));
     // "mute and lock my pc" does both too: the parts are split from the words as said, each read as it is.
     let several = match two {
         Some(_) => None,
-        None if single || saved.is_some() || opens.is_some() => None,
-        None => steps::in_turn(text, intent.as_ref(), &context, &run),
+        None => openings.or_else(|| {
+            (!single && saved.is_none() && opens.is_none())
+                .then(|| steps::in_turn(text, intent.as_ref(), &context, &run))
+                .flatten()
+        }),
     };
     // A button of a question that is gone ("open" and an app's key) is never searched for.
     let expired = source == "chip" && intent.is_none() && text.starts_with("open ");
@@ -768,6 +830,14 @@ fn count(value: u64, noun: &str) -> String {
     format!("{value} {noun}{}", if value == 1 { "" } else { "s" })
 }
 
+/// "A; b; c." of what there is to say; none when there is nothing.
+fn sentence(parts: &[String]) -> Option<String> {
+    let joined = parts.join("; ");
+    let mut letters = joined.chars();
+    let first = letters.next()?;
+    Some(format!("{}{}.", first.to_uppercase(), letters.as_str()))
+}
+
 /// Whether read-only mode refuses a command (`readOnlyRefusal` with the app's `kindOfCommand` table and the risks of the
 /// action catalog): everything but looking something up, stopping and the ways out of a mode.
 pub fn changes(id: &str, slots: &Value) -> bool {
@@ -802,6 +872,8 @@ pub fn changes(id: &str, slots: &Value) -> bool {
             Some("start") => slots["doNotDisturb"] != true,
             other => !matches!(other, Some("end" | "status")),
         },
+        // After a search for copies, "undo" only says where they are.
+        "undo-file-changes" => slots["copies"] != true,
         "clipboard-history" => !matches!(action, Some("list" | "delete" | "clear")),
         "routines" => match action {
             Some("start") => slots["durationMs"].is_number(),
@@ -875,7 +947,6 @@ fn perform(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "media" => control::media(slots, run),
         "screenshot" => screenshot::screenshot(slots, run),
         "circle-to-search" => screenshot::circle(slots, run),
-        "clipboard-history" => clipboard::history(slots, run),
         "notch-notifications" => notch::notifications(slots, run),
         "notch-clear-notifications" => notch::clear_notifications(run),
         "notch-restore-notifications" => notch::restore_notifications(run),
@@ -887,6 +958,12 @@ fn perform(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "arrange-windows" => arrange::arrange(slots, run),
         "search-files" => files::search(slots, run),
         "found-file" => files::found_file(slots, run),
+        "summarize-document" => summaries::summarize(slots, run),
+        "organize-files" => organize::organize(slots, run),
+        "rename-files" => organize::rename(slots, run),
+        "undo-file-changes" => organize::undo(slots, run),
+        "suggest-organization" => organize::suggest(slots, run),
+        "find-duplicates" => duplicates::find(slots, run),
         "youtube" => web::youtube(slots, run),
         "open-website" => web::open_website(slots, run),
         "timer" => scheduled::timer(slots, run),
@@ -895,6 +972,11 @@ fn perform(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "notes" => notes::notes(slots, run),
         "focus" => focus::focus(slots, run),
         "routines" => routines::routines(slots, run),
+        "workspace" => workspaces::workspace(slots, run),
+        "search-everything" => search::search_everything(slots, run),
+        "clipboard-history" => clipboard::history(slots, run),
+        "clipboard-writing" => writing::writing(slots, run),
+        "paste-into" => paste::paste_into(slots, run),
         // Read by the engine but not run here yet: never taken for something else.
         _ => run.not_in_this_version(),
     };
@@ -910,13 +992,23 @@ fn shows_saved(id: &str) -> bool {
         || matches!(
             id,
             "notes"
-                | "clipboard-history"
                 | "timer"
                 | "alarm"
                 | "reminder"
                 | "briefing"
                 | "routines"
                 | "focus"
+                | "workspace"
+                | "search-everything"
+                | "summarize-document"
+                | "clipboard-history"
+                | "clipboard-writing"
+                | "paste-into"
+                | "organize-files"
+                | "rename-files"
+                | "undo-file-changes"
+                | "suggest-organization"
+                | "find-duplicates"
                 | "repeat"
                 | "copy-that"
         )

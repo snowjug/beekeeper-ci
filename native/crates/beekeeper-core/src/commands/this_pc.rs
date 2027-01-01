@@ -936,8 +936,9 @@ fragment!(
     r"(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive)"
 );
 // A name with a suffix of any kind, spaces in it too ("app.js", "report.backup files"): a quote after one closes the
-// path, unless it is a dotted folder's possessive ("Mrs.Smith's class").
-fragment!(not_after_a_file, r#"(?<!\.[^'"\\/.]{1,255})"#);
+// path, unless it is a dotted folder's possessive ("Mrs.Smith's class"). A dot that a space follows begins no suffix
+// ("St. James' work" is a folder's name).
+fragment!(not_after_a_file, r#"(?<!\.[^'"\\/.\s][^'"\\/.]{0,254})"#);
 // A word of a folder's name, apostrophes of its own too ("parents'").
 fragment!(
     folder_word,
@@ -1663,6 +1664,18 @@ mod tests {
             wrong.len(),
             cases.len()
         );
+    }
+
+    /// c-win 040801 F3: a dot and a space in a folder's name are no file's suffix.
+    #[test]
+    fn a_plural_apostrophe_after_a_dotted_folder_name_is_part_of_the_path() {
+        assert!(!keeps_said(
+            r"why does this fail: ENOENT: no such file or directory, open 'C:\work\St. James' work\app.js'"
+        ));
+        // A suffix with spaces still closes its quote, and what follows is the user's.
+        assert!(keeps_said(
+            r"why does this fail: ENOENT: no such file or directory, open 'C:\work\report.backup files' documents\payroll.csv'"
+        ));
     }
 
     /// Patterns are compiled again for words beyond ASCII, with their `\b` written out: each must compile.

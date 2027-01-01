@@ -129,7 +129,7 @@ pub fn plan(
 }
 
 /// A part of a work area: halves, quarters and thirds cover it exactly, the rest going right and down.
-fn snap(work: Area, place: &str) -> Area {
+pub(crate) fn snap(work: Area, place: &str) -> Area {
     let Area {
         x,
         y,

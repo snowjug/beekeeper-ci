@@ -305,6 +305,11 @@ fn act(
                 if held { proposed(done) } else { done }
             }
         }
+        // A sorting shows what would move with its question, which one yes to several steps could not.
+        Say::Run | Say::Ask if intent.id == "organize-files" => {
+            record(&intent, "suggested", run);
+            proposed(plan_first(&intent, run))
+        }
         Say::Run | Say::Ask => {
             record(&intent, "asked", run);
             doing.waiting.push(intent);
@@ -476,6 +481,22 @@ pub(super) fn words_of(intent: &Intent, run: &Run) -> String {
         };
         at.format(format).to_string()
     })
+}
+
+/// A button that shows the plan of a sorting, and its question.
+fn plan_first(intent: &Intent, run: &Run) -> Outcome {
+    let folder = intent.slots["folder"].as_str().unwrap_or("downloads");
+    let detail = "It shows what would move before it asks.";
+    let button = json!({ "type": "command", "label": "Show the plan", "text": format!("organize my {folder}") });
+    let card = run.card(
+        "status",
+        json!({ "tone": "neutral", "icon": "app", "title": format!("Sort your {folder}?"), "detail": detail, "actions": [button] }),
+    );
+    Outcome {
+        cards: vec![card],
+        speech: Some(format!("{detail} Say organize my {folder}.")),
+        ..Outcome::default()
+    }
 }
 
 /// "Suggest only": the step is said, not done.

@@ -3,10 +3,13 @@
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use crate::actions::Ticket;
-use crate::apps::InstalledApp;
+use crate::apps::{InstalledApp, Started, builtin_started};
 use crate::arrange::{Arranged, Desktop, Move};
+use crate::clipboard::{AppWindow, CopySource, KeptCopies, Pressed, Shortcut};
+use crate::document::{DocumentBytes, ReadLimits, ReadRefusal};
 use crate::file_search::Files;
 use crate::llm::{self, Provider};
 use crate::notch::agents::Bubble;
@@ -46,6 +49,41 @@ impl SystemError {
             message: message.into(),
         }
     }
+}
+
+/// Who a file is, whatever its name, as the system numbers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileId {
+    pub volume: u64,
+    pub index: u64,
+    /// The names that the same bytes have.
+    pub links: u64,
+}
+
+/// Why a file was not put at its new place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveError {
+    /// Something is at the new place, which is never replaced.
+    Exists,
+    /// Nothing is at the old place, or a folder on the way is gone.
+    NotFound,
+    /// A program has the file open.
+    Busy,
+    /// The system refused it (also how a rename of the letters of a name alone may be answered).
+    Denied,
+    Failed,
+}
+
+/// The kind of drive that a path is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drive {
+    /// A disk of this PC that stays in it: the only kind that is sure to keep a Recycle Bin.
+    Fixed,
+    /// Another drive of this PC (a memory stick, a card, a disc).
+    Local,
+    /// A share, or a drive that stands for one.
+    Remote,
+    Unknown,
 }
 
 /// The default playback device.
@@ -112,6 +150,16 @@ impl Browser {
         }
     }
 
+    /// The name of it in a request's "browser" slot and a card's "openIn".
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Brave => "brave",
+            Self::Chrome => "chrome",
+            Self::Edge => "edge",
+            Self::Firefox => "firefox",
+        }
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Self::Brave => "Brave",
@@ -133,6 +181,21 @@ pub trait Platform {
     /// server while it runs; without either, only a server on this PC that asks for no key.
     fn providers(&self, settings: &Value) -> Vec<Provider> {
         llm::providers(settings, |_, _| None, None)
+    }
+    /// The models that answer in words (`llm::word_providers`), also those that cannot call tools; `providers` unless
+    /// the system knows better.
+    fn word_providers(&self, settings: &Value) -> Vec<Provider> {
+        self.providers(settings)
+    }
+    /// The bytes of a document that a search found, for a summary: only of a file that `user_files` may read, that is no
+    /// secret one, on this PC, with one name and in sight; at most `limits` of it, read only while `go_on` says so.
+    fn read_document(
+        &self,
+        _path: &str,
+        _limits: ReadLimits,
+        _go_on: &dyn Fn() -> bool,
+    ) -> Result<DocumentBytes, ReadRefusal> {
+        Err(ReadRefusal::Unreadable)
     }
     /// Why the model that was chosen on this PC can't be asked yet ("45% downloaded."); None when it can, or none was
     /// chosen.
@@ -307,6 +370,18 @@ pub trait Platform {
             "Windows can't be arranged here yet.",
         ))
     }
+    /// `arrange_windows`, where one "put my windows back" puts back all that was moved with the same `group`.
+    fn arrange_together(&self, moves: &[Move], _group: u64) -> Result<Arranged, SystemError> {
+        self.arrange_windows(moves)
+    }
+    /// What an app of `installed_apps` starts, by which a workspace finds its windows; none when that cannot be told.
+    fn app_started(&self, app: &InstalledApp) -> Option<Started> {
+        builtin_started(app)
+    }
+    /// Waits, while a program that was opened makes its window.
+    fn pause(&self, duration: Duration) {
+        std::thread::sleep(duration);
+    }
     /// Puts back what the last arrangement moved: how many, none when there is nothing to put back.
     fn undo_arrange(&self) -> Result<usize, SystemError> {
         Ok(0)
@@ -355,6 +430,41 @@ pub trait Platform {
     /// Shows a file or a folder that a search found in its folder; false when it could not.
     fn reveal_found(&self, _path: &Path) -> bool {
         false
+    }
+    /// Whether Settings > Tools has `switch` ("fileChanges" or "duplicates") on and Guardian may use files, as the
+    /// settings are now: asked again before each file is changed.
+    fn tool_allowed(&self, _switch: &str) -> bool {
+        false
+    }
+    /// Who the file or folder at `path` is, never following a last link; None where that cannot be told, and it is then
+    /// left alone.
+    fn file_id(&self, _path: &Path) -> Option<FileId> {
+        None
+    }
+    /// The drive that `path` is on.
+    fn drive_of(&self, _path: &Path) -> Drive {
+        Drive::Unknown
+    }
+    /// Puts the file `from` at `to` on the same volume: never over anything there, and never by copying it. The caller
+    /// asks its last word right before.
+    fn move_new(&self, _from: &Path, _to: &Path) -> Result<(), MoveError> {
+        Err(MoveError::Failed)
+    }
+    /// Makes one folder whose parent is there; an error when something is there already.
+    fn make_folder(&self, _path: &Path) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+    /// Takes away a folder with nothing in it, and only that.
+    fn remove_empty_folder(&self, _path: &Path) -> std::io::Result<()> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+    /// Moves a file to the Recycle Bin (the Trash). It is never deleted in any other way: where the bin cannot take it,
+    /// it stays where it is, and that is an error.
+    fn recycle_file(&self, _path: &Path) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Files can't be moved to the bin here.",
+        ))
     }
     /// The text selected in the noted window, while the note is fresh; the clipboard is not touched.
     fn selected_text(&self) -> Option<String> {
@@ -479,6 +589,66 @@ pub trait Platform {
             ErrorKind::Unsupported,
             "Apps can't be opened here yet.",
         ))
+    }
+    /// The number that the system counts the changes of the clipboard with; none where it can't be told.
+    fn clipboard_sequence(&self) -> Option<u32> {
+        None
+    }
+    /// Who put the copy on the clipboard, the window in front and whether the copy is marked as not to be recorded,
+    /// without reading it.
+    fn clipboard_source(&self) -> CopySource {
+        CopySource::default()
+    }
+    /// The text on the clipboard; none when it holds no text.
+    fn clipboard_text(&self) -> Result<Option<String>, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "The clipboard can't be read here yet.",
+        ))
+    }
+    /// The clipboard history as it is kept on the disk.
+    fn load_clipboard(&self) -> KeptCopies {
+        KeptCopies::Nothing
+    }
+    /// Keeps these bytes, sealed for this user, in place of what was kept; false when they could not be.
+    fn save_clipboard(&self, _kept: &[u8]) -> bool {
+        false
+    }
+    /// Removes what is kept of the clipboard history on the disk; true when nothing of it is left.
+    fn erase_clipboard(&self) -> bool {
+        true
+    }
+    /// The windows that a paste may go to, the topmost first; none where they can't be told.
+    fn app_windows(&self) -> Option<Vec<AppWindow>> {
+        None
+    }
+    /// The window that has the keys now.
+    fn front_app_window(&self) -> Option<AppWindow> {
+        None
+    }
+    /// The window noted as the bar opened, while the note is fresh and the window is there.
+    fn noted_app_window(&self) -> Option<AppWindow> {
+        None
+    }
+    /// Whether the system would drop keys sent to it (it runs as administrator and Beekeeper does not).
+    fn blocks_keys(&self, _window: &AppWindow) -> bool {
+        true
+    }
+    /// Brings this window to the front.
+    fn activate_window(&self, _window: &AppWindow) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "I cannot switch windows here yet.",
+        ))
+    }
+    /// Presses Ctrl+C or Ctrl+V in the window in front, once Shift, Ctrl, Alt and Win are up and `go_on` says so right
+    /// before.
+    fn press_keys(&self, _keys: Shortcut, _go_on: &dyn Fn() -> bool) -> Pressed {
+        Pressed::Refused
+    }
+    /// Keeps the bar up while `act` brings another window forward.
+    fn hold_bar(&self, act: &mut dyn FnMut()) {
+        act();
     }
 }
 

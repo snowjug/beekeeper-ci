@@ -123,10 +123,33 @@ fn keep(app: &AppHandle, settings: &Value) {
     let minimize = desktop.map_or_else(Vec::new, |desktop| focus.to_minimize(&desktop.windows));
     let keeping = focus.keeping_of();
     drop(focus);
-    // Looked at again before each window: a stop, read-only mode or another focus ends it between two.
+    // Looked at again before each window: a stop, read-only mode, another focus or a switch turned off ends it between
+    // two.
     let shell = app.state::<Shell>();
-    let go = || !shell.read_only() && keeping.is_some() && lock(&desk).keeping_of() == keeping;
-    focus::keep(&minimize, go, |window| platform.keep_minimized(window));
+    let go = || {
+        let tools = &shell.settings()["tools"];
+        tools["focus"] == true
+            && tools["windows"] == true
+            && !shell.read_only()
+            && keeping.is_some()
+            && lock(&desk).keeping_of() == keeping
+    };
+    let mut stuck = Vec::new();
+    focus::keep(&minimize, go, |window| {
+        let went = platform.keep_minimized(window);
+        if !went {
+            stuck.push(window);
+        }
+        went
+    });
+    if !stuck.is_empty() {
+        let mut focus = lock(&desk);
+        if focus.keeping_of() == keeping {
+            stuck
+                .into_iter()
+                .for_each(|window| focus.not_minimized(window));
+        }
+    }
 }
 
 pub fn run(app: AppHandle) {

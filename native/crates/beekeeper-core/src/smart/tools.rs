@@ -163,8 +163,79 @@ static CATALOG: LazyLock<Value> = LazyLock::new(|| {
             json!({ "word": text("One word") }),
             &["word"]
         ),
+        tool(
+            "find_files",
+            "Find files on this PC by name, kind or date.",
+            json!({ "query": text("Like tax pdfs from last month") }),
+            &["query"]
+        ),
+        tool(
+            "organize_files",
+            "Tidy up a folder: sort its files into folders.",
+            json!({ "folder": one_of(&FOLDERS) }),
+            &["folder"]
+        ),
+        tool(
+            "find_duplicates",
+            "Find copies of the same file in a folder.",
+            json!({ "folder": one_of(&FOLDERS) }),
+            &["folder"]
+        ),
+        tool(
+            "summarize_file",
+            "Summarize a document file.",
+            json!({ "name": text("File name") }),
+            &["name"]
+        ),
+        tool(
+            "copied_text",
+            "Summarize, proofread, reword or translate what the user copied.",
+            json!({ "action": one_of(&COPIED_ACTIONS), "language": text("To translate into") }),
+            &["action"]
+        ),
+        tool(
+            "clipboard_history",
+            "Show what was copied before.",
+            json!({}),
+            &[]
+        ),
+        tool(
+            "workspace",
+            "Start, save or list a named set of apps and windows.",
+            json!({ "action": one_of(&["start", "save", "list"]), "name": text("Its name") }),
+            &["action"]
+        ),
+        tool(
+            "focus",
+            "Focus mode for a while, or end it.",
+            json!({ "minutes": number("How long"), "end": { "type": "boolean" } }),
+            &[]
+        ),
+        tool(
+            "search_everything",
+            "Look through the user's files, notes, reminders, past requests and apps.",
+            json!({ "query": text("Words") }),
+            &["query"]
+        ),
     ])
 });
+
+const FOLDERS: [&str; 4] = ["downloads", "documents", "desktop", "pictures"];
+const COPIED_ACTIONS: [&str; 7] = [
+    "summarize",
+    "proofread",
+    "rewrite",
+    "polite",
+    "formal",
+    "shorter",
+    "translate",
+];
+
+/// The command that the user would have said for this, when these words read as it.
+fn as_said(id: &'static str, words: &str, context: &Context) -> Option<(&'static str, Value)> {
+    let read = commands::parse(words, context)?;
+    (read.id == id).then_some((id, read.slots))
+}
 
 /// The tools as the chat API takes them.
 pub fn catalog() -> &'static Value {
@@ -330,6 +401,60 @@ fn call(name: &str, args: &Value, context: &Context) -> Option<(&'static str, Va
             (read.id == "convert").then_some(("convert", read.slots))?
         }
         "define" => ("define", json!({ "word": words(args, "word", 40)? })),
+        "find_files" => (
+            "search-files",
+            json!({ "request": words(args, "query", 200)? }),
+        ),
+        "organize_files" => {
+            let folder = choice(args, "folder", &FOLDERS)?;
+            as_said("organize-files", &format!("organize my {folder}"), context)?
+        }
+        "find_duplicates" => {
+            let folder = choice(args, "folder", &FOLDERS)?;
+            let said = format!("find duplicate files in {folder}");
+            as_said("find-duplicates", &said, context)?
+        }
+        "summarize_file" => {
+            let said = format!("summarize {}", words(args, "name", 150)?);
+            as_said("summarize-document", &said, context)?
+        }
+        "copied_text" => {
+            let said = match choice(args, "action", &COPIED_ACTIONS)? {
+                "translate" => {
+                    let language = words(args, "language", 30)?;
+                    format!("translate my clipboard into {language}")
+                }
+                "polite" => "make my clipboard more polite".into(),
+                "formal" => "make my clipboard more formal".into(),
+                "shorter" => "make my clipboard shorter".into(),
+                action => format!("{action} my clipboard"),
+            };
+            as_said("clipboard-writing", &said, context)?
+        }
+        "clipboard_history" => as_said("clipboard-history", "show my clipboard history", context)?,
+        "workspace" => {
+            let said = match choice(args, "action", &["start", "save", "list"])? {
+                "start" => format!("start my {} workspace", words(args, "name", 40)?),
+                "save" => format!("save my windows as {}", words(args, "name", 40)?),
+                _ => "list my workspaces".into(),
+            };
+            as_said("workspace", &said, context)?
+        }
+        "focus" => {
+            let said = if args["end"] == true {
+                "end focus".to_string()
+            } else {
+                match number(args, "minutes", 1.0..=480.0) {
+                    Some(minutes) => format!("focus for {} minutes", minutes.round()),
+                    None => "start focus mode".to_string(),
+                }
+            };
+            as_said("focus", &said, context)?
+        }
+        "search_everything" => {
+            let said = format!("search everything for {}", words(args, "query", 200)?);
+            as_said("search-everything", &said, context)?
+        }
         _ => return None,
     })
 }

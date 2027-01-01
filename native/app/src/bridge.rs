@@ -15,6 +15,7 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::ask;
 use crate::circle;
+use crate::clipboard_watch;
 use crate::cloud;
 use crate::desk::{self, Desk};
 use crate::dictation;
@@ -152,6 +153,8 @@ pub async fn ipc_slow(
             }
             "ai:test" => cloud::test(&app, &input),
             "focus:programs" => Ok(focus_mode::programs(&app)),
+            "clipboard:status" => Ok(clipboard_watch::status(&app)),
+            "clipboard:clear" => clipboard_watch::clear(&app, &input),
             "window:openSettings" => preferences::open(&app, input["section"].as_str())
                 .map(|()| Value::Null)
                 .map_err(|error| error.to_string()),
@@ -364,12 +367,15 @@ pub fn ipc(
                 .ok_or("Invalid input for guardian:setPrivate")?;
             // What was said in a private session is forgotten as it ends; what the memory showed, at each change.
             let was = shell.set_private(on);
+            // Nothing copied in a private session is ever kept: the history is told at once.
+            clipboard_watch::follow(&app);
             if was && !on {
-                app.state::<Desk>().forget_conversation();
+                app.state::<Desk>().end_private_session();
                 app.state::<SystemPlatform>().forget_arrangements();
             }
             if was != on {
                 app.state::<Desk>().forget_shown_memories();
+                app.state::<Desk>().halt_workspaces();
                 doctor::private_changed(&app);
                 guardian_page::private_changed(&app, on);
                 workflows_page::changed(&app);

@@ -97,6 +97,13 @@ impl Desk {
             routines: &Mutex::default(),
             files_on: false,
             files_denied: false,
+            workspaces: &Mutex::default(),
+            history: &Mutex::default(),
+            private_now: &|| false,
+            switch_on: &|_: &str| true,
+            clipboard: &Mutex::default(),
+            settings_now: &|| Value::Null,
+            journal: &Mutex::default(),
         };
         let outcome = answer(text, intent.as_ref(), &run);
         self.turns.borrow_mut().push(Turn {
@@ -232,6 +239,21 @@ fn reminders_ask_for_what_is_missing() {
         "You have 4 reminders; the next is at 10:35 AM: Stretch."
     );
     assert_eq!(shown.cards[1]["label"], "The meeting");
+}
+
+/// Words to be found that name a browser as the place are looked for as they were heard.
+#[test]
+fn a_note_is_found_by_the_words_that_were_said() {
+    let desk = Desk::default();
+    desk.say(NOW, "take a note how to open Bray browser");
+    desk.say(NOW, "take a note check the tabs in Bray browser");
+    for words in [
+        "find notes about how to open Bray browser",
+        "find notes about tabs in Bray browser",
+    ] {
+        let found = desk.say(NOW, words);
+        assert_eq!(found.cards[0]["total"], 1, "{words}: {:?}", found.cards);
+    }
 }
 
 #[test]

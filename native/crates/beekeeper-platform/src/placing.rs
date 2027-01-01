@@ -17,7 +17,8 @@ const MOST_KEPT: usize = 10;
 
 /// Where windows were before they were arranged: in memory only, for half an hour, until forgotten.
 pub(crate) struct Arrangements<T> {
-    kept: Vec<(Instant, Vec<T>)>,
+    /// When each was made, and the group whose later moves join it.
+    kept: Vec<(Instant, Option<u64>, Vec<T>)>,
     /// How often they were forgotten: a run that began before then keeps nothing.
     forgotten: u64,
 }
@@ -30,26 +31,41 @@ impl<T> Arrangements<T> {
         }
     }
 
-    /// Taken as a run begins, and given to `keep` when it ends.
+    /// Taken as a run begins, and given to `keep_in` when it ends.
     pub(crate) fn begin(&self) -> u64 {
         self.forgotten
     }
 
+    #[cfg(test)]
     pub(crate) fn keep(&mut self, began: u64, was: Vec<T>) {
+        self.keep_in(began, was, None);
+    }
+
+    /// Keeps a run: with the last one when both are of the same group, else as one of its own.
+    pub(crate) fn keep_in(&mut self, began: u64, mut was: Vec<T>, group: Option<u64>) {
         if began != self.forgotten || was.is_empty() {
             return;
         }
-        self.kept.retain(|(at, _)| at.elapsed() < KEPT);
-        self.kept.push((Instant::now(), was));
+        self.kept.retain(|(at, ..)| at.elapsed() < KEPT);
+        if group.is_some()
+            && let Some((at, last, kept)) = self.kept.last_mut()
+            && *last == group
+        {
+            *at = Instant::now();
+            kept.append(&mut was);
+            return;
+        }
+        self.kept.push((Instant::now(), group, was));
         let extra = self.kept.len().saturating_sub(MOST_KEPT);
         self.kept.drain(..extra);
     }
 
     /// The last arrangement, while it can still be put back, with when it was made and what `begin` said then.
     pub(crate) fn take(&mut self) -> Option<Taken<T>> {
-        let (at, was) = self.kept.pop()?;
+        let (at, group, was) = self.kept.pop()?;
         (at.elapsed() < KEPT).then_some(Taken {
             at,
+            group,
             began: self.forgotten,
             was,
         })
@@ -58,7 +74,7 @@ impl<T> Arrangements<T> {
     /// Keeps again what of an arrangement was not tried, as old as it was, unless all was forgotten since.
     pub(crate) fn put_back(&mut self, taken: Taken<T>) {
         if taken.began == self.forgotten && !taken.was.is_empty() {
-            self.kept.push((taken.at, taken.was));
+            self.kept.push((taken.at, taken.group, taken.was));
         }
     }
 
@@ -71,6 +87,7 @@ impl<T> Arrangements<T> {
 /// An arrangement taken to be put back.
 pub(crate) struct Taken<T> {
     pub at: Instant,
+    pub group: Option<u64>,
     pub began: u64,
     pub was: Vec<T>,
 }

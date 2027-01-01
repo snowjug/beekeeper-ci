@@ -84,24 +84,32 @@ const isAppNotAName = (token: Tok): boolean =>
 const joins = (token: Tok): boolean =>
   JOINING.has(token.sym) || POINTING.has(keyOf(token)) || ABOUT.has(keyOf(token));
 
+/** The week, month or year that a word names. */
+function periodOf(token: Tok): 'week' | 'month' | 'year' | null {
+  const unit = token.text.toLowerCase();
+  if (/^(?:hafte|hafta|week|हफ्ते|हफ़्ते|सप्ताह)$/.test(unit)) return 'week';
+  if (/^(?:mahine|mahina|month|महीने)$/.test(unit)) return 'month';
+  return /^(?:saal|sal|year|साल)$/.test(unit) ? 'year' : null;
+}
+
+/** "is" and "इस" before a week, month or year say "this", though "is" alone is the English "is". */
+const isThisPeriod = (toks: readonly Tok[], at: number): boolean =>
+  /^(?:is|iss|इस)$/i.test(toks[at]?.text ?? '') &&
+  toks[at + 1] !== undefined &&
+  periodOf(toks[at + 1] as Tok) !== null;
+
 /** "kal ki", "pichle hafte ki": the time said, in the words the file search reads. */
 function timeAt(words: readonly Tok[], at: number): { english: string; length: number } | null {
   const token = words[at] as Tok;
   if (token.sym === 'TODAY') return { english: 'from today', length: 1 };
   if (token.sym === 'TOMORROW') return { english: 'from yesterday', length: 1 };
-  const which = /^(?:is|this|इस)$/i.test(token.text)
+  const which = /^(?:is|iss|this|इस)$/i.test(token.text)
     ? 'this'
     : token.sym === 'LAST' || /^(?:pichle|पिछले)$/i.test(token.text)
       ? 'last'
       : null;
-  const unit = words[at + 1]?.text.toLowerCase() ?? '';
-  const period = /^(?:hafte|hafta|week|हफ्ते|हफ़्ते|सप्ताह)$/.test(unit)
-    ? 'week'
-    : /^(?:mahine|mahina|month|महीने)$/.test(unit)
-      ? 'month'
-      : /^(?:saal|sal|year|साल)$/.test(unit)
-        ? 'year'
-        : null;
+  const next = words[at + 1];
+  const period = next === undefined ? null : periodOf(next);
   return which === null || period === null
     ? null
     : { english: `from ${which} ${period}`, length: 2 };
@@ -141,7 +149,7 @@ function thenOpen(words: readonly Tok[]): Tok[] | null {
 export const findFilesRule: Rule = (u) => {
   if (u.toks.some((t) => ELSEWHERE.has(t.sym) || isAppNotAName(t) || WEB.has(keyOf(t))))
     return null;
-  const said = u.toks.filter((token) => !NOISE.has(token.sym));
+  const said = u.toks.filter((token, at) => !NOISE.has(token.sym) || isThisPeriod(u.toks, at));
   const opened = thenOpen(said);
   const words = opened ?? said;
   const verbs = words.filter((token) => token.sym === 'SEARCH' || token.sym === 'TELL');

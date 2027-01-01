@@ -108,6 +108,11 @@ describe('web-search matching', () => {
     ['search for films set on the edge', 'films set on the edge'],
     ['search for the best phones with a curved edge', 'the best phones with a curved edge'],
     ['search for where cookies are stored in chrome', 'where cookies are stored in chrome'],
+    // What is done only in a browser, and how many tabs it takes.
+    ['search for how to pin tabs in chrome', 'how to pin tabs in chrome'],
+    ['search for how to export cookies in firefox', 'how to export cookies in firefox'],
+    ['search for maximum number of tabs in chrome', 'maximum number of tabs in chrome'],
+    ['search for how to inspect javascript in firefox', 'how to inspect javascript in firefox'],
   ])('takes no browser from "%s", which only speaks of one', (text, query) => {
     expect(slotsOf(webSearchCommand, text)).toEqual({ engine: 'bing', query });
   });

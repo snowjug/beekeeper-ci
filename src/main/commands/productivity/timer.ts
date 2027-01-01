@@ -59,10 +59,10 @@ const ARTICLES: ReadonlySet<string> = new Set(['a', 'an']);
 const DURATION_PREPOSITIONS: ReadonlySet<string> = new Set(['for', 'in', 'of', 'to']);
 /**
  * "add 5 minutes to the timer" extends one, which nothing here does: it is no second timer, due sooner. "add a timer for 5 minutes
- * to make tea" and "add 5 minutes to a timer called tea" start one.
+ * to make tea", "add a countdown for 5 minutes to make tea" and "add 5 minutes to a timer called tea" start one.
  */
 const ADDS_TIME =
-  /^add\b(?:(?!\btimer\b).)*?\b(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\s+to\b(?!\s+an?\b)/;
+  /^add\b(?:(?!\b(?:timer|countdown)\b).)*?\b(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)\s+to\b(?!\s+an?\b)/;
 const LABEL_MARKERS: ReadonlySet<string> = new Set([
   'called',
   'named',

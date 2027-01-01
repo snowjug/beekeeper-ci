@@ -13,6 +13,7 @@ import { ProgramNameSchema } from '@shared/hive/tools/windows/program';
 import { WINDOWS_SWITCH_LABEL } from '@shared/hive/tools/windows/words';
 import { Button, IconButton } from '@renderer/components/Button';
 import { SettingRow, SettingsGroup, ToggleRow } from '@renderer/components/forms';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useNow } from '@renderer/lib/useNow';
 import { useController, useSetter, useView } from '@renderer/settings/context';
 import { useToolsSwitch } from './useToolsSwitch';
@@ -279,8 +280,11 @@ export function FocusGroup() {
         more={
           'Say "focus for 25 minutes" in the bar. For that time Beekeeper holds back the notices of its own that arrive by themselves (an update that is ready, for example) ' +
           `and keeps the windows of the programs below minimized (that also needs "${WINDOWS_SWITCH_LABEL}"). ` +
-          'It always ends by itself, in at most 8 hours, and "end focus" ends it at once. It does not switch on the Do Not Disturb of Windows: that is in Settings > System > Notifications. ' +
-          'In a task, how long is left and the programs that are kept minimized are given to the AI model that plans the task (a model on this PC, or the one in the cloud that you chose under AI).'
+          'It always ends by itself, in at most 8 hours, and "end focus" ends it at once. It does not switch on the Do Not Disturb of Windows: that is in Settings > System > Notifications.' +
+          // The Rust app has no tasks.
+          (inNativeApp()
+            ? ''
+            : ' In a task, how long is left and the programs that are kept minimized are given to the AI model that plans the task (a model on this PC, or the one in the cloud that you chose under AI).')
         }
         checked={tools.focus}
         onChange={start.change}

@@ -331,6 +331,8 @@ export function SmartSetup({ setup }: { setup: SmartSetupController }) {
   const unsupported = status.local.state === 'unsupported';
   const found = status.ollama.length > 0 || status.chosen === 'ollama';
   const cloud = serviceOf(status.chosen) !== undefined || inOllamasCloud(status);
+  // A provider of the Electron app that has no card here may be one in the cloud, which its limit keeps off too.
+  const limited = cloud || (status.chosen !== null && cardOf(status.chosen) === null);
   const select = (card: Card): void => {
     setOpen(card);
     // A choice that could not be made does not stay ticked: the one in use shows again, and it can be tried anew.
@@ -397,7 +399,7 @@ export function SmartSetup({ setup }: { setup: SmartSetupController }) {
       {shown === 'ollama' ? <OllamaPanel setup={setup} status={status} /> : null}
       {status.chosen && status.chosen !== 'off' ? <ActPanel setup={setup} status={status} /> : null}
       {status.localOnly || cloud ? <LocalOnly setup={setup} status={status} /> : null}
-      {cloud && !status.localOnly && typeof status.limit === 'number' ? (
+      {limited && !status.localOnly && typeof status.limit === 'number' ? (
         <Limit setup={setup} limit={status.limit} />
       ) : null}
       {alert}

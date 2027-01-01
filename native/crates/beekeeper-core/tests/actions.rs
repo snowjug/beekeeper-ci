@@ -64,6 +64,8 @@ struct Fake {
     read_only_while_counting: Option<Arc<AtomicBool>>,
     /// Read-only mode is switched on while the browser or the screen is looked for, which then is not changed.
     read_only_while_looking: Option<Arc<AtomicBool>>,
+    /// The browser that is named is not installed.
+    no_named_browser: bool,
     /// Read-only mode is switched on while a picture is saved or moved to the bin, or copied as a file.
     read_only_while_writing: Option<Arc<AtomicBool>>,
     /// Esc is pressed while an app is started, which then does not start.
@@ -246,7 +248,7 @@ impl Platform for Fake {
             return false;
         }
         self.note(format!("open in {} {url}", browser.title()));
-        true
+        !self.no_named_browser
     }
     fn battery(&self) -> Result<Battery, SystemError> {
         Ok(Battery {
@@ -564,6 +566,13 @@ fn ask(
         routines: &Mutex::default(),
         files_on: false,
         files_denied: false,
+        workspaces: &Mutex::default(),
+        history: &Mutex::default(),
+        private_now: &|| false,
+        switch_on: &|_: &str| true,
+        clipboard: &Mutex::default(),
+        settings_now: &|| Value::Null,
+        journal: &Mutex::default(),
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -746,6 +755,8 @@ struct Kept {
     held_once: Cell<bool>,
     /// Read-only mode is switched on right after the next request is let through.
     switched_on: Option<Cell<bool>>,
+    /// A switch of Settings > Tools that was turned off after the request began.
+    switched_off: Option<&'static str>,
 }
 
 /// The machine that answers a request or a button with what is kept.
@@ -807,6 +818,11 @@ fn with_machine<T>(
         focus: &kept.focus,
         routines: &kept.routines,
         ticket,
+        workspaces: &Mutex::default(),
+        switch_on: &|name: &str| kept.switched_off != Some(name),
+        clipboard: &Mutex::default(),
+        settings_now: &|| Value::Null,
+        journal: &Mutex::default(),
     })
 }
 
@@ -1453,6 +1469,55 @@ fn no_command_of_a_request_is_lost_or_answered_for_another() {
         .cloned()
         .collect();
     assert_eq!(copied, ["copy text 4", "copy text 6"]);
+}
+
+/// "Open in browser" on a card of a request that named a browser opens that one again.
+#[test]
+fn a_result_card_keeps_the_browser_that_was_named() {
+    for (words, browser) in [
+        ("search for cats in firefox", "firefox"),
+        ("play lofi on youtube in brave", "brave"),
+        ("open github.com in edge", "edge"),
+    ] {
+        let fake = Fake::default();
+        let answer = send(&fake, &Kept::default(), words, &json!({}));
+        assert_eq!(answer["cards"][0]["openIn"], browser, "{words}: {answer}");
+    }
+    let answer = send(
+        &Fake::default(),
+        &Kept::default(),
+        "search for cats",
+        &json!({}),
+    );
+    assert!(answer["cards"][0].get("openIn").is_none(), "{answer}");
+    // A browser that did not open is not tried again by the button.
+    let fake = Fake {
+        no_named_browser: true,
+        ..Fake::default()
+    };
+    let words = "search for cats in firefox";
+    let answer = send(&fake, &Kept::default(), words, &json!({}));
+    assert!(answer["cards"][0].get("openIn").is_none(), "{answer}");
+}
+
+#[test]
+fn a_shared_verb_hindi_request_opens_each_thing() {
+    let both = ["open https://www.youtube.com/", "open https://github.com/"];
+    for (words, opened) in [
+        ("youtube aur github.com kholo", both),
+        ("youtube kholo aur github.com chalao", both),
+        (
+            "brave mein youtube aur github.com kholo",
+            [
+                "open in Brave https://www.youtube.com/",
+                "open in Brave https://github.com/",
+            ],
+        ),
+    ] {
+        let fake = Fake::default();
+        let answer = send(&fake, &Kept::default(), words, &json!({}));
+        assert_eq!(*fake.log.borrow(), opened, "{words}: {answer}");
+    }
 }
 
 #[test]
@@ -4493,6 +4558,18 @@ fn windows_are_arranged_while_that_is_on() {
     assert_eq!(off["cards"][0]["title"], "Arranging windows is off");
     assert!(fake.log.borrow().is_empty());
 
+    // Switched off while the windows were looked at: none is moved, and nothing is kept to put back.
+    let switched_off = Kept {
+        switched_off: Some("windows"),
+        ..Kept::default()
+    };
+    let refused = send(&fake, &switched_off, "snap this window left", &on);
+    assert_eq!(
+        refused["cards"][0]["title"], "Arranging windows is off",
+        "{refused}"
+    );
+    assert!(fake.log.borrow().is_empty());
+
     let left = send(&fake, &kept, "snap this window left", &on);
     assert_eq!(left["cards"][0]["title"], "Snapped chrome", "{left}");
     send(&fake, &kept, "put chrome and notepad side by side", &on);
@@ -4724,6 +4801,15 @@ fn a_search_can_go_on_to_open_what_it_found() {
         "{next}"
     );
     fake.log.take();
+    // Words that keep to this PC are composed too: the search and what it opens stay here.
+    let hindi = send(
+        &fake,
+        &kept,
+        "mere downloads mein budget file dhundo aur kholo",
+        &on,
+    );
+    assert_eq!(hindi["speech"], "I found it and opened it.", "{hindi}");
+    assert_eq!(fake.log.take(), ["open-found budget 2.txt"]);
     // A quoted name keeps its words, and the rest is still done.
     let quoted = send(&fake, &kept, "find files named \"resume\" and open it", &on);
     assert_eq!(quoted["speech"], "I found it and opened it.", "{quoted}");

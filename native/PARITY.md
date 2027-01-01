@@ -180,7 +180,10 @@ about, and a model off this PC is told only whether a step was done and what a f
 information, volume, brightness, weather, definitions, sums). It is one model: the Electron app's team of bees, its task
 card and custom bees are not there. While the
 Electron app's monthly limit on cloud models is set, none is asked, as this app can't count spending; Settings > AI can
-take the limit away.
+take the limit away. The model may also find and organize files, find copies, summarize a document or the clipboard,
+open a workspace, focus and search everything, each only while switched on in Settings > Tools and asking as the command
+does. The app's own model runs on a discrete graphics card when there is one (on Windows) and is kept warm while the PC
+is on mains power.
 
 ## Speech models
 
@@ -221,16 +224,19 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Empty the Recycle Bin                                    | done (asks first)                     |
 | Wi-Fi, Bluetooth, display and sound settings pages       | done (Linux: GNOME)                   |
 | Help ("what can you do")                                 | done (lists what works)               |
-| "Open settings"                                          | done (opens the settings window)      |
+| "Open settings", "open dashboard"                        | done (both open the settings window)  |
 | Daily briefing ("good morning", "brief me")              | done                                  |
 | "What are you doing?"                                    | done (no task runs here yet)          |
 | Focus mode                                               | done, while on in Settings > Tools    |
 | Meetings and your day ("start a meeting", "wrap up")     | done, while on in Settings > Tools    |
 | Find files and folders, then "open 2" or "show 1"        | done (off until on)                   |
-| Organise, rename and undo files; duplicates              | read, answered "Not in this version"  |
+| Organise, rename and undo files; duplicates              | done (off until on; asks first)       |
 | Arranging windows (snap, maximize, tile, put back)       | done on Windows (off until on)        |
-| Clipboard history, writing and pasting                   | read, answered "Not in this version"  |
-| Workspaces, document summaries, dashboard                | read, answered "Not in this version"  |
+| Clipboard history, pasting into a program                | done on Windows (off until on)        |
+| Rewrite, proofread, summarize, translate what you copied | done (off until on)                   |
+| Summarize a document you name                            | done (off until on)                   |
+| Workspaces (save your windows, start them again)         | done (off until on; asks first)       |
+| "Search everything for …"                                | done, in the places switched on       |
 | Screenshot                                               | done, previewed in Capture Studio     |
 | Circle to Search                                         | partly (see below)                    |
 | Hindi and Hinglish requests                              | done (replies in English)             |
@@ -250,6 +256,16 @@ file, shows it in its folder, opens it with another app (Windows only) or starts
 "Set as wallpaper" sets it (on Linux, GNOME's). "Pin to screen" keeps it on top in its own window that is dragged,
 zoomed with the wheel, made see-through, copied, saved and closed, and can let clicks through to what is behind it (but
 for the lock in its corner).
+
+The everyday tools of Settings > Tools are off until switched on there. **Clipboard history** keeps up to 50 texts for
+a day (five pinned for a week) in memory, or sealed on disk with "Keep it when Beekeeper closes"; never secrets,
+password-manager copies or anything of a private session. **Pasting into a program** asks first and never types into a
+terminal, a remote desktop, a password manager or an elevated window. **Rewriting and summaries** use a model on this
+PC; a cloud model only with "Let a cloud model read what you ask about", after a yes each time. **Workspaces** are kept
+in `workspaces.json` (copied once from the Electron app); starting, replacing and deleting one are asked about first and
+nothing is ever closed. **Search everything** looks only in the places switched on and indexes nothing. **Organizing and
+renaming files and removing copies** show the whole plan and change nothing before a yes; "undo" puts the last sorting
+or renaming back, and a removed copy goes to the Recycle Bin.
 
 Circle to Search (its shortcut, "circle to search") freezes the screen under the pointer for a circle, scribble, box or
 tap. Windows' own text recognition reads it, on Windows only. It copies, searches or translates (in the browser) the

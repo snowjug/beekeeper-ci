@@ -15,9 +15,12 @@ use crate::process::{Gate, stopped};
 
 /// A server on this PC may take a while to read a long prompt the first time.
 const FIRST_ANSWER: Duration = Duration::from_secs(60);
-/// The longest that a whole answer may take.
+/// The longest that a whole answer may take; longer for a long text, whose answer may be as long as it.
 const WHOLE_ANSWER: Duration = Duration::from_secs(120);
-const MAX_ANSWER: u64 = 1024 * 1024;
+const LONG_ANSWER: Duration = Duration::from_secs(360);
+const LONG_BODY: usize = 16 * 1024;
+/// The most that is read of a streamed answer, most of which is the framing of each token.
+const MAX_ANSWER: u64 = 16 * 1024 * 1024;
 
 enum Part {
     Line(String),
@@ -84,7 +87,11 @@ pub(crate) fn post_lines(
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(3)))
         .timeout_recv_response(Some(FIRST_ANSWER))
-        .timeout_global(Some(WHOLE_ANSWER));
+        .timeout_global(Some(if post.body.len() > LONG_BODY {
+            LONG_ANSWER
+        } else {
+            WHOLE_ANSWER
+        }));
     // A server on this PC is asked directly, whatever proxy the environment names.
     if post.url.starts_with("http://") {
         config = config.proxy(None);

@@ -52,6 +52,41 @@ pub struct LocalModel {
     pub pack: Pack,
 }
 
+/// The graphics card in `llama-server --list-devices` that should run the model: a discrete one with `needed_mib` free.
+/// A processor's own graphics run a model this small slower than the processor does.
+pub fn pick_gpu(listed: &str, needed_mib: u64) -> Option<String> {
+    const DISCRETE: [&str; 11] = [
+        "nvidia",
+        "geforce",
+        "quadro",
+        "rtx",
+        "radeon rx",
+        "radeon pro",
+        "arc a",
+        "arc b",
+        "arc(tm) a",
+        "arc(tm) b",
+        "tesla",
+    ];
+    listed.lines().find_map(|line| {
+        // "  Vulkan0: NVIDIA GeForce RTX 3060 (6144 MiB, 5400 MiB free)"
+        let (id, rest) = line.trim().split_once(": ")?;
+        let (name, memory) = rest.rsplit_once(" (")?;
+        let free: u64 = memory
+            .split_once(", ")?
+            .1
+            .split_once(" MiB free")?
+            .0
+            .parse()
+            .ok()?;
+        let name = name.to_lowercase();
+        let discrete = DISCRETE.iter().any(|sign| name.contains(sign));
+        let id_ok = id.ends_with(|c: char| c.is_ascii_digit())
+            && id.chars().all(|c| c.is_ascii_alphanumeric());
+        (id_ok && discrete && free >= needed_mib).then(|| id.to_string())
+    })
+}
+
 /// What the local model is made of on `os` and `arch` (`std::env::consts`); None where llama.cpp has no build.
 pub fn local_model(os: &str, arch: &str) -> Option<LocalModel> {
     let catalog = &*CATALOG;

@@ -4,8 +4,11 @@
 pub mod apps;
 mod browsers;
 mod clipboard;
+mod clipboard_file;
+mod document_reader;
 pub mod documents;
 mod fast_png;
+mod files;
 pub mod health;
 mod http;
 pub mod keys;
@@ -14,6 +17,7 @@ mod model;
 mod model_log;
 pub mod notch;
 pub mod ocr;
+pub mod panel;
 pub mod parse;
 #[cfg(any(windows, test))]
 mod placing;
@@ -41,11 +45,17 @@ mod windows_audio;
 #[cfg(windows)]
 mod windows_brightness;
 #[cfg(windows)]
+mod windows_clipboard;
+#[cfg(windows)]
 mod windows_com;
+#[cfg(windows)]
+mod windows_files;
 #[cfg(windows)]
 mod windows_health;
 #[cfg(windows)]
 mod windows_media;
+#[cfg(windows)]
+mod windows_paste;
 #[cfg(windows)]
 mod windows_scroll;
 #[cfg(windows)]
@@ -69,12 +79,17 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{
-    Battery, Browser, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform,
-    PowerAction, SettingsPage, SystemError, SystemInfo, Ticket, Volume,
+    Battery, Browser, Drive, ErrorKind, FetchError, FileId, MediaAction, MediaOutcome, MoveError,
+    Picture, Platform, PowerAction, SettingsPage, SystemError, SystemInfo, Ticket, Volume,
 };
-use beekeeper_core::apps::{InstalledApp, merge_apps};
+use beekeeper_core::apps::{AppKind, InstalledApp, Started, builtin_started, merge_apps};
 #[cfg(windows)]
 use beekeeper_core::arrange::{Arranged, Desktop, Move};
+use beekeeper_core::clipboard::KeptCopies;
+#[cfg(windows)]
+use beekeeper_core::clipboard::{AppWindow, CopySource, Pressed, Shortcut};
+use beekeeper_core::document::{DocumentBytes, ReadLimits, ReadRefusal};
+use beekeeper_core::file_changes::disk::inside;
 use beekeeper_core::file_search::{Files, Folder};
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::notch::agents::Bubble;
@@ -95,6 +110,7 @@ use beekeeper_core::workflow_page::Question;
 use serde_json::Value;
 
 pub use clipboard::{Before, copy_text, lend_text, put_back};
+pub use files::ChangeFile;
 pub use http::{Https, KeyCheck, check_key, ollama_models, post_cloud};
 pub use process::{guarded, holding, stopping};
 #[cfg(windows)]
@@ -169,6 +185,8 @@ pub(crate) struct Front {
 type StepAside = Box<dyn Fn() -> Box<dyn FnOnce()> + Send + Sync>;
 /// The app's answer to whether something is allowed now.
 type Gate = Box<dyn Fn() -> bool + Send + Sync>;
+/// The same, for the tool that a switch of Settings > Tools stands for.
+type ToolGate = Box<dyn Fn(&str) -> bool + Send + Sync>;
 /// The app's preview of a picture that was taken and saved at the path.
 type Preview = Box<dyn Fn(&Picture, &str) + Send + Sync>;
 /// The app's notification, with a title and a body.
@@ -217,6 +235,8 @@ pub struct SystemPlatform {
     agents: OnceLock<Agents>,
     alerts: OnceLock<AlertSink>,
     models: OnceLock<Models>,
+    /// The models that answer in words, also those that cannot call tools.
+    word_models: OnceLock<Models>,
     pending: OnceLock<Pending>,
     apps: Arc<Mutex<Option<AppList>>>,
     front: Mutex<Option<(Front, Instant)>>,
@@ -226,6 +246,8 @@ pub struct SystemPlatform {
     user_folders: Vec<Folder>,
     /// Whether the files tools may be used, as the settings are now.
     files_gate: OnceLock<Gate>,
+    /// Whether a tool that changes files may be used, as the settings are now.
+    tools_gate: OnceLock<ToolGate>,
     ask: OnceLock<Ask>,
     hold: OnceLock<StepAside>,
     keep_run: OnceLock<KeepRun>,
@@ -258,6 +280,11 @@ impl SystemPlatform {
         let _ = self.files_gate.set(Box::new(allowed));
     }
 
+    /// Set once, by the app, which knows the settings as they are now: none of the tools is allowed until it is.
+    pub fn tools_allowed_while(&self, allowed: impl Fn(&str) -> bool + Send + Sync + 'static) {
+        let _ = self.tools_gate.set(Box::new(allowed));
+    }
+
     pub fn new(data_dir: PathBuf, pictures: Option<PathBuf>) -> Self {
         Self {
             data_dir,
@@ -278,12 +305,14 @@ impl SystemPlatform {
             agents: OnceLock::new(),
             alerts: OnceLock::new(),
             models: OnceLock::new(),
+            word_models: OnceLock::new(),
             pending: OnceLock::new(),
             apps: Arc::default(),
             front: Mutex::default(),
             workflows: None,
             user_folders: Vec::new(),
             files_gate: OnceLock::new(),
+            tools_gate: OnceLock::new(),
             ask: OnceLock::new(),
             hold: OnceLock::new(),
             keep_run: OnceLock::new(),
@@ -403,6 +432,20 @@ impl SystemPlatform {
     /// Set once, by the app that keeps the model keys and runs its own model.
     pub fn models_with(&self, models: impl Fn(&Value) -> Vec<Provider> + Send + Sync + 'static) {
         let _ = self.models.set(Box::new(models));
+    }
+
+    /// Set once, by the same app as `models_with`: the models that answer in words (`llm::word_providers`), also those
+    /// that cannot call tools.
+    pub fn word_models_with(
+        &self,
+        models: impl Fn(&Value) -> Vec<Provider> + Send + Sync + 'static,
+    ) {
+        let _ = self.word_models.set(Box::new(models));
+    }
+
+    /// The folder of the clipboard history that is kept over a restart.
+    fn history_folder(&self) -> PathBuf {
+        self.data_dir.join("clipboard-history")
     }
 
     /// Set once, by the app whose own model may still be on its way.
@@ -545,12 +588,37 @@ fn protected_places(own: Vec<PathBuf>) -> Vec<PathBuf> {
     places
 }
 
+/// This program, where it stands in one of the user's folders (a copy run from Downloads): its folder, or the file
+/// alone where that folder holds one of the user's.
+fn own_program(folders: &[Folder]) -> Option<PathBuf> {
+    let program = std::env::current_exe().ok()?;
+    let folder = program.parent()?;
+    let loose = folders.iter().any(|user| inside(folder, &user.path));
+    Some(if loose { program } else { folder.to_path_buf() })
+}
+
 impl Platform for SystemPlatform {
     fn providers(&self, settings: &Value) -> Vec<Provider> {
         match self.models.get() {
             Some(models) => models(settings),
             None => llm::providers(settings, |_, _| None, None),
         }
+    }
+
+    fn word_providers(&self, settings: &Value) -> Vec<Provider> {
+        match self.word_models.get() {
+            Some(models) => models(settings),
+            None => llm::word_providers(settings, |_, _| None, None),
+        }
+    }
+
+    fn read_document(
+        &self,
+        path: &str,
+        limits: ReadLimits,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<DocumentBytes, ReadRefusal> {
+        document_reader::read(&self.user_files(), path, limits, go_on)
     }
 
     fn model_pending(&self, settings: &Value) -> Option<String> {
@@ -712,7 +780,12 @@ impl Platform for SystemPlatform {
 
     #[cfg(windows)]
     fn arrange_windows(&self, moves: &[Move]) -> Result<Arranged, SystemError> {
-        self.holding_the_bar(|| windows_arrange::arrange(moves))
+        self.holding_the_bar(|| windows_arrange::arrange(moves, None))
+    }
+
+    #[cfg(windows)]
+    fn arrange_together(&self, moves: &[Move], group: u64) -> Result<Arranged, SystemError> {
+        self.holding_the_bar(|| windows_arrange::arrange(moves, Some(group)))
     }
 
     #[cfg(windows)]
@@ -771,10 +844,40 @@ impl Platform for SystemPlatform {
 
     fn user_files(&self) -> Files {
         let own = [Some(&self.data_dir), self.workflows.as_ref()];
+        let mut protected = protected_places(own.into_iter().flatten().cloned().collect());
+        protected.extend(own_program(&self.user_folders));
         Files {
             folders: self.user_folders.clone(),
-            protected: protected_places(own.into_iter().flatten().cloned().collect()),
+            protected,
         }
+    }
+
+    fn tool_allowed(&self, switch: &str) -> bool {
+        self.tools_gate.get().is_some_and(|allowed| allowed(switch))
+    }
+
+    fn file_id(&self, path: &Path) -> Option<FileId> {
+        files::file_id(path)
+    }
+
+    fn drive_of(&self, path: &Path) -> Drive {
+        files::drive_of(path)
+    }
+
+    fn move_new(&self, from: &Path, to: &Path) -> Result<(), MoveError> {
+        files::move_new(from, to)
+    }
+
+    fn make_folder(&self, path: &Path) -> std::io::Result<()> {
+        files::make_folder(path)
+    }
+
+    fn remove_empty_folder(&self, path: &Path) -> std::io::Result<()> {
+        files::remove_empty_folder(path)
+    }
+
+    fn recycle_file(&self, path: &Path) -> Result<(), SystemError> {
+        files::recycle(path)
     }
 
     fn open_found(&self, path: &Path) -> bool {
@@ -1004,6 +1107,86 @@ impl Platform for SystemPlatform {
 
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
         os::launch(app)
+    }
+
+    fn app_started(&self, app: &InstalledApp) -> Option<Started> {
+        match app.kind {
+            AppKind::Shortcut => shortcut::started(app.lead.as_deref()?),
+            _ => builtin_started(app),
+        }
+    }
+
+    #[cfg(windows)]
+    fn clipboard_sequence(&self) -> Option<u32> {
+        windows_clipboard::sequence()
+    }
+
+    #[cfg(windows)]
+    fn clipboard_source(&self) -> CopySource {
+        windows_clipboard::source()
+    }
+
+    #[cfg(windows)]
+    fn clipboard_text(&self) -> Result<Option<String>, SystemError> {
+        windows_clipboard::text()
+    }
+
+    fn load_clipboard(&self) -> KeptCopies {
+        clipboard_file::load(&self.history_folder())
+    }
+
+    fn save_clipboard(&self, kept: &[u8]) -> bool {
+        clipboard_file::save(&self.history_folder(), kept)
+    }
+
+    fn erase_clipboard(&self) -> bool {
+        let own = clipboard_file::erase(&self.history_folder());
+        // The Electron app's kept history goes with it.
+        let earlier = self
+            .workflows
+            .as_ref()
+            .is_none_or(|folder| clipboard_file::erase(&folder.join("clipboard")));
+        own && earlier
+    }
+
+    #[cfg(windows)]
+    fn app_windows(&self) -> Option<Vec<AppWindow>> {
+        Some(windows_paste::windows())
+    }
+
+    #[cfg(windows)]
+    fn front_app_window(&self) -> Option<AppWindow> {
+        windows_paste::front()
+    }
+
+    #[cfg(windows)]
+    fn noted_app_window(&self) -> Option<AppWindow> {
+        let front = self.front.lock().unwrap_or_else(PoisonError::into_inner);
+        let (window, pid) = front
+            .as_ref()
+            .filter(|(_, noted)| noted.elapsed() < NOTE_LIFETIME)
+            .map(|(front, _)| (front.id, front.pid))?;
+        drop(front);
+        windows_paste::noted(window, pid)
+    }
+
+    #[cfg(windows)]
+    fn blocks_keys(&self, window: &AppWindow) -> bool {
+        windows_paste::blocks_keys(window)
+    }
+
+    #[cfg(windows)]
+    fn activate_window(&self, window: &AppWindow) -> Result<(), SystemError> {
+        windows_paste::activate(window)
+    }
+
+    #[cfg(windows)]
+    fn press_keys(&self, keys: Shortcut, go_on: &dyn Fn() -> bool) -> Pressed {
+        windows_paste::press(keys, go_on)
+    }
+
+    fn hold_bar(&self, act: &mut dyn FnMut()) {
+        self.holding_the_bar(act);
     }
 }
 

@@ -5,7 +5,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
 use beekeeper_core::actions::{ErrorKind, SystemError};
-use beekeeper_core::apps::InstalledApp;
+use beekeeper_core::apps::{InstalledApp, Started};
 
 const HEADER: usize = 0x4C;
 const HAS_ID_LIST: u32 = 0x1;
@@ -50,6 +50,34 @@ struct Link<'a> {
 /// What the shortcut at `path` starts now, to be compared with what it starts later.
 pub fn listed(path: &Path) -> String {
     std::fs::read(path).map_or_else(|_| "unread".to_string(), |bytes| lead(&bytes))
+}
+
+/// The program that a listed shortcut starts (`lead`), and whether it is that program itself; none when that cannot be
+/// told (an address, a system place, a document).
+pub fn started(lead: &str) -> Option<Started> {
+    let starts = lead.split('|').next()?;
+    if starts == "folder" {
+        return Some(Started {
+            program: "explorer".to_string(),
+            content: true,
+            hidden: false,
+        });
+    }
+    // "list <hash> <arguments>" and "document <ending>" tell no program; else "<program> <hidden> <web app>".
+    let list = starts
+        .strip_prefix("list ")
+        .and_then(|rest| rest.split(' ').next())
+        .is_some_and(|hash| hash.chars().all(|c| c.is_ascii_hexdigit()));
+    if list || starts.starts_with("document ") || starts.starts_with("unread") {
+        return None;
+    }
+    let (rest, web_app) = starts.rsplit_once(' ')?;
+    let (program, hidden) = rest.rsplit_once(' ')?;
+    (!program.is_empty()).then(|| Started {
+        program: program.to_string(),
+        content: web_app == "true",
+        hidden: hidden == "true",
+    })
 }
 
 /// Refuses a shortcut that is gone, or that starts something else than it did when it was listed.

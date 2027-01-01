@@ -34,6 +34,14 @@ macro_rules! done_to_them {
     };
 }
 
+// What is done to tabs, cookies or JavaScript only in a browser ("pin tabs", "export cookies", "inspect javascript"),
+// and how many tabs one takes.
+macro_rules! browser_deeds {
+    () => {
+        r"(?:un)?pin(?:n(?:ed|ing))?\b.*\btabs?|tabs?\b.*\b(?:un)?pinn(?:ed|ing)|(?:(?:un)?mut(?:e|ed|ing)|(?:group|sync)(?:ed|ing)?)\b.*\btabs?|(?:ex|im)port(?:ed|ing)?\b.*\b(?:cookies|tabs?)|(?:inspect|debug)(?:g?ing)?\b.*\bjavascript|(?:max(?:imum)?|number|limit)\s+(?:(?:number|limit)\s+)?(?:(?:of|on)\s+)?(?:open\s+)?tabs?|tabs?\s+limit|too\s+many\s+(?:open\s+)?tabs?"
+    };
+}
+
 patterns! {
     SUFFIX = concat!(
         r"^(.*?\S)\s+", preposition!(), r"\s+(?:(the|my|a)\s+)?(?:(", names!(), r")(\s+browser)?|(browser))$"
@@ -51,7 +59,7 @@ patterns! {
     // and music too: a browser's only with something done to them.
     BROWSER_HELP = concat!(
         r"\b(?:(?:browsing|search)\s+history|(?:clear(?:ing)?|delet(?:e|ing))\s+(?:(?:the|my)\s+)?history|(?<!\b(?:hair|lash|eyelash|nail|file|tape[\s-]in|clip[\s-]in)\s)extensions?|add-?ons?|bookmarks?|incognito|private\s+(?:window|mode|browsing)|pop-?ups?|passwords?|default\s+(?:search|browser)|home\s?page|notifications?|settings|(?:new|closed)\s+tabs?|autofill|dev(?:eloper)?\s?tools|view\s+source|keeps?\s+crashing|not\s+(?:working|loading|opening)|",
-        done_to_them!(), r"\b.*\b", also_other!(), r"|", also_other!(), r"\b.*\b", done_to_them!(), r")\b"
+        browser_deeds!(), r"|", done_to_them!(), r"\b.*\b", also_other!(), r"|", also_other!(), r"\b.*\b", done_to_them!(), r")\b"
     );
     // A place that is searched, after which a browser is where it is searched ("… on youtube in chrome").
     AT_A_SITE = r"\s(?:on|in)\s+(?:the\s+)?(?:you\s?tube|google|bing|web|internet)$";

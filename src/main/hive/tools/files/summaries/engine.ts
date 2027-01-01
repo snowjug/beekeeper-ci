@@ -177,7 +177,9 @@ const wordsOf = (name: string): string[] =>
 
 const CREDENTIAL_NAME =
   /pass(?:word|wd|phrase)s?|credentials?|secrets?|logins?|recovery.?codes?|seed.?phrase/i;
-const PASSWORD_COLUMN = /(?:^|[,;\t])\s*"?(?:password|passwd|pwd)"?\s*(?:[,;\t]|$)/i;
+// "password", and an export's "login_password" (Bitwarden) or "Login Password".
+const PASSWORD_COLUMN =
+  /(?:^|[,;\t])\s*"?(?:[\w-]*|(?:login|user|account|site|web)[ .])(?:password|passwd|pwd)"?\s*(?:[,;\t]|$)/i;
 
 /** Whether a document looks like a list of passwords, by its name or by the heads of its columns: a browser's export of them, or a note of them. */
 const listsPasswords = (name: string, text: string): boolean =>

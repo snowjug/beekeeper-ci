@@ -134,9 +134,10 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
     scoped[level](failureFromWindow(message) ?? message);
   });
 
-  router.handle('app:openExternal', async ({ url }) => {
+  router.handle('app:openExternal', async ({ url, browser }) => {
     const safe = parseSafeExternalUrl(url);
     if (!safe) return false;
+    if (browser !== undefined) return ctx.openInBrowser(browser, safe.href);
     await shell.openExternal(safe.href);
     return true;
   });

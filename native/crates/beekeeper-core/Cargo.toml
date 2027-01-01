@@ -16,6 +16,8 @@ bzip2 = "0.6"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 chrono-tz = "0.10"
 fancy-regex = "0.22"
+# The parts of a Word or PowerPoint file are deflated (`document::zip`): in Rust (miniz_oxide), with no C to compile.
+flate2 = "1"
 icu_normalizer.workspace = true
 icu_properties.workspace = true
 regex-lite = "0.1"

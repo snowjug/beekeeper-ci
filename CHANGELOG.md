@@ -40,7 +40,11 @@ All notable changes to Beekeeper are documented here. The format follows
   first-run screen or Settings > AI, which acts only while "Plan tasks" is on and as Guardian allows. A command you often
   say as it stands runs as soon as you stop (read from your saved history, so private sessions and Clear forget it). A
   release adds its own installer (`Beekeeper-Rust-Setup`), which takes the Electron app's place (its settings, notes and
-  saved keys come along; a notification says that it runs) and updates itself. Much is not ported yet, and the Electron
+  saved keys come along; a notification says that it runs) and updates itself. Its everyday tools, each off until switched
+  on, now include clipboard history and pasting into a program (Windows), rewriting and translating what you copied,
+  summarizing a document you name, workspaces, "search everything", sorting and renaming files (with undo) and finding
+  duplicate files, and the local model uses a discrete graphics card
+  when there is one. Much is not ported yet, and the Electron
   installer still ships that app; what works and what does not is in [native/PARITY.md](native/PARITY.md). Unit-tested and
   smoke-tested on Linux; not tried by a person.
 - **Extend a screenshot.** Capture Studio has a **Scroll capture** button: it scrolls the window under the picture and stitches what comes next into one long picture (a sticky header appears once), until the page ends,
@@ -917,13 +921,18 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **"Meri budget wali file dhundo" finds the file.** Hindi and Hinglish requests to find files ("downloads mein pdf files
   dhundho", "kal ki photos dhundo") search this PC with the right words instead of the web or a search for "wali", and
   "pehli wali kholo", "doosri file kholo" or "number do kholo" open one of what was found.
+- **"Find the budget file and open it" opens it,** in Hindi too ("budget file dhundo aur kholo", "mere downloads mein
+  budget file dhundo aur kholo"); with several matches it asks which one.
+- **"Youtube aur github.com kholo" opens both,** each in the browser named with them ("brave mein …").
+- **"Open in browser" on a result card opens the browser that was named,** not the default one.
 - **A PIN or password said aloud stays on this PC (Rust app)** also after "the,", "um" or "actually just the number".
 - **App names inside a Hinglish search or video stay search words.** "Youtube kholo aur chrome tutorial chalao" plays
   it instead of opening Chrome, "brave kholo aur firefox ke features search karo" searches in Brave, a request to
   translate such words is not run, and "youtube kholo aur github.com chalao" opens both (Rust app).
 - **"Gaana kholo" and "video band karo" open and close the app,** "vahi youtube pe chalao" replays the last video (Rust
   app), and "ruk jao" is understood with a wake word or "please" around it.
-- **"Bray browser" is read as "Brave browser" only where a browser is meant,** so notes and searches keep their words.
+- **"Bray browser" is read as "Brave browser" only where a browser is meant** (opened, closed or named as the place),
+  so notes and searches keep their words, quoted ones too.
 - **"Add a timer for 5 minutes to make tea" starts a timer again.**
 - **Rust app: "show desktop" works without Settings > Tools,** on every monitor, and can be put back.
 - **Rust app, smart answers:** an answer that ran into the model's length limit says it was cut off and runs no

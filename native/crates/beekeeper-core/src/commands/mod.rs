@@ -271,12 +271,12 @@ fn understand_keeping(
         hindi::normalize_utterance(text)
     });
     if !spoken.changed {
-        return (parse_keeping(text, context, keep), None);
+        return (parse_keeping(text, context, keep, None), None);
     }
     // The rewriting drops words that say whose a thing is: what the words as said keep to this PC, both readings keep.
     let kept = keep || this_pc::keeps_said(text);
-    let rewritten = || parse_keeping(&spoken.text, context, kept);
-    let said_as_is = || parse_keeping(text, context, keep);
+    let rewritten = || parse_keeping(&spoken.text, context, kept, None);
+    let said_as_is = || parse_keeping(text, context, keep, None);
     let intent = if js::test(&QUOTED_TEXT, text) {
         let said = said_as_is();
         if said
@@ -296,11 +296,21 @@ fn understand_keeping(
 
 /// The command of a request, or None (the fallback's).
 pub fn parse(text: &str, context: &Context) -> Option<Intent> {
-    parse_keeping(text, context, false)
+    parse_keeping(text, context, false, None)
+}
+
+/// `parse` without the command `except`: what the words would come to had it not been there (`handOn`).
+pub fn parse_without(text: &str, context: &Context, except: &str) -> Option<Intent> {
+    parse_keeping(text, context, false, Some(except))
 }
 
 /// `parse`, where `keep` says that the words keep to this PC whatever this reading of them says.
-fn parse_keeping(text: &str, context: &Context, keep: bool) -> Option<Intent> {
+fn parse_keeping(
+    text: &str,
+    context: &Context,
+    keep: bool,
+    except: Option<&str>,
+) -> Option<Intent> {
     let input = normalize::normalize(text);
     // Words that are only politeness ("okay", "thank you") are no command, but they may be the words that a command asked
     // for: it alone is given them.
@@ -325,7 +335,7 @@ fn parse_keeping(text: &str, context: &Context, keep: bool) -> Option<Intent> {
             }
             let mut best: Option<Candidate> = None;
             for (id, matcher) in matchers() {
-                if only.is_some_and(|asked| asked != id) {
+                if only.is_some_and(|asked| asked != id) || except == Some(id) {
                     continue;
                 }
                 let Some(entry) = REGISTRY.iter().find(|entry| entry.id == id) else {

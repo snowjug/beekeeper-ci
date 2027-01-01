@@ -24,6 +24,7 @@ use sha2::{Digest, Sha256};
 
 use crate::actions::{Pending, PowerAction};
 use crate::commands::Zone;
+use crate::file_changes::PlanKind;
 use crate::secret::{holds_secret, holds_value};
 use crate::text::{is_hidden, strip_hidden};
 
@@ -159,8 +160,12 @@ const KINDS: &[(&str, &str)] = &[
     ("note.write", "low"),
     ("note.delete", "medium"),
     ("note.clear", "high"),
+    ("file.read", "observe"),
     ("file.list", "observe"),
     ("file.write", "medium"),
+    ("file.move", "high"),
+    ("clipboard.read", "observe"),
+    ("clipboard.paste", "medium"),
     ("clipboard.write", "medium"),
     ("trash.empty", "critical"),
     ("file.delete", "high"),
@@ -1911,6 +1916,26 @@ fn step_of(
             ("app.open", format!("Open the {page} settings of Windows"))
         }
         "found-file" => ("app.open", "Open a found file".into()),
+        "organize-files" => ("file.move", "Sort the files of a folder".into()),
+        "rename-files" => ("file.move", "Rename files".into()),
+        "undo-file-changes" => ("file.move", "Put files back".into()),
+        "find-duplicates" | "suggest-organization" | "search-everything" => {
+            ("file.list", "Look through files".into())
+        }
+        "summarize-document" => ("file.read", "Summarize a document".into()),
+        "clipboard-writing" => ("clipboard.read", "Rewrite what was copied".into()),
+        "paste-into" => (
+            "clipboard.paste",
+            "Paste what was copied into an app".into(),
+        ),
+        "clipboard-history" if action == "list" => {
+            ("clipboard.read", "Show the clipboard history".into())
+        }
+        "clipboard-history" if matches!(action, "recopy" | "pin" | "unpin") => {
+            ("clipboard.write", "Change the clipboard".into())
+        }
+        "workspace" if action == "start" => ("app.open", "Start a workspace".into()),
+        "workspace" if action == "capture" => ("note.write", "Save a workspace".into()),
         "weather" if text("place").is_empty() => ("info.query", "Look up the weather".into()),
         "weather" => ("info.lookup", "Look up the weather on the internet".into()),
         "define" => (
@@ -2029,7 +2054,36 @@ pub fn confirmation_records(pending: &Pending, event: Confirmation) -> Vec<Recor
             one("timer.set", format!("Cancel {count} {what}{s}"))
         }
         Pending::EmptyBin => one("trash.empty", "Empty the Recycle Bin".into()),
-        Pending::ClearClipboard => vec![(None, Some("Clear the clipboard history".into()))],
+        Pending::ClearClipboard | Pending::ClearNotchClipboard => {
+            one("clipboard.write", "Clear the clipboard history".into())
+        }
+        Pending::Write(_) => one(
+            "clipboard.read",
+            "Give what was copied to a model in the cloud".into(),
+        ),
+        Pending::Paste(_) => one(
+            "clipboard.paste",
+            "Paste what was copied into a window".into(),
+        ),
+        Pending::StartWorkspace { workspace, .. } => one(
+            "app.open",
+            format!("Start the workspace {}", workspace.name),
+        ),
+        Pending::ReplaceWorkspace { workspace, .. } => one(
+            "note.write",
+            format!("Keep the open windows as the workspace {}", workspace.name),
+        ),
+        Pending::DeleteWorkspace { .. } => one("note.delete", "Delete a saved workspace".into()),
+        Pending::ChangeFiles(plan) if plan.kind == PlanKind::Rename => {
+            one("file.move", "Rename files".into())
+        }
+        Pending::ChangeFiles(_) => one("file.move", "Move files into folders".into()),
+        Pending::UndoChange { .. } => one("file.move", "Put files back".into()),
+        Pending::RemoveCopies(_) => one("file.delete", "Move copies to the Recycle Bin".into()),
+        Pending::Summarize(_) => one(
+            "file.read",
+            "Give a document to a model in the cloud to summarize".into(),
+        ),
         Pending::Power(PowerAction::Shutdown) => one("power.shutdown", "Shut down the PC".into()),
         Pending::Power(PowerAction::Restart) => one("power.restart", "Restart the PC".into()),
         Pending::Power(PowerAction::Sleep) => one("power.sleep", "Put the PC to sleep".into()),

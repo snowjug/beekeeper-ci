@@ -54,7 +54,7 @@ export function CardShell({
           size="sm"
           icon="external"
           label="Open in browser"
-          onClick={() => void controller.openUrl(card.openUrl ?? '')}
+          onClick={() => void controller.openUrl(card.openUrl ?? '', card.openIn)}
         />
       ) : null}
     </>

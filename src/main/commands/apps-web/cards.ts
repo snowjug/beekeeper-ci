@@ -13,6 +13,7 @@ export interface StatusOptions {
   detail?: string;
   copyText?: string;
   openUrl?: string;
+  openIn?: BrowserId;
   actions?: CardAction[];
 }
 

@@ -93,6 +93,24 @@ fn joins(token: &Tok) -> bool {
     JOINING.contains(&token.sym) || among(POINTING, &key) || among(ABOUT, &key)
 }
 
+/// "is" and "इस" before a week, month or year say "this", though "is" alone is the English "is".
+fn this_period(toks: &[Tok], at: usize) -> bool {
+    matches!(toks[at].text.to_lowercase().as_str(), "is" | "iss" | "इस")
+        && toks.get(at + 1).is_some_and(|next| period(next).is_some())
+}
+
+/// The week, month or year that a word names.
+fn period(token: &Tok) -> Option<&'static str> {
+    Some(match token.text.to_lowercase().as_str() {
+        "hafte" | "hafta" | "week" | "हफ्ते" | "हफ़्ते" | "सप्ताह" => {
+            "week"
+        }
+        "mahine" | "mahina" | "month" | "महीने" => "month",
+        "saal" | "sal" | "year" | "साल" => "year",
+        _ => return None,
+    })
+}
+
 /// "kal ki", "pichle hafte ki": the time said, in the words the file search reads, and how many words said it.
 fn time_at(words: &[&Tok], at: usize) -> Option<(String, usize)> {
     let token = words[at];
@@ -103,26 +121,15 @@ fn time_at(words: &[&Tok], at: usize) -> Option<(String, usize)> {
         return Some(("from yesterday".into(), 1));
     }
     let text = token.text.to_lowercase();
-    let which = if matches!(text.as_str(), "is" | "this" | "इस") {
+    let which = if matches!(text.as_str(), "is" | "iss" | "this" | "इस") {
         "this"
     } else if token.sym == "LAST" || matches!(text.as_str(), "pichle" | "पिछले") {
         "last"
     } else {
         return None;
     };
-    let unit = words
-        .get(at + 1)
-        .map(|next| next.text.to_lowercase())
-        .unwrap_or_default();
-    let period = match unit.as_str() {
-        "hafte" | "hafta" | "week" | "हफ्ते" | "हफ़्ते" | "सप्ताह" => {
-            "week"
-        }
-        "mahine" | "mahina" | "month" | "महीने" => "month",
-        "saal" | "sal" | "year" | "साल" => "year",
-        _ => return None,
-    };
-    Some((format!("from {which} {period}"), 2))
+    let unit = period(words.get(at + 1)?)?;
+    Some((format!("from {which} {unit}"), 2))
 }
 
 /// "downloads mein", "documents folder se": the folder to look in, and how many words said it.
@@ -176,7 +183,9 @@ pub fn find(u: &Utterance) -> Option<String> {
     let said: Vec<&Tok> = u
         .toks
         .iter()
-        .filter(|token| !NOISE.contains(&token.sym))
+        .enumerate()
+        .filter(|(at, token)| !NOISE.contains(&token.sym) || this_period(&u.toks, *at))
+        .map(|(_, token)| token)
         .collect();
     let opened = then_open(&said);
     let words = opened.as_deref().unwrap_or(&said);
