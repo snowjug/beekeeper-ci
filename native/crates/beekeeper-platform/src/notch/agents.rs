@@ -270,7 +270,7 @@ fn stamp(shm: &Path) -> u64 {
     if read.is_err() {
         return 0;
     }
-    header.iter().fold(0xcbf29ce484222325, |hash, &b| {
+    header.iter().fold(0xcbf29ce484222325u64, |hash, &b| {
         (hash ^ u64::from(b)).wrapping_mul(0x100000001b3)
     })
 }
