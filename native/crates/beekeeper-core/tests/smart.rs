@@ -15,6 +15,7 @@ use beekeeper_core::context::{ActiveApp, Exchange, Recent, Snapshot};
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::routines::Routines;
 use beekeeper_core::secret::holds_value;
 use beekeeper_core::setup::{self, Choice};
 use beekeeper_core::smart::{self, Post, Reply, tools};
@@ -246,12 +247,14 @@ fn cloud() -> Value {
     ] } })
 }
 
-/// The questions, tickets, turns, notes and memory of the app, kept from one request to the next.
+/// The questions, tickets, turns, notes, timers, meeting and memory of the app, kept from one request to the next.
 struct Session {
     stops: Stops,
     confirms: Mutex<Confirmations>,
     turns: Mutex<Vec<Turn>>,
     notes: Mutex<NoteBook>,
+    timers: Mutex<TimerBook>,
+    routines: Mutex<Routines>,
     recent: Mutex<Recent>,
     memory: Mutex<Memory>,
 }
@@ -263,6 +266,8 @@ impl Default for Session {
             confirms: Mutex::default(),
             turns: Mutex::default(),
             notes: Mutex::default(),
+            timers: Mutex::default(),
+            routines: Mutex::default(),
             recent: Mutex::default(),
             memory: Mutex::new(Memory::new(Box::new(Held::default()))),
         }
@@ -277,9 +282,8 @@ fn with_machine<T>(
     act: impl FnOnce(&Machine) -> T,
 ) -> T {
     let ids = Cell::new(0);
-    let (weather, timers, history) = (
+    let (weather, history) = (
         Mutex::new(WeatherCache::default()),
-        Mutex::new(TimerBook::default()),
         Mutex::new(HistoryBook::default()),
     );
     let last_answer = Mutex::default();
@@ -298,7 +302,7 @@ fn with_machine<T>(
             ids.get().to_string()
         },
         weather: &weather,
-        timers: &timers,
+        timers: &session.timers,
         notes: &session.notes,
         history: &history,
         keeps_history: &|| false,
@@ -311,7 +315,7 @@ fn with_machine<T>(
         read_only_now: &|| fake.locked,
         confirms: &session.confirms,
         focus: &Mutex::default(),
-        routines: &Mutex::default(),
+        routines: &session.routines,
         ticket: &ticket,
     })
 }
@@ -1207,12 +1211,23 @@ fn a_key_or_password_said_aloud_goes_to_no_model_off_this_pc_and_no_search() {
         "my password is \"number\"".to_string(),
         "my password is \"the\"".to_string(),
         "my password is \"not working\"".to_string(),
+        "my password is \"!!!\"".to_string(),
+        "my password is \"...\"".to_string(),
+        "my password is the number \"!!!\"".to_string(),
         "my password is the 'number'".to_string(),
+        "my password is z and I cannot sign in".to_string(),
+        "my pin is 7".to_string(),
+        "my password is #".to_string(),
+        "my password is !".to_string(),
+        "my password is a b".to_string(),
     ] {
         assert!(holds_value(&said), "{said}");
     }
     for said in [
         "how do i reset my password",
+        "my password is \"\"",
+        "my password is, i forgot it",
+        "my password is 8 characters long",
         "my password is not working",
         "my password isn't accepted by the site",
         "my api key is expired",
@@ -1253,6 +1268,9 @@ fn a_key_or_password_said_aloud_goes_to_no_model_off_this_pc_and_no_search() {
         "my password is \"number\"".to_string(),
         "my password is \"the\"".to_string(),
         "my password is \"not working\"".to_string(),
+        "my password is \"!!!\"".to_string(),
+        "my password is \"...\"".to_string(),
+        "my password is z and I cannot sign in".to_string(),
     ] {
         for (source, settings) in [("voice", cloud()), ("text", cloud()), ("text", json!({}))] {
             let fake = Fake {
@@ -1640,6 +1658,44 @@ fn a_question_stays_on_this_pc_while_its_model_is_chosen_ready_failed_or_not_the
             assert_eq!(asked["cards"][0]["kind"], "confirm", "{question}: {asked}");
             assert!(!left_this_pc(&searches), "{:?}", searches.log.borrow());
         }
+    }
+}
+
+#[test]
+fn what_is_saved_on_this_pc_goes_to_no_model_off_it() {
+    let fake = Fake {
+        keyed: true,
+        ..Fake::default()
+    };
+    let session = Session::default();
+    session
+        .notes
+        .lock()
+        .unwrap()
+        .add("n".into(), "canary revenue is confidential", NOW);
+    let mut settings = cloud();
+    settings["tools"] = json!({ "routines": true, "focus": true, "focusApps": ["canary"] });
+    let asked = [
+        "start a meeting",
+        "meeting note: the canary launch slips",
+        "end the meeting",
+        "wrap up my day",
+        "show notes",
+        "repeat that",
+        "copy that",
+        "remind me in 2 hours to call the canary clinic",
+        "show reminders",
+        "brief me",
+        "focus for 25 minutes",
+    ];
+    for words in asked {
+        say_in(&fake, &session, words, &settings);
+        say_in(&fake, &session, "explain how clouds form", &settings);
+    }
+    let posts = fake.posts.borrow();
+    assert_eq!(posts.len(), asked.len());
+    for (words, post) in asked.iter().zip(posts.iter()) {
+        assert!(!post.contains("canary"), "after {words}: {post}");
     }
 }
 
