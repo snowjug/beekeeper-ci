@@ -1,7 +1,8 @@
 // Ported from LiquidNotch (MIT), Copyright (c) 2026 Heska99.
-//! The files still coming into Downloads, from samples of the folder: a browser's partial files and files that keep
-//! growing, with their size, speed and the name that they will have. A finished one drops out; hidden and system files
-//! are never listed. Nothing watches the folder: it is looked at when `sample` is called, about once a second.
+//! The files still coming into Downloads: a browser's partial files and files that keep growing, with their size, speed
+//! and the name that they will have; and those that have just arrived from the internet. A finished one drops out;
+//! hidden and system files are never listed. Nothing watches the folder: `sample` looks at it when called, every
+//! `EVERY`, and lists it again only when the folder has changed.
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -10,6 +11,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use super::Download;
+
+/// How often to call `sample`.
+pub const EVERY: Duration = Duration::from_secs(1);
 
 /// What browsers and download managers add to the name of a file that is still coming.
 const PARTIAL: [&str; 7] = [
@@ -27,9 +31,39 @@ const PARTIAL_AFTER: Duration = Duration::from_millis(1900);
 const PLAIN_AFTER: Duration = Duration::from_secs(3);
 /// One that has not grown for this long is paused, abandoned or done.
 const STALLED: Duration = Duration::from_secs(8);
+/// A stalled plain file that had grown is still watched this long, in case it goes on.
+const FORGET: Duration = Duration::from_secs(600);
+/// How long a new file may take to get its mark of the internet.
+const MARKED_WITHIN: Duration = Duration::from_secs(20);
+/// A change in the same tick as a listing may leave the folder's time as it was: one that fresh is listed again.
+const SETTLED: Duration = Duration::from_secs(2);
 
 /// Each file as the folder's listing tells it: its size and when it changed.
 type Listing = HashMap<OsString, (u64, Option<SystemTime>)>;
+
+/// A file that has just arrived from the internet, for the "Downloaded" drop-down.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Arrived {
+    pub name: String,
+    pub bytes: u64,
+    /// For "show it in its folder".
+    pub path: PathBuf,
+}
+
+impl Arrived {
+    /// "Downloaded · 12 MB".
+    pub fn detail(&self) -> String {
+        let mb = self.bytes as f64 / 1_048_576.0;
+        let size = if mb >= 1024.0 {
+            format!("{:.1} GB", mb / 1024.0)
+        } else if mb >= 1.0 {
+            format!("{mb:.0} MB")
+        } else {
+            format!("{} KB", (self.bytes / 1024).max(1))
+        };
+        format!("Downloaded · {size}")
+    }
+}
 
 /// Follows the files coming into one folder.
 #[derive(Debug)]
@@ -37,8 +71,13 @@ pub struct Downloads {
     folder: PathBuf,
     /// The last listing; None before the first.
     listed: Option<Listing>,
+    /// The folder's time of change at that listing, and whether it was too fresh to trust.
+    modified: (Option<SystemTime>, bool),
     /// The files that may be coming: partial ones, and new or changed ones.
     watched: HashMap<OsString, Growth>,
+    /// New files that wait for their mark of the internet, since when.
+    arriving: HashMap<OsString, Instant>,
+    arrived: Vec<Arrived>,
 }
 
 impl Downloads {
@@ -46,38 +85,30 @@ impl Downloads {
         Self {
             folder: folder.into(),
             listed: None,
+            modified: (None, false),
             watched: HashMap::new(),
+            arriving: HashMap::new(),
+            arrived: Vec::new(),
         }
     }
 
     /// The files coming at `now`, the largest first.
     pub fn sample(&mut self, now: Instant) -> Vec<Download> {
-        let Some(listing) = list(&self.folder) else {
-            self.listed = None;
+        let Some(listing) = self.listing(now) else {
             self.watched.clear();
+            self.arriving.clear();
             return Vec::new();
         };
         let mut coming = Vec::new();
-        for (name, stamp) in &listing {
-            let text = name.to_string_lossy();
-            let partial = stem_of_partial(&text).is_some();
-            let changed = self
-                .listed
-                .as_ref()
-                .is_some_and(|before| before.get(name) != Some(stamp));
-            if !partial && !changed && !self.watched.contains_key(name) {
-                continue;
-            }
+        for (name, growth) in &mut self.watched {
             let path = self.folder.join(name);
             // The listing may give an old size of a file that is being written: the file is asked.
             let Ok(bytes) = std::fs::metadata(&path).map(|file| file.len()) else {
                 continue;
             };
-            let growth = self
-                .watched
-                .entry(name.clone())
-                .and_modify(|growth| growth.step(bytes, now, partial))
-                .or_insert_with(|| Growth::new(bytes, now));
+            let text = name.to_string_lossy();
+            let partial = stem_of_partial(&text).is_some();
+            growth.step(bytes, now, partial);
             if growth.coming(now, partial) {
                 coming.push(Download {
                     name: final_name(&text, |other| listing.contains_key(OsStr::new(other))),
@@ -87,15 +118,95 @@ impl Downloads {
                 });
             }
         }
-        // A plain file that stalled is watched again when its listing changes.
         self.watched.retain(|name, growth| {
-            listing.contains_key(name)
-                && (stem_of_partial(&name.to_string_lossy()).is_some() || !growth.stalled(now))
+            stem_of_partial(&name.to_string_lossy()).is_some()
+                || !growth.stalled(now)
+                || (growth.since.is_some() && now.saturating_duration_since(growth.active) < FORGET)
         });
+        self.announce(now);
         self.listed = Some(listing);
         coming.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.path.cmp(&b.path)));
         coming
     }
+
+    /// The files that have arrived from the internet since the last call.
+    pub fn arrived(&mut self) -> Vec<Arrived> {
+        std::mem::take(&mut self.arrived)
+    }
+
+    /// The folder's files, listed again only when it has changed: names that come are watched, and finished ones
+    /// that come wait for their mark. None when the folder cannot be read.
+    fn listing(&mut self, now: Instant) -> Option<Listing> {
+        let modified = std::fs::metadata(&self.folder)
+            .and_then(|folder| folder.modified())
+            .ok();
+        let unchanged = modified.is_some() && (modified, false) == self.modified;
+        let before = self.listed.take();
+        if unchanged && before.is_some() {
+            return before;
+        }
+        let listing = list(&self.folder)?;
+        let fresh = modified.is_some_and(|at| !at.elapsed().is_ok_and(|age| age >= SETTLED));
+        self.modified = (modified, fresh);
+        for (name, stamp) in &listing {
+            let text = name.to_string_lossy();
+            let partial = stem_of_partial(&text).is_some();
+            let old = before.as_ref().map(|before| before.get(name));
+            // A file that is there at the first look is no news.
+            if !partial && old == Some(None) {
+                self.arriving.insert(name.clone(), now);
+            }
+            if partial || old.is_some_and(|old| old != Some(stamp)) {
+                self.watched
+                    .entry(name.clone())
+                    .or_insert_with(|| Growth::new(stamp.0, now));
+            }
+        }
+        // Firefox makes an empty file of the final name first: it is done when its partial file takes its place.
+        if let Some(before) = &before {
+            for gone in before.keys().filter(|gone| !listing.contains_key(*gone)) {
+                let text = gone.to_string_lossy();
+                if stem_of_partial(&text).is_none() {
+                    continue;
+                }
+                let exists = |name: &str| listing.contains_key(OsStr::new(name));
+                let done = OsString::from(final_name(&text, exists));
+                if listing
+                    .get(&done)
+                    .is_some_and(|stamp| before.get(&done) != Some(stamp))
+                {
+                    self.arriving.insert(done, now);
+                }
+            }
+        }
+        self.watched.retain(|name, _| listing.contains_key(name));
+        self.arriving.retain(|name, _| listing.contains_key(name));
+        Some(listing)
+    }
+
+    /// Those that wait and have their mark and some bytes have arrived.
+    fn announce(&mut self, now: Instant) {
+        self.arriving.retain(|name, since| {
+            let path = self.folder.join(name);
+            let bytes = std::fs::metadata(&path).map_or(0, |file| file.len());
+            if bytes > 0 && from_internet(&path) {
+                self.arrived.push(Arrived {
+                    name: name.to_string_lossy().into_owned(),
+                    bytes,
+                    path,
+                });
+                return false;
+            }
+            now.saturating_duration_since(*since) < MARKED_WITHIN
+        });
+    }
+}
+
+/// Browsers mark the files that they download (`Zone.Identifier`), so that copies and extractions are not announced.
+fn from_internet(path: &Path) -> bool {
+    let mut mark = path.as_os_str().to_owned();
+    mark.push(":Zone.Identifier");
+    std::fs::metadata(mark).is_ok()
 }
 
 /// How a watched file has grown.
@@ -166,12 +277,13 @@ fn list(folder: &Path) -> Option<Listing> {
     Some(files.collect())
 }
 
-/// Hidden and system files, temporary ones and editors' locks: never downloads.
+/// Hidden and system files, temporary ones and editors' locks: never downloads. As LiquidNotch, a partial file is one
+/// whatever its name begins with.
 fn ignored(name: &str, metadata: &Metadata) -> bool {
-    name.starts_with(['.', '~'])
+    let temporary = name.starts_with(['.', '~'])
         || name.eq_ignore_ascii_case("desktop.ini")
-        || without(name, ".tmp").is_some()
-        || hidden(metadata)
+        || without(name, ".tmp").is_some();
+    hidden(metadata) || (temporary && stem_of_partial(name).is_none())
 }
 
 #[cfg(windows)]
@@ -306,7 +418,6 @@ mod tests {
         let dir = folder("ignored");
         let names = [
             ".com.google.Chrome.a1b2",
-            ".movie.mkv.part",
             "~$letter.docx",
             "desktop.ini",
             "a1b2.tmp",
@@ -320,6 +431,45 @@ mod tests {
             let coming = downloads.sample(t0 + Duration::from_secs(second));
             assert!(coming.is_empty(), "{coming:?}");
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_file_from_the_internet_is_announced_once() {
+        let dir = folder("arrived");
+        let mark = |name: &str| write(&dir.join(format!("{name}:Zone.Identifier")), 26);
+        write(&dir.join("old.zip"), 10);
+        mark("old.zip");
+        let mut downloads = Downloads::new(&dir);
+        let t0 = Instant::now();
+        let mut at = |second| {
+            downloads.sample(t0 + Duration::from_secs(second));
+            downloads.arrived()
+        };
+        assert!(at(0).is_empty());
+        // A copy has no mark.
+        write(&dir.join("copy.zip"), 20);
+        write(&dir.join("game.zip"), 2_000_000);
+        mark("game.zip");
+        let game = Arrived {
+            name: "game.zip".into(),
+            bytes: 2_000_000,
+            path: dir.join("game.zip"),
+        };
+        assert_eq!(game.detail(), "Downloaded · 2 MB");
+        assert_eq!(at(1), [game]);
+        assert!(at(2).is_empty());
+
+        // Firefox's empty placeholder, given up on long before its partial file takes its place.
+        let part = dir.join("photo.k3Jx9QaZ.zip.part");
+        write(&dir.join("photo.zip"), 0);
+        write(&part, 5);
+        assert!(at(3).is_empty());
+        assert!(at(30).is_empty());
+        std::fs::rename(&part, dir.join("photo.zip")).unwrap();
+        mark("photo.zip");
+        let names: Vec<String> = at(31).into_iter().map(|file| file.name).collect();
+        assert_eq!(names, ["photo.zip"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 
