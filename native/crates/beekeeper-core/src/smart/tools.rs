@@ -170,7 +170,7 @@ static CATALOG: LazyLock<Value> = LazyLock::new(|| {
         ),
         tool(
             "pc_stats",
-            "The PC's temperatures, usage, memory and network speed now, the busiest apps, or downloads still running.",
+            "How hot the PC is, its usage, memory and network speed now, the busiest apps, or downloads still running.",
             json!({ "what": one_of(&FIGURES) }),
             &["what"]
         ),

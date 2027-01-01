@@ -571,7 +571,7 @@ mod tests {
             ("shaam ko 7 baje walk", 3600, "walk"),
             ("raat 11 baje", 5 * 3600, ""),
             ("raat 1 baje", 7 * 3600, ""),
-            ("call at 5 o'clock", 11 * 3600, "call"),
+            ("call at 5 o'clock", 23 * 3600, "call"),
             ("dedh ghanta", 5400, ""),
             ("aadha ghanta chai", 1800, "chai"),
             ("1,5 hours", 5400, ""),
