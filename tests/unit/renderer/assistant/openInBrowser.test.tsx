@@ -22,6 +22,7 @@ vi.mock('electron', () => ({
   nativeTheme: { shouldUseDarkColors: false },
   screen: {},
   shell,
+  BrowserWindow: class {},
 }));
 
 const { registerCoreHandlers } = await import('@main/ipc/handlers');
