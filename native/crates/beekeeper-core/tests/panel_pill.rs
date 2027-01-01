@@ -13,11 +13,16 @@ fn written(groups: &[Vec<Piece>]) -> String {
             Glyph::Icon(name) => format!("{name};"),
             Glyph::Text(text) => format!("{text};"),
             Glyph::Ring { outer, inner, .. } => {
-                let inner = inner.map_or(String::new(), |inner| format!("/{}", inner.fill));
-                format!("ring {}{inner};", outer.fill)
+                let inner =
+                    inner.map_or(String::new(), |inner| format!("/{}", rounded(inner.fill)));
+                format!("ring {}{inner};", rounded(outer.fill))
             }
         })
         .collect()
+}
+
+fn rounded(fill: f32) -> f32 {
+    (fill * 100.0).round() / 100.0
 }
 
 fn sensors() -> Sensors {
