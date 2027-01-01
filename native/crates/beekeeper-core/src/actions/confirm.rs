@@ -10,9 +10,9 @@ use serde_json::{Value, json};
 use super::steps::asks;
 use super::summaries::{self, Prepared};
 use super::{
-    MAX_TURNS, Machine, Pasting, PowerAction, Run, SystemError, Ticket, TimerKind, Writing, answer,
-    changes, clipboard, duplicates, lock, model, notes, open, organize, paste, scheduled,
-    workspaces, writing,
+    MAX_TURNS, Machine, Outcome, Pasting, PowerAction, Run, SystemError, Ticket, TimerKind,
+    Writing, answer, changes, clipboard, duplicates, lock, model, notes, open, organize, paste,
+    scheduled, workspaces, writing,
 };
 use crate::commands::normalize::normalize;
 use crate::commands::{Context, Intent, Turn};
