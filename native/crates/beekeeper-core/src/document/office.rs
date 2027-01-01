@@ -438,14 +438,16 @@ fn value_of(tag: &Tag, wanted: impl Fn(&str) -> bool) -> Option<String> {
         .map(|(_, value)| unescape(value))
 }
 
+/// An open element's namespaces, and whether it is the list of slides.
+type Open<'p> = (Rc<HashMap<&'p str, Rc<str>>>, bool);
+
 /// The tags of the slides of the presentation's list of slides: the list that is a child of its root, and its children,
 /// in the namespace of the root (its sections, further in, name the slides again, by number alone). A prefix means what
 /// the element, or one around it, declares for it. None when the elements are nested too deep, or declare more or longer
 /// namespaces than a presentation does, to be followed.
 fn listed_slides(presentation: &str) -> Option<Vec<Tag<'_>>> {
     let mut listed = Vec::new();
-    // Each open element's namespaces, and whether it is the list.
-    let mut open: Vec<(Rc<HashMap<&str, Rc<str>>>, bool)> = Vec::new();
+    let mut open: Vec<Open<'_>> = Vec::new();
     let mut root_space: Option<Rc<str>> = None;
     for found in tags(presentation) {
         if found.close {
