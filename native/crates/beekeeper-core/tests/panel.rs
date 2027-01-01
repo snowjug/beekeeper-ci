@@ -11,7 +11,10 @@ use beekeeper_core::actions::{
 use beekeeper_core::commands::{self, Context, Turn, natural, panel};
 use beekeeper_core::context::Recent;
 use beekeeper_core::memory::{Keep, Memory, Stored};
-use beekeeper_core::panel::{AppSound, Device, Download, Gpu, Level, Media, Mic, Program, Sensors};
+use beekeeper_core::panel::limits::{self, Agent};
+use beekeeper_core::panel::{
+    AppSound, Device, Download, Gpu, Level, Media, Mic, Pick, Program, Sensors, pill,
+};
 use beekeeper_core::routines::Routines;
 use beekeeper_core::smart::guard::{self, Say};
 use beekeeper_core::smart::tools;
@@ -222,6 +225,8 @@ struct Pc {
     /// Night light can't be switched here.
     no_night_light: bool,
     locked: bool,
+    /// Settings > Notch.
+    notch: Value,
 }
 
 impl Pc {
@@ -360,6 +365,15 @@ impl Platform for Pc {
         self.note(format!("quiet {on}"));
         Ok(())
     }
+    fn set_pick(&self, pick: Pick, on: bool) -> bool {
+        self.note(format!("pick {} {on}", pick.name()));
+        true
+    }
+    fn pin_agent(&self, agent: &str) -> bool {
+        self.note(format!("agent {agent}"));
+        // No file of this PC tells of Gemini.
+        agent != "gemini"
+    }
 }
 
 fn pc() -> Pc {
@@ -486,7 +500,13 @@ impl Default for Session {
     }
 }
 
-fn ask_of(platform: &dyn Platform, locked: bool, session: &Session, text: &str) -> Value {
+fn ask_of(
+    platform: &dyn Platform,
+    locked: bool,
+    settings: &Value,
+    session: &Session,
+    text: &str,
+) -> Value {
     let ids = Cell::new(0);
     let (weather, history) = (
         Mutex::new(WeatherCache::default()),
@@ -527,14 +547,15 @@ fn ask_of(platform: &dyn Platform, locked: bool, session: &Session, text: &str) 
     };
     submit(
         &json!({ "text": text, "source": "text" }),
-        &json!({}),
+        settings,
         &machine,
     )
     .unwrap()
 }
 
 fn ask(pc: &Pc, session: &Session, text: &str) -> Value {
-    ask_of(pc, pc.locked, session, text)
+    let settings = json!({ "notch": pc.notch });
+    ask_of(pc, pc.locked, &settings, session, text)
 }
 
 fn title(answer: &Value) -> &str {
@@ -710,15 +731,174 @@ fn read_only_mode_lets_the_panel_be_asked_not_changed() {
     }
     assert_eq!(title(&ask(&pc, &session, "how hot is my GPU")), "GPU 62°C");
     assert!(pc.done().is_empty());
+    // The pill's picks are the person's settings, as a click on the notch changes them.
+    assert_eq!(
+        title(&ask(&pc, &session, "show RAM in the pill")),
+        "RAM in the pill"
+    );
 }
 
 #[test]
 fn where_the_panel_is_not_there_it_is_said() {
     let session = Session::default();
-    let page = ask_of(&Bare, false, &session, "show system monitor");
-    assert_eq!(title(&page), "No panel here");
-    let app = ask_of(&Bare, false, &session, "mute Spotify");
-    assert_eq!(title(&app), "I couldn't change the volume of Spotify");
+    let bare = |text: &str| ask_of(&Bare, false, &json!({}), &session, text);
+    assert_eq!(title(&bare("show system monitor")), "No panel here");
+    assert_eq!(
+        title(&bare("mute Spotify")),
+        "I couldn't change the volume of Spotify"
+    );
+    assert_eq!(
+        title(&bare("show RAM in the pill")),
+        "Couldn't change the pill"
+    );
+}
+
+#[test]
+fn the_pill_and_its_agent_are_asked_by_voice() {
+    let pick = |name: &str, on: bool| ("pill-pick", json!({ "pick": name, "on": on }));
+    let agent = |name: &str, on: bool| ("agent-pin", json!({ "agent": name, "on": on }));
+    for (said, (id, slots)) in [
+        ("show RAM in the pill", pick("ram", true)),
+        ("add the weather to the notch", pick("weather", true)),
+        (
+            "remove the network speed from the pill",
+            pick("network", false),
+        ),
+        ("show the date next to the clock", pick("date", true)),
+        ("take the GPU temperature off the pill", pick("gpu", false)),
+        ("pill mein battery dikhao", pick("battery", true)),
+        ("pill me cpu usage add karo", pick("cpu-load", true)),
+        ("mausam pill mein dikhao", pick("weather", true)),
+        ("pill se date hatao", pick("date", false)),
+        ("पिल से तारीख हटाओ", pick("date", false)),
+        ("नॉच में मौसम जोड़ो", pick("weather", true)),
+        ("पिल में बैटरी दिखाओ", pick("battery", true)),
+        ("pin Claude in the pill", agent("claude", true)),
+        ("pin the codex agent", agent("codex", true)),
+        ("pill mein Codex pin karo", agent("codex", true)),
+        ("क्लॉड को पिल में पिन करो", agent("claude", true)),
+        ("unpin the agent", agent("", false)),
+        ("एजेंट अनपिन करो", agent("", false)),
+        ("unpin Claude", agent("claude", false)),
+        ("remove codex from the pill", agent("codex", false)),
+    ] {
+        let intent = panel::read(said);
+        let read = intent.as_ref().map(|intent| (intent.id, &intent.slots));
+        assert_eq!(read, Some((id, &slots)), "{said}");
+    }
+    // Every pick by the name that the picker gives it, which the full pill's buttons say.
+    for name in [
+        "gpu", "cpu", "gpu-load", "cpu-load", "ram", "vram", "watts", "network", "weather", "date",
+        "battery", "ai-usage",
+    ] {
+        let (offered, _) = pill::offered(Pick::named(name).unwrap());
+        for (said, on) in [
+            (format!("add {offered} to the pill"), true),
+            (format!("remove {offered} from the pill"), false),
+        ] {
+            let read = panel::read(&said).map(|intent| (intent.id, intent.slots));
+            assert_eq!(read, Some(pick(name, on)), "{said}");
+        }
+    }
+    // Pill is a place, and other pins are not the pill's.
+    for said in [
+        "show weather in pill",
+        "weather in the pill",
+        "take the pill",
+        "pin this window",
+        "unpin",
+        "unpin clipboard item 4",
+        "show my battery",
+    ] {
+        assert!(panel::read(said).is_none(), "{said}");
+    }
+}
+
+#[test]
+fn the_pill_keeps_four_picks_and_says_so() {
+    let session = Session::default();
+    let full = Pc {
+        notch: json!({ "picks": ["gpu", "cpu", "weather", "date"] }),
+        ..pc()
+    };
+    let answer = ask(&full, &session, "show RAM in the pill");
+    assert_eq!(title(&answer), "The pill is full");
+    assert_eq!(
+        answer["cards"][0]["actions"][0]["text"],
+        "remove GPU temperature from the pill"
+    );
+    for (said, answered) in [
+        ("add the date to the notch", "Date is in the pill already"),
+        (
+            "remove the network speed from the pill",
+            "Network isn't in the pill",
+        ),
+        ("pill se date hatao", "Date off the pill"),
+    ] {
+        assert_eq!(title(&ask(&full, &session, said)), answered);
+    }
+    assert_eq!(full.done(), ["pick date false"]);
+    // The picks of a new install, on a PC without a battery.
+    let new = pc();
+    assert_eq!(
+        title(&ask(&new, &session, "pill mein battery dikhao")),
+        "No battery here"
+    );
+    assert_eq!(
+        title(&ask(&new, &session, "show RAM in the pill")),
+        "RAM in the pill"
+    );
+    assert_eq!(new.done(), ["pick ram true"]);
+}
+
+#[test]
+fn an_ai_agent_is_pinned_and_unpinned() {
+    let session = Session::default();
+    let pc = Pc {
+        notch: json!({ "picks": ["gpu", "cpu", "weather", "battery"] }),
+        ..Pc::default()
+    };
+    let pinned = ask(&pc, &session, "pin Claude in the pill");
+    assert_eq!(title(&pinned), "Claude pinned");
+    assert_eq!(
+        pinned["cards"][0]["detail"],
+        "It took Battery's place in the pill."
+    );
+    for (said, answered) in [
+        ("pill mein Gemini pin karo", "Couldn't pin Gemini"),
+        ("unpin the agent", "No agent is pinned"),
+    ] {
+        assert_eq!(title(&ask(&pc, &session, said)), answered);
+    }
+    assert_eq!(pc.done(), ["agent claude", "agent gemini"]);
+    let pc = Pc {
+        notch: json!({ "picks": ["ai-usage"], "aiAgent": "Claude" }),
+        ..Pc::default()
+    };
+    for (said, answered) in [
+        ("pin Claude in the pill", "Claude is pinned already"),
+        ("unpin codex", "Codex isn't pinned"),
+        ("unpin Claude", "Agent unpinned"),
+    ] {
+        assert_eq!(title(&ask(&pc, &session, said)), answered);
+    }
+    assert_eq!(pc.done(), ["agent "]);
+}
+
+#[test]
+fn an_agent_is_found_by_its_name_or_its_models() {
+    let agent = |name: &str, group: &str| Agent {
+        name: name.into(),
+        group: group.into(),
+        windows: Vec::new(),
+        provider: String::new(),
+        read: 0,
+    };
+    let agents = [agent("Antigravity", "Claude + GPT"), agent("Claude", "")];
+    let found = |said| limits::key_named(&agents, said);
+    assert_eq!(found("claude").as_deref(), Some("Claude"));
+    assert_eq!(found("gpt").as_deref(), Some("Antigravity · Claude + GPT"));
+    assert_eq!(found("codex"), None);
 }
 
 fn tool(name: &str, args: Value) -> Option<(&'static str, Value)> {

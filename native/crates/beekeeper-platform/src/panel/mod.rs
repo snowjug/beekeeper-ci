@@ -13,13 +13,17 @@ pub mod programs;
 pub mod quiet;
 pub mod sensors;
 
-use beekeeper_core::panel::Page;
+use beekeeper_core::panel::{Page, Pick};
 
-/// What voice asks of the glass itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What voice asks of the glass and its settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PanelUi {
     Show(Page),
     Close,
     Pin(bool),
     Lyrics(bool),
+    /// A pick put in the pill or taken out.
+    Pick(Pick, bool),
+    /// The AI agent to pin in the AI pick, "" none.
+    PinAgent(String),
 }

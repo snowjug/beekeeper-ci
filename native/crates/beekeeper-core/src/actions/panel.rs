@@ -1,6 +1,6 @@
 //! The notch panel's features by voice (`crate::panel`): this PC's figures, the panel's pages, one program's volume, the
-//! output device and the quiet toggles. The answers are figures and names more than words, and what they tell of this PC
-//! stays on it (`shows_saved`).
+//! output device, the quiet toggles and the pill's picks. The answers are figures and names more than words, and what
+//! they tell of this PC stays on it (`shows_saved`).
 
 use std::cmp::Reverse;
 
@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::info::format_bytes;
 use super::{ErrorKind, Outcome, Run, SystemError, focus, lock, scheduled, system, vetted};
 use crate::commands::words::{format_number, title_case};
-use crate::panel::{AppSound, Device, Gpu, Level, Media, Page, Sensors};
+use crate::panel::{AppSound, Device, Gpu, Level, Media, Page, Pick, Sensors, limits, pill};
 use crate::processes::{RunningProcess, match_processes};
 
 /// How long a change stays in view.
@@ -82,6 +82,7 @@ const NO_CPU_TEMP: Missing = (
     "It needs MSI Afterburner running.",
 );
 const NO_FIGURE: Missing = ("No figure", "Not available here.");
+const NO_BATTERY: Missing = ("No battery here", "This PC has no battery.");
 
 fn figure(stat: &str, sensors: &Sensors) -> Result<Figure, Missing> {
     let cpu = percent(sensors.cpu_load);
@@ -1149,4 +1150,173 @@ pub(super) fn timer_control(slots: &Value, run: &Run) -> Outcome {
         auto_close_ms: Some(CLOSE_AFTER_MS),
         ..Outcome::default()
     }
+}
+
+/// Why a pick would show nothing on this PC: no graphics card that tells its figures, or no battery.
+fn missing_here(pick: Pick, run: &Run) -> Option<Missing> {
+    let of_hardware = matches!(
+        pick,
+        Pick::GpuTemp | Pick::GpuLoad | Pick::Vram | Pick::GpuWatts | Pick::Battery
+    );
+    if !of_hardware {
+        return None;
+    }
+    let sensors = run.platform.sensors().ok()?;
+    (!pill::possible(pick, &sensors)).then_some(if pick == Pick::Battery {
+        NO_BATTERY
+    } else {
+        NO_GPU
+    })
+}
+
+/// The pill keeps four: the card offers to take one out.
+fn full_pill(name: &str, saved: &[Pick], run: &Run) -> Outcome {
+    let remove: Vec<Value> = saved
+        .iter()
+        .map(|&pick| {
+            let (kept, _) = pill::offered(pick);
+            let text = format!("remove {kept} from the pill");
+            json!({ "type": "command", "label": format!("Remove {kept}"), "text": text })
+        })
+        .collect();
+    let title = "The pill is full";
+    let detail = format!("It keeps four. Remove one to add {name}.");
+    let card = run.card(
+        "status",
+        json!({
+            "tone": "warning",
+            "icon": "dashboard",
+            "title": title,
+            "detail": detail,
+            "actions": remove,
+        }),
+    );
+    Outcome {
+        cards: vec![card],
+        speech: Some(format!("{title}. Remove one first.")),
+        ..Outcome::default()
+    }
+}
+
+/// "Show RAM in the pill", "remove the date from the notch": the person's own picks, which read-only mode leaves them to
+/// change, as Settings does.
+pub(super) fn pill_pick(slots: &Value, run: &Run) -> Outcome {
+    let Some(pick) = slots["pick"].as_str().and_then(Pick::named) else {
+        return run.crashed();
+    };
+    // Esc, "stop" or a newer request ended this one: nothing more is done for it.
+    if run.ticket.ended() {
+        return Outcome::default();
+    }
+    let on = slots["on"] == true;
+    let (name, _) = pill::offered(pick);
+    let saved = pill::saved(&run.notch["picks"]);
+    if saved.contains(&pick) == on {
+        let title = if on {
+            format!("{name} is in the pill already")
+        } else {
+            format!("{name} isn't in the pill")
+        };
+        return card(
+            run,
+            "neutral",
+            "dashboard",
+            &title,
+            None,
+            format!("{title}."),
+        );
+    }
+    if on {
+        if saved.len() >= pill::MAX_PICKS {
+            return full_pill(name, &saved, run);
+        }
+        if let Some((title, why)) = missing_here(pick, run) {
+            return card(
+                run,
+                "warning",
+                "dashboard",
+                title,
+                Some(why),
+                format!("{title}."),
+            );
+        }
+        // Reading the PC's figures takes a moment.
+        if run.ticket.ended() {
+            return Outcome::default();
+        }
+    }
+    if !run.platform.set_pick(pick, on) {
+        let title = "Couldn't change the pill";
+        let why = Some("The setting could not be saved.");
+        return card(run, "warning", "dashboard", title, why, format!("{title}."));
+    }
+    let title = if on {
+        format!("{name} in the pill")
+    } else {
+        format!("{name} off the pill")
+    };
+    let mut outcome = done(run, "dashboard", &title);
+    // The panel's forecast is of the saved city only.
+    let location = &run.general["weatherLocation"];
+    let city = location["city"].as_str().unwrap_or_default().trim();
+    if on && pick == Pick::Weather && (location["mode"] != "manual" || city.is_empty()) {
+        outcome.cards[0]["detail"] = json!("Set your city in the panel to see it.");
+    }
+    outcome
+}
+
+/// An agent as it is said back: "GPT", "Claude".
+fn agent_name(said: &str) -> String {
+    if said == "gpt" {
+        "GPT".to_string()
+    } else {
+        title_case(said)
+    }
+}
+
+/// "Pin Claude in the pill", "unpin the agent": which agent the AI pick shows, as a click on its card does.
+pub(super) fn agent_pin(slots: &Value, run: &Run) -> Outcome {
+    if run.ticket.ended() {
+        return Outcome::default();
+    }
+    let said = slots["agent"].as_str().unwrap_or_default();
+    let name = agent_name(said);
+    let pinned = run.notch["aiAgent"].as_str().unwrap_or_default();
+    let saved = pill::saved(&run.notch["picks"]);
+    let there = saved.contains(&Pick::AiUsage);
+    let told = |tone: &str, title: &str, why: Option<&str>| {
+        card(run, tone, "dashboard", title, why, format!("{title}."))
+    };
+    if slots["on"] != true {
+        if pinned.is_empty() {
+            return told("neutral", "No agent is pinned", None);
+        }
+        if !said.is_empty() && !limits::calls(pinned, said) {
+            return told("neutral", &format!("{name} isn't pinned"), None);
+        }
+        if !run.platform.pin_agent("") {
+            let why = Some("The setting could not be saved.");
+            return told("warning", "Couldn't unpin it", why);
+        }
+        let mut outcome = done(run, "dashboard", "Agent unpinned");
+        outcome.cards[0]["detail"] = json!("The pill follows the agents in use.");
+        return outcome;
+    }
+    if there && !pinned.is_empty() && limits::calls(pinned, said) {
+        return told("neutral", &format!("{name} is pinned already"), None);
+    }
+    if !run.platform.pin_agent(said) {
+        let why = Some("Its usage isn't known on this PC.");
+        return told("warning", &format!("Couldn't pin {name}"), why);
+    }
+    let mut outcome = done(run, "dashboard", &format!("{name} pinned"));
+    // A full pill: the AI pick takes the last one's place, as a click on the agent's card does.
+    if !there
+        && saved.len() >= pill::MAX_PICKS
+        && let Some(&last) = saved.last()
+    {
+        let (last, _) = pill::offered(last);
+        outcome.cards[0]["detail"] = json!(format!("It took {last}'s place in the pill."));
+    }
+    outcome
 }

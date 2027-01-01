@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use super::normalize::normalize;
 use super::web::js::{self, Regex, patterns};
 use super::{Intent, hindi, plain_request, words};
+use crate::panel::Pick;
 
 /// A command's id and its slots.
 type Read = (&'static str, Value);
@@ -37,7 +38,8 @@ pub fn read(text: &str) -> Option<Intent> {
 }
 
 fn english(text: &str) -> Option<Read> {
-    toggles(text)
+    pill_words(text)
+        .or_else(|| toggles(text))
         .or_else(|| view(text))
         .or_else(|| states(text))
         .or_else(|| figures(text))
@@ -54,7 +56,8 @@ fn english(text: &str) -> Option<Read> {
 
 /// Hindi and Hinglish, as `canonical` writes them.
 fn hinglish(text: &str) -> Option<Read> {
-    hindi_toggles(text)
+    hindi_pill(text)
+        .or_else(|| hindi_toggles(text))
         .or_else(|| hindi_view(text))
         .or_else(|| hindi_states(text))
         .or_else(|| hindi_figures(text))
@@ -983,6 +986,148 @@ fn mic_level(text: &str) -> Option<Read> {
     js::test(&MIC_LEVEL, text).then(|| ("mic-volume", json!({ "action": "get" })))
 }
 
+// The pill next to the clock: its picks and the AI agent that it shows.
+
+/// What the picks are called, as `bare_name` leaves the words.
+const SAID_PICKS: [(Pick, &str); 12] = [
+    (
+        Pick::GpuTemp,
+        "gpu|gpu temp|gpu temps|gpu temperature|graphics card|graphics card temperature|video card temperature|graphics temperature",
+    ),
+    (
+        Pick::CpuTemp,
+        "cpu|cpu temp|cpu temps|cpu temperature|processor|processor temperature",
+    ),
+    (
+        Pick::GpuLoad,
+        "gpu load|gpu usage|gpu use|gpu utilization|gpu utilisation|graphics card load|graphics card usage",
+    ),
+    (
+        Pick::CpuLoad,
+        "cpu load|cpu usage|cpu use|cpu utilization|cpu utilisation|processor load|processor usage",
+    ),
+    (Pick::Ram, "ram|ram usage|memory|memory usage"),
+    (
+        Pick::Vram,
+        "vram|vram usage|video memory|gpu memory|graphics memory",
+    ),
+    (
+        Pick::GpuWatts,
+        "gpu watts|gpu watt|gpu wattage|gpu power|gpu power draw|watts|wattage|power draw",
+    ),
+    (
+        Pick::Network,
+        "network|network speed|network usage|internet|internet speed|net speed|download speed|upload speed",
+    ),
+    (Pick::Weather, "weather|mausam"),
+    (Pick::Date, "date|tareekh"),
+    (
+        Pick::Battery,
+        "battery|battery level|battery percentage|battery percent",
+    ),
+    (
+        Pick::AiUsage,
+        "ai agent|ai agents|ai usage|ai limits|ai|agent|agents|agent usage|ai agent usage|ai agent limits",
+    ),
+];
+
+/// The agents that voice pins by name.
+const AGENTS: [&str; 7] = [
+    "antigravity",
+    "claude",
+    "codex",
+    "copilot",
+    "cursor",
+    "gemini",
+    "gpt",
+];
+
+/// Words beside a pick's or an agent's name that add nothing: "the weather card", "gpu ka temperature".
+const FILLING: [&str; 13] = [
+    "a", "aaj", "card", "current", "info", "ka", "ko", "my", "pick", "reading", "the", "today's",
+    "wala",
+];
+
+fn bare_name(said: &str) -> String {
+    said.split(' ')
+        .filter(|word| !FILLING.contains(word))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn pick_said(said: &str) -> Option<Pick> {
+    let name = bare_name(said);
+    SAID_PICKS
+        .iter()
+        .find(|(_, names)| names.split('|').any(|one| one == name))
+        .map(|&(pick, _)| pick)
+}
+
+fn agent_said(said: &str) -> Option<&'static str> {
+    let name = bare_name(said);
+    let name = if name == "claude code" {
+        "claude"
+    } else {
+        &name
+    };
+    AGENTS.into_iter().find(|&agent| agent == name)
+}
+
+fn pill_pick(pick: Pick, on: bool) -> Read {
+    ("pill-pick", json!({ "pick": pick.name(), "on": on }))
+}
+
+/// "" with `on` false frees whichever agent is pinned.
+fn agent_pin(agent: &str, on: bool) -> Read {
+    ("agent-pin", json!({ "agent": agent, "on": on }))
+}
+
+macro_rules! the_pill {
+    () => {
+        r"(?:(?:the|my) )?(?:pill|notch)"
+    };
+}
+macro_rules! by_the_clock {
+    () => {
+        r"(?:next to|beside|by|near) (?:the )?clock"
+    };
+}
+
+patterns! {
+    PILL_ON = concat!(r"^(?:show(?: me)?|add|put|display|include|pin|keep|turn on|enable) (.+?) (?:(in|on) ((?:the|my) )?(?:pill|notch)|(?:to|into|onto) ", the_pill!(), "|", by_the_clock!(), ")$");
+    PILL_OFF = concat!(r"^(?:remove|hide|delete|take|drop|unpin|turn off|disable|get rid of|stop showing) (.+?) (?:from|off|out of|in|on) ", the_pill!(), "$");
+    CLOCK_OFF = concat!(r"^(?:remove|hide|delete) (.+?) (?:from )?", by_the_clock!(), "$");
+    AGENT_PIN = concat!(r"^(?:pin|show|add|put|display|keep) (.+?)(?: agent)? (?:in|on|to|into) ", the_pill!(), "$");
+    AGENT_PIN_ONE = r"^pin (?:(?:the|my) )?(.+?) agent$";
+    AGENT_UNPIN = concat!(r"^unpin (?:(?:the|my) )?(?:ai )?agents?(?: (?:from|in|on) ", the_pill!(), ")?$");
+    AGENT_UNPIN_ONE = concat!(r"^(?:unpin (.+?)(?: agent)?(?: (?:from|in|on) ", the_pill!(), r")?|(?:remove|take|hide) (.+?)(?: agent)? (?:from|off|out of) ", the_pill!(), ")$");
+}
+
+/// "Show RAM in the pill", "remove the date from the notch", "pin Claude in the pill", "unpin the agent".
+fn pill_words(text: &str) -> Option<Read> {
+    if js::test(&AGENT_UNPIN, text) {
+        return Some(agent_pin("", false));
+    }
+    if let Some(g) = groups(&AGENT_UNPIN_ONE, text) {
+        let said = if g[1].is_empty() { g[2] } else { g[1] };
+        if let Some(agent) = agent_said(said) {
+            return Some(agent_pin(agent, false));
+        }
+    }
+    let pinned = groups(&AGENT_PIN, text).or_else(|| groups(&AGENT_PIN_ONE, text));
+    if let Some(agent) = pinned.and_then(|g| agent_said(g[1])) {
+        return Some(agent_pin(agent, true));
+    }
+    if let Some(g) = groups(&PILL_ON, text) {
+        let pick = pick_said(g[1])?;
+        // "Show weather in pill" stays the weather command's: Pill is a place.
+        let a_place = !g[2].is_empty() && g[3].is_empty();
+        return (pick != Pick::Weather || !a_place).then(|| pill_pick(pick, true));
+    }
+    let g = groups(&PILL_OFF, text).or_else(|| groups(&CLOCK_OFF, text))?;
+    pick_said(g[1]).map(|pick| pill_pick(pick, false))
+}
+
 // Hindi and Hinglish
 
 /// A word and the ways that it is also written or said (`fold` leaves nukta out of both).
@@ -1031,10 +1176,16 @@ const SPELLINGS: &[(&str, &str)] = &[
     ("pareshan", "pareshaan परेशान"), ("notifications", "notification नोटिफ़िकेशन नोटिफिकेशन"), ("badlo", "बदलो"),
     ("badal", "बदल"), ("output", "आउटपुट"), ("device", "डिवाइस"), ("change", "चेंज"), ("audio", "ऑडियो ओडियो"),
     ("snip", "स्निप"), ("lo", "लो"),
+    ("pill", "पिल pil"), ("battery", "बैटरी बेटरी"), ("mausam", "मौसम"), ("weather", "वेदर"), ("date", "डेट"),
+    ("tareekh", "तारीख तारीख़ तारिख tarikh taareekh"), ("aaj", "आज"), ("memory", "मेमोरी"), ("clock", "क्लॉक"),
+    ("ghadi", "घड़ी घडी"), ("paas", "पास"), ("add", "ऐड एड"), ("show", "शो"), ("remove", "रिमूव"),
+    ("delete", "डिलीट"), ("daalo", "डालो dalo"), ("nikalo", "nikaalo nikal निकालो निकाल"),
+    ("claude", "क्लॉड क्लाउड क्लोड"), ("codex", "कोडेक्स"), ("antigravity", "एंटीग्रेविटी ऐंटीग्रेविटी"),
+    ("gemini", "जेमिनी"), ("agent", "एजेंट एजेन्ट"), ("ai", "एआई"),
 ];
 
 /// Words that are one: "जी पी यू" is a gpu, and "kar do" is karo.
-const PHRASES: [(&str, &str); 22] = [
+const PHRASES: [(&str, &str); 23] = [
     (" ji pi yu ", " gpu "),
     (" si pi yu ", " cpu "),
     (" vi ram ", " vram "),
@@ -1057,6 +1208,7 @@ const PHRASES: [(&str, &str); 22] = [
     (" suna do ", " sunao "),
     (" baja do ", " bajao "),
     (" kaun sa ", " kaunsa "),
+    (" nikalo do ", " nikalo "),
 ];
 
 /// Said before or after a request, and asking nothing.
@@ -1196,6 +1348,45 @@ patterns! {
     MIC_AWAAZ_STEP = concat!("^", mera!(), r"(?:mic|microphone)(?: ka)? (?:awaaz|volume|sound)(?: thoda| aur| thoda aur)? (?:(kam|dheere)|(badhao|tez|zyada))(?: karo)?$");
     MIC_AWAAZ_SET = concat!("^", mera!(), r"(?:mic|microphone)(?: ka)? (?:awaaz|volume) (\S+?)(?: ?%| percent)?(?: pe| tak)?(?: karo| rakho| set karo)?$");
     OUTPUT_BADLO = r"^(?:(?:(?:audio|sound) (?:output|device)|output)(?: ko)? (?:badlo|change karo|switch karo)|speakers badlo)$";
+}
+
+// "pill me battery dikhao", "battery pill mein dikhao", "pill se date hatao", "pill mein Codex pin karo".
+patterns! {
+    PILL_MEIN = r"^(?:pill|notch) (?:mein|me|pe) (.+?)(?: ko)? (?:dikhao|add karo|jodo|lagao|rakho|daalo|pin karo|show karo|chalu karo)$";
+    MEIN_PILL = r"^(.+?)(?: ko)? (?:pill|notch) (?:mein|me|pe) (?:dikhao|add karo|jodo|lagao|rakho|daalo|pin karo|show karo)$";
+    CLOCK_MEIN = r"^(?:(?:clock|ghadi) ka paas (.+?)|(.+?) (?:clock|ghadi) ka paas)(?: ko)? (?:dikhao|lagao|rakho|jodo)$";
+    PILL_SE = r"^(?:pill|notch) (?:mein |pe )?se (.+?)(?: ko)? (?:hatao|nikalo|remove karo|delete karo|band karo|unpin karo)$";
+    SE_PILL = r"^(.+?)(?: ko)? (?:pill|notch) (?:mein |pe )?se (?:hatao|nikalo|remove karo|delete karo|band karo|unpin karo)$";
+    AGENT_PIN_KARO = r"^(?:(?:pill|notch) (?:mein|me|pe) (.+?)(?: agent)?(?: ko)?|(.+?)(?: agent)?(?: ko)? (?:pill|notch) (?:mein|me|pe)) pin karo$";
+    AGENT_UNPIN_KARO = r"^(?:(?:pill|notch) se )?(.+?)(?: ko)? unpin karo$";
+}
+
+fn hindi_pill(text: &str) -> Option<Read> {
+    if let Some(g) = groups(&AGENT_UNPIN_KARO, text) {
+        if matches!(bare_name(g[1]).as_str(), "agent" | "ai agent") {
+            return Some(agent_pin("", false));
+        }
+        let said = g[1].strip_suffix(" agent").unwrap_or(g[1]);
+        if let Some(agent) = agent_said(said) {
+            return Some(agent_pin(agent, false));
+        }
+    }
+    if let Some(g) = groups(&AGENT_PIN_KARO, text) {
+        let said = if g[1].is_empty() { g[2] } else { g[1] };
+        if let Some(agent) = agent_said(said) {
+            return Some(agent_pin(agent, true));
+        }
+    }
+    let added = groups(&PILL_MEIN, text).or_else(|| groups(&MEIN_PILL, text));
+    if let Some(pick) = added.and_then(|g| pick_said(g[1])) {
+        return Some(pill_pick(pick, true));
+    }
+    if let Some(g) = groups(&CLOCK_MEIN, text) {
+        let said = if g[1].is_empty() { g[2] } else { g[1] };
+        return pick_said(said).map(|pick| pill_pick(pick, true));
+    }
+    let g = groups(&PILL_SE, text).or_else(|| groups(&SE_PILL, text))?;
+    pick_said(g[1]).map(|pick| pill_pick(pick, false))
 }
 
 fn hindi_view(text: &str) -> Option<Read> {
