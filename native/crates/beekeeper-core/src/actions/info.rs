@@ -159,7 +159,7 @@ fn describe_duration(seconds: u64) -> String {
 }
 
 /// `formatBytes`: "15.9 GB", "1.8 TB", "512 MB".
-fn format_bytes(bytes: u64) -> String {
+pub(super) fn format_bytes(bytes: u64) -> String {
     const GIB: f64 = (1u64 << 30) as f64;
     let bytes = bytes as f64;
     if bytes >= 1024.0 * GIB {
