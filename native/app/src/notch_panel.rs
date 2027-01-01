@@ -124,6 +124,8 @@ pub fn new(app: &AppHandle) -> Arc<dyn Panel> {
                 shell::change_settings(&ui, SETTINGS, &patch)
                     .is_ok_and(|settings| settings["notch"]["lyrics"] == on)
             }
+            PanelUi::Pick(pick, on) => save_pick(&ui, pick, on),
+            PanelUi::PinAgent(agent) => save_pin(&ui, &agent),
             _ => ui
                 .state::<Kept>()
                 .glass_ui
@@ -217,16 +219,42 @@ fn fahrenheit(settings: &Value) -> bool {
 
 /// At most four, as LiquidNotch; its picks when none are chosen.
 fn picks(settings: &Value) -> Vec<Pick> {
-    settings["notch"]["picks"].as_array().map_or_else(
-        || pill::DEFAULT_PICKS.to_vec(),
-        |names| {
-            let named: Vec<Pick> = names
-                .iter()
-                .filter_map(|name| name.as_str().and_then(Pick::named))
-                .collect();
-            pill::tidy(&named)
-        },
-    )
+    pill::saved(&settings["notch"]["picks"])
+}
+
+/// A pick that voice puts in the pill or takes out; true only when the saved settings show it. A full pill takes no
+/// fifth one, which voice says before asking.
+fn save_pick(app: &AppHandle, pick: Pick, on: bool) -> bool {
+    let mut kept = picks(&app.state::<Shell>().settings());
+    if kept.contains(&pick) != on {
+        pill::toggle(&mut kept, pick);
+    }
+    let names: Vec<&str> = kept.iter().map(|pick| pick.name()).collect();
+    let patch = json!({ "notch": { "picks": names } });
+    shell::change_settings(app, SETTINGS, &patch).is_ok_and(|settings| {
+        let saved = settings["notch"]["picks"].as_array();
+        saved.is_some_and(|saved| saved.iter().any(|name| name == pick.name()) == on)
+    })
+}
+
+/// Pins the agent that voice names in the AI pick, as a click on its card does, or frees the pinned one for ""; true
+/// only when the saved settings show it.
+fn save_pin(app: &AppHandle, agent: &str) -> bool {
+    let mut kept = picks(&app.state::<Shell>().settings());
+    let pinned = if agent.is_empty() {
+        String::new()
+    } else {
+        let agents = Reader::new(Places::of_this_user()).agents(Utc::now().timestamp());
+        let Some(key) = limits::key_named(&agents, agent) else {
+            return false;
+        };
+        // Not "the pinned one" to it, so that pinning it again never frees it.
+        limits::pin(&mut kept, "", &key)
+    };
+    let names: Vec<&str> = kept.iter().map(|pick| pick.name()).collect();
+    let patch = json!({ "notch": { "aiAgent": pinned, "picks": names } });
+    shell::change_settings(app, SETTINGS, &patch)
+        .is_ok_and(|settings| settings["notch"]["aiAgent"] == pinned.as_str())
 }
 
 /// The agent pinned in the AI pick; "" leaves it to those in use.

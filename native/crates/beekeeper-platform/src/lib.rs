@@ -91,7 +91,7 @@ use beekeeper_core::file_changes::disk::inside;
 use beekeeper_core::file_search::{Files, Folder};
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::panel::{
-    Action, AppSound, Device, Download, Media, Mic, Page, Program, Sensors,
+    Action, AppSound, Device, Download, Media, Mic, Page, Pick, Program, Sensors,
 };
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::scroll::engine::Area;
@@ -1210,6 +1210,14 @@ impl Platform for SystemPlatform {
 
     fn set_lyrics(&self, on: bool) -> bool {
         self.ask_ui(PanelUi::Lyrics(on))
+    }
+
+    fn set_pick(&self, pick: Pick, on: bool) -> bool {
+        self.ask_ui(PanelUi::Pick(pick, on))
+    }
+
+    fn pin_agent(&self, agent: &str) -> bool {
+        self.ask_ui(PanelUi::PinAgent(agent.to_string()))
     }
 }
 
