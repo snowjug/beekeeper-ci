@@ -1,0 +1,306 @@
+//! The notch panel's data and actions. The app samples this PC and pushes a `Snapshot` to the glass
+//! (`beekeeper-notch`, which depends on this crate alone); a click, drag or typed line there comes back through `Panel`.
+//! Nothing here talks to Windows: the probes are in `beekeeper-platform`, and the app puts them together.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// The panel's pages that show this data, in the order of its tabs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    /// The picks, large, with their graphs, and the song that plays.
+    Home,
+    Controls,
+    Media,
+    System,
+    Timer,
+}
+
+/// What the app tells the glass. A section of a page that is not open is None: it is not sampled.
+#[derive(Debug, Clone, Default)]
+pub struct Snapshot {
+    /// The picks, in the person's order (at most four): next to the clock, and large on Home.
+    pub cards: Vec<Card>,
+    pub controls: Option<Controls>,
+    /// Some whenever something plays or is paused, whether or not a page shows it (the pill names the song).
+    pub media: Option<Media>,
+    pub system: Option<System>,
+    pub timer: Timer,
+    /// Files coming down into Downloads: the bubble next to the pill.
+    pub downloads: Vec<Download>,
+}
+
+/// One pick that the person chose to keep in view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pick {
+    GpuTemp,
+    GpuLoad,
+    CpuTemp,
+    CpuLoad,
+    Ram,
+    Vram,
+    GpuWatts,
+    Network,
+    Weather,
+    Date,
+    Battery,
+    /// How much of the Claude Code and Codex limits is left.
+    AiUsage,
+}
+
+impl Pick {
+    const NAMES: [(Pick, &'static str); 12] = [
+        (Pick::GpuTemp, "gpu"),
+        (Pick::GpuLoad, "gpu-load"),
+        (Pick::CpuTemp, "cpu"),
+        (Pick::CpuLoad, "cpu-load"),
+        (Pick::Ram, "ram"),
+        (Pick::Vram, "vram"),
+        (Pick::GpuWatts, "watts"),
+        (Pick::Network, "network"),
+        (Pick::Weather, "weather"),
+        (Pick::Date, "date"),
+        (Pick::Battery, "battery"),
+        (Pick::AiUsage, "ai-usage"),
+    ];
+
+    /// The pick's name in the settings.
+    pub fn name(self) -> &'static str {
+        Self::NAMES[self as usize].1
+    }
+
+    pub fn named(name: &str) -> Option<Pick> {
+        Self::NAMES
+            .iter()
+            .find(|(_, own)| *own == name)
+            .map(|(pick, _)| *pick)
+    }
+}
+
+/// A pick ready to draw.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Card {
+    pub pick: Pick,
+    /// "GPU".
+    pub title: &'static str,
+    /// "62°", "45%", "12 Mb/s" without its unit.
+    pub value: String,
+    pub unit: &'static str,
+    /// The smaller line under it, such as "Usage 45%".
+    pub detail: String,
+    /// Drawn in the warning colour.
+    pub hot: bool,
+    /// The last samples, oldest first, each 0..=1; empty for a pick that has no graph.
+    pub graph: Vec<f32>,
+    /// 0..=1.
+    pub bar: Option<f32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Level {
+    /// 0..=1.
+    pub level: f32,
+    pub muted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mic {
+    pub name: String,
+    pub sound: Level,
+    /// What it hears now, 0..=1.
+    pub peak: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Device {
+    pub id: String,
+    pub name: String,
+    pub current: bool,
+}
+
+/// One program's own volume in the mixer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppSound {
+    pub pid: u32,
+    pub name: String,
+    pub sound: Level,
+    /// It plays something now.
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Controls {
+    pub volume: Level,
+    /// What plays, in five bands, 0..=1.
+    pub bands: [f32; 5],
+    pub mic: Option<Mic>,
+    /// 0..=1; None where this screen has none to set.
+    pub brightness: Option<f32>,
+    pub outputs: Vec<Device>,
+    pub apps: Vec<AppSound>,
+    /// None where it cannot be read.
+    pub night_light: Option<bool>,
+    pub do_not_disturb: bool,
+    pub stay_awake: bool,
+}
+
+/// A cover picture, premultiplied BGRA, `width * height * 4` bytes; `id` changes with the picture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Art {
+    pub id: u64,
+    pub width: u32,
+    pub height: u32,
+    pub bgra: Arc<[u8]>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Media {
+    pub playing: bool,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    /// The program that plays it, as it calls itself.
+    pub app: String,
+    pub position_secs: f32,
+    pub duration_secs: f32,
+    pub can_seek: bool,
+    pub art: Option<Art>,
+    /// The cover's main colour, for the glass.
+    pub accent: [u8; 3],
+    /// Lines with the second that each begins at, while lyrics are on.
+    pub lyrics: Option<Arc<[(f32, String)]>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Gpu {
+    pub name: String,
+    pub temp_c: f32,
+    /// 0..=1.
+    pub load: f32,
+    pub watts: f32,
+    pub vram_used: u64,
+    pub vram_total: u64,
+}
+
+/// What the PC does now.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Sensors {
+    /// 0..=1.
+    pub cpu_load: f32,
+    /// Only while MSI Afterburner tells it.
+    pub cpu_temp_c: Option<f32>,
+    pub ram_used: u64,
+    pub ram_total: u64,
+    pub gpu: Option<Gpu>,
+    /// Bytes a second.
+    pub net_down: u64,
+    pub net_up: u64,
+    /// Percent, and whether it charges.
+    pub battery: Option<(u8, bool)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Disk {
+    /// "C:".
+    pub name: String,
+    pub free: u64,
+    pub total: u64,
+}
+
+/// A program as the System page lists it: all its processes together.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Program {
+    pub name: String,
+    /// Share of all processors, 0..=1.
+    pub cpu: f32,
+    pub memory: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct System {
+    pub sensors: Sensors,
+    pub disks: Vec<Disk>,
+    /// The busiest first.
+    pub programs: Vec<Program>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Timer {
+    pub running: bool,
+    pub remaining_secs: u32,
+    pub total_secs: u32,
+    /// What it is for, as typed: "pizza".
+    pub label: String,
+    /// Goes up each time one ends, for the drop-down.
+    pub done: u64,
+}
+
+impl Default for Timer {
+    fn default() -> Self {
+        Timer {
+            running: false,
+            remaining_secs: 25 * 60,
+            total_secs: 25 * 60,
+            label: String::new(),
+            done: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Download {
+    /// The name that the file will have.
+    pub name: String,
+    pub bytes: u64,
+    /// Bytes a second.
+    pub speed: u64,
+    /// For "show it in its folder".
+    pub path: PathBuf,
+}
+
+/// A click, drag or typed line on the panel.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    Volume(f32),
+    ToggleMute,
+    Brightness(f32),
+    /// The output device by its id.
+    Output(String),
+    MicVolume(f32),
+    ToggleMic,
+    AppVolume(u32, f32),
+    ToggleApp(u32),
+    NightLight(bool),
+    DoNotDisturb(bool),
+    StayAwake(bool),
+    /// The snipping tool's rectangle.
+    Screenshot,
+    PlayPause,
+    Next,
+    Previous,
+    /// 0..=1 of the song.
+    Seek(f32),
+    /// Brings the player's window forward.
+    OpenPlayer,
+    /// Asks the program's windows to close; asked about first, as it may lose work.
+    CloseProgram(String),
+    TaskManager,
+    /// The ring, or a preset.
+    TimerStart {
+        secs: u32,
+        label: String,
+    },
+    TimerPause,
+    TimerReset,
+    TimerAddMinute,
+    /// "20 pizza" or "18:30 call".
+    TimerTyped(String),
+    ShowDownload(PathBuf),
+}
+
+/// What the glass calls. Called on the notch's own thread: each returns at once and does its work elsewhere.
+pub trait Panel: Send + Sync {
+    fn act(&self, action: Action);
+    /// The page that is open, None once the panel closes: only what shows is sampled.
+    fn showing(&self, page: Option<Page>);
+}
