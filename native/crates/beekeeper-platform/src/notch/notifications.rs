@@ -1,1 +1,388 @@
-//! Reading the notifications of Windows.
+//! Windows' notifications for the notch (notifications.rs and avvisi.rs): reading them as they arrive, and opening what a
+//! click on one asks for.
+//!
+//! Windows keeps every toast in `%LOCALAPPDATA%\Microsoft\Windows\Notifications\wpndatabase.db(-wal)`. A thread waits on
+//! that folder's change notifications and looks twice a second at the WAL-index header, which SQLite rewrites at each
+//! commit (the folder's notifications can come late). After a change it copies the database into %TEMP%, reads the copy
+//! with Windows' own SQLite and removes the copy. Idle, that is a 48-byte read twice a second.
+//!
+//! Ported from LiquidNotch (MIT, Copyright (c) 2026 Heska99)
+
+use std::collections::HashMap;
+use std::ffi::c_void;
+use std::fs::File;
+use std::io::{ErrorKind, Read as _};
+use std::os::windows::ffi::OsStrExt as _;
+use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use beekeeper_core::notch::notifications::{
+    Activation, Toast, in_family, manifest_activator, openable, parse_guid,
+};
+use windows::Win32::Foundation::PROPERTYKEY;
+use windows::Win32::System::Com::{
+    CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoTaskMemFree,
+};
+use windows::Win32::UI::Notifications::INotificationActivationCallback;
+use windows::Win32::UI::Shell::{IShellItem2, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY};
+use windows::core::{GUID, HSTRING};
+use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE,
+    FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification,
+};
+use windows_sys::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, RRF_RT_REG_SZ, RegCloseKey,
+    RegEnumKeyExW, RegGetValueW, RegOpenKeyExW,
+};
+use windows_sys::Win32::System::Threading::{
+    CreateEventW, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
+
+use super::sqlite;
+use crate::windows::{elevated, open_url};
+use crate::windows_com::Com;
+
+const DATABASE: &str = "wpndatabase.db";
+const WAL: &str = "wpndatabase.db-wal";
+const QUERY: &str = "select n.Id, n.ArrivalTime, ifnull(h.PrimaryId,''), cast(n.Payload as text) \
+    from Notification n left join NotificationHandler h on h.RecordId = n.HandlerId \
+    where n.Type = 'toast' order by n.ArrivalTime desc limit 50";
+/// How often the WAL-index header is looked at, in ms.
+const LOOK_MS: u32 = 500;
+/// Left to Windows after a change to finish writing, in ms.
+const SETTLE_MS: u32 = 150;
+/// `System.AppUserModel.ToastActivatorCLSID`.
+const ACTIVATOR: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3),
+    pid: 26,
+};
+
+/// Reading Windows' notifications, until it is dropped.
+pub struct Watcher {
+    stop: Arc<OwnedHandle>,
+}
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        // SAFETY: the event lives while either holder of it does.
+        unsafe { SetEvent(self.stop.as_raw_handle()) };
+    }
+}
+
+/// Reads Windows' notifications on a thread of its own: `changed` is given all that Windows has, newest first, at the
+/// start and after each change. Nothing of them is logged or stays on disk. None when the folder cannot be known or the
+/// thread cannot start.
+pub fn watch(changed: impl FnMut(Vec<Toast>) + Send + 'static) -> Option<Watcher> {
+    let folder = PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
+        .join(r"Microsoft\Windows\Notifications");
+    // SAFETY: an event of this process with no name; the pointers may be null.
+    let event = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
+    if event.is_null() {
+        return None;
+    }
+    // SAFETY: the handle is new, and only this owns it.
+    let stop = Arc::new(unsafe { OwnedHandle::from_raw_handle(event) });
+    let until = Arc::clone(&stop);
+    std::thread::Builder::new()
+        .name("notifications".into())
+        .spawn(move || follow(&folder, &until, changed))
+        .ok()?;
+    Some(Watcher { stop })
+}
+
+fn follow(folder: &Path, stop: &OwnedHandle, mut changed: impl FnMut(Vec<Toast>)) {
+    let changes = Changes::of(folder);
+    let mut handles = vec![stop.as_raw_handle()];
+    handles.extend(changes.as_ref().map(|changes| changes.0));
+    let mut names = HashMap::new();
+    let (mut read_at, mut wait, mut failures) = (None, 0, 0_u32);
+    loop {
+        let count = handles.len() as u32;
+        // SAFETY: the handles stay open while `stop` and `changes` live.
+        let woken = unsafe { WaitForMultipleObjects(count, handles.as_ptr(), 0, wait) };
+        if woken == WAIT_OBJECT_0 + 1 {
+            // SAFETY: as above. A folder that is gone is watched no longer.
+            if unsafe { FindNextChangeNotification(handles[1]) } == 0 {
+                handles.truncate(1);
+            }
+        } else if woken != WAIT_TIMEOUT {
+            // Told to stop, or the wait failed.
+            return;
+        }
+        wait = LOOK_MS;
+        if read_at.as_ref() == Some(&stamp(folder)) {
+            continue;
+        }
+        // Windows may still be writing.
+        if stopped(stop, SETTLE_MS) {
+            return;
+        }
+        let before = stamp(folder);
+        match read(folder, &mut names) {
+            Some(toasts) if !stopped(stop, 0) => {
+                changed(toasts);
+                (read_at, failures) = (Some(before), 0);
+            }
+            Some(_) => return,
+            // Busy or gone: again later, less often while it goes on failing (32 s at most).
+            None => {
+                failures = (failures + 1).min(6);
+                wait = LOOK_MS << failures;
+            }
+        }
+    }
+}
+
+/// Waits `ms` at most, and says whether it was told to stop meanwhile.
+fn stopped(stop: &OwnedHandle, ms: u32) -> bool {
+    // SAFETY: the event is open while `stop` lives.
+    unsafe { WaitForSingleObject(stop.as_raw_handle(), ms) != WAIT_TIMEOUT }
+}
+
+/// The folder's change notification, closed when dropped.
+struct Changes(HANDLE);
+
+impl Changes {
+    fn of(folder: &Path) -> Option<Self> {
+        let path: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
+        let what = FILE_NOTIFY_CHANGE_FILE_NAME
+            | FILE_NOTIFY_CHANGE_SIZE
+            | FILE_NOTIFY_CHANGE_LAST_WRITE;
+        // SAFETY: the path ends with a zero and lives through the call.
+        let changes = unsafe { FindFirstChangeNotificationW(path.as_ptr(), 0, what) };
+        if changes == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        Some(Changes(changes))
+    }
+}
+
+impl Drop for Changes {
+    fn drop(&mut self) {
+        // SAFETY: opened by `of`, and closed once.
+        unsafe { FindCloseChangeNotification(self.0) };
+    }
+}
+
+/// What changes when Windows writes: the WAL-index header, or the files' sizes and times where it cannot be read.
+#[derive(PartialEq)]
+enum Stamp {
+    Index([u8; 48]),
+    Files([Option<(u64, Option<SystemTime>)>; 2]),
+}
+
+fn stamp(folder: &Path) -> Stamp {
+    let mut header = [0_u8; 48];
+    let index = File::open(folder.join("wpndatabase.db-shm"))
+        .and_then(|mut index| index.read_exact(&mut header));
+    if index.is_ok() {
+        return Stamp::Index(header);
+    }
+    Stamp::Files([DATABASE, WAL].map(|name| {
+        std::fs::metadata(folder.join(name))
+            .ok()
+            .map(|file| (file.len(), file.modified().ok()))
+    }))
+}
+
+/// All that Windows has.
+fn read(folder: &Path, names: &mut HashMap<String, Option<String>>) -> Option<Vec<Toast>> {
+    let copy = WorkingCopy::of(folder)?;
+    let rows = sqlite::query(&copy.0.join(DATABASE), QUERY)?;
+    let mut toasts: Vec<Toast> = rows.into_iter().filter_map(Toast::from_row).collect();
+    for toast in &mut toasts {
+        toast.app_name = names
+            .entry(toast.app_id.clone())
+            .or_insert_with(|| display_name(&toast.app_id))
+            .clone();
+    }
+    Some(toasts)
+}
+
+/// A copy of the database in %TEMP%, removed when dropped, so the notifications' words do not stay there.
+struct WorkingCopy(PathBuf);
+
+impl WorkingCopy {
+    fn of(folder: &Path) -> Option<Self> {
+        let copy = WorkingCopy(std::env::temp_dir().join("beekeeper-notifications"));
+        // What a crash left. A folder that cannot be removed is not used: an old WAL in it would be read with the new
+        // database.
+        let _ = std::fs::remove_dir_all(&copy.0);
+        std::fs::create_dir(&copy.0).ok()?;
+        std::fs::copy(folder.join(DATABASE), copy.0.join(DATABASE)).ok()?;
+        // A checkpointed database has no WAL. The -shm is not copied: SQLite builds its own from the WAL.
+        match std::fs::copy(folder.join(WAL), copy.0.join(WAL)) {
+            Err(error) if error.kind() != ErrorKind::NotFound => None,
+            _ => Some(copy),
+        }
+    }
+}
+
+impl Drop for WorkingCopy {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The app's entry in the Start menu, by its AppUserModelId.
+fn item(app_id: &str) -> Option<IShellItem2> {
+    if app_id.is_empty() {
+        return None;
+    }
+    let name = HSTRING::from(format!(r"shell:AppsFolder\{app_id}"));
+    // SAFETY: the name lives through the call.
+    unsafe { SHCreateItemFromParsingName(&name, None).ok() }
+}
+
+/// The app's name as the Start menu shows it.
+fn display_name(app_id: &str) -> Option<String> {
+    // For this look-up alone: a thread that waits on events must not keep an apartment that expects its messages pumped.
+    let _com = Com::new(COINIT_APARTMENTTHREADED);
+    let item = item(app_id)?;
+    // SAFETY: the name that the shell allocates is copied, then freed once.
+    let name = unsafe {
+        let shown = item.GetDisplayName(SIGDN_NORMALDISPLAY).ok()?;
+        let name = shown.to_string();
+        CoTaskMemFree(Some(shown.0 as *const c_void));
+        name.ok()?
+    };
+    (!name.trim().is_empty()).then_some(name)
+}
+
+/// Does what Windows does on a click, so that the message opens and not only the program: an address is opened, or the
+/// app's notification activator is called with the toast's arguments; failing that, the app is opened. It blocks while
+/// the app answers: call it off the notch's thread. False when nothing worked.
+pub fn open(activation: &Activation) -> bool {
+    let _com = Com::new(COINIT_APARTMENTTHREADED);
+    // SAFETY: no pointers. The click came to this process, which lets what it opens come to the front.
+    unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+    let done = if activation.protocol {
+        openable(&activation.arguments) && open_url(&activation.arguments)
+    } else {
+        activate(activation)
+    };
+    // At least the program, which comes to the front when it already runs.
+    done
+        || (item(&activation.app_id).is_some()
+            && open_url(&format!(r"shell:AppsFolder\{}", activation.app_id)))
+}
+
+/// Calls the app's own activator, as Windows does. Not while Beekeeper runs as administrator, as COM would then start the
+/// app so too: the app is opened as the user instead.
+fn activate(activation: &Activation) -> bool {
+    if elevated() {
+        return false;
+    }
+    let Some(class) = activator(&activation.app_id) else {
+        return false;
+    };
+    let app = HSTRING::from(activation.app_id.as_str());
+    let arguments = HSTRING::from(activation.arguments.as_str());
+    // SAFETY: COM is on for this thread, and the strings live through the calls.
+    unsafe {
+        CoCreateInstance::<_, INotificationActivationCallback>(
+            &GUID::from_u128(class),
+            None,
+            CLSCTX_LOCAL_SERVER,
+        )
+        .and_then(|callback| callback.Activate(&app, &arguments, &[]))
+        .is_ok()
+    }
+}
+
+/// The class of the app's notification activator: what it registered, what a Store app's manifest declares, or what its
+/// Start menu entry carries.
+fn activator(app_id: &str) -> Option<u128> {
+    let registered = format!(r"Software\Classes\AppUserModelId\{app_id}");
+    [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE]
+        .into_iter()
+        .find_map(|hive| parse_guid(&registry_string(hive, &registered, "CustomActivator")?))
+        .or_else(|| declared(app_id))
+        .or_else(|| {
+            let item = item(app_id)?;
+            // SAFETY: the key is read during the call only.
+            let class = unsafe { item.GetCLSID(&ACTIVATOR) }.ok()?;
+            Some(class.to_u128()).filter(|&class| class != 0)
+        })
+}
+
+/// A Store app (WhatsApp, say) declares its activator in its package's manifest.
+fn declared(app_id: &str) -> Option<u128> {
+    const PACKAGES: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+    if !app_id.contains('!') {
+        return None;
+    }
+    subkeys(HKEY_CURRENT_USER, PACKAGES)
+        .iter()
+        .filter(|package| in_family(app_id, package))
+        .find_map(|package| {
+            let key = format!(r"{PACKAGES}\{package}");
+            let root = registry_string(HKEY_CURRENT_USER, &key, "PackageRootFolder")?;
+            let manifest = std::fs::read_to_string(Path::new(&root).join("AppxManifest.xml"));
+            manifest_activator(&manifest.ok()?)
+        })
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+/// A text value of the registry, an expandable one expanded.
+fn registry_string(hive: HKEY, key: &str, value: &str) -> Option<String> {
+    let (key, value) = (wide(key), wide(value));
+    let mut text = [0u16; 1024];
+    let mut size = std::mem::size_of_val(&text) as u32;
+    // SAFETY: the names end with a zero; `text` holds the `size` bytes that may be written.
+    let read = unsafe {
+        RegGetValueW(
+            hive,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            text.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    let end = text.iter().position(|&unit| unit == 0)?;
+    (read == 0 && end > 0).then(|| String::from_utf16_lossy(&text[..end]))
+}
+
+/// The names of the keys under a key.
+fn subkeys(hive: HKEY, key: &str) -> Vec<String> {
+    let key = wide(key);
+    let mut opened = std::ptr::null_mut();
+    let mut names = Vec::new();
+    // SAFETY: the key's name ends with a zero, and the key that is opened is closed below.
+    if unsafe { RegOpenKeyExW(hive, key.as_ptr(), 0, KEY_READ, &mut opened) } != 0 {
+        return names;
+    }
+    for index in 0.. {
+        let mut name = [0u16; 256];
+        let mut length = name.len() as u32;
+        // SAFETY: `name` holds `length` characters; nothing else is asked for.
+        let next = unsafe {
+            RegEnumKeyExW(
+                opened,
+                index,
+                name.as_mut_ptr(),
+                &mut length,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        if next != 0 {
+            break;
+        }
+        names.push(String::from_utf16_lossy(&name[..length as usize]));
+    }
+    // SAFETY: opened above.
+    unsafe { RegCloseKey(opened) };
+    names
+}

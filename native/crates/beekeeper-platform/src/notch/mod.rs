@@ -13,3 +13,5 @@ pub mod games;
 pub mod notifications;
 #[cfg(windows)]
 pub mod shelf;
+#[cfg(windows)]
+pub mod sqlite;
