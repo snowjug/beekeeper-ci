@@ -12,7 +12,7 @@ use crate::commands::plain_request;
 use crate::commands::web::js::{self, patterns};
 
 /// Longer waits belong to reminders.
-const MAX_TIMER_MS: f64 = 86_400_000.0;
+pub(super) const MAX_TIMER_MS: f64 = 86_400_000.0;
 /// Alarms and reminders further out than this are refused.
 const MAX_AHEAD_MS: f64 = 366.0 * 86_400_000.0;
 const MAX_REMINDER_LENGTH: usize = 200;

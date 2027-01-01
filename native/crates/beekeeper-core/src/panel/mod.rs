@@ -2,6 +2,8 @@
 //! (`beekeeper-notch`, which depends on this crate alone); a click, drag or typed line there comes back through `Panel`.
 //! Nothing here talks to Windows: the probes are in `beekeeper-platform`, and the app puts them together.
 
+pub mod timer;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
