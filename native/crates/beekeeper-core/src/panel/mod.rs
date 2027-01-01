@@ -2,11 +2,15 @@
 //! (`beekeeper-notch`, which depends on this crate alone); a click, drag or typed line there comes back through `Panel`.
 //! Nothing here talks to Windows: the probes are in `beekeeper-platform`, and the app puts them together.
 
+<<<<<<< HEAD
 pub mod art;
 pub mod cards;
 pub mod lyrics;
 pub mod playback;
 pub mod sound;
+=======
+pub mod downloads;
+>>>>>>> ee1ac9623 (feat(notch): the files still coming into Downloads)
 pub mod timer;
 pub mod weather;
 
@@ -299,7 +303,7 @@ impl Default for Timer {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Download {
-    /// The name that the file will have.
+    /// The name that the file will have; empty while the browser has not chosen one.
     pub name: String,
     pub bytes: u64,
     /// Bytes a second.
