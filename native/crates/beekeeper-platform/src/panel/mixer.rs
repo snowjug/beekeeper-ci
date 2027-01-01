@@ -41,6 +41,9 @@ mod core_audio {
     /// How often the devices and the programs' sessions are listed again; levels and peaks are read on each call.
     const DEVICES_EVERY: Duration = Duration::from_millis(2500);
     const SESSIONS_EVERY: Duration = Duration::from_millis(650);
+    /// The devices are listed sooner while there is no output, or no microphone.
+    const NO_OUTPUT_EVERY: Duration = Duration::from_millis(500);
+    const NO_MIC_EVERY: Duration = Duration::from_secs(2);
     /// Between two `fill`s: while something plays or has sounded lately, and else.
     const FAST: Duration = Duration::from_millis(33);
     const SLOW: Duration = Duration::from_millis(120);
@@ -133,9 +136,14 @@ mod core_audio {
         /// lists are read again only now and then, so it may be called as often as the bands move.
         pub fn fill(&mut self, controls: &mut Controls) {
             let now = Instant::now();
+            let every = match (&self.output, &self.mic) {
+                (None, _) => NO_OUTPUT_EVERY,
+                (_, None) => NO_MIC_EVERY,
+                _ => DEVICES_EVERY,
+            };
             if self
                 .listed
-                .is_none_or(|at| now.duration_since(at) >= DEVICES_EVERY)
+                .is_none_or(|at| now.duration_since(at) >= every)
             {
                 self.list_devices();
                 self.listed = Some(now);
