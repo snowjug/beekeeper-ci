@@ -38,16 +38,16 @@ pub fn says_no(value: Option<&[u8]>) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Keeping {
     On,
-    /// Switched off in the notch's settings: what was kept is forgotten.
+    /// The notch or its clipboard history is switched off: what was kept is forgotten.
     Off,
     /// A private session: nothing is captured and nothing is shown.
     Private,
 }
 
 impl Keeping {
-    /// As the settings (`notch.clipboard`) and a private session say.
+    /// As the settings (`notch.enabled`, `notch.clipboard`) and a private session say.
     pub fn of(settings: &Value, private: bool) -> Self {
-        if settings["notch"]["clipboard"] == false {
+        if settings["notch"]["enabled"] == false || settings["notch"]["clipboard"] == false {
             Self::Off
         } else if private {
             Self::Private
@@ -532,6 +532,14 @@ mod tests {
         assert_eq!(named(1, 1000).as_deref(), Some("new"));
         assert_eq!(named(1, LISTED_MS + 1).as_deref(), Some("newer"));
         assert_eq!((named(0, 0), named(3, 1000)), (None, None));
+    }
+
+    #[test]
+    fn nothing_is_kept_while_the_notch_or_its_history_is_off() {
+        let of = |notch| Keeping::of(&serde_json::json!({ "notch": notch }), false);
+        assert_eq!(of(serde_json::json!({})), Keeping::On);
+        assert_eq!(of(serde_json::json!({ "enabled": false })), Keeping::Off);
+        assert_eq!(of(serde_json::json!({ "clipboard": false })), Keeping::Off);
     }
 
     #[test]
