@@ -379,6 +379,9 @@ impl Pc {
             routines: &self.routines,
             ticket,
             clipboard: &self.clipboard,
+            workspaces: &Mutex::default(),
+            switch_on: &|_: &str| true,
+            settings_now: &|| Value::Null,
         })
     }
 

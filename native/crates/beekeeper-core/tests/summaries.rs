@@ -264,6 +264,9 @@ fn with_machine<T>(
         routines: &Mutex::default(),
         ticket: &ticket,
         settings_now: &|| fake.settings.borrow().clone(),
+        workspaces: &Mutex::default(),
+        switch_on: &|_: &str| true,
+        clipboard: &Mutex::default(),
     })
 }
 

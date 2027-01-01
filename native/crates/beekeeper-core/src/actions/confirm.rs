@@ -167,9 +167,8 @@ impl Pending {
         }
     }
 
-    /// False only for a model's steps that all just look something up, and for the person's own list and forgetting
-    /// what was kept, which read-only mode does not hold back.
-    /// False for a model's steps that all just look something up, and for a summary, which changes nothing.
+    /// False only for a model's steps that all just look something up, for the person's own list, for forgetting what
+    /// was kept (which read-only mode does not hold back) and for a summary, which changes nothing.
     fn changes(&self) -> bool {
         match self {
             Pending::DeleteWorkspace { .. } => false,

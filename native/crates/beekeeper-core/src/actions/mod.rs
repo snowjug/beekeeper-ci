@@ -899,6 +899,10 @@ fn shows_saved(id: &str) -> bool {
             | "focus"
             | "workspace"
             | "search-everything"
+            | "summarize-document"
+            | "clipboard-history"
+            | "clipboard-writing"
+            | "paste-into"
             | "repeat"
             | "copy-that"
     )
