@@ -2087,7 +2087,7 @@ describe('a request for the Queen', () => {
     expect(performance.now() - began).toBeLessThan(5_000);
   });
 
-  // These are a search of the files of this PC (off here): neither the web nor a model is given them.
+  // The Hindi rewriting drops the "mere" that says whose the documents are: neither the web nor a model is given them.
   it.each(['mere documents mein payroll search karo', 'मेरे डाउनलोड में payslip ढूंढो'])(
     'keeps "%s" from the web and the models',
     async (text) => {
@@ -2095,6 +2095,7 @@ describe('a request for the Queen', () => {
       const { stream, streamer } = modelOnThisPc();
       const built = setup({ queen: port, streamer });
       const result = await built.service.submit(text, 'text');
+      // A search of the files of this PC, which is off here.
       expect(result.cards[0]).toMatchObject({ title: 'Looking for files is off' });
       expect(built.services.ui.openExternal).not.toHaveBeenCalled();
       expect(start).not.toHaveBeenCalled();

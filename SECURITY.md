@@ -2032,8 +2032,10 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   "Keep questions on this PC", or for words about your own things, what it calls sends nothing off
   this PC (no search, video, page, place, weather where you are or word to define; only a known site's own front page
   opens); with a model on this PC chosen, what it would send is asked about first, read-only mode or not. Each step is
-  written to `model-steps.jsonl` (when, which command and Guardian's say, never the words) before it is done, and is not
-  done when that fails. Only a successful answer of the server is read, and nothing is sent for a request that was
+  written to Guardian's audit log (`beekeeper_core::audit`, the Electron log's chained format, in the app's own `audit/`
+  folder) before it is done, and is not done when that fails; so are the steps of saved workflows, questions and their
+  answers, stops, private sessions and changes of the Guardian settings. Words that are not plain, secrets, and in a
+  private session all words of a step are left out of it. Only a successful answer of the server is read, and nothing is sent for a request that was
   stopped. When the words point at the screen ("search for this"), a model on this PC is also given the text selected in
   the program in front (never a password field or a password manager); then every change it calls, and anything it would
   send off this PC, is asked about first, and what comes of that request, or of a later one that is told about it, goes

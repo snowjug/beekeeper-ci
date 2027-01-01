@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { isGuideOnly } from '@shared/guardian/policy';
 import { INTERNET_CHECK_HOST } from '@shared/hive/doctor/readings';
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController, useSectionUpdater, useSetter, useView } from '../context';
 import { hasToolModel } from '../lib/agent';
 import { FeatureList, type FeatureItem } from '../ui/FeatureList';
@@ -51,12 +52,36 @@ const WHAT_IT_DOES: readonly FeatureItem[] = [
   },
 ];
 
+/** The Rust app only reads: it has no tasks, closes nothing and sends nothing. */
+const NATIVE_WHAT_IT_DOES: readonly FeatureItem[] = [
+  {
+    icon: 'cpu',
+    title: 'What it reads',
+    text: 'Numbers and names, not your documents.',
+    more: 'How busy the processor is, the memory in use, the room on your drives, the time since a restart, the battery, the programs that use the most, the names of what starts when you sign in and how big your temporary folder is. It does not open your documents or see what you type.',
+  },
+  {
+    icon: 'shield',
+    title: 'What it changes',
+    text: 'Nothing.',
+    more: 'It closes no program, turns nothing off and deletes nothing. It says what looks wrong and where you can fix it.',
+  },
+  {
+    icon: 'lock',
+    title: 'Where it goes',
+    text: 'Nowhere.',
+    more: 'What it reads stays on this PC: no model takes part and nothing is sent.',
+  },
+];
+
 /** The PC doctor: whether tasks may check this PC for what slows it down, and say what to do about it. */
 export function DoctorSection() {
+  return inNativeApp() ? <NativeDoctorSection /> : <TaskDoctorSection />;
+}
+
+/** Changes whenever what a check showed has to go, and `forgot` says that what is remembered was forgotten. */
+function useCheckGeneration(): { generation: string; forgot: () => void } {
   const controller = useController();
-  const { doctor, ai, guardian } = useView();
-  const setDoctor = useSetter('doctor');
-  const updateDoctor = useSectionUpdater('doctor');
   // Counts the forgettings on this page: what a check showed before one goes with what was forgotten.
   const [forgotten, setForgotten] = useState(0);
   // Counts the turns of what deletes a check: the switches, and Never for what runs on this PC, as the store is told them, since two told at once leave no trace in what is drawn (c-adv 202553 F2).
@@ -78,6 +103,60 @@ export function DoctorSection() {
       }),
     [controller],
   );
+
+  return {
+    generation: `${turns.toString()} ${forgotten.toString()}`,
+    forgot: () => setForgotten((count) => count + 1),
+  };
+}
+
+/** The Rust app's page: the health of this PC, a check of it and what the checks found before. */
+function NativeDoctorSection() {
+  const { doctor } = useView();
+  const setDoctor = useSetter('doctor');
+  const { generation, forgot } = useCheckGeneration();
+
+  return (
+    <SectionPage section="doctor">
+      <SettingsGroup
+        title="PC doctor"
+        footer="It only looks. Nothing leaves this PC."
+        more="It reads how this PC is doing and says what it found. It changes nothing: what to do about it is up to you. It is off until you turn it on."
+      >
+        <ToggleRow
+          label="Let Beekeeper check this PC"
+          description="Finds what may slow it down."
+          checked={doctor.enabled}
+          onChange={(on) => setDoctor('enabled', on)}
+        />
+        {doctor.enabled ? (
+          <ToggleRow
+            label="Remember what the doctor finds"
+            description="Notices when a problem comes back."
+            more="Beekeeper notes on this PC which kinds of problem your checks found and on which days, never a figure, and says when one comes back. Nothing is noted in a private session."
+            checked={doctor.remember}
+            onChange={(on) => setDoctor('remember', on)}
+          />
+        ) : null}
+      </SettingsGroup>
+
+      {doctor.enabled ? <HealthGroup generation={generation} /> : null}
+
+      <RememberedGroup on={doctor.enabled && doctor.remember} onForget={forgot} />
+
+      <SettingsGroup title="What it does and does not do">
+        <FeatureList items={NATIVE_WHAT_IT_DOES} />
+      </SettingsGroup>
+    </SectionPage>
+  );
+}
+
+function TaskDoctorSection() {
+  const controller = useController();
+  const { doctor, ai, guardian } = useView();
+  const setDoctor = useSetter('doctor');
+  const updateDoctor = useSectionUpdater('doctor');
+  const { generation, forgot } = useCheckGeneration();
 
   return (
     <SectionPage section="doctor">
@@ -181,14 +260,11 @@ export function DoctorSection() {
       {doctor.enabled ? (
         <HealthGroup
           // A turn of a switch, Never or a forgetting begins the check anew: what was found before, or is still being found, is let go (c-cor 192159 F1).
-          generation={`${turns.toString()} ${forgotten.toString()}`}
+          generation={generation}
         />
       ) : null}
 
-      <RememberedGroup
-        on={doctor.enabled && doctor.remember}
-        onForget={() => setForgotten((count) => count + 1)}
-      />
+      <RememberedGroup on={doctor.enabled && doctor.remember} onForget={forgot} />
 
       <SettingsGroup title="What it does and does not do">
         <FeatureList items={WHAT_IT_DOES} />

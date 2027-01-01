@@ -17,8 +17,10 @@ use crate::ask;
 use crate::circle;
 use crate::desk::{self, Desk};
 use crate::dictation;
+use crate::doctor;
 use crate::focus_mode;
 use crate::glow;
+use crate::guardian_page;
 use crate::latency;
 use crate::listen;
 use crate::models::Models;
@@ -31,6 +33,7 @@ use crate::studio;
 use crate::updates;
 use crate::voice;
 use crate::wake::Wake;
+use crate::workflows_page;
 
 #[tauri::command]
 pub fn bridge_ready(app: AppHandle, window: WebviewWindow) {
@@ -195,6 +198,13 @@ pub async fn ipc_slow(
             },
             "pin:action" => pins::act(&app, window.label(), &input, &pressed),
             name if name.starts_with("studio:") => studio::answer(&app, &channel, &input, pressed),
+            name if name.starts_with("doctor:") => doctor::answer(&app, &channel, &input),
+            "guardian:audit" | "guardian:verifyAudit" | "guardian:clearAudit" | "guardian:stop" => {
+                guardian_page::answer(&app, &channel, &input)
+            }
+            name if name.starts_with("workflows:") => {
+                workflows_page::answer(&app, &channel, &input)
+            }
             _ => ask::answer(&app, &channel, &input),
         }
     })
@@ -335,6 +345,9 @@ pub fn ipc(
             }
             if was != on {
                 app.state::<Desk>().forget_shown_memories();
+                doctor::private_changed(&app);
+                guardian_page::private_changed(&app, on);
+                workflows_page::changed(&app);
             }
             // The bar's lock and the settings' switch agree.
             let state = json!({ "privateSession": on });
@@ -452,7 +465,7 @@ pub fn ipc(
             };
             // Esc is the user's "stop": it ends whatever still runs for them.
             if reason == HideReason::Escape {
-                app.state::<Desk>().stop();
+                guardian_page::stop(&app, "esc");
             }
             shell::hide(app.app_handle(), reason);
             Value::Null

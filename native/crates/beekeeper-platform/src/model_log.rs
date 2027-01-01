@@ -1,50 +1,44 @@
-//! What a model had done or asked to do, a line each in `model-steps.jsonl` in the app's folder, written and synced
-//! before the step is done; never the words of it. The file before is kept when this one grows past `MOST`.
+//! What a model had done or asked to do, and what of a saved workflow ran, goes into Guardian's audit log
+//! (`beekeeper_core::audit`) in the app's folder, written and synced before the step is done.
 
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write as _};
+use std::io;
 use std::path::Path;
 
+use beekeeper_core::audit;
 use serde_json::Value;
 
-const FILE: &str = "model-steps.jsonl";
-const MOST: u64 = 256 * 1024;
-
 pub(crate) fn append(folder: &Path, step: &Value) -> io::Result<()> {
-    fs::create_dir_all(folder)?;
-    let path = folder.join(FILE);
-    if fs::metadata(&path).is_ok_and(|file| file.len() >= MOST) {
-        fs::rename(&path, folder.join("model-steps.old.jsonl"))?;
-    }
-    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-    file.write_all(format!("{step}\n").as_bytes())?;
-    file.sync_data()
+    audit::shared(&folder.join(audit::FOLDER)).record_step(step)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use serde_json::json;
 
     use super::*;
 
     #[test]
-    fn steps_are_kept_line_by_line_and_a_full_file_is_set_aside() {
+    fn a_step_is_chained_into_the_audit_log_before_it_is_done() {
         let folder = std::env::temp_dir().join(format!("bk-steps-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
-        append(&folder, &json!({ "command": "volume" })).unwrap();
-        append(&folder, &json!({ "command": "lock" })).unwrap();
-        let kept = fs::read_to_string(folder.join(FILE)).unwrap();
-        assert_eq!(kept, "{\"command\":\"volume\"}\n{\"command\":\"lock\"}\n");
-        fs::write(folder.join(FILE), "x".repeat(MOST as usize)).unwrap();
-        append(&folder, &json!({ "command": "lock" })).unwrap();
-        assert!(folder.join("model-steps.old.jsonl").exists());
-        assert_eq!(
-            fs::read_to_string(folder.join(FILE))
-                .unwrap()
-                .lines()
-                .count(),
-            1
-        );
+        append(
+            &folder,
+            &audit::model_step("volume", &json!({ "action": "mute" }), "run", false),
+        )
+        .unwrap();
+        append(&folder, &json!({ "command": "lock", "verdict": "refused" })).unwrap();
+        let log = audit::shared(&folder.join(audit::FOLDER));
+        assert_eq!(log.recent(5).unwrap().len(), 2);
+        assert!(matches!(
+            log.verify().unwrap(),
+            audit::Verification::Intact { entries: 2, .. }
+        ));
+        // What cannot be written fails, so that the step is not done.
+        let blocked = folder.join("blocked");
+        fs::write(&blocked, "").unwrap();
+        assert!(append(&blocked, &json!({ "command": "lock", "verdict": "run" })).is_err());
         fs::remove_dir_all(&folder).unwrap();
     }
 }

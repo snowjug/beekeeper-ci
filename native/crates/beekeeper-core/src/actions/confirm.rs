@@ -2,6 +2,7 @@
 //! minutes, and never while read-only mode is on, except a model's look-ups, which are asked about for what they send
 //! and change nothing.
 
+use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -12,6 +13,7 @@ use super::{
     MAX_TURNS, Machine, PowerAction, Run, SystemError, Ticket, TimerKind, answer, changes, lock,
     model, notes, scheduled,
 };
+use crate::audit::{Confirmation, note_confirmation};
 use crate::commands::normalize::normalize;
 use crate::commands::{Context, Intent, Turn};
 use crate::processes::{RunningProcess, may_end};
@@ -371,11 +373,21 @@ enum Found {
 #[derive(Default)]
 pub struct Confirmations {
     entries: Vec<Entry>,
+    /// The folder of Guardian's audit log, where what happens to a question is written.
+    audit: Option<PathBuf>,
 }
 
 impl Confirmations {
+    pub fn audited(folder: PathBuf) -> Self {
+        Self {
+            audit: Some(folder),
+            ..Self::default()
+        }
+    }
+
     pub fn ask(&mut self, id: String, now: i64, pending: Pending) {
         self.drop_stale(now);
+        note_confirmation(self.audit.as_deref(), &pending, Confirmation::Asked);
         self.entries.push(Entry {
             id,
             expires: now + TTL_MS,
@@ -388,9 +400,16 @@ impl Confirmations {
     }
 
     fn drop_stale(&mut self, now: i64) {
+        let log = self.audit.as_deref();
         self.entries.retain(|entry| match &entry.done {
             Some((at, _)) => now - at < KEPT_MS,
-            None => entry.running.is_some() || now < entry.expires,
+            None => {
+                let open = entry.running.is_some() || now < entry.expires;
+                if !open {
+                    note_confirmation(log, &entry.pending, Confirmation::Expired);
+                }
+                open
+            }
         });
     }
 
@@ -407,6 +426,16 @@ impl Confirmations {
         }
         if entry.running.is_some() {
             return Found::Running;
+        }
+        if !note_confirmation(
+            self.audit.as_deref(),
+            &entry.pending,
+            Confirmation::Approved,
+        ) {
+            let answer = json!({ "status": "failed",
+                "message": "It couldn't be written down first, so nothing was done." });
+            entry.done = Some((now, answer.clone()));
+            return Found::Answered(answer);
         }
         entry.running = Some(ticket.clone());
         Found::Run(entry.pending.clone())
@@ -440,6 +469,11 @@ impl Confirmations {
 
     fn answered(&mut self, id: &str, now: i64, answer: &Value) {
         if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
+            note_confirmation(
+                self.audit.as_deref(),
+                &entry.pending,
+                Confirmation::answered(answer),
+            );
             entry.running = None;
             entry.done = Some((now, answer.clone()));
         }
@@ -455,26 +489,38 @@ impl Confirmations {
 
     /// Drops the question `id`, or all of them, and ends the run of one that is being run; how many that was.
     pub fn cancel(&mut self, id: Option<&str>) -> usize {
-        self.cancel_if(|entry| id.is_none_or(|id| entry.id == id))
+        let why = if id.is_some() {
+            Confirmation::Declined
+        } else {
+            Confirmation::Withdrawn
+        };
+        self.cancel_if(why, |entry| id.is_none_or(|id| entry.id == id))
     }
 
     /// The bar was put away, and its Cancel with it: a shutdown, restart or sleep that waits, counts down or runs is off.
     pub fn disarm_power(&mut self) -> usize {
-        self.cancel_if(|entry| matches!(entry.pending, Pending::Power(_)))
+        self.cancel_if(Confirmation::Withdrawn, |entry| {
+            matches!(entry.pending, Pending::Power(_))
+        })
     }
 
-    fn cancel_if(&mut self, chosen: impl Fn(&Entry) -> bool) -> usize {
+    fn cancel_if(&mut self, why: Confirmation, chosen: impl Fn(&Entry) -> bool) -> usize {
         let mut cancelled = 0;
+        let log = self.audit.as_deref();
         self.entries.retain(|entry| {
             if entry.done.is_some() || !chosen(entry) {
                 return true;
             }
             cancelled += 1;
             // What a running one has not done yet, it does not do. A countdown ends with it.
-            entry.running.as_ref().is_some_and(|ticket| {
+            let runs_on = entry.running.as_ref().is_some_and(|ticket| {
                 ticket.cancel();
                 entry.counting.is_none()
-            })
+            });
+            if !runs_on {
+                note_confirmation(log, &entry.pending, why);
+            }
+            runs_on
         });
         cancelled
     }

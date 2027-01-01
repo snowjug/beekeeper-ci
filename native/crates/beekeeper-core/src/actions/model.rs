@@ -321,11 +321,11 @@ fn proposed(mut outcome: Outcome) -> Outcome {
     outcome
 }
 
-/// Writes down a step of a model (never its words); false when that could not be done.
+/// Writes a step of a model into Guardian's audit log (words redacted as the log keeps them); false when that could not
+/// be done.
 pub(super) fn record(intent: &Intent, verdict: &str, run: &Run) -> bool {
-    run.platform.record_model_step(
-        &json!({ "at": run.context.now, "command": intent.id, "verdict": verdict }),
-    )
+    let step = crate::audit::model_step(intent.id, &intent.slots, verdict, (run.read_only)());
+    run.platform.record_model_step(&step)
 }
 
 fn unrecorded(run: &Run) -> Outcome {

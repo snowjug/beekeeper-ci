@@ -45,6 +45,7 @@ pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
 pub use weather::WeatherCache;
 pub(crate) use web::encode_component;
+pub use workflow::Verdict;
 
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -622,6 +623,38 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         }
     }
     Ok(outcome.into_submit_result(&(machine.new_id)()))
+}
+
+/// A saved workflow run from its Settings page with the values given: as its phrase runs it (Guardian for each step,
+/// the window of the system, never in a private session), and no part of the conversation or the bar's history.
+pub fn run_workflow(
+    id: &str,
+    saved: &Value,
+    values: &Map<String, Value>,
+    settings: &Value,
+    machine: &Machine,
+) -> (Verdict, Outcome) {
+    if settings["workflows"]["enabled"] != true {
+        return (Verdict::Off, Outcome::default());
+    }
+    let context = Context {
+        now: machine.now,
+        zone: machine.zone,
+        heard: false,
+        turns: &[],
+    };
+    let read_only_at_start = settings["guardian"]["readOnly"] == true;
+    let read_only = || read_only_at_start || (machine.read_only_now)();
+    let run = machine.run(&context, &read_only, settings);
+    let before = machine.revisions();
+    let workflow = crate::workflows::chosen(id, saved, values, &context);
+    let words = workflow.name.clone();
+    let ran = workflow::confirmed(workflow, &words, settings, machine.private_now, &run);
+    let mut outcome = ran.outcome;
+    if !machine.keep(before) {
+        outcome = run.not_saved(outcome);
+    }
+    (ran.verdict, outcome)
 }
 
 /// The memory's answer to what is said to it. It goes nowhere else: not to the commands, the history, a follow-up or a
