@@ -8,8 +8,9 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use beekeeper_core::actions::Platform as _;
+use beekeeper_core::notch::agents::request::Kind;
 use beekeeper_core::notch::agents::watch::Pressed;
-use beekeeper_core::notch::agents::{Bubble, ChoiceKind, State};
+use beekeeper_core::notch::agents::{Bubble, ChoiceKind, Question, State};
 use beekeeper_core::notch::alerts::{Alert, Open, Queue, Room, Wanted};
 use beekeeper_core::notch::clipboard::{Content, Entry};
 use beekeeper_core::notch::games::{Order, Rules};
@@ -50,8 +51,8 @@ struct Extras {
 }
 
 enum AgentAsk {
-    /// A press of a card's choice, by its place in what the glass was given.
-    Answer(String, usize),
+    /// A press of a card's choice, by its id.
+    Answer(String),
     Open(String),
 }
 
@@ -217,8 +218,8 @@ pub fn heard(app: &AppHandle, event: &view::Event) -> bool {
             }
         }
         view::Event::Agent(id) => ask_agents(extras, AgentAsk::Open(id.clone())),
-        view::Event::AgentAnswer(id, choice) => {
-            ask_agents(extras, AgentAsk::Answer(id.clone(), *choice));
+        view::Event::AgentAnswer(_, choice) => {
+            ask_agents(extras, AgentAsk::Answer(choice.clone()));
         }
         view::Event::Clipboard(id, action) => clipboard(app, *id, *action),
         view::Event::CopyText => crate::circle::copy_from_screen(app),
@@ -278,19 +279,13 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
         eprintln!("The agents cannot be watched on this PC.");
         return;
     };
-    // The choices as the glass was given them, by bubble.
-    let mut choices: HashMap<String, Vec<String>> = HashMap::new();
     let mut looked: Option<Instant> = None;
     let mut news = 0;
     loop {
         let wait = looked.map_or(Duration::ZERO, |at| AGENTS_LOOK.saturating_sub(at.elapsed()));
         match asked.recv_timeout(wait) {
             Ok(AgentAsk::Open(bubble)) => watcher.open(&bubble),
-            Ok(AgentAsk::Answer(bubble, at)) => {
-                if let Some(choice) = choices.get(&bubble).and_then(|all| all.get(at)) {
-                    press(extras, &mut watcher, choice);
-                }
-            }
+            Ok(AgentAsk::Answer(choice)) => press(extras, &mut watcher, &choice),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
@@ -299,9 +294,7 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
         }
         looked = Some(Instant::now());
         let look = watcher.look();
-        choices.clear();
-        let bubbles = look.bubbles.iter().map(|b| agent(b, &mut choices)).collect();
-        extras.notch.agents(bubbles);
+        extras.notch.agents(look.bubbles.iter().map(agent).collect());
         for item in look.news {
             news += 1;
             let id = AGENT | news;
@@ -337,21 +330,7 @@ fn press(extras: &Extras, watcher: &mut system::agents::Watcher, choice: &str) {
     }
 }
 
-fn agent(bubble: &Bubble, choices: &mut HashMap<String, Vec<String>>) -> view::Agent {
-    let mut labels = Vec::new();
-    let mut detail = bubble.detail.clone();
-    if let Some(question) = &bubble.question {
-        detail = question.body.clone();
-        let answers = question
-            .choices
-            .iter()
-            .filter(|choice| choice.kind != ChoiceKind::Open);
-        let (ids, shown): (Vec<_>, Vec<_>) = answers
-            .map(|choice| (choice.id.clone(), choice.label.clone()))
-            .unzip();
-        choices.insert(bubble.id.clone(), ids);
-        labels = shown;
-    }
+fn agent(bubble: &Bubble) -> view::Agent {
     view::Agent {
         id: bubble.id.clone(),
         name: bubble.name.clone(),
@@ -362,9 +341,42 @@ fn agent(bubble: &Bubble, choices: &mut HashMap<String, Vec<String>>) -> view::A
             State::Done => view::AgentState::Done,
             State::Failed => view::AgentState::Failed,
         },
-        detail,
+        detail: bubble
+            .question
+            .as_ref()
+            .map_or_else(|| bubble.detail.clone(), |question| question.title.clone()),
         seconds: bubble.seconds,
-        choices: labels,
+        ask: bubble.question.as_ref().map(ask),
+    }
+}
+
+/// A question as the glass's card: "Open" is not a choice of it (a click on the row opens the agent).
+fn ask(question: &Question) -> view::Ask {
+    view::Ask {
+        kind: match question.kind {
+            Kind::Command => view::AskKind::Command,
+            Kind::File => view::AskKind::File,
+            Kind::Other => view::AskKind::Other,
+            Kind::Question => view::AskKind::Question,
+        },
+        body: question.body.clone(),
+        choices: question
+            .choices
+            .iter()
+            .filter_map(|choice| {
+                let reply = match choice.kind {
+                    ChoiceKind::Allow => view::Reply::Allow,
+                    ChoiceKind::Deny => view::Reply::Deny,
+                    ChoiceKind::Pick => view::Reply::Pick,
+                    ChoiceKind::Open => return None,
+                };
+                Some(view::Choice {
+                    id: choice.id.clone(),
+                    label: choice.label.clone(),
+                    reply,
+                })
+            })
+            .collect(),
     }
 }
 
@@ -457,9 +469,9 @@ fn arrived(toasts: Vec<Toast>) {
             title: item.title,
             detail: item.body,
             accent: item.accent,
-            progress: None,
             seconds: NOTIFICATION_SECONDS,
             clickable: true,
+            ..view::Alert::default()
         });
     }
 }
@@ -554,13 +566,13 @@ fn pump() {
             extras.notch.alert(view::Alert {
                 id: alert.id,
                 icon: alert.icon.into(),
-                app: String::new(),
                 title: alert.title.clone(),
                 detail: alert.detail.clone(),
                 accent: alert.accent,
                 progress: alert.progress,
                 seconds: alert.seconds,
                 clickable: alert.clickable(),
+                ..view::Alert::default()
             });
             queue = lock(&extras.queue);
             continue;

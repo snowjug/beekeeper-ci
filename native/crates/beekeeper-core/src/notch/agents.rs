@@ -113,6 +113,8 @@ pub struct Bubble {
 pub struct Question {
     /// Tells one question from the next.
     pub id: String,
+    /// Commands and file changes are drawn as code.
+    pub kind: request::Kind,
     pub title: String,
     pub detail: String,
     /// Shown as it is, without adding to it: it is broken into lines that fit the card, and a yes is offered only when

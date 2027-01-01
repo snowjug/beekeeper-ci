@@ -644,6 +644,7 @@ fn card(id: &str, agent: &str, place: &str, ask: &Request, listening: bool) -> Q
     };
     Question {
         id: id.to_string(),
+        kind: ask.kind,
         title: format!("{agent} {}", ask.verb()),
         // One line, so that the card keeps room for all of the body and its buttons.
         detail: clip(place, 40),
