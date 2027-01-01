@@ -15,6 +15,7 @@ pub mod llm_server;
 mod model;
 mod model_log;
 pub mod ocr;
+pub mod panel;
 pub mod parse;
 #[cfg(any(windows, test))]
 mod placing;
