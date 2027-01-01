@@ -31,6 +31,9 @@ mod workflows_page;
 
 use tauri::Manager;
 
+/// The name of this app's start at sign-in: its own, so that the Electron app's is never overwritten.
+const LOGIN_NAME: &str = "Beekeeper Rust";
+
 fn main() {
     latency::launched();
     tauri::Builder::default()
@@ -41,10 +44,9 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         // "Save as"; the pages get no permission for it.
         .plugin(tauri_plugin_dialog::init())
-        // Under its own name, so that the Electron app's start at sign-in is never overwritten.
         .plugin(
             tauri_plugin_autostart::Builder::new()
-                .app_name("Beekeeper Rust")
+                .app_name(LOGIN_NAME)
                 .build(),
         )
         .manage(shell::Shell::new())

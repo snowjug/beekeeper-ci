@@ -35,6 +35,7 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Theme, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Window, WindowEvent, Wry,
 };
+#[cfg(not(windows))]
 use tauri_plugin_autostart::ManagerExt as _;
 #[cfg(not(windows))]
 use tauri_plugin_dialog::MessageDialogResult;
@@ -979,8 +980,10 @@ fn switch_setting(
 }
 
 /// The system's registration of this app's start at sign-in.
+#[cfg_attr(windows, allow(dead_code))]
 struct SignIn<'a>(&'a AppHandle);
 
+#[cfg(not(windows))]
 impl LoginItem for SignIn<'_> {
     fn is_on(&self) -> bool {
         self.0.autolaunch().is_enabled().unwrap_or(false)
@@ -993,6 +996,32 @@ impl LoginItem for SignIn<'_> {
         } else {
             autostart.disable()
         };
+        done.map_err(|error| error.to_string())
+    }
+}
+
+/// For this user only, as the Electron app registers: the autostart plugin writes it for all users where the app runs
+/// elevated, and the uninstaller would leave it there.
+#[cfg(windows)]
+fn login_entry() -> Result<auto_launch::AutoLaunch, String> {
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    auto_launch::AutoLaunchBuilder::new()
+        .set_app_name(crate::LOGIN_NAME)
+        .set_app_path(&exe.display().to_string())
+        .set_windows_enable_mode(auto_launch::WindowsEnableMode::CurrentUser)
+        .build()
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(windows)]
+impl LoginItem for SignIn<'_> {
+    fn is_on(&self) -> bool {
+        login_entry().is_ok_and(|entry| entry.is_enabled().unwrap_or(false))
+    }
+
+    fn set(&self, on: bool) -> Result<(), String> {
+        let entry = login_entry()?;
+        let done = if on { entry.enable() } else { entry.disable() };
         done.map_err(|error| error.to_string())
     }
 }
