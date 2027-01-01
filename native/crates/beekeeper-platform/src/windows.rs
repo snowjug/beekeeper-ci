@@ -688,14 +688,20 @@ pub(crate) fn activate(_: &SystemPlatform, program: &RunningProcess) -> Result<(
             "That window is gone.",
         ));
     }
+    bring_forward(search.window)
+}
+
+/// Restores a window that is minimized and brings it to the front. Called once the bar or the notch was clicked or typed
+/// in: Beekeeper has the keys then, so it may give them away.
+pub(crate) fn bring_forward(window: HWND) -> Result<(), SystemError> {
     check_change()?;
-    // SAFETY: a window handle, which these answer even when it is gone. The bar has the keys, so it may give them away.
+    // SAFETY: a window handle, which these answer even when it is gone.
     let front = unsafe {
-        if IsIconic(search.window) != 0 {
-            ShowWindow(search.window, SW_RESTORE);
+        if IsIconic(window) != 0 {
+            ShowWindow(window, SW_RESTORE);
         }
         check_change()?;
-        SetForegroundWindow(search.window)
+        SetForegroundWindow(window)
     };
     if front == 0 {
         return Err(SystemError::new(

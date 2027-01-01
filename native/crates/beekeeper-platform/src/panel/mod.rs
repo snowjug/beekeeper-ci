@@ -4,5 +4,6 @@ pub mod lyrics;
 pub mod mixer;
 #[cfg(windows)]
 mod nvml;
+pub mod player;
 pub mod programs;
 pub mod sensors;
