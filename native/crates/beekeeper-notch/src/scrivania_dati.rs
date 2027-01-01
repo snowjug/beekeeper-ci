@@ -1298,6 +1298,8 @@ fn media(notch: &Notch, registro: &Registro, report: &mut Report) {
     );
 
     // The closed pill: the size it takes for a song, its lyric, a pause, and "My picks"
+    // The page was opened by request and the pointer never went in, so only a close shuts it
+    notch.close();
     leave();
     pause(2500);
     let takes = |media: Option<panel::Media>, w: Option<f32>, h: f32| {
@@ -1763,11 +1765,10 @@ fn typing(notch: &Notch, registro: &Registro, report: &mut Report) {
 
 fn bubbles(notch: &Notch, registro: &Registro, report: &mut Report) {
     leave();
-    // The bubble's place beside the pill, once it is still
+    // The bubble's place beside the pill, once it is alone there (one fading out would shift it) and still
     let bubble = |kind: Satellite| {
-        let found = until(6, || piu().bubbles.contains(&kind));
-        let i = piu().bubbles.iter().position(|b| *b == kind);
-        i.filter(|_| found).and_then(|i| settled(HitId::BOLLE[i]))
+        let found = until(6, || piu().bubbles == [kind.clone()]);
+        found.then(|| settled(HitId::BOLLE[0])).flatten()
     };
     notch.panel(with_timer(true, 600, 900));
     match bubble(Satellite::Timer) {
