@@ -97,8 +97,14 @@ impl Lyrics {
         }
         let (send, receive) = mpsc::channel();
         let (fetch, duration) = (self.fetch, media.duration_secs);
+        // "Song - Film" can be read either way round: with nothing found, the other order is tried.
+        let either_way = media.title.contains(" - ");
         thread::spawn(move || {
-            let _ = send.send(fetch(&title, &artist, duration));
+            let mut found = fetch(&title, &artist, duration);
+            if either_way && matches!(found, Ok(None)) {
+                found = fetch(&artist, &title, duration);
+            }
+            let _ = send.send(found);
         });
         self.searching = Some((song, receive));
         None
@@ -146,6 +152,30 @@ mod tests {
     use beekeeper_core::panel::Media;
 
     use super::{Fetched, Lines, Lyrics};
+
+    #[test]
+    fn a_title_that_reads_both_ways_is_searched_both_ways() {
+        fn film_after_song(title: &str, _: &str, _: f32) -> Fetched {
+            Ok((title == "Song").then(|| Lines::from(vec![(1.0, "found".to_string())])))
+        }
+        let media = Media {
+            title: "Song - Film".into(),
+            artist: "Channel".into(),
+            app: "Chrome".into(),
+            playing: true,
+            duration_secs: 200.0,
+            ..Media::default()
+        };
+        let start = Instant::now();
+        let later = start + Duration::from_secs(1);
+        let mut lyrics = Lyrics::fetching(film_after_song);
+        lyrics.lines_at(&media, true, false, start);
+        let lines = (0..500).find_map(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            lyrics.lines_at(&media, true, false, later)
+        });
+        assert_eq!(lines.as_deref(), Some(&[(1.0, "found".to_string())][..]));
+    }
 
     #[test]
     fn lyrics_are_searched_only_when_on_and_never_in_a_private_session() {
