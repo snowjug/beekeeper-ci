@@ -460,10 +460,46 @@ struct UiState {
     pagina: Option<Data>,
     /// The list or page of the app's own that shows (`Event::Opened`).
     vista: Option<view::Page>,
+    /// The panel shows (`Event::Shown`).
+    mostrato: bool,
     /// A touchpad scrolls in fractions of a notch: what is not a whole tile yet.
     resto: f32,
     /// The full screen window on our monitor that hides it, kept while the focus is on another screen.
     coperto: Option<HWND>,
+    #[cfg(test)]
+    speed: Speed,
+}
+
+/// How fast it answered, for the desktop test.
+#[cfg(test)]
+#[derive(Clone, Copy, Default)]
+struct Speed {
+    /// When the pointer was seen to come over it, when resting there opened the panel, when a frame of it was first on
+    /// screen, and when it had grown.
+    seen: Option<Instant>,
+    opened: Option<Instant>,
+    shown: Option<Instant>,
+    grown: Option<Instant>,
+    /// Frames drawn, and the time that drawing them took.
+    frames: u32,
+    drawing: Duration,
+    longest: Duration,
+}
+
+#[cfg(test)]
+impl Speed {
+    fn drew(&mut self, took: Duration, expand: f32) {
+        self.frames += 1;
+        self.drawing += took;
+        self.longest = self.longest.max(took);
+        if self.opened.is_some() {
+            let now = Instant::now();
+            self.shown.get_or_insert(now);
+            if expand >= 0.99 {
+                self.grown.get_or_insert(now);
+            }
+        }
+    }
 }
 
 thread_local! {
@@ -596,8 +632,11 @@ fn crea(shared: Arc<Shared>) -> windows::core::Result<()> {
         menu_aperto: false,
         pagina: None,
         vista: None,
+        mostrato: false,
         resto: 0.0,
         coperto: None,
+        #[cfg(test)]
+        speed: Speed::default(),
     };
     SVEGLIATA.store(false, Ordering::Release);
     IN_CODA.store(false, Ordering::Release);
@@ -727,12 +766,15 @@ fn messaggio(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
             return LRESULT(1);
         }
         WM_FOTOGRAMMA => {
-            IN_CODA.store(false, Ordering::Release);
             con_ui(|ui| {
                 if ui.anim_timer_on {
                     ui.battito();
                 }
             });
+            // Let go only once the frame is drawn: let go before, a frame that took longer than a refresh found the
+            // next one already queued, and queued messages go before the mouse and the timers, which then waited for
+            // the animation to end.
+            IN_CODA.store(false, Ordering::Release);
         }
         WM_SVEGLIA => {
             SVEGLIATA.store(false, Ordering::Release);
@@ -1185,6 +1227,8 @@ impl UiState {
             } else if now.duration_since(dwell).as_millis() >= self.quanto_fermo() {
                 self.hover_dwell_since = None;
                 self.expanded_hover = true;
+                #[cfg(test)]
+                self.speed.opened.get_or_insert(now);
             }
         }
         if self.drag_mode != DragMode::None {
@@ -1245,6 +1289,8 @@ impl UiState {
 
         if !self.nascosto() {
             let su = (self.motion.su.pos.max(0.0) * SALITA * self.renderer.scale) as i32;
+            #[cfg(test)]
+            let drawing = Instant::now();
             self.renderer.render_and_present(
                 self.win_x,
                 self.win_y - su,
@@ -1255,6 +1301,8 @@ impl UiState {
                 &self.motion,
                 &snapshot,
             );
+            #[cfg(test)]
+            self.speed.drew(drawing.elapsed(), self.motion.expand_t.pos);
             if self.renderer.guasti == ROTTO {
                 self.evento(Event::Broken);
             }
@@ -1321,6 +1369,11 @@ impl UiState {
                 let mut d = blocca(&self.data);
                 (d.audio.peak, d.audio.bands, d.mic.peak) = (0.0, [0.0; 5], 0.0);
             }
+        }
+        let aperto = expanded && !self.voce && !self.nascosto();
+        if aperto != self.mostrato {
+            self.mostrato = aperto;
+            self.evento(Event::Shown(aperto));
         }
         let vista = match self.tab {
             _ if self.nascosto() || self.voce || !expanded => None,
@@ -1700,6 +1753,13 @@ impl UiState {
         if !self.cursor_inside {
             self.cursor_inside = true;
             self.scorda_bolla();
+            #[cfg(test)]
+            {
+                self.speed = Speed {
+                    seen: Some(Instant::now()),
+                    ..Speed::default()
+                };
+            }
         }
         self.hovered_hit = self.colpito(mx, my);
         // It opens once the pointer stops; not on bubbles and alerts, which are there to be clicked

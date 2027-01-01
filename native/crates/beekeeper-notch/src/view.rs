@@ -589,6 +589,8 @@ pub enum Event {
     AgentAnswer(String, String),
     /// The notifications list, the shelf, the clipboard or the agents came into view.
     Opened(Page),
+    /// The panel, at any page or list, opened or closed.
+    Shown(bool),
     /// Files dropped on the notch.
     Dropped(Vec<PathBuf>),
     /// What was dropped from inside another program, which is no file on disk (a picture of a browser, an attachment

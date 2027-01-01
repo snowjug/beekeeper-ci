@@ -600,7 +600,9 @@ fn original() -> Vec<Scene> {
         })
         .hover(HitId::RispSi),
         pill("ch_file", |d, _| {
-            let change = "C:\\Users\\Alex\\projects\\website\\src\\pages\\checkout.tsx\nremoves 4 lines, adds 11";
+            // As the app sends a change: everything that would happen, or no Allow (NOTCH-PARITY G201).
+            let change = "Edit\nfile_path: C:\\Users\\Alex\\projects\\website\\src\\pages\\checkout.tsx\n\
+                          − const total = price;\n+ const total = price + tax(price);";
             asks(d, AskKind::File, change, &[]);
         })
         .hover(HitId::RispNo),
@@ -800,7 +802,8 @@ const CROP: usize = 1232;
 
 /// States side by side in rows of two, as in the original's `docs/` (one picture each would be over the CI's 60), each
 /// cut from the top middle of the canvas at this height.
-const SHEETS: [(&str, usize, &[&str]); 11] = [
+const SHEETS: [(&str, usize, &[&str]); 9] = [
+    // The first three rows are the original's pill.png
     (
         "pill",
         140,
@@ -812,6 +815,8 @@ const SHEETS: [(&str, usize, &[&str]); 11] = [
             "spia_musica",
             "ev_schermata",
             "dell_app",
+            "attached",
+            "musica",
         ],
     ),
     (
@@ -819,7 +824,6 @@ const SHEETS: [(&str, usize, &[&str]); 11] = [
         140,
         &["bolle", "bolle_su", "bolle_musica", "t3_terminale_sbircia"],
     ),
-    ("other", 140, &["attached", "musica"]),
     ("answer", 440, &["ch_comando", "ch_domanda", "ch_file"]),
     ("home", 510, &["casa_brano", "aperta_media"]),
     ("controls", 510, &["centro", "sistema", "centro_mixer"]),
@@ -829,8 +833,7 @@ const SHEETS: [(&str, usize, &[&str]); 11] = [
         &["processi", "previsioni", "citta_scrive", "citta_no"],
     ),
     ("lists", 510, &["bolle_elenco", "appunti"]),
-    ("timer", 510, &["timer_scrive", "timer_corre"]),
-    ("agents", 510, &["agenti"]),
+    ("timer", 510, &["timer_scrive", "timer_corre", "agenti"]),
     (
         "voice",
         340,
@@ -855,7 +858,7 @@ fn crop(picture: &[u8], width: usize, height: usize) -> Vec<u8> {
 }
 
 /// Cells of one size in rows of two.
-fn grid(cells: &[Vec<u8>], width: usize, height: usize) -> (Vec<u8>, (i32, i32)) {
+pub(crate) fn grid(cells: &[Vec<u8>], width: usize, height: usize) -> (Vec<u8>, (i32, i32)) {
     let rows = cells.len().div_ceil(2);
     let mut out = [0, 0, 0, 255].repeat(2 * width * height * rows);
     for (i, cell) in cells.iter().enumerate() {
