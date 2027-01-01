@@ -56,6 +56,13 @@ static MISHEARD_BRAVE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static MISHEARD_BRAVE_ALONE: LazyLock<Regex> =
     LazyLock::new(|| regex(r"^(?:bray|braves) browser$"));
+/// "mute" has been heard as "immute", which is no word: read as "mute" where the request is nothing but it (an "unmute"
+/// heard so leaves the sound off, which is said again).
+static MISHEARD_MUTE: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r"^immute(?=(?: (?:(?:the|my) )?(?:volume|sound|audio|speakers?|pc|computer|laptop|system))?$)",
+    )
+});
 
 fn strip(pattern: &Regex, text: &str) -> String {
     pattern.replace(text, "").into_owned()
@@ -128,6 +135,7 @@ pub fn normalize(raw: &str) -> Input {
         }
     }
     let text = collapse(&text);
+    let text = MISHEARD_MUTE.replace(&text, "mute").into_owned();
     let tokens = text
         .split(' ')
         .filter(|t| !t.is_empty())

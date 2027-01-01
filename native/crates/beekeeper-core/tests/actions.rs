@@ -2830,6 +2830,15 @@ fn a_greeting_does_not_hide_a_said_for_set() {
 }
 
 #[test]
+fn mute_heard_as_immute_mutes() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    send(&fake, &kept, "Immute.", &json!({}));
+    send(&fake, &kept, "hey beekeeper, immute the volume", &json!({}));
+    assert_eq!(*fake.log.borrow(), ["set_muted true", "set_muted true"]);
+}
+
+#[test]
 fn a_rung_alarm_and_short_answers_are_understood() {
     let fake = Fake::default();
     let kept = Kept::default();
