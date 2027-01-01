@@ -9,9 +9,9 @@ use beekeeper_core::actions::{Platform, TimerRecord};
 use beekeeper_core::panel::cards::{History, WeatherNow, cards};
 use beekeeper_core::panel::downloads::{self, Downloads};
 use beekeeper_core::panel::timer::{self, Dial};
-use beekeeper_core::panel::weather::PanelWeather;
+use beekeeper_core::panel::weather::{self, PanelWeather};
 use beekeeper_core::panel::{
-    Action, Controls, Forecast, Page, Panel, Pick, Sensors, Snapshot, System,
+    Action, CityProblem, Controls, Forecast, Page, Panel, Pick, Sensors, Snapshot, System,
 };
 use beekeeper_platform::panel::mixer::Mixer;
 use beekeeper_platform::panel::player::Player;
@@ -20,12 +20,13 @@ use beekeeper_platform::panel::quiet;
 use beekeeper_platform::panel::sensors::Sampler;
 use beekeeper_platform::{SystemPlatform, holding};
 use chrono::{Local, Utc};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt as _, MessageDialogButtons};
 
 use crate::desk::Desk;
-use crate::shell::Shell;
+use crate::preferences::SETTINGS;
+use crate::shell::{self, Shell};
 
 /// As LiquidNotch samples the PC and its programs.
 const SENSORS_EVERY: Duration = Duration::from_millis(1500);
@@ -68,6 +69,8 @@ struct Kept {
     jobs: Mutex<Option<Receiver<Job>>>,
     dial: Mutex<Dial>,
     weather: Mutex<Weather>,
+    /// Why the city typed last was not saved.
+    city_problem: Mutex<Option<CityProblem>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -81,6 +84,7 @@ pub fn new(app: &AppHandle) -> Arc<dyn Panel> {
         jobs: Mutex::new(Some(jobs)),
         dial: Mutex::default(),
         weather: Mutex::default(),
+        city_problem: Mutex::default(),
     });
     Arc::new(Glass(sender))
 }
@@ -420,14 +424,25 @@ impl<S: Fn(Snapshot)> Worker<S> {
     }
 
     fn weather(&mut self) {
-        let forecast = lock(&self.app.state::<Kept>().weather).forecast.clone();
-        if forecast != self.snapshot.forecast {
+        let (forecast, problem) = {
+            let kept = self.app.state::<Kept>();
+            let forecast = lock(&kept.weather).forecast.clone();
+            let problem = *lock(&kept.city_problem);
+            (forecast, problem)
+        };
+        if forecast != self.snapshot.forecast || problem != self.snapshot.city_problem {
             self.snapshot.forecast = forecast;
+            self.snapshot.city_problem = problem;
             self.changed = true;
         }
     }
 
     fn act(&mut self, action: Action) {
+        // A setting of the person's own, which read-only mode leaves them to change, as Settings does.
+        if let Action::SetCity(city) = action {
+            self.set_city(city);
+            return;
+        }
         let shell = self.app.state::<Shell>();
         // Read-only mode: Beekeeper changes nothing, also when a click here asks for it.
         if shell.read_only() {
@@ -496,6 +511,25 @@ impl<S: Fn(Snapshot)> Worker<S> {
         if changed {
             desk.changed();
         }
+    }
+
+    /// Saved when Open-Meteo knows it; the weather is read for it at the next look.
+    fn set_city(&self, city: String) {
+        let app = self.app.clone();
+        std::thread::spawn(move || {
+            let platform = app.state::<SystemPlatform>();
+            let get = |url: &str| platform.get_json(url, WEATHER_TIMEOUT_MS).ok();
+            let found = weather::lookup(&city, &get);
+            *lock(&app.state::<Kept>().city_problem) = found.err();
+            if found.is_err() {
+                return;
+            }
+            let location = json!({ "mode": "manual", "city": city.trim() });
+            let patch = json!({ "general": { "weatherLocation": location } });
+            if let Err(error) = shell::change_settings(&app, SETTINGS, &patch) {
+                eprintln!("The city could not be saved: {error}");
+            }
+        });
     }
 
     /// Asked first, as closing may lose work; the windows are asked to close, nothing is ended.

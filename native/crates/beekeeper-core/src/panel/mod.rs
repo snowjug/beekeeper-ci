@@ -39,6 +39,16 @@ pub struct Snapshot {
     pub downloads: Vec<Download>,
     /// The saved city's weather, for the forecast; None with no city or before it is read.
     pub forecast: Option<Forecast>,
+    /// Why the city typed last was not saved.
+    pub city_problem: Option<CityProblem>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CityProblem {
+    /// "City not found: try the full name".
+    NotFound,
+    /// "Can't connect, try again".
+    Offline,
 }
 
 /// Today and what is coming, in the person's unit.
@@ -353,6 +363,8 @@ pub enum Action {
     /// "20 pizza" or "18:30 call".
     TimerTyped(String),
     ShowDownload(PathBuf),
+    /// A city typed for the weather: saved when Open-Meteo knows it (`Snapshot::city_problem` says why not).
+    SetCity(String),
 }
 
 /// What the glass calls. Called on the notch's own thread: each returns at once and does its work elsewhere.

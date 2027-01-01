@@ -7,7 +7,7 @@ use chrono::{Datelike, NaiveDate};
 use serde_json::Value;
 
 use super::cards::WeatherNow;
-use super::{Day, Forecast, Hour};
+use super::{CityProblem, Day, Forecast, Hour};
 use crate::actions::encode_component;
 
 const REFRESH_MS: i64 = 15 * 60 * 1000;
@@ -89,17 +89,7 @@ impl PanelWeather {
 
     fn fetch(&mut self, get: &dyn Fn(&str) -> Option<Value>) -> Option<Read> {
         if self.place.is_none() {
-            let url = format!(
-                "https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&language=en&format=json",
-                encode_component(&self.city)
-            );
-            let found = get(&url)?;
-            let first = found.get("results")?.get(0)?;
-            self.place = Some((
-                first.get("latitude")?.as_f64()?,
-                first.get("longitude")?.as_f64()?,
-                first.get("name")?.as_str()?.to_string(),
-            ));
+            self.place = Some(place_of(&get(&geocoding_url(&self.city))?)?);
         }
         let (latitude, longitude, _) = self.place.as_ref()?;
         let url = format!(
@@ -162,6 +152,33 @@ impl PanelWeather {
             stale: self.fetched.is_none_or(|at| now - at >= STALE_MS),
         })
     }
+}
+
+/// Whether Open-Meteo knows the city that the person typed, asked before it is saved.
+pub fn lookup(city: &str, get: &dyn Fn(&str) -> Option<Value>) -> Result<(), CityProblem> {
+    let city = city.trim();
+    if city.chars().count() < 2 {
+        return Err(CityProblem::NotFound);
+    }
+    let found = get(&geocoding_url(city)).ok_or(CityProblem::Offline)?;
+    place_of(&found).map(|_| ()).ok_or(CityProblem::NotFound)
+}
+
+fn geocoding_url(city: &str) -> String {
+    format!(
+        "https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&language=en&format=json",
+        encode_component(city)
+    )
+}
+
+/// The first place that the search found: latitude, longitude and its name.
+fn place_of(found: &Value) -> Option<(f64, f64, String)> {
+    let first = found.get("results")?.get(0)?;
+    Some((
+        first.get("latitude")?.as_f64()?,
+        first.get("longitude")?.as_f64()?,
+        first.get("name")?.as_str()?.to_string(),
+    ))
 }
 
 fn number(value: &Value) -> Option<f32> {
@@ -305,5 +322,9 @@ mod tests {
         // Taken away, it is forgotten.
         assert!(weather.refresh(None, REFRESH_MS + RETRY_MS, &get));
         assert!(weather.now_weather().is_none());
+        assert_eq!(lookup("rome", &get), Ok(()));
+        assert_eq!(lookup("rome", &down), Err(CityProblem::Offline));
+        let none = |_: &str| Some(json!({}));
+        assert_eq!(lookup("qqqq", &none), Err(CityProblem::NotFound));
     }
 }
