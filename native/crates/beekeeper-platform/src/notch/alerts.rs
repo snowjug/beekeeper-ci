@@ -750,6 +750,21 @@ impl IMMNotificationClient_Impl for Listener_Impl {
     }
 }
 
+/// Mutes or unmutes the default microphone; whether it is muted now, or None without one.
+pub fn toggle_microphone() -> Option<bool> {
+    let _com = Com::new(COINIT_MULTITHREADED);
+    // SAFETY: COM is ready on this thread, and the interfaces are dropped before it ends.
+    unsafe {
+        let devices: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let device = devices.GetDefaultAudioEndpoint(eCapture, eConsole).ok()?;
+        let endpoint: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None).ok()?;
+        let muted = !endpoint.GetMute().ok()?.as_bool();
+        endpoint.SetMute(muted, std::ptr::null()).ok()?;
+        Some(muted)
+    }
+}
+
 /// Hears the default microphone's mute.
 #[windows::core::implement(IAudioEndpointVolumeCallback)]
 struct MuteListener {

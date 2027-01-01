@@ -6,5 +6,6 @@ pub mod agents;
 pub mod alerts;
 pub mod clipboard;
 pub mod games;
+pub mod keys;
 pub mod notifications;
 pub mod shelf;

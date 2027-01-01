@@ -9,12 +9,14 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use beekeeper_core::actions::Platform as _;
+use beekeeper_core::hotkeys::{self, Accelerator};
 use beekeeper_core::notch::agents::request::Kind;
 use beekeeper_core::notch::agents::watch::{Options, Pressed};
 use beekeeper_core::notch::agents::{Bubble, ChoiceKind, Question, State};
 use beekeeper_core::notch::alerts::{Alert, Length, Open, Queue, Room, Wanted};
 use beekeeper_core::notch::clipboard::{Content, Entry};
 use beekeeper_core::notch::games::{Order, Rules};
+use beekeeper_core::notch::keys::{self, Key};
 use beekeeper_core::notch::notifications::{self, Activation, Center, Notification, Toast};
 use beekeeper_core::notch::shelf::{self, Shelf};
 use beekeeper_core::panel::Page as Data;
@@ -23,6 +25,7 @@ use beekeeper_platform::SystemPlatform;
 use beekeeper_platform::notch as system;
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, Shortcut, ShortcutState};
 
 use crate::shell::{self, Shell};
 
@@ -49,6 +52,12 @@ struct Extras {
     agent_settings: Mutex<(Options, Length)>,
     /// A game fills the screen: toasts wait in the list (LiquidNotch drops them over games).
     gaming: AtomicBool,
+    /// The notch's shortcuts as registered now.
+    keys: Mutex<Vec<(Key, Accelerator)>>,
+    /// Something fills the screen: the shortcut that calls the notch is on.
+    full_screen: AtomicBool,
+    /// An agent's card waits for an answer.
+    asking: AtomicBool,
 }
 
 enum AgentAsk {
@@ -97,6 +106,9 @@ pub fn start(app: &AppHandle, notch: &'static Notch) {
         agent_news: Mutex::default(),
         agent_settings: Mutex::default(),
         gaming: AtomicBool::new(false),
+        keys: Mutex::default(),
+        full_screen: AtomicBool::new(false),
+        asking: AtomicBool::new(false),
     };
     if EXTRAS.set(extras).is_err() {
         return;
@@ -163,6 +175,7 @@ pub fn settings_changed(settings: &Value) {
     drop(games);
     *lock(&extras.agent_settings) = (Options::of(notch), Length::of(notch));
     watch_agents(extras, notch["agents"] == true);
+    register_keys(extras, settings.clone());
 }
 
 /// A click, drop or key on one of these; false for what is not one of them.
@@ -323,6 +336,8 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
         }
         looked = Some(Instant::now());
         let look = watcher.look();
+        let asking = look.bubbles.iter().any(|b| b.question.is_some());
+        extras.asking.store(asking, Ordering::Relaxed);
         extras.notch.agents(look.bubbles.iter().map(agent).collect());
         for item in look.news {
             news += 1;
@@ -339,6 +354,7 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
             });
         }
     }
+    extras.asking.store(false, Ordering::Relaxed);
     extras.notch.agents(Vec::new());
 }
 
@@ -605,6 +621,124 @@ fn set_full_screen(order: Order) {
     lock(&extras.room).full_screen = full;
     extras.gaming.store(game, Ordering::Relaxed);
     extras.woken.notify_one();
+    // The call's key stays on while the notch is called, so that it can send it away again.
+    let keyed = match order {
+        Order::Hide { .. } => true,
+        Order::Show => false,
+        Order::Bring { take_keys } => {
+            if take_keys {
+                tauri::async_runtime::spawn_blocking(move || {
+                    // Once the glass shows.
+                    thread::sleep(Duration::from_millis(150));
+                    if let Some(games) = lock(&extras.games).as_ref() {
+                        games.take_keys();
+                    }
+                });
+            }
+            return;
+        }
+    };
+    if extras.full_screen.swap(keyed, Ordering::Relaxed) != keyed {
+        register_keys(extras, extras.app.state::<Shell>().settings());
+    }
+}
+
+/// The notch's shortcuts follow the settings, and what fills the screen. They are registered on the main thread, where
+/// the system asks them to be.
+fn register_keys(extras: &'static Extras, settings: Value) {
+    let app = extras.app.clone();
+    let done = extras.app.run_on_main_thread(move || {
+        let wanted = keys::bindings(&settings, extras.full_screen.load(Ordering::Relaxed));
+        let apps: Vec<_> = hotkeys::SHORTCUTS
+            .iter()
+            .filter_map(|name| hotkeys::shortcut_of(&settings, name))
+            .collect();
+        let shortcuts = app.global_shortcut();
+        let mut held = lock(&extras.keys);
+        for (_, old) in held.drain(..) {
+            // One that the app's own shortcuts took over stays registered, for them.
+            if !wanted.iter().any(|(_, w)| *w == old)
+                && !apps.contains(&old)
+                && let Err(error) = shortcuts.unregister(old.for_system().as_str())
+            {
+                eprintln!("The shortcut {} could not be let go: {error}", old.shown());
+            }
+        }
+        let mut taken = Vec::new();
+        for (key, combo) in wanted {
+            let name = combo.for_system();
+            if !shortcuts.is_registered(name.as_str())
+                && let Err(error) = shortcuts.on_shortcut(name.as_str(), |app, pressed, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        key_pressed(app, pressed);
+                    }
+                })
+            {
+                eprintln!("The shortcut {} could not be had: {error}", combo.shown());
+                taken.push(combo.shown());
+                continue;
+            }
+            held.push((key, combo));
+        }
+        drop(held);
+        if !taken.is_empty() {
+            let words = format!(
+                "Another program uses {}. Choose other keys in Settings > Notch.",
+                taken.join(", ")
+            );
+            crate::desk::notify(&app, "Shortcut not working", &words);
+        }
+    });
+    if let Err(error) = done {
+        eprintln!("The notch's shortcuts could not be set: {error}");
+    }
+}
+
+fn key_pressed(app: &AppHandle, pressed: &Shortcut) {
+    let Some(extras) = EXTRAS.get() else { return };
+    let key = lock(&extras.keys)
+        .iter()
+        .find(|(_, combo)| {
+            let combo = combo.for_system().parse::<Shortcut>();
+            combo.is_ok_and(|combo| combo == *pressed)
+        })
+        .map(|&(key, _)| key);
+    match key {
+        Some(Key::Panel) => extras.notch.toggle(None),
+        Some(Key::Notifications) => extras.notch.toggle(Some(view::Page::Notifications)),
+        Some(Key::CopyText) => crate::circle::copy_from_screen(app),
+        Some(Key::Microphone) => toggle_microphone(extras),
+        Some(Key::Agents) => ask_agents(extras, AgentAsk::Go),
+        Some(Key::Call) => {
+            if let Some(games) = lock(&extras.games).as_ref() {
+                games.call();
+            }
+            // Over a game, an agent that asks comes first.
+            let asking = extras.asking.load(Ordering::Relaxed);
+            extras.notch.toggle(asking.then_some(view::Page::Agents));
+        }
+        None => {}
+    }
+}
+
+/// The microphone's key, in games too; the live alert says what it did, unless it is off.
+fn toggle_microphone(extras: &'static Extras) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let muted = system::alerts::toggle_microphone();
+        let wanted = Wanted::of(&extras.app.state::<Shell>().settings()["notch"]);
+        let (icon, title) = match muted {
+            None => ("microphone-slash", "No microphone"),
+            Some(_) if wanted.alerts && wanted.keys => return,
+            Some(true) => ("microphone-slash", "Microphone off"),
+            Some(false) => ("microphone", "Microphone on"),
+        };
+        extras.notch.alert(view::Alert {
+            icon: icon.into(),
+            title: title.into(),
+            seconds: 2.1 * wanted.length.factor(),
+            ..view::Alert::default()
+        });
+    });
 }
 
 /// Drops the alerts down in their turn; it sleeps until there is one.
