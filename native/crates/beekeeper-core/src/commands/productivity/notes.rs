@@ -209,7 +209,16 @@ fn parse_delete(text: &str) -> Option<Found> {
     }
 }
 
-fn parse_list(text: &str, tokens: &[String]) -> Option<Found> {
+/// A query as it was said: "brave browser" that `normalize` read for "bray browser" is looked for as it was heard.
+fn as_said(raw: &str, query: &str) -> String {
+    if query.contains("brave browser") {
+        restore_case(raw, query).to_lowercase()
+    } else {
+        query.to_string()
+    }
+}
+
+fn parse_list(raw: &str, text: &str, tokens: &[String]) -> Option<Found> {
     let noun_at = tokens.iter().position(|t| is_note_word(t))?;
 
     // Read before the veto below: what is looked for in "find back then in my notes" is words of a search.
@@ -218,7 +227,10 @@ fn parse_list(text: &str, tokens: &[String]) -> Option<Found> {
     {
         // "show me the recipe then find milk in my notes" says two things: only a guess.
         let score = if step_follows(text) { 0.8 } else { 0.95 };
-        return found(score, json!({ "action": "list", "query": query }));
+        return found(
+            score,
+            json!({ "action": "list", "query": as_said(raw, query) }),
+        );
     }
     // "read the file, then save a note": the note is what a later step makes, not what is listed.
     if tokens[..noun_at].iter().any(|t| bare(t) == "then") {
@@ -272,7 +284,7 @@ fn parse_list(text: &str, tokens: &[String]) -> Option<Found> {
     };
     let mut slots = json!({ "action": "list" });
     if !query.is_empty() {
-        slots["query"] = Value::from(query);
+        slots["query"] = Value::from(as_said(raw, query));
     }
     found(score, slots)
 }
@@ -301,7 +313,7 @@ fn match_answer(input: &Input, context: &Context) -> Option<Found> {
 }
 
 pub(super) fn match_notes(input: &Input, context: &Context) -> Option<Found> {
-    let Input { text, tokens, .. } = input;
+    let Input { raw, text, tokens } = input;
     if text.is_empty() {
         return match_answer(input, context);
     }
@@ -310,6 +322,6 @@ pub(super) fn match_notes(input: &Input, context: &Context) -> Option<Found> {
     }
     parse_delete(text)
         .or_else(|| parse_add(input))
-        .or_else(|| parse_list(text, tokens))
+        .or_else(|| parse_list(raw, text, tokens))
         .or_else(|| match_answer(input, context))
 }

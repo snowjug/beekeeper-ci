@@ -917,7 +917,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   translate such words is not run, and "youtube kholo aur github.com chalao" opens both (Rust app).
 - **"Gaana kholo" and "video band karo" open and close the app,** "vahi youtube pe chalao" replays the last video (Rust
   app), and "ruk jao" is understood with a wake word or "please" around it.
-- **"Bray browser" is read as "Brave browser" only where a browser is meant,** so notes and searches keep their words.
+- **"Bray browser" is read as "Brave browser" only where a browser is meant** (opened, closed or named as the place),
+  so notes and searches keep their words, quoted ones too.
 - **"Add a timer for 5 minutes to make tea" starts a timer again.**
 - **Rust app: "show desktop" works without Settings > Tools,** on every monitor, and can be put back.
 - **Rust app, smart answers:** an answer that ran into the model's length limit says it was cut off and runs no

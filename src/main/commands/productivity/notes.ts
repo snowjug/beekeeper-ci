@@ -239,7 +239,12 @@ function parseDelete(text: string): CommandMatch<NotesSlots> | null {
       };
 }
 
-function parseList(text: string, tokens: readonly string[]): CommandMatch<NotesSlots> | null {
+/** A query as it was said: "brave browser" that `normalizeInput` read for "bray browser" is looked for as it was heard. */
+function asSaid(raw: string, query: string): string {
+  return query.includes('brave browser') ? restoreCase(raw, query).toLowerCase() : query;
+}
+
+function parseList({ raw, text, tokens }: NormalizedInput): CommandMatch<NotesSlots> | null {
   const nounAt = tokens.findIndex((token) => isNoteWord(token));
   if (nounAt < 0) return null;
 
@@ -248,7 +253,7 @@ function parseList(text: string, tokens: readonly string[]): CommandMatch<NotesS
   if (inNotes !== null && !isNoteWord(inNotes[1])) {
     // "show me the recipe then find milk in my notes" says two things: only a guess, which the Queen takes when she can.
     const score = stepFollows(text) ? 0.8 : 0.95;
-    return { slots: { action: 'list', query: inNotes[1] ?? '' }, score };
+    return { slots: { action: 'list', query: asSaid(raw, inNotes[1] ?? '') }, score };
   }
   // "read the file, then save a note": the note is what a later step makes, not what is listed.
   if (tokens.slice(0, nounAt).some((token) => bare(token) === 'then')) return null;
@@ -271,15 +276,18 @@ function parseList(text: string, tokens: readonly string[]): CommandMatch<NotesS
   const query = stripArticles(words.join(' '));
 
   const score = verb !== null ? 0.95 : question ? 0.9 : topic ? 0.9 : 0.8;
-  return { slots: query === '' ? { action: 'list' } : { action: 'list', query }, score };
+  return {
+    slots: query === '' ? { action: 'list' } : { action: 'list', query: asSaid(raw, query) },
+    score,
+  };
 }
 
 function matchNotes(input: NormalizedInput, ctx: ParseContext): CommandMatch<NotesSlots> | null {
-  const { text, tokens } = input;
+  const { text } = input;
   if (text === '') return matchAnswer(input, ctx);
 
   if (CONFIRM_CLEAR.test(text)) return { slots: { action: 'clear', confirmed: true }, score: 1 };
-  return parseDelete(text) ?? parseAdd(input) ?? parseList(text, tokens) ?? matchAnswer(input, ctx);
+  return parseDelete(text) ?? parseAdd(input) ?? parseList(input) ?? matchAnswer(input, ctx);
 }
 
 /** Answers to "What should the note say?" and to the "delete all notes?" question. */

@@ -27,12 +27,29 @@ const LEADING_FILLERS: readonly RegExp[] = [
 /** "said volume to thirty": only for a level, which is changed back as easily; a near miss of "set" starts no timer, alarm or reminder. */
 const HEARD_SAID = /^said (?=(?:(?:the|my) )?(?:volume|brightness|sound)\b)/;
 /**
- * Windows heard "brave browser" as "bray browser". It is repaired only where a browser is opened, closed or named as the place
- * ("search cats in bray browser"), or said alone, so that words to be found ("notes about bray browser") stay as said.
+ * Windows heard "brave browser" as "bray browser". It is repaired only where a browser is opened or closed ("open bray
+ * browser", "… and close bray browser"), named as the place ("search cats in bray browser", "open youtube and bray
+ * browser") or said alone, so that words to be found ("notes about how to open bray browser") and quoted ones stay as
+ * said. The browser heard is the group that took something, and ends the match.
  */
 const MISHEARD_BRAVE =
-  /(?<!\bnote )(?<!\bnotes )(\b(?:open|launch|start|run|close|quit|exit|kill|minimi[sz]e|maximi[sz]e|restore|focus|show|in|on|using|with|via|through|inside|to|up|and)\s+(?:(?:the|my)\s+)?)(?:bray|braves) browser\b(?!\.\w)/g;
+  /(?:^|\band |\bthen )(?:(?:also|please|then|now) )*(?:open(?: up)?|launch|start(?: up)?|run|close|quit|exit|kill|minimi[sz]e|maximi[sz]e|restore|focus(?: on)?|show(?: me)?|(?:switch(?: over)?|go(?: back)?) to|bring up|pull up|fire up|boot up|take me to|load) (?:(?:the|my) )?((?:bray|braves) browser)\b(?!\.\w)|^(?:search|find|look ?up|google|bing) (?:on|in|using|with) (?:(?:the|my) )?((?:bray|braves) browser)(?= for\b)|(?<!\bnote )(?<!\bnotes )\b(?:in|on|using|with|via|through|inside|and) (?:(?:the|my) )?((?:bray|braves) browser)(?=(?: (?:instead|now|again|too))?$| (?:and|then)\b)/g;
 const MISHEARD_BRAVE_ALONE = /^(?:bray|braves) browser$/;
+const QUOTED_SPAN = /"[^"]*"|(?<!\S)'[^']*'(?=\s|$)/g;
+
+function repairBrave(text: string): string {
+  // What is in quotes is wanted as it was said: x's of the same length stand for it.
+  const masked = text.replace(QUOTED_SPAN, (quoted) => 'x'.repeat(quoted.length));
+  let repaired = '';
+  let last = 0;
+  for (const found of masked.matchAll(MISHEARD_BRAVE)) {
+    const heard = found[1] ?? found[2] ?? found[3] ?? '';
+    const at = found.index + found[0].length - heard.length;
+    repaired += `${text.slice(last, at)}brave browser`;
+    last = at + heard.length;
+  }
+  return (repaired + text.slice(last)).replace(MISHEARD_BRAVE_ALONE, 'brave browser');
+}
 const TRAILING_FILLERS = /[\s,]*\b(?:please|pls|for me|thanks|thank you|right now)$/;
 /** Punctuation at the end, but not the colon of a drive named there ("in d:", "on my d:", "drive d:"): without it, it is no drive. */
 const TRAILING_MARKS =
@@ -48,9 +65,6 @@ export function normalizeInput(raw: string): NormalizedInput {
     .toLowerCase()
     // The offline recognizer has no "youtube", and writes the two words.
     .replace(/\byou tube\b/g, 'youtube')
-    // Nor always "Brave".
-    .replace(MISHEARD_BRAVE, '$1brave browser')
-    .replace(MISHEARD_BRAVE_ALONE, 'brave browser')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -67,7 +81,8 @@ export function normalizeInput(raw: string): NormalizedInput {
     text = text.replace(TRAILING_FILLERS, '').replace(TRAILING_MARKS, '');
     if (text === before) break;
   }
-  text = text.replace(/\s+/g, ' ').trim();
+  // Nor does the offline recognizer always hear "Brave".
+  text = repairBrave(text.replace(/\s+/g, ' ').trim());
 
   return { raw, text, tokens: text.length === 0 ? [] : text.split(' ') };
 }

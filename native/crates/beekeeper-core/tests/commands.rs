@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 
 use beekeeper_core::actions;
-use beekeeper_core::commands::{self, Context, Turn, Zone, matchers};
+use beekeeper_core::commands::{self, Context, Turn, Zone, matchers, normalize};
 use chrono::{FixedOffset, MappedLocalTime, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use serde_json::{Value, json};
 
@@ -284,6 +284,45 @@ fn an_emoji_is_two_characters_to_the_typo_budget() {
     let read = |text: &str| commands::parse(text, &context).map(|intent| intent.id);
     assert_eq!(read("print scren"), Some("screenshot"));
     assert_eq!(read("print screen 🚀"), None);
+}
+
+/// "Bray browser" is Brave only where a browser is opened, closed or named as the place; words to be found stay.
+#[test]
+fn a_misheard_brave_browser_is_repaired_only_where_a_browser_is_meant() {
+    for (said, read) in [
+        ("hey beekeeper, open bray browser", "open brave browser"),
+        (
+            "can you close the braves browser",
+            "close the brave browser",
+        ),
+        (
+            "open you tube and bray browser",
+            "open youtube and brave browser",
+        ),
+        (
+            "open bray browser and go to github",
+            "open brave browser and go to github",
+        ),
+        (
+            "search cats in bray browser",
+            "search cats in brave browser",
+        ),
+        ("bray browser", "brave browser"),
+        (
+            "search for \"open bray browser\"",
+            "search for \"open bray browser\"",
+        ),
+        (
+            "search for \"how to open bray browser\"",
+            "search for \"how to open bray browser\"",
+        ),
+        (
+            "find notes about how to open bray browser",
+            "find notes about how to open bray browser",
+        ),
+    ] {
+        assert_eq!(normalize::normalize(said).text, read, "{said}");
+    }
 }
 
 /// "6.15" after "at" is a time, as "6:15" is; on its own it may be any number.

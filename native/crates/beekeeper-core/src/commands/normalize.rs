@@ -46,16 +46,42 @@ static TRAILING_MARKS: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static YOU_TUBE: LazyLock<Regex> = LazyLock::new(|| regex(r"\byou tube\b"));
-/// Windows heard "brave browser" as "bray browser". It is repaired only where a browser is opened, closed or named as the
-/// place ("search cats in bray browser"), or said alone, so that words to be found ("notes about bray browser") stay as
-/// said.
+/// Windows heard "brave browser" as "bray browser". It is repaired only where a browser is opened or closed ("open bray
+/// browser", "… and close bray browser"), named as the place ("search cats in bray browser", "open youtube and bray
+/// browser") or said alone, so that words to be found ("notes about how to open bray browser") and quoted ones stay as
+/// said. The browser heard is the group that took something.
 static MISHEARD_BRAVE: LazyLock<Regex> = LazyLock::new(|| {
-    regex(
-        r"(?<!\bnote )(?<!\bnotes )(\b(?:open|launch|start|run|close|quit|exit|kill|minimi[sz]e|maximi[sz]e|restore|focus|show|in|on|using|with|via|through|inside|to|up|and)\s+(?:(?:the|my)\s+)?)(?:bray|braves) browser\b(?!\.\w)",
-    )
+    regex(concat!(
+        r"(?:^|\band |\bthen )(?:(?:also|please|then|now) )*(?:open(?: up)?|launch|start(?: up)?|run|close|quit|exit|kill|minimi[sz]e|maximi[sz]e|restore|focus(?: on)?|show(?: me)?|(?:switch(?: over)?|go(?: back)?) to|bring up|pull up|fire up|boot up|take me to|load) (?:(?:the|my) )?((?:bray|braves) browser)\b(?!\.\w)",
+        r"|^(?:search|find|look ?up|google|bing) (?:on|in|using|with) (?:(?:the|my) )?((?:bray|braves) browser)(?= for\b)",
+        r"|(?<!\bnote )(?<!\bnotes )\b(?:in|on|using|with|via|through|inside|and) (?:(?:the|my) )?((?:bray|braves) browser)(?=(?: (?:instead|now|again|too))?$| (?:and|then)\b)",
+    ))
 });
 static MISHEARD_BRAVE_ALONE: LazyLock<Regex> =
     LazyLock::new(|| regex(r"^(?:bray|braves) browser$"));
+static QUOTED_SPAN: LazyLock<Regex> = LazyLock::new(|| regex(r#""[^"]*"|(?<!\S)'[^']*'(?=\s|$)"#));
+
+fn repair_brave(text: &str) -> String {
+    // What is in quotes is wanted as it was said: x's stand for it, byte for byte.
+    let mut masked = text.as_bytes().to_vec();
+    for quoted in QUOTED_SPAN.find_iter(text).map_while(Result::ok) {
+        masked[quoted.start()..quoted.end()].fill(b'x');
+    }
+    let masked = String::from_utf8_lossy(&masked);
+    let mut repaired = String::with_capacity(text.len());
+    let mut last = 0;
+    for found in MISHEARD_BRAVE.captures_iter(&masked).map_while(Result::ok) {
+        if let Some(heard) = (1..=3).find_map(|group| found.get(group)) {
+            repaired.push_str(&text[last..heard.start()]);
+            repaired.push_str("brave browser");
+            last = heard.end();
+        }
+    }
+    repaired.push_str(&text[last..]);
+    MISHEARD_BRAVE_ALONE
+        .replace(&repaired, "brave browser")
+        .into_owned()
+}
 
 fn strip(pattern: &Regex, text: &str) -> String {
     pattern.replace(text, "").into_owned()
@@ -104,10 +130,8 @@ pub fn normalize(raw: &str) -> Input {
         })
         .collect::<String>()
         .to_lowercase();
-    // The offline recognizer has no "youtube", and writes the two words; nor always "Brave".
+    // The offline recognizer has no "youtube", and writes the two words.
     let folded = YOU_TUBE.replace_all(&folded, "youtube");
-    let folded = MISHEARD_BRAVE.replace_all(&folded, "${1}brave browser");
-    let folded = MISHEARD_BRAVE_ALONE.replace_all(&folded, "brave browser");
     let mut text = strip(&WAKE_PREFIX, &collapse(&folded));
     for _ in 0..4 {
         let before = text.clone();
@@ -127,7 +151,8 @@ pub fn normalize(raw: &str) -> Input {
             break;
         }
     }
-    let text = collapse(&text);
+    // Nor does the offline recognizer always hear "Brave".
+    let text = repair_brave(&collapse(&text));
     let tokens = text
         .split(' ')
         .filter(|t| !t.is_empty())
