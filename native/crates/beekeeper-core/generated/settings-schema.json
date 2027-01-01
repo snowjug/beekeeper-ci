@@ -1359,6 +1359,65 @@
         "keyFullScreen": {
           "default": true,
           "type": "boolean"
+        },
+        "picks": {
+          "default": [
+            "gpu",
+            "cpu",
+            "weather"
+          ],
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "gpu",
+              "cpu",
+              "gpu-load",
+              "cpu-load",
+              "ram",
+              "vram",
+              "watts",
+              "network",
+              "weather",
+              "date",
+              "battery",
+              "ai-usage"
+            ]
+          }
+        },
+        "musicInPill": {
+          "default": true,
+          "type": "boolean"
+        },
+        "brightnessSlider": {
+          "default": false,
+          "type": "boolean"
+        },
+        "lyrics": {
+          "default": false,
+          "type": "boolean"
+        },
+        "quiet": {
+          "default": false,
+          "type": "boolean"
+        },
+        "stayAwake": {
+          "default": false,
+          "type": "boolean"
+        },
+        "aiAgent": {
+          "default": "",
+          "type": "string",
+          "maxLength": 100
+        },
+        "aiLeft": {
+          "default": true,
+          "type": "boolean"
+        },
+        "alertAiLimits": {
+          "default": true,
+          "type": "boolean"
         }
       }
     }

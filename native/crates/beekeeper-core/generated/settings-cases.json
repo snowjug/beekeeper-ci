@@ -294,7 +294,20 @@
         "keyCopyText": "off",
         "keyMicrophone": "off",
         "keyAgents": "off",
-        "keyFullScreen": true
+        "keyFullScreen": true,
+        "picks": [
+          "gpu",
+          "cpu",
+          "weather"
+        ],
+        "musicInPill": true,
+        "brightnessSlider": false,
+        "lyrics": false,
+        "quiet": false,
+        "stayAwake": false,
+        "aiAgent": "",
+        "aiLeft": true,
+        "alertAiLimits": true
       }
     }
   },
