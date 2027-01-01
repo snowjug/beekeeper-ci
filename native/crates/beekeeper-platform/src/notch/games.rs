@@ -1,8 +1,8 @@
 //! Whether a program fills the screen and whether it is a game, on one thread: woken when the window in front changes
 //! (`SetWinEventHook`), and once a second for a window that goes full screen where it is (F11, a video). The pointer's
 //! moves are followed (again by a WinEvent hook) only while Start is open over a full screen or the notch is called
-//! back; over a video, a thin window at the top centre says when the pointer pushes against it. The decisions are
-//! `games::FullScreen`'s.
+//! back; over a video, a thin window at the top centre says when the pointer pushes against it. While a game hides the
+//! notch, its window that takes the mouse lets clicks pass to the game. The decisions are `games::FullScreen`'s.
 //!
 //! Ported from LiquidNotch (MIT, Copyright (c) 2026 Heska99)
 
@@ -41,13 +41,14 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CURSOR_SHOWING, CURSORINFO, DefWindowProcW, DestroyWindow, EVENT_OBJECT_LOCATIONCHANGE,
-    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE,
-    GWL_STYLE, GetClipCursor, GetCursorInfo, GetCursorPos, GetForegroundWindow, GetWindowLongW,
-    GetWindowRect, HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, IsZoomed, LWA_ALPHA,
-    MB_ICONEXCLAMATION, OBJID_CURSOR, PostMessageW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-    SetForegroundWindow, SetLayeredWindowAttributes, SetWindowPos, ShowWindow,
-    WINEVENT_OUTOFCONTEXT, WM_APP, WM_MOUSEMOVE, WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
+    EnumThreadWindows, GWL_EXSTYLE, GWL_STYLE, GetClipCursor, GetCursorInfo, GetCursorPos,
+    GetForegroundWindow, GetWindowLongPtrW, GetWindowLongW, GetWindowRect,
+    GetWindowThreadProcessId, HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
+    LWA_ALPHA, MB_ICONEXCLAMATION, OBJID_CURSOR, PostMessageW, SW_HIDE, SWP_NOACTIVATE,
+    SWP_SHOWWINDOW, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, WINEVENT_OUTOFCONTEXT, WM_APP, WM_MOUSEMOVE, WS_CAPTION,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
 use super::alerts::{hidden_window, image_path, pump, sleep, subkeys, text_value, until_nul, wide};
@@ -57,12 +58,34 @@ const WM_ASK: u32 = WM_APP + 1;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 /// How often the screen in front is looked at, and the pointer while it matters and no event tells of it.
 const SCAN: Duration = Duration::from_secs(1);
+/// Where Windows' Game Bar lists the games it knows.
+const GAME_STORE: &str = r"System\GameConfigStore\Children";
+
+/// Where the Game Bar's games are listed and how long a game must last for its summary: Windows' own, or a test's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Setup {
+    /// The current user's key of the Game Bar's games.
+    pub known_games: String,
+    pub least_play: Duration,
+}
+
+impl Default for Setup {
+    fn default() -> Setup {
+        Setup {
+            known_games: GAME_STORE.to_string(),
+            least_play: Playtime::LEAST,
+        }
+    }
+}
 
 /// What the watcher tells, on its own thread.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Told {
     /// What to do with the glass.
     Order(Order),
+    /// Whether a game fills the notch's screen now (the notch hides for it): no screen is then captured for the
+    /// glass, and the top edge does not call it.
+    Game(bool),
     /// The end of a game, or a temperature alarm, for the queue.
     Alert(Alert),
 }
@@ -88,13 +111,22 @@ pub struct Watcher {
 
 impl Watcher {
     pub fn start(rules: Rules, tell: impl Fn(Told) + Send + 'static) -> io::Result<Watcher> {
+        Watcher::start_with(Setup::default(), rules, tell)
+    }
+
+    /// `start`, with another list of games or another length of a game.
+    pub fn start_with(
+        setup: Setup,
+        rules: Rules,
+        tell: impl Fn(Told) + Send + 'static,
+    ) -> io::Result<Watcher> {
         let (asks, asked) = mpsc::channel();
         let (ready, window) = mpsc::channel();
         let wants_temperatures = Arc::new(AtomicBool::new(false));
         let wants = wants_temperatures.clone();
         let thread = std::thread::Builder::new()
             .name("notch-games".into())
-            .spawn(move || run(asked, ready, rules, wants, Box::new(tell)))?;
+            .spawn(move || run(asked, ready, setup, rules, wants, Box::new(tell)))?;
         let window = window
             .recv()
             .map_err(|_| io::Error::other("The games' thread ended."))??;
@@ -110,7 +142,8 @@ impl Watcher {
         self.ask(Ask::Rules(rules));
     }
 
-    /// The notch's window: it hides for what fills that window's screen, and takes the keys with it.
+    /// The notch's window: it hides for what fills that window's screen, and takes the keys with it. The other window
+    /// of its thread that takes the mouse ("BeekeeperNotch") lets clicks pass while a game hides it.
     pub fn set_glass(&self, window: isize) {
         self.ask(Ask::Glass(window));
     }
@@ -255,6 +288,7 @@ fn hook(first: u32, last: u32, callback: WINEVENTPROC) -> HWINEVENTHOOK {
 fn run(
     asked: mpsc::Receiver<Ask>,
     ready: mpsc::Sender<io::Result<isize>>,
+    setup: Setup,
     rules: Rules,
     wants_temperatures: Arc<AtomicBool>,
     tell: Box<dyn Fn(Told) + Send>,
@@ -298,7 +332,10 @@ fn run(
         heat: Heat::default(),
         playing: None,
         glass: std::ptr::null_mut(),
+        input: std::ptr::null_mut(),
         under: std::ptr::null_mut(),
+        gaming: false,
+        setup,
         kinds: HashMap::new(),
         next_scan: Instant::now(),
     };
@@ -321,8 +358,13 @@ struct Games {
     heat: Heat,
     playing: Option<Running>,
     glass: HWND,
+    /// The glass's window that takes the mouse.
+    input: HWND,
     /// The full-screen window last in front, while it still fills its screen.
     under: HWND,
+    /// Whether a game hides the notch, as last told.
+    gaming: bool,
+    setup: Setup,
     /// Whether each process looked at is a game.
     kinds: HashMap<u32, bool>,
     next_scan: Instant,
@@ -414,11 +456,13 @@ impl Games {
                 self.rules = rules;
                 let order = self.screen.set_rules(rules);
                 self.order(order);
+                self.set_gaming(self.gaming && rules.hide_in_fullscreen);
                 self.update_wants();
                 self.next_scan = now;
             }
             Ask::Glass(window) => {
                 self.glass = window as HWND;
+                self.input = input_window(self.glass);
                 self.next_scan = now;
             }
             Ask::Busy(busy) => {
@@ -435,7 +479,12 @@ impl Games {
                 self.order(order);
             }
             Ask::Temperatures(gpu, cpu) => self.temperatures(gpu, cpu),
-            Ask::TakeKeys => take_keys(self.glass),
+            // With the window that takes the mouse, as LiquidNotch, so that the glass sees it has the keys.
+            Ask::TakeKeys => take_keys(if self.input.is_null() {
+                self.glass
+            } else {
+                self.input
+            }),
             Ask::Stop => return false,
         }
         true
@@ -453,7 +502,16 @@ impl Games {
         {
             give_keys_back(self.under);
         }
+        // Over a game, the clicks on a drop-down go to the game.
+        click_through(self.input, matches!(order, Order::Hide { game: true, .. }));
         (self.tell)(Told::Order(order));
+    }
+
+    fn set_gaming(&mut self, gaming: bool) {
+        if gaming != self.gaming {
+            self.gaming = gaming;
+            (self.tell)(Told::Game(gaming));
+        }
     }
 
     /// Whether the screen in front matters.
@@ -499,6 +557,7 @@ impl Games {
         if gone {
             self.game_ended();
         }
+        self.set_gaming(game && self.rules.hide_in_fullscreen);
         let order = self.screen.scene(Scene {
             full: here || beside,
             passing: over && !ours && !beside,
@@ -517,7 +576,8 @@ impl Games {
             return game;
         }
         // One that cannot be looked at is most often a protected game.
-        let game = image_path(pid).is_none_or(|path| is_game(&path, &known_games()));
+        let known = &self.setup.known_games;
+        let game = image_path(pid).is_none_or(|path| is_game(&path, &known_games(known)));
         if self.kinds.len() >= 64 {
             self.kinds.clear();
         }
@@ -534,7 +594,7 @@ impl Games {
         // SAFETY: to wait for its end and read what any user may.
         let process = unsafe { OpenProcess(access, 0, pid) };
         self.playing = Some(Running {
-            play: Playtime::new(name, Instant::now()),
+            play: Playtime::new(name, Instant::now()).at_least(self.setup.least_play),
             pid,
             path,
             process,
@@ -648,6 +708,7 @@ impl Games {
 
 impl Drop for Games {
     fn drop(&mut self) {
+        click_through(self.input, false);
         if let Some(running) = self.playing.take()
             && !running.process.is_null()
         {
@@ -868,13 +929,53 @@ fn give_keys_back(to: HWND) {
     }
 }
 
-/// The games that Windows' Game Bar knows.
-fn known_games() -> Vec<String> {
-    const STORE: &str = r"System\GameConfigStore\Children";
-    subkeys(STORE)
+/// The games that Windows' Game Bar knows, as `store` lists them.
+fn known_games(store: &str) -> Vec<String> {
+    subkeys(store)
         .iter()
-        .filter_map(|key| text_value(&format!(r"{STORE}\{key}"), "MatchedExeFullPath"))
+        .filter_map(|key| text_value(&format!(r"{store}\{key}"), "MatchedExeFullPath"))
         .collect()
+}
+
+/// The glass's window that takes the mouse, on the same thread as `glass`, which only draws; null when there is none.
+fn input_window(glass: HWND) -> HWND {
+    unsafe extern "system" fn each(window: HWND, found: LPARAM) -> i32 {
+        if class_name(window) != "BeekeeperNotch" {
+            return 1;
+        }
+        // SAFETY: the place for the handle, which lives through the enumeration.
+        unsafe { *(found as *mut HWND) = window };
+        0
+    }
+    let mut found: HWND = std::ptr::null_mut();
+    if !glass.is_null() {
+        // SAFETY: a window that may be gone gives no thread; the callback writes into `found` only during this call.
+        unsafe {
+            let thread = GetWindowThreadProcessId(glass, std::ptr::null_mut());
+            EnumThreadWindows(thread, Some(each), (&raw mut found) as LPARAM);
+        }
+    }
+    found
+}
+
+/// Whether clicks pass through `window`, a layered one, to what is behind it.
+fn click_through(window: HWND, on: bool) {
+    if window.is_null() {
+        return;
+    }
+    // SAFETY: a window that may be gone, which these answer; only this style changes.
+    unsafe {
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        let through = WS_EX_TRANSPARENT as isize;
+        let wanted = if on {
+            style | through
+        } else {
+            style & !through
+        };
+        if wanted != style {
+            SetWindowLongPtrW(window, GWL_EXSTYLE, wanted);
+        }
+    }
 }
 
 /// The product name in a program's version information.

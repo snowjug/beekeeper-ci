@@ -22,6 +22,8 @@ mod glass {
     use crate::shell::{self, ASSISTANT, Shell};
 
     static GLASS: OnceLock<Notch> = OnceLock::new();
+    /// The panel's data and actions, once the glass shows.
+    static PANEL: OnceLock<Arc<dyn Panel>> = OnceLock::new();
     /// The glass stopped drawing for good, so the bar stays.
     static BROKEN: AtomicBool = AtomicBool::new(false);
     /// The bar window's style before the cloak, to go back to.
@@ -48,7 +50,8 @@ mod glass {
         }
         let handle = app.clone();
         let events = Arc::new(move |event| heard(&handle, event));
-        match beekeeper_notch::start(Arc::new(NoPanel), events) {
+        let panel = PANEL.get_or_init(|| Arc::new(NoPanel)).clone();
+        match beekeeper_notch::start(panel, events) {
             Ok(notch) => {
                 notch.config(view::Config::from_settings(&settings["notch"]));
                 if GLASS.set(notch).is_ok()
@@ -69,6 +72,13 @@ mod glass {
         if let Some(notch) = GLASS.get() {
             notch.config(view::Config::from_settings(&settings["notch"]));
             crate::notch_extras::settings_changed(settings);
+        }
+    }
+
+    /// Brings the song's player forward, on the song's own browser tab.
+    pub fn open_player() {
+        if let Some(panel) = PANEL.get() {
+            panel.act(Action::OpenPlayer);
         }
     }
 
@@ -247,6 +257,21 @@ pub fn records(who: Recorder, active: bool) {
 
 #[cfg(not(windows))]
 pub fn records(_: Recorder, _: bool) {}
+
+/// The song's drop-down was clicked.
+#[cfg(windows)]
+pub fn open_player() {
+    glass::open_player();
+}
+
+/// An installer of `version` is running: the notch says at the next start if it did not take.
+#[cfg(windows)]
+pub fn updating(app: &AppHandle, version: &str) {
+    crate::notch_extras::updating(app, version);
+}
+
+#[cfg(not(windows))]
+pub fn updating(_: &AppHandle, _: &str) {}
 
 /// `notch:screens`: the screens it can stay on, for the settings.
 pub fn screens() -> Value {
