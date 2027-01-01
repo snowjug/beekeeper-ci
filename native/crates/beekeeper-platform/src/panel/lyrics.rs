@@ -35,7 +35,8 @@ pub struct Lyrics {
     /// The song asked about last, and since when.
     asked: Option<(String, Instant)>,
     searching: Option<(String, Receiver<Fetched>)>,
-    failed: Option<(String, Instant)>,
+    /// After the network failed: no search until then.
+    paused_until: Option<Instant>,
 }
 
 impl Default for Lyrics {
@@ -55,12 +56,12 @@ impl Lyrics {
             found: VecDeque::new(),
             asked: None,
             searching: None,
-            failed: None,
+            paused_until: None,
         }
     }
 
     /// The lines of `media`'s song once they have come: None while lyrics are off, in a private session and for a song
-    /// without them. Returns at once.
+    /// without them. A song is searched only while it plays. Returns at once.
     pub fn lines(&mut self, media: &Media, on: bool, private: bool) -> Option<Lines> {
         self.lines_at(media, on, private, Instant::now())
     }
@@ -71,13 +72,16 @@ impl Lyrics {
             return None;
         }
         self.collect(now);
-        let (title, artist) = search_terms(&media.title, &media.artist);
+        let (title, artist) = search_terms(&media.title, &media.artist, &media.app);
         if title.is_empty() || artist.is_empty() {
             return None;
         }
         let song = format!("{title}\n{artist}");
         if let Some((_, lines)) = self.found.iter().find(|(found, _)| *found == song) {
             return lines.clone();
+        }
+        if !media.playing {
+            return None;
         }
         let still = match &self.asked {
             Some((asked, since)) if *asked == song => now.duration_since(*since) >= SETTLE,
@@ -86,12 +90,9 @@ impl Lyrics {
                 false
             }
         };
-        let waiting = self
-            .failed
-            .as_ref()
-            .is_some_and(|(failed, at)| *failed == song && now.duration_since(*at) < RETRY);
+        let paused = self.paused_until.is_some_and(|until| now < until);
         // A song with no length is a stream, or not read yet.
-        if !still || waiting || self.searching.is_some() || media.duration_secs < 1.0 {
+        if !still || paused || self.searching.is_some() || media.duration_secs < 1.0 {
             return None;
         }
         let (send, receive) = mpsc::channel();
@@ -117,7 +118,7 @@ impl Lyrics {
                 }
             }
             Ok(Err(())) | Err(TryRecvError::Disconnected) => {
-                self.failed = Some((song.clone(), now));
+                self.paused_until = Some(now + RETRY);
             }
         }
         self.searching = None;
@@ -154,6 +155,7 @@ mod tests {
         let media = Media {
             title: "Song".into(),
             artist: "Band".into(),
+            playing: true,
             duration_secs: 200.0,
             ..Media::default()
         };
@@ -176,5 +178,43 @@ mod tests {
         assert_eq!(lines.as_deref(), Some(&[(1.0, "Song".to_string())][..]));
         // Kept, but not shown in a private session.
         assert!(lyrics.lines_at(&media, true, true, later).is_none());
+    }
+
+    #[test]
+    fn a_paused_song_is_not_searched_and_a_failure_pauses_all_searches() {
+        fn down(_: &str, _: &str, _: f32) -> Fetched {
+            Err(())
+        }
+        let song = |title: &str, playing| Media {
+            title: title.into(),
+            artist: "Band".into(),
+            playing,
+            duration_secs: 200.0,
+            ..Media::default()
+        };
+        let start = Instant::now();
+        let later = start + Duration::from_secs(1);
+        let mut lyrics = Lyrics::fetching(down);
+        let paused = song("Paused", false);
+        lyrics.lines_at(&paused, true, false, start);
+        lyrics.lines_at(&paused, true, false, later);
+        assert!(lyrics.searching.is_none());
+        let (one, two) = (song("One", true), song("Two", true));
+        lyrics.lines_at(&one, true, false, start);
+        lyrics.lines_at(&one, true, false, later);
+        assert!(lyrics.searching.is_some());
+        for _ in 0..500 {
+            std::thread::sleep(Duration::from_millis(10));
+            lyrics.collect(later);
+            if lyrics.searching.is_none() {
+                break;
+            }
+        }
+        // Another song, within the 20 seconds and after them.
+        lyrics.lines_at(&two, true, false, later);
+        lyrics.lines_at(&two, true, false, later + Duration::from_secs(19));
+        assert!(lyrics.searching.is_none());
+        lyrics.lines_at(&two, true, false, later + Duration::from_secs(21));
+        assert!(lyrics.searching.is_some());
     }
 }

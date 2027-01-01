@@ -3,6 +3,8 @@
 
 use serde_json::Value;
 
+use crate::panel::playback::is_browser;
+
 /// The most lines, and characters in a line, that are kept: the text is what people upload to lrclib.net, and one line
 /// may carry many times.
 const MOST_LINES: usize = 1000;
@@ -56,8 +58,9 @@ pub fn line_at(lines: &[(f32, String)], position_secs: f32) -> Option<&str> {
 }
 
 /// The title and artist to search by, without what a video's title carries: "The Band - Song (Official Video)" on any
-/// channel is ("Song", "The Band").
-pub fn search_terms(title: &str, artist: &str) -> (String, String) {
+/// channel is ("Song", "The Band"). `app` is the player's name: only a browser's title, or one with no artist, is read
+/// as "Artist - Song"; a music app's artist is right.
+pub fn search_terms(title: &str, artist: &str, app: &str) -> (String, String) {
     let mut kept = String::new();
     let mut rest = title;
     while let Some(open) = rest.find(['(', '[']) {
@@ -82,12 +85,23 @@ pub fn search_terms(title: &str, artist: &str) -> (String, String) {
         .trim_end_matches("VEVO")
         .trim();
     let kept = kept.split_whitespace().collect::<Vec<_>>().join(" ");
-    match kept.split_once(" - ") {
-        // "Artist - Title": the artist written in the title counts, as the channel may be anyone's.
-        Some((by, song)) if !song.to_lowercase().contains("remaster") => (song.into(), by.into()),
-        // "Title - 2011 Remaster".
-        Some((song, _)) => (song.into(), artist.into()),
-        None => (kept, artist.into()),
+    // Spotify's `Song - From "Film"` or `Song - 2011 Remaster`: the release, not a second name.
+    let mut song = kept.as_str();
+    while let Some((head, tail)) = song.rsplit_once(" - ")
+        && about_the_release(tail)
+    {
+        song = head;
+    }
+    match song.split_once(" - ") {
+        // "Artist - Title", in a video's title (the channel may be anyone's) or a file with no artist.
+        Some((left, right)) if artist.is_empty() || is_browser(app) => {
+            if right.eq_ignore_ascii_case(artist) {
+                (left.into(), artist.into())
+            } else {
+                (right.into(), left.into())
+            }
+        }
+        _ => (song.into(), artist.into()),
     }
 }
 
@@ -109,6 +123,55 @@ fn about_the_video(part: &str) -> bool {
         || part
             .split(|c: char| !c.is_alphanumeric())
             .any(|word| word == "hd" || word == "4k")
+        || from_a_film(part.trim_start_matches(['(', '[']).trim_end_matches([')', ']']))
+}
+
+/// "From "Film"", "From the Motion Picture Film": where a song is from (but not a song called "From the Start").
+fn from_a_film(part: &str) -> bool {
+    part.strip_prefix("from ").is_some_and(|rest| {
+        rest.starts_with(['"', '“', '\'', '‘', '«'])
+            || ["motion picture", "soundtrack", " film", " movie", " series"]
+                .iter()
+                .any(|word| rest.contains(word))
+    })
+}
+
+/// Whether the part of a title after " - " names the release or the version and not the song: `From "Film"`,
+/// "2011 Remaster", "Radio Edit", "Live at …".
+fn about_the_release(part: &str) -> bool {
+    let part = part.trim().to_lowercase();
+    let mut words = part
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty());
+    let first = words.next().unwrap_or_default();
+    let last = words.next_back().unwrap_or(first);
+    part.contains("remaster")
+        || from_a_film(&part)
+        || matches!(first, "feat" | "ft")
+        || part == "live"
+        || ["live at ", "live from ", "live in "]
+            .iter()
+            .any(|start| part.starts_with(start))
+        || [
+            "version",
+            "edit",
+            "mix",
+            "remix",
+            "edition",
+            "soundtrack",
+            "instrumental",
+            "reprise",
+            "demo",
+            "karaoke",
+            "unplugged",
+            "acoustic",
+            "mono",
+            "stereo",
+            "lofi",
+            "slowed",
+            "reverb",
+        ]
+        .contains(&last)
 }
 
 /// Of lrclib's search results, the timed lyrics whose duration is closest to the song's, within four seconds.
@@ -163,22 +226,66 @@ mod tests {
 
     #[test]
     fn a_video_title_is_searched_by_the_song_and_artist() {
-        let terms = |title, artist| {
-            let (title, artist) = search_terms(title, artist);
+        let terms = |title, artist, app| {
+            let (title, artist) = search_terms(title, artist, app);
             format!("{title} | {artist}")
         };
         assert_eq!(
-            terms("The Band - Song Name (Official Video) [HD]", "Channel"),
+            terms(
+                "The Band - Song Name (Official Video) [HD]",
+                "Channel",
+                "Chrome"
+            ),
             "Song Name | The Band"
         );
         assert_eq!(
-            terms("Song (feat. Someone)", "The Band - Topic"),
+            terms("Song (feat. Someone)", "The Band - Topic", "Edge"),
             "Song (feat. Someone) | The Band"
         );
-        assert_eq!(terms("Song - 2011 Remaster", "The Band"), "Song | The Band");
         assert_eq!(
-            terms("Song (Birthday Version) (4K)", "BandVEVO"),
+            terms("Song (Birthday Version) (4K)", "BandVEVO", "Firefox"),
             "Song (Birthday Version) | Band"
+        );
+        assert_eq!(
+            terms("Song - The Band", "The Band - Topic", "Brave"),
+            "Song | The Band"
+        );
+        assert_eq!(terms("Singer - Song", "", "VLC"), "Song | Singer");
+        assert_eq!(
+            terms("Laufey - From The Start", "Uploader", "Firefox"),
+            "From The Start | Laufey"
+        );
+    }
+
+    #[test]
+    fn a_release_after_the_song_is_not_taken_for_its_name() {
+        let terms = |title, artist, app| {
+            let (title, artist) = search_terms(title, artist, app);
+            format!("{title} | {artist}")
+        };
+        for (title, app) in [
+            (r#"Song - From "Film""#, "Spotify"),
+            (r#"Song - From "Film""#, "Chrome"),
+            (r#"Song (From "Film")"#, "Apple Music"),
+            ("Song - From the Motion Picture Film", "Spotify"),
+            ("Song - 2011 Remaster", "Spotify"),
+            ("Song - Radio Edit", "Chrome"),
+            ("Song - Live at Wembley", "Edge"),
+        ] {
+            assert_eq!(
+                terms(title, "Singer", app),
+                "Song | Singer",
+                "{title} {app}"
+            );
+        }
+        assert_eq!(
+            terms("Singer - Song - Single Version", "Uploader", "Chrome"),
+            "Song | Singer"
+        );
+        // A music app's artist is right: the rest of the title stays.
+        assert_eq!(
+            terms("Song - Part 2", "Singer", "Spotify"),
+            "Song - Part 2 | Singer"
         );
     }
 
