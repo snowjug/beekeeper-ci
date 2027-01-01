@@ -67,7 +67,13 @@ fn user(process: HANDLE) -> Option<String> {
     // SAFETY: the buffer and its size in bytes.
     let read = unsafe {
         let size = std::mem::size_of_val(&buffer) as u32;
-        GetTokenInformation(token, TokenUser, buffer.as_mut_ptr().cast(), size, &mut length)
+        GetTokenInformation(
+            token,
+            TokenUser,
+            buffer.as_mut_ptr().cast(),
+            size,
+            &mut length,
+        )
     };
     // SAFETY: opened above.
     unsafe { CloseHandle(token) };
@@ -120,7 +126,9 @@ fn ours(pid: u32) -> bool {
 
 fn name() -> Option<String> {
     let (_, user) = me()?;
-    Some(format!(r"\\.\pipe\com.atharv.beekeeper.native.agents.{user}"))
+    Some(format!(
+        r"\\.\pipe\com.atharv.beekeeper.native.agents.{user}"
+    ))
 }
 
 /// 128 random bits.
@@ -185,7 +193,12 @@ fn instance(name: &str, first: bool) -> Option<File> {
         bInheritHandle: 0,
     };
     // The first instance fails when another program already holds the name.
-    let open = PIPE_ACCESS_DUPLEX | if first { FILE_FLAG_FIRST_PIPE_INSTANCE } else { 0 };
+    let open = PIPE_ACCESS_DUPLEX
+        | if first {
+            FILE_FLAG_FIRST_PIPE_INSTANCE
+        } else {
+            0
+        };
     // Bytes and blocking calls are the defaults.
     let mode = PIPE_REJECT_REMOTE_CLIENTS;
     let name = wide(name);

@@ -146,7 +146,18 @@ fn thread(id: String, title: &str, provider: String, since: i64, waiting: bool) 
 }
 
 fn run(row: [String; 10]) -> Option<Run> {
-    let [run, id, status, started, completed, title, asked, asked_at, provider, _model] = row;
+    let [
+        run,
+        id,
+        status,
+        started,
+        completed,
+        title,
+        asked,
+        asked_at,
+        provider,
+        _model,
+    ] = row;
     let waiting = !asked.is_empty();
     let since = asked_at.parse::<i64>().or_else(|_| started.parse()).ok()?;
     Some(Run {
@@ -276,8 +287,30 @@ mod tests {
         let snapshot = read(&mut |sql| {
             Some(if sql == RUNS {
                 vec![
-                    row(&["1", "a", "running", "100", "", "", "10:00", "300", "claudeAgent", "m"]),
-                    row(&["2", "b", "completed", "100", "160", "Fix", "", "", "codex", ""]),
+                    row(&[
+                        "1",
+                        "a",
+                        "running",
+                        "100",
+                        "",
+                        "",
+                        "10:00",
+                        "300",
+                        "claudeAgent",
+                        "m",
+                    ]),
+                    row(&[
+                        "2",
+                        "b",
+                        "completed",
+                        "100",
+                        "160",
+                        "Fix",
+                        "",
+                        "",
+                        "codex",
+                        "",
+                    ]),
                     row(&["3", "c", "running", "x", "NULL", "", "", "", "codex", ""]),
                     row(&["short"]),
                 ]
@@ -290,8 +323,14 @@ mod tests {
         .unwrap();
         assert_eq!(snapshot.runs.len(), 2);
         let a = &snapshot.runs[0];
-        assert_eq!((a.thread.title.as_str(), a.thread.since, a.thread.waiting), ("Conversation", 300, true));
-        assert_eq!((snapshot.runs[1].finished, snapshot.runs[1].thread.since), (Some(160), 100));
+        assert_eq!(
+            (a.thread.title.as_str(), a.thread.since, a.thread.waiting),
+            ("Conversation", 300, true)
+        );
+        assert_eq!(
+            (snapshot.runs[1].finished, snapshot.runs[1].thread.since),
+            (Some(160), 100)
+        );
         assert!(snapshot.finished[0].failed && snapshot.finished[0].at == 200);
         assert_eq!(snapshot.asked[0].0, "a");
         assert!(read(&mut |_| None).is_none());
@@ -309,7 +348,11 @@ mod tests {
             },
             status: status.into(),
             finished,
-            asked: if waiting { "10:00".into() } else { String::new() },
+            asked: if waiting {
+                "10:00".into()
+            } else {
+                String::new()
+            },
         }
     }
 
@@ -352,8 +395,14 @@ mod tests {
 
     #[test]
     fn links_hold_any_name() {
-        assert_eq!(link("env-1\n", "mcp:launch:0a-9").unwrap(), "t3code://threads/env-1/mcp:launch:0a-9");
-        assert_eq!(link("e", "a/b?c%&\" d").unwrap(), "t3code://threads/e/a%2Fb%3Fc%25%26%22%20d");
+        assert_eq!(
+            link("env-1\n", "mcp:launch:0a-9").unwrap(),
+            "t3code://threads/env-1/mcp:launch:0a-9"
+        );
+        assert_eq!(
+            link("e", "a/b?c%&\" d").unwrap(),
+            "t3code://threads/e/a%2Fb%3Fc%25%26%22%20d"
+        );
         assert!(link("../x", "a").is_none() && link("", "a").is_none());
         assert_eq!(provider("claudeAgent"), ("Claude".into(), "claude"));
         assert_eq!(provider("amp"), ("Amp".into(), "t3"));

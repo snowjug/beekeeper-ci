@@ -91,7 +91,12 @@ pub fn hook_asked() -> bool {
         .skip(1)
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
-    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+    match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
         [OPTION, agent, what] => {
             let input = from_stdin(Duration::from_millis(1500));
             if let Some(tool) = Tool::named(agent)
@@ -284,8 +289,7 @@ fn stamp(shm: &Path) -> u64 {
 }
 
 fn has_antigravity() -> bool {
-    variable("USERPROFILE")
-        .is_some_and(|dir| dir.join(".gemini").join("antigravity-cli").is_dir())
+    variable("USERPROFILE").is_some_and(|dir| dir.join(".gemini").join("antigravity-cli").is_dir())
 }
 
 fn open_link(link: &str) {
@@ -404,7 +408,10 @@ impl Machine for Pc {
     }
 
     fn hooks(&mut self) -> Vec<Hook> {
-        self.server.as_ref().map(pipe::Server::hooks).unwrap_or_default()
+        self.server
+            .as_ref()
+            .map(pipe::Server::hooks)
+            .unwrap_or_default()
     }
 
     fn answer(&mut self, hook: u64, choice: &str) -> bool {
@@ -438,9 +445,10 @@ impl Machine for Pc {
                     .named("agy.exe")
                     // Not those of T3 Code, nor the helpers that one starts by itself.
                     .filter(|&pid| {
-                        !processes.ancestors(pid).iter().any(|&a| {
-                            Some(a) == engine || processes.name(a) == Some("agy.exe")
-                        })
+                        !processes
+                            .ancestors(pid)
+                            .iter()
+                            .any(|&a| Some(a) == engine || processes.name(a) == Some("agy.exe"))
                     })
                     .filter_map(|pid| Some((pid, system::born(pid)?)))
                     .collect()

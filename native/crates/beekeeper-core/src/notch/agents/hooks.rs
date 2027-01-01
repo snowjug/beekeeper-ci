@@ -75,7 +75,11 @@ fn mode(tool: Tool) -> Mode {
             ],
         ),
         Tool::Copilot => Mode::Own(&[
-            ("notification", Some("permission_prompt|elicitation_dialog"), ASK),
+            (
+                "notification",
+                Some("permission_prompt|elicitation_dialog"),
+                ASK,
+            ),
             ("userPromptSubmitted", None, DONE),
             ("agentStop", None, DONE),
         ]),
@@ -156,7 +160,9 @@ pub enum Status {
     Missing,
     Off,
     /// `answers`: its hook waits for an answer from the notch.
-    On { answers: bool },
+    On {
+        answers: bool,
+    },
     /// Its file is there but cannot be read: it is left alone.
     Unreadable,
 }
@@ -258,7 +264,10 @@ pub fn switch(
         }
     }
     let done = apply(&change);
-    let file = change.path.strip_prefix(places.home()).unwrap_or(&change.path);
+    let file = change
+        .path
+        .strip_prefix(places.home())
+        .unwrap_or(&change.path);
     record(audit::agent_hook(
         tool.name(),
         on,
@@ -310,7 +319,10 @@ pub fn refresh(
             }
         };
         let done = apply(&change);
-        let file = change.path.strip_prefix(places.home()).unwrap_or(&change.path);
+        let file = change
+            .path
+            .strip_prefix(places.home())
+            .unwrap_or(&change.path);
         record(audit::agent_hook(
             tool.name(),
             true,
@@ -371,7 +383,9 @@ fn consent(tool: Tool, answers: bool, file: &Path) -> Consent {
         text.push_str(" A copy of the file is kept.");
     }
     if answers && tool == Tool::Claude {
-        text.push_str("\n\nYou can then answer it from the notch; a yes is asked again in a window.");
+        text.push_str(
+            "\n\nYou can then answer it from the notch; a yes is asked again in a window.",
+        );
     }
     if tool == Tool::Codex {
         if answers {
@@ -437,8 +451,8 @@ fn plan(
                     // Nothing else in it: laid out on lines, not on one.
                     without = "{\n}\n".to_string();
                 }
-                let next = with_ours(&without, tool, form, events, exe, answers)
-                    .ok_or_else(unreadable)?;
+                let next =
+                    with_ours(&without, tool, form, events, exe, answers).ok_or_else(unreadable)?;
                 copy = before.is_some() && !had;
                 Some(encode(bom, &next))
             } else if had {
@@ -484,8 +498,8 @@ fn switched_off(path: &Path, bom: bool, text: &str, tool: Tool) -> Option<Option
     let now = serde_json::from_str::<Value>(&without).ok()?;
     match read(&beside(path, COPY)) {
         Ok(Some(original)) => {
-            let old = decode(Some(&original))
-                .and_then(|(_, t)| serde_json::from_str::<Value>(&t).ok());
+            let old =
+                decode(Some(&original)).and_then(|(_, t)| serde_json::from_str::<Value>(&t).ok());
             if old.is_some_and(|old| tidy(&old) == tidy(&now)) {
                 return Some(Some(original));
             }
@@ -796,8 +810,8 @@ mod tests {
 
     impl Pc {
         fn new(name: &str) -> (Self, Places) {
-            let home = std::env::temp_dir()
-                .join(format!("beekeeper-hooks-{name}-{}", std::process::id()));
+            let home =
+                std::env::temp_dir().join(format!("beekeeper-hooks-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&home);
             let places = Places::new(home.clone(), |_| None);
             for tool in Tool::ALL {
@@ -824,7 +838,13 @@ mod tests {
     #[test]
     fn hooks_are_pointed_at_the_program_that_runs_now() {
         let (_pc, places) = Pc::new("moved");
-        let connected = [Tool::Claude, Tool::Codex, Tool::Gemini, Tool::Copilot, Tool::OpenCode];
+        let connected = [
+            Tool::Claude,
+            Tool::Codex,
+            Tool::Gemini,
+            Tool::Copilot,
+            Tool::OpenCode,
+        ];
         for tool in connected {
             set(tool, true, true, &places).unwrap();
         }
@@ -851,9 +871,15 @@ mod tests {
         for tool in [Tool::Claude, Tool::Codex, Tool::Gemini, Tool::Qwen] {
             let file = places.file(tool);
             std::fs::write(&file, theirs).unwrap();
-            assert_eq!(set(tool, true, false, &places).unwrap(), Status::On { answers: false });
+            assert_eq!(
+                set(tool, true, false, &places).unwrap(),
+                Status::On { answers: false }
+            );
             let once = text(&file);
-            assert!(once.contains("bell.exe") && once.contains(tool.key()), "{once}");
+            assert!(
+                once.contains("bell.exe") && once.contains(tool.key()),
+                "{once}"
+            );
             assert!(once.find("\"zeta\"") < once.find("\"alpha\""), "{once}");
             assert_eq!(text(&beside(&file, COPY)), theirs);
             // Twice does not double, and what else changed since stays.
@@ -864,7 +890,11 @@ mod tests {
             set(tool, true, false, &places).unwrap();
             std::fs::write(&file, text(&file).replace("\"zeta\": 1", "\"zeta\": 2")).unwrap();
             assert_eq!(set(tool, false, false, &places).unwrap(), Status::Off);
-            assert_eq!(text(&file), theirs.replace("\"zeta\": 1", "\"zeta\": 2"), "{tool:?}");
+            assert_eq!(
+                text(&file),
+                theirs.replace("\"zeta\": 1", "\"zeta\": 2"),
+                "{tool:?}"
+            );
         }
     }
 
@@ -877,7 +907,13 @@ mod tests {
             set(tool, true, false, &places).unwrap();
             assert_eq!(status(tool, &places), Status::On { answers: false });
             let value: Value = serde_json::from_str(&text(&places.file(tool))).unwrap();
-            assert_eq!(value["hooks"]["PermissionRequest"].as_array().unwrap().len(), 1);
+            assert_eq!(
+                value["hooks"]["PermissionRequest"]
+                    .as_array()
+                    .unwrap()
+                    .len(),
+                1
+            );
             // The file was made by connecting: disconnecting takes it away.
             set(tool, false, false, &places).unwrap();
             assert!(!places.file(tool).exists(), "{tool:?}");
@@ -900,7 +936,13 @@ mod tests {
             for tool in [Tool::Claude, Tool::Codex, Tool::Gemini, Tool::Qwen] {
                 let file = places.file(tool);
                 std::fs::write(&file, broken).unwrap();
-                assert!(matches!(set(tool, true, false, &places), Err(SwitchError::Unreadable(_))), "{broken}");
+                assert!(
+                    matches!(
+                        set(tool, true, false, &places),
+                        Err(SwitchError::Unreadable(_))
+                    ),
+                    "{broken}"
+                );
                 assert_eq!(text(&file), broken);
             }
         }
@@ -909,7 +951,10 @@ mod tests {
             let file = places.file(tool);
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             std::fs::write(&file, "{}").unwrap();
-            assert!(set(tool, true, false, &places).is_err() && set(tool, false, false, &places).is_err());
+            assert!(
+                set(tool, true, false, &places).is_err()
+                    && set(tool, false, false, &places).is_err()
+            );
             assert_eq!(text(&file), "{}");
         }
     }
@@ -938,11 +983,22 @@ mod tests {
         assert!(asked.unwrap().text.contains("settings.json"));
         assert_eq!(records, [EventType::Decision, EventType::Approval]);
         assert!(!places.file(Tool::Claude).exists());
-        let unrecorded = switch(Tool::Claude, true, true, &places, EXE, &mut |_| true, &mut |_| false);
+        let unrecorded = switch(
+            Tool::Claude,
+            true,
+            true,
+            &places,
+            EXE,
+            &mut |_| true,
+            &mut |_| false,
+        );
         assert_eq!(unrecorded, Err(SwitchError::NotRecorded));
         assert!(!places.file(Tool::Claude).exists());
         let missing = Places::new(places.home().join("nobody"), |_| None);
-        assert_eq!(set(Tool::Claude, true, true, &missing), Err(SwitchError::Missing));
+        assert_eq!(
+            set(Tool::Claude, true, true, &missing),
+            Err(SwitchError::Missing)
+        );
         assert_eq!(status(Tool::Claude, &missing), Status::Missing);
     }
 
@@ -952,7 +1008,12 @@ mod tests {
         for tool in [Tool::Copilot, Tool::OpenCode, Tool::Kilo] {
             set(tool, true, false, &places).unwrap();
             let written = text(&places.file(tool));
-            assert!(written.contains(tool.key()) && !written.contains("@EXE@") && !written.contains("@AGENT@"), "{written}");
+            assert!(
+                written.contains(tool.key())
+                    && !written.contains("@EXE@")
+                    && !written.contains("@AGENT@"),
+                "{written}"
+            );
             set(tool, false, false, &places).unwrap();
             assert!(!places.file(tool).exists());
             assert_eq!(status(tool, &places), Status::Off);
@@ -960,15 +1021,30 @@ mod tests {
         set(Tool::Claude, true, true, &places).unwrap();
         set(Tool::Copilot, true, false, &places).unwrap();
         assert!(disconnect_all(&places, EXE, &mut |_| true).is_empty());
-        assert!(Tool::ALL.into_iter().all(|t| status(t, &places) == Status::Off));
+        assert!(
+            Tool::ALL
+                .into_iter()
+                .all(|t| status(t, &places) == Status::Off)
+        );
     }
 
     #[test]
     fn each_shell_gets_a_line_that_it_reads() {
-        let line = |form| hook(form, Tool::Codex, EXE, "ask")["command"].as_str().unwrap().to_string();
+        let line = |form| {
+            hook(form, Tool::Codex, EXE, "ask")["command"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
         assert_eq!(line(Form::Direct), "C:/Program Files/L'app/beekeeper.exe");
-        assert_eq!(line(Form::Cmd), r#"cmd /d /c "C:\Program Files\L'app\beekeeper.exe" --agent-hook codex ask"#);
-        assert_eq!(line(Form::PowerShell), r"& 'C:\Program Files\L''app\beekeeper.exe' --agent-hook codex ask | Out-Null");
+        assert_eq!(
+            line(Form::Cmd),
+            r#"cmd /d /c "C:\Program Files\L'app\beekeeper.exe" --agent-hook codex ask"#
+        );
+        assert_eq!(
+            line(Form::PowerShell),
+            r"& 'C:\Program Files\L''app\beekeeper.exe' --agent-hook codex ask | Out-Null"
+        );
         for form in [Form::Direct, Form::Cmd, Form::PowerShell] {
             let hook = hook(form, Tool::Codex, EXE, "ask");
             assert!(is_ours(&hook, Tool::Codex) && !is_ours(&hook, Tool::Claude));

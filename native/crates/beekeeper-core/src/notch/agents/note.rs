@@ -68,8 +68,7 @@ pub fn local(path: &str) -> bool {
         && bytes[0].is_ascii_alphabetic()
         && bytes[1] == b':'
         && matches!(bytes[2], b'\\' | b'/');
-    path.len() < 4096
-        && (drive || (cfg!(unix) && path.starts_with('/') && !path.starts_with("//")))
+    path.len() < 4096 && (drive || (cfg!(unix) && path.starts_with('/') && !path.starts_with("//")))
 }
 
 /// A name that is safe in a path or a link.
@@ -154,7 +153,12 @@ pub fn forget(dir: &Path, stem: &str) {
 pub fn session(tool: Tool, value: &Value, env: &dyn Fn(&str) -> Option<String>) -> String {
     ["session_id", "sessionId"]
         .iter()
-        .find_map(|key| value[*key].as_str().filter(|s| !s.is_empty()).map(String::from))
+        .find_map(|key| {
+            value[*key]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+        })
         .or_else(|| {
             (tool == Tool::Gemini)
                 .then(|| env("GEMINI_SESSION_ID"))
@@ -165,7 +169,11 @@ pub fn session(tool: Tool, value: &Value, env: &dyn Fn(&str) -> Option<String>) 
 
 /// The name of the notes of a conversation, or of one of its helpers.
 pub fn stem(tool: Tool, session: &str, helper: &str) -> String {
-    format!("{}-{:016x}", tool.key(), fnv(&format!("{session}|{helper}")))
+    format!(
+        "{}-{:016x}",
+        tool.key(),
+        fnv(&format!("{session}|{helper}"))
+    )
 }
 
 pub fn fnv(text: &str) -> u64 {
@@ -232,7 +240,11 @@ mod tests {
             "chat": "codex://threads/a/../b", "ask": { "kind": "command", "text": "x".repeat(3000), "intact": true } });
         fs::write(dir.join("claude-00.json"), sound.to_string()).unwrap();
         fs::write(dir.join("claude-01.json"), "{").unwrap();
-        fs::write(dir.join("claude-02.json"), json!({ "agent": "nobody" }).to_string()).unwrap();
+        fs::write(
+            dir.join("claude-02.json"),
+            json!({ "agent": "nobody" }).to_string(),
+        )
+        .unwrap();
         fs::write(dir.join("claude-03.json"), vec![b' '; SIZE as usize + 1]).unwrap();
         fs::write(dir.join("other.json"), sound.to_string()).unwrap();
         let notes = read_all(&dir);
@@ -250,23 +262,40 @@ mod tests {
     fn each_conversation_has_its_own_name_and_log() {
         let env = |name: &str| (name == "GEMINI_SESSION_ID").then(|| "g-1".to_string());
         assert_eq!(session(Tool::Gemini, &json!({}), &env), "g-1");
-        assert_eq!(session(Tool::Claude, &json!({ "session_id": "s" }), &env), "s");
+        assert_eq!(
+            session(Tool::Claude, &json!({ "session_id": "s" }), &env),
+            "s"
+        );
         let name = stem(Tool::Claude, "s", "");
         assert!(is_stem(&name) && is_stem(&format!("{name}-0000abcd")) && !is_stem("../x"));
         let told = Some("/u/.claude/projects/p/abc.jsonl");
-        assert_eq!(log_of(Tool::Claude, "abc", "", told, Path::new("/c")).as_deref(), told);
-        let helper = Path::new("/u/.claude/projects/p/abc").join("subagents").join("agent-a1.jsonl");
+        assert_eq!(
+            log_of(Tool::Claude, "abc", "", told, Path::new("/c")).as_deref(),
+            told
+        );
+        let helper = Path::new("/u/.claude/projects/p/abc")
+            .join("subagents")
+            .join("agent-a1.jsonl");
         assert_eq!(
             log_of(Tool::Claude, "abc", "a1", told, Path::new("/c")),
             Some(helper.to_string_lossy().into_owned())
         );
-        assert_eq!(log_of(Tool::Copilot, "../../x", "", None, Path::new("/c")), None);
-        assert_eq!(codex_chat(Tool::Codex, "019b-a1").as_deref(), Some("codex://threads/019b-a1"));
+        assert_eq!(
+            log_of(Tool::Copilot, "../../x", "", None, Path::new("/c")),
+            None
+        );
+        assert_eq!(
+            codex_chat(Tool::Codex, "019b-a1").as_deref(),
+            Some("codex://threads/019b-a1")
+        );
         assert_eq!(codex_chat(Tool::Codex, "a/../b"), None);
         let t3 = |vars: &'static [(&'static str, &'static str)]| {
             from_t3_terminal(&move |n| vars.iter().find(|v| v.0 == n).map(|v| v.1.to_string()))
         };
         assert!(t3(&[("TERM_PROGRAM", "t3code")]));
-        assert!(!t3(&[("TERM_PROGRAM", "t3code"), ("T3CODE_THREAD_ID", "a")]));
+        assert!(!t3(&[
+            ("TERM_PROGRAM", "t3code"),
+            ("T3CODE_THREAD_ID", "a")
+        ]));
     }
 }

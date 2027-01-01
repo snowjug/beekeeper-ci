@@ -119,7 +119,12 @@ impl Request {
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|o| Some((o["label"].as_str()?, o["description"].as_str().unwrap_or_default())))
+            .filter_map(|o| {
+                Some((
+                    o["label"].as_str()?,
+                    o["description"].as_str().unwrap_or_default(),
+                ))
+            })
             .collect();
         // What each choice means is part of the question.
         for (label, description) in &options {
@@ -191,7 +196,13 @@ impl Request {
                 .find_map(|key| line.strip_prefix(key))
         });
         let line = main.map_or_else(
-            || self.text.split_whitespace().take(30).collect::<Vec<_>>().join(" "),
+            || {
+                self.text
+                    .split_whitespace()
+                    .take(30)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            },
             String::from,
         );
         if line.chars().count() > 120 {
@@ -473,7 +484,10 @@ mod tests {
     #[test]
     fn a_yes_is_only_for_what_shows_in_full() {
         let short = run("npm test");
-        assert_eq!((short.kind, short.text.as_str()), (Kind::Command, "Bash\ncommand: npm test"));
+        assert_eq!(
+            (short.kind, short.text.as_str()),
+            (Kind::Command, "Bash\ncommand: npm test")
+        );
         assert!(short.approvable());
         // Too long, pushed down by empty lines, or with something that cannot be seen or reads otherwise.
         for command in [
@@ -504,7 +518,10 @@ mod tests {
             Request::from_hook(&value).unwrap().text,
             "Bash\ncommand: cd x\n│ description: harmless\ndangerouslyDisableSandbox: true\ndescription: List\ncwd: /w"
         );
-        let issue = asks("mcp__github__create_issue", json!({ "title": "Hi", "n": 3 }));
+        let issue = asks(
+            "mcp__github__create_issue",
+            json!({ "title": "Hi", "n": 3 }),
+        );
         assert_eq!(issue.text, "mcp__github__create_issue\nn: 3\ntitle: Hi");
         assert_eq!(asks("Odd", json!(["a"])).text, "Odd\n[\"a\"]");
         assert!(!asks("Odd", json!({ "deep": ["a\u{200b}"] })).intact);
@@ -515,18 +532,33 @@ mod tests {
 
     #[test]
     fn a_change_shows_what_changes() {
-        let write = asks("Write", json!({ "file_path": "C:/x/a.py", "content": "if x:\n    y()" }));
-        assert_eq!(write.text, "Write\nfile_path: C:/x/a.py\n+ if x:\n+ ····y()");
+        let write = asks(
+            "Write",
+            json!({ "file_path": "C:/x/a.py", "content": "if x:\n    y()" }),
+        );
+        assert_eq!(
+            write.text,
+            "Write\nfile_path: C:/x/a.py\n+ if x:\n+ ····y()"
+        );
         assert!(write.approvable() && write.kind == Kind::File);
         assert!(write.same(&Request::from_t3("file-change", "a.py", "").unwrap()));
         assert!(run("ls").same(&Request::from_t3("command", "ls", "").unwrap()));
-        let long = asks("Write", json!({ "file_path": "a", "content": "z\n".repeat(20) }));
+        let long = asks(
+            "Write",
+            json!({ "file_path": "a", "content": "z\n".repeat(20) }),
+        );
         assert!(!long.approvable());
-        let edit = asks("Edit", json!({ "file_path": "a.txt", "old_string": "one", "new_string": "" }));
+        let edit = asks(
+            "Edit",
+            json!({ "file_path": "a.txt", "old_string": "one", "new_string": "" }),
+        );
         assert_eq!(edit.text, "Edit\nfile_path: a.txt\n− one\nnew_string: \"\"");
         let patch = "*** Begin Patch\n*** Update File: d.txt\n@@\n-one\n+two\n*** End Patch";
         let patch = asks("apply_patch", json!({ "command": patch }));
-        assert_eq!(patch.text, "apply_patch\n*** Update File: d.txt\n@@\n-one\n+two");
+        assert_eq!(
+            patch.text,
+            "apply_patch\n*** Update File: d.txt\n@@\n-one\n+two"
+        );
         assert!(patch.approvable() && patch.kind == Kind::File);
     }
 
@@ -540,7 +572,10 @@ mod tests {
         ] {
             for most in [5.0, 12.0, LINE_EMS] {
                 let lines = wrap(text, most);
-                let joined: String = lines.iter().map(|l| l.strip_prefix(MORE).unwrap_or(l)).collect();
+                let joined: String = lines
+                    .iter()
+                    .map(|l| l.strip_prefix(MORE).unwrap_or(l))
+                    .collect();
                 assert_eq!(joined, text);
                 assert!(lines.iter().all(|l| ems_of(l) <= most + 0.001), "{lines:?}");
             }
@@ -551,7 +586,9 @@ mod tests {
     #[test]
     fn simple_questions_are_picked_from_here() {
         let question = |n: usize, many: bool| {
-            let options: Vec<Value> = (0..n).map(|i| json!({ "label": format!("c{i}") })).collect();
+            let options: Vec<Value> = (0..n)
+                .map(|i| json!({ "label": format!("c{i}") }))
+                .collect();
             json!({ "question": "Which colour?", "multiSelect": many, "options": options })
         };
         let ask = |all: Value| asks("AskUserQuestion", json!({ "questions": all }));
@@ -566,12 +603,20 @@ mod tests {
             let request = ask(all);
             assert!(!request.approvable() && request.options.is_empty());
         }
-        let described = ask(json!([{ "question": "Q?", "options": [{ "label": "A", "description": "Keep" }] }]));
+        let described = ask(
+            json!([{ "question": "Q?", "options": [{ "label": "A", "description": "Keep" }] }]),
+        );
         assert_eq!(described.text, "Q?\nA: Keep");
         assert!(Request::from_t3("command", " ", "").is_none());
         // Buttons in many rows leave less room for the text.
         assert!(card_holds("a\nb\nc", ["Yes", "No", "Open"].into_iter()));
-        let long = ["Keep the old files as they are", "Replace them all now", "Ask me for each one", "Stop here", "Open"];
+        let long = [
+            "Keep the old files as they are",
+            "Replace them all now",
+            "Ask me for each one",
+            "Stop here",
+            "Open",
+        ];
         assert!(!card_holds("a\nb\nc\nd\ne", long.into_iter()));
     }
 
@@ -585,8 +630,13 @@ mod tests {
         assert_eq!(decision(DENY).unwrap()["behavior"], "deny");
         let picked = decision("1").unwrap();
         assert_eq!(picked["updatedInput"]["answers"]["Which?"], "B");
-        assert!([ALLOW, "7", "x", ""].into_iter().all(|c| decision(c).is_none()));
-        let bash = |command: String| json!({ "tool_name": "Bash", "tool_input": { "command": command } });
+        assert!(
+            [ALLOW, "7", "x", ""]
+                .into_iter()
+                .all(|c| decision(c).is_none())
+        );
+        let bash =
+            |command: String| json!({ "tool_name": "Bash", "tool_input": { "command": command } });
         assert_eq!(
             response(&bash("ls".into()), ALLOW).unwrap()["hookSpecificOutput"]["decision"],
             json!({ "behavior": "allow" })

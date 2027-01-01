@@ -97,9 +97,8 @@ pub fn accept(frame: &[u8], challenge: &str) -> Option<Ask> {
 pub fn verdict(frame: &[u8], nonce: &str, sent: &str) -> Option<String> {
     let answer: Answer = serde_json::from_slice(frame).ok()?;
     let choice = &answer.choice;
-    let known = choice == ALLOW
-        || choice == DENY
-        || choice.parse::<usize>().is_ok_and(|n| n < OPTIONS);
+    let known =
+        choice == ALLOW || choice == DENY || choice.parse::<usize>().is_ok_and(|n| n < OPTIONS);
     (answer.nonce == nonce && answer.digest == sent && known).then_some(answer.choice)
 }
 
@@ -140,7 +139,10 @@ mod tests {
         };
         let digest_sent = digest(&sent);
         let answer = reply(&taken.nonce, digest_sent.clone(), ALLOW);
-        assert_eq!(verdict(&answer, NONCE, &digest_sent).as_deref(), Some(ALLOW));
+        assert_eq!(
+            verdict(&answer, NONCE, &digest_sent).as_deref(),
+            Some(ALLOW)
+        );
         // Another connection's nonce, another request, or a choice there is not.
         assert!(verdict(&reply("x", digest_sent.clone(), ALLOW), NONCE, &digest_sent).is_none());
         assert!(verdict(&reply(NONCE, digest(b"other"), ALLOW), NONCE, &digest_sent).is_none());
@@ -154,7 +156,14 @@ mod tests {
             ask: Some(Request::new(Kind::Command, "ls")),
             ..Default::default()
         };
-        let ask = question(&frame(&Challenge { challenge: "c".into() }), NONCE, "gemini-00", &note);
+        let ask = question(
+            &frame(&Challenge {
+                challenge: "c".into(),
+            }),
+            NONCE,
+            "gemini-00",
+            &note,
+        );
         assert!(accept(&frame(&ask.unwrap()), "c").is_none());
         let long = (FRAME as u32 + 1).to_le_bytes();
         assert!(receive(&mut long.as_slice()).is_err());
