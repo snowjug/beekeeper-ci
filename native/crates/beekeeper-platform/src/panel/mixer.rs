@@ -141,10 +141,7 @@ mod core_audio {
                 (_, None) => NO_MIC_EVERY,
                 _ => DEVICES_EVERY,
             };
-            if self
-                .listed
-                .is_none_or(|at| now.duration_since(at) >= every)
-            {
+            if self.listed.is_none_or(|at| now.duration_since(at) >= every) {
                 self.list_devices();
                 self.listed = Some(now);
             }
@@ -239,6 +236,25 @@ mod core_audio {
             Ok(self.outputs.clone())
         }
 
+        /// The devices with the whole names that Windows gives them, which voice matches ("use the speakers").
+        pub fn full_outputs(&mut self) -> Result<Vec<Device>, SystemError> {
+            self.list_devices();
+            let Some(devices) = &self.devices else {
+                return Err(no_output());
+            };
+            let current = self.output.as_ref().map(|output| output.id.as_str());
+            outputs(devices, current, full_name).map_err(failed)
+        }
+
+        /// The default microphone.
+        pub fn mic(&mut self) -> Result<Mic, SystemError> {
+            self.list_devices();
+            self.mic
+                .as_ref()
+                .and_then(Capture::read)
+                .ok_or_else(|| SystemError::new(ErrorKind::Unsupported, "There is no microphone."))
+        }
+
         /// Makes the output with `id` the default one, for every role.
         pub fn set_output(&mut self, id: &str) -> Result<(), SystemError> {
             check_change()?;
@@ -269,7 +285,7 @@ mod core_audio {
                 self.mic = mic.and_then(|(device, id)| Capture::new(&device, id));
             }
             let current = self.output.as_ref().map(|output| output.id.as_str());
-            self.outputs = outputs(devices, current).unwrap_or_default();
+            self.outputs = outputs(devices, current, friendly_name).unwrap_or_default();
         }
 
         fn list_apps(&mut self) -> Vec<AppSound> {
@@ -487,13 +503,17 @@ mod core_audio {
     }
 
     fn friendly_name(device: &IMMDevice) -> String {
+        device_name(&full_name(device))
+    }
+
+    fn full_name(device: &IMMDevice) -> String {
         // SAFETY: a live device; the value is cleared as it drops.
         let name = unsafe {
             device
                 .OpenPropertyStore(STGM_READ)
                 .and_then(|store| store.GetValue(&PKEY_Device_FriendlyName))
         };
-        device_name(&name.map(|name| name.to_string()).unwrap_or_default())
+        name.map(|name| name.to_string()).unwrap_or_default()
     }
 
     /// The default microphone, or else the default output, and its id.
@@ -516,6 +536,7 @@ mod core_audio {
     fn outputs(
         devices: &IMMDeviceEnumerator,
         current: Option<&str>,
+        name: fn(&IMMDevice) -> String,
     ) -> windows::core::Result<Vec<Device>> {
         // SAFETY: a live enumerator and its collection; each index is below the count.
         unsafe {
@@ -526,7 +547,7 @@ mod core_audio {
                     let id = device_id(&device)?;
                     Some(Device {
                         current: current == Some(id.as_str()),
-                        name: friendly_name(&device),
+                        name: name(&device),
                         id,
                     })
                 })
@@ -687,7 +708,7 @@ mod none {
     use std::time::Duration;
 
     use beekeeper_core::actions::SystemError;
-    use beekeeper_core::panel::{Action, AppSound, Controls, Device};
+    use beekeeper_core::panel::{Action, AppSound, Controls, Device, Mic};
 
     /// The sound's controls need Windows for now: nothing is read.
     #[derive(Debug, Default)]
@@ -737,6 +758,14 @@ mod none {
         }
 
         pub fn audio_outputs(&mut self) -> Result<Vec<Device>, SystemError> {
+            Err(unsupported())
+        }
+
+        pub fn full_outputs(&mut self) -> Result<Vec<Device>, SystemError> {
+            Err(unsupported())
+        }
+
+        pub fn mic(&mut self) -> Result<Mic, SystemError> {
             Err(unsupported())
         }
 

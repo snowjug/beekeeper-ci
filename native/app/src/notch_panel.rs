@@ -2,12 +2,12 @@
 //! that the glass never waits; another reads the weather, which may take seconds.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{Platform, TimerRecord};
 use beekeeper_core::panel::cards::{History, WeatherNow, cards};
-use beekeeper_core::panel::downloads::{self, Downloads};
+use beekeeper_core::panel::downloads;
 use beekeeper_core::panel::timer::{self, Dial};
 use beekeeper_core::panel::weather::{self, PanelWeather};
 use beekeeper_core::panel::{
@@ -15,9 +15,7 @@ use beekeeper_core::panel::{
 };
 use beekeeper_platform::panel::mixer::Mixer;
 use beekeeper_platform::panel::player::Player;
-use beekeeper_platform::panel::programs::{self, Programs};
-use beekeeper_platform::panel::quiet;
-use beekeeper_platform::panel::sensors::Sampler;
+use beekeeper_platform::panel::{PanelUi, programs, quiet};
 use beekeeper_platform::{SystemPlatform, holding};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
@@ -71,7 +69,11 @@ struct Kept {
     weather: Mutex<Weather>,
     /// Why the city typed last was not saved.
     city_problem: Mutex<Option<CityProblem>>,
+    /// What opens, closes and pins the glass when voice asks.
+    glass_ui: OnceLock<GlassUi>,
 }
+
+type GlassUi = Box<dyn Fn(PanelUi) -> bool + Send + Sync>;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -85,8 +87,30 @@ pub fn new(app: &AppHandle) -> Arc<dyn Panel> {
         dial: Mutex::default(),
         weather: Mutex::default(),
         city_problem: Mutex::default(),
+        glass_ui: OnceLock::new(),
     });
+    let ui = app.clone();
+    app.state::<SystemPlatform>()
+        .panel_ui(move |ask| match ask {
+            PanelUi::Lyrics(on) => {
+                let patch = json!({ "notch": { "lyrics": on } });
+                shell::change_settings(&ui, SETTINGS, &patch)
+                    .is_ok_and(|settings| settings["notch"]["lyrics"] == on)
+            }
+            _ => ui
+                .state::<Kept>()
+                .glass_ui
+                .get()
+                .is_some_and(|glass| glass(ask)),
+        });
     Arc::new(Glass(sender))
+}
+
+/// The glass's own answer to voice ("open the controls", "close the panel", "keep it open").
+pub fn glass_ui(app: &AppHandle, ui: impl Fn(PanelUi) -> bool + Send + Sync + 'static) {
+    if let Some(kept) = app.try_state::<Kept>() {
+        let _ = kept.glass_ui.set(Box::new(ui));
+    }
 }
 
 /// A timer of Beekeeper's fired: the panel shows it done.
@@ -196,12 +220,9 @@ struct Looked {
 struct Worker<S> {
     app: AppHandle,
     show: S,
-    sampler: Sampler,
-    programs: Programs,
     mixer: Mixer,
     player: Player,
     history: History,
-    downloads: Option<Downloads>,
     sensors: Sensors,
     page: Option<Page>,
     settings: Value,
@@ -212,22 +233,12 @@ struct Worker<S> {
 
 impl<S: Fn(Snapshot)> Worker<S> {
     fn new(app: AppHandle, show: S) -> Self {
-        let downloads = app
-            .state::<SystemPlatform>()
-            .user_files()
-            .folders
-            .iter()
-            .find(|folder| folder.name.eq_ignore_ascii_case("downloads"))
-            .map(|folder| Downloads::new(folder.path.clone()));
         Worker {
             app,
             show,
-            sampler: Sampler::new(),
-            programs: Programs::new(),
             mixer: Mixer::new(),
             player: Player::new(),
             history: History::default(),
-            downloads,
             sensors: Sensors::default(),
             page: None,
             settings: Value::Null,
@@ -364,7 +375,8 @@ impl<S: Fn(Snapshot)> Worker<S> {
         if !shows && picks.is_empty() {
             return;
         }
-        self.sensors = self.sampler.sample();
+        let platform = self.app.state::<SystemPlatform>();
+        self.sensors = platform.panel_probes().sensors();
         self.history.push(&self.sensors);
         let weather = lock(&self.app.state::<Kept>().weather).now;
         let cards = cards(
@@ -382,9 +394,9 @@ impl<S: Fn(Snapshot)> Worker<S> {
         if self.page == Some(Page::System) {
             let mut system = self.snapshot.system.clone().unwrap_or_default();
             system.sensors = self.sensors.clone();
-            system.disks = self.sampler.disks();
+            system.disks = platform.panel_probes().disks();
             if due(&mut self.looked.programs, PROGRAMS_EVERY) {
-                system.programs = self.programs.busiest(PROGRAMS_SHOWN);
+                system.programs = platform.panel_probes().busiest(PROGRAMS_SHOWN);
             }
             if self.snapshot.system.as_ref() != Some(&system) {
                 self.snapshot.system = Some(system);
@@ -408,15 +420,16 @@ impl<S: Fn(Snapshot)> Worker<S> {
     }
 
     fn downloads(&mut self) {
-        let Some(tracker) = &mut self.downloads else {
-            return;
-        };
         if !due(&mut self.looked.downloads, downloads::EVERY) {
             return;
         }
-        let coming = tracker.sample(Instant::now());
+        let platform = self.app.state::<SystemPlatform>();
+        let Some(folder) = platform.downloads_folder() else {
+            return;
+        };
+        let coming = platform.panel_probes().downloads(folder, false);
         // Taken so that they do not pile up; the glass's drop-down for them comes with its alerts.
-        tracker.arrived();
+        platform.panel_probes().arrived();
         if coming != self.snapshot.downloads {
             self.snapshot.downloads = coming;
             self.changed = true;

@@ -88,6 +88,9 @@ use beekeeper_core::document::{DocumentBytes, ReadLimits, ReadRefusal};
 use beekeeper_core::file_changes::disk::inside;
 use beekeeper_core::file_search::{Files, Folder};
 use beekeeper_core::llm::{self, Provider};
+use beekeeper_core::panel::{
+    Action, AppSound, Device, Download, Media, Mic, Page, Program, Sensors,
+};
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::scroll::engine::Area;
 use beekeeper_core::scroll::service::{Screen, ScrollSystem, picture_shown};
@@ -95,6 +98,11 @@ use beekeeper_core::scroll::stitch::Frame;
 use beekeeper_core::smart::Post;
 use beekeeper_core::studio::Captures;
 use serde_json::Value;
+
+use panel::PanelUi;
+use panel::mixer::Mixer;
+use panel::player::Player;
+use panel::quiet;
 
 pub use clipboard::copy_text;
 pub use files::ChangeFile;
@@ -120,6 +128,8 @@ pub fn picture_of(frame: &Frame) -> Result<Picture, SystemError> {
 /// How long a list of apps serves before it is read again, and how soon one that came short is.
 const APPS_KEPT: Duration = Duration::from_secs(600);
 const APPS_SHORT: Duration = Duration::from_secs(30);
+/// Enough for every program that a question about the busiest could be about.
+const PROGRAMS_LISTED: usize = 256;
 
 struct AppList {
     read: Instant,
@@ -188,6 +198,8 @@ type Models = Box<dyn Fn(&Value) -> Vec<Provider> + Send + Sync>;
 type Pending = Box<dyn Fn(&Value) -> Option<String> + Send + Sync>;
 /// The app's question in a window of the system, with its words and the steps.
 type Ask = Box<dyn Fn(&str, &str) -> bool + Send + Sync>;
+/// What the app's glass does when voice asks; false where it cannot.
+type PanelUiHook = Box<dyn Fn(PanelUi) -> bool + Send + Sync>;
 
 pub struct SystemPlatform {
     /// The app's own data folder.
@@ -221,6 +233,9 @@ pub struct SystemPlatform {
     tools_gate: OnceLock<ToolGate>,
     ask: OnceLock<Ask>,
     hold: OnceLock<StepAside>,
+    /// The notch panel's readings that take two looks.
+    panel: panel::probes::Probes,
+    panel_ui: OnceLock<PanelUiHook>,
 }
 
 /// The most that a file of the saved workflows may weigh.
@@ -275,7 +290,31 @@ impl SystemPlatform {
             tools_gate: OnceLock::new(),
             ask: OnceLock::new(),
             hold: OnceLock::new(),
+            panel: panel::probes::Probes::default(),
+            panel_ui: OnceLock::new(),
         }
+    }
+
+    /// Set once, by the app's glass.
+    pub fn panel_ui(&self, ui: impl Fn(PanelUi) -> bool + Send + Sync + 'static) {
+        let _ = self.panel_ui.set(Box::new(ui));
+    }
+
+    /// The readings that the panel shows, which voice asks for too.
+    pub fn panel_probes(&self) -> &panel::probes::Probes {
+        &self.panel
+    }
+
+    /// The user's Downloads folder.
+    pub fn downloads_folder(&self) -> Option<&Path> {
+        self.user_folders
+            .iter()
+            .find(|folder| folder.name.eq_ignore_ascii_case("downloads"))
+            .map(|folder| folder.path.as_path())
+    }
+
+    fn ask_ui(&self, ask: PanelUi) -> bool {
+        self.panel_ui.get().is_some_and(|ui| ui(ask))
     }
 
     /// The folder set for screenshots in Settings, which Capture Studio saves into before Pictures/Beekeeper.
@@ -1036,6 +1075,124 @@ impl Platform for SystemPlatform {
 
     fn hold_bar(&self, act: &mut dyn FnMut()) {
         self.holding_the_bar(act);
+    }
+
+    fn sensors(&self) -> Result<Sensors, SystemError> {
+        Ok(self.panel.sensors())
+    }
+
+    fn busiest_programs(&self) -> Result<Vec<Program>, SystemError> {
+        Ok(self.panel.busiest(PROGRAMS_LISTED))
+    }
+
+    fn downloads(&self) -> Result<Vec<Download>, SystemError> {
+        let folder = self
+            .downloads_folder()
+            .ok_or_else(|| unsupported("There is no Downloads folder."))?;
+        Ok(self.panel.downloads(folder, true))
+    }
+
+    fn app_sounds(&self) -> Result<Vec<AppSound>, SystemError> {
+        Mixer::new().app_sounds()
+    }
+
+    fn set_app_volume(&self, pid: u32, level: f32) -> Result<(), SystemError> {
+        let mut mixer = Mixer::new();
+        mixer.set_app_volume(pid, level)?;
+        if level > 0.0 {
+            mixer.set_app_muted(pid, false)?;
+        }
+        Ok(())
+    }
+
+    fn set_app_muted(&self, pid: u32, muted: bool) -> Result<(), SystemError> {
+        Mixer::new().set_app_muted(pid, muted)
+    }
+
+    fn audio_outputs(&self) -> Result<Vec<Device>, SystemError> {
+        Mixer::new().full_outputs()
+    }
+
+    fn set_audio_output(&self, id: &str) -> Result<(), SystemError> {
+        Mixer::new().set_output(id)
+    }
+
+    fn mic(&self) -> Result<Mic, SystemError> {
+        Mixer::new().mic()
+    }
+
+    fn set_mic_volume(&self, level: f32) -> Result<(), SystemError> {
+        Mixer::new()
+            .act(&Action::MicVolume(level))
+            .unwrap_or(Ok(()))
+    }
+
+    fn set_mic_muted(&self, muted: bool) -> Result<(), SystemError> {
+        Mixer::new().set_mic_muted(muted)
+    }
+
+    fn media(&self) -> Result<Option<Media>, SystemError> {
+        if cfg!(not(windows)) {
+            return Err(unsupported("The player needs Windows for now."));
+        }
+        // As in a private session: nothing of the song is sent to lrclib.net.
+        Ok(Player::new().sample(false, true))
+    }
+
+    fn seek_media(&self, to: f32) -> Result<(), SystemError> {
+        Player::new().act(&Action::Seek(to)).unwrap_or(Ok(()))
+    }
+
+    fn open_player(&self) -> Result<(), SystemError> {
+        let mut player = Player::new();
+        // The player to open is the one that a look finds.
+        let _ = player.sample(false, true);
+        player.act(&Action::OpenPlayer).unwrap_or(Ok(()))
+    }
+
+    fn stay_awake(&self) -> Result<bool, SystemError> {
+        Ok(quiet::switches().stay_awake())
+    }
+
+    fn set_stay_awake(&self, on: bool) -> Result<(), SystemError> {
+        quiet::switches().set_stay_awake(on)
+    }
+
+    fn night_light(&self) -> Result<Option<bool>, SystemError> {
+        Ok(quiet::night_light())
+    }
+
+    fn set_night_light(&self, on: bool) -> Result<(), SystemError> {
+        quiet::set_night_light(on)
+    }
+
+    fn do_not_disturb(&self) -> Result<bool, SystemError> {
+        Ok(quiet::switches().do_not_disturb())
+    }
+
+    fn set_do_not_disturb(&self, on: bool) -> Result<(), SystemError> {
+        quiet::switches().set_do_not_disturb(on);
+        Ok(())
+    }
+
+    fn snip_screen(&self) -> Result<(), SystemError> {
+        quiet::snip()
+    }
+
+    fn show_panel(&self, page: Page) -> bool {
+        self.ask_ui(PanelUi::Show(page))
+    }
+
+    fn close_panel(&self) -> bool {
+        self.ask_ui(PanelUi::Close)
+    }
+
+    fn pin_panel(&self, pinned: bool) -> bool {
+        self.ask_ui(PanelUi::Pin(pinned))
+    }
+
+    fn set_lyrics(&self, on: bool) -> bool {
+        self.ask_ui(PanelUi::Lyrics(on))
     }
 }
 
