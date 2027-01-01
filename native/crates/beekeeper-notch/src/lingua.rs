@@ -69,6 +69,7 @@ fn inglese(it: &str) -> Option<&'static str> {
         "Agenti" => "Agents",
         "Uscita audio" => "Sound output",
         "Non c'è" => "None",
+        "Non supportata" => "Unsupported",
         "Spento" => "Off",
         "Acceso" => "On",
         "Microfono" => "Mic",

@@ -338,7 +338,8 @@ impl Renderer {
         self.testo(
             testo,
             D2D_RECT_F {
-                left: fine - 44.0,
+                // Room for a word, as "Unsupported"; the text ends at `fine`.
+                left: fine - 96.0,
                 right: fine,
                 ..q
             },
@@ -1896,6 +1897,11 @@ impl Renderer {
         let presa = r(sx + 24.0, y + PASSO, w - 48.0, H);
         if d.config.luminosita {
             let b = m.bright_bar.pos.clamp(0.0, 1.0);
+            let scritta = if d.brightness.available {
+                format!("{}", (b * 100.0).round() as i32)
+            } else {
+                tr("Non supportata").to_string()
+            };
             self.cursore_spesso(
                 q,
                 b,
@@ -1903,7 +1909,7 @@ impl Renderer {
                 m.bright_swell.pos,
                 hov(HitId::CcBrightSlider),
                 if b < 0.5 { "sun-dim" } else { "sun" },
-                &format!("{}", (b * 100.0).round() as i32),
+                &scritta,
             );
             self.zona(ok, q, HitId::CcBrightSlider);
             if ok {

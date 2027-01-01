@@ -237,8 +237,8 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 - [ ] T46 · Sliders stretch past the ends like rubber (9×(1-e^(-x/45))px, max 9), thinning; swell 1.5px while held; drag spring .16/1.0, release .42/.5, value spring k480 c34 · `src/main.rs:1250`
 - [ ] T47 · Slider drags capture the mouse; losing capture snaps back; values apply live while dragging · `src/main.rs:2122`
 - [ ] T48 · Second slider is mic level (default): drag sets it (unmutes), 0 and slashed icon when muted or absent; no mute zone here · `src/pannelli.rs:1017`
-- [ ] T49 · A setting swaps it for brightness (sun-dim icon under 50%) of the notch's monitor; wheel over that card steps brightness ±4% · `src/pannelli.rs:1008`
-- [ ] T50 · DDC/CI only while the brightness slider is chosen; writes at most every 45ms, re-read every 15s, reopened after sleep, follows the notch between screens · `src/brightness.rs:106` · fix: read before first write (can jump to 54%); say unsupported, not a fake 85%
+- [ ] T49 · A setting swaps it for brightness (sun-dim icon under 50%) of the notch's monitor; wheel over that card steps brightness ±4% · `src/pannelli.rs:1008` · copied
+- [ ] T50 · DDC/CI only while the brightness slider is chosen; writes at most every 45ms, re-read every 15s, reopened after sleep, follows the notch between screens · `src/brightness.rs:106` · fix: read before first write (can jump to 54%); say unsupported, not a fake 85% · copied; a screen without DDC/CI gets the laptop panel's WMI brightness
 - [ ] T51 · Output tile: icon from name (monitor, controller, speaker, headphones), short name, "Audio output"; click makes the next device default (all 3 roles) · `src/pannelli.rs:1029`
 - [ ] T52 · Device names: "Speakers (PRO X 2)" becomes "PRO X 2", else the part before the brackets; strips " Wireless Controller", " High Definition Audio", " Audio" · `src/audio.rs:141`
 - [ ] T53 · Round r16 button on the output tile swaps Controls for the mixer (14px slide + crossfade, spring .32/.75 open, .26/1 close); X closes; stays open after collapse · `src/pannelli.rs:946`

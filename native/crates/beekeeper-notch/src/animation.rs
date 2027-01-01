@@ -1473,7 +1473,7 @@ impl MotionState {
             self.bright_bar.snap(if data.brightness.available {
                 data.brightness.level.clamp(0.0, 1.0)
             } else {
-                0.85
+                0.0
             });
             self.mic_bar.snap(if data.mic.available && !data.mic.muted {
                 data.mic.volume.clamp(0.0, 1.0)
@@ -1852,7 +1852,7 @@ impl MotionState {
         let target_bright = bright_override.unwrap_or(if data.brightness.available {
             data.brightness.level.clamp(0.0, 1.0)
         } else {
-            0.85
+            0.0
         });
         self.bright_bar.set_target(target_bright);
         self.bright_swell

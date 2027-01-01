@@ -2266,7 +2266,9 @@ impl UiState {
                 }
             }
             DragMode::Brightness => {
-                if let Some(r) = self.renderer.cc_bright_slider_rect {
+                // Only a level that was read is changed.
+                let known = blocca(&self.data).brightness.available;
+                if let Some(r) = self.renderer.cc_bright_slider_rect.filter(|_| known) {
                     self.tendi(1, x_dip, r, 24.0, commit);
                     self.bright_override = (!commit).then(|| quota(r));
                     self.agisci(Action::Brightness(quota(r)));
@@ -2412,8 +2414,14 @@ impl UiState {
                 .cc_bright_card_rect
                 .is_some_and(|r| mx >= r.left && mx <= r.right && my >= r.top && my <= r.bottom)
         {
-            let v = (blocca(&self.data).brightness.level + tacche * 0.04).clamp(0.0, 1.0);
-            self.agisci(Action::Brightness(v));
+            // Only from a level that was read: a step from a made-up one would jump the screen there.
+            let (known, level) = {
+                let d = blocca(&self.data);
+                (d.brightness.available, d.brightness.level)
+            };
+            if known {
+                self.agisci(Action::Brightness((level + tacche * 0.04).clamp(0.0, 1.0)));
+            }
         } else if !aperto || matches!(self.tab, ActiveTab::ControlCenter | ActiveTab::Media) {
             let lista = aperto && self.mixer_open && self.tab == ActiveTab::ControlCenter;
             if !(lista && self.scorri_mixer(mx, tacche)) {

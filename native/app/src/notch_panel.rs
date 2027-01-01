@@ -21,7 +21,7 @@ use beekeeper_notch::{Notch, view};
 use beekeeper_platform::panel::limits::{Places, Reader};
 use beekeeper_platform::panel::mixer::Mixer;
 use beekeeper_platform::panel::player::Player;
-use beekeeper_platform::panel::{PanelUi, programs, quiet};
+use beekeeper_platform::panel::{PanelUi, ddc, programs, quiet};
 use beekeeper_platform::{SystemPlatform, holding};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
@@ -56,6 +56,15 @@ const USAGE_ALERTS: u64 = 0x0E02 << 48;
 enum Job {
     Act(Action),
     Showing(Option<Page>),
+}
+
+/// How the brightness of the glass's screen was read, and so is set.
+#[derive(Clone, Copy)]
+enum Dimmer {
+    /// Over DDC/CI, on the monitor that the glass is on.
+    Ddc,
+    /// A laptop's panel, through Windows (WMI).
+    Panel,
 }
 
 struct Glass(Sender<Job>);
@@ -416,6 +425,10 @@ struct Worker {
     looked: Looked,
     snapshot: Snapshot,
     changed: bool,
+    /// How the brightness shown is set; None while it is unknown, and then nothing is written.
+    dimmer: Option<Dimmer>,
+    /// The monitor that the glass was on when its brightness was last looked for (`ddc::screen`).
+    screen: isize,
     /// The notices shown so far.
     notices: u64,
     /// The AI limits as the glass last had them.
@@ -443,6 +456,8 @@ impl Worker {
             looked: Looked::default(),
             snapshot: Snapshot::default(),
             changed: true,
+            dimmer: None,
+            screen: 0,
             notices: 0,
             usage: Vec::new(),
             warned: 0,
@@ -638,18 +653,18 @@ impl Worker {
         // The second slider is the microphone's unless the settings choose the screen's brightness, which is then asked
         // of the monitor, and that takes a while.
         if self.settings["notch"]["brightnessSlider"] != true {
-            controls.brightness = None;
-        } else if due(&mut self.looked.brightness, BRIGHTNESS_EVERY) {
-            let read = self.app.state::<SystemPlatform>().brightness();
-            match &read {
-                Err(error) => log::why("brightness", &error.message),
-                Ok(None) => log::why("brightness", "this screen's brightness cannot be set"),
-                Ok(Some(_)) => {}
+            (controls.brightness, self.dimmer, self.looked.brightness) = (None, None, None);
+        } else {
+            let screen = ddc::screen(self.notch.window());
+            if screen != self.screen {
+                // Another screen has another brightness: unknown until it is read, at the next look.
+                self.screen = screen;
+                (controls.brightness, self.dimmer, self.looked.brightness) = (None, None, None);
+            } else if due(&mut self.looked.brightness, BRIGHTNESS_EVERY) {
+                let read = self.read_brightness();
+                self.dimmer = read.map(|(dimmer, _)| dimmer);
+                controls.brightness = read.map(|(_, percent)| f32::from(percent) / 100.0);
             }
-            controls.brightness = read
-                .ok()
-                .flatten()
-                .map(|percent| f32::from(percent) / 100.0);
         }
         if self.page == Some(Page::Controls) && due(&mut self.looked.night_light, NIGHT_LIGHT_EVERY)
         {
@@ -658,6 +673,25 @@ impl Worker {
         let switches = quiet::switches();
         controls.do_not_disturb = switches.do_not_disturb();
         controls.stay_awake = switches.stay_awake();
+    }
+
+    /// The brightness of the glass's screen: over DDC/CI of the monitor that the glass is on, else a laptop panel's
+    /// through Windows. None where neither tells it, and `notch.log` says why, once.
+    fn read_brightness(&self) -> Option<(Dimmer, u8)> {
+        match ddc::get(self.notch.window()) {
+            Ok(Some(percent)) => return Some((Dimmer::Ddc, percent)),
+            Ok(None) => {}
+            Err(error) => log::why("brightness", &error.message),
+        }
+        match self.app.state::<SystemPlatform>().brightness() {
+            Ok(Some(percent)) => return Some((Dimmer::Panel, percent)),
+            Ok(None) => log::why(
+                "brightness",
+                "unsupported: the monitor takes no DDC/CI, and Windows dims no panel here",
+            ),
+            Err(error) => log::why("brightness", &error.message),
+        }
+        None
     }
 
     /// The picks, the header's temperatures and the System page.
@@ -851,7 +885,13 @@ impl Worker {
             | Action::TimerAddMinute => self.change_timer(&action),
             Action::Brightness(to) => {
                 let percent = (to.clamp(0.0, 1.0) * 100.0).round() as u8;
-                match platform.set_brightness(percent) {
+                // Set the way it was read: before that nothing is written, so no step starts from a made-up level.
+                let set = match self.dimmer {
+                    Some(Dimmer::Ddc) => ddc::set(self.notch.window(), percent),
+                    Some(Dimmer::Panel) => platform.set_brightness(percent),
+                    None => return,
+                };
+                match set {
                     Ok(percent) => {
                         if let Some(controls) = &mut self.snapshot.controls {
                             controls.brightness = Some(f32::from(percent) / 100.0);
