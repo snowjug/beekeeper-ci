@@ -2,6 +2,7 @@
 
 use std::sync::PoisonError;
 
+use beekeeper_core::actions::Platform as _;
 use beekeeper_core::bar::HideReason;
 use beekeeper_core::commands::awaits_answer;
 use beekeeper_core::dictation::controller::Cancel;
@@ -372,6 +373,10 @@ pub fn ipc(
                 doctor::private_changed(&app);
                 guardian_page::private_changed(&app, on);
                 workflows_page::changed(&app);
+                // The notch's clipboard history is not shown while it is not kept.
+                if let Some(clips) = app.state::<SystemPlatform>().clipboard_history() {
+                    clips.refresh();
+                }
             }
             // The bar's lock and the settings' switch agree.
             let state = json!({ "privateSession": on });

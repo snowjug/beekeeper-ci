@@ -220,7 +220,8 @@ pub fn open(target: &Open) -> bool {
         | Open::Clipboard
         | Open::Update
         | Open::ShelfBack
-        | Open::NotificationsBack => false,
+        | Open::NotificationsBack
+        | Open::ClipboardBack => false,
     }
 }
 

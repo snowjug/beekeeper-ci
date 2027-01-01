@@ -1,6 +1,6 @@
 //! The files that wait on the notch's shelf: only where they are, nothing is moved. What has no place on the disk, or is
-//! about to lose it (pictures of a browser, attachments, files of an open archive), is copied into a temporary folder of
-//! Beekeeper's and marked as from the internet.
+//! about to lose it (pictures of a browser, attachments, files of an open archive), is copied into a folder of
+//! Beekeeper's data and marked as from the internet.
 //! Ported from LiquidNotch (MIT, Copyright (c) 2026 Heska99).
 
 use std::io::Read as _;
@@ -55,9 +55,15 @@ pub fn may_open(path: &Path, folder: bool) -> bool {
     }
 }
 
-/// Where the copies go: `Beekeeper\shelf` in the temporary folder.
-pub fn copies_folder() -> PathBuf {
-    std::env::temp_dir().join("Beekeeper").join("shelf")
+/// Whether `path` is inside `folder`, however each is spelt: Windows may give the temporary folder in 8.3 names
+/// (`RUNNER~1`) while what is dragged comes with long ones, which LiquidNotch takes for another folder and so loses.
+fn within(path: &Path, folder: &Path) -> bool {
+    let full = |path: &Path| {
+        let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let real = real.to_string_lossy().to_lowercase();
+        PathBuf::from(real.strip_prefix(r"\\?\").unwrap_or(&real))
+    };
+    full(path).starts_with(full(folder))
 }
 
 /// A new folder of its own under `copies`, so that nothing is written over.
@@ -174,9 +180,9 @@ struct Shared {
 }
 
 impl Shelf {
-    /// The shelf whose paths are kept in `file`, with its copies in `copies` (`copies_folder`); the files of `temporary`,
-    /// the PC's temporary folder, are copied there. Copies that are off the shelf go after a day. It reads the disk: not
-    /// on a window's thread.
+    /// The shelf whose paths are kept in `file`, with its copies in `copies`; the files of `temporary`, the PC's
+    /// temporary folder, are copied there. Copies that are off the shelf go after a day. It reads the disk: not on a
+    /// window's thread.
     pub fn open(file: PathBuf, copies: PathBuf, temporary: PathBuf) -> Self {
         let paths: Vec<PathBuf> = std::fs::read_to_string(&file)
             .ok()
@@ -346,16 +352,12 @@ impl Shelf {
     /// from the internet, as LiquidNotch marks its copies; any other path as it is. None while a big one is copied on a
     /// thread of its own, which then adds it.
     fn secured(&self, path: &Path) -> Option<PathBuf> {
-        let under = |folder: &Path| {
-            let lower = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
-            lower(path).starts_with(lower(folder))
-        };
         let size = std::fs::metadata(path)
             .ok()
             .filter(|file| file.is_file())
             .map(|file| file.len())
             .filter(|&size| size <= MAX_COPY_BYTES)
-            .filter(|_| under(&self.temporary) && !under(&self.copies));
+            .filter(|_| within(path, &self.temporary) && !within(path, &self.copies));
         let Some(size) = size else {
             return Some(path.to_path_buf());
         };

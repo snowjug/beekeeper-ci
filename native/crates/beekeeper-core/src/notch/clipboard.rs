@@ -16,6 +16,9 @@ pub const MAX_PICTURE_BYTES: usize = 96 * 1024 * 1024;
 const THUMBNAIL_SIDE: f32 = 260.0;
 /// This long after a list, its numbers still name what it showed.
 const LISTED_MS: i64 = 10 * 60 * 1000;
+/// A panel's "clear all" can be undone this long (LiquidNotch has no way back); the next copy after it forgets what it
+/// took off.
+const UNDO_MS: i64 = 2 * 60 * 1000;
 
 /// A copy that holds one of these formats is left alone: password managers set them.
 pub const SECRET_FORMATS: [&str; 2] = [
@@ -157,11 +160,20 @@ pub struct History {
     last_id: u64,
     /// The ids of the list that a request showed last, in its order, and when.
     listed: (Vec<u64>, i64),
+    /// What the last `set_aside` took off, and when.
+    aside: Option<(Vec<Entry>, i64)>,
 }
 
 impl History {
     /// Keeps a copy; one that is there already comes back to the top.
     pub fn keep(&mut self, content: Content, now: i64) {
+        if self
+            .aside
+            .as_ref()
+            .is_some_and(|(_, at)| now - at > UNDO_MS)
+        {
+            self.aside = None;
+        }
         let there = |entry: &Entry| entry.content.same(&content);
         if let Some(at) = self.entries.iter().position(there) {
             let mut entry = self.entries.remove(at);
@@ -181,6 +193,11 @@ impl History {
             at: now,
         };
         self.entries.insert(0, entry);
+        self.trim();
+    }
+
+    /// The oldest leave beyond `MAX_ENTRIES`, and the oldest pictures beyond `MAX_PICTURE_BYTES`.
+    fn trim(&mut self) {
         self.entries.truncate(MAX_ENTRIES);
         let mut weight = 0;
         self.entries.retain(|entry| {
@@ -204,10 +221,41 @@ impl History {
         self.entries.len() < before
     }
 
-    /// Forgets everything: how many there were.
+    /// Forgets everything, for good: how many there were.
     pub fn clear(&mut self) -> usize {
         self.listed = Default::default();
+        self.aside = None;
         std::mem::take(&mut self.entries).len()
+    }
+
+    /// Takes everything off, to be brought back for a while with `restore`: how many there were.
+    pub fn set_aside(&mut self, now: i64) -> usize {
+        let entries = std::mem::take(&mut self.entries);
+        let count = entries.len();
+        if count > 0 {
+            self.listed = Default::default();
+            self.aside = Some((entries, now));
+        }
+        count
+    }
+
+    /// Brings back what `set_aside` took off, below what was copied since: how many.
+    pub fn restore(&mut self, now: i64) -> usize {
+        let Some((entries, at)) = self.aside.take() else {
+            return 0;
+        };
+        if now - at > UNDO_MS {
+            return 0;
+        }
+        let before = self.entries.len();
+        for entry in entries {
+            let there = |other: &Entry| other.content.same(&entry.content);
+            if !self.entries.iter().any(there) {
+                self.entries.push(entry);
+            }
+        }
+        self.trim();
+        self.entries.len() - before
     }
 
     /// The copies whose text holds every word of `query`, the newest first; all of them for no words.
@@ -306,13 +354,39 @@ impl Clips {
         removed
     }
 
-    /// Forgets everything: how many there were.
+    /// Forgets everything, for good: how many there were.
     pub fn clear(&self) -> usize {
         let count = self.history().clear();
         if count > 0 {
             self.tell();
         }
         count
+    }
+
+    /// The panel's "clear all", which `restore` undoes for a while: how many there were.
+    pub fn set_aside(&self, now: i64) -> usize {
+        let count = self.history().set_aside(now);
+        if count > 0 {
+            self.tell();
+        }
+        count
+    }
+
+    /// Undoes `set_aside`, while copies are kept: how many came back.
+    pub fn restore(&self, now: i64) -> usize {
+        if self.keeping() != Keeping::On {
+            return 0;
+        }
+        let count = self.history().restore(now);
+        if count > 0 {
+            self.tell();
+        }
+        count
+    }
+
+    /// Shows it again: a private session began or ended, which hides what is kept or shows it.
+    pub fn refresh(&self) {
+        self.tell();
     }
 
     /// The history itself, for a request; the panel is not told of what is done with it.
@@ -479,6 +553,31 @@ mod tests {
         assert!(clips.entries().is_empty());
         state.store(0, Ordering::SeqCst);
         assert!(clips.entries().is_empty(), "forgotten");
+    }
+
+    #[test]
+    fn a_clear_all_of_the_panel_can_be_undone_for_a_while() {
+        let clips = Clips::new(|| Keeping::On);
+        clips.keep(text("one"), 0);
+        clips.keep(picture(1), 0);
+        clips.keep(text("two"), 0);
+        assert_eq!(clips.set_aside(0), 3);
+        assert!(clips.entries().is_empty());
+        // What was copied since stays on top, and once.
+        clips.keep(text("one"), 1);
+        assert_eq!(clips.restore(2), 2);
+        let shown: Vec<_> = clips.entries().iter().map(|e| e.preview.clone()).collect();
+        assert_eq!(
+            shown.iter().map(|p| &**p).collect::<Vec<_>>(),
+            ["one", "two", "1 × 1"]
+        );
+        assert_eq!(clips.restore(2), 0, "once");
+        clips.set_aside(0);
+        assert_eq!(clips.restore(UNDO_MS + 1), 0, "too late");
+        clips.keep(text("three"), 0);
+        clips.set_aside(0);
+        clips.clear();
+        assert_eq!(clips.restore(1), 0, "a clear by voice is for good");
     }
 
     #[test]
