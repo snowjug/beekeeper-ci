@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use beekeeper_core::actions::Platform;
+use beekeeper_core::cloud_speech::ON_THIS_PC;
 use beekeeper_core::packs::Packs;
 use beekeeper_core::speech::{
     LISTENING_PACK, Pack, SpeakRequest, Told, catalog, listening_catalog, pack_asked, voice_sid,
@@ -16,6 +17,7 @@ use beekeeper_speech::sherpa::LIBRARY_NAME;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
+use crate::cloud;
 use crate::shell::{self, Shell};
 
 /// How often idle models are looked for, at most.
@@ -230,7 +232,16 @@ fn preferred(settings: &Value) -> String {
 }
 
 /// `speech:synthesize`: the audio after its description, as ui/bridge.js takes them apart, and whether there is any.
-pub fn synthesize(app: &AppHandle, request: &SpeakRequest) -> Result<(Vec<u8>, bool), String> {
+/// `bar`: asked by the bar, whose replies alone Azure's voice says.
+pub fn synthesize(
+    app: &AppHandle,
+    request: &SpeakRequest,
+    bar: bool,
+) -> Result<(Vec<u8>, bool), String> {
+    if let Some(said) = cloud::synthesize(app, request, bar) {
+        let (about, audio) = said?;
+        return answered(&about, &audio);
+    }
     let settings = app.state::<Shell>().settings();
     let voice = request
         .voice
@@ -250,17 +261,53 @@ pub fn synthesize(app: &AppHandle, request: &SpeakRequest) -> Result<(Vec<u8>, b
     )?;
     let about = json!({ "format": "f32", "sampleRate": spoken.sample_rate,
         "durationMs": spoken.duration_ms, "engine": "natural", "lang": spoken.lang,
-        "elapsedMs": spoken.elapsed_ms })
-    .to_string();
-    let length = u32::try_from(about.len()).map_err(|_| "Too much to say")?;
-    let mut answer = Vec::with_capacity(4 + about.len() + spoken.samples.len() * 4);
-    answer.extend(length.to_le_bytes());
-    answer.extend(about.as_bytes());
-    answer.extend(spoken.samples.iter().flat_map(|s| s.to_le_bytes()));
-    Ok((answer, !spoken.samples.is_empty()))
+        "elapsedMs": spoken.elapsed_ms });
+    let audio: Vec<u8> = spoken
+        .samples
+        .iter()
+        .flat_map(|s| s.to_le_bytes())
+        .collect();
+    answered(&about, &audio)
 }
 
-/// `speech:transcribe`, unless the microphone is switched off (GU-01), whatever the page does.
+/// The length of the description, the description and the audio.
+fn answered(about: &Value, audio: &[u8]) -> Result<(Vec<u8>, bool), String> {
+    let about = about.to_string();
+    let length = u32::try_from(about.len()).map_err(|_| "Too much to say")?;
+    let mut answer = Vec::with_capacity(4 + about.len() + audio.len());
+    answer.extend(length.to_le_bytes());
+    answer.extend(about.as_bytes());
+    answer.extend(audio);
+    Ok((answer, !audio.is_empty()))
+}
+
+const MICROPHONE_OFF: &str = "The microphone is off in Settings > Guardian.";
+
+/// `speech:transcribe` of the bar: read by Azure Speech where the settings choose it, as the Electron app's bar does;
+/// on this PC where Azure can't be reached, which is said with the words.
+pub fn transcribe_bar(
+    app: &AppHandle,
+    samples: &[f32],
+    language: Option<&str>,
+) -> Result<Value, String> {
+    if app.state::<Shell>().settings()["voice"]["microphoneAllowed"] == false {
+        return Err(MICROPHONE_OFF.to_string());
+    }
+    match cloud::transcribe(app, samples) {
+        Some(Ok(heard)) => Ok(heard),
+        Some(Err(why)) if app.state::<Speech>().hears() => {
+            eprintln!("{why}");
+            let mut heard = transcribe(app, samples, language)?;
+            heard["notice"] = ON_THIS_PC.into();
+            Ok(heard)
+        }
+        Some(Err(why)) => Err(why),
+        None => transcribe(app, samples, language),
+    }
+}
+
+/// `speech:transcribe` on this PC (dictation's too), unless the microphone is switched off (GU-01), whatever the page
+/// does.
 pub fn transcribe(
     app: &AppHandle,
     samples: &[f32],
@@ -268,7 +315,7 @@ pub fn transcribe(
 ) -> Result<Value, String> {
     let settings = app.state::<Shell>().settings();
     if settings["voice"]["microphoneAllowed"] == false {
-        return Err("The microphone is off in Settings > Guardian.".to_string());
+        return Err(MICROPHONE_OFF.to_string());
     }
     let language = language
         .or_else(|| settings["voice"]["language"].as_str())

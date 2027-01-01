@@ -1,4 +1,5 @@
 import { SettingRow, SettingsGroup, ToggleRow } from '@renderer/components/forms';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useSetter, useView } from '../../context';
 import { speechFieldsSet } from '../../lib/azure';
 import { validateSpeechRegion } from '../../lib/validation';
@@ -37,7 +38,15 @@ export function AzureSpeechCard() {
           onCommit={(region) => setAi('speechRegion', region)}
         />
       </SettingRow>
-      <SettingRow stacked label="API key" description="Stored encrypted. Never shown again.">
+      <SettingRow
+        stacked
+        label="API key"
+        description={
+          inNativeApp()
+            ? 'Kept on this PC. Never shown again.'
+            : 'Stored encrypted. Never shown again.'
+        }
+      >
         <SecretField name="speech" label="Azure Speech API key" hint={secrets.speechKey} />
       </SettingRow>
       <ConnectionTest

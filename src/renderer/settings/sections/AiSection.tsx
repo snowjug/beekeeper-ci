@@ -30,7 +30,7 @@ const TASK_SETTINGS = [
   'guardianReviewRequired',
 ] as const;
 
-/** The Rust app: what answers beyond the built-in commands, set up in one step. */
+/** The Rust app: what answers beyond the built-in commands, set up in one step, and Azure Speech. */
 function NativeAiSection() {
   const { bridge } = useController();
   const llm = useMemo<LlmBridge>(
@@ -54,6 +54,7 @@ function NativeAiSection() {
           <SmartSetup setup={setup} />
         </div>
       </SettingsGroup>
+      <AzureSpeechCard />
     </SectionPage>
   );
 }

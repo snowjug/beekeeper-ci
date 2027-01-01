@@ -149,10 +149,10 @@ impl HideReason {
 }
 
 /// Whether the page may say a reply in a voice of its own, of which only its word tells: the system's, chosen or in
-/// place of a natural voice that is not there, as it picks one (`resolveEngines`). This app has no key of Azure's or
-/// ElevenLabs', so a saved choice of either is said in the natural voice.
-pub fn own_voice(voice: &Value, natural: bool) -> bool {
-    voice["ttsEnabled"] != false && (voice["ttsEngine"] == "system" || !natural)
+/// place of a voice that the app can't make, as it picks one (`resolveEngines`). `app_speaks`: the app makes the audio
+/// of a reply, in the natural voice or a cloud voice that is set up.
+pub fn own_voice(voice: &Value, app_speaks: bool) -> bool {
+    voice["ttsEnabled"] != false && (voice["ttsEngine"] == "system" || !app_speaks)
 }
 
 /// A request or a synthesis being worked on for the page, as `Bar::request_started` or `synthesis_started` gives it to

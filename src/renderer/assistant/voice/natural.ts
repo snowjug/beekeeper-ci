@@ -7,6 +7,8 @@ export interface NaturalSpeakOptions {
   onStart: () => void;
   onBoundary: () => void;
   onEnd: () => void;
+  /** One request a sentence, whatever its languages (Azure's voice in the Rust app). */
+  bySentence?: boolean;
 }
 
 /** How many sentences are synthesised ahead of the one that is playing. */
@@ -54,7 +56,9 @@ export class NaturalSpeaker {
    */
   async speak(text: string, options: NaturalSpeakOptions): Promise<void> {
     this.cancel();
-    const chunks = speechChunks(text);
+    const bySentence = options.bySentence === true;
+    // Forcing one language leaves a sentence whole.
+    const chunks = speechChunks(text, bySentence ? { forceLang: 'en' } : {});
     if (chunks.length === 0) return;
 
     const generation = ++this.generation;
@@ -65,7 +69,7 @@ export class NaturalSpeaker {
       if (!chunk) return undefined;
       pending[index] ??= this.bridge.invoke('speech:synthesize', {
         text: chunk.text,
-        lang: chunk.lang,
+        lang: bySentence ? 'auto' : chunk.lang,
       });
       return pending[index];
     };

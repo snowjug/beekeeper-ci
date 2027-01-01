@@ -1838,10 +1838,12 @@ architecture is built around "renderers cannot do anything the main process has 
 A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. A release adds its own installer, apart from
 the Electron app's (`native/PARITY.md`). Its boundary:
 
-- The keys of your models are kept by the system (Windows Credential Manager, the macOS Keychain, else a file that only
-  you can read), each with the origin of the address it was saved for, and sent only there. On its first start a release
-  build opens the Electron app's saved model keys with Windows (DPAPI, then AES-256-GCM as Electron's `safeStorage`
-  seals them), reading `secrets.json` and `Local State` and writing neither.
+- The keys of your models, of Azure Speech and of ElevenLabs are kept by the system (Windows Credential Manager, the
+  macOS Keychain, else a file that only you can read), each with the origin of the address it was saved for, and sent
+  only there (an Azure Speech key is saved for its region's `api.cognitive.microsoft.com` address, and goes to that
+  region's Azure Speech hosts alone). On its first start a release build opens the Electron app's saved model and speech
+  keys with Windows (DPAPI, then AES-256-GCM as Electron's `safeStorage` seals them), reading `secrets.json` and
+  `Local State` and writing neither.
 - The page calls one command, which checks the channel against the window's role with the same table as the Electron app
   and refuses channels that are not ported. It does not run the zod schemas: each handler reads only the fields that it
   uses, and `app:log` keeps the schema's bounds and writes only a failure's listed words.
@@ -1854,9 +1856,11 @@ the Electron app's (`native/PARITY.md`). Its boundary:
 - The settings window is the most privileged page: like the Electron app's, it may change any setting but what only the
   app sets (`settingsWrites.ts`, checked in Rust with `settings:update`, which only it and the first-run screen may
   call), the global shortcuts (`hotkeys:set`), the start at sign-in, the private session, and clear the history and the
-  notes. No other page can change a setting but the first-run screen, which changes only its voice choices and, through
-  the setup of the smart answers (`llm:use`, `llm:act`, which the settings window has too), the model that answers, a
-  key for it and whether it may do what is asked, asking about each step or only the risky ones (never more).
+  notes. Only it saves, removes and tests the Azure Speech and ElevenLabs keys (`ai:setKey`, `ai:clearKey`, `ai:test`);
+  a page is given only their masked hint, or whether they are saved. No other page can change a setting but the first-run
+  screen, which changes only its voice choices and, through the setup of the smart answers (`llm:use`, `llm:act`, which
+  the settings window has too), the model that answers, a key for it and whether it may do what is asked, asking about
+  each step or only the risky ones (never more).
 - It reads the Electron app's settings file and the speech models that it downloaded. It writes the settings file only
   for its settings window, its first-run screen (`settings:update` and `onboarding:finish`) and its tray's switches, with
   the app's checks of each value, the whole file replaced at once, keeping what it does not know: never while another
@@ -1882,9 +1886,14 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   answers only with a random key of that run, which it is given in its environment, not on its command line. Its log is
   read for that port and never kept. It ends with the app (on Windows, also when the app crashes), and stops at once
   when the setup chooses something else.
-- Speech runs on this PC: sherpa-onnx (2.0.1, loaded from beside the program or `BEEKEEPER_SHERPA_LIB`) with the packs
+- On this PC, speech runs in sherpa-onnx (2.0.1, loaded from beside the program or `BEEKEEPER_SHERPA_LIB`) with the packs
   that it or the Electron app downloaded and checked. A page's recording is taken only while the microphone is allowed,
   at most a minute of it, and is not kept or written anywhere.
+- Cloud speech is used only where it is chosen, as in the Electron app: Azure Speech (with "Use Azure Speech" on) hears
+  the bar's recordings, never dictation's, and says the bar's replies; ElevenLabs says replies and what is read aloud. The
+  app sends them itself, over https alone with the system's certificates, to `api.elevenlabs.io` or the region's
+  `tts.speech.microsoft.com` and `stt.speech.microsoft.com` (and `api.cognitive.microsoft.com` to test the key), with no
+  redirect followed, so that a key goes to its service and nowhere else; the pages get audio and words, never a key.
 - A page is given the microphone only while it is allowed and you see it listen: the bar while it is shown, the
   dictation pill while a dictation records, and the microphone tests of the first-run screen and the settings; never a
   camera or the screen. The pill is kept ready, hidden, and its page is loaded anew after each dictation that recorded,

@@ -14,6 +14,9 @@ import {
 
 /** What the Rust app answers to the settings window (native/app/src/bridge.rs and ask.rs). */
 const ANSWERED = new Set([
+  'ai:clearKey',
+  'ai:setKey',
+  'ai:test',
   'app:copyText',
   'app:info',
   'app:log',
