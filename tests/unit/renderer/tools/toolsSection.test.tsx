@@ -94,14 +94,18 @@ describe('Settings > Tools', () => {
     await user.click(screen.getByRole('switch', { name: 'Meetings and daily routines' }));
     await user.click(screen.getByRole('switch', { name: 'Start workspaces' }));
     await user.click(screen.getByRole('switch', { name: 'Search my notes' }));
+    await user.click(screen.getByRole('switch', { name: 'Summarize documents' }));
+    await user.click(screen.getByRole('switch', { name: 'Remember what I copy' }));
     expect(h.inputsOf('settings:update')).toEqual([
       { tools: { focus: true } },
       { tools: { routines: true } },
       { tools: { workspaces: true } },
       { tools: { searchNotes: true } },
+      { tools: { summaries: true } },
+      { tools: { clipboardHistory: true } },
     ]);
     expect(screen.getByText(/no AI model is given any of it/)).toBeInTheDocument();
-    expect(screen.queryByText(/In a task/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/In a task|[Aa] task can/)).not.toBeInTheDocument();
     h.stop();
   });
 
