@@ -2449,7 +2449,10 @@ impl UiState {
         let totale = self.resto + tacche;
         self.resto = totale.fract();
         let da = &mut self.motion.mixer_da[usize::from(app)];
-        *da = (*da).min(n - 3).saturating_add_signed(-(totale.trunc() as isize)).min(n - 3);
+        *da = (*da)
+            .min(n - 3)
+            .saturating_add_signed(-(totale.trunc() as isize))
+            .min(n - 3);
         true
     }
 
