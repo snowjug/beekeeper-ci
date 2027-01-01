@@ -232,7 +232,8 @@ before it first copies those files, never ends it, and removes that app's start 
 history (in the bar and in Settings
 \> Privacy) and of the notes (Settings > Privacy) also delete the app's copy; otherwise deleting in one of the two deletes
 nothing in the other. A private session (the bar's lock) saves nothing of what you ask. What you ask it to remember is
-kept in its own sealed file (on Windows), apart from the app's memory, and is sent nowhere. A key you give its setup
+kept in its own sealed file (on macOS and Linux under a key kept in the Keychain or in a file only you can read), apart
+from the app's memory, and is sent nowhere. A key you give its setup
 is kept in the Windows Credential Manager (the Keychain on macOS, elsewhere a file in its data folder that only you can
 read), never in the settings file, and is sent only to the service it was saved for. On its first start a release build
 copies the model keys that the app had saved (Azure's and your added models') into the Credential Manager, each for the

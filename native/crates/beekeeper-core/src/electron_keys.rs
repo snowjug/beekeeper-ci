@@ -65,10 +65,23 @@ pub fn sealed_master_key(local_state: &Value) -> Option<Vec<u8>> {
 /// What a "v10" value holds, opened with the AES `key`; none for another form or another key.
 pub fn open(key: &[u8], value: &[u8]) -> Option<String> {
     let sealed = value.strip_prefix(b"v10")?;
+    String::from_utf8(open_bytes(key, sealed)?).ok()
+}
+
+/// `plain` sealed with the AES `key` (AES-256-GCM) under `nonce`, which is never to be used twice with it: the nonce,
+/// then the sealed bytes.
+pub fn seal_bytes(key: &[u8], nonce: [u8; 12], plain: &[u8]) -> Option<Vec<u8>> {
+    let cipher = Aes256Gcm::new_from_slice(key).ok()?;
+    let mut sealed = nonce.to_vec();
+    sealed.extend(cipher.encrypt(Nonce::from_slice(&nonce), plain).ok()?);
+    Some(sealed)
+}
+
+/// What `seal_bytes` sealed with `key`; none for another key or a changed byte.
+pub fn open_bytes(key: &[u8], sealed: &[u8]) -> Option<Vec<u8>> {
     let (nonce, text) = sealed.split_at_checked(12)?;
     let cipher = Aes256Gcm::new_from_slice(key).ok()?;
-    let plain = cipher.decrypt(Nonce::from_slice(nonce), text).ok()?;
-    String::from_utf8(plain).ok()
+    cipher.decrypt(Nonce::from_slice(nonce), text).ok()
 }
 
 #[cfg(test)]

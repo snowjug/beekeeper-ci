@@ -18,7 +18,7 @@ can't be read.
 | 5    | Edge glow while the bar listens                 | done               |
 | 5    | Circle to Search                                | partly (see below) |
 | 5    | History and private session                     | done               |
-| 5    | Memory ("remember that …")                      | partly: Windows    |
+| 5    | Memory ("remember that …")                      | done               |
 | 5    | Workflows (by voice and Settings > Workflows)   | done (see below)   |
 | 5    | Guardian: rules, audit log, Stop                | done (see below)   |
 | 5    | PC doctor (Settings > Doctor)                   | partly: checks     |
@@ -70,10 +70,11 @@ was said over the reply, from its first word.
 History keeps the last 200 requests in the app's own `history.json`, copied from the Electron app's on the first start
 while "Save conversation history" is on; after that the two are apart. A private session (the bar's lock) saves none.
 
-"Remember that …", "what do you remember" and "forget …" answer as the Electron app does, with its refusals of secrets,
-on Windows only for now: the memory is the Rust app's own `memory.bin`, sealed with DPAPI, not the Electron app's. It is
-on when Settings > Memory is; the settings page lists, edits and forgets it. "Open my browser" opens the browser that
-was said ("remember that my browser is Brave").
+"Remember that …", "what do you remember" and "forget …" answer as the Electron app does, with its refusals of secrets.
+The memory is the Rust app's own `memory.bin`, not the Electron app's, sealed for your account: by DPAPI on Windows,
+elsewhere with a key kept in the Keychain on macOS and in a file that only you can read on Linux. It is on when
+Settings > Memory is; the settings page lists, edits and forgets it. "Open my browser" opens the browser that was said
+("remember that my browser is Brave").
 
 A workflow saved by the Electron app runs by its voice command, said or typed, while workflows are on (Settings >
 Tools), never in a private session: a window of the system lists every step, and OK runs them, as Guardian lets each. A
