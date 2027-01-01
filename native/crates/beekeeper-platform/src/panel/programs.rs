@@ -154,7 +154,6 @@ pub struct Programs {
     system: System,
     last: Option<(Instant, HashMap<u32, u64>)>,
     smoothed: HashMap<String, f32>,
-    by_memory: bool,
 }
 
 impl Programs {
@@ -162,16 +161,19 @@ impl Programs {
         Self::default()
     }
 
-    /// Orders the rows by memory, or by the processors; the next reading starts afresh.
-    pub fn sort_by_memory(&mut self, by_memory: bool) {
-        self.by_memory = by_memory;
-        self.last = None;
+    /// The `count` busiest programs now, by processor and then memory: all processes of each together (an
+    /// interpreter's trees apart), Windows' own and Beekeeper marked as such, and how closing each goes. The first
+    /// call, or one after a pause, takes a third of a second.
+    pub fn busiest(&mut self, count: usize) -> Vec<Program> {
+        self.ranked(count, false)
     }
 
-    /// The `count` busiest programs now, all processes of each together (an interpreter's trees apart), Windows' own and
-    /// Beekeeper marked as such, and how closing each goes. The first call, or one after a pause, takes a third of a
-    /// second.
-    pub fn busiest(&mut self, count: usize) -> Vec<Program> {
+    /// The same, the heaviest in memory first, for the page's RAM list.
+    pub fn heaviest(&mut self, count: usize) -> Vec<Program> {
+        self.ranked(count, true)
+    }
+
+    fn ranked(&mut self, count: usize, by_memory: bool) -> Vec<Program> {
         if self
             .last
             .as_ref()
@@ -206,7 +208,7 @@ impl Programs {
                 row.closing = Closing::Asked;
             }
         }
-        order(&mut rows, self.by_memory);
+        order(&mut rows, by_memory);
         rows.truncate(count);
         seen().groups = groups;
         rows
