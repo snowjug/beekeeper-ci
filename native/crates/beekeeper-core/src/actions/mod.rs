@@ -954,6 +954,7 @@ fn perform(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "notch-clear-shelf" => notch::clear_shelf(run),
         "notch-restore-shelf" => notch::restore_shelf(run),
         "notch-agents" => notch::agents(run),
+        "notch-answer-agent" => notch::answer_agent(slots, run),
         "window-control" => control::window_control(slots, run),
         "arrange-windows" => arrange::arrange(slots, run),
         "search-files" => files::search(slots, run),

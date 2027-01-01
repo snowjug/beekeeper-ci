@@ -2088,8 +2088,9 @@ the Electron app's (`native/PARITY.md`). Its boundary:
 - AI agents: hooks are added only after your yes, recorded in the audit log, with a backup of the agent's settings. An
   agent's question is answered only over a local pipe between Beekeeper's own processes (per request, your account only,
   both ends checked, tied to the request by a secret), never through a file; "Allow" is offered only when everything that
-  will happen shows on the card, and is confirmed again in a window of the system, default Cancel. Code already running
-  as you can still interfere (inject into Beekeeper, fake clicks or edit the agent's settings).
+  will happen shows on the card, and is confirmed again in a window of the system, default Cancel. Saying "allow Claude"
+  or "deny Codex" only presses that button of a card that shows, so a spoken yes is confirmed in the window too. Code
+  already running as you can still interfere (inject into Beekeeper, fake clicks or edit the agent's settings).
 
 ## Dependencies
 

@@ -41,6 +41,11 @@ libc = "0.2"
 beekeeper-notch = { path = "../beekeeper-notch" }
 windows = { version = "0.62", features = ["Win32_Graphics_Gdi", "Win32_System_SystemServices"] }
 
+# The agents' hooks run this test's own program, which alone their pipe hears.
+[[test]]
+name = "notch_live_agents"
+harness = false
+
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 # The X protocol in Rust, for the screenshot.
 x11rb = { version = "0.13", features = ["randr", "res", "xkb", "xtest"] }

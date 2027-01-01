@@ -313,6 +313,11 @@ impl Watcher {
             t3_running: false,
             agy: Vec::new(),
             agy_checked: None,
+            own: this_program()
+                .as_deref()
+                .and_then(|exe| Path::new(exe).file_name())
+                .map(|name| name.to_string_lossy().to_lowercase())
+                .unwrap_or_default(),
             _listening: system::listen(LISTENING)?,
             server: pipe::Server::start(),
         };
@@ -380,6 +385,8 @@ struct Pc {
     /// The Antigravity CLIs open in terminals, by process and when it started.
     agy: Vec<(u32, u64)>,
     agy_checked: Option<Instant>,
+    /// Beekeeper's own program's name, which its hooks run as.
+    own: String,
     _listening: system::Listening,
     /// None when the pipe could not be made safely: then cards only show, and jump to the chat.
     server: Option<pipe::Server>,
@@ -397,8 +404,12 @@ impl Machine for Pc {
     }
 
     fn started_by(&mut self, pid: u32, since: u64) -> Vec<u32> {
-        self.processes()
+        let own = self.own.clone();
+        let processes = self.processes();
+        processes
             .children(pid)
+            // Another question's hook is no sign that the agent went on.
+            .filter(|&p| processes.name(p) != Some(own.as_str()))
             .filter(|&p| system::born(p).is_some_and(|born| system::unix_ms(born) > since))
             .collect()
     }
@@ -408,6 +419,10 @@ impl Machine for Pc {
     }
 
     fn hooks(&mut self) -> Vec<Hook> {
+        // Another program held the pipe's name when last tried: without it nothing can be answered.
+        if self.server.is_none() {
+            self.server = pipe::Server::start();
+        }
         self.server
             .as_ref()
             .map(pipe::Server::hooks)
@@ -425,10 +440,18 @@ impl Machine for Pc {
     }
 
     fn t3_in_front(&mut self) -> bool {
+        let front = system::foreground();
+        if system::t3_program().is_some_and(|t3| system::window_program(front) == Some(t3)) {
+            return true;
+        }
         let Some(engine) = t3_engine() else {
             return false;
         };
-        system::window_of(self.processes(), engine, false) == Some(system::foreground())
+        system::window_of(self.processes(), engine, false) == Some(front)
+    }
+
+    fn forget_t3(&mut self) {
+        self.t3_stamp = 0;
     }
 
     fn antigravity(&mut self) -> Vec<Agy> {
@@ -515,13 +538,20 @@ impl Machine for Pc {
                 }
             }
             Target::T3(link) => {
-                if let Some(engine) = t3_engine()
-                    && let Some(window) = system::window_of(self.processes(), engine, false)
-                {
+                let program = system::t3_program();
+                let window = program
+                    .as_deref()
+                    .and_then(system::window_of_program)
+                    .or_else(|| {
+                        let engine = t3_engine()?;
+                        system::window_of(self.processes(), engine, false)
+                    });
+                if let Some(window) = window {
                     system::bring_forward(window);
                 }
-                if let Some(link) = link {
-                    open_link(link);
+                // Without T3 Code's environment there is no link to the chat: its program opens.
+                if let Some(to) = link.as_ref().or(program.as_ref()) {
+                    open_link(to);
                 }
             }
         }

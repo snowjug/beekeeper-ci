@@ -34,24 +34,18 @@ use windows_sys::Win32::System::Pipes::{
 };
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcessId, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
-    QueryFullProcessImageNameW,
 };
+
+use super::system::image;
 
 /// The most hooks that wait at once.
 const MOST: usize = 16;
 
+/// Numbers the connections of every server, so that an answer meant for one never reaches another.
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
-}
-
-fn image(process: HANDLE) -> Option<String> {
-    let mut path = vec![0u16; 32_768];
-    let mut length = path.len() as u32;
-    // SAFETY: the buffer and its length, and an open process.
-    if unsafe { QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut length) } == 0 {
-        return None;
-    }
-    Some(String::from_utf16_lossy(path.get(..length as usize)?).to_lowercase())
 }
 
 /// The user's SID as text.
@@ -234,7 +228,6 @@ struct Conn {
 #[derive(Default)]
 struct Shared {
     stop: AtomicBool,
-    next: AtomicU64,
     waiting: Mutex<Vec<Conn>>,
 }
 
@@ -368,7 +361,7 @@ fn welcome(shared: &Shared, mut pipe: File) {
     let mut waiting = lock(&shared.waiting);
     if waiting.len() < MOST {
         waiting.push(Conn {
-            id: shared.next.fetch_add(1, Ordering::SeqCst) + 1,
+            id: NEXT.fetch_add(1, Ordering::SeqCst) + 1,
             pipe,
             stem: ask.stem,
             note: ask.note,

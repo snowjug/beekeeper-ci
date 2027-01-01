@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::files::{code_span, shown};
 use super::{Outcome, Run, count};
-use crate::notch::agents::{Bubble, State};
+use crate::notch::agents::{Bubble, Choice, ChoiceKind, Question, State};
 
 /// The most rows of one list.
 const ROWS: usize = 10;
@@ -156,6 +156,80 @@ pub(super) fn agents(run: &Run) -> Outcome {
     listed(run, "info", &summary, rows, json!([]))
 }
 
+/// "Allow the agent" or "deny the agent": the button of its card is pressed, so a yes is still asked in the window of
+/// the system, which shows all of what it asks.
+pub(super) fn answer_agent(slots: &Value, run: &Run) -> Outcome {
+    let Some(bubbles) = run.platform.notch_agents() else {
+        return off(run, "AI agents");
+    };
+    let allow = slots["allow"] == true;
+    let who = slots["who"].as_str().unwrap_or_default();
+    let (question, choice) = match button(&bubbles, allow, who) {
+        Ok(found) => found,
+        Err(why) => {
+            let card = run.status("neutral", "info", why, None);
+            return run.reply(card, format!("{why}."), 5000);
+        }
+    };
+    if !run.platform.notch_press(&choice.id) {
+        return off(run, "AI agents");
+    }
+    let title = &question.title;
+    if !allow {
+        let card = run.status("success", "info", &format!("Denied: {title}"), None);
+        return run.reply(card, "Denied.", 5000);
+    }
+    // What is asked is on the card, never spoken; the window asks for the yes.
+    let longest = question.body.split(|c| c != '`').map(str::len).max();
+    let fence = "`".repeat(longest.unwrap_or(0).max(2) + 1);
+    let asked = run.card(
+        "text",
+        json!({
+            "markdown": format!("{fence}\n{}\n{fence}", question.body),
+            "announce": format!("{title}."),
+            "sensitive": true,
+            "actions": [],
+        }),
+    );
+    let detail = Some("Press OK in the window to allow it.");
+    let status = run.status("neutral", "info", title, detail);
+    Outcome {
+        cards: vec![status, asked],
+        speech: Some(format!("{title}. Press OK in the window to allow it.")),
+        ..Outcome::default()
+    }
+}
+
+/// The button that "allow" or "deny" presses: on the card of the agent (`who`, when one is named) that has waited
+/// longest and can be answered from here.
+fn button<'a>(
+    bubbles: &'a [Bubble],
+    allow: bool,
+    who: &str,
+) -> Result<(&'a Question, &'a Choice), &'static str> {
+    let mut waiting = bubbles
+        .iter()
+        .filter(|b| b.state == State::Waiting && (who.is_empty() || b.logo == who))
+        .peekable();
+    if waiting.peek().is_none() {
+        return Err("No agent is waiting for you");
+    }
+    let question = waiting
+        .filter_map(|b| b.question.as_ref())
+        .find(|q| q.choices.iter().any(|c| c.kind != ChoiceKind::Open))
+        .ok_or("It can only be answered in its own window")?;
+    let (kind, why) = if allow {
+        (
+            ChoiceKind::Allow,
+            "That can't be allowed from here, only read",
+        )
+    } else {
+        (ChoiceKind::Deny, "That question takes one of its answers")
+    };
+    let choice = question.choices.iter().find(|c| c.kind == kind);
+    choice.map(|c| (question, c)).ok_or(why)
+}
+
 /// "1 agent waiting, 2 working".
 fn summary(bubbles: &[Bubble]) -> String {
     let of = |states: &[State]| bubbles.iter().filter(|b| states.contains(&b.state)).count();
@@ -216,4 +290,53 @@ fn off(run: &Run, what: &str) -> Outcome {
     let detail = "Turn it on in the notch's settings.";
     let card = run.status("neutral", "info", &title, Some(detail));
     run.reply(card, format!("{title}."), 5000)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::notch::agents::request::Kind;
+
+    fn bubble(logo: &'static str, choices: &[ChoiceKind]) -> Bubble {
+        let choices = choices.iter().map(|&kind| Choice {
+            id: format!("{logo}#{kind:?}"),
+            label: String::new(),
+            kind,
+        });
+        Bubble {
+            id: logo.into(),
+            name: logo.into(),
+            logo,
+            state: State::Waiting,
+            title: String::new(),
+            detail: String::new(),
+            seconds: 0,
+            question: Some(Question {
+                id: logo.into(),
+                kind: Kind::Command,
+                title: format!("{logo} wants to run"),
+                detail: String::new(),
+                body: "ls".into(),
+                footnote: String::new(),
+                choices: choices.collect(),
+            }),
+        }
+    }
+
+    #[test]
+    fn a_voice_answer_presses_a_button_that_the_card_shows() {
+        use ChoiceKind::{Allow, Deny, Open};
+        let waiting = [
+            bubble("gemini", &[Open]),
+            bubble("codex", &[Deny, Open]),
+            bubble("claude", &[Allow, Deny, Open]),
+        ];
+        let pressed = |allow, who: &str| button(&waiting, allow, who).map(|(_, c)| c.id.clone());
+        assert_eq!(pressed(false, ""), Ok("codex#Deny".into()));
+        assert_eq!(pressed(true, "claude"), Ok("claude#Allow".into()));
+        // The longest waiting one that can be answered can only be read.
+        assert!(pressed(true, "").is_err());
+        assert!(pressed(true, "gemini").is_err());
+        assert!(button(&[], false, "").is_err());
+    }
 }
