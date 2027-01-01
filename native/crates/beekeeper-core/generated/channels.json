@@ -411,6 +411,12 @@
     "context:status": [
       "settings"
     ],
+    "notch:agents": [
+      "settings"
+    ],
+    "notch:switchAgent": [
+      "settings"
+    ],
     "app:info": [
       "assistant",
       "circle",

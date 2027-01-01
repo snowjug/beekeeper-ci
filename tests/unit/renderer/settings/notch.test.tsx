@@ -117,6 +117,33 @@ describe('the Notch page', () => {
     h.stop();
   });
 
+  it('shows as much as the level says, and brings back the choices that were custom', async () => {
+    const user = userEvent.setup();
+    const h = await startController({
+      view: makeView((view) => {
+        view.notch.alertTracks = false;
+      }),
+    });
+    renderWithController(<NotchSection />, h.controller);
+    const level = (name: string) => screen.getByRole('radio', { name });
+    const toggle = (name: string) => screen.getByRole('switch', { name });
+    expect(level('Custom')).toBeChecked();
+
+    await user.click(level('Essential'));
+    await waitFor(() => expect(toggle('System tab')).not.toBeChecked());
+    expect(level('Essential')).toBeChecked();
+    expect(toggle('Notifications bubble')).toBeChecked();
+    expect(toggle('Copy text from the screen')).not.toBeChecked();
+
+    await user.click(level('Custom'));
+    await waitFor(() => expect(toggle('System tab')).toBeChecked());
+    expect(toggle('Songs')).not.toBeChecked();
+
+    await user.click(level('Everything'));
+    await waitFor(() => expect(toggle('Songs')).toBeChecked());
+    h.stop();
+  });
+
   it('lists the agents only while AI agents are on, and connects and disconnects each', async () => {
     const user = userEvent.setup();
     const agent = (tool: NotchAgentTool, name: string): NotchAgent => ({

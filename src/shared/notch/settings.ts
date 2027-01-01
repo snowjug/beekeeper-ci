@@ -41,6 +41,20 @@ export const NotchSchema = z.object({
   shelf: z.boolean().default(true),
   /** A bubble while files come down. */
   downloads: z.boolean().default(true),
+  /** The panel's pages; the shelf, the clipboard and the agents have switches of their own. */
+  pageHome: z.boolean().default(true),
+  pageMedia: z.boolean().default(true),
+  pageSystem: z.boolean().default(true),
+  pageTimer: z.boolean().default(true),
+  /** Which bubbles show beside the pill; downloads is above. */
+  bubbleTimer: z.boolean().default(true),
+  bubbleNotifications: z.boolean().default(true),
+  bubbleShelf: z.boolean().default(true),
+  bubbleFinished: z.boolean().default(true),
+  /** The switches that "Custom" had off, by name, kept while "Essential" or "Everything" is on. */
+  customShow: z.string().max(512).default(''),
+  /** Fewer frames: always, never, or only on battery. */
+  performance: z.enum(['auto', 'smooth', 'saver']).default('auto'),
   /** "Copy text" from the screen: its button and shortcut. */
   copyText: z.boolean().default(true),
   /** Live alerts, and which of them. */
@@ -65,6 +79,8 @@ export const NotchSchema = z.object({
   agents: z.boolean().default(false),
   /** What an agent asks shows on a card; off, each asks in its own window. */
   agentsShowAsks: z.boolean().default(true),
+  /** The edge stays lit while an agent waits for you. */
+  waitingGlow: z.boolean().default(true),
   agentsT3: z.boolean().default(true),
   agentsAntigravity: z.boolean().default(true),
   keyPanel: Shortcut,

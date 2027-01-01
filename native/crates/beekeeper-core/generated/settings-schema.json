@@ -1077,6 +1077,281 @@
           "type": "boolean"
         }
       }
+    },
+    "notch": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "shape": {
+          "default": "pill",
+          "type": "string",
+          "enum": [
+            "pill",
+            "bezel"
+          ]
+        },
+        "glass": {
+          "default": "smoked",
+          "type": "string",
+          "enum": [
+            "smoked",
+            "crystal"
+          ]
+        },
+        "liveGlass": {
+          "default": true,
+          "type": "boolean"
+        },
+        "animations": {
+          "default": true,
+          "type": "boolean"
+        },
+        "pillScale": {
+          "default": 100,
+          "type": "integer",
+          "minimum": 70,
+          "maximum": 160
+        },
+        "panelScale": {
+          "default": 100,
+          "type": "integer",
+          "minimum": 70,
+          "maximum": 160
+        },
+        "monitor": {
+          "default": "",
+          "type": "string",
+          "maxLength": 128
+        },
+        "capturable": {
+          "default": false,
+          "type": "boolean"
+        },
+        "hour12": {
+          "default": false,
+          "type": "boolean"
+        },
+        "openOnClick": {
+          "default": false,
+          "type": "boolean"
+        },
+        "pinned": {
+          "default": false,
+          "type": "boolean"
+        },
+        "hideInFullscreen": {
+          "default": true,
+          "type": "boolean"
+        },
+        "callFromEdge": {
+          "default": true,
+          "type": "boolean"
+        },
+        "notifications": {
+          "default": true,
+          "type": "boolean"
+        },
+        "notificationBanners": {
+          "default": true,
+          "type": "boolean"
+        },
+        "clipboard": {
+          "default": true,
+          "type": "boolean"
+        },
+        "shelf": {
+          "default": true,
+          "type": "boolean"
+        },
+        "downloads": {
+          "default": true,
+          "type": "boolean"
+        },
+        "pageHome": {
+          "default": true,
+          "type": "boolean"
+        },
+        "pageMedia": {
+          "default": true,
+          "type": "boolean"
+        },
+        "pageSystem": {
+          "default": true,
+          "type": "boolean"
+        },
+        "pageTimer": {
+          "default": true,
+          "type": "boolean"
+        },
+        "bubbleTimer": {
+          "default": true,
+          "type": "boolean"
+        },
+        "bubbleNotifications": {
+          "default": true,
+          "type": "boolean"
+        },
+        "bubbleShelf": {
+          "default": true,
+          "type": "boolean"
+        },
+        "bubbleFinished": {
+          "default": true,
+          "type": "boolean"
+        },
+        "customShow": {
+          "default": "",
+          "type": "string",
+          "maxLength": 512
+        },
+        "performance": {
+          "default": "auto",
+          "type": "string",
+          "enum": [
+            "auto",
+            "smooth",
+            "saver"
+          ]
+        },
+        "copyText": {
+          "default": true,
+          "type": "boolean"
+        },
+        "alerts": {
+          "default": true,
+          "type": "boolean"
+        },
+        "alertDuration": {
+          "default": "normal",
+          "type": "string",
+          "enum": [
+            "short",
+            "normal",
+            "long"
+          ]
+        },
+        "alertTracks": {
+          "default": true,
+          "type": "boolean"
+        },
+        "alertDevices": {
+          "default": true,
+          "type": "boolean"
+        },
+        "alertDownloads": {
+          "default": true,
+          "type": "boolean"
+        },
+        "alertPrivacy": {
+          "default": true,
+          "type": "boolean"
+        },
+        "alertScreenshots": {
+          "default": true,
+          "type": "boolean"
+        },
+        "alertBattery": {
+          "default": true,
+          "type": "boolean"
+        },
+        "alertKeys": {
+          "default": true,
+          "type": "boolean"
+        },
+        "alertGreeting": {
+          "default": true,
+          "type": "boolean"
+        },
+        "playtime": {
+          "default": true,
+          "type": "boolean"
+        },
+        "gpuAlarm": {
+          "default": 85,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 110
+        },
+        "cpuAlarm": {
+          "default": 90,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 110
+        },
+        "agents": {
+          "default": false,
+          "type": "boolean"
+        },
+        "agentsShowAsks": {
+          "default": true,
+          "type": "boolean"
+        },
+        "waitingGlow": {
+          "default": true,
+          "type": "boolean"
+        },
+        "agentsT3": {
+          "default": true,
+          "type": "boolean"
+        },
+        "agentsAntigravity": {
+          "default": true,
+          "type": "boolean"
+        },
+        "keyPanel": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "ctrl",
+            "win"
+          ]
+        },
+        "keyNotifications": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "ctrl",
+            "win"
+          ]
+        },
+        "keyCopyText": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "ctrl",
+            "win"
+          ]
+        },
+        "keyMicrophone": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "ctrl",
+            "win"
+          ]
+        },
+        "keyAgents": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "ctrl",
+            "win"
+          ]
+        },
+        "keyFullScreen": {
+          "default": true,
+          "type": "boolean"
+        }
+      }
     }
   }
 }
