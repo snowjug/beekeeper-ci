@@ -28,12 +28,12 @@ use beekeeper_core::panel::{Page as Data, Sensors, Snapshot};
 use beekeeper_notch::{Notch, view};
 use beekeeper_platform::SystemPlatform;
 use beekeeper_platform::notch as system;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, Shortcut, ShortcutState};
 
 use crate::notch::Recorder;
-use crate::shell::{self, Shell};
+use crate::shell::{self, ASSISTANT, Shell};
 
 /// A drop-down of an AI agent's news is told from a live alert's by this bit of its id.
 const AGENT: u64 = 1 << 62;
@@ -164,8 +164,16 @@ pub fn start(app: &AppHandle, notch: &'static Notch) {
     {
         eprintln!("The notch's alerts could not be started: {error}");
     }
+    let first = !data.join(VERSION).exists();
     settings_changed(&app.state::<Shell>().settings());
     say_updated(&data, &app.package_info().version.to_string());
+    // At its first start the notch follows Windows' "Animation effects", as LiquidNotch does.
+    if first && !system::animations() {
+        let off = json!({ "notch": { "animations": false } });
+        if let Err(error) = shell::change_settings(app, ASSISTANT, &off) {
+            eprintln!("The notch's animations could not follow Windows': {error}");
+        }
+    }
 }
 
 /// The voice and typed commands about the notch are answered from these.

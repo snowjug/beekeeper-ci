@@ -15,3 +15,16 @@ pub mod notifications;
 pub mod shelf;
 #[cfg(windows)]
 pub mod sqlite;
+
+/// Whether Windows' "Animation effects" (Settings > Accessibility > Visual effects) are on.
+#[cfg(windows)]
+pub fn animations() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+    };
+    let mut on = 1i32;
+    // SAFETY: SPI_GETCLIENTAREAANIMATION writes one BOOL into `on`.
+    let done =
+        unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) };
+    done == 0 || on != 0
+}
