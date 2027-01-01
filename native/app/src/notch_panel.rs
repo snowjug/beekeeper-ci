@@ -137,10 +137,39 @@ pub fn new(app: &AppHandle) -> Arc<dyn Panel> {
             PanelUi::Pin(on) => save_switch(&ui, "pinned", on),
             PanelUi::Pick(pick, on) => save_pick(&ui, pick, on),
             PanelUi::PinAgent(agent) => save_pin(&ui, &agent),
+            PanelUi::Settings => {
+                let app = ui.clone();
+                // Not built inside an event handler, where WebView2 deadlocks.
+                tauri::async_runtime::spawn_blocking(move || open_settings(&app));
+                true
+            }
+            PanelUi::City(city) => save_city(&ui, &city),
             PanelUi::Show(page) => on_glass(&ui, |glass| glass.open(Some(view::Page::Data(page)))),
             PanelUi::Close => on_glass(&ui, Notch::close),
         });
     Arc::new(Glass(sender))
+}
+
+fn open_settings(app: &AppHandle) {
+    if let Err(error) = preferences::open(app, Some("notch")) {
+        log::why("settings", &format!("they could not be opened: {error}"));
+    }
+}
+
+/// Saves a city that Open-Meteo knows, whose weather is then read at once; false where it could not be saved.
+fn save_city(app: &AppHandle, city: &str) -> bool {
+    let location = json!({ "mode": "manual", "city": city.trim() });
+    let patch = json!({ "general": { "weatherLocation": location } });
+    if let Err(error) = shell::change_settings(app, SETTINGS, &patch) {
+        log::why("weather", &format!("the city could not be saved: {error}"));
+        return false;
+    }
+    let kept = app.state::<Kept>();
+    *lock(&kept.city_problem) = None;
+    if let Some(due) = &*lock(&kept.weather_due) {
+        let _ = due.send(());
+    }
+    true
 }
 
 /// A switch of the notch's settings that voice turns; true only when the saved settings show it.
@@ -890,12 +919,7 @@ impl Worker {
             Action::SetCity(city) => return self.set_city(city),
             // Only which agent the AI pick shows.
             Action::PinAgent(key) => return self.pin_agent(&key),
-            Action::OpenSettings => {
-                if let Err(error) = preferences::open(&self.app, Some("notch")) {
-                    log::why("settings", &format!("they could not be opened: {error}"));
-                }
-                return;
-            }
+            Action::OpenSettings => return open_settings(&self.app),
             action => action,
         };
         let shell = self.app.state::<Shell>();
@@ -1067,20 +1091,8 @@ impl Worker {
             let get = |url: &str| platform.get_json(url, WEATHER_TIMEOUT_MS).ok();
             let found = weather::lookup(&city, &get);
             *lock(&app.state::<Kept>().city_problem) = found.err();
-            if found.is_err() {
-                return;
-            }
-            let location = json!({ "mode": "manual", "city": city.trim() });
-            let patch = json!({ "general": { "weatherLocation": location } });
-            match shell::change_settings(&app, SETTINGS, &patch) {
-                Ok(_) => {
-                    if let Some(due) = &*lock(&app.state::<Kept>().weather_due) {
-                        let _ = due.send(());
-                    }
-                }
-                Err(error) => {
-                    log::why("weather", &format!("the city could not be saved: {error}"));
-                }
+            if found.is_ok() {
+                save_city(&app, &city);
             }
         });
     }

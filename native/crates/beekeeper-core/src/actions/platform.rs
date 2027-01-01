@@ -748,6 +748,14 @@ pub trait Platform {
     fn pin_agent(&self, _agent: &str) -> bool {
         false
     }
+    /// Opens Settings > Notch, as the panel's gear does; false where the app has no panel.
+    fn open_panel_settings(&self) -> bool {
+        false
+    }
+    /// Saves the city that the weather is for, as the panel's field does; false where that cannot be done or saved.
+    fn set_weather_city(&self, _city: &str) -> bool {
+        false
+    }
 }
 
 /// A screen as a PNG.

@@ -41,6 +41,7 @@ fn english(text: &str) -> Option<Read> {
     pill_words(text)
         .or_else(|| toggles(text))
         .or_else(|| view(text))
+        .or_else(|| places(text))
         .or_else(|| states(text))
         .or_else(|| figures(text))
         .or_else(|| busiest(text))
@@ -59,6 +60,7 @@ fn hinglish(text: &str) -> Option<Read> {
     hindi_pill(text)
         .or_else(|| hindi_toggles(text))
         .or_else(|| hindi_view(text))
+        .or_else(|| hindi_places(text))
         .or_else(|| hindi_states(text))
         .or_else(|| hindi_figures(text))
         .or_else(|| hindi_busiest(text))
@@ -126,7 +128,7 @@ fn page(page: &str) -> Read {
         "media" | "music" | "now playing" | "gaana" => "media",
         "system" | "system monitor" => "system",
         "timer" => "timer",
-        "agents" | "ai agents" | "ai limits" | "agent limits" => "agents",
+        "agents" | "agent" | "ai agents" | "ai agent" | "ai limits" | "agent limits" => "agents",
         _ => "home",
     };
     ("show-panel", json!({ "page": page }))
@@ -445,6 +447,23 @@ patterns! {
     DND_ASKED = concat!(r"^(?:is (?:do not disturb|don'?t disturb|dnd|quiet mode)(?: mode)? ", switched!(), r"|(?:do not disturb|dnd) status)$");
     AWAKE_ASKED = concat!(r"^(?:is (?:my |the |this )?(?:pc|computer|laptop) (?:staying|being kept) awake|is (?:stay|keep) awake(?: mode)? ", switched!(), r"|(?:stay|keep) awake status)$");
     MIC_ASKED = r"^(?:is (?:my |the )?(?:mic|microphone|mike) (?:on|off|muted|unmuted|live)|(?:mic|microphone) status)$";
+}
+
+patterns! {
+    NOTCH_SETTINGS = concat!("^(?:(?:", show!(), "|go to) )?", my!(), r"(?:notch|panel|pill|notch panel|beekeeper panel) (?:settings|preferences)$");
+    WEATHER_CITY = r"^(?:set|change) (?:(?:my|the) )?(?:weather (?:city|location)|city(?: for (?:the )?weather)?) (?:to|as) (.+)$";
+}
+
+fn weather_city(city: &str) -> Read {
+    ("weather-city", json!({ "city": city }))
+}
+
+/// The notch's settings, and the city that the weather is for.
+fn places(text: &str) -> Option<Read> {
+    if js::test(&NOTCH_SETTINGS, text) {
+        return Some(panel_view("settings"));
+    }
+    groups(&WEATHER_CITY, text).map(|g| weather_city(g[1]))
 }
 
 /// Closing and pinning the panel.
@@ -1181,7 +1200,9 @@ const SPELLINGS: &[(&str, &str)] = &[
     ("ghadi", "घड़ी घडी"), ("paas", "पास"), ("add", "ऐड एड"), ("show", "शो"), ("remove", "रिमूव"),
     ("delete", "डिलीट"), ("daalo", "डालो dalo"), ("nikalo", "nikaalo nikal निकालो निकाल"),
     ("claude", "क्लॉड क्लाउड क्लोड"), ("codex", "कोडेक्स"), ("antigravity", "एंटीग्रेविटी ऐंटीग्रेविटी"),
-    ("gemini", "जेमिनी"), ("agent", "एजेंट एजेन्ट"), ("ai", "एआई"),
+    ("gemini", "जेमिनी"), ("agent", "एजेंट एजेन्ट"), ("ai", "एआई"), ("agents", "एजेंट्स एजेन्ट्स"),
+    ("shehar", "sheher shehr shahar शहर"), ("city", "सिटी"), ("location", "लोकेशन"),
+    ("settings", "setting सेटिंग सेटिंग्स"),
 ];
 
 /// Words that are one: "जी पी यू" is a gpu, and "kar do" is karo.
@@ -1308,7 +1329,7 @@ patterns! {
     KA_SPEED = concat!("^", mera!(), r"(?:network|internet|net|download|upload)(?: ka)? speed(?: kya| kitna)?(?: hai)?(?: batao| dikhao)?$");
     KITNA_WATT = concat!("^", mera!(), r"gpu kitna watt (?:le|use kar) raha(?: hai)?$");
     PAGE_DIKHAO = concat!("^", mera!(), r"(media|system monitor|system|quick controls|controls|home|panel|notch)(?: wala)?(?: (?:page|tab))? (?:dikhao|kholo)$");
-    NAMED_PAGE = concat!("^", mera!(), r"(system|timer|music|gaana|ai agents|agents|ai limits)(?: wala)? (?:page|tab) (?:dikhao|kholo)$");
+    NAMED_PAGE = concat!("^", mera!(), r"(system|timer|music|gaana|ai agents?|agents?|ai limits)(?: wala)? (?:page|tab) (?:dikhao|kholo)$");
     MUSIC_DIKHAO = concat!("^", mera!(), r"(music|gaana) dikhao$");
     TIMER_KHOLO = concat!("^", mera!(), r"(timer) kholo$");
     DEVICE_PE = concat!(r"^(?:(?:awaaz|audio|sound|output)(?: ko)? )?", hindi_device!(), r" (?:pe|mein) (?:switch karo|switch|karo|chalao|bhejo|lagao|daalo)$");
@@ -1348,6 +1369,8 @@ patterns! {
     MIC_AWAAZ_STEP = concat!("^", mera!(), r"(?:mic|microphone)(?: ka)? (?:awaaz|volume|sound)(?: thoda| aur| thoda aur)? (?:(kam|dheere)|(badhao|tez|zyada))(?: karo)?$");
     MIC_AWAAZ_SET = concat!("^", mera!(), r"(?:mic|microphone)(?: ka)? (?:awaaz|volume) (\S+?)(?: ?%| percent)?(?: pe| tak)?(?: karo| rakho| set karo)?$");
     OUTPUT_BADLO = r"^(?:(?:(?:audio|sound) (?:output|device)|output)(?: ko)? (?:badlo|change karo|switch karo)|speakers badlo)$";
+    SETTINGS_KHOLO = r"^(?:notch|panel|pill)(?: (?:ka|wala))? settings (?:kholo|dikhao)$";
+    SHEHAR_KARO = r"^(?:(?:mera|apna) (?:shehar|city)|(?:(?:mera|apna) )?(?:mausam|weather)(?: ka| wala)? (?:shehar|city|location))(?: ko)? (.+?)(?: (?:pe|mein))? (?:set karo|karo|rakho)$";
 }
 
 // "pill me battery dikhao", "battery pill mein dikhao", "pill se date hatao", "pill mein Codex pin karo".
@@ -1395,6 +1418,19 @@ fn hindi_view(text: &str) -> Option<Read> {
     }
     let g = groups(&PIN_KARO, text)?;
     Some(panel_view(if g[2].is_empty() { "pin" } else { "unpin" }))
+}
+
+fn hindi_places(text: &str) -> Option<Read> {
+    if js::test(&SETTINGS_KHOLO, text) {
+        return Some(panel_view("settings"));
+    }
+    let city = groups(&SHEHAR_KARO, text)?[1];
+    // "mera city change karo" names no city.
+    let verb = matches!(
+        city,
+        "change" | "badal" | "set" | "kya" | "kaunsa" | "on" | "off" | "band" | "chalu"
+    );
+    (!verb).then(|| weather_city(city))
 }
 
 fn hindi_states(text: &str) -> Option<Read> {

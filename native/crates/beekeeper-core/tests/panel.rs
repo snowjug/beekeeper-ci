@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use beekeeper_core::actions::{
-    Battery, Confirmations, ErrorKind, HistoryBook, Machine, NoteBook, Platform, SettingsPage,
-    Stops, SystemError, TimerBook, Volume, WeatherCache, submit,
+    Battery, Confirmations, ErrorKind, FetchError, HistoryBook, Machine, NoteBook, Platform,
+    SettingsPage, Stops, SystemError, TimerBook, Volume, WeatherCache, submit,
 };
 use beekeeper_core::commands::{self, Context, Turn, natural, panel};
 use beekeeper_core::context::Recent;
@@ -150,6 +150,270 @@ fn the_panel_is_asked_in_english_hindi_and_hinglish() {
         let intent = panel::read(said);
         let read = intent.as_ref().map(|intent| (intent.id, &intent.slots));
         assert_eq!(read, Some((id, &slots)), "{said}");
+    }
+}
+
+/// B2, the tools half: every button and page of the panel by voice in English, Hindi and Hinglish. Closing a program,
+/// forced or not, is the close command's, which offers the force when the program stays.
+#[test]
+fn every_button_and_page_of_the_panel_has_words_in_english_hindi_and_hinglish() {
+    let on = |what: &str| json!({ "what": what, "on": what != "mic" });
+    let action = |action: &str| json!({ "action": action });
+    let page = |page: &str| json!({ "page": page });
+    let cases: Vec<([&str; 3], &str, Value)> = vec![
+        (
+            ["volume 40", "आवाज़ 50 करो", "volume 40 karo"],
+            "volume",
+            action("set"),
+        ),
+        (
+            ["louder", "आवाज़ बढ़ाओ", "awaz badhao"],
+            "volume",
+            action("step"),
+        ),
+        (["mute", "मूट करो", "mute karo"], "volume", action("mute")),
+        (
+            [
+                "brightness 70",
+                "ब्राइटनेस 70 प्रतिशत करो",
+                "brightness 50 percent kar do",
+            ],
+            "brightness",
+            action("set"),
+        ),
+        (
+            [
+                "use the speakers",
+                "स्पीकर बदलो",
+                "headphones pe switch karo",
+            ],
+            "audio-output",
+            json!({}),
+        ),
+        (
+            ["turn up my mic", "माइक की आवाज़ बढ़ाओ", "mic ki awaaz badhao"],
+            "mic-volume",
+            action("step"),
+        ),
+        (
+            ["mute my mic", "माइक बंद करो", "mic mute kar do"],
+            "quiet-toggle",
+            on("mic"),
+        ),
+        (
+            [
+                "set Spotify volume to 30",
+                "स्पॉटिफ़ाई की आवाज़ कम करो",
+                "chrome ki awaaz badhao",
+            ],
+            "app-volume",
+            json!({}),
+        ),
+        (
+            ["mute Spotify", "स्पॉटिफ़ाई म्यूट करो", "spotify mute karo"],
+            "app-volume",
+            json!({ "action": "mute", "app": "spotify" }),
+        ),
+        (
+            [
+                "turn on night light",
+                "नाइट लाइट चालू करो",
+                "night light on karo",
+            ],
+            "settings-pages",
+            json!({ "nightLight": "on" }),
+        ),
+        (
+            ["turn on do not disturb", "परेशान मत करो", "dnd on karo"],
+            "focus",
+            json!({ "doNotDisturb": true }),
+        ),
+        (
+            [
+                "keep my PC awake",
+                "पीसी को जागते रखो",
+                "laptop ko sone mat do",
+            ],
+            "quiet-toggle",
+            on("stay-awake"),
+        ),
+        (["snip", "स्निप करो", "snip karo"], "snip", json!({})),
+        (
+            ["pause the music", "गाना रोको", "gaana roko"],
+            "media",
+            action("pause"),
+        ),
+        (
+            ["next song", "अगला गाना", "next gaana"],
+            "media",
+            action("next"),
+        ),
+        (
+            ["previous song", "पिछला गाना", "previous gaana please"],
+            "media",
+            action("previous"),
+        ),
+        (
+            ["skip to 1:30", "गाना शुरू से चलाओ", "gaana shuru se bajao"],
+            "song",
+            action("seek"),
+        ),
+        (
+            ["show the player", "प्लेयर दिखाओ", "music player dikhao"],
+            "song",
+            action("player"),
+        ),
+        (
+            ["force close Chrome", "क्रोम बंद", "chrome band karo"],
+            "close-app",
+            json!({ "query": "chrome" }),
+        ),
+        (
+            [
+                "switch to Chrome",
+                "क्रोम पर स्विच करो",
+                "chrome pe switch karo",
+            ],
+            "window-control",
+            action("switch"),
+        ),
+        (
+            ["open task manager", "टास्क मैनेजर खोलो", "task manager kholo"],
+            "open-app",
+            json!({}),
+        ),
+        (
+            [
+                "set a timer for 5 minutes",
+                "5 मिनट का टाइमर",
+                "5 minute ka timer lagao",
+            ],
+            "timer",
+            action("start"),
+        ),
+        (
+            ["pause the timer", "टाइमर पॉज़ करो", "timer pause karo"],
+            "timer-control",
+            action("pause"),
+        ),
+        (
+            ["reset the timer", "टाइमर रीसेट करो", "timer reset karo"],
+            "timer-control",
+            action("reset"),
+        ),
+        (
+            ["add a minute", "एक मिनट और", "ek minute aur"],
+            "timer-control",
+            json!({ "action": "add", "ms": 60_000 }),
+        ),
+        (
+            [
+                "show my download",
+                "डाउनलोड वाली फ़ाइल दिखाओ",
+                "download wali file dikhao",
+            ],
+            "download-status",
+            action("show"),
+        ),
+        (
+            [
+                "set my weather city to Pune",
+                "weather city pune set karo",
+                "mausam ka shehar pune karo",
+            ],
+            "weather-city",
+            json!({ "city": "pune" }),
+        ),
+        (
+            [
+                "open notch settings",
+                "नॉच की सेटिंग खोलो",
+                "notch ki settings kholo",
+            ],
+            "show-panel",
+            action("settings"),
+        ),
+        (
+            [
+                "pin Claude in the pill",
+                "क्लॉड को पिल में पिन करो",
+                "codex pill mein pin karo",
+            ],
+            "agent-pin",
+            json!({ "on": true }),
+        ),
+        (
+            ["show my home panel", "होम दिखाओ", "home page kholo"],
+            "show-panel",
+            page("home"),
+        ),
+        (
+            ["show my controls", "कंट्रोल दिखाओ", "controls kholo"],
+            "show-panel",
+            page("controls"),
+        ),
+        (
+            ["show my music", "म्यूज़िक दिखाओ", "gaana dikhao"],
+            "show-panel",
+            page("media"),
+        ),
+        (
+            ["show system monitor", "सिस्टम खोलो", "system monitor dikhao"],
+            "show-panel",
+            page("system"),
+        ),
+        (
+            ["open the timer", "टाइमर खोलो", "timer kholo"],
+            "show-panel",
+            page("timer"),
+        ),
+        (
+            [
+                "show ai agents page",
+                "एआई एजेंट पेज दिखाओ",
+                "ai agents page dikhao",
+            ],
+            "show-panel",
+            page("agents"),
+        ),
+        (
+            ["close the panel", "पैनल बंद करो", "notch band karo"],
+            "show-panel",
+            action("close"),
+        ),
+        (
+            ["pin the notch", "नॉच पिन करो", "notch pin karo"],
+            "show-panel",
+            action("pin"),
+        ),
+    ];
+    let mut unread = Vec::new();
+    for (said, id, slots) in &cases {
+        for said in said {
+            let read = natural::understand_naturally(said, &context()).0;
+            let fits = read.as_ref().is_some_and(|read| {
+                read.id == *id
+                    && slots.as_object().is_some_and(|slots| {
+                        slots
+                            .iter()
+                            .all(|(key, value)| read.slots.get(key) == Some(value))
+                    })
+            });
+            if !fits {
+                let read = read.map(|read| format!("{} {}", read.id, read.slots));
+                unread.push(format!("{said}: {read:?}, not {id} {slots}"));
+            }
+        }
+    }
+    assert!(unread.is_empty(), "{unread:#?}");
+    // Past the test harness, for the Windows CI's report of the checklist rows.
+    #[allow(clippy::explicit_write)]
+    {
+        use std::io::Write as _;
+        let _ = writeln!(
+            std::io::stdout(),
+            "\nnotch seen B2 (tools half): every button and page of the panel by voice in English, Hindi and Hinglish"
+        );
     }
 }
 
@@ -379,6 +643,23 @@ impl Platform for Pc {
         self.note(format!("agent {agent}"));
         // No file of this PC tells of Gemini.
         agent != "gemini"
+    }
+    /// Open-Meteo's geocoder, which knows Pune only.
+    fn get_json(&self, url: &str, _timeout_ms: u64) -> Result<Value, FetchError> {
+        let results = if url.contains("name=pune&") {
+            json!([{ "name": "Pune", "latitude": 18.52, "longitude": 73.85 }])
+        } else {
+            json!([])
+        };
+        Ok(json!({ "results": results }))
+    }
+    fn set_weather_city(&self, city: &str) -> bool {
+        self.note(format!("city {city}"));
+        true
+    }
+    fn open_panel_settings(&self) -> bool {
+        self.note("settings");
+        true
     }
 }
 
@@ -757,6 +1038,19 @@ fn where_the_panel_is_not_there_it_is_said() {
         title(&bare("show RAM in the pill")),
         "Couldn't change the pill"
     );
+}
+
+#[test]
+fn the_weather_city_and_the_notch_settings_are_set_by_voice() {
+    let session = Session::default();
+    let pc = Pc::default();
+    let saved = ask(&pc, &session, "set my weather city to Pune");
+    assert_eq!(title(&saved), "Weather city: Pune", "{saved}");
+    let unknown = ask(&pc, &session, "set my weather city to Qwzzx");
+    assert_eq!(title(&unknown), "City not found", "{unknown}");
+    let opened = ask(&pc, &session, "open notch settings");
+    assert_eq!(title(&opened), "Notch settings", "{opened}");
+    assert_eq!(pc.done(), ["city Pune", "settings"]);
 }
 
 #[test]
