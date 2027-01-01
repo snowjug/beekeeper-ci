@@ -9,6 +9,25 @@ const Degrees = z.number().int().min(0).max(110);
 /** A global shortcut: off, or its Ctrl or its Win combination (`notch::keys` of the Rust app). */
 const Shortcut = z.enum(['off', 'ctrl', 'win']).default('off');
 
+/** What the pill can show beside the clock, by the names the Rust app reads. */
+export const NOTCH_PICKS = [
+  'gpu',
+  'cpu',
+  'gpu-load',
+  'cpu-load',
+  'ram',
+  'vram',
+  'watts',
+  'network',
+  'weather',
+  'date',
+  'battery',
+  'ai-usage',
+] as const;
+export type NotchPick = (typeof NOTCH_PICKS)[number];
+
+export const MAX_NOTCH_PICKS = 4;
+
 export const NotchSchema = z.object({
   /** The notch instead of the bar. */
   enabled: z.boolean().default(true),
@@ -93,6 +112,24 @@ export const NotchSchema = z.object({
   keyAgents: Shortcut,
   /** Ctrl+Alt+N calls it over a full screen, registered only while one shows. */
   keyFullScreen: z.boolean().default(true),
+  /** What the pill shows beside the clock and Home shows large, in the person's order. */
+  picks: z.array(z.enum(NOTCH_PICKS)).max(MAX_NOTCH_PICKS).default(['gpu', 'cpu', 'weather']),
+  /** While music plays the pill shows the song; off, it keeps the picks. */
+  musicInPill: z.boolean().default(true),
+  /** The Controls page's second slider is the screen's brightness instead of the microphone's level. */
+  brightnessSlider: z.boolean().default(false),
+  /** The playing song's words, looked up on lrclib.net by title and artist; never in a private session. */
+  lyrics: z.boolean().default(false),
+  /** The panel's Quiet switch, kept across restarts. */
+  quiet: z.boolean().default(false),
+  /** The panel's Stay awake switch, kept across restarts. */
+  stayAwake: z.boolean().default(false),
+  /** The AI agent pinned in the pill; '' is whichever is in use. */
+  aiAgent: z.string().max(100).default(''),
+  /** AI limits say what is left, not what is used. */
+  aiLeft: z.boolean().default(true),
+  /** Says when an AI limit passes 90% used. */
+  alertAiLimits: z.boolean().default(true),
 });
 
 export type NotchSettings = z.infer<typeof NotchSchema>;

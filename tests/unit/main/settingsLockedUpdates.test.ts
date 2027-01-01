@@ -218,6 +218,9 @@ describe('the settings that stand for a file that cannot be read', () => {
     'notch.bubbleShelf',
     'notch.bubbleFinished',
     'notch.waitingGlow',
+    'notch.musicInPill',
+    'notch.aiLeft',
+    'notch.alertAiLimits',
   ];
 
   it('have every setting that is on by default sorted: a setting that is switched on from now on is to be said to be off while the file cannot be read, or to be a convenience that stays', () => {
