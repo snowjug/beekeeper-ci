@@ -192,6 +192,11 @@ fn say_updated(data: &Path, version: &str) {
 pub fn settings_changed(settings: &Value) {
     let Some(extras) = EXTRAS.get() else { return };
     let notch = &settings["notch"];
+    // Do not disturb as saved; the panel's live switch follows in `panel`.
+    if let Some(quiet) = notch["quiet"].as_bool() {
+        lock(&extras.room).quiet = quiet;
+        extras.woken.notify_one();
+    }
     watch_notifications(extras, notifications::enabled(settings));
     let wanted = Wanted::of(notch);
     let mut alerts = lock(&extras.alerts);
