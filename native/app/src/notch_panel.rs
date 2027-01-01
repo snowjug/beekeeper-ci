@@ -27,7 +27,6 @@ use chrono::{Local, Utc};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt as _, MessageDialogButtons};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, ShortcutState};
 
 use crate::desk::Desk;
 use crate::preferences::{self, SETTINGS};
@@ -57,8 +56,6 @@ const USAGE_ALERTS: u64 = 0x0E02 << 48;
 enum Job {
     Act(Action),
     Showing(Option<Page>),
-    /// The microphone's shortcut was pressed.
-    MicKey,
 }
 
 struct Glass(Sender<Job>);
@@ -82,8 +79,6 @@ struct Weather {
 /// What the app keeps for the panel.
 struct Kept {
     jobs: Mutex<Option<Receiver<Job>>>,
-    /// For what comes from outside the glass, as a shortcut does.
-    sender: Sender<Job>,
     dial: Mutex<Dial>,
     weather: Mutex<Weather>,
     /// Why the city typed last was not saved.
@@ -116,7 +111,6 @@ pub fn new(app: &AppHandle) -> Arc<dyn Panel> {
     let (sender, jobs) = mpsc::channel();
     app.manage(Kept {
         jobs: Mutex::new(Some(jobs)),
-        sender: sender.clone(),
         dial: Mutex::default(),
         weather: Mutex::default(),
         city_problem: Mutex::default(),
@@ -430,9 +424,6 @@ struct Worker {
     warned: u64,
     /// Quiet and Stay awake: as the settings last had them, and as the switches were at that look.
     kept_switches: Option<((bool, bool), (bool, bool))>,
-    /// The microphone's shortcut of the settings, and whether it is registered.
-    mic_key: String,
-    mic_registered: bool,
 }
 
 impl Worker {
@@ -456,8 +447,6 @@ impl Worker {
             usage: Vec::new(),
             warned: 0,
             kept_switches: None,
-            mic_key: String::new(),
-            mic_registered: false,
         }
     }
 
@@ -486,7 +475,6 @@ impl Worker {
                         match job {
                             Job::Act(action) => self.act(action),
                             Job::Showing(page) => self.open(page),
-                            Job::MicKey => self.mic_key_pressed(),
                         }
                     }
                 }
@@ -519,7 +507,6 @@ impl Worker {
         if due(&mut self.looked.settings, SETTINGS_EVERY) {
             self.settings = self.app.state::<Shell>().settings();
             self.keep_switches();
-            self.keep_mic_key();
         }
         let mut wait = IDLE;
         self.media();
@@ -594,63 +581,6 @@ impl Worker {
             }
         }
         self.kept_switches = Some((saved, live));
-    }
-
-    /// The microphone's shortcut of the settings, registered while one is chosen.
-    fn keep_mic_key(&mut self) {
-        let wanted = self.settings["notch"]["micHotkey"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        if wanted == self.mic_key {
-            return;
-        }
-        let shortcuts = self.app.global_shortcut();
-        // Only one that is ours: the same keys may be one of Beekeeper's other shortcuts, which registering did not take.
-        if std::mem::take(&mut self.mic_registered) {
-            let _ = shortcuts.unregister(self.mic_key.as_str());
-        }
-        self.mic_key = wanted.clone();
-        if wanted.is_empty() {
-            return;
-        }
-        let registered = shortcuts.on_shortcut(wanted.as_str(), |app, _, event| {
-            if event.state() == ShortcutState::Pressed
-                && let Some(kept) = app.try_state::<Kept>()
-            {
-                let _ = kept.sender.send(Job::MicKey);
-            }
-        });
-        match registered {
-            Ok(()) => self.mic_registered = true,
-            Err(error) => log::why(
-                "microphone",
-                &format!("its shortcut could not be registered: {error}"),
-            ),
-        }
-    }
-
-    /// Mutes or unmutes the microphone, and says which, as LiquidNotch.
-    fn mic_key_pressed(&mut self) {
-        if self.app.state::<Shell>().read_only() {
-            return;
-        }
-        let done = self.mixer.mic().and_then(|mic| {
-            let muted = !mic.sound.muted;
-            self.mixer.set_mic_muted(muted).map(|()| muted)
-        });
-        match done {
-            Ok(muted) => {
-                let words = if muted {
-                    "Microphone muted"
-                } else {
-                    "Microphone on"
-                };
-                self.say(words.to_string());
-                self.looked.sound = None;
-            }
-            Err(error) => log::why("microphone", &error.message),
-        }
     }
 
     /// A line that the glass shows for a moment.
