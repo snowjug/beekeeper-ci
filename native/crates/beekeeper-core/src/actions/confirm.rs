@@ -1,6 +1,6 @@
 //! Questions before what cannot be undone (`services/confirmation.ts`): the button runs the action once, within two
 //! minutes, and never while read-only mode is on, except a model's look-ups, which are asked about for what they send
-//! and change nothing.
+//! and change nothing. A summary in the cloud says itself why it is not sent while read-only mode is on.
 
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::steps::asks;
+use super::summaries::{self, Prepared};
 use super::{
     MAX_TURNS, Machine, Pasting, PowerAction, Run, SystemError, Ticket, TimerKind, Writing, answer,
     changes, clipboard, lock, model, notes, paste, scheduled, workspaces, writing,
@@ -60,6 +61,8 @@ pub enum Pending {
         /// The number of the request that planned them, whose turns they are.
         request: u64,
     },
+    /// Send a document's words to a model in the cloud, and show its summary.
+    Summarize(Box<Prepared>),
 }
 
 /// Seconds between the yes and a shutdown, restart or sleep, in which Cancel, Esc or "stop" still end it.
@@ -148,6 +151,7 @@ impl Pending {
             Pending::ReplaceWorkspace { .. } => "replace that workspace",
             Pending::DeleteWorkspace { .. } => "delete that workspace",
             Pending::Steps { .. } => "do that",
+            Pending::Summarize(_) => "summarize it",
         }
     }
 
@@ -158,17 +162,20 @@ impl Pending {
             Pending::Steps { .. } => "Nothing more was done.",
             Pending::Write(_) => "Nothing was sent.",
             Pending::Paste(_) => "Nothing was pasted.",
+            Pending::Summarize(_) => "Nothing was summarized.",
             _ => "Nothing was changed.",
         }
     }
 
     /// False only for a model's steps that all just look something up, and for the person's own list and forgetting
     /// what was kept, which read-only mode does not hold back.
+    /// False for a model's steps that all just look something up, and for a summary, which changes nothing.
     fn changes(&self) -> bool {
         match self {
             Pending::DeleteWorkspace { .. } => false,
             Pending::Steps { steps, .. } => steps.iter().any(|(id, slots)| changes(id, slots)),
             Pending::ClearClipboard => false,
+            Pending::Summarize(_) => false,
             _ => true,
         }
     }
@@ -205,6 +212,7 @@ impl Pending {
                 request,
                 ..
             } => run_steps(words, steps, *request, run, turns),
+            Pending::Summarize(prepared) => summaries::confirmed(prepared, run),
         }
     }
 }

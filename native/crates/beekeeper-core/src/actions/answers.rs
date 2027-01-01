@@ -12,12 +12,11 @@ const MAX_SPOKEN_CHARS: usize = 3000;
 const PREVIEW_CHARS: usize = 100;
 
 /// What help leaves out: commands that are read but not run yet, and task-status, as no task runs here.
-const NOT_LISTED: [&str; 7] = [
+const NOT_LISTED: [&str; 6] = [
     "find-duplicates",
     "organize-files",
     "rename-files",
     "suggest-organization",
-    "summarize-document",
     "task-status",
     "undo-file-changes",
 ];

@@ -27,6 +27,7 @@ mod search;
 mod steps;
 mod stops;
 mod store;
+mod summaries;
 mod system;
 mod timers;
 mod weather;
@@ -173,6 +174,9 @@ pub struct Run<'a> {
     pub switch_on: &'a dyn Fn(&str) -> bool,
     /// The clipboard history, and the switches and private session as it last saw them.
     pub clipboard: &'a Mutex<Clipboard>,
+    /// The settings as they are now: asked again before a document is read or sent, and at a yes, which is run with the
+    /// settings of no request.
+    pub settings_now: &'a dyn Fn() -> Value,
 }
 
 impl Run<'_> {
@@ -414,6 +418,8 @@ pub struct Machine<'a> {
     pub switch_on: &'a dyn Fn(&str) -> bool,
     /// The clipboard history (`crate::clipboard`).
     pub clipboard: &'a Mutex<Clipboard>,
+    /// The settings as they are now: they may change while a request waits, and a yes is given none.
+    pub settings_now: &'a dyn Fn() -> Value,
 }
 
 /// As many requests as the app keeps for follow-ups.
@@ -463,6 +469,7 @@ impl Machine<'_> {
             private_now: self.private_now,
             switch_on: self.switch_on,
             clipboard: self.clipboard,
+            settings_now: self.settings_now,
         }
     }
 
@@ -857,6 +864,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "arrange-windows" => arrange::arrange(slots, run),
         "search-files" => files::search(slots, run),
         "found-file" => files::found_file(slots, run),
+        "summarize-document" => summaries::summarize(slots, run),
         "youtube" => web::youtube(slots, run),
         "open-website" => web::open_website(slots, run),
         "timer" => scheduled::timer(slots, run),

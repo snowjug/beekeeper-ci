@@ -5,6 +5,7 @@ pub mod apps;
 mod browsers;
 mod clipboard;
 mod clipboard_file;
+mod document_reader;
 pub mod documents;
 mod fast_png;
 mod http;
@@ -79,6 +80,7 @@ use beekeeper_core::arrange::{Arranged, Desktop, Move};
 use beekeeper_core::clipboard::KeptCopies;
 #[cfg(windows)]
 use beekeeper_core::clipboard::{AppWindow, CopySource, Pressed, Shortcut};
+use beekeeper_core::document::{DocumentBytes, ReadLimits, ReadRefusal};
 use beekeeper_core::file_search::{Files, Folder};
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::processes::RunningProcess;
@@ -196,6 +198,7 @@ pub struct SystemPlatform {
     open_settings: OnceLock<OpenSettings>,
     circle: OnceLock<Circle>,
     models: OnceLock<Models>,
+    /// The models that answer in words, also those that cannot call tools.
     word_models: OnceLock<Models>,
     pending: OnceLock<Pending>,
     apps: Arc<Mutex<Option<AppList>>>,
@@ -331,7 +334,8 @@ impl SystemPlatform {
         let _ = self.models.set(Box::new(models));
     }
 
-    /// Set once, by the same app: the models that answer in words, also those that cannot call tools.
+    /// Set once, by the same app as `models_with`: the models that answer in words (`llm::word_providers`), also those
+    /// that cannot call tools.
     pub fn word_models_with(
         &self,
         models: impl Fn(&Value) -> Vec<Provider> + Send + Sync + 'static,
@@ -471,6 +475,22 @@ impl Platform for SystemPlatform {
             Some(models) => models(settings),
             None => llm::providers(settings, |_, _| None, None),
         }
+    }
+
+    fn word_providers(&self, settings: &Value) -> Vec<Provider> {
+        match self.word_models.get() {
+            Some(models) => models(settings),
+            None => llm::word_providers(settings, |_, _| None, None),
+        }
+    }
+
+    fn read_document(
+        &self,
+        path: &str,
+        limits: ReadLimits,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<DocumentBytes, ReadRefusal> {
+        document_reader::read(&self.user_files(), path, limits, go_on)
     }
 
     fn model_pending(&self, settings: &Value) -> Option<String> {
@@ -887,12 +907,6 @@ impl Platform for SystemPlatform {
         match app.kind {
             AppKind::Shortcut => shortcut::started(app.lead.as_deref()?),
             _ => builtin_started(app),
-        }
-    }
-    fn word_providers(&self, settings: &Value) -> Vec<Provider> {
-        match self.word_models.get() {
-            Some(models) => models(settings),
-            None => self.providers(settings),
         }
     }
 

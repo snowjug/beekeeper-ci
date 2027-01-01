@@ -8,6 +8,7 @@ use crate::actions::Ticket;
 use crate::apps::{InstalledApp, Started, builtin_started};
 use crate::arrange::{Arranged, Desktop, Move};
 use crate::clipboard::{AppWindow, CopySource, KeptCopies, Pressed, Shortcut};
+use crate::document::{DocumentBytes, ReadLimits, ReadRefusal};
 use crate::file_search::Files;
 use crate::llm::{self, Provider};
 use crate::processes::RunningProcess;
@@ -128,6 +129,21 @@ pub trait Platform {
     /// server while it runs; without either, only a server on this PC that asks for no key.
     fn providers(&self, settings: &Value) -> Vec<Provider> {
         llm::providers(settings, |_, _| None, None)
+    }
+    /// The models that answer in words (`llm::word_providers`), also those that cannot call tools; `providers` unless
+    /// the system knows better.
+    fn word_providers(&self, settings: &Value) -> Vec<Provider> {
+        self.providers(settings)
+    }
+    /// The bytes of a document that a search found, for a summary: only of a file that `user_files` may read, that is no
+    /// secret one, on this PC, with one name and in sight; at most `limits` of it, read only while `go_on` says so.
+    fn read_document(
+        &self,
+        _path: &str,
+        _limits: ReadLimits,
+        _go_on: &dyn Fn() -> bool,
+    ) -> Result<DocumentBytes, ReadRefusal> {
+        Err(ReadRefusal::Unreadable)
     }
     /// Why the model that was chosen on this PC can't be asked yet ("45% downloaded."); None when it can, or none was
     /// chosen.
@@ -447,10 +463,6 @@ pub trait Platform {
             ErrorKind::Unsupported,
             "Apps can't be opened here yet.",
         ))
-    }
-    /// The models that answer in words, best first (`llm::word_providers`): also those that can't call tools.
-    fn word_providers(&self, settings: &Value) -> Vec<Provider> {
-        self.providers(settings)
     }
     /// The number that the system counts the changes of the clipboard with; none where it can't be told.
     fn clipboard_sequence(&self) -> Option<u32> {

@@ -7,6 +7,7 @@ use std::fs::{self, Metadata};
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use crate::document::document_kind;
 use crate::file_query::{Query, extension_of};
 
 /// What a found file may be to be opened: documents, pictures, sound and video, never a program.
@@ -326,6 +327,16 @@ impl Files {
     /// A found file or folder that may be shown in its folder.
     pub fn may_show(&self, path: &str) -> Option<PathBuf> {
         self.within(path).map(|(path, _)| path)
+    }
+
+    /// A found file that may be read for a summary: as `may_open`, but of a kind that is summarized.
+    pub fn may_read(&self, path: &str) -> Option<PathBuf> {
+        let (path, meta) = self.within(path)?;
+        let readable = meta.is_file()
+            && path
+                .file_name()
+                .is_some_and(|name| document_kind(&name.to_string_lossy()).is_some());
+        readable.then_some(path)
     }
 
     /// A found file of a kind that is safe to open with the program that opens it.

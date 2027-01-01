@@ -534,6 +534,7 @@ fn ask(
         private_now: &|| false,
         switch_on: &|_: &str| true,
         clipboard: &Mutex::default(),
+        settings_now: &|| Value::Null,
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -780,6 +781,7 @@ fn with_machine<T>(
         workspaces: &Mutex::default(),
         switch_on: &|_: &str| true,
         clipboard: &Mutex::default(),
+        settings_now: &|| Value::Null,
     })
 }
 

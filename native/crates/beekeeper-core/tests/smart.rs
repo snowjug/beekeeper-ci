@@ -320,6 +320,7 @@ fn with_machine<T>(
         workspaces: &Mutex::default(),
         switch_on: &|_: &str| true,
         clipboard: &Mutex::default(),
+        settings_now: &|| Value::Null,
     })
 }
 

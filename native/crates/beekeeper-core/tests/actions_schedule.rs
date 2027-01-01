@@ -102,6 +102,7 @@ impl Desk {
             private_now: &|| false,
             switch_on: &|_: &str| true,
             clipboard: &Mutex::default(),
+            settings_now: &|| Value::Null,
         };
         let outcome = answer(text, intent.as_ref(), &run);
         self.turns.borrow_mut().push(Turn {

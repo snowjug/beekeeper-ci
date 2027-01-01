@@ -1377,6 +1377,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let asking = app.clone();
     app.state::<SystemPlatform>()
         .models_with(move |settings| asking.state::<Models>().providers(&asking, settings));
+    // Writing with the clipboard and summaries need words alone: a model that cannot call tools does them too.
     let words = app.clone();
     app.state::<SystemPlatform>()
         .word_models_with(move |settings| words.state::<Models>().word_providers(&words, settings));

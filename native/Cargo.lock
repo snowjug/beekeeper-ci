@@ -359,6 +359,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "fancy-regex",
+ "flate2",
  "icu_normalizer",
  "icu_properties",
  "regex-lite",

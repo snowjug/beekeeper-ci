@@ -190,6 +190,7 @@ fn ask_about(
         private_now: &|| false,
         switch_on: &|_: &str| true,
         clipboard: &Mutex::default(),
+        settings_now: &|| Value::Null,
     };
     answer(id, Some(&intent), &run)
 }
@@ -247,6 +248,7 @@ fn with_machine_at(
         workspaces: &Mutex::default(),
         switch_on: &|_: &str| true,
         clipboard: &Mutex::default(),
+        settings_now: &|| Value::Null,
     });
 }
 
