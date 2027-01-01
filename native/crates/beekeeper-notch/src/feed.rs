@@ -47,6 +47,7 @@ pub fn level(d: &mut AppData, level: f32) {
 pub fn panel(d: &mut AppData, s: Snapshot) {
     weather(d, &s.cards, s.forecast);
     d.picks = s.cards;
+    d.heat = s.heat;
     d.timer.running = s.timer.running;
     d.timer.remaining_secs = s.timer.remaining_secs;
     d.timer.total_secs = s.timer.total_secs;
@@ -236,7 +237,12 @@ fn system(d: &mut AppData, s: panel::System) {
     keep(&mut d.cpu_history, d.cpu_pct as f32);
     keep(&mut d.gpu_history, d.gpu.util_pct as f32);
     keep(&mut d.watt_history, d.gpu.power_w as f32);
-    keep(&mut d.net_history, d.net_down_mbps + d.net_up_mbps);
+    // The app's history is sampled every 1.5 s, closed too; its values are parts of the top of the graph.
+    if s.network.is_empty() {
+        keep(&mut d.net_history, d.net_down_mbps + d.net_up_mbps);
+    } else {
+        d.net_history = s.network;
+    }
     d.batteria = x
         .battery
         .map(|(pct, in_carica)| crate::batteria::Batteria { pct, in_carica });

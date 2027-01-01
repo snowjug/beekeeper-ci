@@ -540,6 +540,8 @@ pub struct AppData {
     pub processi: Vec<crate::processi::Processo>,
     /// All that the app last sent, of which `processi` shows the first rows.
     pub processi_tutti: Vec<crate::processi::Processo>,
+    /// The header's graphics card and processor temperatures (`panel::Snapshot::heat`).
+    pub heat: Option<[beekeeper_core::panel::Heat; 2]>,
     pub primo_processo: Option<crate::processi::Processo>,
     /// Luce notturna; None = non si riesce a leggere
     pub notturna: Option<bool>,
@@ -600,6 +602,7 @@ impl Default for AppData {
             appunti: Vec::new(),
             processi: Vec::new(),
             processi_tutti: Vec::new(),
+            heat: None,
             primo_processo: None,
             notturna: None,
             silenzio: false,

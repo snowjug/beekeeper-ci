@@ -66,6 +66,10 @@ fn simbolo_app(nome: &str) -> &'static str {
 }
 
 pub(crate) fn gradi_gpu(d: &AppData) -> (String, [u8; 3]) {
+    // As the app sends them, in the person's unit and with every sensor sample, System open or not.
+    if let Some([gpu, _]) = &d.heat {
+        return (gpu.value.clone(), gpu.tint);
+    }
     if d.gpu.available {
         (
             format!("{}°", gradi(d.gpu.temp_c)),
@@ -78,6 +82,9 @@ pub(crate) fn gradi_gpu(d: &AppData) -> (String, [u8; 3]) {
 
 /// Senza Afterburner la temperatura non si può leggere: al suo posto il carico.
 pub(crate) fn gradi_cpu(d: &AppData) -> (String, [u8; 3]) {
+    if let Some([_, cpu]) = &d.heat {
+        return (cpu.value.clone(), cpu.tint);
+    }
     match d.cpu_temp {
         Some(t) => (format!("{}°", gradi(t)), vivo(colore_cpu(t))),
         None => (format!("{}%", d.cpu_pct), [235, 235, 245]),
