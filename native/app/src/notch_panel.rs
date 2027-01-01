@@ -641,8 +641,9 @@ impl<S: Fn(Snapshot)> Worker<S> {
 
     /// Pins the agent in the AI pick, or frees the pinned one; the pick is put in when it is not there.
     fn pin_agent(&mut self, key: &str) {
-        let mut kept = picks(&self.settings);
-        let pinned = limits::pin(&mut kept, pinned_agent(&self.settings), key);
+        let mut settings = self.app.state::<Shell>().settings();
+        let mut kept = picks(&settings);
+        let pinned = limits::pin(&mut kept, pinned_agent(&settings), key);
         let names: Vec<&str> = kept.iter().map(|pick| pick.name()).collect();
         let patch = json!({ "notch": { "aiAgent": pinned, "picks": names } });
         if let Err(error) = shell::change_settings(&self.app, SETTINGS, &patch) {
@@ -650,8 +651,9 @@ impl<S: Fn(Snapshot)> Worker<S> {
             return;
         }
         // Shown at once: the settings are applied on the main thread a moment later.
-        self.settings["notch"]["aiAgent"] = patch["notch"]["aiAgent"].clone();
-        self.settings["notch"]["picks"] = patch["notch"]["picks"].clone();
+        settings["notch"]["aiAgent"] = patch["notch"]["aiAgent"].clone();
+        settings["notch"]["picks"] = patch["notch"]["picks"].clone();
+        self.settings = settings;
         self.looked.settings = Some(Instant::now());
         self.looked.usage = None;
     }

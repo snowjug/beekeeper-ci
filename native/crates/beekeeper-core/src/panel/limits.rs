@@ -794,7 +794,7 @@ mod tests {
             windows,
             [("5 hours", "12%", "2 h 50 min"), ("Week", "7%", "")]
         );
-        let used = &drawn(&claude, false).windows[0];
+        let used = drawn(&claude, false).windows.remove(0);
         assert_eq!(
             (used.number.as_str(), used.fill, used.used),
             ("88%", 0.88, 0.88)
