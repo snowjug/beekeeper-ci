@@ -9,6 +9,7 @@ import type { ScheduleRule } from '@shared/hive/workflowSchedule';
 import { Button } from '@renderer/components/Button';
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
 import { More } from '@renderer/components/More';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController, useSettingsStore, useView } from '../context';
 import { useWorkflowsView } from '../hooks/useWorkflowsView';
 import { pluralize } from '../lib/format';
@@ -37,6 +38,7 @@ import {
 import { InlineNotice } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
 import { DraftForm } from './workflows/DraftForm';
+import { NATIVE_IMPORT_WORDS, NATIVE_RUN_WORDS, NATIVE_WAITING } from './workflows/nativeWords';
 import { Revealed, type Result } from './workflows/Revealed';
 import { RecordingPanel } from './workflows/RecordingPanel';
 import { WorkflowHistory } from './workflows/WorkflowHistory';
@@ -81,6 +83,8 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
   const controller = useController();
   const { view, failed, refresh } = useWorkflowsView();
   const now = useNow(60_000);
+  // The Rust app runs, names, exports, imports and deletes; drafting, recording and editing are the Electron app's.
+  const native = inNativeApp();
   const [busy, setBusy] = useState(false);
   /** Something that was kept has been listed: with the workflows off, the page shows nothing of them until it has, and says that none is kept after it was all deleted. */
   const [sawKept, setSawKept] = useState(false);
@@ -126,7 +130,9 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       try {
         const answer = await controller.bridge.invoke('workflows:run', { id: item.id, values });
         if (!answer.ok) {
-          const words = RUN_REFUSAL_WORDS[answer.reason];
+          const words =
+            (native ? NATIVE_RUN_WORDS[answer.reason] : undefined) ??
+            RUN_REFUSAL_WORDS[answer.reason];
           if (words !== null) setSaid({ key: item.id, text: words, tone: 'warning' });
         }
       } catch (error) {
@@ -136,7 +142,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
         setBusy(false);
       }
     },
-    [controller],
+    [controller, native],
   );
 
   /** Takes a workflow out to a file that the user names in a window of Windows: the page chooses no file, and is told only whether it was written. */
@@ -145,8 +151,8 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       setBusy(true);
       setSaid(null);
       setImported(null);
-      // A write that waits for another program to let go of the file is ended by Esc on this page.
-      const release = controller.stopWithEscape();
+      // A write that waits for another program to let go of the file is ended by Esc on this page (the Rust app's is not).
+      const release = native ? () => undefined : controller.stopWithEscape();
       try {
         const answer = await controller.bridge.invoke('workflows:export', { id: item.id });
         if (answer.ok) {
@@ -167,7 +173,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
         setBusy(false);
       }
     },
-    [controller],
+    [controller, native],
   );
 
   /** Puts back what the last run of a workflow changed, when the user confirms it in a window of Windows: the page names the workflow and nothing else, and is told how many changes were put back. */
@@ -518,7 +524,9 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       if (answer.ok) {
         setImported({ tone: 'success', text: IMPORT_KEPT_WORDS[answer.kept] });
       } else {
-        const words = IMPORT_REFUSAL_WORDS[answer.reason];
+        const words =
+          (native ? NATIVE_IMPORT_WORDS[answer.reason] : undefined) ??
+          IMPORT_REFUSAL_WORDS[answer.reason];
         if (words !== null) setImported({ tone: 'warning', text: words });
       }
     } catch (error) {
@@ -528,7 +536,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       setImporting(false);
       setBusy(false);
     }
-  }, [controller]);
+  }, [controller, native]);
 
   /**
    * One of the changes that cannot be taken back: asked, answered by the user in the window of Windows, and told in words when it was not made (nothing is said of the user's own Cancel). The list is asked for again after
@@ -718,7 +726,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
           {droppedWords(view.dropped)}
         </InlineNotice>
       ) : null}
-      {forms ? (
+      {forms && !native ? (
         <DraftForm
           drafting={view.drafting && !adding}
           disabled={blocked}
@@ -727,7 +735,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
           onStop={stopEverything}
         />
       ) : null}
-      {forms ? (
+      {forms && !native ? (
         <RecordingPanel
           recording={view.recording}
           disabled={blocked}
@@ -740,12 +748,18 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       {forms ? (
         <div className="flex items-center gap-3">
           <div className="min-w-0 flex-1 text-[12px] leading-[18px] text-fg-muted">
-            You check every step of an imported file.
-            <More about="importing">
-              A workflow can be taken to another PC as a file. A file that you bring in is not
-              trusted: you see every step, and every text and number that a step is given, in a
-              window of Windows before it is kept.
-            </More>
+            {native ? (
+              'Draft, record and edit in the Electron app.'
+            ) : (
+              <>
+                You check every step of an imported file.
+                <More about="importing">
+                  A workflow can be taken to another PC as a file. A file that you bring in is not
+                  trusted: you see every step, and every text and number that a step is given, in a
+                  window of Windows before it is kept.
+                </More>
+              </>
+            )}
           </div>
           <Button
             ref={importButton}
@@ -760,7 +774,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       ) : null}
       {importing ? (
         <p role="status" className="text-[12px] leading-[18px] text-fg-muted">
-          Waiting for you in the windows of Windows.
+          {native ? NATIVE_WAITING : 'Waiting for you in the windows of Windows.'}
         </p>
       ) : atImport === null ? null : (
         <InlineNotice tone={atImport.tone} live>
@@ -769,7 +783,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       )}
       {waitingFor === null ? null : (
         <p role="status" className="text-[12px] leading-[18px] text-fg-muted">
-          Waiting for you in the window of Windows that asks about it.
+          {native ? NATIVE_WAITING : 'Waiting for you in the window of Windows that asks about it.'}
         </p>
       )}
       {said !== null && told ? (
@@ -783,7 +797,11 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       {view.state === 'ready' && view.workflows.length === 0 ? (
         <div ref={empty} tabIndex={-1} className="outline-none">
           <InlineNotice>
-            {enabled ? (
+            {!enabled ? (
+              'No workflow is kept.'
+            ) : native ? (
+              'No workflow is kept yet.'
+            ) : (
               <>
                 No workflow is kept yet. Keep one from a task’s card.
                 <More about="keeping a workflow">
@@ -791,8 +809,6 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
                   a window of Windows first, and a workflow never runs without you.
                 </More>
               </>
-            ) : (
-              'No workflow is kept.'
             )}
           </InlineNotice>
         </div>
@@ -882,14 +898,24 @@ export function WorkflowsSection() {
   const keep = useWorkflowsSwitch('enabled');
   const history = useWorkflowsSwitch('history');
   const offers = useWorkflowsSwitch('offers');
+  // The Rust app keeps no workflow from a task and offers none when it is due.
+  const native = inNativeApp();
 
   return (
     <SectionPage section="workflows">
       <SettingsGroup>
         <ToggleRow
-          label="Keep tasks as workflows, and run them"
-          description="A workflow runs only when you confirm it."
-          more="Off until you turn it on. When it is on, a button on the card of a task that went well keeps its steps as a workflow, and a workflow runs only after you confirm every step in a window of Windows."
+          label={native ? 'Run saved workflows' : 'Keep tasks as workflows, and run them'}
+          description={
+            native
+              ? 'A system window lists every step first.'
+              : 'A workflow runs only when you confirm it.'
+          }
+          more={
+            native
+              ? undefined
+              : 'Off until you turn it on. When it is on, a button on the card of a task that went well keeps its steps as a workflow, and a workflow runs only after you confirm every step in a window of Windows.'
+          }
           checked={workflows.enabled}
           onChange={keep.change}
           below={keep.notice}
@@ -903,17 +929,19 @@ export function WorkflowsSection() {
           onChange={history.change}
           below={history.notice}
         />
-        <ToggleRow
-          label="Offer workflows when they are due"
-          description="Says when one is due. Nothing runs by itself."
-          more="At its time, or when its trigger happens, a notification says that a workflow is due, and a click on it opens the window of its steps, which is what runs it. Nothing runs by itself."
-          checked={workflows.offers}
-          disabled={!workflows.enabled}
-          onChange={offers.change}
-          below={offers.notice}
-        />
+        {native ? null : (
+          <ToggleRow
+            label="Offer workflows when they are due"
+            description="Says when one is due. Nothing runs by itself."
+            more="At its time, or when its trigger happens, a notification says that a workflow is due, and a click on it opens the window of its steps, which is what runs it. Nothing runs by itself."
+            checked={workflows.offers}
+            disabled={!workflows.enabled}
+            onChange={offers.change}
+            below={offers.notice}
+          />
+        )}
       </SettingsGroup>
-      <WorkflowsBody enabled={workflows.enabled} offering={workflows.offers} />
+      <WorkflowsBody enabled={workflows.enabled} offering={!native && workflows.offers} />
     </SectionPage>
   );
 }

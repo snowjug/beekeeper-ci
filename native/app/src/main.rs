@@ -9,9 +9,11 @@ mod circle;
 mod cloud;
 mod desk;
 mod dictation;
+mod doctor;
 mod escape;
 mod focus_mode;
 mod glow;
+mod guardian_page;
 mod latency;
 mod listen;
 mod microphone;
@@ -26,6 +28,7 @@ mod updates;
 mod voice;
 mod wake;
 mod watch;
+mod workflows_page;
 
 use tauri::Manager;
 

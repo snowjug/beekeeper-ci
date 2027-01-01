@@ -270,6 +270,7 @@ const NOT_VALUES: &[&str] = &[
     "us",
     "we",
     "me",
+    "i",
     "he",
     "is",
     "am",
@@ -279,7 +280,21 @@ const NOT_VALUES: &[&str] = &[
     "out",
 ];
 
+/// Words after a number that make it a length ("4 digits long").
+const COUNTED: [&str; 9] = [
+    "digit",
+    "digits",
+    "character",
+    "characters",
+    "char",
+    "chars",
+    "letter",
+    "letters",
+    "long",
+];
+
 const OPENING_QUOTES: [char; 4] = ['"', '\'', '“', '‘'];
+const CLOSING_QUOTES: [char; 4] = ['"', '\'', '”', '’'];
 
 /// What a sentence may end with after its last word, which is no part of it when the word is looked up.
 const SENTENCE_MARKS: &[char] = &[
@@ -336,12 +351,12 @@ fn says_a_value(text: &str) -> bool {
                 let value = js::captures(pattern, &text[start..end])
                     .and_then(|groups| groups.get(1).copied().flatten())
                     .unwrap_or_default();
-                // Opened with a quote ("my password is \"not working\""), it is the value whatever its words.
+                // Opened with a quote ("my password is \"not working\""), it is the value whatever it holds, marks and all
+                // ("!!!"); only "" holds none.
                 let quoted = text[..end]
                     .strip_suffix(value)
                     .is_some_and(|before| before.ends_with(OPENING_QUOTES));
-                let said = value.chars().any(|c| !SENTENCE_MARKS.contains(&c));
-                (quoted && said) || gives_a_value(value, &text[end..])
+                (quoted && !value.starts_with(CLOSING_QUOTES)) || gives_a_value(value, &text[end..])
             })
     })
 }
@@ -356,21 +371,33 @@ fn gives_a_value(first: &str, rest: &str) -> bool {
         .by_ref()
         .find(|word| !leads_up(word))
         .unwrap_or_default();
+    // In a quote, the value whatever it holds, after a lead-in too ("the number \"!!!\"").
+    let quotes = said.strip_prefix(OPENING_QUOTES).is_some_and(|inside| {
+        let inside = if inside.is_empty() {
+            after.clone().next().unwrap_or_default()
+        } else {
+            inside
+        };
+        !inside.is_empty() && !inside.starts_with(CLOSING_QUOTES)
+    });
+    if quotes {
+        return true;
+    }
     let word = said.trim_end_matches(SENTENCE_MARKS).to_lowercase();
     let quoted = said
         .trim_end_matches(['.', ',', '?', '!', ';', ':', ')', ']', '…'])
         .ends_with(['"', '\'', '”', '’']);
-    // A short value counts too ("ab"): the words said without one are listed.
-    let value = said.trim_end_matches(['.', ',']).chars().count() >= 2
-        && !NOT_VALUES.contains(&word.as_str());
-    if !word.is_empty() && (quoted || value) {
+    // However short ("z", "7", "#", "!"): the words said without a value are listed, and a counted number is a length.
+    if exclaimed(said.trim_end_matches(['.', ',', ';', ':', '?', '…'])) {
         return true;
     }
-    let single = |word: &str| {
-        let mut chars = word.trim_end_matches(SENTENCE_MARKS).chars();
-        chars.next().is_some_and(char::is_alphanumeric) && chars.next().is_none()
-    };
-    if single(said) && after.next().is_some_and(single) {
+    let length = word.chars().all(|c| c.is_ascii_digit())
+        && after.next().is_some_and(|next| {
+            let next = next.trim_matches(|c| SENTENCE_MARKS.contains(&c) || c == '-');
+            COUNTED.contains(&next.to_lowercase().as_str())
+        });
+    let value = !length && !NOT_VALUES.contains(&word.as_str());
+    if !word.is_empty() && (quoted || value) {
         return true;
     }
     for word in words() {
@@ -385,12 +412,17 @@ fn gives_a_value(first: &str, rest: &str) -> bool {
 }
 
 fn leads_up(word: &str) -> bool {
-    // A quoted word is the value ("the \"number\"").
-    if word.starts_with(OPENING_QUOTES) {
+    // A quoted word is the value ("the \"number\""), and so may a lone "!" be.
+    if word.starts_with(OPENING_QUOTES) || exclaimed(word) {
         return false;
     }
     let word = word.trim_matches(|c| SENTENCE_MARKS.contains(&c) || matches!(c, '-'));
     word.is_empty() || LEAD_INS.contains(&word.to_lowercase().as_str())
+}
+
+/// "!" or "!!!", which only a password is after its name.
+fn exclaimed(word: &str) -> bool {
+    !word.is_empty() && word.chars().all(|c| c == '!')
 }
 
 /// A PIN ("4938") or letters with digits or signs ("hunter2"); "401" after "error" is neither.

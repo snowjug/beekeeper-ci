@@ -8,6 +8,7 @@ import type { WorkflowItem } from '@shared/hive/workflowPage';
 import type { ScheduleRule } from '@shared/hive/workflowSchedule';
 import { Button } from '@renderer/components/Button';
 import { SelectField } from '@renderer/components/forms';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { isoOf, howLongAgo } from '../../lib/memory';
 import { pluralize } from '../../lib/format';
 import {
@@ -18,6 +19,7 @@ import {
   valuesOf,
 } from '../../lib/workflows';
 import { InlineNotice, type NoticeTone } from '../../ui/InlineNotice';
+import { NATIVE_WAITING } from './nativeWords';
 import { PhraseEditor } from './PhraseEditor';
 import { ScheduleEditor } from './ScheduleEditor';
 import { TriggerEditor } from './TriggerEditor';
@@ -127,6 +129,8 @@ export function WorkflowRow({
   const editButton = useRef<HTMLButtonElement>(null);
   const deleteButton = useRef<HTMLButtonElement | null>(null);
   const formId = useId();
+  // The Rust app only runs, names, exports and deletes a workflow: the rest is the Electron app's.
+  const native = inNativeApp();
 
   // What came of a press can be under the window: it is brought into view when it is drawn, and when it says another thing, and the focus stays where it is. (jsdom has no `scrollIntoView`.)
   const intoView = useCallback(
@@ -286,24 +290,26 @@ export function WorkflowRow({
         </div>
       </div>
 
-      {runnable && !editing ? (
+      {runnable && !editing && (!native || item.failing !== undefined) ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {item.failing === undefined ? null : (
             <p className="text-[12px] leading-[18px] text-warning-text">
               {failingWords(item.failing)}
             </p>
           )}
-          <Button
-            ref={editButton}
-            size="sm"
-            variant="ghost"
-            aria-label={`Edit: ${item.name}`}
-            disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
-            onClick={() => setEditing(true)}
-          >
-            Edit steps…
-          </Button>
-          {item.schedulable ? (
+          {native ? null : (
+            <Button
+              ref={editButton}
+              size="sm"
+              variant="ghost"
+              aria-label={`Edit: ${item.name}`}
+              disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
+              onClick={() => setEditing(true)}
+            >
+              Edit steps…
+            </Button>
+          )}
+          {!native && item.schedulable ? (
             <Button
               size="sm"
               variant="ghost"
@@ -331,7 +337,7 @@ export function WorkflowRow({
         />
       ) : null}
 
-      {runnable ? (
+      {runnable && !native ? (
         <ScheduleEditor
           item={item}
           offering={offering}
@@ -340,7 +346,7 @@ export function WorkflowRow({
         />
       ) : null}
 
-      {runnable ? (
+      {runnable && !native ? (
         <TriggerEditor
           item={item}
           offering={offering}
@@ -414,18 +420,24 @@ export function WorkflowRow({
             );
           })}
           <p className="text-[12px] leading-[18px] text-fg-muted">
-            Pressing Run opens a window of Windows that shows every step and asks you to confirm.
+            {native
+              ? 'A system window lists every step first.'
+              : 'Pressing Run opens a window of Windows that shows every step and asks you to confirm.'}
           </p>
         </div>
       ) : null}
 
       {waiting ? (
         <p id={formId} role="status" className="text-[12px] leading-[18px] text-fg-muted">
-          Waiting for you in the window of Windows that shows the steps.
+          {native
+            ? NATIVE_WAITING
+            : 'Waiting for you in the window of Windows that shows the steps.'}
         </p>
       ) : exporting ? (
         <p id={formId} role="status" className="text-[12px] leading-[18px] text-fg-muted">
-          Waiting for you in the window of Windows in which you name the file.
+          {native
+            ? 'Choose where to save the file.'
+            : 'Waiting for you in the window of Windows in which you name the file.'}
         </p>
       ) : undoing ? (
         <div className="flex items-center justify-between gap-3">
@@ -450,7 +462,9 @@ export function WorkflowRow({
         </div>
       ) : deleting ? (
         <p id={formId} role="status" className="text-[12px] leading-[18px] text-fg-muted">
-          Waiting for you in the window of Windows that asks whether to delete it.
+          {native
+            ? NATIVE_WAITING
+            : 'Waiting for you in the window of Windows that asks whether to delete it.'}
         </p>
       ) : said === null ? null : (
         <div ref={intoView}>

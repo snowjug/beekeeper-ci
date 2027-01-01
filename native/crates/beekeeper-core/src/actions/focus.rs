@@ -149,7 +149,14 @@ fn start(duration: Option<i64>, run: &Run) -> Outcome {
     if !on(run) {
         return refusal(run);
     }
-    let started = lock(run.focus).start(run.context.now, duration, apps(run), run.arrange_on);
+    let apps = apps(run);
+    let mut focus = lock(run.focus);
+    // Stop or read-only mode may have come while focus was waited for.
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let started = focus.start(run.context.now, duration, apps, run.arrange_on);
+    drop(focus);
     let (view, restarted) = match started {
         Ok(started) => started,
         Err(why) => {
@@ -231,7 +238,12 @@ fn extend(extra: i64, run: &Run) -> Outcome {
     if !on(run) {
         return refusal(run);
     }
-    let extended = lock(run.focus).extend(run.context.now, extra);
+    let mut focus = lock(run.focus);
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let extended = focus.extend(run.context.now, extra);
+    drop(focus);
     let view = match extended {
         Ok(view) => view,
         Err(why) => {

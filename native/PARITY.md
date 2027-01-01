@@ -19,8 +19,11 @@ can't be read.
 | 5    | Circle to Search                                | partly (see below) |
 | 5    | History and private session                     | done               |
 | 5    | Memory ("remember that …")                      | partly: Windows    |
-| 5    | Workflows                                       | partly: by voice   |
-| 5    | Bees, guardian                                  | not yet            |
+| 5    | Workflows (by voice and Settings > Workflows)   | done (see below)   |
+| 5    | Guardian: rules, audit log, Stop                | done (see below)   |
+| 5    | PC doctor (Settings > Doctor)                   | partly: checks     |
+| 5    | Dashboard                                       | done (no bees)     |
+| 5    | Bees (planning agents)                          | not yet            |
 | 5    | Focus mode                                      | done (no tray)     |
 | 5    | Start at sign-in (its tray)                     | done               |
 | 5    | Installer, updates                              | done (see below)   |
@@ -86,8 +89,18 @@ was said ("remember that my browser is Brave").
 
 A workflow saved by the Electron app runs by its voice command, said or typed, while workflows are on (Settings >
 Tools), never in a private session: a window of the system lists every step, and OK runs them, as Guardian lets each. A
-value that would be asked for, or a tool that only the Electron app has, runs nothing. Keeping, editing, offering and
-timing workflows stay in the Electron app.
+value that would be asked for, or a tool that only the Electron app has, runs nothing. Settings > Workflows lists them
+from the same files, runs one the same way, changes its phrase, deletes, exports and imports, and shows the latest runs.
+Recording, drafting, editing, undoing and timing workflows stay in the Electron app.
+
+Guardian's audit log is the Rust app's own (`audit/` in its data folder, the Electron log's chained format): what a
+model and saved workflows do, questions and answers, stops, private sessions and changes of the Guardian settings.
+Settings > Guardian shows, checks and clears it, and has the Stop button, which ends what runs for you as Esc does.
+
+The PC doctor (Settings > Doctor, off at first) shows processor, memory, system drive and uptime, and a check says what
+may slow the PC down: drives nearly full, memory or processor pressure, heavy programs, many startup entries, large
+temporary files and a long time without a restart, remembered by kind and day if you say so. It changes nothing; fixes,
+the network, event log, services, crash and graphics checks of the Electron app are not there.
 
 ## Installing and updating
 
@@ -117,10 +130,11 @@ and Settings) and of the notes (Settings) also delete the Electron app's copy.
 ## Settings
 
 The tray's **Settings**, "open settings" and the bar's **Settings** open the Electron app's settings window with the pages
-of what the Rust app does: General, Voice, Hotkeys, Circle to Search, Capture Studio, Dictation, Tools (arranging
-windows by voice, on Windows, and running saved workflows), AI, Memory, Privacy, Guardian (how much a model may do on
-its own, rules for apps, read-only mode, the microphone, covering sensitive programs in pictures, private sessions),
-Updates and About. A change is written to the settings file at once, and applies to the Rust app from then on. What
+of what the Rust app does: Dashboard, General, Voice, Hotkeys, Circle to Search, Capture Studio, Dictation, Tools
+(arranging windows by voice, on Windows, and running saved workflows), AI, Memory, Workflows, Privacy, Doctor, Guardian
+(how much a model may do on its own, rules for apps, read-only mode, the microphone, covering sensitive programs in
+pictures, the Stop button, private sessions and the audit log), Updates and About. A change is written to the settings
+file at once, and applies to the Rust app from then on. What
 restricts Beekeeper (the microphone, wake word or dictation turned off, Guardian, privacy, "Keep questions on this PC")
 also applies when the file cannot be written, for as long as the app runs. Rows for what the Rust app lacks are not
 shown.

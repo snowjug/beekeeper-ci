@@ -6,6 +6,7 @@ mod browsers;
 mod clipboard;
 pub mod documents;
 mod fast_png;
+pub mod health;
 mod http;
 pub mod keys;
 pub mod llm_server;
@@ -170,6 +171,8 @@ type Models = Box<dyn Fn(&Value) -> Vec<Provider> + Send + Sync>;
 type Pending = Box<dyn Fn(&Value) -> Option<String> + Send + Sync>;
 /// The app's question in a window of the system, with its words and the steps.
 type Ask = Box<dyn Fn(&str, &str) -> bool + Send + Sync>;
+/// The app's history of the runs of the saved workflows.
+type KeepRun = Box<dyn Fn(&Value) + Send + Sync>;
 
 pub struct SystemPlatform {
     /// The app's own data folder.
@@ -199,6 +202,7 @@ pub struct SystemPlatform {
     files_gate: OnceLock<Gate>,
     ask: OnceLock<Ask>,
     hold: OnceLock<StepAside>,
+    keep_run: OnceLock<KeepRun>,
 }
 
 /// The most that a file of the saved workflows may weigh.
@@ -246,6 +250,7 @@ impl SystemPlatform {
             files_gate: OnceLock::new(),
             ask: OnceLock::new(),
             hold: OnceLock::new(),
+            keep_run: OnceLock::new(),
         }
     }
 
@@ -329,6 +334,11 @@ impl SystemPlatform {
     /// Set once, by the app that can ask in a window of the system before steps run.
     pub fn asks_with(&self, ask: impl Fn(&str, &str) -> bool + Send + Sync + 'static) {
         let _ = self.ask.set(Box::new(ask));
+    }
+
+    /// Set once, by the app that keeps the history of the runs of the saved workflows.
+    pub fn keeps_runs_with(&self, keep: impl Fn(&Value) + Send + Sync + 'static) {
+        let _ = self.keep_run.set(Box::new(keep));
     }
 
     /// Forgets where arranged windows were: a private session ended, or arranging was switched off.
@@ -637,6 +647,12 @@ impl Platform for SystemPlatform {
 
     fn ask_to_run(&self, question: &str, steps: &str) -> bool {
         self.ask.get().is_some_and(|ask| ask(question, steps))
+    }
+
+    fn record_workflow_run(&self, run: &Value) {
+        if let Some(keep) = self.keep_run.get() {
+            keep(run);
+        }
     }
 
     fn may_use_files(&self) -> bool {

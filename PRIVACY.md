@@ -255,8 +255,13 @@ when the words point at the screen. “Ask about this” in Circle to Search sen
 your model that reads pictures, and “Translate here” the text of your selection, without what looks like a password, a
 key or a card number, to your model (each off this PC only without a model on this PC chosen, “Keep questions on this PC”
 and a monthly spending limit; where Circle to Search said that a model on this PC translates, the text stays here). While
-"Plan tasks" is on, the model may act as Guardian lets it, and each of its steps is written to `model-steps.jsonl` in the
-data folder (the time, the command and Guardian's say, no words). A command that you often say as it stands runs as soon
+"Plan tasks" is on, the model may act as Guardian lets it. Its steps, saved workflows, questions and answers, stops,
+Guardian settings and private sessions are written to Guardian's audit log (`audit/` in the data folder, in the format
+of the app's log, 5 files of 1 MB at most): words that are not plain, secrets, and in a private session all words of a
+step are left out. Settings > Guardian shows, checks and clears it. The PC doctor (Settings > Doctor, off at first)
+reads figures and names of this PC and sends nothing; with "Remember what the doctor finds" on it keeps only kinds of
+problem and their days, sealed on Windows. Settings > Workflows reads and writes the app's workflow files
+(`workflows.json`, their phrases and run history), and exports or imports only a file that you choose. A command that you often say as it stands runs as soon
 as you stop, which is read from the saved history alone. While you are still saying a request for the weather, the
 forecast may be fetched for the city you saved, or for where this PC was found in the last six hours; nothing that a
 finished request would not send. A release build named "Beekeeper Rust" also updates itself: it asks GitHub for the

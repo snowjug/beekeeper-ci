@@ -1159,9 +1159,9 @@ export function createVoiceSystem({
       },
       onError: (message) => {
         if (!speaksForTheBar()) return;
-        store
-          .getState()
-          .setNotice({ text: `Speech recognition problem: ${message}`, tone: 'error' });
+        // The Rust app's messages are whole sentences already.
+        const text = inNativeApp() ? message : `Speech recognition problem: ${message}`;
+        store.getState().setNotice({ text, tone: 'error' });
       },
     };
     let recognition: Recognition;
