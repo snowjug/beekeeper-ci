@@ -337,6 +337,11 @@ pub fn ipc(
     let input = input.unwrap_or(Value::Null);
     Ok(match channel.as_str() {
         "app:info" => app_info(&window),
+        // In the order the bar says them: the glass shows the words as they come.
+        "notch:voice" => {
+            notch::voice(&input)?;
+            Value::Null
+        }
         "pin:getInfo" => pins::info(&app, window.label()),
         // Every change of the bar's words, to the glass in the order that they came (it is not in `ipc_slow`).
         "notch:voice" => {
@@ -538,4 +543,40 @@ pub fn ipc(
             return Err(format!("Not in the Rust app yet: {channel}"));
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    /// A channel that `ipc_slow` answers by name, but that bridge.js sends to `ipc`, is never answered.
+    #[test]
+    fn what_ipc_slow_answers_the_page_sends_to_it() {
+        let page = include_str!("../../ui/bridge.js");
+        let slow = page
+            .split_once("const slow = new Set([")
+            .and_then(|(_, rest)| rest.split_once("]);"))
+            .expect("the slow channels")
+            .0;
+        let answered = include_str!("bridge.rs")
+            .split_once("pub async fn ipc_slow(")
+            .and_then(|(_, rest)| rest.split_once("\n}"))
+            .expect("ipc_slow")
+            .0;
+        let arms = answered
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with('"'))
+            .filter_map(|line| line.split_once(" => "));
+        let mut checked = 0;
+        for channel in arms
+            .flat_map(|(arm, _)| arm.split('|'))
+            .filter_map(|part| part.trim().strip_prefix('"')?.split_once('"'))
+            .map(|(channel, _)| channel)
+            // Sent by what it does: see bridge.js.
+            .filter(|channel| *channel != "pin:action")
+        {
+            assert!(slow.contains(&format!("'{channel}'")), "{channel}");
+            checked += 1;
+        }
+        assert!(checked > 20, "only {checked} channels of ipc_slow seen");
+    }
 }

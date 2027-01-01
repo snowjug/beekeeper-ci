@@ -1,18 +1,21 @@
 // Ported from LiquidNotch (https://github.com/heska99999-ai/LiquidNotch), MIT, Copyright (c) 2026 Heska99.
 //! The real window on a real desktop (the Windows CI has one), driven by the mouse and the keyboard as a person drives
-//! it: what no picture can show. A child of `window`, so that it can look at the window's state. What it saw goes, with
-//! the rows of `native/NOTCH-PARITY.md`, into `native-result/notch.txt`, which the CI puts into its report, and two
-//! pictures of the glass over the desktop into `native-result/shots`.
+//! it: what no picture can show, and how fast it answers. A child of `window`, so that it can look at the window's
+//! state. What it saw goes, with the rows of `native/NOTCH-PARITY.md`, into `native-result/notch.txt` (notch-release.txt
+//! when built as the app is), which the CI puts into its report, and a picture of the glass over the desktop into
+//! `native-result/shots`.
 
 use std::ffi::c_void;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::panel::{self, Action, Panel};
-use windows::Win32::Foundation::{HWND, POINT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleDC, CreateDIBSection,
-    DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC, SRCCOPY, SelectObject,
+    CreateSolidBrush, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC, SRCCOPY,
+    SelectObject, UpdateWindow,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{
@@ -21,17 +24,19 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
     KEYEVENTF_UNICODE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN,
-    MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, VIRTUAL_KEY,
-    VK_RETURN,
+    MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
+    MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_ESCAPE, VK_RETURN,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, GWL_EXSTYLE, GetCursorPos,
-    GetForegroundWindow, GetSystemMetrics, GetWindowDisplayAffinity, GetWindowLongPtrW, IsWindow,
-    MSG, PM_REMOVE, PeekMessageW, SM_CXSCREEN, SM_CYSCREEN, SendMessageW, TranslateMessage,
-    WDA_EXCLUDEFROMCAPTURE, WM_CLOSE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
+    CURSOR_SHOWING, CURSORINFO, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+    FindWindowW, GWL_EXSTYLE, GetCursorInfo, GetCursorPos, GetForegroundWindow, GetSystemMetrics,
+    GetWindowDisplayAffinity, GetWindowLongPtrW, IsWindow, IsWindowVisible, MSG, PM_REMOVE,
+    PeekMessageW, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA, SendMessageW,
+    SystemParametersInfoW, TranslateMessage, WDA_EXCLUDEFROMCAPTURE, WINDOW_STYLE, WM_CANCELMODE,
+    WM_CLOSE, WM_DISPLAYCHANGE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_MAXIMIZE, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
 };
-use windows::core::w;
+use windows::core::{PCWSTR, w};
 
 use super::UiState;
 use crate::animation::HitId;
@@ -51,6 +56,24 @@ struct Visto {
     /// Each click target's middle, on the screen.
     zone: Vec<(HitId, i32, i32)>,
     scrive: Option<String>,
+    /// Frames are running.
+    frames: bool,
+    ripple: bool,
+    /// How far the volume bar is stretched past an end, in DIP.
+    stretch: f32,
+    /// How far the panel has grown, 0..=1.
+    grown: f32,
+    /// Where the notifications, the shelf and the clipboard are scrolled to.
+    scroll: [f32; 3],
+    /// A spot on the pill near its right side, on the screen.
+    side: (i32, i32),
+    speed: super::Speed,
+}
+
+impl Visto {
+    fn has(&self, id: HitId) -> bool {
+        self.zone.iter().any(|z| z.0 == id)
+    }
 }
 
 static VISTO: Mutex<Option<Visto>> = Mutex::new(None);
@@ -71,6 +94,10 @@ pub(super) fn guarda(ui: &UiState) {
         })
         .collect();
     let a = ui.area;
+    let m = &ui.motion;
+    let (x, y) = ui
+        .renderer
+        .pixel(crate::theme::CANVAS_W * 0.5 + m.w.target * 0.5 - 20.0, 25.0);
     *super::blocca(&VISTO) = Some(Visto {
         vetro: ui.vetro.0 as isize,
         mouse: ui.hwnd.0 as isize,
@@ -79,7 +106,18 @@ pub(super) fn guarda(ui: &UiState) {
         nascosto: ui.nascosto(),
         area: (a.left, a.top, a.right, a.bottom),
         zone,
-        scrive: ui.motion.scrive.as_ref().map(|s| s.testo.clone()),
+        scrive: m.scrive.as_ref().map(|s| s.testo.clone()),
+        frames: ui.anim_timer_on,
+        ripple: m.ripples.iter().any(|r| r.active),
+        stretch: m.tiro[0].pos,
+        grown: m.expand_t.pos,
+        scroll: [
+            m.notif_scroll.target,
+            m.rip_scroll.target,
+            m.rit_scroll.target,
+        ],
+        side: (ui.win_x + x, ui.win_y + y),
+        speed: ui.speed,
     });
 }
 
@@ -135,10 +173,10 @@ fn pause(ms: u64) {
     }
 }
 
-fn wait(secs: u64, until: impl Fn(&Visto) -> bool) -> bool {
+fn until(secs: u64, done: impl Fn() -> bool) -> bool {
     let end = Instant::now() + Duration::from_secs(secs);
     loop {
-        if super::blocca(&VISTO).as_ref().is_some_and(&until) {
+        if done() {
             return true;
         }
         if Instant::now() > end {
@@ -146,6 +184,10 @@ fn wait(secs: u64, until: impl Fn(&Visto) -> bool) -> bool {
         }
         pause(30);
     }
+}
+
+fn wait(secs: u64, seen: impl Fn(&Visto) -> bool) -> bool {
+    until(secs, || super::blocca(&VISTO).as_ref().is_some_and(&seen))
 }
 
 fn look() -> Visto {
@@ -190,10 +232,24 @@ fn point((x, y): (i32, i32)) {
     pause(40);
 }
 
-fn click() {
+fn press() {
     send(&[mouse(MOUSEEVENTF_LEFTDOWN, 0, 0, 0)]);
     pause(60);
+}
+
+fn release() {
     send(&[mouse(MOUSEEVENTF_LEFTUP, 0, 0, 0)]);
+    pause(60);
+}
+
+fn click() {
+    press();
+    release();
+}
+
+fn wheel(up: bool) {
+    let notch = if up { 120 } else { -120_i32 as u32 };
+    send(&[mouse(MOUSEEVENTF_WHEEL, 0, 0, notch)]);
     pause(60);
 }
 
@@ -211,6 +267,14 @@ fn key(vk: VIRTUAL_KEY, unit: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     }
 }
 
+fn tap(vk: VIRTUAL_KEY) {
+    send(&[
+        key(vk, 0, KEYBD_EVENT_FLAGS(0)),
+        key(vk, 0, KEYEVENTF_KEYUP),
+    ]);
+    pause(60);
+}
+
 fn type_and_enter(text: &str) {
     for unit in text.encode_utf16() {
         send(&[
@@ -219,11 +283,7 @@ fn type_and_enter(text: &str) {
         ]);
         pause(40);
     }
-    send(&[
-        key(VK_RETURN, 0, KEYBD_EVENT_FLAGS(0)),
-        key(VK_RETURN, 0, KEYEVENTF_KEYUP),
-    ]);
-    pause(60);
+    tap(VK_RETURN);
 }
 
 /// The middle of the shape that takes the mouse.
@@ -295,26 +355,72 @@ fn grab(x: i32, y: i32, w: i32, h: i32) -> Option<Vec<u8>> {
     }
 }
 
-/// A window over the whole main screen, clicked so that it is in front, as a video or a game.
-fn full_screen() -> Option<HWND> {
-    let (w, h) = screen();
-    let window = unsafe {
-        CreateWindowExW(
+/// The mean red, green and blue of the pill on the screen, away from its edges.
+fn pill_colour() -> Option<[u32; 3]> {
+    let (l, t, r, b) = look().area;
+    let (w, h) = (r - l - 12, b - t - 12);
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let pixels = grab(l + 6, t + 6, w, h)?;
+    let mut sum = [0u64; 3];
+    for p in pixels.as_chunks::<4>().0 {
+        for (s, c) in sum.iter_mut().zip(p) {
+            *s += u64::from(*c);
+        }
+    }
+    let n = (w * h) as u64;
+    Some(sum.map(|s| (s / n) as u32))
+}
+
+unsafe extern "system" fn plain(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe { DefWindowProcW(h, m, w, l) }
+}
+
+/// A window of one colour (0x00BBGGRR) that takes clicks, which a `STATIC` control would let through.
+fn plain_window(colour: u32, style: WINDOW_STYLE, x: i32, y: i32, w: i32, h: i32) -> Option<HWND> {
+    let name: Vec<u16> = format!("beekeeper-notch-test-{colour:06x}")
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    unsafe {
+        let instance = GetModuleHandleW(None).ok()?.into();
+        // Registering the same name again fails, which is as good
+        RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: Some(plain),
+            hInstance: instance,
+            hbrBackground: CreateSolidBrush(COLORREF(colour)),
+            lpszClassName: PCWSTR(name.as_ptr()),
+            ..Default::default()
+        });
+        let window = CreateWindowExW(
             Default::default(),
-            w!("STATIC"),
-            w!("full screen"),
-            WS_POPUP | WS_VISIBLE,
-            0,
-            0,
+            PCWSTR(name.as_ptr()),
+            PCWSTR(name.as_ptr()),
+            style,
+            x,
+            y,
             w,
             h,
             None,
             None,
-            GetModuleHandleW(None).ok().map(Into::into),
+            Some(instance),
             None,
         )
+        .ok()?;
+        let _ = UpdateWindow(window);
+        Some(window)
     }
-    .ok()?;
+}
+
+fn destroy(window: HWND) {
+    unsafe {
+        let _ = DestroyWindow(window);
+    }
+}
+
+/// Clicked so that it is in front, or destroyed.
+fn in_front(window: HWND) -> Option<HWND> {
     pause(300);
     point(away());
     click();
@@ -322,37 +428,42 @@ fn full_screen() -> Option<HWND> {
     if unsafe { GetForegroundWindow() } == window {
         Some(window)
     } else {
-        unsafe {
-            let _ = DestroyWindow(window);
-        }
+        destroy(window);
         None
     }
 }
 
-fn acted(registro: &Registro, is: impl Fn(&Action) -> bool) -> bool {
-    let end = Instant::now() + Duration::from_secs(2);
-    loop {
-        if super::blocca(&registro.actions).iter().any(&is) {
-            return true;
-        }
-        if Instant::now() > end {
-            return false;
-        }
-        pause(30);
+/// A window over the whole main screen, in front, as a video or a game.
+fn full_screen() -> Option<HWND> {
+    let (w, h) = screen();
+    in_front(plain_window(0, WS_POPUP | WS_VISIBLE, 0, 0, w, h)?)
+}
+
+/// A maximized window with its title bar, in front; None without a taskbar, which it would leave no room for.
+fn maximized() -> Option<HWND> {
+    let mut work = RECT::default();
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some((&raw mut work).cast()),
+            Default::default(),
+        )
     }
+    .ok()?;
+    if work.bottom - work.top >= screen().1 {
+        return None;
+    }
+    let style = WS_OVERLAPPEDWINDOW | WS_MAXIMIZE | WS_VISIBLE;
+    in_front(plain_window(0x0040_4040, style, 0, 0, 800, 600)?)
+}
+
+fn acted(registro: &Registro, is: impl Fn(&Action) -> bool) -> bool {
+    until(2, || super::blocca(&registro.actions).iter().any(&is))
 }
 
 fn told(registro: &Registro, is: impl Fn(&Event) -> bool) -> bool {
-    let end = Instant::now() + Duration::from_secs(2);
-    loop {
-        if super::blocca(&registro.events).iter().any(&is) {
-            return true;
-        }
-        if Instant::now() > end {
-            return false;
-        }
-        pause(30);
-    }
+    until(2, || super::blocca(&registro.events).iter().any(&is))
 }
 
 fn settings(notch: &super::Notch, change: impl FnOnce(&mut view::Config)) {
@@ -372,6 +483,22 @@ fn agent(id: &str, state: view::AgentState, ask: Option<view::Ask>) -> view::Age
         seconds: 30,
         ask,
     }
+}
+
+fn drop_down(id: u64, title: &str, seconds: f32) -> view::Alert {
+    view::Alert {
+        id,
+        icon: "camera".into(),
+        title: title.into(),
+        detail: "Click to save".into(),
+        seconds,
+        clickable: true,
+        ..Default::default()
+    }
+}
+
+fn open(notch: &super::Notch, page: panel::Page) {
+    notch.open(Some(view::Page::Data(page)));
 }
 
 #[test]
@@ -396,23 +523,88 @@ fn on_a_real_desktop_the_notch_behaves() {
     }
     let window = look().mouse;
     notch.quit();
-    let end = Instant::now() + Duration::from_secs(5);
-    while unsafe { IsWindow(Some(HWND(window as *mut c_void))) }.as_bool() && Instant::now() < end {
-        pause(50);
-    }
-    let gone = !unsafe { IsWindow(Some(HWND(window as *mut c_void))) }.as_bool();
+    let gone = until(5, || {
+        !unsafe { IsWindow(Some(HWND(window as *mut c_void))) }.as_bool()
+    });
     report.check("G1", "quit closes the windows", gone);
     let text = report.lines.join("\n");
     println!("{text}");
     if let Some(repo) = std::env::var_os("GITHUB_WORKSPACE") {
-        let dir = std::path::PathBuf::from(repo).join("native-result");
+        let dir = PathBuf::from(repo).join("native-result");
         let _ = std::fs::create_dir_all(&dir);
-        let _ = std::fs::write(dir.join("notch.txt"), &text);
+        let name = if cfg!(debug_assertions) {
+            "notch.txt"
+        } else {
+            "notch-release.txt"
+        };
+        let _ = std::fs::write(dir.join(name), &text);
     }
     assert!(!report.failed, "\n{text}");
 }
 
 fn drive(notch: &super::Notch, registro: &Registro, report: &mut Report) {
+    windows_and_focus(report);
+    hover(notch, registro, report);
+    keep_open(notch, registro, report);
+    shortcut(notch, registro, report);
+    sliders(notch, registro, report);
+    animations_off(notch, report);
+    timer(notch, registro, report);
+    drop_downs(notch, registro, report);
+    bubbles(notch, registro, report);
+    lists(notch, registro, report);
+    sizes(notch, registro, report);
+    agent_card(notch, registro, report);
+    over_full_screen(notch, report);
+    match maximized() {
+        Some(window) => {
+            pause(1000);
+            report.check(
+                "G17",
+                "a maximized window with its title bar does not hide it",
+                !look().nascosto,
+            );
+            destroy(window);
+        }
+        None => report.unseen("G17", "no maximized window could be made here"),
+    }
+    live_glass(notch, report);
+    menu(report);
+    display_change(report);
+
+    settings(notch, |c| c.live_glass = false);
+    leave();
+    report.check(
+        "G186",
+        "closed with nothing moving, it draws no frames",
+        wait(8, |v| !v.frames),
+    );
+
+    // Over the desktop, for the pictures of the CI: closed and open, side by side
+    settings(notch, |c| c.capturable = true);
+    leave();
+    pause(800);
+    let (x, _) = pill();
+    let closed = grab(x - 616, 0, 1232, 510);
+    open(notch, panel::Page::Controls);
+    let opened = wait(4, |v| v.aperto);
+    pause(900);
+    if let Some(dir) = crate::banco::pictures()
+        && let (Some(closed), Some(open)) = (closed, grab(x - 616, 0, 1232, 510))
+    {
+        let (picture, size) = crate::banco::grid(&[closed, open], 1232, 510);
+        crate::banco::save(&dir, "desktop", &picture, size);
+    }
+    report.check(
+        "G114",
+        "a request opens the panel at its page, over the desktop",
+        opened,
+    );
+    leave();
+    settings(notch, |_| {});
+}
+
+fn windows_and_focus(report: &mut Report) {
     let v = look();
     let all = |w: isize, bits: u32| style(w) & bits == bits;
     let tool = WS_EX_TOPMOST.0 | WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0;
@@ -434,37 +626,79 @@ fn drive(notch: &super::Notch, registro: &Registro, report: &mut Report) {
         "it did not take the focus",
         front != v.mouse && front != v.vetro,
     );
-    unsafe {
-        SendMessageW(
-            HWND(v.mouse as *mut c_void),
-            WM_CLOSE,
-            Some(WPARAM(0)),
-            None,
-        );
-    }
+    let mouse = HWND(v.mouse as *mut c_void);
+    unsafe { SendMessageW(mouse, WM_CLOSE, Some(WPARAM(0)), None) };
     pause(200);
-    let there = unsafe { IsWindow(Some(HWND(v.mouse as *mut c_void))) }.as_bool();
+    let there = unsafe { IsWindow(Some(mouse)) }.as_bool();
     report.check("G8", "Alt+F4 (WM_CLOSE) does not close it", there);
     report.check(
         "G58",
         "the glass is left out of screen captures",
         excluded(v.vetro),
     );
+}
 
-    // Hover
-    leave();
-    point(pill());
-    let from = Instant::now();
-    let opened = wait(4, |v| v.aperto);
-    let took = from.elapsed().as_millis();
+/// Hover, from the pointer's arrival: when it was seen, when the panel was told to open, when a frame of it was on
+/// screen.
+fn timing(report: &mut Report, when: &str, from: Instant, speed: super::Speed) {
+    let after = |at: Option<Instant>| at.map(|at| at.saturating_duration_since(from).as_millis());
+    let text = |at| after(at).map_or_else(|| "-".to_string(), |ms| ms.to_string());
+    let (build, limit) = if cfg!(debug_assertions) {
+        ("debug", 900)
+    } else {
+        ("release", 450)
+    };
+    let ok = after(speed.opened).is_some_and(|ms| ms >= 200)
+        && after(speed.shown).is_some_and(|ms| ms <= limit);
+    let mean = speed.drawing.as_secs_f64() * 1000.0 / f64::from(speed.frames.max(1));
     report.check(
         "G160",
-        &format!("the pointer resting on the pill opens it (after {took} ms)"),
-        opened && took >= 180,
+        &format!(
+            "{when}, the pointer on the pill is seen after {} ms, the panel is told to open after {} ms, its first frame \
+             is on screen after {} ms (at most {limit}) and it has grown after {} ms; {} frames of {mean:.1} ms, \
+             {} ms at most ({build})",
+            text(speed.seen),
+            text(speed.opened),
+            text(speed.shown),
+            text(speed.grown),
+            speed.frames,
+            speed.longest.as_millis(),
+        ),
+        ok,
     );
-    report.check("G165", "leaving closes it", leave());
+}
 
-    // Open by click only
+fn hover(notch: &super::Notch, registro: &Registro, report: &mut Report) {
+    // The first opening also makes what it draws
+    for when in ["the first time", "again"] {
+        leave();
+        pause(600);
+        let from = Instant::now();
+        point(pill());
+        // Not the look from before this time, which has the last speed still
+        wait(6, |v| {
+            v.speed.seen.is_some_and(|at| at >= from) && v.speed.grown.is_some()
+        });
+        timing(report, when, from, look().speed);
+        report.check("G165", "leaving closes it", leave());
+    }
+
+    // Before the pointer has rested, a click opens it at once
+    pause(600);
+    super::blocca(&registro.actions).clear();
+    point(pill());
+    press();
+    let ripple = wait(1, |v| v.ripple);
+    release();
+    let opened = wait(2, |v| v.aperto);
+    let quiet = super::blocca(&registro.actions).is_empty();
+    report.check(
+        "G164 G47",
+        "a click on the closed pill opens it at once, with a ripple, and does nothing else",
+        opened && ripple && quiet,
+    );
+    leave();
+
     settings(notch, |c| c.open_on_click = true);
     leave();
     point(pill());
@@ -483,8 +717,9 @@ fn drive(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     );
     leave();
     settings(notch, |_| {});
+}
 
-    // Keep open
+fn keep_open(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     settings(notch, |c| c.pinned = true);
     let stays = wait(3, |v| v.aperto) && {
         point(away());
@@ -496,22 +731,52 @@ fn drive(notch: &super::Notch, registro: &Registro, report: &mut Report) {
         "kept open, it stays open with the pointer away",
         stays,
     );
-    let pin = wait(2, |v| v.zone.iter().any(|z| z.0 == HitId::PinToggle));
+    let pin = wait(2, |v| v.has(HitId::PinToggle));
     match zone(HitId::PinToggle).filter(|_| pin) {
         Some(at) => {
             point(at);
-            click();
+            super::blocca(&registro.events).clear();
+            press();
             let unpinned = told(registro, |e| *e == Event::Pinned(false));
+            release();
             report.check("G166", "its pin button unpins and tells the app", unpinned);
+            report.check("G170", "a button acts as the mouse goes down", unpinned);
         }
         None => report.check("G166", "the open panel has its pin button", false),
     }
     settings(notch, |_| {});
     report.check("G165", "unpinned, it closes", leave());
+}
 
-    // The wheel over the closed pill
+/// The panel's shortcut is the app's, which calls `toggle`.
+fn shortcut(notch: &super::Notch, registro: &Registro, report: &mut Report) {
+    notch.toggle(None);
+    let opened = wait(3, |v| v.aperto);
+    notch.toggle(None);
+    let closed = wait(3, |v| !v.aperto);
+    report.check(
+        "G166",
+        "the panel's shortcut opens it, and closes it",
+        opened && closed,
+    );
+    settings(notch, |c| c.pinned = true);
+    wait(3, |v| v.aperto);
+    super::blocca(&registro.events).clear();
+    notch.toggle(None);
+    let unpinned = told(registro, |e| *e == Event::Pinned(false));
+    report.check(
+        "G166",
+        "closing it by the shortcut also unpins it",
+        unpinned && wait(3, |v| !v.aperto),
+    );
+    settings(notch, |_| {});
+}
+
+fn sliders(notch: &super::Notch, registro: &Registro, report: &mut Report) {
+    leave();
+    pause(600);
     point(pill());
-    send(&[mouse(MOUSEEVENTF_WHEEL, 0, 0, 120)]);
+    wheel(true);
     if acted(registro, |a| matches!(a, Action::VolumeStep(s) if *s > 0.0)) {
         report.check("G171", "the wheel over the pill turns the volume up", true);
     } else {
@@ -521,11 +786,87 @@ fn drive(notch: &super::Notch, registro: &Registro, report: &mut Report) {
         );
     }
     leave();
+    // Once the volume bar has gone
+    pause(2500);
 
-    // Typing a timer
-    notch.open(Some(view::Page::Data(panel::Page::Timer)));
+    notch.panel(panel::Snapshot {
+        controls: Some(panel::Controls {
+            volume: panel::Level {
+                level: 0.5,
+                muted: false,
+            },
+            brightness: Some(0.5),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    open(notch, panel::Page::Controls);
+    let ready = wait(5, |v| {
+        v.aperto && v.grown > 0.999 && v.has(HitId::CcBrightSlider) && v.has(HitId::CcVolSlider)
+    });
+    match (zone(HitId::CcBrightSlider), zone(HitId::CcVolSlider)) {
+        (Some(bright), Some(volume)) if ready => {
+            point(bright);
+            wheel(true);
+            let stepped = acted(
+                registro,
+                |a| matches!(a, Action::Brightness(v) if (v - 0.54).abs() < 0.005),
+            );
+            report.check(
+                "G171",
+                "the wheel over the brightness slider turns it up by 4%",
+                stepped,
+            );
+            super::blocca(&registro.actions).clear();
+            point(volume);
+            press();
+            point((screen().0 - 40, volume.1));
+            let full = acted(registro, |a| matches!(a, Action::Volume(v) if *v >= 0.999));
+            let stretched = wait(2, |v| v.stretch > 3.0);
+            pause(600);
+            let held = look().aperto;
+            release();
+            let back = wait(3, |v| v.stretch.abs() < 0.5);
+            report.check("G123", "the volume slider follows a drag to its end", full);
+            report.check(
+                "G124",
+                "pulled past its end it stretches, and springs back",
+                stretched && back,
+            );
+            report.check(
+                "G165",
+                "dragged it does not close, but let go outside it does",
+                held && wait(4, |v| !v.aperto),
+            );
+        }
+        _ => report.check("G123", "the Controls page has its sliders", false),
+    }
+    leave();
+}
+
+fn animations_off(notch: &super::Notch, report: &mut Report) {
+    settings(notch, |c| c.animations = false);
+    leave();
+    open(notch, panel::Page::Controls);
+    let at_once = wait(3, |v| v.aperto) && look().grown > 0.999;
+    point(pill());
+    press();
+    pause(250);
+    let calm = !look().ripple;
+    release();
+    report.check(
+        "G155",
+        "with animations off the panel is at its full size at once, and a press makes no ripple",
+        at_once && calm,
+    );
+    leave();
+    settings(notch, |_| {});
+}
+
+fn timer(notch: &super::Notch, registro: &Registro, report: &mut Report) {
+    open(notch, panel::Page::Timer);
     let on_timer = wait(4, |v| v.aperto && v.tab == ActiveTab::Timer);
-    let field = wait(3, |v| v.zone.iter().any(|z| z.0 == HitId::TimerScrivi));
+    let field = wait(3, |v| v.has(HitId::TimerScrivi));
     match zone(HitId::TimerScrivi).filter(|_| on_timer && field) {
         Some(at) => {
             point(at);
@@ -553,37 +894,66 @@ fn drive(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     }
     leave();
 
+    // The minute picker
+    notch.panel(panel::Snapshot::default());
+    pause(300);
+    open(notch, panel::Page::Timer);
+    let picker = wait(4, |v| {
+        v.aperto && v.tab == ActiveTab::Timer && v.has(HitId::TimerStartPause)
+    });
+    match zone(HitId::TimerStartPause).filter(|_| picker) {
+        Some(at) => {
+            super::blocca(&registro.actions).clear();
+            point(at);
+            wheel(true);
+            pause(300);
+            click();
+            let stepped = acted(
+                registro,
+                |a| matches!(a, Action::TimerStart { secs, .. } if *secs == 26 * 60),
+            );
+            report.check(
+                "G171",
+                "the wheel on the Timer page steps the minutes by one",
+                stepped,
+            );
+        }
+        None => report.check("G171", "the Timer page has its start button", false),
+    }
+    // Stops the timer that the button started on the glass
+    notch.panel(panel::Snapshot::default());
+    leave();
+
     // Home again after closing from another page
-    notch.open(Some(view::Page::Data(panel::Page::Timer)));
-    wait(3, |v| v.aperto && v.tab == ActiveTab::Timer);
+    open(notch, panel::Page::Timer);
+    wait(4, |v| v.aperto && v.tab == ActiveTab::Timer);
+    // Opened by a request, it closes once the pointer has been on it and left
+    point(pill());
+    pause(400);
     leave();
     pause(800);
     point(pill());
-    let home = wait(3, |v| v.aperto && v.tab == ActiveTab::Casa);
-    report.check("G167", "reopened, it is back on Home", home);
+    report.check(
+        "G167",
+        "reopened, it is back on Home",
+        wait(4, |v| v.aperto && v.tab == ActiveTab::Casa),
+    );
     leave();
+}
 
-    // A drop-down under the pointer
-    notch.alert(view::Alert {
-        id: 7,
-        icon: "camera".into(),
-        title: "Screenshot taken".into(),
-        detail: "Click to save".into(),
-        seconds: 2.0,
-        clickable: true,
-        ..Default::default()
-    });
-    let dropped = wait(3, |v| v.zone.iter().any(|z| z.0 == HitId::Avviso));
+fn drop_downs(notch: &super::Notch, registro: &Registro, report: &mut Report) {
+    pause(600);
+    notch.alert(drop_down(7, "Screenshot taken", 2.0));
+    let dropped = wait(3, |v| v.has(HitId::Avviso));
     match zone(HitId::Avviso).filter(|_| dropped) {
         Some(at) => {
             point(at);
             pause(3500);
             let kept = look();
-            let there = kept.zone.iter().any(|z| z.0 == HitId::Avviso);
             report.check(
                 "G169",
                 "a drop-down under the pointer stays past its time",
-                there,
+                kept.has(HitId::Avviso),
             );
             report.check(
                 "G162",
@@ -593,38 +963,189 @@ fn drive(notch: &super::Notch, registro: &Registro, report: &mut Report) {
             click();
             let heard = told(registro, |e| *e == Event::Alert(7));
             report.check("G97", "a click on it tells the app", heard);
+            pause(1600);
+            report.check(
+                "G163",
+                "after that click, resting there does not open the panel",
+                !look().aperto,
+            );
+            point((at.0 + 16, at.1));
+            report.check(
+                "G163",
+                "moved from there, it opens as usual",
+                wait(3, |v| v.aperto),
+            );
         }
         None => report.check("G96", "an alert drops down", false),
     }
     leave();
     pause(600);
 
-    // A working agent's bubble
-    notch.agents(vec![agent("w", view::AgentState::Working, None)]);
-    let bubble = wait(4, |v| v.zone.iter().any(|z| z.0 == HitId::Bolla));
-    match zone(HitId::Bolla).filter(|_| bubble) {
+    notch.alert(drop_down(8, "USB drive", 2.0));
+    let came = wait(3, |v| v.has(HitId::Avviso));
+    let from = Instant::now();
+    let went = wait(8, |v| !v.has(HitId::Avviso));
+    let took = from.elapsed().as_millis();
+    report.check(
+        "G156",
+        &format!("a drop-down leaves after its time (2 s, gone after {took} ms)"),
+        came && went && took >= 1200,
+    );
+    pause(600);
+
+    notch.alert(drop_down(9, "Headphones", 6.0));
+    let came = wait(3, |v| v.has(HitId::Avviso));
+    match zone(HitId::Avviso).filter(|_| came) {
         Some(at) => {
             point(at);
-            pause(700);
-            click();
-            let opened = told(registro, |e| *e == Event::Agent("w".into()));
+            wheel(true);
+            let passed = wait(2, |v| !v.has(HitId::Avviso));
+            let back = wait(6, |v| v.has(HitId::Avviso));
             report.check(
-                "G113",
-                "a click on a working agent's bubble opens it",
-                opened,
+                "G157",
+                "a volume bar passes in front of a drop-down, which then comes back",
+                passed && back,
             );
         }
-        None => report.check("G100", "a working agent has its bubble", false),
+        None => report.check("G157", "an alert drops down", false),
+    }
+    leave();
+    wait(12, |v| !v.has(HitId::Avviso));
+}
+
+fn bubbles(notch: &super::Notch, registro: &Registro, report: &mut Report) {
+    pause(600);
+    notch.agents(vec![agent("w", view::AgentState::Working, None)]);
+    let bubble = wait(6, |v| v.has(HitId::Bolla));
+    report.check("G100", "a working agent has its bubble", bubble);
+
+    // By a bubble the pointer rests longer before the panel opens
+    pause(800);
+    let from = Instant::now();
+    point(look().side);
+    wait(4, |v| {
+        v.speed.seen.is_some_and(|at| at >= from) && v.speed.opened.is_some()
+    });
+    let took = look()
+        .speed
+        .opened
+        .map(|at| at.saturating_duration_since(from).as_millis());
+    report.check(
+        "G161",
+        &format!("on the side of the pill by a bubble it opens after {took:?} ms"),
+        took.is_some_and(|ms| ms >= 600),
+    );
+    leave();
+    pause(800);
+
+    let bubble = wait(6, |v| v.has(HitId::Bolla));
+    if let Some(at) = zone(HitId::Bolla).filter(|_| bubble) {
+        super::blocca(&registro.events).clear();
+        point(at);
+        pause(700);
+        click();
+        let opened = told(registro, |e| *e == Event::Agent("w".into()));
+        report.check(
+            "G113",
+            "a click on a working agent's bubble opens it",
+            opened,
+        );
     }
     notch.agents(Vec::new());
     leave();
-    pause(600);
+}
 
-    // Bigger panel: the clicks still land
+/// The wheel in the lists, and a notification card that acts when let go.
+fn lists(notch: &super::Notch, registro: &Registro, report: &mut Report) {
+    pause(600);
+    notch.clipboard(
+        (1..=8)
+            .map(|id| view::Clip {
+                id,
+                text: format!("copied {id}"),
+                ..Default::default()
+            })
+            .collect(),
+    );
+    notch.shelf(
+        (1..=8)
+            .map(|id| view::ShelfItem {
+                id,
+                name: format!("file {id}.txt"),
+                path: PathBuf::from(format!("C:\\beekeeper-test\\file {id}.txt")),
+                folder: false,
+            })
+            .collect(),
+    );
+    notch.notifications(
+        (1..=8)
+            .map(|id| view::Notification {
+                id,
+                app_id: format!("app{id}"),
+                app: format!("App {id}"),
+                title: "Message".into(),
+                body: "Hello".into(),
+                time: "14:05".into(),
+                ..Default::default()
+            })
+            .collect(),
+    );
+    let mut tiles = true;
+    for (page, tab, list) in [
+        (view::Page::Clipboard, ActiveTab::Appunti, 2),
+        (view::Page::Shelf, ActiveTab::File, 1),
+    ] {
+        notch.open(Some(page));
+        tiles &= wait(4, |v| v.aperto && v.tab == tab);
+        point(pill());
+        wheel(false);
+        tiles &= wait(2, |v| v.scroll[list] == 1.0);
+        leave();
+        pause(300);
+    }
+    notch.open(Some(view::Page::Notifications));
+    let listed = wait(4, |v| v.aperto && v.has(HitId::NotifCard0));
+    point(pill());
+    wheel(false);
+    let scrolled = wait(2, |v| v.scroll[0] == 48.0);
+    report.check(
+        "G171",
+        "the wheel scrolls notifications by 48 DIP, the shelf and the clipboard by one tile",
+        scrolled && tiles,
+    );
+    pause(900);
+    if let Some(at) = zone(HitId::NotifCard0).filter(|_| listed) {
+        point(at);
+        pause(300);
+        super::blocca(&registro.events).clear();
+        press();
+        pause(200);
+        let held = !super::blocca(&registro.events)
+            .iter()
+            .any(|e| matches!(e, Event::Notification(..)));
+        release();
+        let acted = told(registro, |e| {
+            matches!(e, Event::Notification(_, view::ItemAction::Open))
+        });
+        report.check(
+            "G170",
+            "a notification card acts when let go",
+            held && acted,
+        );
+    } else {
+        report.check("G170", "the notification list has its cards", false);
+    }
+    notch.notifications(Vec::new());
+    notch.shelf(Vec::new());
+    notch.clipboard(Vec::new());
+    leave();
+}
+
+fn sizes(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     settings(notch, |c| c.panel_size = 150);
-    notch.open(Some(view::Page::Data(panel::Page::Home)));
+    open(notch, panel::Page::Home);
     let shown = wait(4, |v| {
-        v.aperto && v.zone.iter().any(|z| z.0 == HitId::PinToggle)
+        v.aperto && v.grown > 0.999 && v.has(HitId::PinToggle)
     });
     match zone(HitId::PinToggle).filter(|_| shown) {
         Some(at) => {
@@ -633,8 +1154,8 @@ fn drive(notch: &super::Notch, registro: &Registro, report: &mut Report) {
             click();
             let pinned = told(registro, |e| *e == Event::Pinned(true));
             report.check(
-                "G10 G11",
-                "at 150% panel size a click lands on its button",
+                "G10 G11 G16",
+                "at 150% panel size, drawn anew, a click lands on its button",
                 pinned,
             );
         }
@@ -642,8 +1163,9 @@ fn drive(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     }
     settings(notch, |_| {});
     leave();
+}
 
-    // A waiting agent's card
+fn agent_card(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     let ask = view::Ask {
         kind: view::AskKind::Command,
         body: "npm test".into(),
@@ -663,7 +1185,7 @@ fn drive(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     notch.agents(vec![agent("a", view::AgentState::Working, None)]);
     pause(300);
     notch.agents(vec![agent("a", view::AgentState::Waiting, Some(ask))]);
-    let card = wait(5, |v| v.zone.iter().any(|z| z.0 == HitId::RispSi));
+    let card = wait(5, |v| v.has(HitId::RispSi));
     report.check(
         "G98 G99",
         "a waiting agent's card drops down with its buttons",
@@ -686,57 +1208,129 @@ fn drive(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     notch.agents(Vec::new());
     leave();
     pause(600);
+}
 
-    // A full screen window
-    match full_screen() {
-        Some(window) => {
-            report.check(
-                "G17 G18",
-                "a full screen window hides it",
-                wait(4, |v| v.nascosto),
-            );
-            unsafe {
-                let _ = DestroyWindow(window);
-            }
-            report.check(
-                "G17",
-                "it comes back after the full screen window",
-                wait(4, |v| !v.nascosto),
-            );
-            pause(500);
-            report.check(
-                "G22",
-                "shown again, it is still left out of captures",
-                excluded(look().vetro),
-            );
-        }
-        None => report.unseen("G17 G18", "no window could be brought to the front here"),
+fn over_full_screen(notch: &super::Notch, report: &mut Report) {
+    let Some(window) = full_screen() else {
+        report.unseen("G17 G18", "no window could be brought to the front here");
+        return;
+    };
+    report.check(
+        "G17 G18",
+        "a full screen window hides it",
+        wait(4, |v| v.nascosto),
+    );
+    let mut cursor = CURSORINFO {
+        cbSize: size_of::<CURSORINFO>() as u32,
+        ..Default::default()
+    };
+    if unsafe { GetCursorInfo(&mut cursor) }.is_ok() && cursor.flags.0 & CURSOR_SHOWING.0 != 0 {
+        point((screen().0 / 2, 0));
+        report.check(
+            "G19",
+            "the pointer pushed against the top edge brings it over a full screen window",
+            wait(4, |v| !v.nascosto),
+        );
+        point(away());
+        report.check("G19", "left unused, it goes back", wait(8, |v| v.nascosto));
+    } else {
+        report.unseen("G19", "the pointer is not shown here");
     }
+    notch.toggle(None);
+    report.check(
+        "G20",
+        "the panel's shortcut opens it over a full screen window",
+        wait(4, |v| !v.nascosto && v.aperto),
+    );
+    notch.toggle(None);
+    report.check("G20", "and again sends it back", wait(8, |v| v.nascosto));
+    destroy(window);
+    report.check(
+        "G17",
+        "it comes back after the full screen window",
+        wait(4, |v| !v.nascosto),
+    );
+    pause(500);
+    report.check(
+        "G22",
+        "shown again, it is still left out of captures",
+        excluded(look().vetro),
+    );
+}
 
-    // Over the desktop, for the pictures of the CI
+/// The glass takes on the colour of the window behind it, unless live glass is off.
+fn live_glass(notch: &super::Notch, report: &mut Report) {
+    // Seen by the screen grab: left out of captures, it would not be
     settings(notch, |c| c.capturable = true);
     leave();
-    pause(800);
+    pause(600);
     let (x, _) = pill();
-    let dir = crate::banco::pictures();
-    if let Some(dir) = &dir
-        && let Some(rgba) = grab(x - 616, 0, 1232, 280)
-    {
-        crate::banco::save(dir, "desktop", &rgba, (1232, 280));
-    }
-    notch.open(Some(view::Page::Data(panel::Page::Controls)));
-    let open = wait(4, |v| v.aperto);
-    pause(900);
-    if let Some(dir) = &dir
-        && let Some(rgba) = grab(x - 616, 0, 1232, 510)
-    {
-        crate::banco::save(dir, "desktop-open", &rgba, (1232, 510));
+    let behind = |colour: u32| {
+        let window = plain_window(colour, WS_POPUP | WS_VISIBLE, x - 400, 0, 800, 200)?;
+        pause(1500);
+        let seen = pill_colour();
+        destroy(window);
+        pause(300);
+        seen
+    };
+    let (red, green) = (behind(0x0000_00FF), behind(0x0000_FF00));
+    let through =
+        matches!((red, green), (Some(r), Some(g)) if r[0] > r[1] + 30 && g[1] > g[0] + 30);
+    report.check(
+        "G57 G59",
+        &format!("the glass shows what is behind it, live (red behind: {red:?}, green: {green:?})"),
+        through,
+    );
+    settings(notch, |c| {
+        c.capturable = true;
+        c.live_glass = false;
+    });
+    let flat = behind(0x0000_00FF);
+    report.check(
+        "G40 G68",
+        &format!("with live glass off it is flat whatever is behind ({flat:?})"),
+        flat.is_some_and(|[r, g, b]| r.abs_diff(g) < 20 && b >= r),
+    );
+    settings(notch, |_| {});
+}
+
+fn menu(report: &mut Report) {
+    leave();
+    point(pill());
+    send(&[
+        mouse(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0),
+        mouse(MOUSEEVENTF_RIGHTUP, 0, 0, 0),
+    ]);
+    let shown = || {
+        unsafe { FindWindowW(w!("#32768"), PCWSTR::null()) }
+            .is_ok_and(|menu| unsafe { IsWindowVisible(menu) }.as_bool())
+    };
+    let came = until(2, shown);
+    tap(VK_ESCAPE);
+    let gone = until(2, || !shown());
+    if !gone {
+        let mouse = HWND(look().mouse as *mut c_void);
+        unsafe { SendMessageW(mouse, WM_CANCELMODE, None, None) };
     }
     report.check(
-        "G114",
-        "a request opens the panel at its page, over the desktop",
-        open,
+        "G24",
+        "a right click opens its menu, and Esc closes it",
+        came && gone,
     );
     leave();
-    settings(notch, |_| {});
+}
+
+fn display_change(report: &mut Report) {
+    let mouse = HWND(look().mouse as *mut c_void);
+    unsafe { SendMessageW(mouse, WM_DISPLAYCHANGE, Some(WPARAM(32)), Some(LPARAM(0))) };
+    pause(500);
+    leave();
+    point(pill());
+    let works = wait(3, |v| v.aperto) && excluded(look().vetro);
+    report.check(
+        "G14",
+        "after a display change it still opens, and is still left out of captures",
+        works,
+    );
+    leave();
 }

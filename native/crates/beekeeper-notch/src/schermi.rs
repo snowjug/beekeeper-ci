@@ -164,7 +164,8 @@ fn scegli<'a>(v: &'a [Schermo], scelta: &str, mouse: isize) -> Option<&'a Scherm
             if scelta == MOUSE {
                 s.h == mouse
             } else {
-                !scelta.is_empty() && s.id == scelta
+                // By its stable id, or its model's name (as typed in the settings)
+                !scelta.is_empty() && (s.id == scelta || s.nome == scelta)
             }
         })
         .or(v.first())
