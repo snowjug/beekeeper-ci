@@ -1743,6 +1743,12 @@ pub fn workflow_ended(stopped: bool, cards: &[Value]) -> Value {
     json!({ "workflow": "ended", "outcome": outcome })
 }
 
+/// A saved workflow that was recorded ("recorded") or changed ("edited") after a yes in a window of the system; none of
+/// its words.
+pub fn workflow_saved(how: &str, steps: usize) -> Value {
+    json!({ "workflow": how, "count": steps })
+}
+
 /// What a value of `Platform::record_model_step` puts on record.
 pub fn step_records(step: &Value, zone: &dyn Zone) -> Vec<Record> {
     match step["workflow"].as_str() {
@@ -1844,6 +1850,19 @@ fn workflow_records(event: &str, step: &Value, zone: &dyn Zone) -> Vec<Record> {
             }),
             ..task("ended")
         }],
+        "recorded" | "edited" => {
+            let what = if event == "recorded" {
+                "Saved a recorded workflow"
+            } else {
+                "Changed a saved workflow"
+            };
+            let count = step["count"].as_u64().unwrap_or_default();
+            vec![Record {
+                summary: Some(format!("{what}: {count} steps")),
+                outcome: Some(Outcome::Approved),
+                ..Record::new(EventType::Settings, "workflow")
+            }]
+        }
         _ => Vec::new(),
     }
 }
@@ -2666,6 +2685,15 @@ mod tests {
         let records = step_records(&workflow_answered(false, &steps), &Utc);
         assert_eq!(records[0].outcome, Some(Outcome::Declined));
         assert_eq!(records[0].kind, Some("note.write"));
+    }
+
+    #[test]
+    fn a_saved_workflow_is_put_on_record_without_its_words() {
+        let record = &step_records(&workflow_saved("edited", 3), &Utc)[0];
+        let summary = record.summary.as_deref().unwrap();
+        assert_eq!(summary, "Changed a saved workflow: 3 steps");
+        assert_eq!(for_the_record(summary), summary);
+        assert_eq!(record.event, EventType::Settings);
     }
 
     #[test]

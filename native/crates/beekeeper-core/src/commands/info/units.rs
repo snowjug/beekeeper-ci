@@ -42,6 +42,11 @@ pub fn unit(id: &str) -> Option<&'static Unit> {
     UNITS.iter().find(|unit| unit.id == id)
 }
 
+/// Every unit's id, in the table's order.
+pub(crate) fn ids() -> impl Iterator<Item = &'static str> {
+    UNITS.iter().map(|unit| unit.id.as_str())
+}
+
 /// A unit by name, symbol or common misspelling ("kilometres", "lbs", "celcius"); false when it took a typo to find.
 pub fn find_unit(phrase: &str) -> Option<(&'static Unit, bool)> {
     let phrase = js_trim(phrase);

@@ -135,7 +135,11 @@ fn filled(args: &Value, params: &Value, values: &Map<String, Value>) -> Result<V
 }
 
 /// The command of a step, with its slots as the Electron tool plans them; None for a tool or a value not run here.
-fn command(tool: &str, args: &Value, context: &Context) -> Option<(&'static str, Value)> {
+pub(crate) fn command(
+    tool: &str,
+    args: &Value,
+    context: &Context,
+) -> Option<(&'static str, Value)> {
     let text = |name: &str| {
         args[name]
             .as_str()
@@ -230,7 +234,7 @@ fn level(args: &Value) -> Option<Value> {
 }
 
 /// An ISO 8601 moment: with its offset, or as the clock here reads it.
-fn moment(at: &str, context: &Context) -> Option<i64> {
+pub(crate) fn moment(at: &str, context: &Context) -> Option<i64> {
     if let Ok(read) = DateTime::parse_from_rfc3339(at) {
         return Some(read.timestamp_millis());
     }

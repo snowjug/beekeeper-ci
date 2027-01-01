@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 
 use super::steps::asks;
 use super::{
-    MAX_TURNS, Machine, PowerAction, Run, SystemError, Ticket, TimerKind, answer, changes, lock,
-    model, notes, scheduled,
+    MAX_TURNS, Machine, PowerAction, Run, SystemError, Ticket, TimerKind, changes, lock, model,
+    notes, perform, recording, scheduled,
 };
 use crate::audit::{Confirmation, note_confirmation};
 use crate::commands::normalize::normalize;
@@ -203,7 +203,8 @@ fn run_steps(
         if let Some(refused) = run.refused_step(id, slots) {
             return refused;
         }
-        let outcome = answer(words, Some(&intent), run);
+        let outcome = perform(words, Some(&intent), run);
+        recording::note(&intent, words, &outcome, true, run);
         done.push((intent, outcome));
     }
     // As after calls that ran at once, the turn is that of the first step that asks something, else of the last.

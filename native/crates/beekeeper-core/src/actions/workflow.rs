@@ -253,7 +253,7 @@ fn ran(
         })
         .collect();
     run.platform.record_model_step(&audit::workflow_started());
-    let done = steps::one_by_one(&steps, run);
+    let done = steps::one_by_one(&steps, run, super::perform);
     run.platform.record_model_step(&audit::workflow_ended(
         run.ticket.ended(),
         &done.outcome.cards,
