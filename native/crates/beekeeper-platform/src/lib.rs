@@ -4,6 +4,7 @@
 pub mod apps;
 mod browsers;
 mod clipboard;
+mod clipboard_file;
 pub mod documents;
 mod fast_png;
 mod http;
@@ -39,9 +40,13 @@ mod windows_audio;
 #[cfg(windows)]
 mod windows_brightness;
 #[cfg(windows)]
+mod windows_clipboard;
+#[cfg(windows)]
 mod windows_com;
 #[cfg(windows)]
 mod windows_media;
+#[cfg(windows)]
+mod windows_paste;
 #[cfg(windows)]
 mod windows_scroll;
 #[cfg(windows)]
@@ -71,6 +76,9 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{AppKind, InstalledApp, Started, builtin_started, merge_apps};
 #[cfg(windows)]
 use beekeeper_core::arrange::{Arranged, Desktop, Move};
+use beekeeper_core::clipboard::KeptCopies;
+#[cfg(windows)]
+use beekeeper_core::clipboard::{AppWindow, CopySource, Pressed, Shortcut};
 use beekeeper_core::file_search::{Files, Folder};
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::processes::RunningProcess;
@@ -188,6 +196,7 @@ pub struct SystemPlatform {
     open_settings: OnceLock<OpenSettings>,
     circle: OnceLock<Circle>,
     models: OnceLock<Models>,
+    word_models: OnceLock<Models>,
     pending: OnceLock<Pending>,
     apps: Arc<Mutex<Option<AppList>>>,
     front: Mutex<Option<(Front, Instant)>>,
@@ -238,6 +247,7 @@ impl SystemPlatform {
             open_settings: OnceLock::new(),
             circle: OnceLock::new(),
             models: OnceLock::new(),
+            word_models: OnceLock::new(),
             pending: OnceLock::new(),
             apps: Arc::default(),
             front: Mutex::default(),
@@ -319,6 +329,19 @@ impl SystemPlatform {
     /// Set once, by the app that keeps the model keys and runs its own model.
     pub fn models_with(&self, models: impl Fn(&Value) -> Vec<Provider> + Send + Sync + 'static) {
         let _ = self.models.set(Box::new(models));
+    }
+
+    /// Set once, by the same app: the models that answer in words, also those that cannot call tools.
+    pub fn word_models_with(
+        &self,
+        models: impl Fn(&Value) -> Vec<Provider> + Send + Sync + 'static,
+    ) {
+        let _ = self.word_models.set(Box::new(models));
+    }
+
+    /// The folder of the clipboard history that is kept over a restart.
+    fn history_folder(&self) -> PathBuf {
+        self.data_dir.join("clipboard-history")
     }
 
     /// Set once, by the app whose own model may still be on its way.
@@ -865,6 +888,85 @@ impl Platform for SystemPlatform {
             AppKind::Shortcut => shortcut::started(app.lead.as_deref()?),
             _ => builtin_started(app),
         }
+    }
+    fn word_providers(&self, settings: &Value) -> Vec<Provider> {
+        match self.word_models.get() {
+            Some(models) => models(settings),
+            None => self.providers(settings),
+        }
+    }
+
+    #[cfg(windows)]
+    fn clipboard_sequence(&self) -> Option<u32> {
+        windows_clipboard::sequence()
+    }
+
+    #[cfg(windows)]
+    fn clipboard_source(&self) -> CopySource {
+        windows_clipboard::source()
+    }
+
+    #[cfg(windows)]
+    fn clipboard_text(&self) -> Result<Option<String>, SystemError> {
+        windows_clipboard::text()
+    }
+
+    fn load_clipboard(&self) -> KeptCopies {
+        clipboard_file::load(&self.history_folder())
+    }
+
+    fn save_clipboard(&self, kept: &[u8]) -> bool {
+        clipboard_file::save(&self.history_folder(), kept)
+    }
+
+    fn erase_clipboard(&self) -> bool {
+        let own = clipboard_file::erase(&self.history_folder());
+        // The Electron app's kept history goes with it.
+        let earlier = self
+            .workflows
+            .as_ref()
+            .is_none_or(|folder| clipboard_file::erase(&folder.join("clipboard")));
+        own && earlier
+    }
+
+    #[cfg(windows)]
+    fn app_windows(&self) -> Option<Vec<AppWindow>> {
+        Some(windows_paste::windows())
+    }
+
+    #[cfg(windows)]
+    fn front_app_window(&self) -> Option<AppWindow> {
+        windows_paste::front()
+    }
+
+    #[cfg(windows)]
+    fn noted_app_window(&self) -> Option<AppWindow> {
+        let front = self.front.lock().unwrap_or_else(PoisonError::into_inner);
+        let (window, pid) = front
+            .as_ref()
+            .filter(|(_, noted)| noted.elapsed() < NOTE_LIFETIME)
+            .map(|(front, _)| (front.id, front.pid))?;
+        drop(front);
+        windows_paste::noted(window, pid)
+    }
+
+    #[cfg(windows)]
+    fn blocks_keys(&self, window: &AppWindow) -> bool {
+        windows_paste::blocks_keys(window)
+    }
+
+    #[cfg(windows)]
+    fn activate_window(&self, window: &AppWindow) -> Result<(), SystemError> {
+        windows_paste::activate(window)
+    }
+
+    #[cfg(windows)]
+    fn press_keys(&self, keys: Shortcut, go_on: &dyn Fn() -> bool) -> Pressed {
+        windows_paste::press(keys, go_on)
+    }
+
+    fn hold_bar(&self, act: &mut dyn FnMut()) {
+        self.holding_the_bar(act);
     }
 }
 

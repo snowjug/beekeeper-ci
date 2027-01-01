@@ -6,6 +6,7 @@
 mod ask;
 mod bridge;
 mod circle;
+mod clipboard_watch;
 mod desk;
 mod dictation;
 mod escape;

@@ -533,6 +533,7 @@ fn ask(
         history: &Mutex::default(),
         private_now: &|| false,
         switch_on: &|_: &str| true,
+        clipboard: &Mutex::default(),
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -778,6 +779,7 @@ fn with_machine<T>(
         ticket,
         workspaces: &Mutex::default(),
         switch_on: &|_: &str| true,
+        clipboard: &Mutex::default(),
     })
 }
 

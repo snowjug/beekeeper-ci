@@ -189,6 +189,7 @@ fn ask_about(
         history: &Mutex::default(),
         private_now: &|| false,
         switch_on: &|_: &str| true,
+        clipboard: &Mutex::default(),
     };
     answer(id, Some(&intent), &run)
 }
@@ -245,6 +246,7 @@ fn with_machine_at(
         ticket: &stops.confirmed(),
         workspaces: &Mutex::default(),
         switch_on: &|_: &str| true,
+        clipboard: &Mutex::default(),
     });
 }
 

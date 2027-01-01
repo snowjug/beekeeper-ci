@@ -5,6 +5,7 @@ mod answers;
 mod arrange;
 mod briefing;
 mod calc;
+mod clipboard;
 mod close;
 mod confirm;
 mod control;
@@ -16,6 +17,7 @@ mod info;
 mod model;
 mod notes;
 mod open;
+mod paste;
 mod platform;
 mod prepare;
 mod routines;
@@ -31,12 +33,14 @@ mod weather;
 mod web;
 mod workflow;
 mod workspaces;
+mod writing;
 
 use confirm::Done;
 pub use confirm::{Confirmations, Pending, confirm, counted_down};
 pub use files::files_allowed;
 pub use history::{HistoryBook, Row, summarize};
 pub use notes::{Note, NoteBook};
+pub use paste::Pasting;
 pub use platform::{
     Battery, Browser, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform,
     PowerAction, SettingsPage, SystemError, SystemInfo, Volume,
@@ -48,12 +52,14 @@ pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
 pub use weather::WeatherCache;
 pub(crate) use web::encode_component;
 pub use workspaces::{NotKept, WorkspaceBook};
+pub use writing::Writing;
 
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value, json};
 
+use crate::clipboard::Clipboard;
 use crate::commands::{self, Context, Intent, Turn, Zone};
 use crate::context::{self, Recent};
 use crate::cover;
@@ -165,6 +171,8 @@ pub struct Run<'a> {
     pub private_now: &'a dyn Fn() -> bool,
     /// Whether a switch of Settings > Tools is on now: one may be turned off while a question or a start waits.
     pub switch_on: &'a dyn Fn(&str) -> bool,
+    /// The clipboard history, and the switches and private session as it last saw them.
+    pub clipboard: &'a Mutex<Clipboard>,
 }
 
 impl Run<'_> {
@@ -404,6 +412,8 @@ pub struct Machine<'a> {
     pub workspaces: &'a Mutex<WorkspaceBook>,
     /// Whether a switch of Settings > Tools is on now: one may be turned off while a question or a start waits.
     pub switch_on: &'a dyn Fn(&str) -> bool,
+    /// The clipboard history (`crate::clipboard`).
+    pub clipboard: &'a Mutex<Clipboard>,
 }
 
 /// As many requests as the app keeps for follow-ups.
@@ -452,6 +462,7 @@ impl Machine<'_> {
             history: self.history,
             private_now: self.private_now,
             switch_on: self.switch_on,
+            clipboard: self.clipboard,
         }
     }
 
@@ -499,6 +510,9 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     };
     let read_only_at_start = settings["guardian"]["readOnly"] == true;
     let read_only = || read_only_at_start || (machine.read_only_now)();
+    // The clipboard history is as these settings and the private session of now say.
+    let private_session = (machine.private_now)();
+    lock(machine.clipboard).follow(settings, private_session, machine.platform, machine.now);
     if let Some(answer) = remembered(asked, settings, &context, &read_only, machine) {
         return Ok(answer);
     }
@@ -853,6 +867,9 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "routines" => routines::routines(slots, run),
         "workspace" => workspaces::workspace(slots, run),
         "search-everything" => search::search_everything(slots, run),
+        "clipboard-history" => clipboard::history(slots, run),
+        "clipboard-writing" => writing::writing(slots, run),
+        "paste-into" => paste::paste_into(slots, run),
         // Read by the engine but not run here yet: never taken for something else.
         _ => run.not_in_this_version(),
     };

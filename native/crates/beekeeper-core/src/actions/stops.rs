@@ -70,6 +70,11 @@ impl Ticket {
         self.cancelled.store(true, Ordering::SeqCst);
     }
 
+    /// The number of the latest request: whether one was asked since a yes was asked for.
+    pub(super) fn latest_request(&self) -> u64 {
+        self.stops.0.requests.load(Ordering::SeqCst)
+    }
+
     /// Ends everything, as the "stop" command does.
     pub fn stop_all(&self) {
         self.stops.stop();

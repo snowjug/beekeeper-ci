@@ -7,6 +7,7 @@ use std::time::Duration;
 use crate::actions::Ticket;
 use crate::apps::{InstalledApp, Started, builtin_started};
 use crate::arrange::{Arranged, Desktop, Move};
+use crate::clipboard::{AppWindow, CopySource, KeptCopies, Pressed, Shortcut};
 use crate::file_search::Files;
 use crate::llm::{self, Provider};
 use crate::processes::RunningProcess;
@@ -446,6 +447,70 @@ pub trait Platform {
             ErrorKind::Unsupported,
             "Apps can't be opened here yet.",
         ))
+    }
+    /// The models that answer in words, best first (`llm::word_providers`): also those that can't call tools.
+    fn word_providers(&self, settings: &Value) -> Vec<Provider> {
+        self.providers(settings)
+    }
+    /// The number that the system counts the changes of the clipboard with; none where it can't be told.
+    fn clipboard_sequence(&self) -> Option<u32> {
+        None
+    }
+    /// Who put the copy on the clipboard, the window in front and whether the copy is marked as not to be recorded,
+    /// without reading it.
+    fn clipboard_source(&self) -> CopySource {
+        CopySource::default()
+    }
+    /// The text on the clipboard; none when it holds no text.
+    fn clipboard_text(&self) -> Result<Option<String>, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "The clipboard can't be read here yet.",
+        ))
+    }
+    /// The clipboard history as it is kept on the disk.
+    fn load_clipboard(&self) -> KeptCopies {
+        KeptCopies::Nothing
+    }
+    /// Keeps these bytes, sealed for this user, in place of what was kept; false when they could not be.
+    fn save_clipboard(&self, _kept: &[u8]) -> bool {
+        false
+    }
+    /// Removes what is kept of the clipboard history on the disk; true when nothing of it is left.
+    fn erase_clipboard(&self) -> bool {
+        true
+    }
+    /// The windows that a paste may go to, the topmost first; none where they can't be told.
+    fn app_windows(&self) -> Option<Vec<AppWindow>> {
+        None
+    }
+    /// The window that has the keys now.
+    fn front_app_window(&self) -> Option<AppWindow> {
+        None
+    }
+    /// The window noted as the bar opened, while the note is fresh and the window is there.
+    fn noted_app_window(&self) -> Option<AppWindow> {
+        None
+    }
+    /// Whether the system would drop keys sent to it (it runs as administrator and Beekeeper does not).
+    fn blocks_keys(&self, _window: &AppWindow) -> bool {
+        true
+    }
+    /// Brings this window to the front.
+    fn activate_window(&self, _window: &AppWindow) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "I cannot switch windows here yet.",
+        ))
+    }
+    /// Presses Ctrl+C or Ctrl+V in the window in front, once Shift, Ctrl, Alt and Win are up and `go_on` says so right
+    /// before.
+    fn press_keys(&self, _keys: Shortcut, _go_on: &dyn Fn() -> bool) -> Pressed {
+        Pressed::Refused
+    }
+    /// Keeps the bar up while `act` brings another window forward.
+    fn hold_bar(&self, act: &mut dyn FnMut()) {
+        act();
     }
 }
 

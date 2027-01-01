@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 
 use super::steps::asks;
 use super::{
-    MAX_TURNS, Machine, PowerAction, Run, SystemError, Ticket, TimerKind, answer, changes, lock,
-    model, notes, scheduled, workspaces,
+    MAX_TURNS, Machine, Pasting, PowerAction, Run, SystemError, Ticket, TimerKind, Writing, answer,
+    changes, clipboard, lock, model, notes, paste, scheduled, workspaces, writing,
 };
 use crate::commands::normalize::normalize;
 use crate::commands::{Context, Intent, Turn};
@@ -37,6 +37,12 @@ pub enum Pending {
     CancelTimers { kind: TimerKind, ids: Vec<String> },
     /// Delete what is in the Recycle Bin.
     EmptyBin,
+    /// Forget the clipboard history.
+    ClearClipboard,
+    /// Give what was copied to a model in the cloud, after the question that showed it.
+    Write(Box<Writing>),
+    /// Paste into the window that the question named.
+    Paste(Box<Pasting>),
     /// Shut down, restart or sleep, after a countdown.
     Power(PowerAction),
     /// Start the workspace that was shown, in the session that it was shown in.
@@ -134,6 +140,9 @@ impl Pending {
             Pending::DeleteNote { .. } => "delete the note",
             Pending::CancelTimers { .. } => "cancel them",
             Pending::EmptyBin => "empty the Recycle Bin",
+            Pending::ClearClipboard => "clear the clipboard history",
+            Pending::Write(_) => "send it to the cloud model",
+            Pending::Paste(_) => "paste it",
             Pending::Power(action) => action.words().phrase,
             Pending::StartWorkspace { .. } => "start that workspace",
             Pending::ReplaceWorkspace { .. } => "replace that workspace",
@@ -147,15 +156,19 @@ impl Pending {
             Pending::ForceClose { .. } => "Nothing more was closed.",
             Pending::StartWorkspace { .. } => "Nothing more was opened.",
             Pending::Steps { .. } => "Nothing more was done.",
+            Pending::Write(_) => "Nothing was sent.",
+            Pending::Paste(_) => "Nothing was pasted.",
             _ => "Nothing was changed.",
         }
     }
 
-    /// False only for a model's steps that all just look something up, and for the person's own list.
+    /// False only for a model's steps that all just look something up, and for the person's own list and forgetting
+    /// what was kept, which read-only mode does not hold back.
     fn changes(&self) -> bool {
         match self {
             Pending::DeleteWorkspace { .. } => false,
             Pending::Steps { steps, .. } => steps.iter().any(|(id, slots)| changes(id, slots)),
+            Pending::ClearClipboard => false,
             _ => true,
         }
     }
@@ -167,6 +180,9 @@ impl Pending {
             Pending::ForceClose { name, targets } => force_close(name, targets, run),
             Pending::DeleteNote { id } => notes::delete_asked(id, run),
             Pending::CancelTimers { kind, ids } => scheduled::cancel_asked(*kind, ids, run),
+            Pending::ClearClipboard => clipboard::clear_asked(run),
+            Pending::Write(job) => writing::write_asked(job, run),
+            Pending::Paste(job) => paste::paste_asked(job, run),
             // Windows counts the bin first, which takes a while: the yes is looked at again right before it is emptied.
             Pending::EmptyBin => match run.platform.empty_bin(&|| run.refused_yes().is_none()) {
                 Ok(()) => Done::Executed(None),
@@ -584,6 +600,8 @@ fn carry_out(id: &str, pending: &Pending, machine: &Machine) -> Value {
         _ => &Value::Null,
     };
     let run = machine.run(&context, machine.read_only_now, settings);
+    let private_session = (machine.private_now)();
+    lock(machine.clipboard).set_private(private_session);
     let before = machine.revisions();
     let done = if machine.ticket.ended() {
         Done::Stopped
@@ -592,6 +610,10 @@ fn carry_out(id: &str, pending: &Pending, machine: &Machine) -> Value {
     } else {
         pending.run(&run, machine.turns)
     };
+    // "copy that" after a model in the cloud answered means that answer.
+    if let (Pending::Write(job), Done::Executed(Some(card))) = (pending, &done) {
+        writing::answered(job, card, machine);
+    }
     let answer = match done {
         Done::Executed(card) => {
             let card = if machine.keep(before) {

@@ -319,6 +319,7 @@ fn with_machine<T>(
         ticket: &ticket,
         workspaces: &Mutex::default(),
         switch_on: &|_: &str| true,
+        clipboard: &Mutex::default(),
     })
 }
 

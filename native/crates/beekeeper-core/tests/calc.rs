@@ -105,6 +105,7 @@ fn answered(id: &'static str, slots: &Value, now: i64) -> (Value, Value) {
         history: &Mutex::default(),
         private_now: &|| false,
         switch_on: &|_: &str| true,
+        clipboard: &Mutex::default(),
     };
     let outcome = answer("", Some(&intent), &run);
     (json!(outcome.cards), json!(outcome.speech))

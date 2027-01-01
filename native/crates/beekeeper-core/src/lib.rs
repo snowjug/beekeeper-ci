@@ -5,6 +5,7 @@ pub mod apps;
 pub mod arrange;
 pub mod bar;
 pub mod circle;
+pub mod clipboard;
 pub mod commands;
 pub mod context;
 pub mod cover;

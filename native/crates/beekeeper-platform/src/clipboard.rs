@@ -54,9 +54,22 @@ fn serve<B: Board>(copies: Receiver<Copy>, open: impl Fn() -> Option<B>) {
         }
         // "stop", a closing or read-only mode may have come while it waited for its turn.
         let ok = gate.check().is_ok() && board.as_mut().is_some_and(|board| board.put(content));
+        if ok {
+            note_own();
+        }
         let _ = done.send(ok);
     }
 }
+
+/// This app's copies name no window to Windows (arboard opens the clipboard with none): their number is noted, so that
+/// they are told from another program's.
+#[cfg(windows)]
+fn note_own() {
+    crate::windows_clipboard::copied();
+}
+
+#[cfg(not(windows))]
+fn note_own() {}
 
 fn owner() -> Sender<Copy> {
     let (sender, receiver) = channel::<Copy>();

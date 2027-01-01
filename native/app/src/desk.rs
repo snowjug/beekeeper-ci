@@ -11,6 +11,7 @@ use beekeeper_core::actions::{
     Confirmations, Fired, HistoryBook, NoteBook, Stops, Ticket, TimerBook, TimerKind, WeatherCache,
     WorkspaceBook, forget,
 };
+use beekeeper_core::clipboard::Clipboard;
 use beekeeper_core::commands::Turn;
 use beekeeper_core::context::Recent;
 use beekeeper_core::focus::Focus;
@@ -47,6 +48,8 @@ pub struct Desk {
     pub routines: Mutex<Routines>,
     /// The kept workspaces (`workspaces.json`).
     pub workspaces: Mutex<WorkspaceBook>,
+    /// The clipboard history, which the watcher fills while it is on.
+    pub clipboard: Mutex<Clipboard>,
     /// The user's stops and requests.
     pub stops: Stops,
     timers_file: PathBuf,
@@ -161,6 +164,7 @@ impl Desk {
             focus_told: Mutex::new(json!({ "active": false })),
             // The start time tells this run's meetings from those of an earlier one.
             routines: Mutex::new(Routines::new(now() as u32)),
+            clipboard: Mutex::default(),
             stops: Stops::default(),
             timers_file,
             notes_file,

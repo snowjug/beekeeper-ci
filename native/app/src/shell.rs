@@ -42,6 +42,7 @@ use tauri_plugin_dialog::{DialogExt as _, MessageDialogButtons};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::circle::{self, CIRCLE};
+use crate::clipboard_watch;
 use crate::desk::{self, Desk};
 use crate::dictation;
 use crate::escape;
@@ -1234,6 +1235,8 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     {
         desk.halt_workspaces();
     }
+    // A clipboard history that was switched off is gone at once.
+    clipboard_watch::follow(app);
     app.state::<Wake>().apply(app, &settings);
     let ai = old["ai"] != settings["ai"];
     if (ai || old["guardian"]["autonomy"] != settings["guardian"]["autonomy"])
@@ -1374,6 +1377,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let asking = app.clone();
     app.state::<SystemPlatform>()
         .models_with(move |settings| asking.state::<Models>().providers(&asking, settings));
+    let words = app.clone();
+    app.state::<SystemPlatform>()
+        .word_models_with(move |settings| words.state::<Models>().word_providers(&words, settings));
     let waiting = app.clone();
     app.state::<SystemPlatform>()
         .pending_with(move |settings| waiting.state::<Models>().pending(settings));
@@ -1420,6 +1426,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     take_over(app);
     desk::run_clock(app.clone(), wake_clock);
     focus_mode::run(app.clone());
+    clipboard_watch::run(app.clone());
     let platform = app.clone();
     let warm_up = std::thread::Builder::new()
         .name("warm-up".into())

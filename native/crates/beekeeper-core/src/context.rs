@@ -18,7 +18,7 @@ use crate::secret::holds_value;
 pub const RECENT: usize = 6;
 
 /// Programs whose name and windows are kept to themselves.
-const PRIVATE_PROGRAMS: [&str; 10] = [
+pub(crate) const PRIVATE_PROGRAMS: [&str; 10] = [
     "1password",
     "bitwarden",
     "dashlane",
@@ -104,6 +104,11 @@ impl Recent {
                 exchange.keeps_here = true;
             }
         }
+    }
+
+    /// Whether the exchange of the request with this number is still held.
+    pub fn has(&self, request: u64) -> bool {
+        self.rows.iter().any(|(number, _)| *number == request)
     }
 
     /// Those of these requests are dropped.
