@@ -86,15 +86,19 @@ describe('Settings > Tools', () => {
     h.stop();
   });
 
-  it('offers the switches that focus and meetings need in the Rust app, which has no tasks', async () => {
+  it('offers the switches that its tools need in the Rust app, which has no tasks', async () => {
     vi.stubEnv('VITE_NATIVE', '1');
     const user = userEvent.setup();
     const { h } = await mount();
     await user.click(screen.getByRole('switch', { name: 'Focus mode' }));
     await user.click(screen.getByRole('switch', { name: 'Meetings and daily routines' }));
+    await user.click(screen.getByRole('switch', { name: 'Start workspaces' }));
+    await user.click(screen.getByRole('switch', { name: 'Search my notes' }));
     expect(h.inputsOf('settings:update')).toEqual([
       { tools: { focus: true } },
       { tools: { routines: true } },
+      { tools: { workspaces: true } },
+      { tools: { searchNotes: true } },
     ]);
     expect(screen.getByText(/no AI model is given any of it/)).toBeInTheDocument();
     expect(screen.queryByText(/In a task/)).not.toBeInTheDocument();

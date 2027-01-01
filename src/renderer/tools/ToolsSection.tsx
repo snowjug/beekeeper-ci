@@ -3,6 +3,11 @@ import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useView } from '@renderer/settings/context';
 import { useWorkflowsSwitch } from '@renderer/settings/sections/WorkflowsSection';
 import { SectionPage } from '@renderer/settings/ui/SectionPage';
+import { WINDOWS_SWITCH_LABEL } from '@shared/hive/tools/windows/words';
+import {
+  WORKSPACES_GROUP_TITLE,
+  WORKSPACES_SWITCH_LABEL,
+} from '@shared/hive/tools/workspaces/model';
 import { ClipboardGroup } from './ClipboardGroup';
 import { DownloadRulesGroup } from './DownloadRulesGroup';
 import { FocusGroup } from './FocusGroup';
@@ -37,6 +42,8 @@ function NativeTools() {
         />
       </SettingsGroup>
       <WindowsGroup />
+      <SearchGroup />
+      <NativeWorkspaces />
       <FocusGroup />
       <MeetingsGroup />
       <SettingsGroup title="Workflows">
@@ -49,6 +56,26 @@ function NativeTools() {
         />
       </SettingsGroup>
     </SectionPage>
+  );
+}
+
+function NativeWorkspaces() {
+  const { tools } = useView();
+  const workspaces = useToolsSwitch('workspaces');
+  return (
+    <SettingsGroup title={WORKSPACES_GROUP_TITLE}>
+      <ToggleRow
+        label={WORKSPACES_SWITCH_LABEL}
+        description="“Save my windows as writing”"
+        more={
+          'Say "save my windows as writing" in the bar, then "start my writing workspace". Starting, replacing and deleting one are asked about first, and nothing is ever closed. ' +
+          `Windows go to their places while "${WINDOWS_SWITCH_LABEL}" is on.`
+        }
+        checked={tools.workspaces}
+        onChange={workspaces.change}
+        below={workspaces.notice}
+      />
+    </SettingsGroup>
   );
 }
 
