@@ -1699,13 +1699,25 @@ impl Renderer {
         // Ingranaggio e puntina
         let punta = dx - 9.0;
         let ingr = punta - 30.0;
-        let x = ingr
-            - 21.0
-            - self.car.larghezza("GPU", 8.4, S)
-            - 3.4
-            - self.car.larghezza("88°", 12.0, S);
-        self.calore(x, cy - 7.2, 12.0, "GPU", gradi_gpu(d));
-        self.calore(x, cy + 7.2, 12.0, "CPU", gradi_cpu(d));
+        // A timer that runs out while the panel is open says so where the temperatures stand.
+        if m.hud_kind == TransientHudKind::TimerDone && m.hud_remaining > 0.0 {
+            let e = &d.timer.etichetta;
+            let detto = if e.is_empty() {
+                tr("Timer terminato").to_string()
+            } else {
+                tf("{} · tempo scaduto", &[e])
+            };
+            let spazio = r(x + 6.0, cy - 10.0, (ingr - 23.0 - x - 6.0).max(0.0), 20.0);
+            self.testo(&detto, spazio, 12.0, S, Dx, col(ACCENTO, 1.0));
+        } else {
+            let x = ingr
+                - 21.0
+                - self.car.larghezza("GPU", 8.4, S)
+                - 3.4
+                - self.car.larghezza("88°", 12.0, S);
+            self.calore(x, cy - 7.2, 12.0, "GPU", gradi_gpu(d));
+            self.calore(x, cy + 7.2, 12.0, "CPU", gradi_cpu(d));
+        }
         for (x, id) in [(ingr, HitId::Ingranaggio), (punta, HitId::PinToggle)] {
             let hov = m.hover[id as usize];
             self.cerchio(x, cy, 14.0, bianco(0.10 * hov));
