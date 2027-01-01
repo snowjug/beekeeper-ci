@@ -38,7 +38,14 @@ import {
 import { InlineNotice } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
 import { DraftForm } from './workflows/DraftForm';
-import { NATIVE_IMPORT_WORDS, NATIVE_RUN_WORDS, NATIVE_WAITING } from './workflows/nativeWords';
+import {
+  NATIVE_EDIT_WORDS,
+  NATIVE_IMPORT_WORDS,
+  NATIVE_RECORD_START_WORDS,
+  NATIVE_RECORD_WORDS,
+  NATIVE_RUN_WORDS,
+  NATIVE_WAITING,
+} from './workflows/nativeWords';
 import { Revealed, type Result } from './workflows/Revealed';
 import { RecordingPanel } from './workflows/RecordingPanel';
 import { WorkflowHistory } from './workflows/WorkflowHistory';
@@ -83,7 +90,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
   const controller = useController();
   const { view, failed, refresh } = useWorkflowsView();
   const now = useNow(60_000);
-  // The Rust app runs, names, exports, imports and deletes; drafting, recording and editing are the Electron app's.
+  // The Rust app runs, names, records, edits, exports, imports and deletes; drafting and timing are the Electron app's.
   const native = inNativeApp();
   const [busy, setBusy] = useState(false);
   /** Something that was kept has been listed: with the workflows off, the page shows nothing of them until it has, and says that none is kept after it was all deleted. */
@@ -352,7 +359,9 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
     try {
       const answer = await controller.bridge.invoke('workflows:record');
       if (!answer.ok) {
-        const words = RECORD_START_WORDS[answer.reason];
+        const words =
+          (native ? NATIVE_RECORD_START_WORDS[answer.reason] : undefined) ??
+          RECORD_START_WORDS[answer.reason];
         if (words !== null) setImported({ tone: 'warning', text: words, at: 'record' });
       }
     } catch (error) {
@@ -361,7 +370,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
     } finally {
       setBusy(false);
     }
-  }, [controller]);
+  }, [controller, native]);
 
   /** Ends the watching and asks for what was noticed to be kept, which the user confirms in a window of Windows that shows every step. */
   const reviewRecording = useCallback(async (): Promise<void> => {
@@ -373,7 +382,9 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       if (answer.ok) {
         setImported({ tone: 'success', text: IMPORT_KEPT_WORDS[answer.kept], at: 'record' });
       } else {
-        const words = RECORD_REFUSAL_WORDS[answer.reason];
+        const words =
+          (native ? NATIVE_RECORD_WORDS[answer.reason] : undefined) ??
+          RECORD_REFUSAL_WORDS[answer.reason];
         if (words !== null) setImported({ tone: 'warning', text: words, at: 'record' });
       }
     } catch (error) {
@@ -382,7 +393,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
     } finally {
       setBusy(false);
     }
-  }, [controller]);
+  }, [controller, native]);
 
   const discardRecording = useCallback(async (): Promise<void> => {
     setSaid(null);
@@ -473,8 +484,8 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       setBusy(true);
       setSaid(null);
       setImported(null);
-      // Esc stops it: a model that is asked for new steps, and the writing of the change, which can wait for a program that holds the file.
-      const release = controller.stopWithEscape();
+      // Esc stops it: a model that is asked for new steps, and the writing of the change, which can wait for a program that holds the file (the Rust app's is not).
+      const release = native ? () => undefined : controller.stopWithEscape();
       setAdding(edit.add !== undefined);
       try {
         const answer = await controller.bridge.invoke('workflows:edit', edit);
@@ -487,7 +498,8 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
         } else {
           const words =
             answer.message === undefined
-              ? EDIT_REFUSAL_WORDS[answer.reason]
+              ? ((native ? NATIVE_EDIT_WORDS[answer.reason] : undefined) ??
+                EDIT_REFUSAL_WORDS[answer.reason])
               : `${answer.message} Nothing was changed.`;
           if (words !== null) setSaid({ key: item.id, text: words, tone: 'warning' });
         }
@@ -502,7 +514,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
         setBusy(false);
       }
     },
-    [controller],
+    [controller, native],
   );
 
   // A request for a draft that the page did not make itself (the settings were opened again while it was under way) is ended with Esc too.
@@ -735,10 +747,11 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
           onStop={stopEverything}
         />
       ) : null}
-      {forms && !native ? (
+      {forms ? (
         <RecordingPanel
           recording={view.recording}
           disabled={blocked}
+          native={native}
           onRecord={() => void startRecording()}
           onReview={() => void reviewRecording()}
           onDiscard={() => void discardRecording()}
@@ -749,7 +762,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
         <div className="flex items-center gap-3">
           <div className="min-w-0 flex-1 text-[12px] leading-[18px] text-fg-muted">
             {native ? (
-              'Draft, record and edit in the Electron app.'
+              'Draft and schedule in the Electron app.'
             ) : (
               <>
                 You check every step of an imported file.
