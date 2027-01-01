@@ -461,7 +461,7 @@ fn a_model_in_the_cloud_gets_it_only_while_allowed_and_after_the_yes() {
     let passwords = say(&fake, &session, "summarize passwords.txt");
     assert_eq!(
         title(&passwords),
-        "I don't send password lists to the cloud"
+        "I don't send lists of passwords to the cloud"
     );
     assert_eq!(fake.posts.borrow().len(), 1);
 }
