@@ -421,6 +421,7 @@ fn program(name: &str, cpu: f32, mb: f32, protetto: bool, fase: Fase) -> Process
         cpu,
         mb,
         protetto,
+        proprio: false,
         finestra: !protetto,
         fase,
     }

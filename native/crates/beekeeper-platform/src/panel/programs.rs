@@ -173,6 +173,17 @@ impl Programs {
         self.ranked(count, true)
     }
 
+    /// The `count` busiest, then the `count` heaviest of the others, from one reading: for a list that sorts itself either
+    /// way, as the glass's does.
+    pub fn busiest_and_heaviest(&mut self, count: usize) -> Vec<Program> {
+        let mut rows = self.ranked(usize::MAX, false);
+        let mut rest = rows.split_off(count.min(rows.len()));
+        order(&mut rest, true);
+        rest.truncate(count);
+        rows.extend(rest);
+        rows
+    }
+
     fn ranked(&mut self, count: usize, by_memory: bool) -> Vec<Program> {
         if self
             .last

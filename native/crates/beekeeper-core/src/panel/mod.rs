@@ -419,10 +419,6 @@ pub enum Action {
     ShowProgram(String),
     /// Ends a program that did not close when asked; asked about first.
     ForceCloseProgram(String),
-    /// The list of programs by memory, or by the processors.
-    SortPrograms {
-        by_memory: bool,
-    },
     TaskManager,
     /// The ring, or a preset.
     TimerStart {

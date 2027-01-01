@@ -2940,11 +2940,7 @@ impl Renderer {
             );
             if p.protetto {
                 self.testo(
-                    if p.nome.to_lowercase().starts_with("beekeeper") {
-                        tr("sono io")
-                    } else {
-                        "Windows"
-                    },
+                    if p.proprio { tr("sono io") } else { "Windows" },
                     r(dx - 82.0, ry, 76.0, 32.0),
                     11.0,
                     M,

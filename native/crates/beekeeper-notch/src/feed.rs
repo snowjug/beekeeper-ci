@@ -12,6 +12,7 @@ use crate::agenti::{Agente, Limite, Uso};
 use crate::appunti::{self, Cosa, Miniatura, Ritaglio};
 use crate::eventi::{Evento, Scarico, Tipo, aggiungi};
 use crate::lingua::{tf, tr};
+use crate::processi::Fase;
 use crate::richiesta::{Che, Richiesta, SCELTE};
 use crate::state::{
     AlbumArt, AppAudioSession, AppConfig, AppData, AudioDeviceInfo, DiskInfo, GlassTheme, GpuStats,
@@ -248,33 +249,31 @@ fn system(d: &mut AppData, s: panel::System) {
             total_gb: (k.total as f64 / GB) as f32,
         })
         .collect();
-    let mut programs: Vec<crate::processi::Processo> = s
+    let programs: Vec<crate::processi::Processo> = s
         .programs
         .into_iter()
         .map(|p| crate::processi::Processo {
-            protetto: crate::processi::protetto(&p.name),
             nome: p.name.into(),
-            pid: 0,
+            pid: p.pid,
             cpu: p.cpu * 100.0,
             mb: (p.memory as f64 / (1024.0 * 1024.0)) as f32,
-            finestra: true,
-            fase: Default::default(),
+            protetto: p.protected,
+            proprio: p.own,
+            finestra: p.window,
+            fase: match p.closing {
+                panel::Closing::No => Fase::Niente,
+                panel::Closing::Asked => Fase::Chiede,
+                panel::Closing::Stuck => Fase::Forza,
+            },
         })
         .collect();
     d.primo_processo = programs
         .iter()
+        .filter(|p| !p.protetto)
         .max_by(|a, b| a.cpu.total_cmp(&b.cpu))
         .cloned();
-    let by_memory = crate::processi::PER_RAM.load(Ordering::Relaxed);
-    programs.sort_by(|a, b| {
-        if by_memory {
-            b.mb.total_cmp(&a.mb)
-        } else {
-            b.cpu.total_cmp(&a.cpu)
-        }
-    });
-    programs.truncate(crate::processi::RIGHE);
-    d.processi = programs;
+    d.processi = crate::processi::in_cima(&programs);
+    d.processi_tutti = programs;
 }
 
 pub fn config(d: &mut AppData, c: view::Config) {

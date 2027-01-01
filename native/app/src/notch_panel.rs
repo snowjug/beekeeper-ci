@@ -426,8 +426,6 @@ struct Worker {
     looked: Looked,
     snapshot: Snapshot,
     changed: bool,
-    /// The System page's list by memory instead of by the processors.
-    by_memory: bool,
     /// The notices shown so far.
     notices: u64,
     /// The AI limits as the glass last had them.
@@ -459,7 +457,6 @@ impl Worker {
             looked: Looked::default(),
             snapshot: Snapshot::default(),
             changed: true,
-            by_memory: false,
             notices: 0,
             usage: Vec::new(),
             noticed: 0,
@@ -800,12 +797,7 @@ impl Worker {
             system.disks = platform.panel_probes().disks();
             system.network = self.history.network_graph();
             if due(&mut self.looked.programs, PROGRAMS_EVERY) {
-                let probes = platform.panel_probes();
-                system.programs = if self.by_memory {
-                    probes.heaviest(PROGRAMS_SHOWN)
-                } else {
-                    probes.busiest(PROGRAMS_SHOWN)
-                };
+                system.programs = platform.panel_probes().busiest_and_heaviest(PROGRAMS_SHOWN);
             }
             if self.snapshot.system.as_ref() != Some(&system) {
                 self.snapshot.system = Some(system);
@@ -918,13 +910,6 @@ impl Worker {
             Action::SetCity(city) => return self.set_city(city),
             // Only which agent the AI pick shows.
             Action::PinAgent(key) => return self.pin_agent(&key),
-            // Only which programs the list shows.
-            Action::SortPrograms { by_memory } => {
-                self.by_memory = by_memory;
-                self.looked.sensors = None;
-                self.looked.programs = None;
-                return;
-            }
             Action::OpenSettings => {
                 if let Err(error) = preferences::open(&self.app, Some("notch")) {
                     log::why("settings", &format!("they could not be opened: {error}"));

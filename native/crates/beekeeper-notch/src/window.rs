@@ -1916,15 +1916,22 @@ impl UiState {
             }
             HitId::ProcEsci => self.motion.dentro = false,
             HitId::ProcCpu | HitId::ProcRam => {
-                processi::PER_RAM.store(id == HitId::ProcRam, Ordering::Relaxed)
+                processi::PER_RAM.store(id == HitId::ProcRam, Ordering::Relaxed);
+                let mut d = blocca(&self.data);
+                d.processi = processi::in_cima(&d.processi_tutti);
             }
             _ if HitId::PROC_VIA.contains(&id) => {
                 let p = HitId::PROC_VIA
                     .iter()
                     .position(|h| *h == id)
                     .and_then(|s| self.renderer.processi_in_vista[s].clone());
-                if let Some((nome, _)) = p.filter(|p| !processi::protetto(&p.0)) {
-                    self.agisci(Action::CloseProgram(nome.to_string()));
+                if let Some((nome, fase)) = p {
+                    // It did not close when asked: this click ends it, once confirmed.
+                    self.agisci(if fase == processi::Fase::Forza {
+                        Action::ForceCloseProgram(nome.to_string())
+                    } else {
+                        Action::CloseProgram(nome.to_string())
+                    });
                 }
             }
             // A program's name, or an app's in the mixer: its window comes forward

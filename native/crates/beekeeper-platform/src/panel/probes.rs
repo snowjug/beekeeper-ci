@@ -38,8 +38,9 @@ impl Probes {
         lock(&self.programs).busiest(count)
     }
 
-    pub fn heaviest(&self, count: usize) -> Vec<Program> {
-        lock(&self.programs).heaviest(count)
+    /// For the glass's list, which sorts itself by processor or by memory.
+    pub fn busiest_and_heaviest(&self, count: usize) -> Vec<Program> {
+        lock(&self.programs).busiest_and_heaviest(count)
     }
 
     /// The files coming into `folder`. With `settle`, a first look waits for a second one, which can tell them apart

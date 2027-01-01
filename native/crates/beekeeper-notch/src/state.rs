@@ -538,6 +538,8 @@ pub struct AppData {
     pub batteria: Option<crate::batteria::Batteria>,
     pub appunti: Vec<crate::appunti::Ritaglio>,
     pub processi: Vec<crate::processi::Processo>,
+    /// All that the app last sent, of which `processi` shows the first rows.
+    pub processi_tutti: Vec<crate::processi::Processo>,
     pub primo_processo: Option<crate::processi::Processo>,
     /// Luce notturna; None = non si riesce a leggere
     pub notturna: Option<bool>,
@@ -597,6 +599,7 @@ impl Default for AppData {
             batteria: None,
             appunti: Vec::new(),
             processi: Vec::new(),
+            processi_tutti: Vec::new(),
             primo_processo: None,
             notturna: None,
             silenzio: false,
