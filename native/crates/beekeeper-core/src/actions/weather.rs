@@ -225,20 +225,52 @@ fn place_label(found: &GeocodingResult) -> String {
     parts.join(", ")
 }
 
+/// "Hyderabad, Pakistan" names the city to search for, and the region or country that tells it from others of that
+/// name.
+pub(crate) fn split_place(typed: &str) -> (&str, Vec<String>) {
+    let mut parts = typed.split(',').map(str::trim);
+    let name = parts.next().unwrap_or_default();
+    let qualifiers = parts
+        .filter(|part| !part.is_empty())
+        .map(|part| match part.to_lowercase().as_str() {
+            "usa" | "u.s.a." | "america" => "us".to_string(),
+            "uk" | "u.k." => "gb".to_string(),
+            other => other.to_string(),
+        })
+        .collect();
+    (name, qualifiers)
+}
+
+/// Whether every qualifier is the region, the country or the country's code of a place that was found.
+pub(crate) fn place_fits(fields: [Option<&str>; 3], qualifiers: &[String]) -> bool {
+    qualifiers.iter().all(|qualifier| {
+        fields
+            .iter()
+            .flatten()
+            .any(|field| field.to_lowercase() == *qualifier)
+    })
+}
+
 fn geocode(run: &Run, name: &str) -> Result<Place, WeatherError> {
-    let query = name.trim();
+    let (query, qualifiers) = split_place(name.trim());
     if query.encode_utf16().count() < 2 {
         return Err(WeatherError::NotFound);
     }
+    let count = if qualifiers.is_empty() { 1 } else { 10 };
     let url = format!(
-        "{GEOCODING_URL}?name={}&count=1&language=en&format=json",
+        "{GEOCODING_URL}?name={}&count={count}&language=en&format=json",
         encode_component(query)
     );
     let reply: Geocoding = serde_json::from_value(request(run, &url, TIMEOUT_MS)?)
         .map_err(|_| WeatherError::BadResponse)?;
     let first = reply
         .results
-        .and_then(|results| results.into_iter().next())
+        .into_iter()
+        .flatten()
+        .find(|found| {
+            let fields = [&found.admin1, &found.country, &found.country_code];
+            place_fits(fields.map(Option::as_deref), &qualifiers)
+        })
         .ok_or(WeatherError::NotFound)?;
     Ok(Place {
         latitude: first.latitude,

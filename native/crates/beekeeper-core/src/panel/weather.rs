@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::cards::WeatherNow;
 use super::{CityProblem, Day, Forecast, Hour};
-use crate::actions::encode_component;
+use crate::actions::{encode_component, place_fits, split_place};
 
 const REFRESH_MS: i64 = 15 * 60 * 1000;
 const RETRY_MS: i64 = 60 * 1000;
@@ -89,7 +89,7 @@ impl PanelWeather {
 
     fn fetch(&mut self, get: &dyn Fn(&str) -> Option<Value>) -> Option<Read> {
         if self.place.is_none() {
-            self.place = Some(place_of(&get(&geocoding_url(&self.city))?)?);
+            self.place = Some(place_of(&get(&geocoding_url(&self.city))?, &self.city)?);
         }
         let (latitude, longitude, _) = self.place.as_ref()?;
         let url = format!(
@@ -163,27 +163,35 @@ impl PanelWeather {
 /// Whether Open-Meteo knows the city that the person typed, asked before it is saved.
 pub fn lookup(city: &str, get: &dyn Fn(&str) -> Option<Value>) -> Result<(), CityProblem> {
     let city = city.trim();
-    if city.chars().count() < 2 {
+    if split_place(city).0.chars().count() < 2 {
         return Err(CityProblem::NotFound);
     }
     let found = get(&geocoding_url(city)).ok_or(CityProblem::Offline)?;
-    place_of(&found).map(|_| ()).ok_or(CityProblem::NotFound)
+    place_of(&found, city)
+        .map(|_| ())
+        .ok_or(CityProblem::NotFound)
 }
 
 fn geocoding_url(city: &str) -> String {
+    let (name, qualifiers) = split_place(city);
+    let count = if qualifiers.is_empty() { 1 } else { 10 };
     format!(
-        "https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&language=en&format=json",
-        encode_component(city)
+        "https://geocoding-api.open-meteo.com/v1/search?name={}&count={count}&language=en&format=json",
+        encode_component(name)
     )
 }
 
-/// The first place that the search found: latitude, longitude and its name.
-fn place_of(found: &Value) -> Option<(f64, f64, String)> {
-    let first = found.get("results")?.get(0)?;
+/// The first place that the search found where `city` says it is: latitude, longitude and its name.
+fn place_of(found: &Value, city: &str) -> Option<(f64, f64, String)> {
+    let (_, qualifiers) = split_place(city);
+    let place = found.get("results")?.as_array()?.iter().find(|place| {
+        let fields = ["admin1", "country", "country_code"].map(|key| place[key].as_str());
+        place_fits(fields, &qualifiers)
+    })?;
     Some((
-        first.get("latitude")?.as_f64()?,
-        first.get("longitude")?.as_f64()?,
-        first.get("name")?.as_str()?.to_string(),
+        place.get("latitude")?.as_f64()?,
+        place.get("longitude")?.as_f64()?,
+        place.get("name")?.as_str()?.to_string(),
     ))
 }
 
@@ -332,5 +340,22 @@ mod tests {
         assert_eq!(lookup("rome", &down), Err(CityProblem::Offline));
         let none = |_: &str| Some(json!({}));
         assert_eq!(lookup("qqqq", &none), Err(CityProblem::NotFound));
+    }
+
+    #[test]
+    fn a_region_or_country_tells_places_of_one_name_apart() {
+        let found = json!({ "results": [
+            { "name": "Hyderabad", "latitude": 17.4, "longitude": 78.5, "country": "India",
+              "country_code": "IN", "admin1": "Telangana" },
+            { "name": "Hyderabad", "latitude": 25.4, "longitude": 68.4, "country": "Pakistan",
+              "country_code": "PK", "admin1": "Sindh" },
+        ] });
+        let place = |city| place_of(&found, city).map(|(latitude, ..)| latitude);
+        assert_eq!(place("Hyderabad"), Some(17.4));
+        assert_eq!(place("Hyderabad, Pakistan"), Some(25.4));
+        assert_eq!(place("hyderabad, sindh, pk"), Some(25.4));
+        assert_eq!(place("Hyderabad, France"), None);
+        assert!(geocoding_url("Hyderabad, Pakistan").contains("name=Hyderabad&count=10&"));
+        assert!(geocoding_url("New York").contains("name=New%20York&count=1&"));
     }
 }
