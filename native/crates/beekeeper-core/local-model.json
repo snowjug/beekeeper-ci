@@ -8,9 +8,9 @@
   },
   "runtime": {
     "windows-x86_64": {
-      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-win-cpu-x64.zip",
-      "bytes": 27446602,
-      "sha256": "6ddc1b22f4d41c191097cb1474e6ccc64d76f006c2b178cb04c61e64cddc103f",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-win-vulkan-x64.zip",
+      "bytes": 30696248,
+      "sha256": "77549767d85ad0fa04d8c5823394baad7b24ee032e2f444b065c65d51e125a07",
       "server": "llama-server.exe"
     },
     "windows-aarch64": {

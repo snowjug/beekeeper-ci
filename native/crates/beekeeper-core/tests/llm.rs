@@ -1,5 +1,5 @@
 use beekeeper_core::llm::{Provider, base_url, providers};
-use beekeeper_core::local_model::local_model;
+use beekeeper_core::local_model::{local_model, pick_gpu};
 use beekeeper_core::settings::{defaults, patched};
 use serde_json::{Value, json};
 
@@ -148,6 +148,46 @@ fn the_local_model_is_the_servers_archive_and_the_model_of_each_system() {
         }
     }
     assert!(local_model("linux", "riscv64").is_none());
+}
+
+#[test]
+fn only_a_discrete_card_with_room_runs_the_local_model() {
+    let listed = |devices: &str| format!("Available devices:\n{devices}");
+    for (devices, picked) in [
+        ("  (none)\n", None),
+        (
+            "  Vulkan0: NVIDIA GeForce RTX 3060 Laptop GPU (6144 MiB, 5400 MiB free)\n",
+            Some("Vulkan0"),
+        ),
+        // The processor's own graphics come first in the list, and are passed over.
+        (
+            "  Vulkan0: Intel(R) Iris(R) Xe Graphics (8096 MiB, 7000 MiB free)\n  Vulkan1: AMD Radeon RX 6600M (8176 MiB, 8000 MiB free)\n",
+            Some("Vulkan1"),
+        ),
+        (
+            "  Vulkan0: AMD Radeon(TM) Graphics (12000 MiB, 11000 MiB free)\n",
+            None,
+        ),
+        (
+            "  Vulkan0: Intel(R) Arc(TM) Graphics (16000 MiB, 15000 MiB free)\n",
+            None,
+        ),
+        (
+            "  Vulkan0: Intel(R) Arc(TM) A770 Graphics (16000 MiB, 15000 MiB free)\n",
+            Some("Vulkan0"),
+        ),
+        // No room for the model.
+        (
+            "  Vulkan0: NVIDIA GeForce MX150 (2048 MiB, 1900 MiB free)\n",
+            None,
+        ),
+    ] {
+        assert_eq!(
+            pick_gpu(&listed(devices), 2500).as_deref(),
+            picked,
+            "{devices}"
+        );
+    }
 }
 
 #[test]

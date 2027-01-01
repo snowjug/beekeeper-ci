@@ -106,7 +106,7 @@ fn the_server_is_waited_for_on_its_own_port_and_ended_with_it() {
     );
     let program = stand_in(&dir, &script);
     let model = dir.join("model.gguf");
-    let mut server = LlmServer::start(&program, &model).unwrap();
+    let mut server = LlmServer::start(&program, &model, None).unwrap();
     assert!(server.wait_ready(Duration::from_secs(60)));
     let mut lines: Vec<String> = fs::read_to_string(&started)
         .unwrap()
@@ -118,6 +118,9 @@ fn the_server_is_waited_for_on_its_own_port_and_ended_with_it() {
     assert_eq!(after("--host"), "127.0.0.1");
     assert_eq!(after("--port"), "0");
     assert_eq!(after("-m"), model.to_string_lossy());
+    if !cfg!(target_os = "macos") {
+        assert_eq!(after("--device"), "none");
+    }
     // The key is in the environment, never on the command line.
     assert_eq!(env_key, server.key());
     assert_eq!(server.key().len(), 64);
@@ -144,7 +147,7 @@ fn a_server_that_loads_can_be_stopped() {
 
     let dir = folder("loading");
     let program = stand_in(&dir, "#!/bin/sh\nexec sleep 60\n");
-    let mut server = LlmServer::start(&program, &dir.join("model.gguf")).unwrap();
+    let mut server = LlmServer::start(&program, &dir.join("model.gguf"), Some("Vulkan0")).unwrap();
     let stopper = server.stopper();
     let stopping = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(300));
