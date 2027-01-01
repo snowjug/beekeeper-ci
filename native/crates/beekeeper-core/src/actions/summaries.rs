@@ -617,7 +617,8 @@ fn lists_passwords(name: &str, text: &str) -> bool {
             .expect("a pattern of names")
     });
     static COLUMN: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?i)(?:^|[,;\t])\s*"?(?:password|passwd|pwd)"?\s*(?:[,;\t]|$)"#)
+        // "password", and an export's "login_password" (Bitwarden) or "Login Password".
+        Regex::new(r#"(?i)(?:^|[,;\t])\s*"?(?:[\w-]*|(?:login|user|account|site|web)[ .])(?:password|passwd|pwd)"?\s*(?:[,;\t]|$)"#)
             .expect("a pattern of columns")
     });
     NAME.is_match(name) || text.split('\n').take(3).any(|line| COLUMN.is_match(line))

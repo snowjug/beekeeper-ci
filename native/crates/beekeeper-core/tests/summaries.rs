@@ -378,6 +378,21 @@ fn a_model_on_this_pc_summarizes_it_masked_and_no_cloud_model_hears_of_it_later(
 }
 
 #[test]
+fn a_password_managers_export_goes_to_no_model_off_this_pc() {
+    let export = "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n\
+        ,,login,Bank,,,0,https://bank.example,me,hunter2,";
+    let fake = Fake::new("export", &[("Documents/vault.csv", export)]);
+    fake.set(in_the_cloud(true));
+    let answer = say(&fake, &Session::default(), "summarize vault.csv");
+    assert_eq!(
+        title(&answer),
+        "I don't send lists of passwords to the cloud",
+        "{answer}"
+    );
+    assert!(fake.posts.borrow().is_empty(), "{:?}", fake.posts.borrow());
+}
+
+#[test]
 fn a_model_in_the_cloud_gets_it_only_while_allowed_and_after_the_yes() {
     let fake = Fake::new("cloud", &[("Documents/plan.txt", "Open a bakery in May.")]);
     let session = Session::default();
