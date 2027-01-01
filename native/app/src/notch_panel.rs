@@ -1,6 +1,7 @@
 //! The panel behind the glass: one thread samples what the pages that show need and does what a click there asks, so
 //! that the glass never waits; another reads the weather, which may take seconds.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -13,7 +14,7 @@ use beekeeper_core::panel::timer::{self, Dial};
 use beekeeper_core::panel::weather::{self, PanelWeather};
 use beekeeper_core::panel::{
     Action, CityProblem, Controls, Forecast, Notice, Page, Panel, Pick, Sensors, Snapshot, System,
-    cards, pill,
+    cards, log, pill,
 };
 use beekeeper_platform::panel::mixer::Mixer;
 use beekeeper_platform::panel::player::Player;
@@ -87,6 +88,10 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// What the glass calls, once: its clicks wait until `run` answers them.
 pub fn new(app: &AppHandle) -> Arc<dyn Panel> {
+    let data = shell::data_folder(app);
+    if !data.is_empty() {
+        log::keep_in(Path::new(&data));
+    }
     let (sender, jobs) = mpsc::channel();
     app.manage(Kept {
         jobs: Mutex::new(Some(jobs)),
@@ -166,7 +171,14 @@ pub fn run(app: &AppHandle, show: impl Fn(Snapshot) + Send + 'static) {
                 .spawn(move || read_weather(&weather))
         });
     if let Err(error) = spawned {
-        eprintln!("The panel cannot show this PC: {error}");
+        log::why("panel", &format!("it could not start: {error}"));
+    }
+}
+
+/// What a click asked for and could not do is said in `notch.log`.
+fn note<T>(area: &str, done: Result<T, SystemError>) {
+    if let Err(error) = done {
+        log::why(area, &error.message);
     }
 }
 
@@ -202,10 +214,18 @@ fn read_weather(app: &AppHandle) {
         let platform = app.state::<SystemPlatform>();
         let get = |url: &str| platform.get_json(url, WEATHER_TIMEOUT_MS).ok();
         let now = Utc::now().timestamp_millis();
-        weather.refresh(saved_city(&settings).as_deref(), now, &get);
+        let city = saved_city(&settings);
+        weather.refresh(city.as_deref(), now, &get);
+        let forecast = weather.forecast(fahrenheit(&settings), now);
+        if city.is_some() && forecast.is_none() {
+            log::why(
+                "weather",
+                "no forecast: Open-Meteo cannot be reached, or does not know the city",
+            );
+        }
         *lock(&app.state::<Kept>().weather) = Weather {
             now: weather.now_weather(),
-            forecast: weather.forecast(fahrenheit(&settings), now),
+            forecast,
         };
         std::thread::sleep(WEATHER_LOOK);
     }
@@ -383,7 +403,10 @@ impl<S: Fn(Snapshot)> Worker<S> {
                 && let Err(error) =
                     shell::change_settings(&self.app, SETTINGS, &json!({ "notch": patch }))
             {
-                eprintln!("The notch's switches could not be saved: {error}");
+                log::why(
+                    "settings",
+                    &format!("the switches could not be saved: {error}"),
+                );
             }
         }
         self.kept_switches = Some((saved, live));
@@ -437,6 +460,11 @@ impl<S: Fn(Snapshot)> Worker<S> {
             controls.brightness = None;
         } else if due(&mut self.looked.brightness, BRIGHTNESS_EVERY) {
             let read = self.app.state::<SystemPlatform>().brightness();
+            match &read {
+                Err(error) => log::why("brightness", &error.message),
+                Ok(None) => log::why("brightness", "this screen's brightness cannot be set"),
+                Ok(Some(_)) => {}
+            }
             controls.brightness = read
                 .ok()
                 .flatten()
@@ -570,7 +598,7 @@ impl<S: Fn(Snapshot)> Worker<S> {
             }
             Action::OpenSettings => {
                 if let Err(error) = preferences::open(&self.app, Some("notch")) {
-                    eprintln!("The settings could not be opened: {error}");
+                    log::why("settings", &format!("they could not be opened: {error}"));
                 }
                 return;
             }
@@ -591,27 +619,24 @@ impl<S: Fn(Snapshot)> Worker<S> {
             | Action::TimerAddMinute => self.change_timer(&action),
             Action::Brightness(to) => {
                 let percent = (to.clamp(0.0, 1.0) * 100.0).round() as u8;
-                if let Ok(percent) = platform.set_brightness(percent)
-                    && let Some(controls) = &mut self.snapshot.controls
-                {
-                    controls.brightness = Some(f32::from(percent) / 100.0);
-                    self.changed = true;
+                match platform.set_brightness(percent) {
+                    Ok(percent) => {
+                        if let Some(controls) = &mut self.snapshot.controls {
+                            controls.brightness = Some(f32::from(percent) / 100.0);
+                            self.changed = true;
+                        }
+                    }
+                    Err(error) => log::why("brightness", &error.message),
                 }
             }
             Action::NightLight(on) => {
-                let _ = quiet::set_night_light(on);
+                note("night light", quiet::set_night_light(on));
                 self.looked.night_light = None;
             }
             Action::DoNotDisturb(on) => quiet::switches().set_do_not_disturb(on),
-            Action::StayAwake(on) => {
-                let _ = quiet::switches().set_stay_awake(on);
-            }
-            Action::Screenshot => {
-                let _ = quiet::snip();
-            }
-            Action::TaskManager => {
-                let _ = quiet::task_manager();
-            }
+            Action::StayAwake(on) => note("stay awake", quiet::switches().set_stay_awake(on)),
+            Action::Screenshot => note("snip", quiet::snip()),
+            Action::TaskManager => note("task manager", quiet::task_manager()),
             Action::CloseProgram(name) => {
                 self.confirm(format!("Close {name}?"), "Close", move |platform| {
                     programs::close(platform, &name).map(|_| ())
@@ -638,8 +663,14 @@ impl<S: Fn(Snapshot)> Worker<S> {
                 platform.reveal_found(&path);
             }
             sound => {
-                if self.mixer.act(&sound).is_none() && self.player.act(&sound).is_some() {
-                    self.looked.media = None;
+                match self.mixer.act(&sound) {
+                    Some(done) => note("sound", done),
+                    None => {
+                        if let Some(done) = self.player.act(&sound) {
+                            note("player", done);
+                            self.looked.media = None;
+                        }
+                    }
                 }
                 self.looked.sound = None;
             }
@@ -676,7 +707,7 @@ impl<S: Fn(Snapshot)> Worker<S> {
             let location = json!({ "mode": "manual", "city": city.trim() });
             let patch = json!({ "general": { "weatherLocation": location } });
             if let Err(error) = shell::change_settings(&app, SETTINGS, &patch) {
-                eprintln!("The city could not be saved: {error}");
+                log::why("weather", &format!("the city could not be saved: {error}"));
             }
         });
     }
@@ -709,7 +740,8 @@ impl<S: Fn(Snapshot)> Worker<S> {
                         || run(platform.inner()),
                     );
                     if let Err(error) = done {
-                        eprintln!("A program was not closed: {}", error.message);
+                        // Its kind alone: the message may name the program.
+                        log::why("programs", &format!("not closed: {:?}", error.kind));
                     }
                 });
             });

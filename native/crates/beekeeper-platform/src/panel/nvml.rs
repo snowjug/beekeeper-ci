@@ -5,7 +5,7 @@
 use std::ffi::{CStr, c_void};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::panel::Gpu;
+use beekeeper_core::panel::{Gpu, log};
 use windows_sys::Win32::Foundation::{FreeLibrary, HMODULE};
 use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
@@ -59,7 +59,12 @@ impl Probe {
     /// The first card's readings.
     pub(super) fn read(&mut self) -> Option<Gpu> {
         match self {
-            Probe::Untried => *self = Card::load().map_or(Probe::Absent, Probe::Ready),
+            Probe::Untried => {
+                *self = Card::load().map_or(Probe::Absent, Probe::Ready);
+                if matches!(self, Probe::Absent) {
+                    log::why("gpu", "no NVIDIA readings: nvml.dll or a card is missing");
+                }
+            }
             Probe::Lost(at) if at.elapsed() >= RETRY => {
                 *self = Card::load().map_or_else(|| Probe::Lost(Instant::now()), Probe::Ready);
             }
@@ -70,6 +75,7 @@ impl Probe {
         };
         let read = card.read();
         if read.is_none() {
+            log::why("gpu", "the NVIDIA card stopped answering");
             *self = Probe::Lost(Instant::now());
         }
         read

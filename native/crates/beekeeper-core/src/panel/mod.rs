@@ -5,6 +5,7 @@
 pub mod art;
 pub mod cards;
 pub mod downloads;
+pub mod log;
 pub mod lyrics;
 pub mod pill;
 pub mod playback;

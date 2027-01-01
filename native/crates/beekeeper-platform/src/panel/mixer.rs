@@ -17,7 +17,7 @@ mod core_audio {
     use beekeeper_core::panel::sound::{
         APPS_SHOWN, AUDIBLE, Bands, app_name, descends, device_name, rows, step,
     };
-    use beekeeper_core::panel::{Action, AppSound, Controls, Device, Level, Mic};
+    use beekeeper_core::panel::{Action, AppSound, Controls, Device, Level, Mic, log};
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
     use windows::Win32::Foundation::S_OK;
@@ -272,10 +272,15 @@ mod core_audio {
         /// Reads which devices are there, and takes the default ones.
         fn list_devices(&mut self) {
             if self.devices.is_none() {
-                self.devices = windows_audio::devices().ok();
+                self.devices = windows_audio::devices()
+                    .inspect_err(|error| log::why("sound", &error.to_string()))
+                    .ok();
             }
             let Some(devices) = &self.devices else { return };
             let output = default_device(devices, false);
+            if output.is_none() {
+                log::why("sound", "Windows names no default output device");
+            }
             if self.output.as_ref().map(|output| &output.id) != output.as_ref().map(|(_, id)| id) {
                 self.output = output.and_then(|(device, id)| Output::new(&device, id));
                 self.sessions_listed = None;

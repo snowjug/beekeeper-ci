@@ -16,7 +16,7 @@ mod session {
     use beekeeper_core::actions::{ErrorKind, SystemError};
     use beekeeper_core::panel::art::{self, DEFAULT_ACCENT};
     use beekeeper_core::panel::playback::{Position, player_name};
-    use beekeeper_core::panel::{Action, Art, Media};
+    use beekeeper_core::panel::{Action, Art, Media, log};
     use windows::Graphics::Imaging::{
         BitmapAlphaMode, BitmapBounds, BitmapDecoder, BitmapInterpolationMode, BitmapPixelFormat,
         BitmapTransform, ColorManagementMode, ExifOrientationMode,
@@ -252,7 +252,9 @@ mod session {
                     .is_none_or(|at| at.elapsed() >= MANAGER_EVERY)
             {
                 self.manager_asked = Some(Instant::now());
-                self.manager = answer!(Sessions::RequestAsync(), Instant::now() + QUERY).ok();
+                self.manager = answer!(Sessions::RequestAsync(), Instant::now() + QUERY)
+                    .inspect_err(|error| log::why("player", &error.message))
+                    .ok();
             }
             // Without a session the call gives none, which the binding reads as an error.
             self.manager.as_ref()?.GetCurrentSession().ok()
