@@ -6,6 +6,7 @@ import { failureForLog } from '@shared/failure';
 import { ErrorBoundary } from '@renderer/components/ErrorBoundary';
 import { ToastHost } from '@renderer/components/Toast';
 import { getBridge } from '@renderer/lib/bridge';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { BargeDetector, ReferenceRing } from '@renderer/lib/voice/barge';
 import { openMic } from '@renderer/lib/voice/mic';
 import '../styles/index.css';
@@ -16,6 +17,8 @@ import { ControllerContext } from './context';
 import { AssistantController } from './controller';
 import { createLiveLoop, type LiveLoop, type LiveLoopHandlers } from './live/loop';
 import { createLivePlayer } from './live/player';
+import { mirrorToNotch } from './notch/mirror';
+import { useAssistantStore } from './store';
 import { Usable } from './Usable';
 import { createBargeSupport } from './voice/bargeSupport';
 import { PlayedReference } from './voice/playedReference';
@@ -73,6 +76,15 @@ const voice = createVoiceSystem({
 const controller: AssistantController = new AssistantController(bridge, voice.hooks);
 const started = controller.start();
 const usable = (): void => bridge.usable?.();
+// The Rust app shows the bar in its notch on Windows; elsewhere it answers this with nothing.
+if (inNativeApp()) {
+  mirrorToNotch({
+    bridge,
+    store: useAssistantStore,
+    controller,
+    toggleListening: voice.toggleListening,
+  });
+}
 window.addEventListener('beforeunload', () => voice.dispose());
 
 const container = document.getElementById('root');
