@@ -2158,6 +2158,59 @@ pub fn private_session(on: bool) -> Record {
     }
 }
 
+/// Connecting an AI agent to the notch is asked (None), or was answered.
+pub fn agent_consent(agent: &str, answer: Option<bool>) -> Record {
+    let record = Record {
+        kind: Some("file.write"),
+        code: Some("always-ask"),
+        summary: Some(format!("Connect {agent} to the notch")),
+        ..Record::new(EventType::Decision, "user")
+    };
+    match answer {
+        None => Record {
+            verdict: Some(Verdict::Ask),
+            ..record
+        },
+        Some(yes) => Record {
+            event: EventType::Approval,
+            outcome: Some(if yes {
+                Outcome::Approved
+            } else {
+                Outcome::Declined
+            }),
+            ..record
+        },
+    }
+}
+
+/// A hook of Beekeeper written into an agent's settings, or taken out of them.
+pub fn agent_hook(agent: &str, connected: bool, file: &str, done: bool) -> Record {
+    let note = match (connected, done) {
+        (true, true) => format!("{agent} connected to the notch: hook added to {file}"),
+        (false, true) => format!("{agent} disconnected from the notch: hook taken out of {file}"),
+        (true, false) => format!("{agent} could not be connected to the notch: {file}"),
+        (false, false) => format!("{agent} could not be disconnected from the notch: {file}"),
+    };
+    Record {
+        outcome: Some(if done { Outcome::Ok } else { Outcome::Failed }),
+        note: Some(note),
+        ..Record::new(EventType::Settings, "settings")
+    }
+}
+
+/// A yes, a no or a choice given from the notch to an AI agent; `asked` is the agent and what it asked.
+pub fn agent_answer(asked: &str, allowed: bool) -> Record {
+    Record {
+        summary: Some(asked.to_string()),
+        outcome: Some(if allowed {
+            Outcome::Approved
+        } else {
+            Outcome::Declined
+        }),
+        ..Record::new(EventType::Approval, "user")
+    }
+}
+
 /// "C:\Program Files\Notepad\Notepad.EXE" -> "notepad" (`normalizeAppName`).
 fn program_name(app: &str) -> String {
     let base = app.trim().rsplit(['\\', '/']).next().unwrap_or_default();

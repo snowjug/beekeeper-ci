@@ -1,1 +1,424 @@
-//! What the agents in terminals leave on this PC.
+//! What the agents in terminals leave on this PC: the hook that they run, their processes and windows, and T3 Code's
+//! database. `hook_asked` is main()'s first call; `Watcher` is what the app looks with while agents are on; `switch`
+//! connects an agent.
+//!
+//! Ported from LiquidNotch (MIT, Copyright (c) 2026 Heska99).
+
+mod system;
+
+use std::io::{Read as _, Write as _};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use beekeeper_core::audit::Record;
+use beekeeper_core::notch::agents::hooks::{
+    self, CODEX_PATIENCE, Consent, Places, Status, SwitchError,
+};
+use beekeeper_core::notch::agents::note::{self, Note};
+use beekeeper_core::notch::agents::request::{self, Request};
+use beekeeper_core::notch::agents::watch::{self, Machine, Target};
+use beekeeper_core::notch::agents::{ASK, DONE, Look, OPTION, Tool, WAIT, t3};
+use serde_json::Value;
+
+/// The app's folder in %LOCALAPPDATA% (its identifier), where the notes are.
+const APP: &str = "com.atharv.beekeeper.native";
+/// Held while a `Watcher` lives: hooks write nothing otherwise.
+const LISTENING: &str = r"Local\BeekeeperNotchAgents";
+/// The Codex app's program, which is ChatGPT's since they became one.
+const CODEX_APP: &str = "chatgpt.exe";
+
+fn variable(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+fn notes_folder() -> Option<PathBuf> {
+    Some(variable("LOCALAPPDATA")?.join(APP).join("agents"))
+}
+
+/// Where the agents of this user keep their settings.
+fn places() -> Option<Places> {
+    Some(Places::new(variable("USERPROFILE")?, |name| {
+        std::env::var_os(name)
+    }))
+}
+
+fn this_program() -> Option<String> {
+    let path = std::env::current_exe().ok()?;
+    Some(path.to_str()?.trim_start_matches(r"\\?\").to_string())
+}
+
+pub fn status(tool: Tool) -> Status {
+    places().map_or(Status::Missing, |places| hooks::status(tool, &places))
+}
+
+/// Switches an agent's hook on or off. `confirm` asks in a window of the system (it may block); `record` writes
+/// Guardian's audit log and says whether it could.
+pub fn switch(
+    tool: Tool,
+    on: bool,
+    answers: bool,
+    confirm: &mut dyn FnMut(&Consent) -> bool,
+    record: &mut dyn FnMut(Record) -> bool,
+) -> Result<Status, SwitchError> {
+    let (places, exe) = places().zip(this_program()).ok_or(SwitchError::Missing)?;
+    hooks::switch(tool, on, answers, &places, &exe, confirm, record)
+}
+
+/// Takes out every hook, as when agents are switched off as a whole; what could not be.
+pub fn disconnect_all(record: &mut dyn FnMut(Record) -> bool) -> Vec<(Tool, SwitchError)> {
+    match places().zip(this_program()) {
+        Some((places, exe)) => hooks::disconnect_all(&places, &exe, record),
+        None => Vec::new(),
+    }
+}
+
+/// Called first by main(): true when an agent's hook started this run, which has then done its work. No window opens.
+pub fn hook_asked() -> bool {
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        [OPTION, agent, what] => {
+            let input = from_stdin(Duration::from_millis(1500));
+            if let Some(tool) = Tool::named(agent)
+                && [ASK, WAIT, DONE].contains(what)
+            {
+                hook(tool, what, &input);
+            }
+            true
+        }
+        [OPTION, ..] => true,
+        // Claude Code from before hooks took "args" runs the program without them: told by what it writes.
+        [] if system::stdin_is_pipe() => {
+            let input = from_stdin(Duration::from_millis(400));
+            let what = match input["hook_event_name"].as_str() {
+                Some("PermissionRequest") => ASK,
+                Some("UserPromptSubmit" | "Stop") => DONE,
+                _ => return false,
+            };
+            hook(Tool::Claude, what, &input);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// What the agent tells the hook; not waited for long when it never ends.
+fn from_stdin(wait: Duration) -> Value {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = std::io::stdin()
+            .lock()
+            .take(32 << 20)
+            .read_to_end(&mut bytes);
+        let _ = tx.send(serde_json::from_slice(&bytes).unwrap_or(Value::Null));
+    });
+    rx.recv_timeout(wait).unwrap_or(Value::Null)
+}
+
+/// Notes what the agent asks, or that it is over; when it waits, prints the button pressed on the notch.
+fn hook(tool: Tool, what: &str, input: &Value) {
+    // Unless Beekeeper looks (agents on), nothing is read or written.
+    if !system::listening(LISTENING) {
+        return;
+    }
+    let (Some(dir), Some(places)) = (notes_folder(), places()) else {
+        return;
+    };
+    let env = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let field = |name: &str| input[name].as_str().filter(|v| !v.is_empty());
+    let session = note::session(tool, input, &env);
+    let helper = field("agent_id").unwrap_or_default();
+    let stem = note::stem(tool, &session, helper);
+    if what == DONE {
+        note::forget(&dir, &stem);
+        return;
+    }
+    let home = places.home().to_string_lossy().into_owned();
+    let ask = Request::from_hook(input, &home);
+    let host = env("CLAUDE_CODE_ENTRYPOINT").unwrap_or_default();
+    let may_wait = what == WAIT && ask.is_some() && tool.can_answer();
+    let processes = system::Processes::now();
+    let ancestors = processes.ancestors(std::process::id());
+    // T3 Code runs the same agents, and its database says when they wait: only the answer goes through here.
+    let mut thread = None;
+    if !note::from_t3_terminal(&env)
+        && t3_engine().is_some_and(|engine| ancestors.contains(&engine))
+    {
+        let Some(id) = env("T3CODE_THREAD_ID").filter(|_| may_wait && host == "t3-code") else {
+            return;
+        };
+        thread = Some(id);
+    }
+    let pid = ancestors
+        .iter()
+        .copied()
+        .find(|&p| processes.name(p).is_some_and(|n| !system::is_shell(n)))
+        .unwrap_or(0);
+    // Codex is silent until its hook ends: whoever looks at it must find its question, not a program that stands still.
+    let window = (tool == Tool::Codex)
+        .then(|| system::window_of(&processes, pid, true))
+        .flatten();
+    let began = Instant::now();
+    // Once Beekeeper stops looking, no one can press a button.
+    let leave = || {
+        !system::listening(LISTENING)
+            || (tool == Tool::Codex
+                && (began.elapsed() > CODEX_PATIENCE
+                    || window.is_none_or(|w| {
+                        w == system::foreground() && system::in_front(&processes, pid)
+                    })))
+    };
+    // When no one can see the question (`claude -p`), the agent would only stand still waiting for the hook.
+    let waits = may_wait
+        && match tool {
+            Tool::Codex => !leave(),
+            _ => thread.is_some() || matches!(host.as_str(), "cli" | "claude-vscode"),
+        };
+    let told = field("transcript_path");
+    let log = note::log_of(tool, &session, helper, told, &places.folder(Tool::Copilot));
+    let codex_app = ancestors
+        .iter()
+        .any(|&p| processes.name(p) == Some(CODEX_APP));
+    let me = std::process::id();
+    let listener = waits
+        .then(|| system::born(me).map(|born| (me, born)))
+        .flatten();
+    let waiting = Note {
+        agent: tool.key().to_string(),
+        folder: field("cwd")
+            .map(String::from)
+            .or_else(|| env("GEMINI_CWD"))
+            .unwrap_or_default(),
+        log,
+        pid,
+        born: system::born(pid).unwrap_or(0),
+        since: now_ms(),
+        chat: codex_app
+            .then(|| note::codex_chat(tool, &session))
+            .flatten(),
+        thread,
+        listener,
+        ask,
+    };
+    // A note for each request that waits: there can be two at once.
+    let stem = match listener {
+        Some(_) => {
+            let of_request = note::fnv(&input["tool_input"].to_string()) as u32;
+            format!("{stem}-{of_request:08x}")
+        }
+        None => stem,
+    };
+    // The same hook may be set twice, for everyone and for one project: the first one listens.
+    let taken = note::read(&note::path(&dir, &stem)).and_then(|n| n.listener);
+    if taken.is_some_and(|(p, born)| system::born(p) == Some(born)) {
+        return;
+    }
+    let Ok(written) = note::write(&dir, &stem, &waiting) else {
+        return;
+    };
+    if listener.is_some() {
+        let alive = || waiting.pid == 0 || system::born(waiting.pid) == Some(waiting.born);
+        let choice = note::wait_for_answer(&dir, &stem, &written, waiting.since, alive, leave);
+        if !system::listening(LISTENING) {
+            let _ = std::fs::remove_file(note::path(&dir, &stem));
+        }
+        if let Some(choice) = choice
+            && let Some(response) = request::response(input, &home, &choice)
+        {
+            let _ = writeln!(std::io::stdout(), "{response}");
+        }
+    }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |t| t.as_millis() as u64)
+}
+
+fn small(path: &Path) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(64 << 10)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    Some(bytes)
+}
+
+fn t3_folder() -> Option<PathBuf> {
+    let dir = variable("USERPROFILE")?.join(".t3").join("userdata");
+    dir.join("statev2.sqlite").is_file().then_some(dir)
+}
+
+/// The process that runs T3 Code's agents.
+fn t3_engine() -> Option<u32> {
+    let runtime = small(&t3_folder()?.join("server-runtime.json"))?;
+    let value: Value = serde_json::from_slice(&runtime).ok()?;
+    u32::try_from(value["pid"].as_u64()?).ok()
+}
+
+/// A mark of the write-ahead log's index, which changes with every write; 0 when there is none.
+fn stamp(shm: &Path) -> u64 {
+    let mut header = [0u8; 48];
+    let read = std::fs::File::open(shm).and_then(|mut f| f.read_exact(&mut header));
+    if read.is_err() {
+        return 0;
+    }
+    header.iter().fold(0xcbf29ce484222325, |hash, &b| {
+        (hash ^ u64::from(b)).wrapping_mul(0x100000001b3)
+    })
+}
+
+fn open_link(link: &str) {
+    system::let_others_forward();
+    crate::windows::open_url(link);
+}
+
+/// Looks at the agents while they are on; their hooks write notes only while one lives.
+pub struct Watcher {
+    watch: watch::Watcher,
+    pc: Pc,
+}
+
+impl Watcher {
+    pub fn new() -> Option<Self> {
+        let pc = Pc {
+            notes: notes_folder()?,
+            processes: None,
+            t3_stamp: 0,
+            t3_checked: None,
+            t3_running: false,
+            _listening: system::listen(LISTENING)?,
+        };
+        let watch = watch::Watcher::default();
+        watch.forget_old(&pc.notes, &pc);
+        Some(Self { watch, pc })
+    }
+
+    /// What the agents do now. Call it about once a second while agents are on, not on the UI thread.
+    pub fn look(&mut self) -> Look {
+        self.pc.processes = None;
+        let notes = self.pc.notes.clone();
+        self.watch
+            .look(&notes, &mut self.pc, now_ms(), Instant::now())
+    }
+
+    /// A button of a question's card; what to put on record when it answered.
+    pub fn press(&mut self, button: &str) -> Option<Record> {
+        let notes = self.pc.notes.clone();
+        self.watch
+            .press(button, &notes, &mut self.pc, Instant::now())
+    }
+
+    /// A click on an agent's bubble.
+    pub fn open(&mut self, bubble: &str) {
+        self.watch.open(bubble, &mut self.pc);
+    }
+}
+
+impl Drop for Watcher {
+    /// Agents switched off: what no hook waits on goes, as it may hold a command.
+    fn drop(&mut self) {
+        self.watch.forget_old(&self.pc.notes, &self.pc);
+    }
+}
+
+struct Pc {
+    notes: PathBuf,
+    /// Taken at most once a round, and only when needed.
+    processes: Option<system::Processes>,
+    t3_stamp: u64,
+    t3_checked: Option<Instant>,
+    t3_running: bool,
+    _listening: system::Listening,
+}
+
+impl Pc {
+    fn processes(&mut self) -> &system::Processes {
+        self.processes.get_or_insert_with(system::Processes::now)
+    }
+}
+
+impl Machine for Pc {
+    fn alive(&self, pid: u32, born: u64) -> bool {
+        system::born(pid) == Some(born)
+    }
+
+    fn started_by(&mut self, pid: u32, since: u64) -> Vec<u32> {
+        self.processes()
+            .children(pid)
+            .filter(|&p| system::born(p).is_some_and(|born| system::unix_ms(born) > since))
+            .collect()
+    }
+
+    fn in_front(&mut self, pid: u32) -> bool {
+        system::in_front(self.processes(), pid)
+    }
+
+    fn t3(&mut self) -> t3::Read {
+        let Some(dir) = t3_folder() else {
+            self.t3_stamp = 0;
+            return t3::Read::Closed;
+        };
+        // After a crash the conversations stay marked as working.
+        if self
+            .t3_checked
+            .is_none_or(|at| at.elapsed() >= Duration::from_secs(6))
+        {
+            self.t3_checked = Some(Instant::now());
+            self.t3_running = t3_engine().is_some_and(|pid| system::born(pid).is_some());
+        }
+        if !self.t3_running {
+            self.t3_stamp = 0;
+            return t3::Read::Closed;
+        }
+        let stamp = stamp(&dir.join("statev2.sqlite-shm"));
+        if stamp != 0 && stamp == self.t3_stamp {
+            return t3::Read::Same;
+        }
+        let database = dir.join("statev2.sqlite");
+        let read = t3::read(&mut |sql| crate::notch::sqlite::query(&database, sql));
+        let Some(mut snapshot) = read else {
+            return t3::Read::Same;
+        };
+        self.t3_stamp = stamp;
+        snapshot.environment = small(&dir.join("environment-id"))
+            .map(|id| String::from_utf8_lossy(&id).trim().to_string())
+            .unwrap_or_default();
+        t3::Read::New(snapshot)
+    }
+
+    fn open(&mut self, target: &Target) {
+        match target {
+            Target::Terminal(pid) => system::show(self.processes(), *pid),
+            Target::Chat { pid, link } => {
+                // Only a chat of the Codex app is ever opened from a note.
+                if link
+                    .strip_prefix("codex://threads/")
+                    .is_some_and(note::plain)
+                {
+                    if let Some(window) = system::window_of(self.processes(), *pid, false) {
+                        system::bring_forward(window);
+                    }
+                    open_link(link);
+                }
+            }
+            Target::T3(link) => {
+                if let Some(engine) = t3_engine()
+                    && let Some(window) = system::window_of(self.processes(), engine, false)
+                {
+                    system::bring_forward(window);
+                }
+                if let Some(link) = link {
+                    open_link(link);
+                }
+            }
+        }
+    }
+}
