@@ -42,6 +42,7 @@ use tauri_plugin_dialog::{DialogExt as _, MessageDialogButtons};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::circle::{self, CIRCLE};
+use crate::cloud::{self, CloudKeys};
 use crate::desk::{self, Desk};
 use crate::dictation;
 use crate::escape;
@@ -445,10 +446,12 @@ fn show_view(app: &AppHandle, source: &str, view: Option<&str>) {
         send(app, ASSISTANT, "speech:state", state);
     }
     // The shortcut, the tray and the wake word open it to be spoken to, where the app can listen or its page can (with a
-    // Whisper model).
+    // Whisper model, or Azure Speech).
     let listen = view.is_none()
         && matches!(source, "hotkey" | "tray" | "wake")
-        && (listen::available(app) || app.state::<Speech>().hears());
+        && (listen::available(app)
+            || app.state::<Speech>().hears()
+            || cloud::azure_hears(app, &shell.settings()));
     let mut event = json!({ "listen": listen, "source": source });
     if let Some(view) = view {
         event["view"] = json!(view);
@@ -461,7 +464,9 @@ fn show_view(app: &AppHandle, source: &str, view: Option<&str>) {
 
 pub fn hide(app: &AppHandle, reason: HideReason) {
     let shell = app.state::<Shell>();
-    let own_voice = own_voice(&shell.settings()["voice"], app.state::<Speech>().speaks());
+    let settings = shell.settings();
+    let speaks = app.state::<Speech>().speaks() || cloud::speaks(app, &settings);
+    let own_voice = own_voice(&settings["voice"], speaks);
     lock(&shell.bar).set_own_voice(own_voice);
     let busy = shell.busy();
     let Some(turn) = lock(&shell.bar).hide(busy) else {
@@ -619,11 +624,34 @@ pub fn change_settings(app: &AppHandle, role: &str, patch: &Value) -> Result<Val
     if patch["voice"]["wakeWord"] == true {
         app.state::<Wake>().ensure_model(app);
     }
-    Ok(settings::view_for(
-        role,
-        &settings::for_native(next),
-        |_| false,
-    ))
+    Ok(view_of(app, role, &settings::for_native(next)))
+}
+
+/// The settings as the window of `role` sees them, with the saved speech keys masked (or only whether they are there).
+pub fn view_of(app: &AppHandle, role: &str, settings: &Value) -> Value {
+    let keys = app.try_state::<CloudKeys>();
+    settings::view_for(role, settings, |field| keys.as_ref()?.hint(field, settings))
+}
+
+/// Sends every page its part of the settings.
+fn tell_views(app: &AppHandle, settings: &Value) {
+    send(
+        app,
+        ASSISTANT,
+        "settings:changed",
+        view_of(app, ASSISTANT, settings),
+    );
+    for page in other_pages(app) {
+        send(app, page, "settings:changed", view_of(app, page, settings));
+    }
+}
+
+/// A speech key was saved or removed: every page hears of it, and that of `role` is given the settings.
+pub fn keys_changed(app: &AppHandle, role: &str) -> Value {
+    let settings = app.state::<Shell>().settings();
+    let view = view_of(app, role, &settings);
+    on_main(app, move |app| tell_views(app, &settings));
+    view
 }
 
 /// Applies settings on the main thread, in the order that they are given.
@@ -1265,12 +1293,7 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     if look(&old) != look(&settings) {
         repaint(app);
     }
-    let view = settings::view_for(ASSISTANT, &settings, |_| false);
-    send(app, ASSISTANT, "settings:changed", view);
-    for page in other_pages(app) {
-        let view = settings::view_for(page, &settings, |_| false);
-        send(app, page, "settings:changed", view);
-    }
+    tell_views(app, &settings);
 }
 
 /// The Electron app's saved keys come over once (PRIVACY.md); after a file that cannot be read or a key that cannot be
@@ -1361,6 +1384,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(voice::Voice::default());
     app.manage(escape::Escape::default());
     app.manage(Wake::new(app, &models, electron_data()));
+    app.manage(CloudKeys::open(&data));
     app.manage(Speech::open(app, &models, electron_data().as_deref()));
     app.manage(Models::open(app, &data, &models));
     app.manage(updates::Updates::open(app, &data));

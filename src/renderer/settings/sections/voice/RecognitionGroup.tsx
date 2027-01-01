@@ -42,32 +42,40 @@ function WhisperRow({ model, selected }: { model: 'small' | 'base'; selected?: b
   );
 }
 
-/** The Rust app hears with Whisper alone: the chosen pack, or the other while only that one is downloaded. */
+/** The Rust app hears with Whisper (the chosen pack, or the other while only that one is downloaded) or with Azure. */
 function NativeRecognition() {
-  const { voice } = useView();
+  const view = useView();
+  const { voice } = view;
   const speech = useSettingsStore((state) => state.speech);
   const ready = (model: 'small' | 'base') => speech?.packs[whisperPackFor(model)].state === 'ready';
   const chosen = voice.whisperModel;
   const other = chosen === 'small' ? 'base' : 'small';
+  const azure = voice.sttEngine === 'azure';
+  // Once it is set up, Azure hears with no pack.
+  const azureHears = azure && speechConfigured(view);
   const title = (model: 'small' | 'base') =>
     model === 'small' ? 'Whisper accurate' : 'Whisper fast';
   return (
-    <SettingsGroup title="Speech recognition" footer="Your voice stays on this PC.">
+    <SettingsGroup
+      title="Speech recognition"
+      footer="Recognition sends your voice online only with Azure Speech."
+    >
       {/* The choice is what was saved, so that picking the one that stands in keeps it. */}
       <div
         role="radiogroup"
         aria-label="Recognition engine"
         className="divide-y divide-line overflow-hidden rounded-card"
       >
-        <WhisperRow model="small" selected={chosen === 'small'} />
-        <WhisperRow model="base" selected={chosen === 'base'} />
+        <WhisperRow model="small" selected={!azure && chosen === 'small'} />
+        <WhisperRow model="base" selected={!azure && chosen === 'base'} />
+        <AzureRow />
       </div>
-      {speech !== null && !ready('small') && !ready('base') ? (
+      {!azureHears && speech !== null && !ready('small') && !ready('base') ? (
         <div className="px-4 py-3">
           <InlineNotice tone="warning">Download one to use your voice.</InlineNotice>
         </div>
       ) : null}
-      {!ready(chosen) && ready(other) ? (
+      {!azureHears && !ready(chosen) && ready(other) ? (
         <div className="px-4 py-3">
           <InlineNotice tone="info">
             {title(other)} is used until {title(chosen)} is downloaded.

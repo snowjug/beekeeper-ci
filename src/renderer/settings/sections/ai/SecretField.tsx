@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@renderer/components/Button';
 import { useRowDescription } from '@renderer/components/forms';
 import { showToast } from '@renderer/components/Toast';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController } from '../../context';
 import type { KeyName } from '../../controller';
 import { friendlyError } from '../../lib/errors';
@@ -60,7 +61,11 @@ export function SecretField({ name, label, hint }: SecretFieldProps) {
     try {
       await controller.setKey(name, draft.trim());
       if (alive.current) stopEditing();
-      showToast({ title: 'Key saved', message: 'Stored encrypted on this PC.', tone: 'success' });
+      showToast({
+        title: 'Key saved',
+        message: inNativeApp() ? 'Kept on this PC.' : 'Stored encrypted on this PC.',
+        tone: 'success',
+      });
     } catch (failure) {
       if (alive.current) {
         setError(friendlyError(failure, 'Could not save the key. Please try again.'));

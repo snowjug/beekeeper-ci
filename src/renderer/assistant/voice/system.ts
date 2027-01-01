@@ -137,6 +137,17 @@ function azureWanted(settings: AssistantSettings | null): boolean {
   return settings?.voice.sttEngine === 'azure' && settings.ai.useAzureSpeech;
 }
 
+/** What the user is told when Azure Speech was chosen and this PC heard instead. */
+const AZURE_NOT_REACHED = 'Azure Speech is not reachable, so I used on-device recognition.';
+
+/**
+ * Whether the Rust app reads what the bar records with Azure Speech. Its page has no Speech SDK: the recording goes to
+ * `speech:transcribe`, which the app sends to Azure. A key counts when it is saved for the region that is set.
+ */
+function azureReadsInApp(settings: AssistantSettings | null): boolean {
+  return inNativeApp() && azureWanted(settings) && Boolean(settings?.keysSaved.speechKey);
+}
+
 /** Whether a pack is being downloaded, checked or unpacked: the bar has nothing to offer for it, only to wait for it. */
 function packWorking(entry: SpeechPackState | undefined): boolean {
   return (
@@ -945,7 +956,7 @@ export function createVoiceSystem({
    * the user is told and the machine is told to have failed. At every wait a stop may have moved the epoch.
    */
   const chooseEngine = async (epoch: number): Promise<Chosen | null> => {
-    // The Rust app has no Azure Speech: asking for it would only tell the user each time that it was not reached.
+    // The Rust app's page has no Speech SDK: what it records goes to the app, which reads it with Azure.
     const wantsAzure = !inNativeApp() && azureWanted(store.getState().settings);
     const prepared = wantsAzure ? await prepareAzure() : null;
 
@@ -969,19 +980,19 @@ export function createVoiceSystem({
     // now is what counts, and nothing that is heard goes to a service that the user has just turned off.
     const settings = store.getState().settings;
     const azure = prepared !== null && azureWanted(settings) ? prepared : null;
-    const fallbackNotice =
-      wantsAzure && azure === null && azureWanted(settings)
-        ? 'Azure Speech is not reachable, so I used on-device recognition.'
-        : null;
+    const inApp = azureReadsInApp(settings);
+    const notReached = (wantsAzure && azure === null) || (inNativeApp() && !inApp);
+    const fallbackNotice = notReached && azureWanted(settings) ? AZURE_NOT_REACHED : null;
     // The Rust app downloads the small model for its wake word and gives no page a URL to load it from: it cannot hear here.
     const voskHears = status.state === 'ready' && status.modelUrl !== null;
     const engines = settings
-      ? resolveEngines(settings.voice, availability(voskHears, azure !== null))
+      ? resolveEngines(settings.voice, availability(voskHears, azure !== null || inApp))
       : null;
+    // A recording that the Rust app reads with Azure is taken as one for Whisper: read once it is over.
     const engine: ListeningSession['engine'] | null =
       engines?.stt === 'azure' && azure
         ? 'azure'
-        : engines?.stt === 'whisper'
+        : engines?.stt === 'whisper' || (engines?.stt === 'azure' && inApp)
           ? 'whisper'
           : voskHears
             ? 'offline'
@@ -1085,7 +1096,9 @@ export function createVoiceSystem({
       // cannot, with the engine chosen for it.
       const native = inNativeApp() ? await openNative(epoch, source) : null;
       if (native !== null) {
-        chosen = { engine: 'native', azure: null, fallbackNotice: null, native };
+        // The app hears itself only where Azure does not: chosen but not set up, that is said.
+        const fallbackNotice = azureWanted(store.getState().settings) ? AZURE_NOT_REACHED : null;
+        chosen = { engine: 'native', azure: null, fallbackNotice, native };
         mic = native.mic;
       } else {
         chosen = await chooseEngine(epoch);
@@ -1164,8 +1177,18 @@ export function createVoiceSystem({
       } else if (engine === 'azure' && azure) {
         recognition = new AzureRecognitionSession(azure.sdk, azure.token, handlers);
       } else if (engine === 'whisper') {
+        const read = (samples: Float32Array<ArrayBuffer>) =>
+          bridge.invoke('speech:transcribe', { samples });
+        // The Rust app says when Azure could not be reached and Whisper read it.
+        const readInApp = async (samples: Float32Array<ArrayBuffer>) => {
+          const result = await read(samples);
+          if (result.notice !== undefined && speaksForTheBar()) {
+            store.getState().setNotice({ text: result.notice });
+          }
+          return result;
+        };
         recognition = new WhisperRecognitionSession(
-          (samples) => bridge.invoke('speech:transcribe', { samples }),
+          inNativeApp() ? readInApp : read,
           handlers,
           () => detector.speechDurationMs / 1000,
           {
@@ -1174,6 +1197,8 @@ export function createVoiceSystem({
             },
             known: () => answers.known,
             threshold: () => detector.threshold,
+            // Azure is paid for what it is sent: nothing is read ahead that would go to it twice.
+            readAhead: !azureReadsInApp(store.getState().settings),
           },
         );
       } else {
@@ -1551,12 +1576,17 @@ export function createVoiceSystem({
 
     const azureReady = Boolean(settings?.ai.useAzureSpeech && settings.keysSaved.speechKey);
     const engines = resolveEngines(voice, availability(false, azureReady));
-    if (engines.tts === 'natural' || engines.tts === 'elevenlabs') {
+    // The Rust app makes the audio of Azure's voice too (`speech:synthesize`). It is given whole sentences, as one voice
+    // reads both English and Hindi.
+    const azureInApp = inNativeApp() && engines.tts === 'azure';
+    if (engines.tts === 'natural' || engines.tts === 'elevenlabs' || azureInApp) {
       // Any problem with the natural voice (model missing, engine busy) falls back to Windows, if the reply is still the one to say: a
       // stop, or a newer reply, can come between the failure and this.
-      naturalSpeaker.speak(text, callbacks).catch(() => {
-        if (epoch === speechEpoch) speakWithSystemVoice();
-      });
+      naturalSpeaker
+        .speak(text, azureInApp ? { ...callbacks, bySentence: true } : callbacks)
+        .catch(() => {
+          if (epoch === speechEpoch) speakWithSystemVoice();
+        });
       return;
     }
 

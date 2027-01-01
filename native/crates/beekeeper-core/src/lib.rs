@@ -5,6 +5,7 @@ pub mod apps;
 pub mod arrange;
 pub mod bar;
 pub mod circle;
+pub mod cloud_speech;
 pub mod commands;
 pub mod context;
 pub mod cover;

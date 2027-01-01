@@ -46,6 +46,9 @@
     'llm:use',
     'llm:act',
     'llm:cancel',
+    'ai:setKey',
+    'ai:clearKey',
+    'ai:test',
     'updates:check',
     'updates:install',
     // These build a window, which WebView2 can't do while it waits for the answer on its own thread.

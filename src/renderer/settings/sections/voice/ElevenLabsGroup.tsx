@@ -4,6 +4,7 @@ import {
   SettingsGroup,
   type SelectOption,
 } from '@renderer/components/forms';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useSetter, useView } from '../../context';
 import { elevenLabsConfigured } from '../../lib/engines';
 import { validateElevenLabsVoiceId } from '../../lib/validation';
@@ -34,7 +35,12 @@ export function ElevenLabsGroup() {
           Reply text is sent to ElevenLabs. Needs your account.
         </InlineNotice>
       </div>
-      <SettingRow stacked label="API key" description="Stored encrypted on this PC.">
+      <SettingRow
+        stacked
+        label="API key"
+        // The Rust app on Linux keeps it in a file that only its user reads.
+        description={inNativeApp() ? 'Kept on this PC.' : 'Stored encrypted on this PC.'}
+      >
         <SecretField name="elevenlabs" label="ElevenLabs API key" hint={secrets.elevenLabsKey} />
       </SettingRow>
       <SettingRow label="Voice ID" description="From your Voice Library.">

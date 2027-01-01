@@ -82,7 +82,7 @@ use beekeeper_core::studio::Captures;
 use serde_json::Value;
 
 pub use clipboard::{Before, copy_text, lend_text, put_back};
-pub use http::{Https, KeyCheck, check_key, ollama_models};
+pub use http::{Https, KeyCheck, check_key, ollama_models, post_cloud};
 pub use process::{guarded, holding, stopping};
 #[cfg(windows)]
 pub use windows::{ask_ok_cancel, borderless, composed, elevated, packaged_apps};

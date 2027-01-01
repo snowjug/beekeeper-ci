@@ -6,6 +6,7 @@
 mod ask;
 mod bridge;
 mod circle;
+mod cloud;
 mod desk;
 mod dictation;
 mod escape;
