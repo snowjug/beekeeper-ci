@@ -1936,8 +1936,10 @@ impl UiState {
                 });
                 if let Some((t, meteo)) = porta {
                     self.tab = t;
+                    // A stats card opens System itself, not the forecast or the programs left open there.
+                    self.motion.dentro = meteo;
                     if meteo {
-                        (self.motion.dentro, self.motion.previsioni) = (true, true);
+                        self.motion.previsioni = true;
                     }
                 }
             }
@@ -1973,9 +1975,14 @@ impl UiState {
                     self.evento(Event::Clipboard(v, ItemAction::Remove));
                 }
             }
-            HitId::Ingranaggio | HitId::ImpTutte => {
+            HitId::Ingranaggio => {
                 self.expanded_hover = false;
                 self.evento(Event::Settings);
+            }
+            // The empty Home says "Settings, Pill": the app opens the notch's page there
+            HitId::ImpTutte => {
+                self.expanded_hover = false;
+                self.agisci(Action::OpenSettings);
             }
             HitId::Citta => self.chiedi_citta(),
             HitId::Silenzio => {
@@ -2482,7 +2489,8 @@ impl UiState {
             if known {
                 self.agisci(Action::Brightness((level + tacche * 0.04).clamp(0.0, 1.0)));
             }
-        } else if !aperto || matches!(self.tab, ActiveTab::ControlCenter | ActiveTab::Media) {
+        } else {
+            // Anywhere else, Home, System and Agents too, as the original
             let lista = aperto && self.mixer_open && self.tab == ActiveTab::ControlCenter;
             if !(lista && self.scorri_mixer(mx, tacche)) {
                 self.gira_volume(tacche * 0.04);

@@ -43,6 +43,9 @@ use crate::animation::HitId;
 use crate::state::ActiveTab;
 use crate::view::{self, Event};
 
+#[path = "scrivania_dati.rs"]
+mod dati;
+
 /// The window's state, as it saw it at its last look.
 #[derive(Clone, Default)]
 struct Visto {
@@ -119,6 +122,7 @@ pub(super) fn guarda(ui: &UiState) {
         side: (ui.win_x + x, ui.win_y + y),
         speed: ui.speed,
     });
+    dati::guarda(ui);
 }
 
 #[derive(Default)]
@@ -518,6 +522,7 @@ fn on_a_real_desktop_the_notch_behaves() {
     let notch = super::start(registro.clone(), events).expect("the notch starts");
     if wait(20, |v| v.vetro != 0 && v.area.2 > v.area.0) {
         drive(&notch, &registro, &mut report);
+        dati::drive(&notch, &registro, &mut report);
     } else {
         report.check("G1", "the input and glass windows show", false);
     }

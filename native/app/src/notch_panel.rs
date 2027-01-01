@@ -849,9 +849,14 @@ impl Worker {
             let problem = *lock(&kept.city_problem);
             (forecast, problem)
         };
-        if forecast != self.snapshot.forecast || problem != self.snapshot.city_problem {
+        let no_city = saved_city(&self.settings).is_none();
+        if forecast != self.snapshot.forecast
+            || problem != self.snapshot.city_problem
+            || no_city != self.snapshot.no_city
+        {
             self.snapshot.forecast = forecast;
             self.snapshot.city_problem = problem;
+            self.snapshot.no_city = no_city;
             self.changed = true;
         }
     }
