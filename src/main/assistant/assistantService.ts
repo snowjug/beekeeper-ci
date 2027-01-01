@@ -694,10 +694,17 @@ export class AssistantService {
           ? (this.deps.workflowPhrase?.(text) ?? null)
           : null;
       // "youtube aur github.com kholo": what the Hindi reading opens, one by one.
-      const openings =
+      let openings =
         asked === null && source !== 'circle'
           ? this.openingsOf(text, spoken, context, source === 'voice')
           : null;
+      // A guess at an app's name counts when an app that is installed has it ("google aur tally kholo").
+      for (const one of openings ?? []) {
+        if (one.score < MEANT_STEP && !(await namesAnApp(one, context))) {
+          openings = null;
+          break;
+        }
+      }
       // "find files named budget and open it" searches, and then opens what it found.
       const opening =
         asked === null && source !== 'circle' && intent?.command.id === 'search-files'
@@ -995,9 +1002,7 @@ export class AssistantService {
     if (!parts.every((part) => part.startsWith('open '))) return null;
     const parseContext = { now: context.now, turns: context.turns, heard };
     const openings = parts.map((part) => this.deps.engine.parse(part, parseContext));
-    return openings.every((one): one is ParsedIntent => one !== null && one.score >= MEANT_STEP)
-      ? openings
-      : null;
+    return openings.every((one): one is ParsedIntent => one !== null) ? openings : null;
   }
 
   /** Each opening in turn, until one is ended (Esc, a newer request). The turn is the first that asks something, else the last. */

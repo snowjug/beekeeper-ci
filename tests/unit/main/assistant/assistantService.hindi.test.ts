@@ -5,6 +5,7 @@ import { allCommands, createCommandEngine, type CommandEngine } from '@main/comm
 import { AssistantService, type AnswerStreamer } from '@main/assistant/assistantService';
 import type { FileToolsService } from '@main/hive/tools/files/service';
 import type { FoundFile } from '@main/hive/tools/ports';
+import type { UiBridge } from '@main/commands/types';
 import { createFakeLogger, createFakeServices, NOW } from '../commands/helpers';
 import { fakeChanges } from '../hive/tools/support/fakeChanges';
 
@@ -32,7 +33,7 @@ function setup(
       ? {}
       : { tools: { files: options.files, changes: fakeChanges().service } },
   );
-  const openExternal = vi.fn(() => Promise.resolve(true));
+  const openExternal = vi.fn<UiBridge['openExternal']>(() => Promise.resolve(true));
   const services = {
     ...base,
     history: { add: historyAdd, noteTask: () => true, list: () => [], clear: () => 0 },
@@ -231,16 +232,14 @@ describe('AssistantService with Hindi', () => {
 
 describe('a file search that goes on to open what it finds', () => {
   function fileTools(names: readonly string[]) {
-    const found = names.map(
-      (name): FoundFile => ({
-        path: `C:\\Users\\me\\Documents\\${name}`,
-        name,
-        folder: 'Documents',
-        modifiedAt: NOW.getTime(),
-        sizeBytes: 10,
-        kind: 'file',
-      }),
-    );
+    const found = names.map((name): FoundFile => ({
+      path: `C:\\Users\\me\\Documents\\${name}`,
+      name,
+      folder: 'Documents',
+      modifiedAt: NOW.getTime(),
+      sizeBytes: 10,
+      kind: 'file',
+    }));
     const open = vi.fn(() => Promise.resolve({ ok: true as const, value: true }));
     const files: FileToolsService = {
       unavailable: () => null,
