@@ -33,6 +33,7 @@ pub mod memory;
 pub mod notch;
 pub mod pace;
 pub mod packs;
+pub mod panel;
 pub mod pin;
 pub mod processes;
 pub mod recorder;
