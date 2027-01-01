@@ -178,6 +178,16 @@ interface Compound {
   unrun: string | null;
 }
 
+/** A search and then what to do with what it found ("… and open it"). */
+const THEN_OPEN =
+  /^(.+?)\s*(?:,\s*)?\b(?:and then|and also|after that|then|and)\s+((?:open|show|reveal|launch|start)\s+.+)$/i;
+
+/** A file search that goes on to open or show what it finds, and the words of that. */
+interface SearchOpen {
+  search: ParsedIntent;
+  follow: string;
+}
+
 /** "close discord" after a search: a command of an app that runs or is installed is meant, though it is not one whose name the command knows. */
 async function namesAnApp({ command, slots }: ParsedIntent, context: RunContext): Promise<boolean> {
   if (command.id !== 'close-app' && command.id !== 'open-app') return false;
@@ -688,8 +698,13 @@ export class AssistantService {
         asked === null && source !== 'circle'
           ? this.openingsOf(text, spoken, context, source === 'voice')
           : null;
+      // "find files named budget and open it" searches, and then opens what it found.
+      const opening =
+        asked === null && source !== 'circle' && intent?.command.id === 'search-files'
+          ? this.searchAndOpen(spoken.text, context, source === 'voice')
+          : null;
       let two =
-        asked === null && openings === null
+        asked === null && openings === null && opening === null
           ? this.searchAndStep(text, spoken.text, intent, context, source === 'voice')
           : null;
       // Looked up only for a step that may name an app: nothing else waits before a command runs ("stop" counts the answer it ends).
@@ -701,9 +716,10 @@ export class AssistantService {
       )
         two = null;
       if (openings !== null) {
-        const opened = await this.openInTurn(openings, settings, context);
-        result = opened.result;
-        intent = opened.turn;
+        ({ result, turn: intent } = await this.openInTurn(openings, settings, context));
+      } else if (opening !== null) {
+        const heard = source === 'voice';
+        ({ result, turn: intent } = await this.searchThenOpen(opening, settings, context, heard));
       } else {
         result =
           asked ??
@@ -883,6 +899,83 @@ export class AssistantService {
     } catch {
       return true;
     }
+  }
+
+  /**
+   * "find files named budget and open it": the search, and what the rest names of what it found. It is read before the
+   * search as the next request after a list of one file, and only what opens or shows an entry of a list counts.
+   */
+  private searchAndOpen(words: string, context: RunContext, heard: boolean): SearchOpen | null {
+    // An "and open" inside a quoted title is part of the title; the mask keeps every character's place.
+    const [, head = '', follow = ''] = THEN_OPEN.exec(maskQuotes(words)) ?? [];
+    if (follow === '') return null;
+    const search = this.deps.engine.parse(words.slice(0, head.length), {
+      now: context.now,
+      turns: context.turns,
+      heard,
+    });
+    if (search?.command.id !== 'search-files') return null;
+    const rest = words.slice(words.length - follow.length);
+    const one = { found: [{ path: 'a', kind: 'file' }] };
+    return this.readOfList(rest, one, context, heard) === null ? null : { search, follow: rest };
+  }
+
+  /** `words` read as the next request after a search that showed `listed`: only what opens or shows an entry of it. */
+  private readOfList(
+    words: string,
+    listed: Record<string, unknown>,
+    context: RunContext,
+    heard: boolean,
+  ): ParsedIntent | null {
+    const turn: ConversationTurn = {
+      id: 'found',
+      at: context.now.getTime(),
+      text: '',
+      commandId: 'search-files',
+      context: listed,
+    };
+    const intent = this.deps.engine.parse(words, { now: context.now, turns: [turn], heard });
+    return intent?.command.id === 'found-file' ? intent : null;
+  }
+
+  /** The search, then what the rest names of what it found; "it" only when it found one. */
+  private async searchThenOpen(
+    { search, follow }: SearchOpen,
+    settings: Settings,
+    context: RunContext,
+    heard: boolean,
+  ): Promise<{ result: CommandResult; turn: ParsedIntent }> {
+    const run = async (one: ParsedIntent): Promise<CommandResult> =>
+      this.readOnlyRefusal(one.command.id, one.slots, settings, context) ??
+      (await runIntent(one, context));
+    const found = await run(search);
+    if (context.signal.aborted) return { result: found, turn: search };
+    const listed = found.context ?? {};
+    const open = this.readOfList(follow, listed, context, heard);
+    if (open === null) {
+      const count = Array.isArray(listed['found']) ? listed['found'].length : 0;
+      const which = `I found ${count} matches. Say "open 1", or the number of the one you want.`;
+      return { result: count > 1 ? { ...found, speech: which } : found, turn: search };
+    }
+    const then = await run(open);
+    const done = then.cards.some((card) => card.kind === 'status' && card.tone === 'success');
+    const { action, entry } = open.slots as { action?: string; entry?: { kind?: string } | null };
+    const shown = action === 'reveal' || entry?.kind === 'folder';
+    const speech = !done
+      ? found.speech
+      : shown
+        ? 'I found it and showed it in its folder.'
+        : 'I found it and opened it.';
+    const kept = then.context ?? found.context;
+    return {
+      turn: open,
+      result: {
+        ...found,
+        cards: [...found.cards, ...then.cards],
+        ...(speech === undefined ? {} : { speech }),
+        ...(kept === undefined ? {} : { context: kept }),
+      },
+    };
   }
 
   /**

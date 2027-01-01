@@ -911,6 +911,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **"Meri budget wali file dhundo" finds the file.** Hindi and Hinglish requests to find files ("downloads mein pdf files
   dhundho", "kal ki photos dhundo") search this PC with the right words instead of the web or a search for "wali", and
   "pehli wali kholo", "doosri file kholo" or "number do kholo" open one of what was found.
+- **"Find the budget file and open it" opens it,** in Hindi too ("budget file dhundo aur kholo", "mere downloads mein
+  budget file dhundo aur kholo"); with several matches it asks which one.
+- **"Youtube aur github.com kholo" opens both,** each in the browser named with them ("brave mein …").
 - **A PIN or password said aloud stays on this PC (Rust app)** also after "the,", "um" or "actually just the number".
 - **App names inside a Hinglish search or video stay search words.** "Youtube kholo aur chrome tutorial chalao" plays
   it instead of opening Chrome, "brave kholo aur firefox ke features search karo" searches in Brave, a request to
