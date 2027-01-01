@@ -1,6 +1,6 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ToolsSection } from '@renderer/tools/ToolsSection';
 import {
   clearToasts,
@@ -16,7 +16,10 @@ async function mount(options: StartOptions = {}) {
   return { h, ...ui };
 }
 
-afterEach(clearToasts);
+afterEach(() => {
+  vi.unstubAllEnvs();
+  clearToasts();
+});
 
 describe('Settings > Tools', () => {
   it('shows the switch of the files tools off, as it is in a fresh install, and says what it does', async () => {
@@ -80,6 +83,21 @@ describe('Settings > Tools', () => {
       screen.getByText(/it always asks you first, without showing you the text/),
     ).toBeInTheDocument();
     expect(screen.getByText(/a task can list what is there, never its text/)).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('offers the switches that focus and meetings need in the Rust app, which has no tasks', async () => {
+    vi.stubEnv('VITE_NATIVE', '1');
+    const user = userEvent.setup();
+    const { h } = await mount();
+    await user.click(screen.getByRole('switch', { name: 'Focus mode' }));
+    await user.click(screen.getByRole('switch', { name: 'Meetings and daily routines' }));
+    expect(h.inputsOf('settings:update')).toEqual([
+      { tools: { focus: true } },
+      { tools: { routines: true } },
+    ]);
+    expect(screen.getByText(/no AI model is given any of it/)).toBeInTheDocument();
+    expect(screen.queryByText(/In a task/)).not.toBeInTheDocument();
     h.stop();
   });
 
