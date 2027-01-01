@@ -1,0 +1,21 @@
+latency: setup 6537
+Not in the Rust app yet: notch:voice
+latency: ready 6717
+latency: start capture
+latency: screen-read 28
+latency: studio-shown 122
+latency: start circle
+latency: screen-read 31
+latency: circle-shown 91
+latency: start ocr
+latency: text-read 531
+latency: start capture
+latency: screen-read 35
+latency: studio-shown 95
+latency: start circle
+latency: screen-read 36
+latency: circle-shown 89
+Beekeeper Capture Studio 1: window up after 113 ms
+Beekeeper Circle to Search 1: window up after 77 ms
+Beekeeper Capture Studio 2: window up after 77 ms
+Beekeeper Circle to Search 2: window up after 71 ms
