@@ -1,13 +1,14 @@
 //! Windows notifications as the notch shows them (notifications.rs, and the stacks of pile.rs): what a toast says, the
 //! list and what of it was read or dismissed, what drops down, the stacks by app and what a click opens. The list is in
 //! memory only and none of it is logged. Windows keeps its own list: what is dismissed here stays in its notification
-//! centre, as in LiquidNotch.
+//! centre, as in LiquidNotch; unlike there, it stays dismissed after a restart (only Windows' ids and times are kept).
 //!
 //! Ported from LiquidNotch (MIT, Copyright (c) 2026 Heska99)
 
 use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::fmt;
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::{Local, TimeZone};
@@ -37,6 +38,8 @@ pub struct Toast {
     pub app_name: Option<String>,
     /// The toast's XML.
     pub payload: String,
+    /// Windows holds this app's banners back (its switches in Settings > System > Notifications).
+    pub silent: bool,
 }
 
 impl Toast {
@@ -50,6 +53,7 @@ impl Toast {
             app_id: text()?,
             app_name: None,
             payload: text()?,
+            silent: false,
         })
     }
 }
@@ -87,9 +91,17 @@ pub struct Notification {
     pub launch: String,
     /// `launch` is an address to open.
     pub protocol: bool,
+    /// Windows holds this app's banners back.
+    pub silent: bool,
 }
 
 impl Notification {
+    /// Whether it drops down as it arrives: not when Windows holds its app's banners back, not the Snipping Tool's while
+    /// screenshot alerts say the same, and not over a game (LiquidNotch drops toasts over games too).
+    pub fn drops(&self, screenshots: bool, game: bool) -> bool {
+        !self.silent && !(screenshots && self.is_screenshot()) && !game
+    }
+
     /// Its age as LiquidNotch's list says it: "now", "12 min", the time, "yesterday" or "3 days". `now` is in Unix
     /// seconds.
     pub fn when(&self, now: i64) -> String {
@@ -121,6 +133,9 @@ impl fmt::Debug for Notification {
 /// A toast and when it arrived: one that Windows replaces arrives anew.
 type Key = (u64, i64);
 
+/// The most dismissals remembered: Windows keeps far fewer toasts.
+const DISMISSED: usize = 500;
+
 /// The notch's list of notifications, newest first, kept in memory only.
 pub struct Center {
     /// When reading began, in Unix seconds: what arrived before it never drops down.
@@ -129,6 +144,10 @@ pub struct Center {
     /// What was dismissed here, however long Windows keeps it.
     dismissed: HashSet<Key>,
     items: Vec<Notification>,
+    /// Where `dismissed` is kept between runs: ids and times, never what was said.
+    file: Option<PathBuf>,
+    /// The ones `open` took last, for `put_back`.
+    opened: Vec<Notification>,
 }
 
 impl Center {
@@ -141,7 +160,21 @@ impl Center {
             seen: HashSet::new(),
             dismissed: HashSet::new(),
             items: Vec::new(),
+            file: None,
+            opened: Vec::new(),
         }
+    }
+
+    /// Keeps what is dismissed in `file`, and starts with what it holds.
+    pub fn remembering(mut self, file: PathBuf) -> Self {
+        self.dismissed = std::fs::read(&file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Vec<Key>>(&bytes).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        self.file = Some(file);
+        self
     }
 
     /// Takes all that Windows has now and returns what has just arrived, newest first: what drops down.
@@ -207,9 +240,9 @@ impl Center {
         self.remove(|_| true);
     }
 
-    /// A click: the notification leaves the list, and this is what to open.
+    /// A click: the notification leaves the list, and this is what to open. `put_back` if that fails.
     pub fn open(&mut self, id: u64) -> Option<Activation> {
-        let item = self.items.iter().find(|item| item.id == id)?;
+        let item = self.items.iter().find(|item| item.id == id)?.clone();
         let activation = Activation {
             app_id: item.app_id.clone(),
             app: item.app.clone(),
@@ -217,10 +250,31 @@ impl Center {
             protocol: item.protocol,
         };
         self.dismiss(id);
+        self.opened.push(item);
+        let extra = self.opened.len().saturating_sub(4);
+        self.opened.drain(..extra);
         Some(activation)
     }
 
+    /// The one that `open` took and could not be opened comes back (LiquidNotch loses it).
+    pub fn put_back(&mut self, id: u64) -> bool {
+        let Some(at) = self.opened.iter().position(|item| item.id == id) else {
+            return false;
+        };
+        let mut item = self.opened.remove(at);
+        item.read = true;
+        let key = (item.id, item.arrived);
+        self.dismissed.remove(&key);
+        self.items.retain(|other| (other.id, other.arrived) != key);
+        self.items.push(item);
+        newest_first(&mut self.items);
+        self.items.truncate(MOST);
+        self.keep_dismissed();
+        true
+    }
+
     fn remove(&mut self, which: impl Fn(&Notification) -> bool) {
+        let before = self.dismissed.len();
         self.items.retain(|item| {
             let gone = which(item);
             if gone {
@@ -228,6 +282,28 @@ impl Center {
             }
             !gone
         });
+        if self.dismissed.len() != before {
+            self.keep_dismissed();
+        }
+    }
+
+    fn keep_dismissed(&mut self) {
+        if self.dismissed.len() > DISMISSED {
+            let mut keys: Vec<Key> = self.dismissed.drain().collect();
+            keys.sort_by_key(|&(_, arrived)| Reverse(arrived));
+            self.dismissed.extend(keys.into_iter().take(DISMISSED));
+        }
+        let Some(file) = &self.file else { return };
+        let keys: Vec<&Key> = self.dismissed.iter().collect();
+        if let Some(folder) = file.parent() {
+            let _ = std::fs::create_dir_all(folder);
+        }
+        let new = file.with_extension("tmp");
+        if let Ok(bytes) = serde_json::to_vec(&keys)
+            && std::fs::write(&new, bytes).is_ok()
+        {
+            let _ = std::fs::rename(&new, file);
+        }
     }
 }
 
@@ -281,6 +357,7 @@ fn shown(toast: &Toast, read: bool) -> Notification {
         arrived,
         launch: content.launch,
         protocol: content.protocol,
+        silent: toast.silent,
     }
 }
 
@@ -772,6 +849,40 @@ mod tests {
         center.clear();
         let drops = center.update(&[toast(3, "a", 50), toast(1, "a", 10)]);
         assert_eq!((ids(&drops), ids(center.items())), (vec![3], vec![3]));
+    }
+
+    #[test]
+    fn a_dismissal_outlives_a_restart_and_one_that_did_not_open_comes_back() {
+        let dir = std::env::temp_dir().join(format!("beekeeper-dismissed-{}", std::process::id()));
+        let file = dir.join("dismissed.json");
+        let _ = std::fs::remove_file(&file);
+        let toasts = [toast(2, "a", 20), toast(1, "b", 10)];
+        let mut center = Center::new(UNIX_EPOCH).remembering(file.clone());
+        center.update(&toasts);
+        center.dismiss(1);
+        let saved = std::fs::read_to_string(&file).unwrap();
+        assert!(!saved.contains("secret"), "{saved}");
+        let mut center = Center::new(UNIX_EPOCH).remembering(file.clone());
+        center.update(&toasts);
+        assert_eq!(ids(center.items()), [2]);
+        center.open(2);
+        assert!(center.items().is_empty());
+        assert!(center.put_back(2) && !center.put_back(2));
+        assert_eq!((ids(center.items()), center.missed()), (vec![2], 0));
+        let mut center = Center::new(UNIX_EPOCH).remembering(file);
+        center.update(&toasts);
+        assert_eq!(ids(center.items()), [2]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn drops_down_unless_windows_or_a_game_hold_it_back() {
+        let mut held = toast(1, "a", 10);
+        held.silent = true;
+        assert!(!shown(&held, false).drops(false, false));
+        let snip = shown(&toast(2, "Microsoft.ScreenSketch_8wekyb3d8bbwe!App", 10), false);
+        assert!(snip.drops(false, false));
+        assert!(!snip.drops(true, false) && !snip.drops(false, true));
     }
 
     #[test]

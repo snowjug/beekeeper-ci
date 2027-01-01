@@ -2,7 +2,8 @@
 //! the shelf, the clipboard history, live alerts and games (`beekeeper_core::notch`, `beekeeper_platform::notch`). The
 //! glass draws them; it hides in full screen itself, so games only add their alerts and hold back the passing ones.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -24,12 +25,8 @@ use tauri::{AppHandle, Manager};
 
 use crate::shell::{self, Shell};
 
-/// A drop-down of a notification is told from a live alert's by this bit of its id.
-const NOTIFICATION: u64 = 1 << 63;
-/// And one of an AI agent's news by this one.
+/// A drop-down of an AI agent's news is told from a live alert's by this bit of its id.
 const AGENT: u64 = 1 << 62;
-/// How long a notification drops down, as LiquidNotch shows them.
-const NOTIFICATION_SECONDS: f32 = 5.0;
 const AGENT_SECONDS: f32 = 7.0;
 /// How often the agents are looked at, while they are on.
 const AGENTS_LOOK: Duration = Duration::from_secs(1);
@@ -48,6 +45,8 @@ struct Extras {
     agents: Mutex<Option<mpsc::Sender<AgentAsk>>>,
     /// The bubble that each drop-down of news is about.
     agent_news: Mutex<HashMap<u64, String>>,
+    /// A game fills the screen: toasts wait in the list (LiquidNotch drops them over games).
+    gaming: AtomicBool,
 }
 
 enum AgentAsk {
@@ -82,7 +81,7 @@ pub fn start(app: &AppHandle, notch: &'static Notch) {
         notch,
         shelf,
         notifications: Mutex::new(Notices {
-            center: Center::new(SystemTime::now()),
+            center: center(app),
             watcher: None,
         }),
         queue: Mutex::default(),
@@ -92,6 +91,7 @@ pub fn start(app: &AppHandle, notch: &'static Notch) {
         games: Mutex::new(None),
         agents: Mutex::new(None),
         agent_news: Mutex::default(),
+        gaming: AtomicBool::new(false),
     };
     if EXTRAS.set(extras).is_err() {
         return;
@@ -148,10 +148,7 @@ pub fn settings_changed(settings: &Value) {
             *games = system::games::Watcher::start(rules, |told| match told {
                 system::games::Told::Alert(alert) => push_alert(alert),
                 // The glass hides and comes back by itself; only what may drop changes.
-                system::games::Told::Order(order) => set_full_screen(match order {
-                    Order::Hide { .. } => true,
-                    Order::Show | Order::Bring { .. } => false,
-                }),
+                system::games::Told::Order(order) => set_full_screen(order),
             })
             .inspect_err(|error| eprintln!("Games mode could not be started: {error}"))
             .ok()
@@ -174,9 +171,6 @@ pub fn heard(app: &AppHandle, event: &view::Event) -> bool {
         }
         view::Event::Notification(_, view::ItemAction::Clear) => {
             change_notifications(extras, Center::clear);
-        }
-        view::Event::Alert(id) if id & NOTIFICATION != 0 => {
-            open_notification(app, id & !NOTIFICATION);
         }
         view::Event::Alert(id) if id & AGENT != 0 => {
             let bubble = lock(&extras.agent_news).get(id).cloned();
@@ -413,6 +407,10 @@ fn open_notification(app: &AppHandle, id: u64) {
         if !system::notifications::open(&activation, &ask) {
             let detail = format!("{} could not be opened.", activation.app);
             if let Some(extras) = EXTRAS.get() {
+                // It comes back, as it was not opened.
+                change_notifications(extras, |center| {
+                    center.put_back(id);
+                });
                 extras.notch.alert(view::Alert {
                     id: 0,
                     icon: "warning".into(),
@@ -435,7 +433,7 @@ fn watch_notifications(extras: &'static Extras, on: bool) {
     let mut notices = lock(&extras.notifications);
     if !on {
         let had = notices.watcher.take().is_some();
-        notices.center = Center::new(SystemTime::now());
+        notices.center = center(&extras.app);
         drop(notices);
         if had {
             extras.notch.notifications(Vec::new());
@@ -443,37 +441,51 @@ fn watch_notifications(extras: &'static Extras, on: bool) {
         return;
     }
     if notices.watcher.is_none() {
-        notices.center = Center::new(SystemTime::now());
+        notices.center = center(&extras.app);
         notices.watcher = system::notifications::watch(arrived);
     }
 }
 
-/// What Windows has now: the list, and a drop-down for what has just arrived.
+/// A list that remembers what was dismissed (Windows' ids only) between runs.
+fn center(app: &AppHandle) -> Center {
+    let data = app.path().app_data_dir().unwrap_or_default();
+    Center::new(SystemTime::now()).remembering(data.join("notifications-dismissed.json"))
+}
+
+/// What Windows has now: the list. The glass drops down the newest of what is new to it and not read, so one that is not
+/// to drop down (do not disturb, Windows' own switches, a game) is first given to it as read.
 fn arrived(toasts: Vec<Toast>) {
     let Some(extras) = EXTRAS.get() else { return };
-    let mut new = Vec::new();
-    change_notifications(extras, |center| new = center.update(&toasts));
-    let screenshots = Wanted::of(&extras.app.state::<Shell>().settings()["notch"]).screenshots;
-    // Do not disturb holds the drop-downs; the list and the bell still show them.
-    if extras.app.state::<Shell>().settings()["notch"]["quiet"] == true {
-        return;
+    let settings = extras.app.state::<Shell>().settings();
+    let screenshots = Wanted::of(&settings["notch"]).screenshots;
+    let quiet = settings["notch"]["quiet"] == true;
+    let game = extras.gaming.load(Ordering::Relaxed);
+    let (items, held) = {
+        let mut notices = lock(&extras.notifications);
+        // Switched off while this read was on its way.
+        if notices.watcher.is_none() {
+            return;
+        }
+        let new = notices.center.update(&toasts);
+        let newest_held = new
+            .first()
+            .is_some_and(|item| quiet || !item.drops(screenshots, game));
+        let held: HashSet<u64> = if newest_held {
+            new.iter().map(|item| item.id).collect()
+        } else {
+            HashSet::new()
+        };
+        let items: Vec<_> = notices.center.items().iter().map(notification).collect();
+        (items, held)
+    };
+    if !held.is_empty() {
+        let mut first = items.clone();
+        for item in first.iter_mut().filter(|item| held.contains(&item.id)) {
+            item.read = true;
+        }
+        extras.notch.notifications(first);
     }
-    let shown = new
-        .into_iter()
-        .find(|item| !(screenshots && item.is_screenshot()));
-    if let Some(item) = shown {
-        extras.notch.alert(view::Alert {
-            id: NOTIFICATION | item.id,
-            icon: "bell".into(),
-            app: item.app_id,
-            title: item.title,
-            detail: item.body,
-            accent: item.accent,
-            seconds: NOTIFICATION_SECONDS,
-            clickable: true,
-            ..view::Alert::default()
-        });
-    }
+    extras.notch.notifications(items);
 }
 
 fn change_notifications(extras: &Extras, change: impl FnOnce(&mut Center)) {
@@ -548,9 +560,15 @@ fn push_alert(alert: Alert) {
     extras.woken.notify_one();
 }
 
-fn set_full_screen(full_screen: bool) {
+/// Only the passing alerts care about a full screen; the toasts also about a game.
+fn set_full_screen(order: Order) {
     let Some(extras) = EXTRAS.get() else { return };
-    lock(&extras.room).full_screen = full_screen;
+    let (full, game) = match order {
+        Order::Hide { game, .. } => (true, game),
+        Order::Show | Order::Bring { .. } => (false, false),
+    };
+    lock(&extras.room).full_screen = full;
+    extras.gaming.store(game, Ordering::Relaxed);
     extras.woken.notify_one();
 }
 

@@ -34,8 +34,8 @@ use windows_sys::Win32::Storage::FileSystem::{
     FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification,
 };
 use windows_sys::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, RRF_RT_REG_SZ, RegCloseKey,
-    RegEnumKeyExW, RegGetValueW, RegOpenKeyExW,
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+    RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW,
 };
 use windows_sys::Win32::System::Threading::{
     CreateEventW, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
@@ -89,7 +89,10 @@ pub fn watch(changed: impl FnMut(Vec<Toast>) + Send + 'static) -> Option<Watcher
     let until = Arc::clone(&stop);
     std::thread::Builder::new()
         .name("notifications".into())
-        .spawn(move || follow(&folder, &until, changed))
+        .spawn(move || {
+            follow(&folder, &until, changed);
+            forget_copies();
+        })
         .ok()?;
     Some(Watcher { stop })
 }
@@ -132,6 +135,10 @@ fn follow(folder: &Path, stop: &OwnedHandle, mut changed: impl FnMut(Vec<Toast>)
             None => {
                 failures = (failures + 1).min(6);
                 wait = LOOK_MS << failures;
+                // Said once: a Windows whose database changed shape would else fail unnoticed.
+                if failures == 5 {
+                    eprintln!("Windows' notifications cannot be read now; trying again.");
+                }
             }
         }
     }
@@ -193,13 +200,48 @@ fn read(folder: &Path, names: &mut HashMap<String, Option<String>>) -> Option<Ve
     let copy = WorkingCopy::of(folder)?;
     let rows = sqlite::query(&copy.0.join(DATABASE), QUERY)?;
     let mut toasts: Vec<Toast> = rows.into_iter().filter_map(Toast::from_row).collect();
+    // Asked at each read: Windows' switches may change meanwhile.
+    let mut silent = HashMap::new();
     for toast in &mut toasts {
         toast.app_name = names
             .entry(toast.app_id.clone())
             .or_insert_with(|| display_name(&toast.app_id))
             .clone();
+        toast.silent = *silent
+            .entry(toast.app_id.clone())
+            .or_insert_with(|| silenced(&toast.app_id));
     }
     Some(toasts)
+}
+
+/// Windows' own switches in Settings > System > Notifications: all off, or this app's banners.
+fn silenced(app_id: &str) -> bool {
+    const SETTINGS: &str = r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings";
+    const PUSH: &str = r"Software\Microsoft\Windows\CurrentVersion\PushNotifications";
+    let app = format!(r"{SETTINGS}\{app_id}");
+    registry_number(PUSH, "ToastEnabled") == Some(0)
+        || registry_number(&app, "Enabled") == Some(0)
+        || registry_number(&app, "ShowBanner") == Some(0)
+}
+
+/// A DWORD of the current user's registry.
+fn registry_number(key: &str, value: &str) -> Option<u32> {
+    let (key, value) = (wide(key), wide(value));
+    let mut number = 0u32;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: the names end with a zero; `number` holds the `size` bytes that may be written.
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut number).cast(),
+            &mut size,
+        )
+    };
+    (read == 0).then_some(number)
 }
 
 const COPY: &str = "beekeeper-notifications";
@@ -230,7 +272,13 @@ impl WorkingCopy {
 
 impl Drop for WorkingCopy {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        // A scanner may hold a file for a moment: the words must not stay.
+        for wait in [0, 50, 200] {
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            if std::fs::remove_dir_all(&self.0).is_ok() || !self.0.exists() {
+                break;
+            }
+        }
     }
 }
 
