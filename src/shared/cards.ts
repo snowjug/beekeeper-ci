@@ -231,7 +231,9 @@ export interface TimerCard extends CardBase {
   durationMs: number;
   startedAt: number;
   endsAt: number;
-  state: 'running' | 'done' | 'cancelled';
+  state: 'running' | 'paused' | 'done' | 'cancelled';
+  /** What is left, while paused (the Rust app's notch panel pauses timers). */
+  remainingMs?: number;
 }
 
 export interface NoteItem {

@@ -162,7 +162,8 @@ export interface TimerInfo {
   durationMs: number;
   startedAt: number;
   endsAt: number;
-  state: 'running' | 'done' | 'cancelled';
+  state: 'running' | 'paused' | 'done' | 'cancelled';
+  remainingMs?: number;
 }
 
 export interface TimerFiredEvent {

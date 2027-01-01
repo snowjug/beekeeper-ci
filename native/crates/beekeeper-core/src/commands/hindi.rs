@@ -138,6 +138,48 @@ fn rewrite(text: &str) -> Normalized {
     }
 }
 
+/// A length or a time of day that Hindi or Hinglish words say, in the English that the time reader takes.
+pub(crate) enum Said {
+    /// "10 minutes", "1 hour 30 minutes".
+    Length(String),
+    /// "at 7 pm", "tomorrow at 9:30 am".
+    Time(String),
+}
+
+/// The words of a timer that only join its time to what it is for, or ask for it.
+const JOINING: &[&str] = &[
+    "TIMER", "SET", "START", "PLAY", "DO", "GIVE", "BE", "FILLER", "ME", "MY", "NEW", "NOW", "FOR",
+    "KA", "KO", "IN", "ON", "AFTER",
+];
+
+/// The first length or time of day in the words, and the other words as written, without those that only join it to
+/// them. Times with "am" or "pm" are left to the English reader, which refuses "13pm".
+pub(crate) fn said_time(text: &str) -> Option<(Said, Vec<String>)> {
+    let toks = Utterance::read(text).toks;
+    let at = toks.iter().position(|token| {
+        matches!(token.sym, "DUR" | "CLK")
+            && token.text.chars().any(char::is_alphabetic)
+            && !token
+                .text
+                .split(' ')
+                .any(|word| word.eq_ignore_ascii_case("am") || word.eq_ignore_ascii_case("pm"))
+    })?;
+    let token = &toks[at];
+    let said = if token.sym == "DUR" {
+        Said::Length(token.payload.clone()?)
+    } else {
+        let day = token.day.map(|day| format!("{day} ")).unwrap_or_default();
+        Said::Time(format!("{day}at {}", token.time.as_deref()?))
+    };
+    let rest = toks
+        .iter()
+        .enumerate()
+        .filter(|&(index, token)| index != at && !JOINING.contains(&token.sym))
+        .map(|(_, token)| token.text.clone())
+        .collect();
+    Some((said, rest))
+}
+
 /// Whether the words say how long, or when: "5 minutes", "पाँच मिनट", "7 बजे".
 fn says_when(text: &str) -> bool {
     find_duration(&normalize::normalize(text).tokens, 0).is_some()
