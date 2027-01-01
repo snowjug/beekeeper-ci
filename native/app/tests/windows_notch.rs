@@ -647,7 +647,7 @@ fn live_alerts_drop_from_the_glass_and_a_click_opens_the_thing() {
         // An agent in a terminal asks to run something. Once its drop-downs have left, the call's shortcut shows its
         // request instead of the panel.
         agent_hook(ASK);
-        let words = ["waitingforyourreply", "wantstorun"];
+        let words = ["claudecode", "waitingforyourreply"];
         let asked = seen.reads(&words, Duration::from_secs(8)).is_some();
         let left =
             asked && appears(Duration::from_secs(40), || (!visible(input)).then_some(())).is_some();
