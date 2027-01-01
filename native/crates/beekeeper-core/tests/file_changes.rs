@@ -238,10 +238,10 @@ impl Platform for Fake {
         }
         fs::rename(from, to).map_err(|_| MoveError::Failed)?;
         let mut ids = self.ids.borrow_mut();
-        if let Some(id) = ids.remove(&key(from)) {
-            if !self.fat.get() {
-                ids.insert(key(to), id);
-            }
+        if let Some(id) = ids.remove(&key(from))
+            && !self.fat.get()
+        {
+            ids.insert(key(to), id);
         }
         if self.stop_after.get() > 0 {
             self.stop_after.set(self.stop_after.get() - 1);
