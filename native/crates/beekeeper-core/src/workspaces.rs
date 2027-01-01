@@ -68,18 +68,33 @@ pub struct Workspace {
     pub items: Vec<Item>,
 }
 
-/// One line that a reader sees whole (`seenAsOneLine`); the joiners and forms of emoji are let through.
+/// One line that a reader sees whole (`seenAsOneLine`); the joiners and forms of emoji are let through, and the
+/// variation selectors that pick a form of a Han character (in Japanese names).
 fn one_line(text: &str) -> bool {
+    let mut before = None;
     !text.chars().any(|c| {
+        let form_of_han = matches!(c, '\u{e0100}'..='\u{e01ef}') && before.is_some_and(is_han);
+        before = Some(c);
         c.is_control()
-            || (is_hidden(c) && !matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe0e}' | '\u{fe0f}'))
+            || (is_hidden(c)
+                && !matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe0e}' | '\u{fe0f}')
+                && !form_of_han)
     })
+}
+
+fn is_han(c: char) -> bool {
+    matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{3ffff}')
 }
 
 /// `text`, trimmed, when it is one line of at most `max` characters.
 fn text_of(text: &str, max: usize) -> Option<&str> {
     let text = js_trim(text);
     (!text.is_empty() && text.encode_utf16().count() <= max && one_line(text)).then_some(text)
+}
+
+/// `name` as the kept file holds it, when it can.
+pub fn kept_name(name: &str) -> Option<&str> {
+    text_of(name, MAX_NAME)
 }
 
 /// The name of a program as a workspace keeps it: never a path or a command line (`ProgramNameSchema`).

@@ -305,7 +305,8 @@ fn capture(name: &str, run: &Run) -> Outcome {
     if !run.arrange_on {
         return windows_off(run);
     }
-    if !workspaces::is_sayable(name) {
+    // A name that the kept file could not hold as it is would set the whole list aside at the next start.
+    if !workspaces::is_sayable(name) || workspaces::kept_name(name).is_none() {
         let detail = "Use letters and numbers.";
         return told(run, "warning", "info", "I can't use that name", detail);
     }

@@ -486,6 +486,24 @@ fn the_open_windows_are_kept_only_when_nothing_stands_against_it() {
 }
 
 #[test]
+fn a_name_that_the_kept_file_could_not_hold_is_not_taken() {
+    let pc = Pc::new(Fake::default());
+    *pc.fake.windows.borrow_mut() = vec![window(1, "notepad", 0)];
+    pc.fake.switch(&["workspaces", "windows"]);
+    // A mark that cannot be seen: kept, it would set the whole file aside at the next start.
+    let refused = pc.say("save my windows as wri\u{34f}ting");
+    assert_eq!(titles(&refused), ["I can't use that name"], "{refused}");
+    assert!(pc.workspaces().is_empty());
+    // A form of a Han character, as Japanese names pick one, is kept and read back.
+    pc.say("save my windows as \u{845b}\u{e0100}");
+    let text = pc.fake.world.workspaces.lock().unwrap().dump();
+    assert_eq!(
+        WorkspaceBook::load(&text).unwrap().list()[0].name,
+        "\u{845b}\u{e0100}"
+    );
+}
+
+#[test]
 fn a_start_asks_first_then_opens_each_thing_and_places_the_windows() {
     let (files, file) = documents("workspace-start", "notes.txt");
     let pc = Pc::new(Fake {
