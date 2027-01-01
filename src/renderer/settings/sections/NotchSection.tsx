@@ -1,19 +1,26 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Button } from '@renderer/components/Button';
 import {
   Segmented,
   SelectField,
   SettingRow,
-  SettingsGroup,
   ToggleRow,
   type SegmentedOption,
   type SelectOption,
 } from '@renderer/components/forms';
-import type { NotchSettings } from '@shared/notch/settings';
+import { NOTCH_ALARM, NOTCH_SCALE, NotchSchema, type NotchSettings } from '@shared/notch/settings';
 import { useSectionUpdater, useSetter, useView } from '../context';
-import { SliderField } from '../ui/fields';
+import { validateCity } from '../lib/validation';
+import { ConfirmButton } from '../ui/ConfirmButton';
+import { SliderField, TextField } from '../ui/fields';
 import { SectionPage } from '../ui/SectionPage';
 import { AgentRows } from './notch/AgentRows';
-import { PickRows } from './notch/PickRows';
+import { UsageRows, useNotchStatus } from './notch/live';
+import { PICK_WORDS, PickRows } from './notch/PickRows';
+import { PillPreview } from './notch/PillPreview';
 import { ScreenRow } from './notch/ScreenRow';
+import { Group, Search, SearchBox } from './notch/search';
+import { ShortcutRow, type Shortcut } from './notch/ShortcutRow';
 
 /** The settings of the notch that are a switch. */
 type Switch = {
@@ -44,6 +51,16 @@ const OTHER_WINDOWS: readonly SegmentedOption<NotchSettings['otherWindows']>[] =
   { value: 'desktopOnly', label: 'Desktop only' },
 ];
 
+const OPENS: readonly SegmentedOption<'hover' | 'click'>[] = [
+  { value: 'hover', label: 'Hover' },
+  { value: 'click', label: 'Click only' },
+];
+
+const UNITS: readonly SegmentedOption<'metric' | 'imperial'>[] = [
+  { value: 'metric', label: '°C' },
+  { value: 'imperial', label: '°F' },
+];
+
 const SECOND_SLIDERS: readonly SegmentedOption<'mic' | 'brightness'>[] = [
   { value: 'mic', label: 'Microphone' },
   { value: 'brightness', label: 'Brightness' },
@@ -54,23 +71,20 @@ const AI_LIMITS: readonly SegmentedOption<'left' | 'used'>[] = [
   { value: 'used', label: 'Used' },
 ];
 
-const FEATURES: readonly SwitchRow[] = [
-  {
-    key: 'openOnClick',
-    label: 'Open on click',
-    description: 'Only a click opens it, not a resting pointer.',
-  },
-  {
-    key: 'hideInFullscreen',
-    label: 'Hide in full screen',
-    description: 'Stays out of the way of games and videos.',
-  },
-  {
-    key: 'callFromEdge',
-    label: 'Call it back over videos',
-    description: 'Push the pointer to the top centre. Never over a game.',
-    under: 'hideInFullscreen',
-  },
+const FULL_SCREEN: SwitchRow = {
+  key: 'hideInFullscreen',
+  label: 'Hide in full screen',
+  description: 'Stays out of the way of games and videos.',
+};
+
+const FROM_THE_TOP: SwitchRow = {
+  key: 'callFromEdge',
+  label: 'Call it back over videos',
+  description: 'Push the pointer to the top centre. Never over a game.',
+  under: 'hideInFullscreen',
+};
+
+const TOASTS: readonly SwitchRow[] = [
   {
     key: 'notifications',
     label: 'Windows notifications',
@@ -82,17 +96,6 @@ const FEATURES: readonly SwitchRow[] = [
     description: 'Off: they only wait in the list.',
     under: 'notifications',
   },
-  {
-    key: 'clipboard',
-    label: 'Clipboard',
-    description: 'The last things you copied, kept in memory only.',
-  },
-  { key: 'shelf', label: 'Shelf', description: 'Files you drag onto it wait there.' },
-  {
-    key: 'copyText',
-    label: 'Copy text from the screen',
-    description: 'Its button on the notch, and its shortcut.',
-  },
 ];
 
 const PAGES: readonly SwitchRow[] = [
@@ -100,6 +103,31 @@ const PAGES: readonly SwitchRow[] = [
   { key: 'pageMedia', label: 'Media tab', description: 'What is playing, and its controls.' },
   { key: 'pageSystem', label: 'System tab', description: 'Use, temperatures and programs.' },
   { key: 'pageTimer', label: 'Timer tab', description: 'A countdown.' },
+  { key: 'shelf', label: 'Shelf', description: 'Files you drag onto it wait there.' },
+  {
+    key: 'clipboard',
+    label: 'Clipboard',
+    description: 'The last things you copied, kept in memory only.',
+  },
+  {
+    key: 'pageAgents',
+    label: 'AI agents tab',
+    description: 'Chats at work or waiting for you.',
+    under: 'agents',
+  },
+];
+
+const PANEL: readonly SwitchRow[] = [
+  {
+    key: 'copyText',
+    label: 'Copy text from the screen',
+    description: 'Its button on the notch, and its shortcut.',
+  },
+  {
+    key: 'lyrics',
+    label: 'Lyrics',
+    description: 'Looked up on lrclib.net by title and artist. Never in a private session.',
+  },
 ];
 
 const BUBBLES: readonly SwitchRow[] = [
@@ -117,6 +145,12 @@ const BUBBLES: readonly SwitchRow[] = [
     under: 'shelf',
   },
   { key: 'downloads', label: 'Downloads bubble', description: 'While files come down.' },
+  {
+    key: 'bubbleAgents',
+    label: 'Agents bubble',
+    description: 'While one works or waits.',
+    under: 'agents',
+  },
   {
     key: 'bubbleFinished',
     label: 'Finished agents bubble',
@@ -153,11 +187,6 @@ const ALERTS: readonly SwitchRow[] = [
     under: 'alerts',
   },
   {
-    key: 'alertBattery',
-    label: 'Battery',
-    description: 'Charger plugged in or out, and a low battery.',
-  },
-  {
     key: 'alertKeys',
     label: 'Mute and Caps Lock',
     description: 'When the microphone is muted or Caps Lock switched.',
@@ -171,6 +200,13 @@ const ALERTS: readonly SwitchRow[] = [
   },
 ];
 
+/** Offered where there is a battery to speak of. */
+const BATTERY: SwitchRow = {
+  key: 'alertBattery',
+  label: 'Battery',
+  description: 'Charger plugged in or out, and a low battery.',
+};
+
 const DURATIONS: readonly SegmentedOption<NotchSettings['alertDuration']>[] = [
   { value: 'short', label: 'Short' },
   { value: 'normal', label: 'Normal' },
@@ -178,7 +214,7 @@ const DURATIONS: readonly SegmentedOption<NotchSettings['alertDuration']>[] = [
 ];
 
 const PERFORMANCE: readonly SegmentedOption<NotchSettings['performance']>[] = [
-  { value: 'auto', label: 'On battery' },
+  { value: 'auto', label: 'Automatic' },
   { value: 'smooth', label: 'Smooth' },
   { value: 'saver', label: 'Power saver' },
 ];
@@ -202,32 +238,90 @@ const AGENT_SWITCHES: readonly SwitchRow[] = [
   },
 ];
 
-type ShortcutKey = 'keyPanel' | 'keyNotifications' | 'keyCopyText' | 'keyMicrophone' | 'keyAgents';
+/** What the search finds the rows of the agents by. */
+const AGENT_WORDS =
+  'Claude Code Codex Gemini CLI Copilot CLI OpenCode Kilo Code Qwen Code connect hook answer from the notch';
 
 /** The combinations that the Rust app registers for each (`notch::keys`). */
-const SHORTCUTS: readonly { key: ShortcutKey; label: string; ctrl: string; win: string }[] = [
-  { key: 'keyPanel', label: 'Open the panel', ctrl: 'Ctrl+Alt+N', win: 'Win+Alt+N' },
-  { key: 'keyNotifications', label: 'Notifications', ctrl: 'Ctrl+Alt+M', win: 'Win+Alt+J' },
-  { key: 'keyCopyText', label: 'Copy text', ctrl: 'Ctrl+Alt+T', win: 'Win+Alt+C' },
-  { key: 'keyMicrophone', label: 'Mute the microphone', ctrl: 'Ctrl+Alt+V', win: 'Win+Alt+V' },
-  { key: 'keyAgents', label: 'Waiting agent', ctrl: 'Ctrl+Alt+A', win: 'Win+Alt+A' },
+const SHORTCUTS: readonly Shortcut[] = [
+  {
+    setting: 'keyPanel',
+    label: 'Open the panel',
+    description: 'Opens and closes it, from any program.',
+    ctrl: 'Ctrl+Alt+N',
+    win: 'Win+Alt+N',
+  },
+  {
+    setting: 'keyNotifications',
+    label: 'Notifications',
+    description: 'Opens and closes their list, from any program.',
+    ctrl: 'Ctrl+Alt+M',
+    win: 'Win+Alt+J',
+    under: 'notifications',
+  },
+  {
+    setting: 'keyCopyText',
+    label: 'Copy text',
+    description: 'Copies the text from an area of the screen.',
+    ctrl: 'Ctrl+Alt+T',
+    win: 'Win+Alt+C',
+    under: 'copyText',
+  },
+  {
+    setting: 'keyMicrophone',
+    label: 'Mute the microphone',
+    description: 'Mutes and unmutes it, in games too.',
+    ctrl: 'Ctrl+Alt+V',
+    win: 'Win+Alt+V',
+  },
+  {
+    setting: 'keyAgents',
+    label: 'Waiting agent',
+    description: 'Goes to the agent that waits for you, then the next.',
+    ctrl: 'Ctrl+Alt+A',
+    win: 'Win+Alt+A',
+    under: 'agents',
+  },
 ];
 
-const ALARM_DEGREES: readonly number[] = [0, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110];
+const CALL_KEY: Shortcut = {
+  setting: 'keyFullScreen',
+  label: 'Call it by shortcut',
+  description: 'Over a game or video. Held only while one fills the screen.',
+  ctrl: 'Ctrl+Alt+N',
+  win: 'Win+Alt+N',
+  under: 'hideInFullscreen',
+};
+
+/** Off, and LiquidNotch's temperatures. */
+const ALARM_DEGREES: readonly number[] = [
+  0,
+  ...Array.from(
+    { length: (NOTCH_ALARM.max - NOTCH_ALARM.min) / 5 + 1 },
+    (_, step) => NOTCH_ALARM.min + step * 5,
+  ),
+];
 
 /** The fixed temperatures, plus the saved one when it is not one of them (so it is never shown wrong). */
-function alarmOptions(current: number): SelectOption[] {
+function alarmOptions(current: number, imperial: boolean): SelectOption[] {
   const degrees = ALARM_DEGREES.includes(current)
     ? ALARM_DEGREES
     : [...ALARM_DEGREES, current].sort((a, b) => a - b);
+  const said = (value: number): string =>
+    imperial ? `${Math.round((value * 9) / 5 + 32)} °F` : `${value} °C`;
   return degrees.map((value) => ({
     value: String(value),
-    label: value === 0 ? 'Off' : `${value} °C`,
+    label: value === 0 ? 'Off' : said(value),
   }));
 }
 
 function percent(value: number): string {
   return `${value}%`;
+}
+
+/** A row of its own kind, by the words that the search finds it by. */
+function Found({ children }: { find: string; children: ReactNode }) {
+  return <>{children}</>;
 }
 
 /** The switches that "How much to show" sets, as LiquidNotch's levels do: its tabs, bubbles and alerts, not its looks,
@@ -309,10 +403,17 @@ function atLevel(notch: NotchSettings, level: Level): Partial<NotchSettings> {
 
 /** The notch of the Rust app on Windows, which stands for the bar. */
 export function NotchSection() {
-  const { notch } = useView();
+  const { notch, general } = useView();
   const setNotch = useSetter('notch');
+  const setGeneral = useSetter('general');
   const setSeveral = useSectionUpdater('notch');
+  const status = useNotchStatus(notch);
+  const [query, setQuery] = useState('');
+  const [nothing, setNothing] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
   const level = levelOf(notch);
+  const imperial = general.units === 'imperial';
+  const location = general.weatherLocation;
   const toggle = ({ key, label, description, under }: SwitchRow) => (
     <ToggleRow
       key={key}
@@ -324,218 +425,333 @@ export function NotchSection() {
     />
   );
 
+  useLayoutEffect(() => {
+    setNothing(query !== '' && list.current?.querySelector('[role="group"]') === null);
+  }, [query]);
+
   return (
     <SectionPage section="notch">
-      <SettingsGroup title="Appearance">
-        {toggle({
-          key: 'enabled',
-          label: 'Use the notch',
-          description: 'At the top of the screen, instead of the bar. Applies after a restart.',
-        })}
-        <SettingRow label="Shape" description="A floating pill, or a notch on the top edge.">
-          <Segmented
-            label="Shape"
-            value={notch.shape}
-            options={SHAPES}
-            onChange={(shape) => setNotch('shape', shape)}
-          />
-        </SettingRow>
-        <SettingRow label="Glass" description="Smoked is easier to read; crystal is clearer.">
-          <Segmented
-            label="Glass"
-            value={notch.glass}
-            options={GLASS}
-            onChange={(glass) => setNotch('glass', glass)}
-          />
-        </SettingRow>
-        {toggle({
-          key: 'liveGlass',
-          label: 'Live glass',
-          description: 'Shows what is behind it. Off uses less power.',
-        })}
-        {toggle({
-          key: 'animations',
-          label: 'Animations',
-          description: 'Off: everything changes at once.',
-        })}
-        <SettingRow label="Performance" description="Power saver draws fewer frames.">
-          <Segmented
-            label="Performance"
-            value={notch.performance}
-            options={PERFORMANCE}
-            onChange={(performance) => setNotch('performance', performance)}
-          />
-        </SettingRow>
-        <SettingRow label="Pill size" description="When it is closed.">
-          <SliderField
-            label="Pill size"
-            value={notch.pillScale}
-            min={70}
-            max={160}
-            step={5}
-            format={percent}
-            onCommit={(size) => setNotch('pillScale', size)}
-          />
-        </SettingRow>
-        <SettingRow label="Panel size" description="When it is open.">
-          <SliderField
-            label="Panel size"
-            value={notch.panelScale}
-            min={70}
-            max={160}
-            step={5}
-            format={percent}
-            onCommit={(size) => setNotch('panelScale', size)}
-          />
-        </SettingRow>
-        <ScreenRow />
-        <SettingRow
-          label="With other windows"
-          description="Step aside: hidden while one is maximized or snapped under it. Alerts still drop."
-        >
-          <Segmented
-            label="With other windows"
-            value={notch.otherWindows}
-            options={OTHER_WINDOWS}
-            onChange={(otherWindows) => setNotch('otherWindows', otherWindows)}
-          />
-        </SettingRow>
-        {toggle({
-          key: 'hour12',
-          label: '12-hour clock',
-          description: '1:00 PM instead of 13:00.',
-        })}
-        {toggle({
-          key: 'capturable',
-          label: 'Show in screenshots and screen sharing',
-          description: 'Off: it is left out of captures and streams.',
-        })}
-      </SettingsGroup>
+      <SearchBox query={query} onQuery={setQuery} />
+      <Search.Provider value={query}>
+        <div ref={list} className="flex flex-col gap-5">
+          <Group title="Notch">
+            {toggle({
+              key: 'enabled',
+              label: 'Use the notch',
+              description: 'At the top of the screen, instead of the bar. Applies after a restart.',
+            })}
+            <SettingRow label="How much to show" description={LEVEL_TEXT[level]}>
+              <Segmented
+                label="How much to show"
+                value={level}
+                options={LEVELS.filter(
+                  (each) =>
+                    each.value !== 'custom' || level === 'custom' || notch.customShow !== '',
+                )}
+                onChange={(chosen) => {
+                  // Clicking "Custom" again would save over its choices.
+                  if (chosen !== level) setSeveral(atLevel(notch, chosen));
+                }}
+              />
+            </SettingRow>
+            <SettingRow
+              label="How it opens"
+              description="When the pointer rests on it, or only when you click."
+            >
+              <Segmented
+                label="How it opens"
+                value={notch.openOnClick ? 'click' : 'hover'}
+                options={OPENS}
+                onChange={(opens) => setNotch('openOnClick', opens === 'click')}
+              />
+            </SettingRow>
+          </Group>
 
-      <SettingsGroup title="Panel">
-        <PickRows />
-        {toggle({
-          key: 'musicInPill',
-          label: 'Song in the pill',
-          description: 'While music plays. Off: it keeps your picks.',
-        })}
-        <SettingRow label="Second slider" description="Below the volume on the Controls page.">
-          <Segmented
-            label="Second slider"
-            value={notch.brightnessSlider ? 'brightness' : 'mic'}
-            options={SECOND_SLIDERS}
-            onChange={(slider) => setNotch('brightnessSlider', slider === 'brightness')}
-          />
-        </SettingRow>
-        {toggle({
-          key: 'lyrics',
-          label: 'Lyrics',
-          description: 'Looked up on lrclib.net by title and artist. Never in a private session.',
-        })}
-        <SettingRow label="AI limits" description="What is left, or what is used.">
-          <Segmented
-            label="AI limits"
-            value={notch.aiLeft ? 'left' : 'used'}
-            options={AI_LIMITS}
-            onChange={(shown) => setNotch('aiLeft', shown === 'left')}
-          />
-        </SettingRow>
-        {toggle({
-          key: 'alertAiLimits',
-          label: 'AI limit alert',
-          description: 'When an AI limit passes 90% used.',
-        })}
-      </SettingsGroup>
+          <Group title="Appearance">
+            <SettingRow label="Shape" description="A floating pill, or a notch on the top edge.">
+              <Segmented
+                label="Shape"
+                value={notch.shape}
+                options={SHAPES}
+                onChange={(shape) => setNotch('shape', shape)}
+              />
+            </SettingRow>
+            <SettingRow label="Glass" description="Smoked is easier to read; crystal is clearer.">
+              <Segmented
+                label="Glass"
+                value={notch.glass}
+                options={GLASS}
+                onChange={(glass) => setNotch('glass', glass)}
+              />
+            </SettingRow>
+            <SettingRow label="Pill size" description="When it is closed.">
+              <SliderField
+                label="Pill size"
+                value={notch.pillScale}
+                min={NOTCH_SCALE.min}
+                max={NOTCH_SCALE.max}
+                step={5}
+                format={percent}
+                onCommit={(size) => setNotch('pillScale', size)}
+              />
+            </SettingRow>
+            <SettingRow label="Panel size" description="When it is open; it opens for a look.">
+              <SliderField
+                label="Panel size"
+                value={notch.panelScale}
+                min={NOTCH_SCALE.min}
+                max={NOTCH_SCALE.max}
+                step={5}
+                format={percent}
+                onCommit={(size) => setNotch('panelScale', size)}
+              />
+            </SettingRow>
+            <Found find="Screen Where it stays monitor display">
+              <ScreenRow />
+            </Found>
+            <SettingRow
+              label="With other windows"
+              description="Step aside: hidden while one is maximized or snapped under it. Alerts still drop."
+            >
+              <Segmented
+                label="With other windows"
+                value={notch.otherWindows}
+                options={OTHER_WINDOWS}
+                onChange={(otherWindows) => setNotch('otherWindows', otherWindows)}
+              />
+            </SettingRow>
+            {toggle({
+              key: 'capturable',
+              label: 'Show in screenshots and screen sharing',
+              description: 'Off: it is left out of captures and streams.',
+            })}
+          </Group>
 
-      <SettingsGroup title="Notch features">
-        <SettingRow label="How much to show" description={LEVEL_TEXT[level]}>
-          <Segmented
-            label="How much to show"
-            value={level}
-            options={LEVELS.filter(
-              (each) => each.value !== 'custom' || level === 'custom' || notch.customShow !== '',
-            )}
-            onChange={(chosen) => {
-              // Clicking "Custom" again would save over its choices.
-              if (chosen !== level) setSeveral(atLevel(notch, chosen));
-            }}
-          />
-        </SettingRow>
-        {FEATURES.map(toggle)}
-      </SettingsGroup>
+          <Group title="Clock and weather">
+            {toggle({
+              key: 'hour12',
+              label: '12-hour clock',
+              description: '1:00 PM instead of 13:00.',
+            })}
+            <SettingRow label="Temperatures" description="°C or °F, as everywhere in Beekeeper.">
+              <Segmented
+                label="Temperatures"
+                value={general.units}
+                options={UNITS}
+                onChange={(units) => setGeneral('units', units)}
+              />
+            </SettingRow>
+            <SettingRow
+              label="Weather city"
+              description={
+                location.mode === 'manual' && location.city !== ''
+                  ? 'Empty it to find it from your IP address again.'
+                  : 'Found from your IP address; type a city to choose one.'
+              }
+            >
+              <TextField
+                label="Weather city"
+                value={location.mode === 'manual' ? location.city : ''}
+                placeholder="Where you are"
+                validate={validateCity}
+                onCommit={(city) =>
+                  setGeneral('weatherLocation', { mode: city === '' ? 'auto' : 'manual', city })
+                }
+              />
+            </SettingRow>
+          </Group>
 
-      <SettingsGroup title="Panel tabs">{PAGES.map(toggle)}</SettingsGroup>
+          <Group title="Pill">
+            <Found find="Preview of the closed pill">
+              <PillPreview />
+            </Found>
+            <Found find={`${PICK_WORDS} Up to four, in the order you turn them on`}>
+              <PickRows />
+            </Found>
+            {toggle({
+              key: 'musicInPill',
+              label: 'Song in the pill',
+              description: 'While music plays. Off: it keeps your picks.',
+            })}
+            <SettingRow label="AI limits" description="What is left, or what is used.">
+              <Segmented
+                label="AI limits"
+                value={notch.aiLeft ? 'left' : 'used'}
+                options={AI_LIMITS}
+                onChange={(shown) => setNotch('aiLeft', shown === 'left')}
+              />
+            </SettingRow>
+            <SettingRow
+              label="Agent in the pill"
+              description={
+                notch.aiAgent === ''
+                  ? 'Automatic: those in use. Pin one by clicking its card in the panel.'
+                  : `Pinned: ${notch.aiAgent}.`
+              }
+            >
+              <Button
+                size="sm"
+                disabled={notch.aiAgent === ''}
+                onClick={() => setNotch('aiAgent', '')}
+              >
+                Automatic
+              </Button>
+            </SettingRow>
+          </Group>
 
-      <SettingsGroup title="Bubbles beside the pill">{BUBBLES.map(toggle)}</SettingsGroup>
+          <Group title="Panel tabs">{PAGES.map(toggle)}</Group>
 
-      <SettingsGroup title="Alerts">
-        {ALERTS.map(toggle)}
-        <SettingRow label="Alert time" description="How long they stay.">
-          <Segmented
-            label="Alert time"
-            value={notch.alertDuration}
-            options={DURATIONS}
-            onChange={(duration) => setNotch('alertDuration', duration)}
-          />
-        </SettingRow>
-      </SettingsGroup>
+          <Group title="Panel">
+            <SettingRow label="Second slider" description="Below the volume on the Controls page.">
+              <Segmented
+                label="Second slider"
+                value={notch.brightnessSlider ? 'brightness' : 'mic'}
+                options={SECOND_SLIDERS}
+                onChange={(slider) => setNotch('brightnessSlider', slider === 'brightness')}
+              />
+            </SettingRow>
+            {PANEL.map(toggle)}
+          </Group>
 
-      <SettingsGroup title="Games">
-        {toggle({
-          key: 'playtime',
-          label: 'Game summary',
-          description: 'After a game: how long you played and how hot the PC got.',
-        })}
-        <SettingRow label="Graphics card alarm" description="Warns you above this temperature.">
-          <SelectField
-            label="Graphics card alarm"
-            value={String(notch.gpuAlarm)}
-            options={alarmOptions(notch.gpuAlarm)}
-            onChange={(degrees) => setNotch('gpuAlarm', Number(degrees))}
-          />
-        </SettingRow>
-        <SettingRow label="Processor alarm" description="Warns you above this temperature.">
-          <SelectField
-            label="Processor alarm"
-            value={String(notch.cpuAlarm)}
-            options={alarmOptions(notch.cpuAlarm)}
-            onChange={(degrees) => setNotch('cpuAlarm', Number(degrees))}
-          />
-        </SettingRow>
-      </SettingsGroup>
+          <Group title="Bubbles beside the pill">{BUBBLES.map(toggle)}</Group>
 
-      <SettingsGroup title="AI agents">
-        {toggle({
-          key: 'agents',
-          label: 'AI agents',
-          description:
-            'Bubbles for terminal agents. Connecting one writes a hook into its settings, asked first.',
-        })}
-        {notch.agents ? <AgentRows /> : null}
-        {notch.agents ? AGENT_SWITCHES.map(toggle) : null}
-      </SettingsGroup>
+          <Group title="Alerts">
+            {TOASTS.map(toggle)}
+            {ALERTS.map(toggle)}
+            {status?.battery === false ? null : toggle(BATTERY)}
+            <SettingRow label="Alert time" description="How long they stay.">
+              <Segmented
+                label="Alert time"
+                value={notch.alertDuration}
+                options={DURATIONS}
+                onChange={(duration) => setNotch('alertDuration', duration)}
+              />
+            </SettingRow>
+          </Group>
 
-      <SettingsGroup title="Shortcuts">
-        {SHORTCUTS.map(({ key, label, ctrl, win }) => (
-          <SettingRow key={key} label={label} description="From any program.">
-            <SelectField
-              label={label}
-              value={notch[key]}
-              options={[
-                { value: 'off', label: 'Off' },
-                { value: 'ctrl', label: ctrl },
-                { value: 'win', label: win },
-              ]}
-              onChange={(chosen) => setNotch(key, chosen as NotchSettings[ShortcutKey])}
-            />
-          </SettingRow>
-        ))}
-        {toggle({
-          key: 'keyFullScreen',
-          label: 'Ctrl+Alt+N over full screen',
-          description: 'Calls the notch over a game or video; only while one shows.',
-        })}
-      </SettingsGroup>
+          <Group title="Games and full screen">
+            {toggle(FULL_SCREEN)}
+            <ShortcutRow {...CALL_KEY} status={status} />
+            {toggle(FROM_THE_TOP)}
+            {toggle({
+              key: 'playtime',
+              label: 'Game summary',
+              description: 'After a game: how long you played and how hot the PC got.',
+            })}
+            <SettingRow
+              label="Graphics card alarm"
+              description={
+                status?.gpuSensor === false
+                  ? 'This PC gives no graphics card temperature, so it cannot warn.'
+                  : 'Warns you above this temperature.'
+              }
+            >
+              <SelectField
+                label="Graphics card alarm"
+                value={String(notch.gpuAlarm)}
+                options={alarmOptions(notch.gpuAlarm, imperial)}
+                onChange={(degrees) => setNotch('gpuAlarm', Number(degrees))}
+              />
+            </SettingRow>
+            <SettingRow
+              label="Processor alarm"
+              description={
+                status?.cpuSensor === false
+                  ? 'Needs MSI Afterburner running: Windows gives no processor temperature.'
+                  : 'Warns you above this temperature.'
+              }
+            >
+              <SelectField
+                label="Processor alarm"
+                value={String(notch.cpuAlarm)}
+                options={alarmOptions(notch.cpuAlarm, imperial)}
+                onChange={(degrees) => setNotch('cpuAlarm', Number(degrees))}
+              />
+            </SettingRow>
+          </Group>
+
+          <Group title="Performance">
+            <SettingRow
+              label="Performance"
+              description={
+                status?.battery === false
+                  ? 'Power saver draws fewer frames.'
+                  : 'Power saver draws fewer frames; Automatic saves only on battery.'
+              }
+            >
+              <Segmented
+                label="Performance"
+                value={
+                  status?.battery === false && notch.performance === 'auto'
+                    ? 'smooth'
+                    : notch.performance
+                }
+                options={PERFORMANCE.filter(
+                  (each) => each.value !== 'auto' || status?.battery !== false,
+                )}
+                onChange={(performance) => setNotch('performance', performance)}
+              />
+            </SettingRow>
+            {toggle({
+              key: 'liveGlass',
+              label: 'Live glass',
+              description: 'Shows what is behind it. Off uses less power.',
+            })}
+            {toggle({
+              key: 'animations',
+              label: 'Animations',
+              description: 'Off: everything changes at once.',
+            })}
+            <Found find="Processor Memory CPU MB usage what Beekeeper uses now">
+              <UsageRows />
+            </Found>
+          </Group>
+
+          <Group title="AI agents">
+            {toggle({
+              key: 'agents',
+              label: 'AI agents',
+              description:
+                'Bubbles for terminal agents. Connecting one writes a hook into its settings, asked first.',
+            })}
+            {notch.agents ? (
+              <Found find={AGENT_WORDS}>
+                <AgentRows />
+              </Found>
+            ) : null}
+            {notch.agents ? AGENT_SWITCHES.map(toggle) : null}
+            {toggle({
+              key: 'alertAiLimits',
+              label: 'AI limit alert',
+              description: 'When an AI limit passes 90% used.',
+            })}
+          </Group>
+
+          <Group title="Shortcuts">
+            {SHORTCUTS.map((shortcut) => (
+              <ShortcutRow key={shortcut.setting} {...shortcut} status={status} />
+            ))}
+          </Group>
+
+          <Group title="Reset">
+            <SettingRow
+              label="Reset the notch"
+              description="The notch back to how it came. Units, city and starting with Windows stay."
+            >
+              <ConfirmButton
+                label="Reset"
+                confirmLabel="Sure?"
+                disarmAfterMs={3500}
+                onConfirm={() => {
+                  setSeveral(NotchSchema.parse({}));
+                  return Promise.resolve();
+                }}
+              />
+            </SettingRow>
+          </Group>
+        </div>
+      </Search.Provider>
+      {nothing ? <p className="px-1 text-[13px] text-fg-muted">No settings found.</p> : null}
     </SectionPage>
   );
 }

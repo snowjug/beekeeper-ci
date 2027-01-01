@@ -245,7 +245,7 @@
         "glass": "smoked",
         "liveGlass": true,
         "animations": true,
-        "pillScale": 100,
+        "pillScale": 150,
         "panelScale": 100,
         "monitor": "",
         "capturable": false,
@@ -267,7 +267,9 @@
         "bubbleTimer": true,
         "bubbleNotifications": true,
         "bubbleShelf": true,
+        "bubbleAgents": true,
         "bubbleFinished": true,
+        "pageAgents": true,
         "customShow": "",
         "performance": "auto",
         "copyText": true,
@@ -294,7 +296,7 @@
         "keyCopyText": "off",
         "keyMicrophone": "off",
         "keyAgents": "off",
-        "keyFullScreen": true,
+        "keyFullScreen": "ctrl",
         "picks": [
           "gpu",
           "cpu",
@@ -310,6 +312,110 @@
         "alertAiLimits": true
       }
     }
+  },
+  {
+    "stored": {
+      "notch": {
+        "shape": "hexagon",
+        "glass": "crystal",
+        "pillScale": 70.4,
+        "panelScale": 119.5,
+        "gpuAlarm": 20,
+        "cpuAlarm": -5,
+        "monitor": 7,
+        "agents": "yes",
+        "keyFullScreen": true,
+        "picks": [
+          "ram",
+          "nope",
+          "ram",
+          "cpu",
+          "gpu",
+          "date",
+          "vram"
+        ]
+      }
+    },
+    "read": {
+      "notch": {
+        "enabled": true,
+        "shape": "pill",
+        "glass": "crystal",
+        "liveGlass": true,
+        "animations": true,
+        "pillScale": 80,
+        "panelScale": 120,
+        "monitor": "",
+        "capturable": false,
+        "hour12": false,
+        "openOnClick": false,
+        "pinned": false,
+        "hideInFullscreen": true,
+        "callFromEdge": true,
+        "notifications": true,
+        "notificationBanners": true,
+        "clipboard": true,
+        "shelf": true,
+        "downloads": true,
+        "pageHome": true,
+        "pageMedia": true,
+        "pageSystem": true,
+        "pageTimer": true,
+        "bubbleTimer": true,
+        "bubbleNotifications": true,
+        "bubbleShelf": true,
+        "bubbleAgents": true,
+        "bubbleFinished": true,
+        "pageAgents": true,
+        "customShow": "",
+        "performance": "auto",
+        "copyText": true,
+        "alerts": true,
+        "alertDuration": "normal",
+        "alertTracks": true,
+        "alertDevices": true,
+        "alertDownloads": true,
+        "alertPrivacy": true,
+        "alertScreenshots": true,
+        "alertBattery": false,
+        "alertKeys": true,
+        "alertGreeting": true,
+        "playtime": true,
+        "gpuAlarm": 60,
+        "cpuAlarm": 0,
+        "agents": false,
+        "agentsShowAsks": true,
+        "waitingGlow": true,
+        "agentsT3": true,
+        "agentsAntigravity": true,
+        "keyPanel": "off",
+        "keyNotifications": "off",
+        "keyCopyText": "off",
+        "keyMicrophone": "off",
+        "keyAgents": "off",
+        "keyFullScreen": "ctrl",
+        "picks": [
+          "ram",
+          "cpu",
+          "gpu",
+          "date"
+        ],
+        "musicInPill": true,
+        "brightnessSlider": false,
+        "lyrics": false,
+        "quiet": false,
+        "stayAwake": false,
+        "aiAgent": "",
+        "aiLeft": true,
+        "alertAiLimits": true
+      }
+    }
+  },
+  {
+    "stored": {
+      "notch": "off"
+    },
+    "read": {}
   },
   {
     "stored": {

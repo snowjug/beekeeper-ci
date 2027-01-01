@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@renderer/settings/App';
@@ -26,6 +26,11 @@ afterEach(() => {
 
 const heading = (name: string) => screen.findByRole('heading', { level: 1, name });
 const notchTab = () => screen.queryByRole('tab', { name: 'Notch' });
+// By label: on a page of this size, a query by role takes seconds in jsdom.
+const byLabel = (name: string, selector: string) => screen.getByLabelText(name, { selector });
+const switchOf = (name: string) => byLabel(name, '[role="switch"]');
+const choice = (group: string, name: string) =>
+  within(byLabel(group, '[role="radiogroup"]')).getByRole('radio', { name });
 
 describe('the Notch page', () => {
   it.each([
@@ -83,21 +88,21 @@ describe('the Notch page', () => {
       }),
     });
     renderWithController(<NotchSection />, h.controller);
-    const toggle = (name: string) => screen.getByRole('switch', { name });
-    const monitor = screen.getByRole('combobox', { name: 'Screen' });
+    const toggle = switchOf;
+    const monitor = byLabel('Screen', 'select');
 
     expect(monitor).toHaveDisplayValue('DELL U2720Q');
     expect(toggle('Songs')).toBeDisabled();
 
-    await user.click(screen.getByRole('radio', { name: 'Notch' }));
-    await user.click(screen.getByRole('radio', { name: 'Crystal' }));
-    await user.click(screen.getByRole('radio', { name: 'Step aside' }));
+    await user.click(choice('Shape', 'Notch'));
+    await user.click(choice('Glass', 'Crystal'));
+    await user.click(choice('With other windows', 'Step aside'));
     await user.selectOptions(monitor, 'pointer');
-    const size = screen.getByRole('slider', { name: 'Pill size' });
+    const size = byLabel('Pill size', 'input');
     fireEvent.change(size, { target: { value: '120' } });
     fireEvent.pointerUp(size);
     await user.click(toggle('Show in screenshots and screen sharing'));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Processor alarm' }), 'Off');
+    await user.selectOptions(byLabel('Processor alarm', 'select'), 'Off');
     await user.click(toggle('Live alerts'));
     expect(toggle('Songs')).toBeEnabled();
     await user.click(toggle('Hide in full screen'));
@@ -117,13 +122,81 @@ describe('the Notch page', () => {
       { notch: { agents: true } },
     ]);
     h.stop();
-  }, 20_000);
+  }, 30_000);
+
+  it('saves each switch of the tabs, bubbles, alerts, agents, games and performance', async () => {
+    const h = await startController({
+      view: makeView((view) => {
+        view.notch.agents = true;
+      }),
+      handlers: {
+        'notch:status': () => ({ keys: {}, battery: true, gpuSensor: null, cpuSensor: null }),
+      },
+    });
+    renderWithController(<NotchSection />, h.controller);
+    // Each switch, and the setting it turns: a switch that depends on another comes before that one.
+    const clicks: readonly (readonly [string, string, boolean])[] = [
+      ['Timer bubble', 'bubbleTimer', false],
+      ['Notifications bubble', 'bubbleNotifications', false],
+      ['Shelf bubble', 'bubbleShelf', false],
+      ['Downloads bubble', 'downloads', false],
+      ['Agents bubble', 'bubbleAgents', false],
+      ['Finished agents bubble', 'bubbleFinished', false],
+      ['Home tab', 'pageHome', false],
+      ['Media tab', 'pageMedia', false],
+      ['System tab', 'pageSystem', false],
+      ['Timer tab', 'pageTimer', false],
+      ['Shelf', 'shelf', false],
+      ['Clipboard', 'clipboard', false],
+      ['AI agents tab', 'pageAgents', false],
+      ['Copy text from the screen', 'copyText', false],
+      ['Lyrics', 'lyrics', true],
+      ['Notification banners', 'notificationBanners', false],
+      ['Windows notifications', 'notifications', false],
+      ['Songs', 'alertTracks', false],
+      ['Devices', 'alertDevices', false],
+      ['Finished downloads', 'alertDownloads', false],
+      ['Camera and microphone', 'alertPrivacy', false],
+      ['Screenshots', 'alertScreenshots', false],
+      ['Mute and Caps Lock', 'alertKeys', false],
+      ['Welcome back', 'alertGreeting', false],
+      ['Show what they ask', 'agentsShowAsks', false],
+      ['Light while one waits', 'waitingGlow', false],
+      ['T3 Code', 'agentsT3', false],
+      ['Antigravity', 'agentsAntigravity', false],
+      ['AI limit alert', 'alertAiLimits', false],
+      ['Call it back over videos', 'callFromEdge', false],
+      ['Game summary', 'playtime', false],
+      ['Live glass', 'liveGlass', false],
+      ['Animations', 'animations', false],
+    ];
+    // By label, which is much quicker than by role on a page of this size.
+    for (const [name] of clicks) {
+      fireEvent.click(switchOf(name));
+    }
+    const alerts = within(byLabel('Alerts', '[role="group"]'));
+    fireEvent.click(await alerts.findByRole('switch', { name: 'Battery' }));
+    fireEvent.click(choice('Alert time', 'Long'));
+    fireEvent.click(choice('Performance', 'Power saver'));
+    fireEvent.change(byLabel('Call it by shortcut', 'select'), { target: { value: 'win' } });
+
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update')).toEqual([
+        ...clicks.map(([, key, on]) => ({ notch: { [key]: on } })),
+        { notch: { alertBattery: true } },
+        { notch: { alertDuration: 'long' } },
+        { notch: { performance: 'saver' } },
+        { notch: { keyFullScreen: 'win' } },
+      ]),
+    );
+    h.stop();
+  }, 60_000);
 
   it('adds a pick at the end and takes one out, and offers no more once four are chosen', async () => {
     const user = userEvent.setup();
     const h = await startController();
     renderWithController(<NotchSection />, h.controller);
-    const picks = within(screen.getByRole('group', { name: 'In the pill and on Home' }));
+    const picks = within(byLabel('In the pill and on Home', '[role="group"]'));
     const pick = (name: string) => picks.getByRole('switch', { name });
 
     await user.click(pick('RAM'));
@@ -140,16 +213,18 @@ describe('the Notch page', () => {
     h.stop();
   });
 
-  it('saves the second slider and the AI limits as the Rust app reads them', async () => {
+  it('saves the second slider, the song in the pill and the AI limits as the Rust app reads them', async () => {
     const user = userEvent.setup();
     const h = await startController();
     renderWithController(<NotchSection />, h.controller);
 
-    await user.click(screen.getByRole('radio', { name: 'Brightness' }));
-    await user.click(screen.getByRole('radio', { name: 'Used' }));
+    await user.click(choice('Second slider', 'Brightness'));
+    await user.click(switchOf('Song in the pill'));
+    await user.click(choice('AI limits', 'Used'));
 
     expect(h.inputsOf('settings:update')).toEqual([
       { notch: { brightnessSlider: true } },
+      { notch: { musicInPill: false } },
       { notch: { aiLeft: false } },
     ]);
     h.stop();
@@ -163,8 +238,8 @@ describe('the Notch page', () => {
       }),
     });
     renderWithController(<NotchSection />, h.controller);
-    const level = (name: string) => screen.getByRole('radio', { name });
-    const toggle = (name: string) => screen.getByRole('switch', { name });
+    const level = (name: string) => choice('How much to show', name);
+    const toggle = switchOf;
     expect(level('Custom')).toBeChecked();
     await user.click(level('Custom'));
     expect(toggle('Songs')).not.toBeChecked();
@@ -182,6 +257,260 @@ describe('the Notch page', () => {
 
     await user.click(level('Everything'));
     await waitFor(() => expect(toggle('Songs')).toBeChecked());
+    h.stop();
+  });
+
+  it('says how it opens, sets the units and the weather city, and shows the alarms in °F', async () => {
+    const user = userEvent.setup();
+    const h = await startController();
+    renderWithController(<NotchSection />, h.controller);
+
+    await user.click(choice('How it opens', 'Click only'));
+    await user.click(switchOf('12-hour clock'));
+    await user.click(choice('Temperatures', '°F'));
+    expect(byLabel('Graphics card alarm', 'select')).toHaveDisplayValue('185 °F');
+    const city = byLabel('Weather city', 'input');
+    await user.type(city, 'Tokyo{Enter}');
+    await waitFor(() =>
+      expect(h.main.view.general.weatherLocation).toEqual({ mode: 'manual', city: 'Tokyo' }),
+    );
+    await user.clear(city);
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(h.main.view.general.weatherLocation).toEqual({ mode: 'auto', city: '' }),
+    );
+    expect(h.inputsOf('settings:update').slice(0, 3)).toEqual([
+      { notch: { openOnClick: true } },
+      { notch: { hour12: true } },
+      { general: { units: 'imperial' } },
+    ]);
+    h.stop();
+  }, 30_000);
+
+  it('warns about a shortcut that another program or Beekeeper has, and asks again after a change', async () => {
+    const user = userEvent.setup();
+    let keys: Record<string, 'taken' | 'beekeeper'> = {
+      keyPanel: 'taken',
+      keyNotifications: 'beekeeper',
+      keyMicrophone: 'taken',
+    };
+    const h = await startController({
+      view: makeView((view) => {
+        view.notch.keyPanel = 'ctrl';
+        view.notch.keyNotifications = 'ctrl';
+        view.notch.copyText = false;
+      }),
+      handlers: {
+        'notch:status': () => ({ keys, battery: null, gpuSensor: null, cpuSensor: null }),
+      },
+    });
+    renderWithController(<NotchSection />, h.controller);
+    const key = (name: string) => byLabel(name, 'select');
+
+    expect(
+      await screen.findByText('Already used by another program: choose another.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Beekeeper’s own shortcut uses it: choose another.'),
+    ).toBeInTheDocument();
+    // The microphone's is off, so nothing is said of it; Copy text is off, so its key is greyed out.
+    expect(screen.getAllByText(/choose another/)).toHaveLength(2);
+    expect(key('Copy text')).toBeDisabled();
+
+    keys = {};
+    await user.selectOptions(key('Open the panel'), 'Win+Alt+N');
+    await waitFor(() => expect(screen.queryByText(/choose another/)).toBeNull());
+    expect(h.inputsOf('notch:status')).toHaveLength(2);
+    expect(h.inputsOf('settings:update')).toEqual([{ notch: { keyPanel: 'win' } }]);
+    h.stop();
+  });
+
+  it.each([
+    { pc: 'a PC without a battery', battery: false, shown: false },
+    { pc: 'a laptop', battery: true, shown: true },
+  ])('offers the battery’s alert and "Automatic" on $pc: $shown', async ({ battery, shown }) => {
+    const h = await startController({
+      handlers: {
+        'notch:status': () => ({ keys: {}, battery, gpuSensor: false, cpuSensor: false }),
+      },
+    });
+    renderWithController(<NotchSection />, h.controller);
+    expect(await screen.findByText(/no graphics card temperature/)).toBeInTheDocument();
+    expect(screen.getByText(/Needs MSI Afterburner running/)).toBeInTheDocument();
+
+    const alerts = within(byLabel('Alerts', '[role="group"]'));
+    expect(alerts.queryByRole('switch', { name: 'Battery' }) !== null).toBe(shown);
+    const modes = within(byLabel('Performance', '[role="radiogroup"]'));
+    expect(modes.queryByRole('radio', { name: 'Automatic' }) !== null).toBe(shown);
+    // Without a battery, "Automatic" is Smooth.
+    expect(modes.getByRole('radio', { name: shown ? 'Automatic' : 'Smooth' })).toBeChecked();
+    h.stop();
+  });
+
+  it('shows what Beekeeper uses now, again every 2 s while it is shown', async () => {
+    let asked = 0;
+    const h = await startController({
+      handlers: {
+        'notch:usage': () => {
+          asked += 1;
+          return asked === 1 ? { cpu: null, mb: 212.4 } : { cpu: 3.46, mb: 230 };
+        },
+      },
+    });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const page = renderWithController(<NotchSection />, h.controller);
+      expect(await screen.findByText('212 MB')).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(2000));
+      expect(await screen.findByText('3.5%')).toBeInTheDocument();
+      expect(screen.getByText('230 MB')).toBeInTheDocument();
+      page.unmount();
+      await act(() => vi.advanceTimersByTimeAsync(4000));
+      expect(asked).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+    h.stop();
+  });
+
+  it('resets the notch only on a second press within 3.5 s', async () => {
+    const h = await startController({
+      view: makeView((view) => {
+        view.notch.shape = 'bezel';
+        view.notch.picks = ['ram'];
+        view.notch.keyPanel = 'win';
+      }),
+    });
+    renderWithController(<NotchSection />, h.controller);
+    const button = (words: string) =>
+      screen.getByText(words, { selector: 'button, button *' }).closest('button') as HTMLElement;
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      fireEvent.click(button('Reset'));
+      expect(button('Sure?')).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(3500);
+      });
+      expect(screen.queryByText('Sure?', { selector: 'button, button *' })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(h.inputsOf('settings:update')).toEqual([]);
+
+    fireEvent.click(button('Reset'));
+    fireEvent.click(button('Sure?'));
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update')).toEqual([
+        { notch: { shape: 'pill', picks: ['gpu', 'cpu', 'weather'], keyPanel: 'off' } },
+      ]),
+    );
+    h.stop();
+  });
+
+  it('finds rows by every word whatever the accents, and Esc clears the search, then closes', async () => {
+    const user = userEvent.setup();
+    const h = await startController({ handlers: { 'window:closeSelf': () => undefined } });
+    renderWithController(<NotchSection />, h.controller);
+    const search = byLabel('Search the notch’s settings', 'input');
+    const switched = (name: string) =>
+      screen.queryByLabelText(name, { selector: '[role="switch"]' });
+
+    // Just typing searches.
+    await user.keyboard('cámera mícro');
+    expect(search).toHaveFocus();
+    expect(switched('Songs')).toBeNull();
+    // What is found is the row itself, and works.
+    await user.click(switchOf('Camera and microphone'));
+    expect(h.inputsOf('settings:update')).toEqual([{ notch: { alertPrivacy: false } }]);
+
+    await user.clear(search);
+    await user.type(search, 'camera timer');
+    expect(screen.getByText('No settings found.')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(search).toHaveValue('');
+    expect(switched('Songs')).not.toBeNull();
+    expect(h.inputsOf('window:closeSelf')).toEqual([]);
+
+    // By a group's title, and by what a row of its own kind holds.
+    await user.keyboard('{Control>}f{/Control}vram');
+    expect(search).toHaveValue('vram');
+    expect(byLabel('In the pill and on Home', '[role="group"]')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Shape', { selector: '[role="radiogroup"]' })).toBeNull();
+    await user.keyboard('{Escape}{Escape}');
+    await waitFor(() => expect(h.inputsOf('window:closeSelf')).toHaveLength(1));
+    h.stop();
+  }, 30_000);
+
+  it('is worked with the keyboard: Tab, arrows and Space', async () => {
+    const user = userEvent.setup();
+    const h = await startController();
+    renderWithController(<NotchSection />, h.controller);
+
+    await user.tab();
+    expect(byLabel('Search the notch’s settings', 'input')).toHaveFocus();
+    await user.tab();
+    expect(switchOf('Use the notch')).toHaveFocus();
+    await user.keyboard(' ');
+    await user.tab();
+    expect(choice('How much to show', 'Everything')).toHaveFocus();
+    await user.keyboard('{ArrowLeft}');
+    expect(choice('How much to show', 'Essential')).toHaveFocus();
+    await user.tab();
+    expect(choice('How it opens', 'Hover')).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(choice('How it opens', 'Click only')).toBeChecked();
+
+    const sent = h.inputsOf('settings:update');
+    expect(sent[0]).toEqual({ notch: { enabled: false } });
+    expect(sent[1]).toMatchObject({ notch: { pageSystem: false } });
+    expect(sent[2]).toEqual({ notch: { openOnClick: true } });
+    h.stop();
+  }, 30_000);
+
+  it('draws the closed pill with what was picked, in °F with imperial units', async () => {
+    const h = await startController({
+      view: makeView((view) => {
+        view.general.units = 'imperial';
+        view.notch.picks = ['gpu', 'gpu-load', 'network'];
+      }),
+    });
+    renderWithController(<NotchSection />, h.controller);
+    expect(screen.getByRole('img', { name: /^The closed pill: / })).toHaveAccessibleName(
+      /^The closed pill: \d\d:\d\d, GPU 126° 34%, ↓48 ↑6$/,
+    );
+    h.stop();
+  });
+
+  it('unpins the agent in the pill, and lets Claude Code be answered from the notch or not', async () => {
+    const user = userEvent.setup();
+    const claude: NotchAgent = {
+      tool: 'claude',
+      name: 'Claude Code',
+      status: 'on',
+      answers: true,
+      canAnswer: true,
+    };
+    const h = await startController({
+      view: makeView((view) => {
+        view.notch.agents = true;
+        view.notch.aiAgent = 'Claude';
+      }),
+      handlers: {
+        'notch:agents': () => ({ agents: [claude] }),
+        'notch:switchAgent': ({ answers }) => ({ ok: true, agents: [{ ...claude, answers }] }),
+      },
+    });
+    renderWithController(<NotchSection />, h.controller);
+
+    expect(screen.getByText('Pinned: Claude.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Automatic' }));
+    expect(screen.queryByText('Pinned: Claude.')).toBeNull();
+    const answer = await screen.findByRole('switch', { name: 'Answer Claude Code from the notch' });
+    await user.click(answer);
+    await waitFor(() => expect(answer).not.toBeChecked());
+    expect(h.inputsOf('settings:update')).toEqual([{ notch: { aiAgent: '' } }]);
+    expect(h.inputsOf('notch:switchAgent')).toEqual([{ tool: 'claude', on: true, answers: false }]);
     h.stop();
   });
 

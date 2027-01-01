@@ -23,6 +23,9 @@ const NAMES: Record<NotchPick, string> = {
 
 const TITLE = 'In the pill and on Home';
 
+/** What the search finds the picks by. */
+export const PICK_WORDS = [TITLE, ...Object.values(NAMES)].join(' ');
+
 export function PickRows() {
   const { picks } = useView().notch;
   const setNotch = useSetter('notch');

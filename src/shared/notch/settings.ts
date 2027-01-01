@@ -4,10 +4,16 @@
  */
 import { z } from 'zod';
 
-const Scale = z.number().int().min(70).max(160).default(100);
-const Degrees = z.number().int().min(0).max(110);
+/** LiquidNotch's sizes, in percent. */
+export const NOTCH_SCALE = { min: 80, max: 150 } as const;
+/** The temperatures of LiquidNotch's alarms, in °C; 0 is off. */
+export const NOTCH_ALARM = { min: 60, max: 100 } as const;
+
+const Scale = z.number().int().min(NOTCH_SCALE.min).max(NOTCH_SCALE.max).default(100);
+const Degrees = z.number().int().min(0).max(NOTCH_ALARM.max);
+const Combination = z.enum(['off', 'ctrl', 'win']);
 /** A global shortcut: off, or its Ctrl or its Win combination (`notch::keys` of the Rust app). */
-const Shortcut = z.enum(['off', 'ctrl', 'win']).default('off');
+const Shortcut = Combination.default('off');
 
 /** What the pill can show beside the clock, by the names the Rust app reads. */
 export const NOTCH_PICKS = [
@@ -71,7 +77,10 @@ export const NotchSchema = z.object({
   bubbleTimer: z.boolean().default(true),
   bubbleNotifications: z.boolean().default(true),
   bubbleShelf: z.boolean().default(true),
+  bubbleAgents: z.boolean().default(true),
   bubbleFinished: z.boolean().default(true),
+  /** The panel's AI agents tab, while AI agents are on. */
+  pageAgents: z.boolean().default(true),
   /** The switches that "Custom" had off, by name, kept while "Essential" or "Everything" is on. */
   customShow: z.string().max(512).default(''),
   /** Fewer frames: always, never, or only on battery. */
@@ -110,8 +119,8 @@ export const NotchSchema = z.object({
   keyCopyText: Shortcut,
   keyMicrophone: Shortcut,
   keyAgents: Shortcut,
-  /** Ctrl+Alt+N calls it over a full screen, registered only while one shows. */
-  keyFullScreen: z.boolean().default(true),
+  /** Calls it over a full screen, registered only while one shows. */
+  keyFullScreen: Combination.default('ctrl'),
   /** What the pill shows beside the clock and Home shows large, in the person's order. */
   picks: z.array(z.enum(NOTCH_PICKS)).max(MAX_NOTCH_PICKS).default(['gpu', 'cpu', 'weather']),
   /** While music plays the pill shows the song; off, it keeps the picks. */
@@ -133,3 +142,30 @@ export const NotchSchema = z.object({
 });
 
 export type NotchSettings = z.infer<typeof NotchSchema>;
+
+/** A value read from the file, brought into range as LiquidNotch brings its own (`recover_notch` of the Rust app). */
+function inRange(key: string, value: unknown): unknown {
+  if (key === 'picks' && Array.isArray(value)) {
+    const known = value.filter((pick) => (NOTCH_PICKS as readonly unknown[]).includes(pick));
+    return [...new Set(known)].slice(0, MAX_NOTCH_PICKS);
+  }
+  if (typeof value !== 'number') return value;
+  const clamp = ({ min, max }: { min: number; max: number }) =>
+    Math.min(Math.max(Math.round(value), min), max);
+  if (key === 'pillScale' || key === 'panelScale') return clamp(NOTCH_SCALE);
+  if (key === 'gpuAlarm' || key === 'cpuAlarm') return value > 0 ? clamp(NOTCH_ALARM) : 0;
+  return value;
+}
+
+/**
+ * The notch's values as the file holds them, read one by one as LiquidNotch reads its own: one that is not understood
+ * takes its default alone, and the others stay.
+ */
+export function recoveredNotch(written: object): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(NotchSchema.shape).flatMap(([key, field]) => {
+      const value = inRange(key, (written as Record<string, unknown>)[key]);
+      return value === undefined || !field.safeParse(value).success ? [] : [[key, value]];
+    }),
+  );
+}
