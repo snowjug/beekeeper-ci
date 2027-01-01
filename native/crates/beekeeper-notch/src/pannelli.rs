@@ -3088,6 +3088,7 @@ impl Renderer {
                     tr("Città non trovata: prova il nome completo").into()
                 }
                 Some(CityProblem::Offline) => tr("Non riesco a collegarmi, riprova").into(),
+                Some(CityProblem::Searching) => tr("Cerco...").into(),
                 None if me.available => format!(
                     "{} · {}°, {}",
                     me.city,

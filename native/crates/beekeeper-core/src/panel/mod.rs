@@ -74,6 +74,8 @@ pub enum CityProblem {
     NotFound,
     /// "Can't connect, try again".
     Offline,
+    /// "Searching...", while the city typed is looked up.
+    Searching,
 }
 
 /// Today and what is coming, in the person's unit.

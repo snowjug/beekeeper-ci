@@ -943,7 +943,8 @@ impl Worker {
             }
             sound => {
                 match self.mixer.act(&sound) {
-                    Some(done) => note("sound", done),
+                    Some(Ok(())) => self.say_done(&sound),
+                    Some(Err(error)) => log::why("sound", &error.message),
                     None => {
                         if let Some(done) = self.player.act(&sound) {
                             note("player", done);
@@ -969,6 +970,39 @@ impl Worker {
         };
         if changed {
             desk.changed();
+            match action {
+                Action::TimerStart { .. } | Action::TimerTyped(_) => {
+                    self.say("Timer started".to_string());
+                }
+                Action::TimerAddMinute => self.say("+1 min added".to_string()),
+                _ => {}
+            }
+        }
+    }
+
+    /// What the pill says a click did, as LiquidNotch's toasts.
+    fn say_done(&mut self, action: &Action) {
+        match action {
+            Action::Output(id) => {
+                let mut outputs = self.snapshot.controls.iter().flat_map(|c| &c.outputs);
+                let name = outputs.find(|device| device.id == *id);
+                if let Some(name) = name.map(|device| device.name.clone()) {
+                    self.say(format!("Output: {name}"));
+                }
+            }
+            Action::ToggleMic => {
+                let mut controls = Controls::default();
+                self.mixer.fill(&mut controls);
+                if let Some(mic) = controls.mic {
+                    let said = if mic.sound.muted {
+                        "Microphone muted"
+                    } else {
+                        "Microphone on"
+                    };
+                    self.say(said.to_string());
+                }
+            }
+            _ => {}
         }
     }
 
@@ -996,8 +1030,8 @@ impl Worker {
 
     /// Saved when Open-Meteo knows it; the weather is read for it at the next look.
     fn set_city(&self, city: String) {
-        // Cleared first, so that the same problem again shows again.
-        *lock(&self.app.state::<Kept>().city_problem) = None;
+        // Also so that the same problem as before shows again.
+        *lock(&self.app.state::<Kept>().city_problem) = Some(CityProblem::Searching);
         let app = self.app.clone();
         std::thread::spawn(move || {
             let platform = app.state::<SystemPlatform>();

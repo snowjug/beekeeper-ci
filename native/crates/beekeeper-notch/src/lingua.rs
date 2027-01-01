@@ -102,6 +102,7 @@ fn inglese(it: &str) -> Option<&'static str> {
         "La tua città, poi Invio" => "Your city, then Enter",
         "Città non trovata: prova il nome completo" => "City not found: try the full name",
         "Non riesco a collegarmi, riprova" => "Can't connect, try again",
+        "Cerco..." => "Searching...",
         "Percepiti {}° · Umidità {}% · Vento {} km/h" => {
             "Feels like {}° · Humidity {}% · Wind {} km/h"
         }
