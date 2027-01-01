@@ -196,9 +196,15 @@ mod core_audio {
                     self.set_app(*pid, Some(to), |_| (to > AUDIBLE).then_some(false))
                 }
                 Action::ToggleApp(pid) => self.set_app(*pid, None, |muted| Some(!muted)),
-                Action::OpenApp(pid) => self.open_app(*pid),
                 _ => return None,
             })
+        }
+
+        /// Brings forward the window of the app that the last `fill` listed as `name` (a click on it in the mixer, which
+        /// the panel sends as a program's name); None where it listed none of that name.
+        pub fn show_app(&self, name: &str) -> Option<Result<(), SystemError>> {
+            let pid = self.apps.iter().find(|app| app.name == name)?.pid;
+            Some(open::program(pid, name))
         }
 
         /// Every program's sound, those that play first, for voice.
@@ -341,16 +347,6 @@ mod core_audio {
             }
             self.sessions_listed = None;
             done
-        }
-
-        /// Brings the program's window forward.
-        fn open_app(&mut self, pid: u32) -> Result<(), SystemError> {
-            let name = self
-                .apps
-                .iter()
-                .find(|app| app.pid == pid)
-                .map_or_else(|| "That program".to_string(), |app| app.name.clone());
-            open::program(pid, &name)
         }
     }
 
@@ -712,9 +708,12 @@ mod none {
                     | Action::ToggleMic
                     | Action::AppVolume(..)
                     | Action::ToggleApp(_)
-                    | Action::OpenApp(_)
             )
             .then(|| Err(unsupported()))
+        }
+
+        pub fn show_app(&self, _name: &str) -> Option<Result<(), SystemError>> {
+            None
         }
 
         pub fn app_sounds(&mut self) -> Result<Vec<AppSound>, SystemError> {

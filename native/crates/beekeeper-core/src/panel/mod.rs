@@ -325,8 +325,6 @@ pub enum Action {
     ToggleMic,
     AppVolume(u32, f32),
     ToggleApp(u32),
-    /// Brings forward the window of the program of this `AppSound::pid` (a click on its name in the mixer).
-    OpenApp(u32),
     NightLight(bool),
     DoNotDisturb(bool),
     StayAwake(bool),
