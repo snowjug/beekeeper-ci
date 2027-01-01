@@ -6,4 +6,5 @@ pub mod mixer;
 mod nvml;
 pub mod player;
 pub mod programs;
+pub mod quiet;
 pub mod sensors;
