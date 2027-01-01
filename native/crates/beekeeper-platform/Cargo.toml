@@ -83,6 +83,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_Security_Credentials",
   "Win32_Security_Cryptography",
   "Win32_System_DataExchange",
+  "Win32_System_Diagnostics_Debug",
   "Win32_Storage_FileSystem",
   "Win32_System_JobObjects",
   "Win32_System_LibraryLoader",

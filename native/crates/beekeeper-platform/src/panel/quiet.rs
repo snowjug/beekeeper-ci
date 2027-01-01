@@ -30,6 +30,11 @@ pub fn task_manager() -> Result<(), SystemError> {
     os::task_manager()
 }
 
+/// Windows' sound for an exclamation, once.
+pub fn beep() {
+    os::beep();
+}
+
 /// "Quiet" (do not disturb) and stay awake. Both are off when the app starts and end with it.
 #[derive(Debug, Default)]
 pub struct Switches {
@@ -86,6 +91,8 @@ mod os {
     use super::blob;
     use crate::process::check_change;
     use crate::windows::{open_file, open_url};
+    use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
+    use windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONEXCLAMATION;
 
     const NIGHT_LIGHT: &str = r"Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.bluelightreduction.bluelightreductionstate\windows.data.bluelightreduction.bluelightreductionstate";
 
@@ -195,6 +202,11 @@ mod os {
         }
     }
 
+    pub(super) fn beep() {
+        // SAFETY: a sound of the system, which Windows plays without waiting.
+        unsafe { MessageBeep(MB_ICONEXCLAMATION) };
+    }
+
     fn read() -> Option<Vec<u8>> {
         let (key, name) = (wide(NIGHT_LIGHT), wide("Data"));
         // The value is some forty bytes: one that does not fit is not of the known shape.
@@ -284,6 +296,8 @@ mod os {
     pub(super) fn task_manager() -> Result<(), SystemError> {
         Err(unsupported())
     }
+
+    pub(super) fn beep() {}
 
     fn unsupported() -> SystemError {
         SystemError::new(

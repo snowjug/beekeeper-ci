@@ -1,11 +1,12 @@
 //! The panel behind the glass: one thread samples what the pages that show need and does what a click there asks, so
 //! that the glass never waits; another reads the weather, which may take seconds.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::actions::{Platform, TimerRecord};
+use beekeeper_core::actions::{Platform, TimerKind, TimerRecord};
 use beekeeper_core::panel::cards::{History, WeatherNow, cards};
 use beekeeper_core::panel::downloads;
 use beekeeper_core::panel::timer::{self, Dial};
@@ -38,6 +39,8 @@ const IDLE: Duration = Duration::from_millis(250);
 const PROGRAMS_SHOWN: usize = 12;
 const WEATHER_TIMEOUT_MS: u64 = 7000;
 const WEATHER_LOOK: Duration = Duration::from_secs(5);
+const RING_FOR: Duration = Duration::from_secs(60);
+const RING_EVERY: Duration = Duration::from_secs(3);
 
 enum Job {
     Act(Action),
@@ -71,6 +74,8 @@ struct Kept {
     city_problem: Mutex<Option<CityProblem>>,
     /// What opens, closes and pins the glass when voice asks.
     glass_ui: OnceLock<GlassUi>,
+    /// Goes up to start a ring, and again to stop it.
+    rings: AtomicU64,
 }
 
 type GlassUi = Box<dyn Fn(PanelUi) -> bool + Send + Sync>;
@@ -88,6 +93,7 @@ pub fn new(app: &AppHandle) -> Arc<dyn Panel> {
         weather: Mutex::default(),
         city_problem: Mutex::default(),
         glass_ui: OnceLock::new(),
+        rings: AtomicU64::new(0),
     });
     let ui = app.clone();
     app.state::<SystemPlatform>()
@@ -113,11 +119,31 @@ pub fn glass_ui(app: &AppHandle, ui: impl Fn(PanelUi) -> bool + Send + Sync + 's
     }
 }
 
-/// A timer of Beekeeper's fired: the panel shows it done.
+/// A timer of Beekeeper's fired: the panel shows it done, and a timer or an alarm rings until the notch is opened or
+/// clicked.
 pub fn fired(app: &AppHandle, record: &TimerRecord) {
     if let Some(kept) = app.try_state::<Kept>() {
         lock(&kept.dial).note(record);
+        if record.kind != TimerKind::Reminder {
+            ring(app);
+        }
     }
+}
+
+/// Windows' sound every few seconds, for at most a minute, but not under Quiet.
+fn ring(app: &AppHandle) {
+    let turn = app.state::<Kept>().rings.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let until = Instant::now() + RING_FOR;
+        while Instant::now() < until
+            && app.state::<Kept>().rings.load(Ordering::SeqCst) == turn
+            && !quiet::switches().do_not_disturb()
+        {
+            quiet::beep();
+            std::thread::sleep(RING_EVERY);
+        }
+    });
 }
 
 /// Samples and hands every change to `show`, until the app ends.
@@ -263,6 +289,13 @@ impl<S: Fn(Snapshot)> Worker<S> {
                         waiting.push(job);
                     }
                     for job in waiting {
+                        // Opening the notch or clicking in it stops a ring.
+                        if matches!(job, Job::Act(_) | Job::Showing(Some(_))) {
+                            self.app
+                                .state::<Kept>()
+                                .rings
+                                .fetch_add(1, Ordering::SeqCst);
+                        }
                         match job {
                             Job::Act(action) => self.act(action),
                             Job::Showing(page) => self.open(page),
