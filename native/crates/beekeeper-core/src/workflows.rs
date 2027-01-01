@@ -1,24 +1,28 @@
-//! Saved workflows run by their voice command (LE-06), from the Electron app's `workflows.json` and
-//! `workflow-phrases.json`, read as they are (`workflowReview.ts`, `workflowPhrase.ts`). Each step is one of the app's
-//! commands, as the Electron tool of its name plans it; all of them are listed and asked about before any is done.
+//! Saved workflows run by their voice command (LE-06) or from their Settings page (`crate::workflow_page`), from the
+//! Electron app's `workflows.json` and `workflow-phrases.json`, read as they are (`workflowReview.ts`,
+//! `workflowPhrase.ts`). Each step is one of the app's commands, as the Electron tool of its name plans it; all of them
+//! are listed and asked about before any is done.
 
-use chrono::{DateTime, NaiveDateTime};
-use serde_json::{Value, json};
+use chrono::{DateTime, Datelike, NaiveDateTime};
+use serde_json::{Map, Value, json};
 
 use crate::actions::changes;
 use crate::commands::web::parse_website;
 use crate::commands::{self, Context, hindi, normalize::normalize};
 
 /// The most steps of a workflow that run here, and the most that the files may weigh.
-const MOST_STEPS: usize = 20;
+pub(crate) const MOST_STEPS: usize = 20;
 const MOST_BYTES: usize = 4 * 1024 * 1024;
 
-/// The workflow whose phrase was said.
+/// The workflow whose phrase was said, or that was chosen on its Settings page.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Workflow {
     pub name: String,
     /// The commands and their slots, or why it does not run here.
     pub steps: Result<Vec<(&'static str, Value)>, String>,
+    /// Its id in the Electron app's file, and what that file holds of it, for the history of the runs.
+    pub id: String,
+    pub saved: Value,
 }
 
 /// What a phrase and what was said are compared as: the words as the commands read them, without the marks between them
@@ -63,11 +67,31 @@ pub fn asked(workflows: &str, phrases: &str, said: &str, context: &Context) -> O
         .iter()
         .find(|record| record["id"].as_str() == Some(id))?["workflow"];
     let name = saved["name"].as_str()?.to_string();
-    let steps = steps(saved, context);
-    Some(Workflow { name, steps })
+    // No value is given by voice: a workflow that asks for one runs from its Settings page.
+    let steps = steps(saved, &Map::new(), context);
+    Some(Workflow {
+        name,
+        steps,
+        id: id.clone(),
+        saved: saved.clone(),
+    })
 }
 
-fn steps(saved: &Value, context: &Context) -> Result<Vec<(&'static str, Value)>, String> {
+/// A saved workflow run from its Settings page, with the values given for its parameters.
+pub fn chosen(id: &str, saved: &Value, values: &Map<String, Value>, context: &Context) -> Workflow {
+    Workflow {
+        name: saved["name"].as_str().unwrap_or_default().to_string(),
+        steps: steps(saved, values, context),
+        id: id.to_string(),
+        saved: saved.clone(),
+    }
+}
+
+fn steps(
+    saved: &Value,
+    values: &Map<String, Value>,
+    context: &Context,
+) -> Result<Vec<(&'static str, Value)>, String> {
     let other = || "It has a step that only the Electron app can run.".to_string();
     let steps = saved["steps"].as_array().ok_or_else(other)?;
     if steps.is_empty() || steps.len() > MOST_STEPS {
@@ -76,7 +100,7 @@ fn steps(saved: &Value, context: &Context) -> Result<Vec<(&'static str, Value)>,
     steps
         .iter()
         .map(|step| {
-            let args = filled(&step["args"], &saved["params"])?;
+            let args = filled(&step["args"], &saved["params"], values)?;
             let tool = step["tool"].as_str().ok_or_else(other)?;
             let (id, slots) = command(tool, &args, context).ok_or_else(other)?;
             // A step that may only look ("observe") changes nothing.
@@ -88,18 +112,22 @@ fn steps(saved: &Value, context: &Context) -> Result<Vec<(&'static str, Value)>,
         .collect()
 }
 
-/// The arguments with each parameter's default in its place: a workflow that asks for a value runs in the Electron app.
-fn filled(args: &Value, params: &Value) -> Result<Value, String> {
+/// The arguments with each parameter's value in its place: the one given, else its default.
+fn filled(args: &Value, params: &Value, values: &Map<String, Value>) -> Result<Value, String> {
     let mut filled = serde_json::Map::new();
     for (name, arg) in args.as_object().into_iter().flatten() {
         let value = match arg.get("param").and_then(Value::as_str) {
             None => arg.clone(),
-            Some(wanted) => params
-                .as_array()
-                .and_then(|all| all.iter().find(|param| param["name"] == wanted))
-                .and_then(|param| param.get("default"))
+            Some(wanted) => values
+                .get(wanted)
+                .or_else(|| {
+                    let all = params.as_array()?;
+                    all.iter()
+                        .find(|param| param["name"] == wanted)?
+                        .get("default")
+                })
                 .cloned()
-                .ok_or("It asks for a value: run it in the Electron app.")?,
+                .ok_or("It asks for a value: run it from Settings > Workflows.")?,
         };
         filled.insert(name.clone(), value);
     }
@@ -209,5 +237,49 @@ fn moment(at: &str, context: &Context) -> Option<i64> {
     ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"]
         .iter()
         .find_map(|format| NaiveDateTime::parse_from_str(at, format).ok())
+        // A year past four digits is no time that anyone means, and overflows the zone's arithmetic.
+        .filter(|local| (0..=9999).contains(&local.year()))
         .map(|local| context.zone.epoch_ms(local))
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+
+    use super::*;
+
+    #[test]
+    fn a_run_from_the_page_takes_the_values_given_and_else_the_defaults() {
+        let saved = json!({ "name": "Level", "params": [{ "name": "level", "default": 30 }], "steps": [
+            { "tool": "set_volume", "maxRisk": "low",
+              "args": { "action": "set", "percent": { "param": "level" } } }] });
+        let context = Context {
+            now: 0,
+            zone: &Utc,
+            heard: false,
+            turns: &[],
+        };
+        let percent = |values: Value| {
+            let values = values.as_object().cloned().unwrap_or_default();
+            chosen("abcdefgh", &saved, &values, &context)
+                .steps
+                .map(|steps| steps[0].1["percent"].clone())
+        };
+        assert_eq!(percent(json!({ "level": 55 })), Ok(json!(55)));
+        assert_eq!(percent(json!({})), Ok(json!(30)));
+    }
+
+    #[test]
+    fn a_time_of_an_absurd_year_is_refused_and_overflows_nothing() {
+        let saved = json!({ "name": "Wake", "params": [], "steps": [
+            { "tool": "set_alarm", "maxRisk": "low", "args": { "at": "+262142-12-31T23:59" } }] });
+        let context = Context {
+            now: 0,
+            zone: &Utc,
+            heard: false,
+            turns: &[],
+        };
+        let none = Map::new();
+        assert!(chosen("abcdefgh", &saved, &none, &context).steps.is_err());
+    }
 }

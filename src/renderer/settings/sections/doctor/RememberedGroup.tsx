@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DoctorMemoryView } from '@shared/hive/doctor/health';
 import { showToast } from '@renderer/components/Toast';
 import { SettingRow, SettingsGroup } from '@renderer/components/forms';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController } from '../../context';
 import { pluralize } from '../../lib/format';
 import { ConfirmButton } from '../../ui/ConfirmButton';
@@ -75,7 +76,11 @@ export function RememberedGroup({ on, onForget }: { on: boolean; onForget: () =>
     <SettingsGroup
       title="What the doctor remembers"
       footer="Kept 90 days at most. Forgetting is for good."
-      more="Only the kinds of problem, the days and the names of programs whose closing helped, sealed for your Windows account on this PC and kept for 90 days at most. Forgetting it is for good."
+      more={
+        inNativeApp()
+          ? 'Only the kinds of problem and their days, on this PC and for 90 days at most. Forgetting it is for good.'
+          : 'Only the kinds of problem, the days and the names of programs whose closing helped, sealed for your Windows account on this PC and kept for 90 days at most. Forgetting it is for good.'
+      }
     >
       {view.state === 'private' ? (
         <InlineNotice icon="lock">Nothing is shown or noted in a private session.</InlineNotice>

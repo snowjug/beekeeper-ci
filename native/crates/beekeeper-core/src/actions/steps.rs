@@ -160,6 +160,8 @@ pub(super) struct InTurn {
     pub turn: Option<usize>,
     /// What "copy that" means after them: the latest answer of a step.
     pub answer: Option<String>,
+    /// How each step that began went, with its milliseconds, for a saved workflow's history.
+    pub went: Vec<(&'static str, u64)>,
 }
 
 /// Each command in turn, until one is ended ("stop", Esc).
@@ -170,6 +172,7 @@ pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> InTurn {
     let mut question = None;
     let mut said = None;
     let mut last_answer = run.last_answer.clone();
+    let mut went = Vec::new();
     let started = Instant::now();
     for (at, (words, intent)) in steps.iter().enumerate() {
         if run.ticket.ended() {
@@ -188,7 +191,12 @@ pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> InTurn {
             ..*run
         };
         let refused = (run.read_only)() && changes(intent.id, &intent.slots);
+        let began = Instant::now();
         let done = answer(words, Some(intent), &now);
+        went.push((
+            went_as(refused, run.ticket.ended(), &done.cards),
+            u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
+        ));
         // What a stop cut short, or read-only mode refused, is nothing that a follow-up points at.
         if !refused && !run.ticket.ended() {
             ran = Some(at);
@@ -234,6 +242,25 @@ pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> InTurn {
         outcome: all,
         turn,
         answer: said,
+        went,
+    }
+}
+
+/// How a step went, in the history's words (`STEP_RESULTS`).
+fn went_as(refused: bool, ended: bool, cards: &[Value]) -> &'static str {
+    let failed = || {
+        cards
+            .iter()
+            .any(|card| matches!(card["tone"].as_str(), Some("warning" | "error")))
+    };
+    if refused {
+        "denied"
+    } else if ended {
+        "stopped"
+    } else if failed() {
+        "failed"
+    } else {
+        "done"
     }
 }
 

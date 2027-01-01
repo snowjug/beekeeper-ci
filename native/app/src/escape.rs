@@ -7,8 +7,8 @@ use beekeeper_core::dictation::controller::Cancel;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
-use crate::desk::Desk;
 use crate::dictation;
+use crate::guardian_page;
 use crate::shell;
 
 const ESCAPE: &str = "Escape";
@@ -30,7 +30,7 @@ pub fn is_escape(pressed: &Shortcut) -> bool {
 pub fn pressed(app: &AppHandle) {
     let escape = app.state::<Escape>();
     if escape.captures.load(Ordering::SeqCst) > 0 {
-        app.state::<Desk>().stop();
+        guardian_page::stop(app, "esc");
     }
     if escape.dictating.load(Ordering::SeqCst) {
         dictation::cancel(app, Cancel::Escape);
