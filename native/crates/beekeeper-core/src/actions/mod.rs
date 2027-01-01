@@ -54,6 +54,7 @@ pub use steps::commands_in_turn;
 pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
 pub use weather::WeatherCache;
+pub(crate) use weather::{place_fits, split_place};
 pub(crate) use web::encode_component;
 pub use workspaces::{NotKept, WorkspaceBook};
 pub use writing::Writing;
