@@ -1,11 +1,12 @@
 //! The files that wait on the notch's shelf: only where they are, nothing is moved. What has no place on the disk, or is
 //! about to lose it (pictures of a browser, attachments, files of an open archive), is copied into a temporary folder of
-//! Beekeeper's.
+//! Beekeeper's and marked as from the internet.
 //! Ported from LiquidNotch (MIT, Copyright (c) 2026 Heska99).
 
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
@@ -14,8 +15,13 @@ use serde_json::Value;
 pub const MAX_ITEMS: usize = 30;
 /// The most of one file that is copied.
 pub const MAX_COPY_BYTES: u64 = 256 * 1024 * 1024;
+/// Copies above this are made on a thread of their own, so that the drop does not wait; the file is opened before the
+/// drop returns, so it is read even once its program deletes it (LiquidNotch copies all inside the drop and freezes).
+const IN_THE_DROP: u64 = 8 * 1024 * 1024;
 /// A copy that is off the shelf stays this long: what received it may still be reading it.
 const COPIES_KEPT: Duration = Duration::from_secs(24 * 3600);
+/// The mark that makes Windows ask before it opens a file.
+const FROM_INTERNET: &[u8] = b"[ZoneTransfer]\r\nZoneId=3\r\n";
 /// What a click opens: pictures, sound, video and documents that run nothing. All else, a shortcut too, is shown in its
 /// folder, so that a click never starts anything.
 const OPENS: &[&str] = &[
@@ -30,11 +36,23 @@ pub fn enabled(settings: &Value) -> bool {
     settings["notch"]["shelf"] != false
 }
 
-/// Whether a click may open this file; folders open too.
+/// Whether a click may open this file.
 pub fn opens(path: &Path) -> bool {
     path.extension()
         .map(|extension| extension.to_string_lossy().to_lowercase())
         .is_some_and(|extension| OPENS.contains(&extension.as_str()))
+}
+
+/// What a click may open: a folder, unless its name ends as a program's ("Tools.{20D04FE0-…}" opens that program's
+/// window), else a file of `OPENS`.
+pub fn may_open(path: &Path, folder: bool) -> bool {
+    if folder {
+        !path
+            .extension()
+            .is_some_and(|extension| extension.to_string_lossy().starts_with('{'))
+    } else {
+        opens(path)
+    }
 }
 
 /// Where the copies go: `Beekeeper\shelf` in the temporary folder.
@@ -64,12 +82,22 @@ pub fn save_virtual(copies: &Path, name: &str, data: &[u8]) -> Option<PathBuf> {
     }
     let path = new_place(copies)?.join(safe_name(name));
     std::fs::write(&path, data).ok()?;
-    if cfg!(windows) {
-        let mut zone = path.clone().into_os_string();
-        zone.push(":Zone.Identifier");
-        let _ = std::fs::write(zone, "[ZoneTransfer]\r\nZoneId=3\r\n");
-    }
+    mark_from_internet(&path, None);
     Some(path)
+}
+
+fn zone_of(path: &Path) -> PathBuf {
+    let mut zone = path.as_os_str().to_owned();
+    zone.push(":Zone.Identifier");
+    PathBuf::from(zone)
+}
+
+/// Marks a copy as from the internet; one that already has a mark (`had`, or copied with the file) keeps it.
+fn mark_from_internet(path: &Path, had: Option<Vec<u8>>) {
+    let zone = zone_of(path);
+    if cfg!(windows) && (had.is_some() || std::fs::metadata(&zone).is_err()) {
+        let _ = std::fs::write(zone, had.as_deref().unwrap_or(FROM_INTERNET));
+    }
 }
 
 /// The name comes from another program: only its last part, without what a file name cannot hold.
@@ -127,14 +155,21 @@ struct State {
     last_id: u64,
     /// While items are dragged off the notch: whether they were let go on it again.
     dragging: Option<bool>,
+    /// What the last `clear` took off.
+    cleared: Vec<Item>,
 }
 
 /// The shelf as the app shares it: the newest first, its paths kept in a file between runs.
 pub struct Shelf {
-    state: Mutex<State>,
-    file: PathBuf,
+    shared: Arc<Shared>,
     copies: PathBuf,
     temporary: PathBuf,
+}
+
+/// What a thread that copies a big file adds it to.
+struct Shared {
+    state: Mutex<State>,
+    file: PathBuf,
     changed: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
@@ -153,11 +188,13 @@ impl Shelf {
             state.items.push(Item::new(state.last_id, path));
         }
         let shelf = Self {
-            state: Mutex::new(state),
-            file,
+            shared: Arc::new(Shared {
+                state: Mutex::new(state),
+                file,
+                changed: OnceLock::new(),
+            }),
             copies,
             temporary,
-            changed: OnceLock::new(),
         };
         shelf.clean(COPIES_KEPT);
         shelf
@@ -165,47 +202,60 @@ impl Shelf {
 
     /// Set once: called after each change, so that the panel shows it.
     pub fn on_change(&self, changed: impl Fn() + Send + Sync + 'static) {
-        let _ = self.changed.set(Box::new(changed));
+        let _ = self.shared.changed.set(Box::new(changed));
     }
 
     pub fn items(&self) -> Vec<Item> {
-        self.lock().items.clone()
+        self.shared.lock().items.clone()
     }
 
     pub fn get(&self, id: u64) -> Option<Item> {
-        self.lock().items.iter().find(|item| item.id == id).cloned()
+        self.shared.lock().items.iter().find(|item| item.id == id).cloned()
     }
 
     /// Takes the files dropped on the notch. Those of the temporary folder are copied first, as archives and mail delete
     /// them once the drag ends: call it before the drop returns.
     pub fn drop_files(&self, paths: &[PathBuf]) {
         // Its own files, dragged off and let go on the notch again.
-        if let Some(back) = &mut self.lock().dragging {
+        if let Some(back) = &mut self.shared.lock().dragging {
             *back = true;
             return;
         }
         let kept: Vec<PathBuf> = paths
             .iter()
             .take(MAX_ITEMS)
-            .map(|path| self.secured(path))
+            .filter_map(|path| self.secured(path))
             .collect();
-        self.change(|state| {
-            for path in kept {
-                // One that is there already comes to the top rather than showing twice.
-                state.items.retain(|item| !same_path(&item.path, &path));
-                state.last_id += 1;
-                state.items.insert(0, Item::new(state.last_id, path));
-            }
-            state.items.truncate(MAX_ITEMS);
-        });
+        self.shared.add(kept);
     }
 
     pub fn remove(&self, id: u64) {
-        self.change(|state| state.items.retain(|item| item.id != id));
+        self.shared
+            .change(|state| state.items.retain(|item| item.id != id));
     }
 
     pub fn clear(&self) {
-        self.change(|state| state.items.clear());
+        self.shared.change(|state| {
+            let cleared = std::mem::take(&mut state.items);
+            if !cleared.is_empty() {
+                state.cleared = cleared;
+            }
+        });
+    }
+
+    /// Puts back what the last `clear` took off and is still there (LiquidNotch has no way back): how many.
+    pub fn restore(&self) -> usize {
+        let mut back = 0;
+        self.shared.change(|state| {
+            for item in std::mem::take(&mut state.cleared) {
+                let there = state.items.iter().any(|other| same_path(&other.path, &item.path));
+                if !there && !gone(&item.path) && state.items.len() < MAX_ITEMS {
+                    state.items.push(item);
+                    back += 1;
+                }
+            }
+        });
+        back
     }
 
     /// Takes off what was deleted or moved, not what is on a drive that is away. A network drive may keep it waiting.
@@ -217,13 +267,14 @@ impl Shelf {
             .map(|item| item.id)
             .collect();
         if !lost.is_empty() {
-            self.change(|state| state.items.retain(|item| !lost.contains(&item.id)));
+            self.shared
+                .change(|state| state.items.retain(|item| !lost.contains(&item.id)));
         }
     }
 
     /// A drag off the notch begins: the paths of these items. Until `dragged`, what is dropped on the notch is its own.
     pub fn dragging(&self, ids: &[u64]) -> Vec<PathBuf> {
-        let mut state = self.lock();
+        let mut state = self.shared.lock();
         state.dragging = Some(false);
         let chosen = state.items.iter().filter(|item| ids.contains(&item.id));
         chosen.map(|item| item.path.clone()).collect()
@@ -231,9 +282,10 @@ impl Shelf {
 
     /// The drag ended: what another program took leaves the shelf, unless it was let go on the notch again.
     pub fn dragged(&self, ids: &[u64], taken: bool) {
-        let back = self.lock().dragging.take() == Some(true);
+        let back = self.shared.lock().dragging.take() == Some(true);
         if taken && !back {
-            self.change(|state| state.items.retain(|item| !ids.contains(&item.id)));
+            self.shared
+                .change(|state| state.items.retain(|item| !ids.contains(&item.id)));
         }
     }
 
@@ -258,24 +310,77 @@ impl Shelf {
         }
     }
 
-    /// A copy of a file of the temporary folder, which may soon be deleted; any other path as it is.
-    fn secured(&self, path: &Path) -> PathBuf {
+    /// Where a dropped file is to be: one of the temporary folder, which may soon be deleted, is copied and marked as
+    /// from the internet, as LiquidNotch marks its copies; any other path as it is. None while a big one is copied on a
+    /// thread of its own, which then adds it.
+    fn secured(&self, path: &Path) -> Option<PathBuf> {
         let under = |folder: &Path| {
             let lower = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
             lower(path).starts_with(lower(folder))
         };
-        let small = std::fs::metadata(path)
-            .is_ok_and(|file| file.is_file() && file.len() <= MAX_COPY_BYTES);
-        if !under(&self.temporary) || under(&self.copies) || !small {
-            return path.to_path_buf();
-        }
-        let copy = new_place(&self.copies)
+        let size = std::fs::metadata(path)
+            .ok()
+            .filter(|file| file.is_file())
+            .map(|file| file.len())
+            .filter(|&size| size <= MAX_COPY_BYTES)
+            .filter(|_| under(&self.temporary) && !under(&self.copies));
+        let Some(size) = size else {
+            return Some(path.to_path_buf());
+        };
+        let Some(copy) = new_place(&self.copies)
             .zip(path.file_name())
-            .map(|(folder, name)| folder.join(name));
-        match copy {
-            Some(copy) if std::fs::copy(path, &copy).is_ok() => copy,
-            _ => path.to_path_buf(),
+            .map(|(folder, name)| folder.join(name))
+        else {
+            return Some(path.to_path_buf());
+        };
+        if size <= IN_THE_DROP {
+            if std::fs::copy(path, &copy).is_err() {
+                return Some(path.to_path_buf());
+            }
+            mark_from_internet(&copy, None);
+            return Some(copy);
         }
+        // Both read now, while the file is there; the copy is made after the drop returns.
+        let zone = cfg!(windows)
+            .then(|| std::fs::read(zone_of(path)).ok())
+            .flatten();
+        let Ok(source) = std::fs::File::open(path) else {
+            return Some(path.to_path_buf());
+        };
+        let shared = Arc::clone(&self.shared);
+        let original = path.to_path_buf();
+        let fallback = original.clone();
+        let copying = std::thread::Builder::new()
+            .name("notch-shelf-copy".into())
+            .spawn(move || {
+                let mut source = source.take(MAX_COPY_BYTES);
+                let done = std::fs::File::create(&copy)
+                    .and_then(|mut to| std::io::copy(&mut source, &mut to));
+                if done.is_ok() {
+                    mark_from_internet(&copy, zone);
+                    shared.add(vec![copy]);
+                } else {
+                    let _ = std::fs::remove_file(&copy);
+                    if !gone(&original) {
+                        shared.add(vec![original]);
+                    }
+                }
+            });
+        copying.is_err().then_some(fallback)
+    }
+}
+
+impl Shared {
+    /// Puts `paths` at the top; one that is there already comes up rather than showing twice.
+    fn add(&self, paths: Vec<PathBuf>) {
+        self.change(|state| {
+            for path in paths {
+                state.items.retain(|item| !same_path(&item.path, &path));
+                state.last_id += 1;
+                state.items.insert(0, Item::new(state.last_id, path));
+            }
+            state.items.truncate(MAX_ITEMS);
+        });
     }
 
     /// Makes a change and, when it changed something, saves the list and tells of it.

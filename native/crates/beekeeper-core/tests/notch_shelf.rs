@@ -1,9 +1,11 @@
 //! The notch's shelf on real files.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use beekeeper_core::notch::shelf::{MAX_ITEMS, Shelf, opens, safe_name, save_virtual};
+use beekeeper_core::notch::shelf::{
+    MAX_ITEMS, Shelf, may_open, opens, safe_name, save_virtual,
+};
 
 fn folder(name: &str) -> PathBuf {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
@@ -91,6 +93,35 @@ fn old_copies_that_left_the_shelf_are_removed() {
     assert!(left.exists(), "too recent");
     shelf.clean(Duration::ZERO);
     assert!(kept.exists() && !left.exists());
+}
+
+#[test]
+fn a_big_temporary_file_is_copied_after_the_drop_and_a_cleared_shelf_comes_back() {
+    let root = folder("big");
+    std::fs::create_dir_all(root.join("temporary")).unwrap();
+    let shelf = shelf(&root);
+    let big = root.join("temporary").join("film.mp4");
+    std::fs::write(&big, vec![7u8; 9 * 1024 * 1024]).unwrap();
+    shelf.drop_files(std::slice::from_ref(&big));
+    std::fs::remove_file(&big).unwrap();
+    let until = Instant::now() + Duration::from_secs(20);
+    while shelf.items().is_empty() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let item = shelf.items().remove(0);
+    assert!(item.path.starts_with(root.join("copies")));
+    assert_eq!(std::fs::metadata(&item.path).unwrap().len(), 9 * 1024 * 1024);
+    shelf.clear();
+    assert_eq!((shelf.restore(), shelf.restore()), (1, 0));
+    assert_eq!(names(&shelf), ["film.mp4"]);
+}
+
+#[test]
+fn a_folder_that_windows_takes_for_a_program_does_not_open() {
+    assert!(may_open(Path::new("Photos"), true) && may_open(Path::new("v1.2"), true));
+    let control = "All Tasks.{ED7BA470-8E54-465E-825C-99712043E01C}";
+    assert!(!may_open(Path::new(control), true));
+    assert!(may_open(Path::new("a.pdf"), false) && !may_open(Path::new("a.exe"), false));
 }
 
 #[test]

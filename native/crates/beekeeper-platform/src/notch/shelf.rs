@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use beekeeper_core::notch::shelf::{Shelf, opens};
+use beekeeper_core::notch::shelf::{Shelf, may_open};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::IDataObject;
 use windows::Win32::System::Ole::{
@@ -21,7 +21,7 @@ use windows::core::HSTRING;
 
 /// Opens a folder, or a file of a kind that runs nothing, as a double-click does; anything else is shown in its folder.
 pub fn open(path: &Path) -> bool {
-    if path.is_dir() || opens(path) {
+    if may_open(path, path.is_dir()) {
         crate::windows::open_file(path)
     } else {
         reveal(path)
