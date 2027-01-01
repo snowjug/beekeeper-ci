@@ -395,6 +395,9 @@
     "notch:voice": [
       "assistant"
     ],
+    "notch:screens": [
+      "settings"
+    ],
     "notch:agents": [
       "settings"
     ],
