@@ -2,6 +2,7 @@
 //! (`beekeeper-notch`, which depends on this crate alone); a click, drag or typed line there comes back through `Panel`.
 //! Nothing here talks to Windows: the probes are in `beekeeper-platform`, and the app puts them together.
 
+pub mod downloads;
 pub mod timer;
 
 use std::path::PathBuf;
@@ -251,7 +252,7 @@ impl Default for Timer {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Download {
-    /// The name that the file will have.
+    /// The name that the file will have; empty while the browser has not chosen one.
     pub name: String,
     pub bytes: u64,
     /// Bytes a second.
