@@ -12,6 +12,7 @@ use crate::clipboard::{AppWindow, CopySource, KeptCopies, Pressed, Shortcut};
 use crate::document::{DocumentBytes, ReadLimits, ReadRefusal};
 use crate::file_search::Files;
 use crate::llm::{self, Provider};
+use crate::panel::{AppSound, Device, Download, Media, Mic, Page, Pick, Program, Sensors};
 use crate::processes::RunningProcess;
 use crate::recorder::Recorder;
 use crate::scroll::engine::Area;
@@ -45,6 +46,14 @@ impl SystemError {
             message: message.into(),
         }
     }
+}
+
+/// What a `Platform` without a part of the notch panel answers.
+fn not_here<T>() -> Result<T, SystemError> {
+    Err(SystemError::new(
+        ErrorKind::Unsupported,
+        "Not available here.",
+    ))
 }
 
 /// Who a file is, whatever its name, as the system numbers it.
@@ -621,6 +630,123 @@ pub trait Platform {
     /// Keeps the bar up while `act` brings another window forward.
     fn hold_bar(&self, act: &mut dyn FnMut()) {
         act();
+    }
+    /// What the PC does now, for "how hot is my GPU". It takes a moment where a load or a speed is measured over one.
+    fn sensors(&self) -> Result<Sensors, SystemError> {
+        not_here()
+    }
+    /// Every program as the System page lists it, the busiest first, its share of the processors taken over the last
+    /// moment.
+    fn busiest_programs(&self) -> Result<Vec<Program>, SystemError> {
+        not_here()
+    }
+    /// The files still coming into Downloads (`panel::downloads::Downloads`), the largest first.
+    fn downloads(&self) -> Result<Vec<Download>, SystemError> {
+        not_here()
+    }
+    /// Each program's own volume in the mixer.
+    fn app_sounds(&self) -> Result<Vec<AppSound>, SystemError> {
+        not_here()
+    }
+    /// Sets the volume (0 to 1) of the program of this `AppSound::pid`; above zero it unmutes it, as the panel's slider
+    /// does.
+    fn set_app_volume(&self, _pid: u32, _level: f32) -> Result<(), SystemError> {
+        not_here()
+    }
+    fn set_app_muted(&self, _pid: u32, _muted: bool) -> Result<(), SystemError> {
+        not_here()
+    }
+    /// The devices that sound can play on, the one that it plays on marked `current`.
+    fn audio_outputs(&self) -> Result<Vec<Device>, SystemError> {
+        not_here()
+    }
+    /// Plays the sound on the device of this `Device::id`.
+    fn set_audio_output(&self, _id: &str) -> Result<(), SystemError> {
+        not_here()
+    }
+    /// The default microphone; Unsupported where there is none.
+    fn mic(&self) -> Result<Mic, SystemError> {
+        not_here()
+    }
+    /// Sets the default microphone's level (0 to 1); above zero it unmutes it, as the panel's slider does.
+    fn set_mic_volume(&self, _level: f32) -> Result<(), SystemError> {
+        not_here()
+    }
+    /// Sets the default microphone's level and leaves it muted or not, as it is.
+    fn set_mic_level(&self, _level: f32) -> Result<(), SystemError> {
+        not_here()
+    }
+    /// Sets the volume of the program of this `AppSound::pid` and leaves it muted or not, as it is.
+    fn set_app_level(&self, _pid: u32, _level: f32) -> Result<(), SystemError> {
+        not_here()
+    }
+    /// Mutes or unmutes the default microphone.
+    fn set_mic_muted(&self, _muted: bool) -> Result<(), SystemError> {
+        not_here()
+    }
+    /// What plays or is paused now, None where nothing does.
+    fn media(&self) -> Result<Option<Media>, SystemError> {
+        not_here()
+    }
+    /// Moves to this share (0 to 1) of the song.
+    fn seek_media(&self, _to: f32) -> Result<(), SystemError> {
+        not_here()
+    }
+    /// Brings the window of the player forward.
+    fn open_player(&self) -> Result<(), SystemError> {
+        not_here()
+    }
+    /// Whether the PC is kept awake.
+    fn stay_awake(&self) -> Result<bool, SystemError> {
+        not_here()
+    }
+    /// Keeps the PC and its screen awake, or lets them sleep as the power settings say.
+    fn set_stay_awake(&self, _on: bool) -> Result<(), SystemError> {
+        not_here()
+    }
+    /// Whether Night light is on; None where that cannot be told.
+    fn night_light(&self) -> Result<Option<bool>, SystemError> {
+        not_here()
+    }
+    /// Where it cannot switch it, it opens Windows' Night light page itself and answers Unsupported.
+    fn set_night_light(&self, _on: bool) -> Result<(), SystemError> {
+        not_here()
+    }
+    /// Whether the panel is quiet: it holds back its own alerts. Windows' Do Not Disturb no program may switch.
+    fn do_not_disturb(&self) -> Result<bool, SystemError> {
+        not_here()
+    }
+    fn set_do_not_disturb(&self, _on: bool) -> Result<(), SystemError> {
+        not_here()
+    }
+    /// The snipping tool's rectangle.
+    fn snip_screen(&self) -> Result<(), SystemError> {
+        not_here()
+    }
+    /// Opens the notch panel at this page; false where the app has none.
+    fn show_panel(&self, _page: Page) -> bool {
+        false
+    }
+    /// Closes the open panel; false where the app has none.
+    fn close_panel(&self) -> bool {
+        false
+    }
+    /// Keeps the panel open, or lets it close again; false where the app has none.
+    fn pin_panel(&self, _pinned: bool) -> bool {
+        false
+    }
+    /// Turns the panel's lyrics on or off; false where the app has none.
+    fn set_lyrics(&self, _on: bool) -> bool {
+        false
+    }
+    /// Puts a pick in the pill or takes it out, saved in the settings; false where that cannot be done or saved.
+    fn set_pick(&self, _pick: Pick, _on: bool) -> bool {
+        false
+    }
+    /// Pins the AI agent called this ("claude") in the AI pick, "" frees it, saved in the settings; false where that
+    /// cannot be done or saved, or no agent on this PC is called so.
+    fn pin_agent(&self, _agent: &str) -> bool {
+        false
     }
 }
 

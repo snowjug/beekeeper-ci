@@ -17,8 +17,8 @@ flate2 = "1"
 getrandom = "0.3"
 png = "0.18"
 serde_json.workspace = true
-# The system's figures: processor, memory, disk and uptime.
-sysinfo = { version = "0.38", default-features = false, features = ["disk", "system"] }
+# The system's figures: processor, memory, disk and uptime, and the network and processes of the notch panel.
+sysinfo = { version = "0.38", default-features = false, features = ["disk", "network", "system"] }
 # Deleting a picture moves it to the Recycle Bin or the bin of the desktop.
 trash = "5"
 # The system's TLS and certificates, with no C to compile.
@@ -30,6 +30,10 @@ base64 = "0.23"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # The pins of the model server's archive.
 sha2 = "0.10"
+
+[target.'cfg(windows)'.dev-dependencies]
+# The notch test's own media session, made as a player makes it for a window of its own.
+windows = { version = "0.62", features = ["Media", "Win32_System_WinRT"] }
 
 [target.'cfg(unix)'.dependencies]
 # The rename that replaces nothing, in one call.
@@ -55,13 +59,16 @@ windows = { version = "0.62", features = [
   "Media_Ocr",
   "Security_Cryptography",
   "Storage_Streams",
+  "Win32_Devices_FunctionDiscovery",
   "Win32_Foundation",
   "Win32_Media_Audio",
   "Win32_Media_Audio_Endpoints",
   # The doctor asks what the connection reaches.
   "Win32_Networking_NetworkListManager",
   "Win32_Security",
+  "Win32_Storage_EnhancedStorage",
   "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
   "Win32_System_Ole",
   "Win32_System_Rpc",
   "Win32_System_Variant",
@@ -69,12 +76,19 @@ windows = { version = "0.62", features = [
   "Win32_UI_Accessibility",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",
+  "Win32_UI_Shell_PropertiesSystem",
 ] }
 windows-sys = { version = "0.61", features = [
+  "Wdk_System_SystemInformation",
+  # The notch panel's look at whether a laptop's graphics card sleeps.
+  "Win32_Devices_DeviceAndDriverInstallation",
+  # The notch panel's brightness over DDC/CI.
+  "Win32_Devices_Display",
+  "Win32_Devices_Properties",
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
-  # The doctor's look at the adapters, the services and the logs.
+  # The doctor's and the notch panel's look at the adapters, and the doctor's look at the services and logs.
   "Win32_NetworkManagement_IpHelper",
   "Win32_NetworkManagement_Ndis",
   "Win32_Networking_WinSock",
@@ -82,14 +96,18 @@ windows-sys = { version = "0.61", features = [
   "Win32_Security_Credentials",
   "Win32_Security_Cryptography",
   "Win32_System_DataExchange",
+  "Win32_System_Diagnostics_Debug",
   "Win32_Storage_FileSystem",
   "Win32_System_EventLog",
   "Win32_System_JobObjects",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
   "Win32_System_Power",
   "Win32_System_Registry",
   "Win32_System_Services",
   "Win32_System_Shutdown",
   "Win32_System_Threading",
+  "Win32_System_WindowsProgramming",
   "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",

@@ -28,6 +28,9 @@ use crate::theme::{CANVAS_H, CANVAS_W};
 use crate::view::{self, AgentState, AskKind, Button, Reply, Tone, VoiceState};
 use crate::voci::Voce;
 
+#[path = "banco_dati.rs"]
+mod dati;
+
 /// Twice the size at 96 dpi, as the original's pictures are.
 const SCALE: f32 = 2.0;
 const HZ: f32 = 164.0;
@@ -122,15 +125,29 @@ fn card(pick: Pick, title: &'static str, value: &str, detail: &str, bar: Option<
     let graph = (0..32)
         .map(|i| 0.4 + 0.25 * (i as f32 * 0.5).sin())
         .collect();
+    let icon = match pick {
+        Pick::GpuTemp | Pick::GpuLoad => "graphics-card",
+        Pick::CpuTemp | Pick::CpuLoad => "cpu",
+        Pick::Network => "arrows-down-up",
+        _ => "",
+    };
+    let weather = pick == Pick::Weather;
     Card {
         pick,
         title,
+        icon,
         value: value.into(),
-        unit: "",
+        unit: if pick == Pick::Network { "Mb/s" } else { "" },
+        tint: [255, 255, 255],
         detail: detail.into(),
+        extra: String::new(),
         hot: false,
         graph,
-        bar,
+        bar: if weather { Some(0.625) } else { bar },
+        // The original's night in Rome: the moon, and today's range with now on it
+        sky: weather.then_some(("moon-stars", [206, 200, 255])),
+        range: weather.then(|| ("1°".to_string(), "9°".to_string())),
+        ask_city: false,
     }
 }
 
@@ -152,6 +169,7 @@ fn sensors() -> panel::Sensors {
             vram_used: gib(4.8),
             vram_total: gib(12.0),
         }),
+        gpu_asleep: false,
         net_down: 6_000_000,
         net_up: 750_000,
         battery: None,
@@ -205,6 +223,11 @@ fn snapshot() -> Snapshot {
         name: name.into(),
         cpu,
         memory,
+        pid: 0,
+        protected: false,
+        own: false,
+        window: true,
+        closing: panel::Closing::No,
     };
     Snapshot {
         cards: vec![
@@ -259,10 +282,14 @@ fn snapshot() -> Snapshot {
                 program("Browser", 0.064, gib(2.2)),
                 program("Discord", 0.021, gib(0.8)),
             ],
+            network: (0..60)
+                .map(|i| 0.3 + 0.2 * (i as f32 * 0.3).sin())
+                .collect(),
         }),
         timer: panel::Timer::default(),
         downloads: Vec::new(),
         forecast: Some(forecast()),
+        ..Default::default()
     }
 }
 
@@ -436,6 +463,7 @@ fn program(name: &str, cpu: f32, mb: f32, protetto: bool, fase: Fase) -> Process
         cpu,
         mb,
         protetto,
+        proprio: false,
         finestra: !protetto,
         fase,
     }
@@ -470,6 +498,8 @@ struct Scene {
     notif: bool,
     /// What the pointer is on.
     hover: Option<HitId>,
+    /// The Controls page shows its mixer.
+    mixer: bool,
     set: fn(&mut AppData, &mut MotionState),
     /// Before every step: a drag, or a pointer that stays where it is.
     each: fn(&mut MotionState),
@@ -497,6 +527,11 @@ impl Scene {
         self
     }
 
+    fn mixer(mut self) -> Self {
+        self.mixer = true;
+        self
+    }
+
     fn each(mut self, each: fn(&mut MotionState)) -> Self {
         self.each = each;
         self
@@ -519,6 +554,7 @@ fn pill(name: &'static str, set: fn(&mut AppData, &mut MotionState)) -> Scene {
         tab: None,
         notif: false,
         hover: None,
+        mixer: false,
         set,
         each: |_| {},
         steps: 400,
@@ -532,6 +568,46 @@ fn page(name: &'static str, tab: ActiveTab, set: fn(&mut AppData, &mut MotionSta
         tab: Some(tab),
         ..pill(name, set)
     }
+}
+
+/// The pill as the app builds it: a chip's two picks named once, the network's two rates, the date.
+fn app_pill(d: &mut AppData) {
+    let mut s = snapshot();
+    s.pill = panel::pill::pill(
+        &[Pick::GpuTemp, Pick::GpuLoad, Pick::Network, Pick::Date],
+        &sensors(),
+        panel::cards::Weather::NoCity,
+        &[],
+        Default::default(),
+        false,
+    );
+    feed::panel(d, s);
+}
+
+/// More outputs and apps than the mixer shows at once.
+fn many_sounds(d: &mut AppData) {
+    let mut s = snapshot();
+    if let Some(controls) = &mut s.controls {
+        for name in ["TV", "Dock", "USB DAC"] {
+            controls.outputs.push(panel::Device {
+                id: name.into(),
+                name: name.into(),
+                current: false,
+            });
+        }
+        for name in ["Chrome", "Discord", "VLC"] {
+            controls.apps.push(panel::AppSound {
+                pid: std::process::id(),
+                name: name.into(),
+                sound: panel::Level {
+                    level: 0.5,
+                    muted: false,
+                },
+                active: false,
+            });
+        }
+    }
+    feed::panel(d, s);
 }
 
 /// The original's states: `pill.png`, `bubbles.png`, `answer.png`, then the panel's pages.
@@ -632,6 +708,21 @@ fn original() -> Vec<Scene> {
         page("previsioni", ActiveTab::Monitor, |_, m| {
             (m.dentro, m.previsioni) = (true, true);
         }),
+        // What the app adds: its pill, every device and app in the mixer, and the city typed in the forecast
+        pill("dell_app", |d, _| app_pill(d)),
+        page("centro_mixer", ActiveTab::ControlCenter, |d, _| many_sounds(d)).mixer(),
+        page("citta_scrive", ActiveTab::Monitor, |_, m| {
+            (m.dentro, m.previsioni) = (true, true);
+            m.scrive = Some(Scrive {
+                testo: "Pune".into(),
+                citta: true,
+                ..Default::default()
+            });
+        }),
+        page("citta_no", ActiveTab::Monitor, |d, m| {
+            (m.dentro, m.previsioni) = (true, true);
+            d.citta_problema = Some(panel::CityProblem::NotFound);
+        }),
         page("bolle_elenco", ActiveTab::ControlCenter, |d, _| {
             bubbles(d, true);
         })
@@ -641,6 +732,7 @@ fn original() -> Vec<Scene> {
             m.scrive = Some(Scrive {
                 testo: "20 pizza".into(),
                 no: false,
+                citta: false,
             });
         }),
         page("timer_corre", ActiveTab::Timer, |d, _| {
@@ -1113,12 +1205,14 @@ fn pages() -> Vec<Scene> {
             m.scrive = Some(Scrive {
                 testo: "a very long note about the call with Anna 18:30 ".into(),
                 no: false,
+                citta: false,
             });
         }),
         page("timer_no", ActiveTab::Timer, |_, m| {
             m.scrive = Some(Scrive {
                 testo: "pizza".into(),
                 no: true,
+                citta: false,
             });
         })
         .each(|m| m.scossa = 0.03),
@@ -1212,7 +1306,7 @@ fn shoot(r: &mut Renderer, m: &mut MotionState, d: &AppData, scene: &Scene) -> V
             scene.tab.is_some(),
             tab,
             scene.notif,
-            false,
+            scene.mixer,
             false,
             false,
             false,
@@ -1226,9 +1320,9 @@ fn shoot(r: &mut Renderer, m: &mut MotionState, d: &AppData, scene: &Scene) -> V
     }
     (scene.each)(m);
     // Twice: pictures such as covers arrive from another thread.
-    r.render_and_present(0, scene.win_y, tab, scene.notif, false, None, m, d);
+    r.render_and_present(0, scene.win_y, tab, scene.notif, scene.mixer, None, m, d);
     std::thread::sleep(Duration::from_millis(100));
-    r.render_and_present(0, scene.win_y, tab, scene.notif, false, None, m, d);
+    r.render_and_present(0, scene.win_y, tab, scene.notif, scene.mixer, None, m, d);
     r.leggi_pixel()
 }
 
@@ -1292,6 +1386,7 @@ const SHEETS: [(&str, usize, &[&str]); 9] = [
             "testo",
             "spia_musica",
             "ev_schermata",
+            "dell_app",
             "attached",
             "musica",
         ],
@@ -1303,8 +1398,12 @@ const SHEETS: [(&str, usize, &[&str]); 9] = [
     ),
     ("answer", 440, &["ch_comando", "ch_domanda", "ch_file"]),
     ("home", 510, &["casa_brano", "aperta_media"]),
-    ("controls", 510, &["centro", "sistema"]),
-    ("system", 510, &["processi", "previsioni"]),
+    ("controls", 510, &["centro", "sistema", "centro_mixer"]),
+    (
+        "system",
+        510,
+        &["processi", "previsioni", "citta_scrive", "citta_no"],
+    ),
     ("lists", 510, &["bolle_elenco", "appunti"]),
     ("timer", 510, &["timer_scrive", "timer_corre", "agenti"]),
     (
@@ -1570,7 +1669,7 @@ fn the_glass_draws_each_state_and_swells_for_the_voice() {
     let width = r.phys_size().0 as usize;
     let mut covered = HashMap::new();
     let mut shots = HashMap::new();
-    for scene in original().into_iter().chain(spoken()) {
+    for scene in original().into_iter().chain(spoken()).chain(dati::scenes()) {
         let drawn = draw(&mut r, &walls, &scene);
         covered.insert(scene.name, drawn.solid);
         shots.insert(scene.name, drawn.shot);
@@ -1608,6 +1707,7 @@ fn the_glass_draws_each_state_and_swells_for_the_voice() {
         for (name, height, parts) in SHEETS {
             let cells: Vec<Vec<u8>> = parts
                 .iter()
+                .chain(&dati::cells(name))
                 .map(|p| crop(&shots[p], width, height))
                 .collect();
             let (picture, size) = grid(&cells, CROP, height);
@@ -1619,6 +1719,7 @@ fn the_glass_draws_each_state_and_swells_for_the_voice() {
             let (picture, size) = grid(&frames, CROP / 2, 255);
             save(dir, name, &picture, size);
         }
+        dati::save_pages(dir, &shots, width);
     }
     assert!(
         covered["voice-listening"] > covered["base"],

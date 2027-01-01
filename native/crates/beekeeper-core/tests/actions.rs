@@ -532,6 +532,7 @@ fn ask(
         model_here: false,
         cover_captures: None,
         platform: fake,
+        notch: &Value::Null,
         new_id: &|| "1".to_string(),
         general: &general,
         weather: &weather,

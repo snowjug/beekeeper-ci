@@ -5,7 +5,7 @@ use chrono::Datelike;
 use serde_json::{Value, json};
 
 use super::steps::asks;
-use super::{Outcome, Pending, Run, changes, control, lock, open, perform, recording, web};
+use super::{Outcome, Pending, Run, changes, control, lock, open, panel, perform, recording, web};
 use crate::apps::{Decision, decide_launch, rank_apps};
 use crate::commands::Intent;
 use crate::commands::productivity::in_several_steps;
@@ -387,6 +387,13 @@ pub(super) fn app_of(intent: &Intent, run: &Run) -> Target {
             let found = match_processes(&query, &windows, std::process::id());
             let programs = found.matches.into_iter().map(|window| window.name);
             running(query, programs.collect())
+        }
+        "app-volume" => {
+            let app = slot("app").unwrap_or_default();
+            let sounds = run.platform.app_sounds().unwrap_or_default();
+            let programs = panel::sounds_of(&app, &sounds);
+            let programs = programs.into_iter().map(|sound| sound.name.clone());
+            running(app, programs.collect())
         }
         "settings-pages" => Target {
             names: vec!["Settings".to_string()],

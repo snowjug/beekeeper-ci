@@ -20,6 +20,9 @@ mod listen;
 mod microphone;
 mod models;
 mod notch;
+// The glass panel's sampler, which `notch.rs` starts.
+#[cfg(windows)]
+mod notch_panel;
 mod onboarding;
 mod pins;
 mod preferences;

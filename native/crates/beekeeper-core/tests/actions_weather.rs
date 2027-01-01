@@ -167,6 +167,7 @@ fn ask_about(
         model_here: false,
         cover_captures: None,
         platform: web,
+        notch: &Value::Null,
         new_id: &|| "1".to_string(),
         general: &general,
         weather: cache,

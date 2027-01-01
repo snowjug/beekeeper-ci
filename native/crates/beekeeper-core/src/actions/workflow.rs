@@ -75,7 +75,9 @@ pub(super) fn asked(
         return None;
     }
     // A phrase gives way to every command, as the words are read strictly.
-    if commands::understand(words, run.context).0.is_some() {
+    if commands::understand(words, run.context).0.is_some()
+        || commands::panel::read(words).is_some()
+    {
         return None;
     }
     let (saved, phrases) = run.platform.saved_workflows()?;

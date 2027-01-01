@@ -1,0 +1,166 @@
+use beekeeper_core::panel::cards::WeatherNow;
+use beekeeper_core::panel::limits::{AgentUsage, UsageWindow};
+use beekeeper_core::panel::pill::{Glyph, MAX_PICKS, Piece, pill, tidy, toggle};
+use beekeeper_core::panel::{Gpu, Pick, Sensors, tint};
+use chrono::NaiveDate;
+
+/// What the pieces say, as `voci.rs` writes them out in its tests.
+fn written(groups: &[Vec<Piece>]) -> String {
+    groups
+        .iter()
+        .flatten()
+        .map(|piece| match &piece.glyph {
+            Glyph::Icon(name) => format!("{name};"),
+            Glyph::Text(text) => format!("{text};"),
+            Glyph::Ring { outer, inner, .. } => {
+                let inner =
+                    inner.map_or(String::new(), |inner| format!("/{}", rounded(inner.fill)));
+                format!("ring {}{inner};", rounded(outer.fill))
+            }
+        })
+        .collect()
+}
+
+fn rounded(fill: f32) -> f32 {
+    (fill * 100.0).round() / 100.0
+}
+
+fn sensors() -> Sensors {
+    Sensors {
+        cpu_load: 0.12,
+        cpu_temp_c: Some(56.0),
+        ram_used: 44,
+        ram_total: 100,
+        gpu: Some(Gpu {
+            temp_c: 52.0,
+            load: 0.34,
+            ..Gpu::default()
+        }),
+        net_down: 1_500_000,
+        net_up: 150_000,
+        ..Sensors::default()
+    }
+}
+
+fn sunday() -> NaiveDate {
+    NaiveDate::from_ymd_opt(2026, 12, 27).unwrap()
+}
+
+fn shown(picks: &[Pick], sensors: &Sensors) -> String {
+    written(&pill(picks, sensors, None, &[], sunday(), false))
+}
+
+#[test]
+fn the_ai_pick_names_its_agents_when_there_are_two_and_tints_a_spent_one() {
+    let window = |used: f32| UsageWindow {
+        label: "5 hours".to_string(),
+        fill: 1.0 - used,
+        used,
+        number: format!("{}%", ((1.0 - used) * 100.0).round()),
+        resets: String::new(),
+    };
+    let agent = |name: &str, used: f32, shown: bool| AgentUsage {
+        name: name.to_string(),
+        group: String::new(),
+        key: name.to_string(),
+        shown,
+        left: true,
+        windows: vec![window(used), window(0.5)],
+        counting: 0,
+    };
+    let picks = [Pick::Ram, Pick::AiUsage];
+    let groups =
+        |agents: &[AgentUsage]| written(&pill(&picks, &sensors(), None, agents, sunday(), false));
+    assert_eq!(groups(&[]), "RAM;44%;");
+    let one = [agent("Claude", 0.25, true), agent("Codex", 0.5, false)];
+    assert_eq!(groups(&one), "RAM;44%;ring 0.75/0.5;75%;");
+    let two = [agent("Claude", 0.25, true), agent("Codex", 0.9, true)];
+    assert_eq!(
+        groups(&two),
+        "RAM;44%;Claude;ring 0.75/0.5;75%;Codex;ring 0.1/0.5;10%;"
+    );
+    let pieces = pill(&picks, &sensors(), None, &two, sunday(), false);
+    assert_eq!(pieces[1][2].tint, tint::WHITE);
+    assert_eq!(pieces[2][2].tint, tint::quota(90));
+}
+
+#[test]
+fn the_picks_keep_their_order_and_name_a_chip_once() {
+    assert_eq!(
+        shown(&[Pick::Ram, Pick::GpuTemp, Pick::GpuLoad], &sensors()),
+        "RAM;44%;GPU;52°;34%;"
+    );
+    assert_eq!(
+        shown(&[Pick::GpuLoad, Pick::Ram, Pick::GpuTemp], &sensors()),
+        "GPU;34%;RAM;44%;GPU;52°;"
+    );
+}
+
+#[test]
+fn what_is_missing_leaves_no_gap() {
+    let picks = [Pick::GpuTemp, Pick::CpuTemp, Pick::Weather, Pick::Battery];
+    // Without a city there is the RAM, and without a battery nothing.
+    assert_eq!(shown(&picks, &sensors()), "GPU;52°;CPU;56°;RAM;44%;");
+    let mut bare = sensors();
+    bare.gpu = None;
+    bare.cpu_temp_c = None;
+    assert_eq!(shown(&picks, &bare), "CPU;12%;RAM;44%;");
+    assert_eq!(shown(&[Pick::CpuTemp, Pick::CpuLoad], &bare), "CPU;12%;");
+}
+
+#[test]
+fn the_network_and_date_are_written_short() {
+    assert_eq!(
+        shown(&[Pick::Network, Pick::Date], &sensors()),
+        "arrow-down!;12;arrow-up!;1;Sun 27 Dec;"
+    );
+}
+
+#[test]
+fn old_weather_is_greyed() {
+    let old = WeatherNow {
+        temp_c: 8.0,
+        low_c: 4.0,
+        high_c: 12.0,
+        code: 2,
+        is_day: true,
+        stale: true,
+    };
+    let groups = pill(
+        &[Pick::Weather],
+        &sensors(),
+        Some(&old),
+        &[],
+        sunday(),
+        false,
+    );
+    assert_eq!(written(&groups), "cloud-sun;8°;");
+    assert!(groups[0].iter().all(|piece| piece.tint == tint::GREY));
+}
+
+#[test]
+fn no_more_than_four_picks_are_kept_and_a_new_one_goes_last() {
+    let all = [
+        Pick::GpuTemp,
+        Pick::CpuTemp,
+        Pick::GpuLoad,
+        Pick::CpuLoad,
+        Pick::Ram,
+        Pick::Network,
+    ];
+    let mut picks = Vec::new();
+    for pick in all {
+        toggle(&mut picks, pick);
+    }
+    assert_eq!(picks, all[..MAX_PICKS]);
+    toggle(&mut picks, Pick::CpuTemp);
+    toggle(&mut picks, Pick::Network);
+    assert_eq!(
+        picks,
+        [Pick::GpuTemp, Pick::GpuLoad, Pick::CpuLoad, Pick::Network]
+    );
+    assert_eq!(
+        tidy(&[Pick::Ram, Pick::Ram, Pick::Date]),
+        [Pick::Ram, Pick::Date]
+    );
+}

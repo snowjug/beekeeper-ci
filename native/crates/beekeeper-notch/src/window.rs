@@ -53,7 +53,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, s, w};
 
-use crate::animation::{self, HitId, MotionState, Satellite, TransientHudKind};
+use crate::animation::{self, HitId, MotionState, Satellite, Scrive, TransientHudKind};
 use crate::backdrop::{BackdropCommand, set_capture_exclusion, spawn_backdrop_worker};
 use crate::eventi::{Dove, Tipo};
 use crate::lingua::tr;
@@ -87,7 +87,7 @@ const ROTTO: u32 = 300;
 #[path = "scrivania.rs"]
 mod scrivania;
 
-static PAGINE: [view::Page; 9] = [
+static PAGINE: [view::Page; 10] = [
     view::Page::Data(Data::Home),
     view::Page::Data(Data::Controls),
     view::Page::Data(Data::Media),
@@ -97,6 +97,8 @@ static PAGINE: [view::Page; 9] = [
     view::Page::Clipboard,
     view::Page::Agents,
     view::Page::Notifications,
+    // The AI limits, in the Agents tab
+    view::Page::Data(Data::Agents),
 ];
 
 /// Per quanto il mouse deve stare fermo sulla pillola prima che si apra.
@@ -1242,8 +1244,15 @@ impl UiState {
     fn tick_and_present(&mut self) {
         let now = Instant::now();
         self.scorda_bolla();
-        if self.motion.scrive.is_some()
-            && (self.tab != ActiveTab::Timer
+        // The timer's field lives on its tab, the city's on the forecast page.
+        if let Some(s) = &self.motion.scrive
+            && (self.tab
+                != if s.citta {
+                    ActiveTab::Monitor
+                } else {
+                    ActiveTab::Timer
+                }
+                || s.citta && !(self.motion.dentro && self.motion.previsioni)
                 || self.notif_panel_open
                 || self.voce
                 || self.in_gioco
@@ -1393,7 +1402,8 @@ impl UiState {
                 ActiveTab::Media => Some(Data::Media),
                 ActiveTab::Monitor => Some(Data::System),
                 ActiveTab::Timer => Some(Data::Timer),
-                ActiveTab::File | ActiveTab::Appunti | ActiveTab::Agenti => None,
+                ActiveTab::Agenti => Some(Data::Agents),
+                ActiveTab::File | ActiveTab::Appunti => None,
             }
         } else if hud {
             Some(Data::Controls)
@@ -1494,6 +1504,7 @@ impl UiState {
             Some(view::Page::Data(Data::Media)) => (Some(ActiveTab::Media), false),
             Some(view::Page::Data(Data::System)) => (Some(ActiveTab::Monitor), false),
             Some(view::Page::Data(Data::Timer)) => (Some(ActiveTab::Timer), false),
+            Some(view::Page::Data(Data::Agents)) => (Some(ActiveTab::Agenti), false),
             Some(view::Page::Shelf) => (Some(ActiveTab::File), false),
             Some(view::Page::Clipboard) => (Some(ActiveTab::Appunti), false),
             None => (None, false),
@@ -1937,7 +1948,15 @@ impl UiState {
             return false;
         };
         self.motion.trigger_press(id, mx, my);
-        if id != HitId::TimerScrivi {
+        // A click on the field being typed into keeps it.
+        let campo = self.motion.scrive.as_ref().map(|s| {
+            if s.citta {
+                HitId::Citta
+            } else {
+                HitId::TimerScrivi
+            }
+        });
+        if Some(id) != campo {
             self.smetti_di_scrivere();
         }
         let cattura = self.premi_pannello(id, mx, my);
@@ -1975,8 +1994,10 @@ impl UiState {
                 });
                 if let Some((t, meteo)) = porta {
                     self.tab = t;
+                    // A stats card opens System itself, not the forecast or the programs left open there.
+                    self.motion.dentro = meteo;
                     if meteo {
-                        (self.motion.dentro, self.motion.previsioni) = (true, true);
+                        self.motion.previsioni = true;
                     }
                 }
             }
@@ -2012,10 +2033,16 @@ impl UiState {
                     self.evento(Event::Clipboard(v, ItemAction::Remove));
                 }
             }
-            HitId::Ingranaggio | HitId::ImpTutte | HitId::Citta => {
+            HitId::Ingranaggio => {
                 self.expanded_hover = false;
                 self.evento(Event::Settings);
             }
+            // The empty Home says "Settings, Pill": the app opens the notch's page there
+            HitId::ImpTutte => {
+                self.expanded_hover = false;
+                self.agisci(Action::OpenSettings);
+            }
+            HitId::Citta => self.chiedi_citta(),
             HitId::Silenzio => {
                 let si = !blocca(&self.data).silenzio;
                 self.agisci(Action::DoNotDisturb(si));
@@ -2030,15 +2057,22 @@ impl UiState {
             }
             HitId::ProcEsci => self.motion.dentro = false,
             HitId::ProcCpu | HitId::ProcRam => {
-                processi::PER_RAM.store(id == HitId::ProcRam, Ordering::Relaxed)
+                processi::PER_RAM.store(id == HitId::ProcRam, Ordering::Relaxed);
+                let mut d = blocca(&self.data);
+                d.processi = processi::in_cima(&d.processi_tutti);
             }
             _ if HitId::PROC_VIA.contains(&id) => {
                 let p = HitId::PROC_VIA
                     .iter()
                     .position(|h| *h == id)
                     .and_then(|s| self.renderer.processi_in_vista[s].clone());
-                if let Some((nome, _)) = p.filter(|p| !processi::protetto(&p.0)) {
-                    self.agisci(Action::CloseProgram(nome.to_string()));
+                if let Some((nome, fase)) = p {
+                    // It did not close when asked: this click ends it, once confirmed.
+                    self.agisci(if fase == processi::Fase::Forza {
+                        Action::ForceCloseProgram(nome.to_string())
+                    } else {
+                        Action::CloseProgram(nome.to_string())
+                    });
                 }
             }
             // A program's name, or an app's in the mixer: its window comes forward
@@ -2049,11 +2083,10 @@ impl UiState {
                         .map(|p| p.0.to_string()),
                     None => {
                         let i = HitId::APP.iter().position(|h| *h == id).unwrap_or(0);
-                        blocca(&self.data)
-                            .audio
-                            .sessions
-                            .get(i)
-                            .map(|s| s.name.clone())
+                        let d = blocca(&self.data);
+                        let v = &d.audio.sessions;
+                        let da = self.motion.mixer_da[1].min(v.len().saturating_sub(3));
+                        v.get(da + i).map(|s| s.name.clone())
                     }
                 };
                 if let Some(nome) = nome {
@@ -2103,17 +2136,27 @@ impl UiState {
                     self.togli_notifica(n);
                 }
             }
-            // The star: that agent stays in the pill, as the original keeps it
+            // The star: that agent stays in the pill, as the original keeps it, and the app saves it
             _ if HitId::AGENTE.contains(&id) => {
                 let i = HitId::AGENTE.iter().position(|h| *h == id);
-                let mut d = blocca(&self.data);
-                if let Some(key) = i.and_then(|i| d.agenti.get(i)).map(|a| a.chiave()) {
-                    crate::voci::tieni_agente(&mut d.config, key);
+                let key = {
+                    let mut d = blocca(&self.data);
+                    let key = i.and_then(|i| d.agenti.get(i)).map(|a| a.chiave());
+                    if let Some(key) = &key {
+                        crate::voci::tieni_agente(&mut d.config, key.clone());
+                    }
+                    key
+                };
+                if let Some(key) = key {
+                    self.agisci(Action::PinAgent(key));
                 }
             }
             HitId::CcVolMute | HitId::VolMuteBtn => self.agisci(Action::ToggleMute),
             HitId::CcVolSlider => return self.inizia(DragMode::CcVolume, x),
-            HitId::CcMixerToggle => self.mixer_open = !self.mixer_open,
+            HitId::CcMixerToggle => {
+                self.mixer_open = !self.mixer_open;
+                self.motion.mixer_da = [0, 0];
+            }
             HitId::CcBrightSlider => return self.inizia(DragMode::Brightness, x),
             HitId::CcDeviceCycle => {
                 let prossima = {
@@ -2132,11 +2175,12 @@ impl UiState {
                     HitId::CcDevice1 => 1,
                     _ => 2,
                 };
-                let scelta = blocca(&self.data)
-                    .audio
-                    .devices
-                    .get(i)
-                    .map(|d| d.id.clone());
+                let scelta = {
+                    let d = blocca(&self.data);
+                    let v = &d.audio.devices;
+                    let da = self.motion.mixer_da[0].min(v.len().saturating_sub(3));
+                    v.get(da + i).map(|d| d.id.clone())
+                };
                 if let Some(d) = scelta {
                     self.agisci(Action::Output(d));
                 }
@@ -2347,7 +2391,9 @@ impl UiState {
                 }
             }
             DragMode::Brightness => {
-                if let Some(r) = self.renderer.cc_bright_slider_rect {
+                // Only a level that was read is changed.
+                let known = blocca(&self.data).brightness.available;
+                if let Some(r) = self.renderer.cc_bright_slider_rect.filter(|_| known) {
                     self.tendi(1, x_dip, r, 24.0, commit);
                     self.bright_override = (!commit).then(|| quota(r));
                     self.agisci(Action::Brightness(quota(r)));
@@ -2498,12 +2544,47 @@ impl UiState {
                 .cc_bright_card_rect
                 .is_some_and(|r| mx >= r.left && mx <= r.right && my >= r.top && my <= r.bottom)
         {
-            let v = (blocca(&self.data).brightness.level + tacche * 0.04).clamp(0.0, 1.0);
-            self.agisci(Action::Brightness(v));
-        } else if !aperto || matches!(self.tab, ActiveTab::ControlCenter | ActiveTab::Media) {
-            self.gira_volume(tacche * 0.04);
+            // Only from a level that was read: a step from a made-up one would jump the screen there.
+            let (known, level) = {
+                let d = blocca(&self.data);
+                (d.brightness.available, d.brightness.level)
+            };
+            if known {
+                self.agisci(Action::Brightness((level + tacche * 0.04).clamp(0.0, 1.0)));
+            }
+        } else {
+            // Anywhere else, Home, System and Agents too, as the original
+            let lista = aperto && self.mixer_open && self.tab == ActiveTab::ControlCenter;
+            if !(lista && self.scorri_mixer(mx, tacche)) {
+                self.gira_volume(tacche * 0.04);
+            }
         }
         self.ridisegna();
+    }
+
+    /// The wheel over the mixer moves its column of devices or apps when they don't all show; false when they do.
+    fn scorri_mixer(&mut self, x: f32, tacche: f32) -> bool {
+        let app = x >= self.renderer.mixer_app_x;
+        let n = {
+            let d = blocca(&self.data);
+            if app {
+                d.audio.sessions.len()
+            } else {
+                d.audio.devices.len()
+            }
+        };
+        if n <= 3 {
+            return false;
+        }
+        // A touchpad scrolls in fractions of a notch: whole rows only.
+        let totale = self.resto + tacche;
+        self.resto = totale.fract();
+        let da = &mut self.motion.mixer_da[usize::from(app)];
+        *da = (*da)
+            .min(n - 3)
+            .saturating_add_signed(-(totale.trunc() as isize))
+            .min(n - 3);
+        true
     }
 
     /// The wheel over the closed pill changes the volume; the app samples it while the volume bar shows.
@@ -2627,7 +2708,25 @@ impl UiState {
         self.motion.set_cursor(mx, my, true);
     }
 
-    // ── Typing into the timer ────────────────────────────────────────────────
+    // ── Typing into the timer and the city ───────────────────────────────────
+
+    /// The forecast's city is typed in place, as LiquidNotch's "Weather city"; with the System tab off, in Settings.
+    fn chiedi_citta(&mut self) {
+        if !blocca(&self.data).config.mostra(ActiveTab::Monitor) {
+            self.expanded_hover = false;
+            self.evento(Event::Settings);
+            return;
+        }
+        self.tab = ActiveTab::Monitor;
+        (self.motion.dentro, self.motion.previsioni) = (true, true);
+        self.motion.scrive.get_or_insert_with(|| Scrive {
+            citta: true,
+            ..Default::default()
+        });
+        unsafe {
+            let _ = PostMessageW(Some(self.hwnd), WM_SCRIVI, WPARAM(0), LPARAM(0));
+        }
+    }
 
     fn smetti_di_scrivere(&mut self) {
         if self.motion.scrive.take().is_none() {
@@ -2662,7 +2761,11 @@ impl UiState {
                 let testo = s.testo.trim().to_string();
                 if testo.is_empty() {
                     self.smetti_di_scrivere();
-                } else if monitors::timer::leggi(&testo, monitors::secondi_del_giorno()).is_some() {
+                } else if s.citta {
+                    self.smetti_di_scrivere();
+                    // The app looks it up, saves it, or drops down why not
+                    self.agisci(Action::SetCity(testo));
+                } else if beekeeper_core::panel::timer::typed_here(&testo).is_some() {
                     self.smetti_di_scrivere();
                     *blocca(&self.shared.durata) = None;
                     self.agisci(Action::TimerTyped(testo));

@@ -71,7 +71,7 @@ unsafe extern "system" fn collect(window: HWND, list: LPARAM) -> i32 {
 }
 
 /// Every top window, the topmost first.
-fn top_windows() -> Vec<HWND> {
+pub(crate) fn top_windows() -> Vec<HWND> {
     let mut list: Vec<HWND> = Vec::new();
     // SAFETY: the callback writes into `list` only during this call.
     unsafe { EnumWindows(Some(collect), &mut list as *mut Vec<HWND> as LPARAM) };

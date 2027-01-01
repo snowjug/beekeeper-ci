@@ -10,7 +10,6 @@ mod glass {
     use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
     use std::sync::{Arc, OnceLock};
 
-    use beekeeper_core::panel::{Action, Page, Panel};
     use beekeeper_notch::{Notch, view};
     use serde_json::{Value, json};
     use tauri::{AppHandle, Manager, WebviewWindow};
@@ -19,6 +18,7 @@ mod glass {
         WS_EX_LAYERED, WS_EX_TRANSPARENT,
     };
 
+    use crate::notch_panel;
     use crate::shell::{self, ASSISTANT, Shell};
 
     static GLASS: OnceLock<Notch> = OnceLock::new();
@@ -26,14 +26,6 @@ mod glass {
     static BROKEN: AtomicBool = AtomicBool::new(false);
     /// The bar window's style before the cloak, to go back to.
     static PLAIN: AtomicIsize = AtomicIsize::new(0);
-
-    /// The panel's data and actions come with their providers (`beekeeper_platform::panel`).
-    struct NoPanel;
-
-    impl Panel for NoPanel {
-        fn act(&self, _: Action) {}
-        fn showing(&self, _: Option<Page>) {}
-    }
 
     /// The app's bar is shown in the glass unless the settings switch it off (`BEEKEEPER_NOTCH=0` too, for tests).
     fn wanted(settings: &Value) -> bool {
@@ -48,10 +40,11 @@ mod glass {
         }
         let handle = app.clone();
         let events = Arc::new(move |event| heard(&handle, event));
-        match beekeeper_notch::start(Arc::new(NoPanel), events) {
+        match beekeeper_notch::start(notch_panel::new(app), events) {
             Ok(notch) => {
                 notch.config(view::Config::from_settings(&settings["notch"]));
-                let _ = GLASS.set(notch);
+                let _ = GLASS.set(notch.clone());
+                notch_panel::start(app, notch);
             }
             Err(error) => eprintln!("The notch could not be shown, so the bar is: {error}"),
         }
@@ -95,6 +88,7 @@ mod glass {
             view::Event::Broken => uncloak(app),
             view::Event::Restart => app.restart(),
             view::Event::Quit => app.exit(0),
+            view::Event::Alert(id) if notch_panel::clicked(app, id) => {}
             // Notifications, shelf, clipboard, agents and screen text are the notch's extras, plugged in with them.
             other => eprintln!("The notch asked for what is not built yet: {other:?}"),
         }

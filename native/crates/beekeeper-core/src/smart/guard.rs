@@ -7,6 +7,7 @@ use serde_json::Value;
 use crate::actions::changes;
 use crate::apps::is_known_address;
 use crate::commands::Intent;
+use crate::commands::words::title_case;
 use crate::guardian::{self, Access};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,7 +32,8 @@ pub fn say(settings: &Value, intent: &Intent, app: &[String]) -> Say {
         return Say::Run;
     }
     let access = guardian::access(settings, app);
-    let screenshot = intent.id == "screenshot";
+    // A snip is a screenshot of a part.
+    let screenshot = matches!(intent.id, "screenshot" | "snip");
     let screen = &settings["guardian"]["screenAccess"];
     if access == Some(Access::Never) || (screenshot && screen == "deny") {
         return Say::Refuse;
@@ -52,11 +54,16 @@ pub fn say(settings: &Value, intent: &Intent, app: &[String]) -> Say {
     }
     // A small step that is undone at once, in an app's window or not; None for the rest.
     let small = match intent.id {
-        "volume" | "brightness" | "dark-mode" | "timer" | "alarm" | "reminder" | "focus" => {
+        "volume" | "brightness" | "dark-mode" | "timer" | "alarm" | "reminder" | "focus"
+        | "app-volume" | "audio-output" | "timer-control" => Some(false),
+        // Turning the microphone on, or up, is asked about: others may hear.
+        "quiet-toggle" if intent.slots["what"] != "mic" || intent.slots["on"] != true => {
             Some(false)
         }
+        "mic-volume" if intent.slots["direction"] == "down" => Some(false),
         "notes" if intent.slots["action"] == "add" => Some(false),
-        "open-app" | "window-control" | "settings-pages" => Some(true),
+        "open-app" | "window-control" | "settings-pages" | "download-status" => Some(true),
+        "song" if intent.slots["action"] == "player" => Some(true),
         // A known site's front page is as opening an app; a search, video or page that a model wrote cannot be taken
         // back, and only a rule that allows the browser runs it.
         "open-website" if sent(intent).is_none() => Some(true),
@@ -94,6 +101,36 @@ fn capitalized(word: &str) -> String {
     letters.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(letters).collect()
     })
+}
+
+/// A figure of `pc-stats` in words.
+fn figure_words(stat: &str) -> &str {
+    match stat {
+        "gpu" => "GPU",
+        "cpu" => "CPU",
+        "ram" => "RAM",
+        "vram" => "video memory",
+        "network" => "network speed",
+        "gpu-temp" => "GPU temperature",
+        "cpu-temp" => "CPU temperature",
+        "temps" => "temperatures",
+        "gpu-load" => "GPU usage",
+        "cpu-load" => "CPU usage",
+        "gpu-power" => "GPU power",
+        "busiest-cpu" | "busiest-memory" => "busiest apps",
+        other => other,
+    }
+}
+
+/// A switch of `quiet-toggle` in words.
+fn switch_words(what: &str) -> &str {
+    match what {
+        "stay-awake" => "staying awake",
+        "night-light" => "night light",
+        "do-not-disturb" => "do not disturb",
+        "mic" => "the microphone",
+        other => other,
+    }
 }
 
 /// "5-minute", "90-second".
@@ -194,10 +231,82 @@ pub fn describe(intent: &Intent, when: impl Fn(i64) -> String) -> String {
         "clipboard-writing" => "work on what you copied".to_string(),
         "clipboard-history" => "show what you copied".to_string(),
         "search-everything" => format!("search everything for {}", slot("query")),
+        "focus" if intent.slots["doNotDisturb"] == true => {
+            let state = if action == "end" { "off" } else { "on" };
+            format!("turn {state} do not disturb")
+        }
         "focus" => match action {
             "end" => "end focus mode".to_string(),
             _ => "start focus mode".to_string(),
         },
+        "pc-stats" => format!("check the {}", figure_words(slot("stat"))),
+        "show-panel" => match action {
+            "" => format!("show the {} page", slot("page")),
+            other => format!("{other} the panel"),
+        },
+        "app-volume" => {
+            let app = title_case(slot("app"));
+            match action {
+                "set" => {
+                    let percent = intent.slots["percent"].as_f64().unwrap_or_default();
+                    format!("set the volume of {app} to {percent:.0}%")
+                }
+                "step" => format!("turn {app} {}", slot("direction")),
+                "get" => format!("check the volume of {app}"),
+                other => format!("{other} {app}"),
+            }
+        }
+        "mic-volume" => match action {
+            "set" => {
+                let percent = intent.slots["percent"].as_f64().unwrap_or_default();
+                let unmuting = if percent > 0.0 { ", unmuting it" } else { "" };
+                format!("set the microphone to {percent:.0}%{unmuting}")
+            }
+            "step" if slot("direction") == "up" => {
+                "turn the microphone up, unmuting it".to_string()
+            }
+            "step" => "turn the microphone down".to_string(),
+            _ => "check the microphone level".to_string(),
+        },
+        "audio-output" => match action {
+            "list" => "list the audio outputs".to_string(),
+            "next" => "switch the sound to the next output".to_string(),
+            _ => format!("switch the sound to {}", slot("device")),
+        },
+        "quiet-toggle" => {
+            let on = intent.slots["on"] == true;
+            let state = if on { "on" } else { "off" };
+            match slot("what") {
+                what if action == "get" => format!("check {}", switch_words(what)),
+                "stay-awake" if on => "keep the PC awake".to_string(),
+                "stay-awake" => "let the PC sleep".to_string(),
+                "mic" if on => "unmute the microphone".to_string(),
+                "mic" => "mute the microphone".to_string(),
+                what => format!("turn {state} {}", switch_words(what)),
+            }
+        }
+        "song" => match action {
+            "name" => "say what's playing".to_string(),
+            "lyrics" => "show the lyrics".to_string(),
+            "hide-lyrics" => "hide the lyrics".to_string(),
+            "restart" => "start the song again".to_string(),
+            "seek" => "move to another place in the song".to_string(),
+            _ => "bring the player forward".to_string(),
+        },
+        "timer-control" => match action {
+            "add" => {
+                let seconds = intent.slots["ms"].as_i64().unwrap_or_default() / 1000;
+                if seconds >= 60 && seconds % 60 == 0 {
+                    format!("add {} min to the timer", seconds / 60)
+                } else {
+                    format!("add {seconds} s to the timer")
+                }
+            }
+            other => format!("{other} the timer"),
+        },
+        "download-status" if action == "show" => "show the download".to_string(),
+        "download-status" => "check your downloads".to_string(),
+        "snip" => "snip a part of the screen".to_string(),
         "workspace" => {
             let name = slot("name");
             match action {

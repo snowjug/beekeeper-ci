@@ -76,6 +76,7 @@ impl Desk {
             model_here: false,
             cover_captures: None,
             platform: &Untouched,
+            notch: &Value::Null,
             new_id: &|| {
                 self.ids.set(self.ids.get() + 1);
                 self.ids.get().to_string()
@@ -340,6 +341,42 @@ fn due_records_fire_and_those_due_while_unwatched_are_missed() {
     // What came due while the PC slept is missed.
     book.start_timer("nap".into(), 1000.0, None, NOW);
     assert!(book.start(NOW + HOUR)[0].missed);
+}
+
+#[test]
+fn a_paused_timer_waits_and_voice_knows_it() {
+    let desk = Desk::default();
+    desk.say(NOW, "set a timer for 10 minutes");
+    {
+        let mut timers = desk.timers.lock().unwrap();
+        assert!(timers.pause("1", NOW + 60_000).is_some());
+        assert_eq!(timers.next_due(), None);
+        assert!(timers.fire_due(NOW + HOUR).is_empty());
+        assert!(timers.list(NOW + HOUR).is_empty());
+        let kept = TimerBook::load(&timers.dump(), NOW + HOUR).unwrap();
+        assert_eq!(kept.paused()[0].paused_ms, Some(540_000.0));
+    }
+    let asked = desk.say(NOW + HOUR, "how much time is left on my timer");
+    assert_eq!(said(&asked), "Your timer is paused with 9 minutes left");
+    let card = &asked.cards[0];
+    assert_eq!(
+        (&card["state"], &card["remainingMs"]),
+        (&json!("paused"), &json!(540_000))
+    );
+    // The ring runs over the length, up to an end that is what is left away.
+    assert_eq!(card["endsAt"], NOW + HOUR + 540_000);
+    assert_eq!(card["startedAt"], NOW + HOUR - 60_000);
+    {
+        let mut timers = desk.timers.lock().unwrap();
+        assert!(timers.resume("1", NOW + HOUR).is_some());
+        assert_eq!(timers.next_due(), Some(NOW + HOUR + 540_000));
+        assert!(timers.pause("1", NOW + HOUR).is_some());
+    }
+    assert_eq!(
+        said(&desk.say(NOW + HOUR, "cancel my timer")),
+        "Timer cancelled"
+    );
+    assert!(desk.timers.lock().unwrap().paused().is_empty());
 }
 
 #[test]

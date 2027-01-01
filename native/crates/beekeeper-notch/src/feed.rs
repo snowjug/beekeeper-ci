@@ -12,6 +12,7 @@ use crate::agenti::{Agente, Limite, Uso};
 use crate::appunti::{self, Cosa, Miniatura, Ritaglio};
 use crate::eventi::{Evento, Scarico, Tipo, aggiungi};
 use crate::lingua::tr;
+use crate::processi::Fase;
 use crate::richiesta::{Che, Richiesta, SCELTE};
 use crate::state::{
     AlbumArt, AppAudioSession, AppConfig, AppData, AudioDeviceInfo, DiskInfo, GlassTheme, GpuStats,
@@ -19,6 +20,7 @@ use crate::state::{
 };
 use crate::t3::{Finita, Lavoro};
 use crate::view::{self, AgentState, AlertKind, AskKind, Reply};
+use crate::voci::Voce;
 
 /// Samples that a graph keeps.
 const HISTORY: usize = 32;
@@ -43,8 +45,24 @@ pub fn level(d: &mut AppData, level: f32) {
 }
 
 pub fn panel(d: &mut AppData, s: Snapshot) {
-    weather(d, &s.cards, s.forecast);
+    weather(d, &s.cards, s.forecast, s.no_city);
     d.picks = s.cards;
+    d.heat = s.heat;
+    // A new notice is said in the pill, as the original's toast
+    if let Some(notice) = s.notice
+        && notice.id != d.notice_id
+    {
+        d.notice_id = notice.id;
+        d.action_toast = notice.text;
+        d.toast_seq = d.toast_seq.wrapping_add(1);
+    }
+    d.citta_problema = s.city_problem;
+    d.pillola = s
+        .pill
+        .iter()
+        .map(Vec::as_slice)
+        .map(crate::voci::dall_app)
+        .collect();
     d.timer.running = s.timer.running;
     d.timer.remaining_secs = s.timer.remaining_secs;
     d.timer.total_secs = s.timer.total_secs;
@@ -69,11 +87,17 @@ pub fn panel(d: &mut AppData, s: Snapshot) {
     }
 }
 
-/// The System page's weather card and forecast; with no forecast read, the card shows what the weather pick says.
-fn weather(d: &mut AppData, cards: &[panel::Card], forecast: Option<panel::Forecast>) {
+/// The System page's weather card and forecast; with no forecast read, the card shows what the weather pick says, asks
+/// for a city while none is saved, or says there is no weather.
+fn weather(
+    d: &mut AppData,
+    cards: &[panel::Card],
+    forecast: Option<panel::Forecast>,
+    no_city: bool,
+) {
     if let Some(f) = forecast {
         let w = &mut d.weather;
-        (w.available, w.is_day, w.city) = (true, f.day, f.city);
+        (w.available, w.is_day, w.city, w.stale) = (true, f.day, f.city, f.stale);
         (w.temp_c, w.feels_like_c, w.min_c, w.max_c) = (
             f.temp.into(),
             f.feels_like.into(),
@@ -101,6 +125,11 @@ fn weather(d: &mut AppData, cards: &[panel::Card], forecast: Option<panel::Forec
         .find(|c| c.pick == Pick::Weather && !c.value.is_empty())
     else {
         d.weather.available = false;
+        d.weather.desc = if no_city {
+            crate::state::SENZA_CITTA.into()
+        } else {
+            String::new()
+        };
         return;
     };
     let number: String = card
@@ -234,7 +263,12 @@ fn system(d: &mut AppData, s: panel::System) {
     keep(&mut d.cpu_history, d.cpu_pct as f32);
     keep(&mut d.gpu_history, d.gpu.util_pct as f32);
     keep(&mut d.watt_history, d.gpu.power_w as f32);
-    keep(&mut d.net_history, d.net_down_mbps + d.net_up_mbps);
+    // The app's history is sampled every 1.5 s, closed too; its values are parts of the top of the graph.
+    if s.network.is_empty() {
+        keep(&mut d.net_history, d.net_down_mbps + d.net_up_mbps);
+    } else {
+        d.net_history = s.network;
+    }
     d.batteria = x
         .battery
         .map(|(pct, in_carica)| crate::batteria::Batteria { pct, in_carica });
@@ -247,33 +281,31 @@ fn system(d: &mut AppData, s: panel::System) {
             total_gb: (k.total as f64 / GB) as f32,
         })
         .collect();
-    let mut programs: Vec<crate::processi::Processo> = s
+    let programs: Vec<crate::processi::Processo> = s
         .programs
         .into_iter()
         .map(|p| crate::processi::Processo {
-            protetto: crate::processi::protetto(&p.name),
             nome: p.name.into(),
-            pid: 0,
+            pid: p.pid,
             cpu: p.cpu * 100.0,
             mb: (p.memory as f64 / (1024.0 * 1024.0)) as f32,
-            finestra: true,
-            fase: Default::default(),
+            protetto: p.protected,
+            proprio: p.own,
+            finestra: p.window,
+            fase: match p.closing {
+                panel::Closing::No => Fase::Niente,
+                panel::Closing::Asked => Fase::Chiede,
+                panel::Closing::Stuck => Fase::Forza,
+            },
         })
         .collect();
     d.primo_processo = programs
         .iter()
+        .filter(|p| !p.protetto)
         .max_by(|a, b| a.cpu.total_cmp(&b.cpu))
         .cloned();
-    let by_memory = crate::processi::PER_RAM.load(Ordering::Relaxed);
-    programs.sort_by(|a, b| {
-        if by_memory {
-            b.mb.total_cmp(&a.mb)
-        } else {
-            b.cpu.total_cmp(&a.cpu)
-        }
-    });
-    programs.truncate(crate::processi::RIGHE);
-    d.processi = programs;
+    d.processi = crate::processi::in_cima(&programs);
+    d.processi_tutti = programs;
 }
 
 pub fn config(d: &mut AppData, c: view::Config) {
@@ -287,7 +319,19 @@ pub fn config(d: &mut AppData, c: view::Config) {
         c.monitor
     };
     let before = std::mem::take(&mut d.config);
+    let mut in_vista = before.in_vista.clone();
+    if !c.ai_in_view {
+        in_vista.retain(|v| *v != Voce::Agente);
+    } else if !in_vista.contains(&Voce::Agente) {
+        in_vista.truncate(crate::voci::MASSIME - 1);
+        in_vista.push(Voce::Agente);
+    }
     d.config = AppConfig {
+        in_vista,
+        agente: c.agent,
+        quota_rimasta: c.ai_left,
+        musica_davanti: c.music_in_pill,
+        luminosita: c.brightness_slider,
         style: match c.style {
             view::Style::Attached => NotchStyle::BezelNotch,
             view::Style::Floating => NotchStyle::FloatingPill,
@@ -629,12 +673,18 @@ mod tests {
         let card = panel::Card {
             pick: Pick::Weather,
             title: "Weather",
+            icon: "",
             value: "-3°".into(),
             unit: "",
+            tint: [255, 255, 255],
             detail: "Snow".into(),
+            extra: String::new(),
             hot: false,
             graph: Vec::new(),
             bar: None,
+            sky: None,
+            range: None,
+            ask_city: false,
         };
         let sensors = panel::Sensors {
             cpu_load: 0.25,
@@ -648,6 +698,11 @@ mod tests {
                 name: format!("p{i}"),
                 cpu: i as f32 / 10.0,
                 memory: (9 - i) << 20,
+                pid: 0,
+                protected: false,
+                own: false,
+                window: false,
+                closing: panel::Closing::No,
             })
             .collect();
         panel(
@@ -677,6 +732,19 @@ mod tests {
             ["p8", "p7", "p6", "p5"]
         );
         assert_eq!(d.cpu_history, [25.0]);
+    }
+
+    #[test]
+    fn with_no_city_the_system_page_asks_for_one() {
+        let mut d = AppData::default();
+        let snapshot = |no_city| Snapshot {
+            no_city,
+            ..Default::default()
+        };
+        panel(&mut d, snapshot(true));
+        assert_eq!(d.weather.desc, crate::state::SENZA_CITTA);
+        panel(&mut d, snapshot(false));
+        assert_ne!(d.weather.desc, crate::state::SENZA_CITTA);
     }
 
     #[test]
@@ -829,6 +897,20 @@ mod tests {
         assert_eq!(
             (d.config.style, d.config.schermo.as_str(), d.config.scala),
             (NotchStyle::FloatingPill, crate::schermi::MOUSE, 160)
+        );
+        config(
+            &mut d,
+            view::Config {
+                ai_in_view: true,
+                agent: "Claude".into(),
+                ai_left: false,
+                ..Default::default()
+            },
+        );
+        assert!(d.config.in_vista.contains(&Voce::Agente));
+        assert_eq!(
+            (d.config.agente.as_str(), d.config.quota_rimasta),
+            ("Claude", false)
         );
     }
 }

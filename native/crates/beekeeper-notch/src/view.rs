@@ -414,6 +414,16 @@ pub struct Config {
     /// How long drop-downs stay.
     pub lasting: Lasting,
     pub performance: Performance,
+    /// The AI pick is among the picks: its rings are in the pill.
+    pub ai_in_view: bool,
+    /// The agent pinned in the AI pick; "" follows those in use.
+    pub agent: String,
+    /// AI limits say what is left rather than what is used.
+    pub ai_left: bool,
+    /// While a song plays the pill shows it.
+    pub music_in_pill: bool,
+    /// The Controls page's second slider is the screen's brightness, not the microphone's level.
+    pub brightness_slider: bool,
 }
 
 /// Fewer frames save the battery: on it only (`Auto`), never (`Smooth`) or always (`Saver`).
@@ -458,6 +468,11 @@ impl Default for Config {
             waiting_glow: true,
             lasting: Lasting::Normal,
             performance: Performance::Auto,
+            ai_in_view: false,
+            agent: String::new(),
+            ai_left: true,
+            music_in_pill: true,
+            brightness_slider: false,
         }
     }
 }
@@ -523,6 +538,13 @@ impl Config {
                 Some("saver") => Performance::Saver,
                 _ => Performance::Auto,
             },
+            ai_in_view: notch["picks"]
+                .as_array()
+                .is_some_and(|picks| picks.iter().any(|pick| pick == "ai-usage")),
+            agent: notch["aiAgent"].as_str().unwrap_or_default().to_string(),
+            ai_left: on("aiLeft", true),
+            music_in_pill: on("musicInPill", true),
+            brightness_slider: on("brightnessSlider", false),
         }
     }
 }
@@ -623,6 +645,15 @@ mod tests {
             (Lasting::Long, false, false)
         );
         assert_eq!(config.performance, Performance::Saver);
+        let mine = Config::from_settings(&json!({
+            "picks": ["gpu", "ai-usage"], "aiAgent": "Claude", "aiLeft": false, "musicInPill": false,
+            "brightnessSlider": true,
+        }));
+        assert_eq!(
+            (mine.ai_in_view, mine.agent.as_str(), mine.ai_left),
+            (true, "Claude", false)
+        );
+        assert_eq!((mine.music_in_pill, mine.brightness_slider), (false, true));
         assert_eq!(
             (
                 config.style,
