@@ -326,7 +326,8 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 
 ## tools2: window, glass, shader, backdrop, pill, bubbles, panel, motion, screens, voice
 
-Ticked rows were seen on the Windows CI: `749b59b`, in `notch.txt` (by id) and the pictures `notch-*.png`.
+Ticked rows were seen on the Windows CI: `749b59b` and `35321fd`, in `notch.txt` (by id), the unit tests and the
+pictures `notch-*.png`.
 
 - [x] G1 · Two windows: an invisible input window (layered, alpha 1/255, topmost, tool, no-activate, popup) gets mouse and keys; a second window only draws · `src/main.rs:2759`
 - [x] G2 · Glass window: layered, WS_EX_TRANSPARENT (click-through), topmost, tool, no-activate; its pixels come only from UpdateLayeredWindow · `src/main.rs:2785`
@@ -341,7 +342,7 @@ Ticked rows were seen on the Windows CI: `749b59b`, in `notch.txt` (by id) and t
 - [x] G11 · Mouse px map back through the zoom about the top centre (input area uses the target state's zoom), so hits match at every size · `src/renderer.rs:234`
 - [ ] G12 · Screen setting: primary (default), one monitor by stable device path (primary if unplugged) or follow the mouse; list is primary first, then left to right · `src/schermi.rs:79`
 - [ ] G13 · Follow mouse: moves after 3 ticks (~540 ms) on another monitor, at once at its top centre (8 DIP high, ±180, DPI-scaled); only while collapsed and closed · `src/main.rs:2475`
-- [ ] G14 · Display change, DPI change or screen switch: recentre and resize, reset capture exclusion, restart capture, redraw · `src/main.rs:1367`
+- [x] G14 · Display change, DPI change or screen switch: recentre and resize, reset capture exclusion, restart capture, redraw · `src/main.rs:1367`
 - [ ] G15 · Spring time steps are rounded to whole refresh periods of the notch's monitor (30..500 Hz), so motion is even at 60 and 360 Hz · `src/animation.rs:64`
 - [ ] G16 · Lost GPU device (driver update, TDR) or DPI change rebuilds D3D/D2D, drops bitmap caches and rebinds the window · `src/renderer.rs:256`
 - [ ] G17 · A fullscreen window on the notch's monitor hides it (covers rcMonitor; desktop, taskbar, Alt-Tab, maximized titled windows excluded); setting, on by default · `src/main.rs:575`
@@ -351,7 +352,7 @@ Ticked rows were seen on the Windows CI: `749b59b`, in `notch.txt` (by id) and t
 - [ ] G21 · Over a game it is click-through (input window not shown), over a video clickable; in games the live capture is off · `src/main.rs:2621`
 - [ ] G22 · Hide/show drops capture exclusion before SW_HIDE and re-applies it after showing (avoids the Windows 11 DWM black-box bug) · `src/main.rs:616`
 - [ ] G23 · Tray icon drawn in code (32x32 glass capsule 26x14.4, cyan rim, dot and 3 bars); left click unhides and toggles Keep open · `src/tray.rs:80`
-- [ ] G24 · Right-click on the notch or tray opens the menu (update, settings, hide/show, keep open, restart, quit); launching the app again opens Settings · `src/main.rs:2224`
+- [x] G24 · Right-click on the notch or tray opens the menu (update, settings, hide/show, keep open, restart, quit); launching the app again opens Settings · `src/main.rs:2224` · differs: the notch's menu is Settings, Keep open, Hide, Restart, Quit; the tray is Beekeeper's own (updates there); launching again shows Beekeeper
 - [x] G25 · One fullscreen-triangle pixel shader composites shadow, glows, backdrop, tint, content, rim and stickers into premultiplied BGRA; ps_5_0, compiled at run time · `src/vetro.hlsl:113`
 - [ ] G26 · Shader inputs: t0/t1 soft/sharp backdrop, t2/t3 previous pair, t4 panel, t5 outgoing tab, t6 pill content; linear clamp; cbuffer mirrored in gpu.rs Uniformi · `src/vetro.hlsl:3`
 - [x] G27 · Pixel to design units: p = SV_Position/scale + (shiftX,0); every shader length below is in these DIP · `src/vetro.hlsl:114`
@@ -384,7 +385,7 @@ Ticked rows were seen on the Windows CI: `749b59b`, in `notch.txt` (by id) and t
 - [ ] G54 · Cursor rim light: exp(-dist2/6400)*(.55 line + .16exp(-inside/3.2)), colour lerp(white, accent, .35) · `src/vetro.hlsl:255`
 - [x] G55 · Waiting light on the rim: line mixed to amber by .85, plus inner amber exp(-inside/4.5)*.26 · `src/vetro.hlsl:259`
 - [ ] G56 · Dither ±.5/255 with interleaved gradient noise frac(52.9829189*frac(dot(p,(.06711056,.00583715)))) against banding · `src/vetro.hlsl:87`
-- [ ] G57 · Live-glass worker thread: DXGI Desktop Duplication of the output under the canvas centre, own D3D11 device; region = canvas in px, clamped 16..4096 x 16..2048 · `src/backdrop.rs:446`
+- [x] G57 · Live-glass worker thread: DXGI Desktop Duplication of the output under the canvas centre, own D3D11 device; region = canvas in px, clamped 16..4096 x 16..2048 · `src/backdrop.rs:446`
 - [x] G58 · Glass window is excluded from capture: SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE 0x11), so it never sees itself · `src/backdrop.rs:131`
 - [ ] G59 · Sharp layer = half-res box average (edge lens). Soft = quarter-res box + 3 box blurs (sigma 16 physical px: width 9), saturation 1.35, mean luma kept · `src/backdrop.rs:260`
 - [ ] G60 · Works only when dirty or move rects touch the region; a 64-bit pixel hash skips re-blurring unchanged content (e.g. only the notch moved) · `src/backdrop.rs:660`
@@ -482,7 +483,7 @@ Ticked rows were seen on the Windows CI: `749b59b`, in `notch.txt` (by id) and t
 - [ ] G152 · Glass accent: banner app colour, else alert tint, else album colour, else lilac (184,160,255); spring-blended, lifted (max >=215 then +12% white) · `src/animation.rs:1440`
 - [ ] G153 · Album accent: 24 hue bins weighted s^2*max(1-.7abs(v-.65),.15), dull pixels skipped, weak result = (56,189,248); s .55..90, v .68..95 · `src/media.rs:201`
 - [ ] G154 · App accent: brand table, else a hash of the name as hue (s .62, v .95) · `src/notifications.rs:230`
-- [ ] G155 · "Animations off" snaps every spring and disables ripples (Windows reduce-motion is not consulted) · `src/animation.rs:389`
+- [x] G155 · "Animations off" snaps every spring and disables ripples (Windows reduce-motion is not consulted) · `src/animation.rs:389`
 - [ ] G156 · Durations: volume/brightness 1.85 s, toast 2.1, timer done 3.5 (7 if named), banner 5 s x .65/1/1.8, alerts 1.5..12 s x same factor · `src/animation.rs:1183`
 - [ ] G157 · Queue of 3 alerts, same topic replaces; a volume HUD may pass in front of a waiting alert, which then returns · `src/animation.rs:975`
 - [ ] G158 · Waiting light breathes .72+.28sin(2pi t/3.2) for 30 s (easing off in the last 2), then stays .72 with no frames; a new waiter restarts it · `src/animation.rs:1683`
@@ -491,13 +492,13 @@ Ticked rows were seen on the Windows CI: `749b59b`, in `notch.txt` (by id) and t
 - [ ] G161 · Rest is 650 ms when heading to bubbles (outer 56 DIP of the pill side) or when waiting rows are out · `src/main.rs:853`
 - [ ] G162 · No hover-open over a bubble or clickable alert, within 700 ms of an alert self-closing, or in "open by click" mode · `src/main.rs:846`
 - [ ] G163 · After clicking a bubble or alert, hover-open stays off until the pointer is 6+ px from the click point (checked from 1.2 s on) · `src/main.rs:898`
-- [ ] G164 · Click on the collapsed pill (expand < .45) opens at once with width +75 and a ripple; that click does nothing else · `src/main.rs:1740`
+- [x] G164 · Click on the collapsed pill (expand < .45) opens at once with width +75 and a ripple; that click does nothing else · `src/main.rs:1740`
 - [ ] G165 · Closes 190 ms after the pointer leaves; never while dragging; 900 ms grace after finishing typing in the timer · `src/main.rs:116`
 - [ ] G166 · Keep open (pin, tray click, menu) is saved; the panel hotkey toggles it open/closed (closing unpins) and unhides the notch · `src/main.rs:299`
 - [ ] G167 · After closing: back to Home tab (if enabled), notifications view and sub-pages reset; mixer stays as it was · `src/main.rs:1071`
 - [ ] G168 · Files dragged over the notch open the Shelf tab (previous tab back if they leave); after a drop it stays 1.5 s, with a ripple · `src/main.rs:399`
 - [ ] G169 · Pointer on a banner or clickable alert freezes its countdown; a click up to 700 ms after it closed still counts · `src/animation.rs:1483`
-- [ ] G170 · Buttons act on mouse down (shelf files and notification cards on up, after drag test); each press makes a ripple at the point and a decaying press value · `src/main.rs:1635`
+- [x] G170 · Buttons act on mouse down (shelf files and notification cards on up, after drag test); each press makes a ripple at the point and a decaying press value · `src/main.rs:1635`
 - [ ] G171 · Wheel: volume ±4% anywhere (HUD if closed), brightness over its slider, notifications 48 DIP, shelf/clipboard 1 item, timer 1 step per notch · `src/main.rs:2146`
 - [ ] G172 · Hotkeys, off by default, no auto-repeat: panel, notifications, copy text, mic, waiting agent (Ctrl+Alt+N/M/T/V/A or a Win variant) · `src/scorciatoia.rs:9`
 - [x] G173 · Inter 4.001 variable embedded (wght 100..900, opsz 14..32); weights 450/550/650 asked but named instances are 100 steps: compare renders; locale it-IT · `src/caratteri.rs:8` · differs: the same Inter, dates and numbers in English (the app is English)
@@ -513,7 +514,7 @@ Ticked rows were seen on the Windows CI: `749b59b`, in `notch.txt` (by id) and t
 - [ ] G183 · Agent logos 64x64 premultiplied BGRA (Claude, Antigravity, OpenAI, Gemini, Copilot, OpenCode, Kilo, Qwen, Cursor, Grok) matched by name substring · `src/loghi.rs:4`
 - [ ] G184 · App icons from the shell at 64 px on a worker thread (pid to exe, file thumbnails), cache 256; fallback rounded square (.26h) in app tint + symbol · `src/iconapp.rs:53`
 - [ ] G185 · Speaker icon by level (slash, none <.34, low <.67, high); output icon guessed from the device name; weather icon from WMO code and day/night · `src/pannelli.rs:98`
-- [ ] G186 · Nothing moving means no frames: a metronome thread (above normal) waits on DCompositionWaitForCompositorClock and posts one coalesced frame message · `src/main.rs:363`
+- [x] G186 · Nothing moving means no frames: a metronome thread (above normal) waits on DCompositionWaitForCompositorClock and posts one coalesced frame message · `src/main.rs:363`
 - [ ] G187 · Ambient motion only: 55 fps (music, timer, mic, breathing light), 14 fps (just a working bubble); full rate while the pointer is inside · `src/animation.rs:1693`
 - [ ] G188 · Power mode Smooth, Saver (about 60 fps, backdrop half rate) or Auto (saver on battery) · `src/main.rs:216`
 - [ ] G189 · Idle 180 ms timer redraws only if a signature of the visible data changed · `src/main.rs:1433`
