@@ -1182,18 +1182,11 @@ fn volume_wheel(notch: &Notch, registro: &Registro, report: &mut Report) {
     point(pill());
     turn(1);
     pause(1200);
-    if look().aperto {
-        report.unseen(
-            "T65",
-            "it opened after the wheel: Windows may have moved the pointer as the bar changed",
-        );
-    } else {
-        report.check(
-            "T65",
-            "the wheel on the pill holds the hover-open off",
-            true,
-        );
-    }
+    report.check(
+        "T65",
+        "the wheel on the pill holds the hover-open off until the pointer moves",
+        !look().aperto,
+    );
     leave();
 }
 

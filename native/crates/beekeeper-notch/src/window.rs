@@ -444,6 +444,9 @@ struct UiState {
     hover_dwell_since: Option<Instant>,
     /// Where the pointer stopped, since the dwell counts.
     fermo: (f32, f32),
+    /// Where the pointer was when the wheel turned over the closed pill: it opens only once the pointer moves on, as
+    /// the volume bar resizes the window, which sends a move of its own.
+    girato: Option<(f32, f32)>,
     /// After a click on a bubble or an alert the panel stays closed until the pointer leaves.
     dalla_bolla: Option<(POINT, Instant)>,
     leave_grace_since: Option<Instant>,
@@ -649,6 +652,7 @@ fn crea(shared: Arc<Shared>, hwnd: HWND, vetro: HWND) -> windows::core::Result<(
         cursor_inside: false,
         hover_dwell_since: None,
         fermo: (0.0, 0.0),
+        girato: None,
         dalla_bolla: None,
         leave_grace_since: None,
         tenuto_fino: None,
@@ -1847,7 +1851,13 @@ impl UiState {
         }
         self.hovered_hit = self.colpito(mx, my);
         // It opens once the pointer stops; not on bubbles and alerts, which are there to be clicked
-        if !self.puo_aprire() {
+        let tenuto = self
+            .girato
+            .is_some_and(|(x, y)| (mx - x).hypot(my - y) <= FERMO);
+        if !tenuto {
+            self.girato = None;
+        }
+        if !self.puo_aprire() || tenuto {
             self.hover_dwell_since = None;
         } else if self.hover_dwell_since.is_none()
             || (mx - self.fermo.0).hypot(my - self.fermo.1) > FERMO
@@ -1859,6 +1869,7 @@ impl UiState {
 
     fn uscito(&mut self) {
         self.cursor_inside = false;
+        self.girato = None;
         self.scorda_bolla();
         self.hover_dwell_since = None;
         if self.drag_mode == DragMode::None {
@@ -2618,6 +2629,7 @@ impl UiState {
     fn gira_volume(&mut self, passo: f32) {
         if !self.expanded_hover {
             self.hover_dwell_since = None;
+            self.girato = Some(self.last_mouse_dip);
             self.motion.trigger_hud(TransientHudKind::Volume, 1.85);
         }
         self.agisci(Action::VolumeStep(passo));
