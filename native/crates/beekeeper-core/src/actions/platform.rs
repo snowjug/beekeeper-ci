@@ -143,6 +143,16 @@ impl Browser {
         }
     }
 
+    /// The name of it in a request's "browser" slot and a card's "openIn".
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Brave => "brave",
+            Self::Chrome => "chrome",
+            Self::Edge => "edge",
+            Self::Firefox => "firefox",
+        }
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Self::Brave => "Brave",

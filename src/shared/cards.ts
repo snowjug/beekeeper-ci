@@ -3,6 +3,7 @@
  * Commands (main process) produce cards, the assistant renderer displays them.
  * Types only - no runtime code - so it is safe to import from any process.
  */
+import type { BrowserId } from './browsers';
 import type { TaskView } from './hive/task';
 
 /** Private things that a task may read (a project folder) or hand on (what was copied, pasted into a window): once it has, what it does next is asked about (see `CommandResult.sensitive`). */
@@ -83,6 +84,8 @@ export interface CardBase {
   sensitive?: boolean;
   /** http(s) URL used by the "Open in browser" button. */
   openUrl?: string;
+  /** The browser that was named: "Open in browser" opens `openUrl` there, not in the default one. */
+  openIn?: BrowserId;
   actions?: CardAction[];
 }
 

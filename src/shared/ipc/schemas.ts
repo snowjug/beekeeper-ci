@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import { LLM_KEY_PATTERN } from '../ai/settings';
 import type { UsageSummary } from '../ai/usage';
+import { BROWSER_IDS } from '../browsers';
 import type { Card } from '../cards';
 import {
   TRANSLATE_CODES,
@@ -154,7 +155,11 @@ export const invokeSchemas = {
     }),
     output: z.void(),
   },
-  'app:openExternal': { input: z.object({ url: z.string().max(2048) }), output: out<boolean>() },
+  // A result card of a request that named a browser opens again in that one.
+  'app:openExternal': {
+    input: z.object({ url: z.string().max(2048), browser: z.enum(BROWSER_IDS).optional() }),
+    output: out<boolean>(),
+  },
   'app:copyText': { input: z.object({ text: z.string().max(100_000) }), output: z.void() },
   'os:openMicSettings': { input: z.void(), output: out<boolean>() },
 

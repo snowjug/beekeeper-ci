@@ -47,17 +47,25 @@ fn spoken(text: &str) -> String {
     }
 }
 
-fn search_card(run: &Run, engine: &str, query: &str, url: &str, copy: Option<&str>) -> Value {
-    run.card(
-        "search",
-        json!({
-            "engine": engine,
-            "query": query,
-            "url": url,
-            "openUrl": url,
-            "copyText": copy,
-        }),
-    )
+fn search_card(
+    run: &Run,
+    engine: &str,
+    query: &str,
+    url: &str,
+    copy: Option<&str>,
+    browser: Option<Browser>,
+) -> Value {
+    let mut fields = json!({
+        "engine": engine,
+        "query": query,
+        "url": url,
+        "openUrl": url,
+        "copyText": copy,
+    });
+    if let Some(browser) = browser {
+        fields["openIn"] = browser.id().into();
+    }
+    run.card("search", fields)
 }
 
 fn searched(card: Value, say: String) -> Outcome {
@@ -184,7 +192,7 @@ fn search_for(
     if named.browser.is_none() && !same_default(slots, url, run) {
         return unvetted(run);
     }
-    let card = search_card(run, engine, query, url, Some(query));
+    let card = search_card(run, engine, query, url, Some(query), named.browser);
     if open(run, named.browser, url) {
         return searched(card, say);
     }
@@ -255,17 +263,18 @@ pub(super) fn open_website(slots: &Value, run: &Run) -> Outcome {
         return kept_if_mine(not_opened(run, &named), &named);
     }
     let title = format!("Opening {host}{}", named.shown);
-    let card = run.card(
-        "status",
-        json!({
-            "tone": "success",
-            "icon": "web",
-            "title": title,
-            "detail": url,
-            "copyText": url,
-            "openUrl": url,
-        }),
-    );
+    let mut fields = json!({
+        "tone": "success",
+        "icon": "web",
+        "title": title,
+        "detail": url,
+        "copyText": url,
+        "openUrl": url,
+    });
+    if let Some(browser) = named.browser {
+        fields["openIn"] = browser.id().into();
+    }
+    let card = run.card("status", fields);
     let opened = Outcome {
         cards: vec![card],
         speech: Some(format!("Opening {host}{}.", named.said)),
@@ -362,6 +371,6 @@ pub(super) fn fallback(query: &str, run: &Run) -> Outcome {
     if !run.platform.open_url(&url) {
         return run.browser_failure();
     }
-    let card = search_card(run, "web", text, &url, None);
+    let card = search_card(run, "web", text, &url, None, None);
     searched(card, format!("Searching the web for {}", spoken(text)))
 }

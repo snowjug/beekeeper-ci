@@ -1352,6 +1352,27 @@ fn no_command_of_a_request_is_lost_or_answered_for_another() {
     assert_eq!(copied, ["copy text 4", "copy text 6"]);
 }
 
+/// "Open in browser" on a card of a request that named a browser opens that one again.
+#[test]
+fn a_result_card_keeps_the_browser_that_was_named() {
+    for (words, browser) in [
+        ("search for cats in firefox", "firefox"),
+        ("play lofi on youtube in brave", "brave"),
+        ("open github.com in edge", "edge"),
+    ] {
+        let fake = Fake::default();
+        let answer = send(&fake, &Kept::default(), words, &json!({}));
+        assert_eq!(answer["cards"][0]["openIn"], browser, "{words}: {answer}");
+    }
+    let answer = send(
+        &Fake::default(),
+        &Kept::default(),
+        "search for cats",
+        &json!({}),
+    );
+    assert!(answer["cards"][0].get("openIn").is_none(), "{answer}");
+}
+
 #[test]
 fn a_shared_verb_hindi_request_opens_each_thing() {
     let both = ["open https://www.youtube.com/", "open https://github.com/"];

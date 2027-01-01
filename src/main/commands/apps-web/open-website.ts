@@ -119,6 +119,7 @@ export const openWebsiteCommand = defineCommand<OpenWebsiteSlots>({
       detail: url,
       copyText: url,
       openUrl: url,
+      ...(browser === undefined ? {} : { openIn: browser }),
     });
     return {
       cards: [card],
