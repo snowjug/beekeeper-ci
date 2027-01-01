@@ -15,6 +15,7 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::ask;
 use crate::circle;
+use crate::cloud;
 use crate::desk::{self, Desk};
 use crate::dictation;
 use crate::doctor;
@@ -139,6 +140,15 @@ pub async fn ipc_slow(
                 shell::set_shortcut(&app, id, accelerator)
             }
             "privacy:clearNotes" => app.state::<Desk>().clear_notes().map(|count| json!(count)),
+            "ai:setKey" => {
+                cloud::set_key(&app, &input)?;
+                Ok(shell::keys_changed(&app, window.label()))
+            }
+            "ai:clearKey" => {
+                cloud::clear_key(&app, &input)?;
+                Ok(shell::keys_changed(&app, window.label()))
+            }
+            "ai:test" => cloud::test(&app, &input),
             "focus:programs" => Ok(focus_mode::programs(&app)),
             "window:openSettings" => preferences::open(&app, input["section"].as_str())
                 .map(|()| Value::Null)
@@ -228,7 +238,7 @@ pub async fn speech_synthesize(
         // A voice asked for grants nothing by itself, as any text can be asked for: only the audio of an answer's voice
         // does, once it is made.
         let mut voicing = bar.then(|| shell.voicing());
-        let spoken = speech::synthesize(&app, &request);
+        let spoken = speech::synthesize(&app, &request, bar);
         if let (Some(voicing), Ok((_, true))) = (voicing.as_mut(), &spoken) {
             voicing.made();
         }
@@ -288,8 +298,14 @@ pub async fn speech_transcribe(
         ),
     };
     latency::reached("heard");
+    // Only the bar's recording may go to Azure Speech, as in the Electron app.
+    let bar = window.label() == shell::ASSISTANT;
     tauri::async_runtime::spawn_blocking(move || {
-        let text = speech::transcribe(&app, &samples, language);
+        let text = if bar {
+            speech::transcribe_bar(&app, &samples, language)
+        } else {
+            speech::transcribe(&app, &samples, language)
+        };
         latency::reached("recognized");
         text
     })
@@ -331,7 +347,7 @@ pub fn ipc(
             log_from_page(role, &input)?;
             Value::Null
         }
-        "settings:get" => settings::view_for(role, &shell.settings(), |_| false),
+        "settings:get" => shell::view_of(&app, role, &shell.settings()),
         "guardian:status" => json!({ "privateSession": shell.private() }),
         "guardian:setPrivate" => {
             let on = input["on"]

@@ -8,32 +8,37 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 
+use crate::cloud_speech::key_address;
 use crate::llm::origin;
 
 /// A key of the Electron app that this app uses, still sealed, and where it may be sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sealed {
-    /// `openai` (Azure) or `llm:<provider>`, as the key store names it.
+    /// `openai` (Azure), `llm:<provider>`, `speech` (Azure Speech) or `elevenlabs`, as the key store names it.
     pub name: String,
     pub address: String,
     pub value: Vec<u8>,
 }
 
-/// The keys of `secrets` that this app uses, each for the origin that the Electron app bound it to, else for the address
-/// that the settings name; none without one.
+/// The keys of `secrets` that this app uses: a model's for the origin that the Electron app bound it to, else for the
+/// address that the settings name, and a speech key for ElevenLabs or Azure Speech's region; none without an address.
 pub fn wanted(secrets: &Value, settings: &Value) -> Vec<Sealed> {
     secrets["entries"]
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(name, _)| *name == "openai" || name.starts_with("llm:"))
         .filter_map(|(name, value)| {
-            let bound = secrets["origins"][name].as_str();
-            let address = bound.or_else(|| address_of(name, settings))?;
-            origin(address)?;
+            let address = if name == "openai" || name.starts_with("llm:") {
+                let bound = secrets["origins"][name].as_str();
+                bound.or_else(|| address_of(name, settings))?.to_string()
+            } else {
+                // The Electron app binds speech keys to no address.
+                key_address(name, settings)?
+            };
+            origin(&address)?;
             Some(Sealed {
                 name: name.clone(),
-                address: address.to_string(),
+                address,
                 value: STANDARD.decode(value.as_str()?).ok()?,
             })
         })
@@ -107,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_keys_of_the_models_are_taken_each_for_its_address() {
+    fn each_key_is_taken_for_its_address() {
         let secrets = json!({ "version": 1,
             "entries": { "openai": "YQ==", "llm:mine": "Yg==", "llm:gone": "Yw==", "speech": "ZA==" },
             "origins": { "openai": "https://old.openai.azure.com" } });

@@ -1,5 +1,5 @@
 /**
- * The Rust app hears with Whisper alone: Vosk only wakes it, and a fallback that stands in can still be chosen.
+ * The Rust app never hears with Vosk, which only wakes it, and a fallback that stands in can still be chosen.
  */
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

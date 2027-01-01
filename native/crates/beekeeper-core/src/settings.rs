@@ -454,16 +454,27 @@ pub fn for_native(mut settings: Value) -> Value {
     settings
 }
 
-/// What the window of `role` is given: the settings window all of it, with the key hints it reads (this app keeps no
-/// keys), every other window the fields that its page reads.
-pub fn view_for(role: &str, settings: &Value, key_saved: impl Fn(&str) -> bool) -> Value {
+/// What the window of `role` is given: the settings window all of it, with the hints of the saved keys, every other
+/// window the fields that its page reads, and whether its keys are saved. `key_hint` gives the masked hint of the key of
+/// a field (`speechKey`), where one is saved.
+pub fn view_for(role: &str, settings: &Value, key_hint: impl Fn(&str) -> Option<String>) -> Value {
     if role == "settings" {
         static SECRETS: LazyLock<Value> = LazyLock::new(|| {
             serde_json::from_str(include_str!("../generated/settings-secrets.json"))
                 .expect("generated/settings-secrets.json is written by gen/generate.mjs")
         });
+        let mut secrets = SECRETS.clone();
+        if let Some(fields) = secrets.as_object_mut() {
+            for (field, hint) in fields.iter_mut() {
+                if hint.is_null()
+                    && let Some(saved) = key_hint(field)
+                {
+                    *hint = Value::String(saved);
+                }
+            }
+        }
         let mut view = settings.clone();
-        view["secrets"] = SECRETS.clone();
+        view["secrets"] = secrets;
         return view;
     }
     let mut view = Map::new();
@@ -482,7 +493,7 @@ pub fn view_for(role: &str, settings: &Value, key_saved: impl Fn(&str) -> bool) 
     if let Some(keys) = VIEWS.keys_saved.get(role) {
         let saved = keys
             .iter()
-            .map(|key| (key.clone(), Value::Bool(key_saved(key))))
+            .map(|key| (key.clone(), Value::Bool(key_hint(key).is_some())))
             .collect();
         view.insert("keysSaved".into(), Value::Object(saved));
     }

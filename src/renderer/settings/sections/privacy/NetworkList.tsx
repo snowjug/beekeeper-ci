@@ -181,6 +181,7 @@ const NATIVE_USES: readonly NetworkUse[] = [
   'Voice model download',
   'Natural voice download',
   'Whisper speech models',
+  'ElevenLabs (optional)',
 ]
   .flatMap((title) =>
     NETWORK_USES.filter((use) => use.title === title).map((use) =>
@@ -194,6 +195,12 @@ const NATIVE_USES: readonly NetworkUse[] = [
     ),
   )
   .concat(
+    {
+      icon: 'cloud',
+      title: 'Azure Speech (optional)',
+      short: 'Sends your voice or reply text to your Azure.',
+      text: 'Only with Settings > AI > "Use Azure Speech" on: your voice goes to your Azure Speech resource when you choose it to hear you, and reply text when you choose it as the assistant voice. Dictation stays on this PC.',
+    },
     {
       icon: 'refresh',
       title: 'Update check',
@@ -229,7 +236,7 @@ export function NetworkList() {
       footer="Everything else happens on this PC."
       more={
         native
-          ? 'Everything else, including speech recognition and your notes, happens on this PC.'
+          ? 'Everything else, including your notes and dictation, happens on this PC.'
           : 'Everything else, including speech recognition, reading text from the screen and your notes, happens on this PC. What a task reads or sees goes only to the model that you chose to plan it: to a model on this PC it stays here.'
       }
     >
