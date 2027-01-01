@@ -544,6 +544,8 @@ pub struct AppData {
     pub heat: Option<[beekeeper_core::panel::Heat; 2]>,
     /// Why the city typed on the forecast page was not saved.
     pub citta_problema: Option<beekeeper_core::panel::CityProblem>,
+    /// The pill as the app builds it (`panel::Snapshot::pill`).
+    pub pillola: Vec<Vec<crate::voci::Pezzo>>,
     pub primo_processo: Option<crate::processi::Processo>,
     /// Luce notturna; None = non si riesce a leggere
     pub notturna: Option<bool>,
@@ -606,6 +608,7 @@ impl Default for AppData {
             processi_tutti: Vec::new(),
             heat: None,
             citta_problema: None,
+            pillola: Vec::new(),
             primo_processo: None,
             notturna: None,
             silenzio: false,

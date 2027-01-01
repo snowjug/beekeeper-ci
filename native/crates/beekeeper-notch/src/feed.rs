@@ -49,6 +49,12 @@ pub fn panel(d: &mut AppData, s: Snapshot) {
     d.picks = s.cards;
     d.heat = s.heat;
     d.citta_problema = s.city_problem;
+    d.pillola = s
+        .pill
+        .iter()
+        .map(Vec::as_slice)
+        .map(crate::voci::dall_app)
+        .collect();
     d.timer.running = s.timer.running;
     d.timer.remaining_secs = s.timer.remaining_secs;
     d.timer.total_secs = s.timer.total_secs;

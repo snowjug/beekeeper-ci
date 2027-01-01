@@ -2,7 +2,10 @@
 //! Cosa sta in primo piano nella pillola, accanto all'ora: lo sceglie chi la usa, nell'ordine che vuole.
 use std::cell::RefCell;
 
-use beekeeper_core::panel::{Card, Pick};
+use beekeeper_core::panel::{
+    Card, Pick,
+    pill::{self, Glyph},
+};
 use serde::{Deserialize, Serialize};
 
 use crate::agenti::{Agente, Quota};
@@ -254,8 +257,37 @@ fn pezzi_agente(a: &Agente, rimasta: bool, nome: bool) -> Vec<Pezzo> {
     v
 }
 
+/// The app's pill (`panel::Snapshot::pill`), built as the original builds it.
+pub fn dall_app(gruppo: &[pill::Piece]) -> Vec<Pezzo> {
+    gruppo
+        .iter()
+        .map(|p| Pezzo {
+            cosa: match &p.glyph {
+                Glyph::Icon(nome) => Cosa::Icona(nome),
+                Glyph::Text(testo) => Cosa::Testo(testo.clone()),
+                Glyph::Ring { outer, inner, left } => {
+                    // The gradient says how much is used, however it is counted, as `Agente::quota` does.
+                    let quota = |q: &pill::Quota| Quota {
+                        arco: q.fill,
+                        tinte: (if *left { q.used * 0.6 } else { 0.0 }, q.used),
+                    };
+                    Cosa::Anello(quota(outer), inner.as_ref().map(quota))
+                }
+            },
+            corpo: p.size,
+            tinta: p.tint,
+            alfa: p.alpha,
+            prima: p.before,
+        })
+        .collect()
+}
+
 /// Le voci scelte, pronte da disegnare. Quelle che ora non hanno niente da dire non lasciano buchi.
 pub fn fila(d: &AppData) -> Vec<Vec<Pezzo>> {
+    // As the app sends it; built here from the cards only where there is none, as on the test bench.
+    if !d.pillola.is_empty() {
+        return d.pillola.clone();
+    }
     let v: Vec<&Card> = d
         .picks
         .iter()
