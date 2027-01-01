@@ -2156,6 +2156,21 @@ impl Renderer {
         self.alfa = base;
     }
 
+    /// "1–3 / 5" beside a column of the mixer that the wheel can move.
+    fn quante(&mut self, sx: f32, dx: f32, y: f32, da: usize, n: usize) {
+        if n <= 3 {
+            return;
+        }
+        self.testo(
+            &format!("{}–{} / {n}", da + 1, da + 3),
+            r(sx, y - 4.0, dx - sx, 16.0),
+            10.5,
+            M,
+            Dx,
+            bianco(T3),
+        );
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn mixer(
         &mut self,
@@ -2176,7 +2191,10 @@ impl Renderer {
             Sx,
             bianco(T2),
         );
-        for (i, dev) in d.audio.devices.iter().take(3).enumerate() {
+        // Every device and app, three at a time (the original shows the first three only)
+        let da = m.mixer_da[0].min(d.audio.devices.len().saturating_sub(3));
+        self.quante(sx + w - 70.0, sx + w, y, da, d.audio.devices.len());
+        for (i, dev) in d.audio.devices.iter().skip(da).take(3).enumerate() {
             let id = [HitId::CcDevice0, HitId::CcDevice1, HitId::CcDevice2][i];
             let q = r(sx, y + 16.0 + 36.0 * i as f32, w, 34.0);
             let h = m.hover[id as usize];
@@ -2264,7 +2282,12 @@ impl Renderer {
                 bianco(T3),
             );
         }
-        for (i, s) in d.audio.sessions.iter().take(3).enumerate() {
+        let da = m.mixer_da[1].min(d.audio.sessions.len().saturating_sub(3));
+        if ok {
+            self.mixer_app_x = ax;
+        }
+        self.quante(dx - 92.0, dx - 22.0, y, da, d.audio.sessions.len());
+        for (i, s) in d.audio.sessions.iter().skip(da).take(3).enumerate() {
             let (im, iv) = [
                 (HitId::CcAppMute0, HitId::CcAppVol0),
                 (HitId::CcAppMute1, HitId::CcAppVol1),

@@ -1958,11 +1958,10 @@ impl UiState {
                         .map(|p| p.0.to_string()),
                     None => {
                         let i = HitId::APP.iter().position(|h| *h == id).unwrap_or(0);
-                        blocca(&self.data)
-                            .audio
-                            .sessions
-                            .get(i)
-                            .map(|s| s.name.clone())
+                        let d = blocca(&self.data);
+                        let v = &d.audio.sessions;
+                        let da = self.motion.mixer_da[1].min(v.len().saturating_sub(3));
+                        v.get(da + i).map(|s| s.name.clone())
                     }
                 };
                 if let Some(nome) = nome {
@@ -2029,7 +2028,10 @@ impl UiState {
             }
             HitId::CcVolMute | HitId::VolMuteBtn => self.agisci(Action::ToggleMute),
             HitId::CcVolSlider => return self.inizia(DragMode::CcVolume, x),
-            HitId::CcMixerToggle => self.mixer_open = !self.mixer_open,
+            HitId::CcMixerToggle => {
+                self.mixer_open = !self.mixer_open;
+                self.motion.mixer_da = [0, 0];
+            }
             HitId::CcBrightSlider => return self.inizia(DragMode::Brightness, x),
             HitId::CcDeviceCycle => {
                 let prossima = {
@@ -2048,11 +2050,12 @@ impl UiState {
                     HitId::CcDevice1 => 1,
                     _ => 2,
                 };
-                let scelta = blocca(&self.data)
-                    .audio
-                    .devices
-                    .get(i)
-                    .map(|d| d.id.clone());
+                let scelta = {
+                    let d = blocca(&self.data);
+                    let v = &d.audio.devices;
+                    let da = self.motion.mixer_da[0].min(v.len().saturating_sub(3));
+                    v.get(da + i).map(|d| d.id.clone())
+                };
                 if let Some(d) = scelta {
                     self.agisci(Action::Output(d));
                 }
@@ -2412,9 +2415,34 @@ impl UiState {
             let v = (blocca(&self.data).brightness.level + tacche * 0.04).clamp(0.0, 1.0);
             self.agisci(Action::Brightness(v));
         } else if !aperto || matches!(self.tab, ActiveTab::ControlCenter | ActiveTab::Media) {
-            self.gira_volume(tacche * 0.04);
+            let lista = aperto && self.mixer_open && self.tab == ActiveTab::ControlCenter;
+            if !(lista && self.scorri_mixer(mx, tacche)) {
+                self.gira_volume(tacche * 0.04);
+            }
         }
         self.ridisegna();
+    }
+
+    /// The wheel over the mixer moves its column of devices or apps when they don't all show; false when they do.
+    fn scorri_mixer(&mut self, x: f32, tacche: f32) -> bool {
+        let app = x >= self.renderer.mixer_app_x;
+        let n = {
+            let d = blocca(&self.data);
+            if app {
+                d.audio.sessions.len()
+            } else {
+                d.audio.devices.len()
+            }
+        };
+        if n <= 3 {
+            return false;
+        }
+        // A touchpad scrolls in fractions of a notch: whole rows only.
+        let totale = self.resto + tacche;
+        self.resto = totale.fract();
+        let da = &mut self.motion.mixer_da[usize::from(app)];
+        *da = (*da).min(n - 3).saturating_add_signed(-(totale.trunc() as isize)).min(n - 3);
+        true
     }
 
     /// The wheel over the closed pill changes the volume; the app samples it while the volume bar shows.

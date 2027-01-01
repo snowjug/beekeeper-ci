@@ -759,6 +759,8 @@ pub struct MotionState {
     pub trascina: bool,
     pub rilascio: Spring,
     pub mixer_t: Spring,
+    /// The first device and app that the mixer's two columns show, moved by the wheel.
+    pub mixer_da: [usize; 2],
     // Value bars + iOS 26 elastic slider swell springs
     pub vol_bar: Spring,
     pub bright_bar: Spring,
@@ -887,6 +889,7 @@ impl MotionState {
             trascina: false,
             rilascio: Spring::molla(0.0, 0.30, 0.9).fine(),
             mixer_t: Spring::new(0.0, 380.0, 29.0).with_precision(0.003, 0.015),
+            mixer_da: [0, 0],
             vol_bar: Spring::new(0.5, 480.0, 34.0).with_precision(0.001, 0.01),
             bright_bar: Spring::new(0.85, 480.0, 34.0).with_precision(0.001, 0.01),
             mic_bar: Spring::new(0.0, 480.0, 34.0).with_precision(0.001, 0.01),
