@@ -342,11 +342,7 @@ fn pack(dib: &[u8]) -> Option<Vec<u8>> {
     // SAFETY: each buffer is given with its length, and the compressor made here is closed.
     unsafe {
         let mut compressor = ptr::null_mut();
-        let made = CreateCompressor(
-            COMPRESS_ALGORITHM_XPRESS_HUFF,
-            ptr::null(),
-            &mut compressor,
-        );
+        let made = CreateCompressor(COMPRESS_ALGORITHM_XPRESS_HUFF, ptr::null(), &mut compressor);
         if made == 0 {
             return None;
         }

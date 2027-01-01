@@ -89,7 +89,12 @@ fn list(clips: &Clips, query: &str, run: &Run) -> Outcome {
     } else {
         "Your clipboard history".to_string()
     };
-    let status = run.status("success", icon, &title, Some(&format!("{items}, newest first.")));
+    let status = run.status(
+        "success",
+        icon,
+        &title,
+        Some(&format!("{items}, newest first.")),
+    );
     let actions = json!([
         { "type": "command", "label": "Copy 1", "text": "copy clipboard item 1" },
         { "type": "command", "label": "Delete 1", "text": "delete clipboard item 1" },

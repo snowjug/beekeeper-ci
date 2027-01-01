@@ -23,10 +23,8 @@ pub const SECRET_FORMATS: [&str; 2] = [
     "Clipboard Viewer Ignore",
 ];
 /// And one whose format of these says 0 (`says_no`).
-pub const SECRET_WHEN_ZERO: [&str; 2] = [
-    "CanIncludeInClipboardHistory",
-    "CanUploadToCloudClipboard",
-];
+pub const SECRET_WHEN_ZERO: [&str; 2] =
+    ["CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"];
 
 /// Whether a format of `SECRET_WHEN_ZERO` says no: its first four bytes are zero, or it cannot be read.
 pub fn says_no(value: Option<&[u8]>) -> bool {

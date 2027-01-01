@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use beekeeper_core::notch::notifications::{
-    Activation, Toast, in_family, manifest_activator, openable, parse_guid,
+    Activation, Link, Toast, in_family, link, manifest_activator, parse_guid,
 };
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::System::Com::{
@@ -77,8 +77,8 @@ impl Drop for Watcher {
 /// start and after each change. Nothing of them is logged or stays on disk. None when the folder cannot be known or the
 /// thread cannot start.
 pub fn watch(changed: impl FnMut(Vec<Toast>) + Send + 'static) -> Option<Watcher> {
-    let folder = PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
-        .join(r"Microsoft\Windows\Notifications");
+    let folder =
+        PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"Microsoft\Windows\Notifications");
     // SAFETY: an event of this process with no name; the pointers may be null.
     let event = unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) };
     if event.is_null() {
@@ -149,9 +149,8 @@ struct Changes(HANDLE);
 impl Changes {
     fn of(folder: &Path) -> Option<Self> {
         let path: Vec<u16> = folder.as_os_str().encode_wide().chain([0]).collect();
-        let what = FILE_NOTIFY_CHANGE_FILE_NAME
-            | FILE_NOTIFY_CHANGE_SIZE
-            | FILE_NOTIFY_CHANGE_LAST_WRITE;
+        let what =
+            FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE;
         // SAFETY: the path ends with a zero and lives through the call.
         let changes = unsafe { FindFirstChangeNotificationW(path.as_ptr(), 0, what) };
         if changes == INVALID_HANDLE_VALUE {
@@ -203,12 +202,19 @@ fn read(folder: &Path, names: &mut HashMap<String, Option<String>>) -> Option<Ve
     Some(toasts)
 }
 
+const COPY: &str = "beekeeper-notifications";
+
+/// Removes a copy that a crash left, also while notifications are off: no words of them stay on the disk.
+pub fn forget_copies() {
+    let _ = std::fs::remove_dir_all(std::env::temp_dir().join(COPY));
+}
+
 /// A copy of the database in %TEMP%, removed when dropped, so the notifications' words do not stay there.
 struct WorkingCopy(PathBuf);
 
 impl WorkingCopy {
     fn of(folder: &Path) -> Option<Self> {
-        let copy = WorkingCopy(std::env::temp_dir().join("beekeeper-notifications"));
+        let copy = WorkingCopy(std::env::temp_dir().join(COPY));
         // What a crash left. A folder that cannot be removed is not used: an old WAL in it would be read with the new
         // database.
         let _ = std::fs::remove_dir_all(&copy.0);
@@ -253,22 +259,27 @@ fn display_name(app_id: &str) -> Option<String> {
     (!name.trim().is_empty()).then_some(name)
 }
 
-/// Does what Windows does on a click, so that the message opens and not only the program: an address is opened, or the
-/// app's notification activator is called with the toast's arguments; failing that, the app is opened. It blocks while
-/// the app answers: call it off the notch's thread. False when nothing worked.
-pub fn open(activation: &Activation) -> bool {
+/// Does what Windows does on a click, so that the message opens and not only the program: an address that only shows
+/// something is opened, one of another kind only after `ask` says yes to it, never one that can run code; or the app's
+/// notification activator is called with the toast's arguments; failing that, the app is opened. It blocks while the app
+/// answers: call it off the notch's thread. False when nothing worked.
+pub fn open(activation: &Activation, ask: &dyn Fn(&str) -> bool) -> bool {
     let _com = Com::new(COINIT_APARTMENTTHREADED);
     // SAFETY: no pointers. The click came to this process, which lets what it opens come to the front.
     unsafe { AllowSetForegroundWindow(ASFW_ANY) };
     let done = if activation.protocol {
-        openable(&activation.arguments) && open_url(&activation.arguments)
+        match link(&activation.arguments) {
+            Link::Open => open_url(&activation.arguments),
+            // A no is an answer: nothing else is opened.
+            Link::Ask => return !ask(&activation.arguments) || open_url(&activation.arguments),
+            Link::Never => false,
+        }
     } else {
         activate(activation)
     };
     // At least the program, which comes to the front when it already runs.
-    done
-        || (item(&activation.app_id).is_some()
-            && open_url(&format!(r"shell:AppsFolder\{}", activation.app_id)))
+    done || (item(&activation.app_id).is_some()
+        && open_url(&format!(r"shell:AppsFolder\{}", activation.app_id)))
 }
 
 /// Calls the app's own activator, as Windows does. Not while Beekeeper runs as administrator, as COM would then start the

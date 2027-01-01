@@ -655,7 +655,12 @@ fn known_folder(id: &GUID) -> Option<PathBuf> {
     let mut path: *mut u16 = std::ptr::null_mut();
     // SAFETY: a known folder's id and a place for its path, freed below.
     let found = unsafe {
-        SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY as u32, std::ptr::null_mut(), &mut path)
+        SHGetKnownFolderPath(
+            id,
+            KF_FLAG_DONT_VERIFY as u32,
+            std::ptr::null_mut(),
+            &mut path,
+        )
     };
     let folder = (found >= 0 && !path.is_null()).then(|| {
         // SAFETY: a nul-terminated path.
@@ -730,7 +735,10 @@ impl Sound {
     fn output(&self) -> Option<String> {
         // SAFETY: live interfaces, each used only once it is there.
         let name = unsafe {
-            let device = self.devices.GetDefaultAudioEndpoint(eRender, eMultimedia).ok()?;
+            let device = self
+                .devices
+                .GetDefaultAudioEndpoint(eRender, eMultimedia)
+                .ok()?;
             let store = device.OpenPropertyStore(STGM_READ).ok()?;
             store.GetValue(&PKEY_Device_FriendlyName).ok()?.to_string()
         };
@@ -915,8 +923,8 @@ fn folders(screenshots: Option<&Path>) -> Vec<(Folder, FolderWatch)> {
         .or_else(|| known_folder(&FOLDERID_Pictures))
         .and_then(|path| FolderWatch::new(path, true));
     let snips = std::env::var_os("LOCALAPPDATA").and_then(|local| {
-        let path = PathBuf::from(local)
-            .join(r"Packages\Microsoft.ScreenSketch_8wekyb3d8bbwe\TempState");
+        let path =
+            PathBuf::from(local).join(r"Packages\Microsoft.ScreenSketch_8wekyb3d8bbwe\TempState");
         FolderWatch::new(path, true)
     });
     [
@@ -979,11 +987,7 @@ struct Watching {
 }
 
 impl Watching {
-    fn new(
-        window: HWND,
-        wanted: Arc<Mutex<Wanted>>,
-        tell: Box<dyn Fn(Told) + Send>,
-    ) -> Watching {
+    fn new(window: HWND, wanted: Arc<Mutex<Wanted>>, tell: Box<dyn Fn(Told) + Send>) -> Watching {
         // SAFETY: a plain struct, for which all zeros is a value.
         let mut filter: DEV_BROADCAST_DEVICEINTERFACE_W = unsafe { std::mem::zeroed() };
         filter.dbcc_size = size_of::<DEV_BROADCAST_DEVICEINTERFACE_W>() as u32;
@@ -998,14 +1002,13 @@ impl Watching {
                 DEVICE_NOTIFY_WINDOW_HANDLE,
             )
         };
-        let power_notes = [GUID_ACDC_POWER_SOURCE, GUID_BATTERY_PERCENTAGE_REMAINING].map(
-            |setting| {
+        let power_notes =
+            [GUID_ACDC_POWER_SOURCE, GUID_BATTERY_PERCENTAGE_REMAINING].map(|setting| {
                 // SAFETY: our window and a setting's id.
                 unsafe {
                     RegisterPowerSettingNotification(window, &setting, DEVICE_NOTIFY_WINDOW_HANDLE)
                 }
-            },
-        );
+            });
         // SAFETY: our window.
         unsafe { AddClipboardFormatListener(window) };
         let screenshot_folder = known_folder(&FOLDERID_Screenshots);

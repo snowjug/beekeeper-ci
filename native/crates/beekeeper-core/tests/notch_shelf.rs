@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use beekeeper_core::notch::shelf::{MAX_ITEMS, Shelf, runs, safe_name, save_virtual};
+use beekeeper_core::notch::shelf::{MAX_ITEMS, Shelf, opens, safe_name, save_virtual};
 
 fn folder(name: &str) -> PathBuf {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
@@ -103,5 +103,16 @@ fn names_from_other_programs_stay_in_the_folder() {
     }
     assert_eq!(safe_name("con.txt"), "_con.txt");
     assert_eq!(safe_name("conto.txt"), "conto.txt");
-    assert!(runs(Path::new("Setup.EXE")) && !runs(Path::new("photo.png")));
+    assert!(opens(Path::new("photo.PNG")) && opens(Path::new("notes.pdf")));
+    // Only what runs nothing opens; everything else is shown in its folder.
+    for name in [
+        "Setup.EXE",
+        "tool.py",
+        "fix.msp",
+        "x.lnk",
+        "page.html",
+        "noextension",
+    ] {
+        assert!(!opens(Path::new(name)), "{name}");
+    }
 }

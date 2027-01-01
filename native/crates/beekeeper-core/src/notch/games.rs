@@ -447,7 +447,10 @@ mod tests {
         ours: false,
         game: false,
     };
-    const GAME: Scene = Scene { game: true, ..VIDEO };
+    const GAME: Scene = Scene {
+        game: true,
+        ..VIDEO
+    };
     const HIDE_GAME: Order = Order::Hide {
         game: true,
         give_keys_back: false,
@@ -465,8 +468,14 @@ mod tests {
 
         assert_eq!(game_name(steam, Some("Elden")), "ELDEN RING");
         let fortnite = r"Z:\x\FortniteClient-Win64-Shipping.exe";
-        assert_eq!(game_name(fortnite, Some("BootstrapPackagedGame")), "Fortnite");
-        assert_eq!(game_name(r"C:\x\cod.exe", Some("Call of Duty")), "Call of Duty");
+        assert_eq!(
+            game_name(fortnite, Some("BootstrapPackagedGame")),
+            "Fortnite"
+        );
+        assert_eq!(
+            game_name(r"C:\x\cod.exe", Some("Call of Duty")),
+            "Call of Duty"
+        );
     }
 
     #[test]
@@ -477,7 +486,11 @@ mod tests {
         played.sample(Some(60.0), Some(82.0));
         let said = played.end(ms(t, 5_040_000)).unwrap();
         assert_eq!(said.detail, "1 h 24 min · GPU max 71° · CPU max 82°");
-        assert!(Playtime::new("Game".into(), t).end(ms(t, 100_000)).is_none());
+        assert!(
+            Playtime::new("Game".into(), t)
+                .end(ms(t, 100_000))
+                .is_none()
+        );
     }
 
     #[test]
@@ -499,7 +512,10 @@ mod tests {
             ..rules
         };
         let mut heat = Heat::default();
-        assert!((0..9).all(|s| heat.sample(&off, Some(99.0), None, ms(t, s * 1000)).is_empty()));
+        assert!((0..9).all(|s| {
+            heat.sample(&off, Some(99.0), None, ms(t, s * 1000))
+                .is_empty()
+        }));
     }
 
     #[test]

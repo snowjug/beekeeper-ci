@@ -923,7 +923,12 @@ fn the_clipboard_history_is_listed_copied_again_searched_and_cleared() {
     send(&fake, &kept, "copy clipboard item 2", &json!({}));
     assert_eq!(*fake.log.borrow(), ["copy again alpha invoice"]);
 
-    let found = send(&fake, &kept, "find invoice in my clipboard history", &json!({}));
+    let found = send(
+        &fake,
+        &kept,
+        "find invoice in my clipboard history",
+        &json!({}),
+    );
     let rows = found["cards"][1]["markdown"].as_str().unwrap();
     assert!(!rows.contains("beta"), "{found}");
     // Item 1 of the search.

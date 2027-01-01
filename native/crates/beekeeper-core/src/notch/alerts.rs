@@ -281,7 +281,10 @@ impl Queue {
         if self.waiting.len() > Self::WAITING {
             // The oldest of the least important goes.
             let least = self.waiting.iter().map(|(a, _)| a.importance()).min();
-            let at = self.waiting.iter().position(|(a, _)| Some(a.importance()) == least);
+            let at = self
+                .waiting
+                .iter()
+                .position(|(a, _)| Some(a.importance()) == least);
             self.waiting.remove(at.unwrap_or(0));
         }
         self.last_id
@@ -310,7 +313,10 @@ impl Queue {
         let shown = self.shown.as_ref().map(|(alert, _)| alert.kind);
         let top = self.waiting.iter().map(|(a, _)| a.importance()).max()?;
         let at = match shown {
-            None => self.waiting.iter().position(|(a, _)| a.importance() == top)?,
+            None => self
+                .waiting
+                .iter()
+                .position(|(a, _)| a.importance() == top)?,
             Some(kind) => self.waiting.iter().position(|(a, _)| {
                 let cuts_in = a.importance() == Importance::Urgent
                     && kind.importance() == Importance::Passing;
@@ -398,7 +404,9 @@ impl Tracks {
     }
 
     pub fn due(&self) -> Option<Instant> {
-        self.settling.as_ref().map(|(_, since)| *since + Self::SETTLE)
+        self.settling
+            .as_ref()
+            .map(|(_, since)| *since + Self::SETTLE)
     }
 }
 
@@ -457,10 +465,20 @@ impl Controllers {
                 .map(|(_, name)| name.clone())
         };
         if let Some(name) = new(now, &before) {
-            return Some(Alert::new(Kind::Controller, "game-controller", name, "Connected"));
+            return Some(Alert::new(
+                Kind::Controller,
+                "game-controller",
+                name,
+                "Connected",
+            ));
         }
         let name = new(&before, now)?;
-        Some(Alert::new(Kind::ControllerGone, "game-controller", name, "Disconnected"))
+        Some(Alert::new(
+            Kind::ControllerGone,
+            "game-controller",
+            name,
+            "Disconnected",
+        ))
     }
 }
 
@@ -533,7 +551,12 @@ impl Privacy {
         }
         let mut alerts = Vec::new();
         for (kind, key, name, before) in [
-            (Kind::Microphone, microphone, &now.microphone, &self.0.microphone),
+            (
+                Kind::Microphone,
+                microphone,
+                &now.microphone,
+                &self.0.microphone,
+            ),
             (Kind::Camera, camera, &now.camera, &self.0.camera),
         ] {
             if let (Some(key), Some(name)) = (key, name)
@@ -584,9 +607,9 @@ pub fn program_name(key: &str) -> String {
 
 pub(crate) fn capitalized(word: &str) -> String {
     let mut letters = word.chars();
-    letters
-        .next()
-        .map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
 }
 
 /// Whether a ConsentStore key is Beekeeper: its own program or helpers, or a web view while its pages record.
@@ -606,7 +629,10 @@ pub fn uses(key: &str, path: &str) -> bool {
         return path == key.replace('#', "\\").to_lowercase();
     }
     // A package "Publisher.App_hash" is installed in "…\WindowsApps\Publisher.App_version_arch__hash\".
-    let package = key.rsplit_once('_').map_or(key, |(name, _)| name).to_lowercase();
+    let package = key
+        .rsplit_once('_')
+        .map_or(key, |(name, _)| name)
+        .to_lowercase();
     !package.is_empty() && path.contains(&format!("\\windowsapps\\{package}_"))
 }
 
@@ -715,16 +741,20 @@ impl Screenshots {
     }
 
     pub fn appeared(&mut self, path: PathBuf, saved: bool, now: Instant) {
-        if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
+        if !path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("png"))
+        {
             return;
         }
         self.copied = self
             .copied
             .filter(|at| now.duration_since(*at) < Self::TOGETHER);
         let keep = !saved
-            && self.file.as_ref().is_some_and(|(_, saved, at)| {
-                *saved && now.duration_since(*at) < Self::TOGETHER
-            });
+            && self
+                .file
+                .as_ref()
+                .is_some_and(|(_, saved, at)| *saved && now.duration_since(*at) < Self::TOGETHER);
         if !keep {
             self.file = Some((path, saved, now));
         }
@@ -733,7 +763,11 @@ impl Screenshots {
     /// When `take` has something.
     pub fn due(&self) -> Option<Instant> {
         let ((_, saved, at), copied) = (self.file.as_ref()?, self.copied?);
-        Some(if *saved { copied.max(*at) } else { *at + Self::FOR_SAVED })
+        Some(if *saved {
+            copied.max(*at)
+        } else {
+            *at + Self::FOR_SAVED
+        })
     }
 
     pub fn take(&mut self, now: Instant) -> Option<Alert> {
@@ -746,7 +780,11 @@ impl Screenshots {
             return None;
         }
         self.said = Some(path.clone());
-        let detail = if saved { "Saved to Pictures" } else { "Click to save" };
+        let detail = if saved {
+            "Saved to Pictures"
+        } else {
+            "Click to save"
+        };
         let alert = Alert::new(Kind::Screenshot, "image", "Screenshot", detail);
         Some(alert.opening(Open::Picture(path)))
     }
@@ -781,7 +819,11 @@ mod tests {
         assert_eq!(queue.wake(), Some(seconds(t, 0.2) + Duration::from_secs(3)));
         queue.push(alert(Kind::GpuHot, "hot"), seconds(t, 0.4));
         assert_eq!(queue.next(room, seconds(t, 0.4)).unwrap().title, "hot");
-        assert_eq!(queue.next(room, seconds(t, 9.0)), None, "the drive is stale");
+        assert_eq!(
+            queue.next(room, seconds(t, 9.0)),
+            None,
+            "the drive is stale"
+        );
     }
 
     #[test]
@@ -803,7 +845,13 @@ mod tests {
         };
         queue.push(alert(Kind::Playtime, "game"), seconds(t, 4.0));
         assert_eq!(queue.next(open, seconds(t, 4.0)), None);
-        assert_eq!(queue.next(Room::default(), seconds(t, 300.0)).unwrap().title, "game");
+        assert_eq!(
+            queue
+                .next(Room::default(), seconds(t, 300.0))
+                .unwrap()
+                .title,
+            "game"
+        );
     }
 
     #[test]
@@ -842,13 +890,28 @@ mod tests {
         let t = Instant::now();
         let mut tracks = Tracks::default();
         assert_eq!(tracks.observe(true, "First", "A", "Spotify", t), None);
-        assert_eq!(tracks.observe(true, "First", "A", "Spotify", seconds(t, 0.6)), None);
-        assert_eq!(tracks.observe(true, "Sec", "", "Spotify", seconds(t, 5.0)), None);
-        assert_eq!(tracks.observe(true, "Second", "", "Spotify", seconds(t, 5.2)), None);
+        assert_eq!(
+            tracks.observe(true, "First", "A", "Spotify", seconds(t, 0.6)),
+            None
+        );
+        assert_eq!(
+            tracks.observe(true, "Sec", "", "Spotify", seconds(t, 5.0)),
+            None
+        );
+        assert_eq!(
+            tracks.observe(true, "Second", "", "Spotify", seconds(t, 5.2)),
+            None
+        );
         assert_eq!(tracks.due(), Some(seconds(t, 5.2) + Tracks::SETTLE));
         let said = tracks.observe(true, "Second", "", "Spotify", seconds(t, 5.8));
-        assert_eq!(said.map(|a| (a.title, a.detail)), Some(("Second".into(), "Spotify".into())));
-        assert_eq!(tracks.observe(false, "Third", "", "", seconds(t, 9.0)), None);
+        assert_eq!(
+            said.map(|a| (a.title, a.detail)),
+            Some(("Second".into(), "Spotify".into()))
+        );
+        assert_eq!(
+            tracks.observe(false, "Third", "", "", seconds(t, 9.0)),
+            None
+        );
     }
 
     #[test]
@@ -905,7 +968,11 @@ mod tests {
         assert_eq!(done[0].detail, "Downloaded · 5 MB");
         assert_eq!(done[0].open, Some(Open::Reveal(path("film.zip"))));
         arrivals.appeared(path("copy.txt"), None, t);
-        assert!(arrivals.check(seconds(t, 30.0), |_| Some((1, false))).is_empty());
+        assert!(
+            arrivals
+                .check(seconds(t, 30.0), |_| Some((1, false)))
+                .is_empty()
+        );
         assert!(!arrivals.waiting(), "given up");
     }
 
@@ -925,7 +992,14 @@ mod tests {
         assert_eq!(said.open, Some(Open::Picture(saved)));
         shots.copied(seconds(t, 20.0));
         shots.appeared(PathBuf::from("/Temp/Snips/b.png"), false, seconds(t, 20.0));
-        assert_eq!(shots.take(seconds(t, 20.5)), None, "the saved one may follow");
-        assert_eq!(shots.take(seconds(t, 20.8)).unwrap().detail, "Click to save");
+        assert_eq!(
+            shots.take(seconds(t, 20.5)),
+            None,
+            "the saved one may follow"
+        );
+        assert_eq!(
+            shots.take(seconds(t, 20.8)).unwrap().detail,
+            "Click to save"
+        );
     }
 }

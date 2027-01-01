@@ -455,7 +455,11 @@ const KNOWN: [(&str, &str, [u8; 3]); 24] = [
     ("firefox", "Firefox", [255, 113, 57]),
     ("msedge", "Edge", [50, 190, 200]),
     ("outlook", "Outlook", [10, 132, 255]),
-    ("microsoft.windowscommunicationsapps", "Mail", [10, 132, 255]),
+    (
+        "microsoft.windowscommunicationsapps",
+        "Mail",
+        [10, 132, 255],
+    ),
     ("teams", "Teams", [98, 100, 167]),
     ("slack", "Slack", [224, 30, 90]),
     ("battle.net", "Battle.net", [0, 174, 255]),
@@ -545,6 +549,28 @@ impl fmt::Debug for Activation {
     }
 }
 
+/// What a click on a notification's address does: kinds that only show something open at once, those that can run code
+/// never, and any other only after a yes that shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Link {
+    Open,
+    Ask,
+    Never,
+}
+
+const SHOWS: [&str; 11] = [
+    "http",
+    "https",
+    "mailto",
+    "ms-settings",
+    "ms-windows-store",
+    "msteams",
+    "slack",
+    "discord",
+    "spotify",
+    "whatsapp",
+    "zoommtg",
+];
 /// Schemes whose addresses can run code, or have been used to.
 const RUNS_CODE: [&str; 15] = [
     "file",
@@ -564,21 +590,28 @@ const RUNS_CODE: [&str; 15] = [
     "mhtml",
 ];
 
-/// Whether a notification's address may be opened: not one that may run code, nor one with characters that could break
-/// out of its handler's command line.
-pub fn openable(address: &str) -> bool {
+/// The rule for a notification's address; one with characters that could break out of its handler's command line never
+/// opens.
+pub fn link(address: &str) -> Link {
     let Some((scheme, rest)) = address.split_once(':') else {
-        return false;
+        return Link::Never;
     };
     // One letter would be a drive.
-    scheme.len() >= 2
+    let formed = scheme.len() >= 2
         && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
         && scheme
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
         && !rest.is_empty()
-        && !address.chars().any(|c| c == '"' || c.is_control())
-        && !RUNS_CODE.contains(&scheme.to_ascii_lowercase().as_str())
+        && !address.chars().any(|c| c == '"' || c.is_control());
+    let scheme = scheme.to_ascii_lowercase();
+    if !formed || RUNS_CODE.contains(&scheme.as_str()) {
+        Link::Never
+    } else if SHOWS.contains(&scheme.as_str()) {
+        Link::Open
+    } else {
+        Link::Ask
+    }
 }
 
 /// A class id as the registry and manifests write it, "{9F4C2855-…}"; not the empty one.
@@ -696,11 +729,7 @@ mod tests {
         assert_eq!(ids(&drops), [2]);
         assert_eq!((ids(center.items()), center.missed()), (vec![2, 1], 1));
         // An older one that comes into Windows' newest 50 later is not new.
-        let drops = center.update(&[
-            toast(2, "a", 1_100),
-            toast(1, "a", 900),
-            toast(0, "a", 500),
-        ]);
+        let drops = center.update(&[toast(2, "a", 1_100), toast(1, "a", 900), toast(0, "a", 500)]);
         assert!(drops.is_empty() && center.missed() == 1);
         center.mark_read();
         let drops = center.update(&[toast(3, "b", 1_200), toast(2, "a", 1_100)]);
@@ -757,27 +786,24 @@ mod tests {
     }
 
     #[test]
-    fn only_addresses_that_run_no_code_open() {
-        for good in [
-            "https://example.com/x",
-            "ms-settings:display",
-            "discord://channels/1/2",
-            "t3code://threads/a/b",
+    fn an_address_opens_at_once_only_when_it_shows_something() {
+        for (address, said) in [
+            ("https://example.com/x", Link::Open),
+            ("ms-settings:display", Link::Open),
+            ("discord://channels/1/2", Link::Open),
+            ("t3code://threads/a/b", Link::Ask),
+            ("steam://run/10", Link::Ask),
+            ("file:///C:/x.exe", Link::Never),
+            ("shell:startup", Link::Never),
+            ("JavaScript:alert(1)", Link::Never),
+            ("ms-msdt:/id x", Link::Never),
+            ("https://a\" --new-window", Link::Never),
+            ("https:", Link::Never),
+            ("dismiss", Link::Never),
+            (r"C:\x.exe", Link::Never),
+            ("", Link::Never),
         ] {
-            assert!(openable(good), "{good}");
-        }
-        for bad in [
-            "",
-            "dismiss",
-            r"C:\x.exe",
-            "file:///C:/x.exe",
-            "shell:startup",
-            "https:",
-            "JavaScript:alert(1)",
-            "ms-msdt:/id x",
-            "https://a\" --new-window",
-        ] {
-            assert!(!openable(bad), "{bad}");
+            assert_eq!(link(address), said, "{address}");
         }
     }
 
@@ -786,7 +812,10 @@ mod tests {
         let app = "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App";
         let packages = [
             ("5319275A.WhatsAppDesktop_2.24.1.0_x64__cv1g1gvanyjgm", true),
-            ("5319275A.WhatsAppDesktop_2.24.1.0_neutral_split.scale-200_cv1g1gvanyjgm", false),
+            (
+                "5319275A.WhatsAppDesktop_2.24.1.0_neutral_split.scale-200_cv1g1gvanyjgm",
+                false,
+            ),
             ("Other.App_1.0.0.0_x64__cv1g1gvanyjgm", false),
         ];
         for (package, ours) in packages {

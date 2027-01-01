@@ -16,34 +16,13 @@ pub const MAX_ITEMS: usize = 30;
 pub const MAX_COPY_BYTES: u64 = 256 * 1024 * 1024;
 /// A copy that is off the shelf stays this long: what received it may still be reading it.
 const COPIES_KEPT: Duration = Duration::from_secs(24 * 3600);
-/// What runs code is shown in its folder rather than opened, so that a click starts nothing by mistake.
-const RUNS: &[&str] = &[
-    "exe",
-    "msi",
-    "bat",
-    "cmd",
-    "com",
-    "scr",
-    "ps1",
-    "vbs",
-    "vbe",
-    "js",
-    "jse",
-    "wsf",
-    "wsh",
-    "hta",
-    "lnk",
-    "url",
-    "reg",
-    "jar",
-    "cpl",
-    "msc",
-    "pif",
-    "appx",
-    "msix",
-    "appinstaller",
-    "scf",
-    "chm",
+/// What a click opens: pictures, sound, video and documents that run nothing. All else, a shortcut too, is shown in its
+/// folder, so that a click never starts anything.
+const OPENS: &[&str] = &[
+    "aac", "avi", "avif", "bmp", "csv", "docx", "epub", "flac", "gif", "heic", "ico", "jpeg",
+    "jpg", "json", "log", "m4a", "m4v", "md", "mkv", "mov", "mp3", "mp4", "odp", "ods", "odt",
+    "ogg", "opus", "pdf", "png", "pptx", "rtf", "tif", "tiff", "txt", "wav", "webm", "webp", "wma",
+    "wmv", "xlsx", "zip",
 ];
 
 /// Whether the shelf takes files (`notch.shelf`).
@@ -51,10 +30,11 @@ pub fn enabled(settings: &Value) -> bool {
     settings["notch"]["shelf"] != false
 }
 
-pub fn runs(path: &Path) -> bool {
+/// Whether a click may open this file; folders open too.
+pub fn opens(path: &Path) -> bool {
     path.extension()
         .map(|extension| extension.to_string_lossy().to_lowercase())
-        .is_some_and(|extension| RUNS.contains(&extension.as_str()))
+        .is_some_and(|extension| OPENS.contains(&extension.as_str()))
 }
 
 /// Where the copies go: `Beekeeper\shelf` in the temporary folder.
@@ -168,11 +148,7 @@ impl Shelf {
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
         let mut state = State::default();
-        for path in paths
-            .into_iter()
-            .filter(|path| !gone(path))
-            .take(MAX_ITEMS)
-        {
+        for path in paths.into_iter().filter(|path| !gone(path)).take(MAX_ITEMS) {
             state.last_id += 1;
             state.items.push(Item::new(state.last_id, path));
         }

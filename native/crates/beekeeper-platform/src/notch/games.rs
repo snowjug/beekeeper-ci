@@ -267,8 +267,8 @@ fn run(
         }
     };
     let style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED;
-    let sensor = hidden_window("BeekeeperNotchEdge", Some(edge), style)
-        .unwrap_or(std::ptr::null_mut());
+    let sensor =
+        hidden_window("BeekeeperNotchEdge", Some(edge), style).unwrap_or(std::ptr::null_mut());
     if !sensor.is_null() {
         // All but invisible, and still met by the pointer.
         // SAFETY: our window.
