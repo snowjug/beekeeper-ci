@@ -34,6 +34,9 @@ use crate::shell::{self, Shell};
 const AGENT: u64 = 1 << 62;
 /// How often the agents are looked at, while they are on.
 const AGENTS_LOOK: Duration = Duration::from_secs(1);
+/// T3 Code's own toast says what the notch says itself, with its buttons: it waits this long for that (LiquidNotch's).
+const T3_APP: &str = "com.t3tools.t3code";
+const T3_HELD: Duration = Duration::from_millis(1600);
 
 struct Extras {
     app: AppHandle,
@@ -59,6 +62,8 @@ struct Extras {
     full_screen: AtomicBool,
     /// The agents' bubbles, while they are watched.
     bubbles: Mutex<Option<Vec<Bubble>>>,
+    /// When the last agent's drop-down showed.
+    agent_alerted: Mutex<Option<Instant>>,
 }
 
 enum AgentAsk {
@@ -110,6 +115,7 @@ pub fn start(app: &AppHandle, notch: &'static Notch) {
         keys: Mutex::default(),
         full_screen: AtomicBool::new(false),
         bubbles: Mutex::new(None),
+        agent_alerted: Mutex::new(None),
     };
     if EXTRAS.set(extras).is_err() {
         return;
@@ -186,9 +192,6 @@ fn say_updated(data: &Path, version: &str) {
 pub fn settings_changed(settings: &Value) {
     let Some(extras) = EXTRAS.get() else { return };
     let notch = &settings["notch"];
-    // Do not disturb (the panel's switch): only the urgent alerts drop.
-    lock(&extras.room).quiet = notch["quiet"] == true;
-    extras.woken.notify_one();
     watch_notifications(extras, notifications::enabled(settings));
     let wanted = Wanted::of(notch);
     let mut alerts = lock(&extras.alerts);
@@ -437,6 +440,7 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
             news += 1;
             let id = AGENT | news;
             lock(&extras.agent_news).insert(id, item.bubble);
+            *lock(&extras.agent_alerted) = Some(Instant::now());
             extras.notch.alert(view::Alert {
                 id,
                 app: format!("logo:{}", item.logo),
@@ -603,9 +607,10 @@ fn arrived(toasts: Vec<Toast>) {
     let Some(extras) = EXTRAS.get() else { return };
     let settings = extras.app.state::<Shell>().settings();
     let screenshots = Wanted::of(&settings["notch"]).screenshots;
-    let quiet = settings["notch"]["quiet"] == true;
+    let quiet = lock(&extras.room).quiet;
     let game = extras.gaming.load(Ordering::Relaxed);
-    let (items, held) = {
+    let t3_watched = lock(&extras.agents).is_some() && lock(&extras.agent_settings).0.t3;
+    let (items, held, t3) = {
         let mut notices = lock(&extras.notifications);
         // Switched off while this read was on its way.
         if notices.watcher.is_none() {
@@ -615,17 +620,50 @@ fn arrived(toasts: Vec<Toast>) {
         let newest_held = new
             .first()
             .is_some_and(|item| quiet || !item.drops(screenshots, game));
+        let t3 = new
+            .first()
+            .filter(|item| !newest_held && t3_watched && item.app_id == T3_APP)
+            .map(|item| item.id);
         let held: HashSet<u64> = if newest_held {
             new.iter().map(|item| item.id).collect()
         } else {
             HashSet::new()
         };
         let items: Vec<_> = notices.center.items().iter().map(notification).collect();
-        (items, held)
+        (items, held, t3)
     };
     if !held.is_empty() {
         let mut first = items.clone();
         for item in first.iter_mut().filter(|item| held.contains(&item.id)) {
+            item.read = true;
+        }
+        extras.notch.notifications(first);
+    }
+    let Some(id) = t3 else {
+        extras.notch.notifications(items);
+        return;
+    };
+    // Kept out for a moment: as it comes in, it drops down.
+    let rest = items.into_iter().filter(|item| item.id != id).collect();
+    extras.notch.notifications(rest);
+    tauri::async_runtime::spawn_blocking(move || {
+        thread::sleep(T3_HELD);
+        show_t3(extras, id);
+    });
+}
+
+/// T3 Code's toast after the wait: it drops down only if the agents showed no drop-down of their own.
+fn show_t3(extras: &Extras, id: u64) {
+    let said = lock(&extras.agent_alerted).is_some_and(|at| at.elapsed() < Duration::from_secs(8));
+    let items: Vec<_> = lock(&extras.notifications)
+        .center
+        .items()
+        .iter()
+        .map(notification)
+        .collect();
+    if said {
+        let mut first = items.clone();
+        for item in first.iter_mut().filter(|item| item.id == id) {
             item.read = true;
         }
         extras.notch.notifications(first);
