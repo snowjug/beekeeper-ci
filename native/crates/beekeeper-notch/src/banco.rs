@@ -1713,13 +1713,14 @@ fn the_glass_draws_each_state_and_swells_for_the_voice() {
             let (picture, size) = grid(&cells, CROP, height);
             save(dir, name, &picture, size);
         }
+        // Before the films, whose size has stopped the pictures after them before.
+        dati::save_pages(dir, &shots, width);
         for (name, films) in [("motion", films()), ("motion2", more_films())] {
             let (soft, frame) = &walls[0];
             let frames = motion(&mut r, soft, frame, width, &films);
             let (picture, size) = grid(&frames, CROP / 2, 255);
             save(dir, name, &picture, size);
         }
-        dati::save_pages(dir, &shots, width);
     }
     assert!(
         covered["voice-listening"] > covered["base"],
