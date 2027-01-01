@@ -96,6 +96,8 @@ describe('Settings > Tools', () => {
     await user.click(screen.getByRole('switch', { name: 'Search my notes' }));
     await user.click(screen.getByRole('switch', { name: 'Summarize documents' }));
     await user.click(screen.getByRole('switch', { name: 'Remember what I copy' }));
+    await user.click(screen.getByRole('switch', { name: 'Organize files and folders' }));
+    await user.click(screen.getByRole('switch', { name: 'Find duplicate files' }));
     expect(h.inputsOf('settings:update')).toEqual([
       { tools: { focus: true } },
       { tools: { routines: true } },
@@ -103,9 +105,11 @@ describe('Settings > Tools', () => {
       { tools: { searchNotes: true } },
       { tools: { summaries: true } },
       { tools: { clipboardHistory: true } },
+      { tools: { fileChanges: true } },
+      { tools: { duplicates: true } },
     ]);
     expect(screen.getByText(/no AI model is given any of it/)).toBeInTheDocument();
-    expect(screen.queryByText(/In a task|[Aa] task can/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/In a task|[Aa] task can|Tasks /)).not.toBeInTheDocument();
     h.stop();
   });
 
