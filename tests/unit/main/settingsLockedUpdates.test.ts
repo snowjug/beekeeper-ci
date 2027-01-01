@@ -209,6 +209,15 @@ describe('the settings that stand for a file that cannot be read', () => {
     'notch.agentsT3',
     'notch.agentsAntigravity',
     'notch.keyFullScreen',
+    'notch.pageHome',
+    'notch.pageMedia',
+    'notch.pageSystem',
+    'notch.pageTimer',
+    'notch.bubbleTimer',
+    'notch.bubbleNotifications',
+    'notch.bubbleShelf',
+    'notch.bubbleFinished',
+    'notch.waitingGlow',
   ];
 
   it('have every setting that is on by default sorted: a setting that is switched on from now on is to be said to be off while the file cannot be read, or to be a convenience that stays', () => {

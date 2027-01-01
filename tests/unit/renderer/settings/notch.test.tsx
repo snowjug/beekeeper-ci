@@ -91,6 +91,7 @@ describe('the Notch page', () => {
 
     await user.click(screen.getByRole('radio', { name: 'Notch' }));
     await user.click(screen.getByRole('radio', { name: 'Crystal' }));
+    await user.click(screen.getByRole('radio', { name: 'Step aside' }));
     await user.selectOptions(monitor, 'pointer');
     const size = screen.getByRole('slider', { name: 'Pill size' });
     fireEvent.change(size, { target: { value: '120' } });
@@ -106,6 +107,7 @@ describe('the Notch page', () => {
     expect(h.inputsOf('settings:update')).toEqual([
       { notch: { shape: 'bezel' } },
       { notch: { glass: 'crystal' } },
+      { notch: { otherWindows: 'stepAside' } },
       { notch: { monitor: 'pointer' } },
       { notch: { pillScale: 120 } },
       { notch: { capturable: true } },

@@ -1143,6 +1143,15 @@
           "default": false,
           "type": "boolean"
         },
+        "otherWindows": {
+          "default": "visible",
+          "type": "string",
+          "enum": [
+            "visible",
+            "stepAside",
+            "desktopOnly"
+          ]
+        },
         "hideInFullscreen": {
           "default": true,
           "type": "boolean"

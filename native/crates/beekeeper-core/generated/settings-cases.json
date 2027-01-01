@@ -252,6 +252,7 @@
         "hour12": false,
         "openOnClick": false,
         "pinned": false,
+        "otherWindows": "visible",
         "hideInFullscreen": true,
         "callFromEdge": true,
         "notifications": false,

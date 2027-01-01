@@ -28,6 +28,8 @@ export const NotchSchema = z.object({
   openOnClick: z.boolean().default(false),
   /** "Keep open", switched on the notch itself. */
   pinned: z.boolean().default(false),
+  /** Stays beside other windows, hides while one is maximized or snapped under it, or shows on the desktop only. */
+  otherWindows: z.enum(['visible', 'stepAside', 'desktopOnly']).default('visible'),
   hideInFullscreen: z.boolean().default(true),
   /** Over a video, pushing the pointer to the top centre brings it back; never over a game. */
   callFromEdge: z.boolean().default(true),

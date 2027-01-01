@@ -37,6 +37,12 @@ const GLASS: readonly SegmentedOption<NotchSettings['glass']>[] = [
   { value: 'crystal', label: 'Crystal' },
 ];
 
+const OTHER_WINDOWS: readonly SegmentedOption<NotchSettings['otherWindows']>[] = [
+  { value: 'visible', label: 'Visible' },
+  { value: 'stepAside', label: 'Step aside' },
+  { value: 'desktopOnly', label: 'Desktop only' },
+];
+
 const FEATURES: readonly SwitchRow[] = [
   {
     key: 'openOnClick',
@@ -372,6 +378,17 @@ export function NotchSection() {
           />
         </SettingRow>
         <ScreenRow />
+        <SettingRow
+          label="With other windows"
+          description="Step aside: hidden while one is maximized or snapped under it. Alerts still drop."
+        >
+          <Segmented
+            label="With other windows"
+            value={notch.otherWindows}
+            options={OTHER_WINDOWS}
+            onChange={(otherWindows) => setNotch('otherWindows', otherWindows)}
+          />
+        </SettingRow>
         {toggle({
           key: 'hour12',
           label: '12-hour clock',
