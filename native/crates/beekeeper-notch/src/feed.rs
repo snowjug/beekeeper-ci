@@ -48,6 +48,14 @@ pub fn panel(d: &mut AppData, s: Snapshot) {
     weather(d, &s.cards, s.forecast);
     d.picks = s.cards;
     d.heat = s.heat;
+    // A new notice is said in the pill, as the original's toast
+    if let Some(notice) = s.notice
+        && notice.id != d.notice_id
+    {
+        d.notice_id = notice.id;
+        d.action_toast = notice.text;
+        d.toast_seq = d.toast_seq.wrapping_add(1);
+    }
     d.citta_problema = s.city_problem;
     d.pillola = s
         .pill

@@ -520,6 +520,8 @@ pub struct AppData {
     pub date_short: String,
     pub action_toast: String,
     pub toast_seq: u64,
+    /// The last notice of the app's that became a toast.
+    pub notice_id: u64,
     pub eventi: Vec<crate::eventi::Evento>,
     pub eventi_seq: u64,
     /// Chi usa adesso microfono e webcam
@@ -592,6 +594,7 @@ impl Default for AppData {
             date_short: String::new(),
             action_toast: String::new(),
             toast_seq: 0,
+            notice_id: 0,
             eventi: Vec::new(),
             eventi_seq: 0,
             in_uso: [None, None],

@@ -50,9 +50,8 @@ const RING_EVERY: Duration = Duration::from_secs(3);
 /// How often the AI agents' files are read, as LiquidNotch reads them, and how often what they say is laid out again.
 const USAGE_EVERY: Duration = Duration::from_secs(5);
 const USAGE_LAID_EVERY: Duration = Duration::from_millis(500);
-/// The ids of this module's drop-downs, a notice's and an AI limit's, told apart by their top bits; they keep clear
-/// of the ids of the notch's other drop-downs (`notch_extras.rs`), which use bits 60 to 62.
-const NOTICE_ALERTS: u64 = 0x0E01 << 48;
+/// The id of the AI limit's drop-down, whose click opens the Agents tab (`notch.rs`), marked by its top bits; they
+/// keep clear of the ids of the notch's other drop-downs (`notch_extras.rs`), which use bits 60 to 62.
 const USAGE_ALERTS: u64 = 0x0E02 << 48;
 
 enum Job {
@@ -150,18 +149,15 @@ fn on_glass(app: &AppHandle, ask: impl FnOnce(&Notch)) -> bool {
     app.state::<Kept>().glass.get().map(ask).is_some()
 }
 
-/// A click on one of this module's drop-downs; false for another's.
+/// A click on this module's drop-down; false for another's.
 pub fn clicked(app: &AppHandle, id: u64) -> bool {
-    match id & (0xFFFF << 48) {
-        NOTICE_ALERTS => true,
-        USAGE_ALERTS => {
-            on_glass(app, |glass| {
-                glass.open(Some(view::Page::Data(Page::Agents)))
-            });
-            true
-        }
-        _ => false,
+    let usage = id & (0xFFFF << 48) == USAGE_ALERTS;
+    if usage {
+        on_glass(app, |glass| {
+            glass.open(Some(view::Page::Data(Page::Agents)))
+        });
     }
+    usage
 }
 
 /// A timer of Beekeeper's fired: the panel shows it done, and a timer or an alarm rings until the notch is opened or
@@ -430,8 +426,7 @@ struct Worker {
     notices: u64,
     /// The AI limits as the glass last had them.
     usage: Vec<view::Usage>,
-    /// The ids of the last notice and AI limit that dropped down.
-    noticed: u64,
+    /// The id of the last AI limit that dropped down.
     warned: u64,
     /// Quiet and Stay awake: as the settings last had them, and as the switches were at that look.
     kept_switches: Option<((bool, bool), (bool, bool))>,
@@ -459,7 +454,6 @@ impl Worker {
             changed: true,
             notices: 0,
             usage: Vec::new(),
-            noticed: 0,
             warned: 0,
             kept_switches: None,
             mic_key: String::new(),
@@ -541,20 +535,9 @@ impl Worker {
         wait
     }
 
-    /// The snapshot, and the drop-downs that a new notice and a new AI limit ask for.
+    /// The snapshot, and the drop-down that a new AI limit asks for. The glass shows a new notice as its toast.
     fn push(&mut self) {
         self.notch.panel(self.snapshot.clone());
-        if let Some(notice) = &self.snapshot.notice
-            && notice.id != self.noticed
-        {
-            self.noticed = notice.id;
-            self.notch.alert(view::Alert {
-                id: NOTICE_ALERTS | notice.id,
-                icon: "info".to_string(),
-                title: notice.text.clone(),
-                ..view::Alert::default()
-            });
-        }
         if let Some(alert) = &self.snapshot.usage_alert
             && alert.id != self.warned
         {
@@ -954,8 +937,15 @@ impl Worker {
             }
             Action::DoNotDisturb(on) => quiet::switches().set_do_not_disturb(on),
             Action::StayAwake(on) => note("stay awake", quiet::switches().set_stay_awake(on)),
-            Action::Screenshot => note("snip", quiet::snip()),
-            Action::TaskManager => note("task manager", quiet::task_manager()),
+            // A tile closes the panel; the pill then says it, as LiquidNotch.
+            Action::Screenshot => {
+                self.say("Screen capture".to_string());
+                note("snip", quiet::snip());
+            }
+            Action::TaskManager => {
+                self.say("Task Manager".to_string());
+                note("task manager", quiet::task_manager());
+            }
             Action::CloseProgram(name) => {
                 self.confirm(format!("Close {name}?"), "Close", move |platform| {
                     programs::close(platform, &name).map(|_| ())
