@@ -325,6 +325,7 @@ pub(super) fn show_panel(slots: &Value, run: &Run) -> Outcome {
         Some("media") => (Page::Media, "Media"),
         Some("system") => (Page::System, "System"),
         Some("timer") => (Page::Timer, "Timer"),
+        Some("agents") => (Page::Agents, "AI agents"),
         _ => (Page::Home, "Home"),
     };
     // Esc, "stop" or a newer request ended this one: nothing more is done for it.

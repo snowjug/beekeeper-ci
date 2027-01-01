@@ -7,11 +7,14 @@ use super::cards::{
     Weather, battery_icon, battery_tint, chip, degrees, heat, megabits, memory_load, percent,
     share_of, sky_icon,
 };
+use super::limits::{AgentUsage, UsageWindow};
 use super::{Pick, Sensors, tint};
 
 /// The size of its text; a chip's name is smaller.
 pub const SIZE: f32 = 14.5;
 const LABEL: f32 = 0.70;
+/// The AI pick's double ring.
+const RING: f32 = 23.0;
 
 /// The picks of a new install, and the most that stay.
 pub const DEFAULT_PICKS: [Pick; 3] = [Pick::GpuTemp, Pick::CpuTemp, Pick::Weather];
@@ -22,6 +25,20 @@ pub enum Glyph {
     /// A Phosphor icon by its name; one that ends in "!" is its bold stroke alone, for small signs.
     Icon(&'static str),
     Text(String),
+    /// An AI agent's quota as a double ring: the counting window outside, the second one inside. With `left`, the
+    /// rings are filled with what is left.
+    Ring {
+        outer: Quota,
+        inner: Option<Quota>,
+        left: bool,
+    },
+}
+
+/// One ring of a quota: how much of it is filled, and the share used, which colours it; both 0..=1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Quota {
+    pub fill: f32,
+    pub used: f32,
 }
 
 /// One icon or text, with the space that parts it from the one before it.
@@ -87,11 +104,13 @@ pub fn possible(pick: Pick, sensors: &Sensors) -> bool {
 }
 
 /// The groups of pieces of the picks, in the person's order: what has nothing to say now leaves no gap, and a chip's two
-/// picks side by side name it once. Temperatures are in °F with `fahrenheit`.
+/// picks side by side name it once. The AI pick has a group for each agent of `agents` that it shows. Temperatures are
+/// in °F with `fahrenheit`.
 pub fn pill<'a>(
     picks: &[Pick],
     sensors: &Sensors,
     weather: impl Into<Weather<'a>>,
+    agents: &[AgentUsage],
     today: NaiveDate,
     fahrenheit: bool,
 ) -> Vec<Vec<Piece>> {
@@ -108,9 +127,13 @@ pub fn pill<'a>(
     if sensors.cpu_temp_c.is_none() && picks.contains(&Pick::CpuLoad) {
         picks.retain(|&pick| pick != Pick::CpuTemp);
     }
-    picks.retain(|&pick| ready(pick, sensors, weather));
+    picks.retain(|&pick| pick == Pick::AiUsage || ready(pick, sensors, weather));
     let mut groups: Vec<Vec<Piece>> = Vec::new();
     for (i, &pick) in picks.iter().enumerate() {
+        if pick == Pick::AiUsage {
+            groups.extend(agent_groups(agents));
+            continue;
+        }
         let mut pieces = pieces(pick, sensors, weather, today, fahrenheit);
         let twin = i > 0 && chip(picks[i - 1]) == chip(pick);
         match groups.last_mut() {
@@ -126,6 +149,54 @@ pub fn pill<'a>(
         }
     }
     groups
+}
+
+/// Each agent that the AI pick shows, as its rings (the session outside, the week inside) and the number that counts
+/// now, named when there are two or more.
+fn agent_groups(agents: &[AgentUsage]) -> Vec<Vec<Piece>> {
+    let shown: Vec<&AgentUsage> = agents.iter().filter(|agent| agent.shown).collect();
+    let named = shown.len() > 1;
+    shown
+        .into_iter()
+        .filter_map(|agent| {
+            let counting = agent.windows.get(agent.counting)?;
+            let quota = |window: &UsageWindow| Quota {
+                fill: window.fill,
+                used: window.used,
+            };
+            let mut pieces = Vec::new();
+            if named {
+                let name = if agent.group.is_empty() {
+                    &agent.name
+                } else {
+                    &agent.group
+                };
+                pieces.push(label(name));
+            }
+            pieces.push(Piece {
+                glyph: Glyph::Ring {
+                    outer: quota(counting),
+                    inner: agent.windows.get(1).map(quota),
+                    left: agent.left,
+                },
+                size: RING,
+                tint: tint::WHITE,
+                alpha: 1.0,
+                before: 5.0,
+            });
+            let used = (counting.used * 100.0).round() as i32;
+            let colour = if used >= 80 {
+                tint::quota(used)
+            } else {
+                tint::WHITE
+            };
+            pieces.push(Piece {
+                before: 5.0,
+                ..number(counting.number.clone(), colour)
+            });
+            Some(pieces)
+        })
+        .collect()
 }
 
 /// Whether there is something to write now.

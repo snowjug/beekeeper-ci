@@ -123,6 +123,7 @@ fn page(page: &str) -> Read {
         "media" | "music" | "now playing" | "gaana" => "media",
         "system" | "system monitor" => "system",
         "timer" => "timer",
+        "agents" | "ai agents" | "ai limits" | "agent limits" => "agents",
         _ => "home",
     };
     ("show-panel", json!({ "page": page }))
@@ -389,7 +390,7 @@ macro_rules! look {
 
 // "show my timer" lists the timers, "open control panel" is Windows' own and "open music" opens a player.
 patterns! {
-    PAGE_NAMED = concat!("^", show!(), " ", my!(), r"(quick controls|controls|media|music|now playing|system monitor|system|timer) (?:page|panel|tab|view|screen)$");
+    PAGE_NAMED = concat!("^", show!(), " ", my!(), r"(quick controls|controls|media|music|now playing|system monitor|system|timer|ai agents|agents|ai limits|agent limits) (?:page|panel|tab|view|screen)$");
     HOME_PAGE = concat!(r"^(?:", look!(), " ", my!(), r"home(?: (?:page|panel|tab|view|screen))?|open ", my!(), r"home (?:panel|tab|view))$");
     PANEL = concat!("^", show!(), " ", my!(), r"(?:notch|panel|notch panel|beekeeper panel)$");
     CONTROLS = concat!("^", show!(), " ", my!(), r"(?:quick )?controls$");
@@ -397,7 +398,7 @@ patterns! {
     MEDIA = concat!(r"^(?:", look!(), " ", my!(), r"(?:music|media|now playing|media controls|music controls|what(?:'s| is) playing|current song)|open ", my!(), r"(?:media|media controls|music controls|now playing))$");
     TIMER = concat!(r"^(?:open|bring up|pull up) ", my!(), "timer$");
     SYSTEM_PAGE = r"^open (?:the )?system$";
-    GO_TO_PAGE = concat!("^go to ", my!(), r"(quick controls|controls|system monitor|system|timer) (?:page|tab|view)$");
+    GO_TO_PAGE = concat!("^go to ", my!(), r"(quick controls|controls|system monitor|system|timer|ai agents|agents|ai limits) (?:page|tab|view)$");
 }
 
 fn pages(text: &str) -> Option<Read> {
@@ -1155,7 +1156,7 @@ patterns! {
     KA_SPEED = concat!("^", mera!(), r"(?:network|internet|net|download|upload)(?: ka)? speed(?: kya| kitna)?(?: hai)?(?: batao| dikhao)?$");
     KITNA_WATT = concat!("^", mera!(), r"gpu kitna watt (?:le|use kar) raha(?: hai)?$");
     PAGE_DIKHAO = concat!("^", mera!(), r"(media|system monitor|system|quick controls|controls|home|panel|notch)(?: wala)?(?: (?:page|tab))? (?:dikhao|kholo)$");
-    NAMED_PAGE = concat!("^", mera!(), r"(system|timer|music|gaana)(?: wala)? (?:page|tab) (?:dikhao|kholo)$");
+    NAMED_PAGE = concat!("^", mera!(), r"(system|timer|music|gaana|ai agents|agents|ai limits)(?: wala)? (?:page|tab) (?:dikhao|kholo)$");
     MUSIC_DIKHAO = concat!("^", mera!(), r"(music|gaana) dikhao$");
     TIMER_KHOLO = concat!("^", mera!(), r"(timer) kholo$");
     DEVICE_PE = concat!(r"^(?:(?:awaaz|audio|sound|output)(?: ko)? )?", hindi_device!(), r" (?:pe|mein) (?:switch karo|switch|karo|chalao|bhejo|lagao|daalo)$");

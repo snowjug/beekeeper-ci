@@ -14,6 +14,7 @@ pub mod keys;
 pub mod llm_server;
 mod model;
 mod model_log;
+pub mod notch;
 pub mod ocr;
 pub mod panel;
 pub mod parse;

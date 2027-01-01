@@ -269,6 +269,13 @@ files, undoing that and removing duplicate files work as the paragraphs on those
 undo in `file-changes.json` of its data folder (copied once from the app's), and without Guardian's audit log, which this
 app does not keep. No task (there are none) is told of anything these tools read.
 
+Its notch panel (Windows) can show how much of your AI agents' usage limits is left. For that it reads only files that
+T3 Code, Claude Code and Codex already keep on this PC: T3 Code's provider caches and, while its engine runs, which of
+its agents are at work; the cached usage in Claude Code's `.claude.json`; and the end of Codex's latest session logs
+(`CLAUDE_CONFIG_DIR` and `CODEX_HOME` are followed). Of these files it takes only the limits and who is at work, which
+it keeps in memory: nothing of your accounts, tokens or conversations, nothing sent anywhere, nothing given to a language
+model. It reads them only while they are shown or the 90% alert is on, and ignores readings older than seven days.
+
 ## What can use the network
 
 | Feature                                     | Service                                                                                                                                                                      | What is sent                                                                                                                                                                                                                                                                                                                                                                                                                                               | When                                                                                                                                                              |

@@ -42,19 +42,38 @@ pub fn share(percent: u32) -> [u8; 3] {
     if percent >= 90 { ORANGE } else { WHITE }
 }
 
+/// The colour of an AI quota by the percent used (`theme.rs`): green, then yellow, then coral.
+pub fn quota(used: i32) -> [u8; 3] {
+    blend(
+        used,
+        &[
+            (0, GREEN),
+            (45, [206, 228, 170]),
+            (65, YELLOW),
+            (82, [255, 184, 122]),
+            (96, [246, 128, 114]),
+        ],
+    )
+}
+
 fn temperature(celsius: i32) -> [u8; 3] {
-    let (coolest, colour) = TEMPERATURES[0];
-    if celsius <= coolest {
+    blend(celsius, &TEMPERATURES)
+}
+
+/// The colour at `at` of a scale of colours in the order of their points.
+fn blend(at: i32, scale: &[(i32, [u8; 3])]) -> [u8; 3] {
+    let (first, colour) = scale[0];
+    if at <= first {
         return colour;
     }
-    for pair in TEMPERATURES.windows(2) {
+    for pair in scale.windows(2) {
         let ((from, a), (to, b)) = (pair[0], pair[1]);
-        if celsius <= to {
-            let k = (celsius - from) as f32 / (to - from) as f32;
+        if at <= to {
+            let k = (at - from) as f32 / (to - from) as f32;
             return std::array::from_fn(|i| {
                 (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * k).round() as u8
             });
         }
     }
-    TEMPERATURES[TEMPERATURES.len() - 1].1
+    scale[scale.len() - 1].1
 }

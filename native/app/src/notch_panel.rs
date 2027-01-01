@@ -10,12 +10,14 @@ use std::time::{Duration, Instant};
 use beekeeper_core::actions::{Platform, SystemError, TimerKind, TimerRecord};
 use beekeeper_core::panel::cards::{History, WeatherNow};
 use beekeeper_core::panel::downloads;
+use beekeeper_core::panel::limits::{self, Agent, Alerts, UsageAlert, Use};
 use beekeeper_core::panel::timer::{self, Dial};
 use beekeeper_core::panel::weather::{self, PanelWeather};
 use beekeeper_core::panel::{
-    Action, CityProblem, Controls, Forecast, Notice, Page, Panel, Pick, Sensors, Snapshot, System,
-    cards, log, pill,
+    Action, Card, CityProblem, Controls, Forecast, Notice, Page, Panel, Pick, Sensors, Snapshot,
+    System, cards, log, pill,
 };
+use beekeeper_platform::panel::limits::{Places, Reader};
 use beekeeper_platform::panel::mixer::Mixer;
 use beekeeper_platform::panel::player::Player;
 use beekeeper_platform::panel::{PanelUi, programs, quiet};
@@ -43,6 +45,9 @@ const WEATHER_TIMEOUT_MS: u64 = 7000;
 const WEATHER_LOOK: Duration = Duration::from_secs(5);
 const RING_FOR: Duration = Duration::from_secs(60);
 const RING_EVERY: Duration = Duration::from_secs(3);
+/// How often the AI agents' files are read, as LiquidNotch reads them, and how often what they say is laid out again.
+const USAGE_EVERY: Duration = Duration::from_secs(5);
+const USAGE_LAID_EVERY: Duration = Duration::from_millis(500);
 
 enum Job {
     Act(Action),
@@ -78,6 +83,15 @@ struct Kept {
     glass_ui: OnceLock<GlassUi>,
     /// Goes up to start a ring, and again to stop it.
     rings: AtomicU64,
+    usage: Mutex<Usage>,
+}
+
+/// The AI agents' limits as last read. They stay on this PC: they go to the glass and nowhere else.
+#[derive(Default)]
+struct Usage {
+    agents: Vec<Agent>,
+    uses: Vec<Use>,
+    alert: Option<UsageAlert>,
 }
 
 type GlassUi = Box<dyn Fn(PanelUi) -> bool + Send + Sync>;
@@ -100,6 +114,7 @@ pub fn new(app: &AppHandle) -> Arc<dyn Panel> {
         city_problem: Mutex::default(),
         glass_ui: OnceLock::new(),
         rings: AtomicU64::new(0),
+        usage: Mutex::default(),
     });
     let ui = app.clone();
     app.state::<SystemPlatform>()
@@ -161,14 +176,21 @@ pub fn run(app: &AppHandle, show: impl Fn(Snapshot) + Send + 'static) {
         return;
     };
     let weather = app.clone();
+    let usage = app.clone();
     let app = app.clone();
+    let (opened, opens) = mpsc::channel();
     let spawned = std::thread::Builder::new()
         .name("panel".into())
-        .spawn(move || Worker::new(app, show).serve(&jobs))
+        .spawn(move || Worker::new(app, show, opened).serve(&jobs))
         .and_then(|_| {
             std::thread::Builder::new()
                 .name("panel-weather".into())
                 .spawn(move || read_weather(&weather))
+        })
+        .and_then(|_| {
+            std::thread::Builder::new()
+                .name("panel-usage".into())
+                .spawn(move || read_usage(&usage, &opens))
         });
     if let Err(error) = spawned {
         log::why("panel", &format!("it could not start: {error}"));
@@ -205,6 +227,55 @@ fn picks(settings: &Value) -> Vec<Pick> {
             pill::tidy(&named)
         },
     )
+}
+
+/// The agent pinned in the AI pick; "" leaves it to those in use.
+fn pinned_agent(settings: &Value) -> &str {
+    settings["notch"]["aiAgent"].as_str().unwrap_or_default()
+}
+
+/// Whether the AI limits say what is left, as LiquidNotch does unless told to say what is used.
+fn ai_left(settings: &Value) -> bool {
+    settings["notch"]["aiLeft"] != false
+}
+
+/// Reads the AI agents' limits every 5 s while they are shown (the AI pick, or the open panel) or their alert is on, and
+/// at once when the panel opens or closes, as `opens` says.
+fn read_usage(app: &AppHandle, opens: &Receiver<bool>) {
+    let mut reader = Reader::new(Places::of_this_user());
+    let mut alerts = Alerts::default();
+    let mut open = false;
+    loop {
+        let settings = app.state::<Shell>().settings();
+        let picked = picks(&settings).contains(&Pick::AiUsage);
+        let alerting = settings["notch"]["alertAiLimits"] != false;
+        if picked || open || alerting {
+            let now = Utc::now().timestamp();
+            let agents = reader.agents(now);
+            let uses = if picked { reader.uses() } else { Vec::new() };
+            // Noted also while the alert is off, so that what is seen then is not announced later.
+            let alert = alerts
+                .check(&agents, ai_left(&settings), now)
+                .filter(|_| alerting);
+            let kept = app.state::<Kept>();
+            let mut usage = lock(&kept.usage);
+            usage.agents = agents;
+            usage.uses = uses;
+            if alert.is_some() {
+                usage.alert = alert;
+            }
+        } else {
+            let kept = app.state::<Kept>();
+            let mut usage = lock(&kept.usage);
+            usage.agents.clear();
+            usage.uses.clear();
+        }
+        match opens.recv_timeout(USAGE_EVERY) {
+            Ok(now_open) => open = now_open,
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+    }
 }
 
 fn read_weather(app: &AppHandle) {
@@ -262,15 +333,21 @@ struct Looked {
     night_light: Option<Instant>,
     programs: Option<Instant>,
     downloads: Option<Instant>,
+    usage: Option<Instant>,
 }
 
 struct Worker<S> {
     app: AppHandle,
     show: S,
+    /// Tells the reader of the AI limits that the panel opened or closed.
+    opened: Sender<bool>,
     mixer: Mixer,
     player: Player,
     history: History,
     sensors: Sensors,
+    /// The cards of this PC and the AI pick's, which `lay_cards` puts together.
+    pc_cards: Vec<Card>,
+    ai_card: Option<Card>,
     page: Option<Page>,
     settings: Value,
     looked: Looked,
@@ -285,14 +362,17 @@ struct Worker<S> {
 }
 
 impl<S: Fn(Snapshot)> Worker<S> {
-    fn new(app: AppHandle, show: S) -> Self {
+    fn new(app: AppHandle, show: S, opened: Sender<bool>) -> Self {
         Worker {
             app,
             show,
+            opened,
             mixer: Mixer::new(),
             player: Player::new(),
             history: History::default(),
             sensors: Sensors::default(),
+            pc_cards: Vec::new(),
+            ai_card: None,
             page: None,
             settings: Value::Null,
             looked: Looked::default(),
@@ -341,6 +421,7 @@ impl<S: Fn(Snapshot)> Worker<S> {
     /// A page that opens shows what is true now, not what was read when it was last open.
     fn open(&mut self, page: Option<Page>) {
         self.page = page;
+        let _ = self.opened.send(page.is_some());
         self.looked = Looked {
             settings: self.looked.settings,
             ..Looked::default()
@@ -360,6 +441,7 @@ impl<S: Fn(Snapshot)> Worker<S> {
         let mut wait = IDLE;
         self.media();
         wait = wait.min(self.sound());
+        self.usage();
         self.pc();
         self.timer();
         self.downloads();
@@ -487,6 +569,7 @@ impl<S: Fn(Snapshot)> Worker<S> {
         let picks = picks(&self.settings);
         // The header of every page shows the temperatures.
         if self.page.is_none() && picks.is_empty() {
+            self.pc_cards.clear();
             if !self.snapshot.cards.is_empty() || !self.snapshot.pill.is_empty() {
                 self.snapshot.cards.clear();
                 self.snapshot.pill.clear();
@@ -503,7 +586,7 @@ impl<S: Fn(Snapshot)> Worker<S> {
             None => cards::Weather::NoCity,
         };
         let (today, fahrenheit) = (Local::now().date_naive(), fahrenheit(&self.settings));
-        let cards = cards::cards(
+        self.pc_cards = cards::cards(
             &picks,
             &self.sensors,
             &self.history,
@@ -511,15 +594,21 @@ impl<S: Fn(Snapshot)> Worker<S> {
             today,
             fahrenheit,
         );
-        let pill = pill::pill(&picks, &self.sensors, weather, today, fahrenheit);
+        let pill = pill::pill(
+            &picks,
+            &self.sensors,
+            weather,
+            &self.snapshot.agents,
+            today,
+            fahrenheit,
+        );
         let heat = Some(cards::heat(&self.sensors, fahrenheit));
-        if cards != self.snapshot.cards || pill != self.snapshot.pill || heat != self.snapshot.heat
-        {
-            self.snapshot.cards = cards;
+        if pill != self.snapshot.pill || heat != self.snapshot.heat {
             self.snapshot.pill = pill;
             self.snapshot.heat = heat;
             self.changed = true;
         }
+        self.lay_cards(&picks);
         if self.page == Some(Page::System) {
             let mut system = self.snapshot.system.clone().unwrap_or_default();
             system.sensors = self.sensors.clone();
@@ -537,6 +626,49 @@ impl<S: Fn(Snapshot)> Worker<S> {
                 self.snapshot.system = Some(system);
                 self.changed = true;
             }
+        }
+    }
+
+    /// The picks' cards: those of this PC, with the AI pick's where it stands.
+    fn lay_cards(&mut self, picks: &[Pick]) {
+        let mut cards = self.pc_cards.clone();
+        if let Some(card) = &self.ai_card {
+            limits::place(&mut cards, picks, card.clone());
+        }
+        if cards != self.snapshot.cards {
+            self.snapshot.cards = cards;
+            self.changed = true;
+        }
+    }
+
+    /// The AI agents for the Agents page and the AI pick, as the reader last read them.
+    fn usage(&mut self) {
+        if !due(&mut self.looked.usage, USAGE_LAID_EVERY) {
+            return;
+        }
+        let picks = picks(&self.settings);
+        let left = ai_left(&self.settings);
+        let now = Utc::now().timestamp();
+        let (page, card, alert) = {
+            let kept = self.app.state::<Kept>();
+            let usage = lock(&kept.usage);
+            let shown = if picks.contains(&Pick::AiUsage) {
+                let pinned = pinned_agent(&self.settings);
+                limits::shown(&usage.agents, pinned, &usage.uses, now)
+            } else {
+                Vec::new()
+            };
+            let page = limits::page(&usage.agents, &shown, left, now);
+            (page, limits::card(&shown, left, now), usage.alert.clone())
+        };
+        if page != self.snapshot.agents || alert != self.snapshot.usage_alert {
+            self.snapshot.agents = page;
+            self.snapshot.usage_alert = alert;
+            self.changed = true;
+        }
+        if card != self.ai_card {
+            self.ai_card = card;
+            self.lay_cards(&picks);
         }
     }
 
@@ -589,6 +721,8 @@ impl<S: Fn(Snapshot)> Worker<S> {
         let action = match action {
             // A setting of the person's own, which read-only mode leaves them to change, as Settings does.
             Action::SetCity(city) => return self.set_city(city),
+            // Only which agent the AI pick shows.
+            Action::PinAgent(key) => return self.pin_agent(&key),
             // Only which programs the list shows.
             Action::SortPrograms { by_memory } => {
                 self.by_memory = by_memory;
@@ -691,6 +825,28 @@ impl<S: Fn(Snapshot)> Worker<S> {
         if changed {
             desk.changed();
         }
+    }
+
+    /// Pins the agent in the AI pick, or frees the pinned one; the pick is put in when it is not there.
+    fn pin_agent(&mut self, key: &str) {
+        let mut settings = self.app.state::<Shell>().settings();
+        let mut kept = picks(&settings);
+        let pinned = limits::pin(&mut kept, pinned_agent(&settings), key);
+        let names: Vec<&str> = kept.iter().map(|pick| pick.name()).collect();
+        let patch = json!({ "notch": { "aiAgent": pinned, "picks": names } });
+        if let Err(error) = shell::change_settings(&self.app, SETTINGS, &patch) {
+            log::why(
+                "settings",
+                &format!("the AI agent could not be pinned: {error}"),
+            );
+            return;
+        }
+        // Shown at once: the settings are applied on the main thread a moment later.
+        settings["notch"]["aiAgent"] = patch["notch"]["aiAgent"].clone();
+        settings["notch"]["picks"] = patch["notch"]["picks"].clone();
+        self.settings = settings;
+        self.looked.settings = Some(Instant::now());
+        self.looked.usage = None;
     }
 
     /// Saved when Open-Meteo knows it; the weather is read for it at the next look.

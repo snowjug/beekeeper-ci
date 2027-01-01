@@ -5,6 +5,7 @@
 pub mod art;
 pub mod cards;
 pub mod downloads;
+pub mod limits;
 pub mod log;
 pub mod lyrics;
 pub mod pill;
@@ -26,6 +27,8 @@ pub enum Page {
     Media,
     System,
     Timer,
+    /// The AI agents' limits; its tab shows only while there are some (`Snapshot::agents`).
+    Agents,
 }
 
 /// What the app tells the glass. A section of a page that is not open is None: it is not sampled.
@@ -50,6 +53,10 @@ pub struct Snapshot {
     pub city_problem: Option<CityProblem>,
     /// A line to show for a moment, as when a click could not be done.
     pub notice: Option<Notice>,
+    /// The AI agents' limits, for the Agents page (its first six) and the AI pick's rings; empty with none read.
+    pub agents: Vec<limits::AgentUsage>,
+    /// The last window to pass 90% used, for the drop-down: one with a new `id` drops, and a click opens Agents.
+    pub usage_alert: Option<limits::UsageAlert>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -432,6 +439,8 @@ pub enum Action {
     SetCity(String),
     /// The notch's page of the settings, as from a pill with no picks.
     OpenSettings,
+    /// A click on an agent's card, by its `limits::AgentUsage::key`: pinned in the AI pick, or freed when it was.
+    PinAgent(String),
 }
 
 /// What the glass calls. Called on the notch's own thread: each returns at once and does its work elsewhere.

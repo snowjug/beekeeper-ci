@@ -273,8 +273,8 @@ const FIGURES: [&str; 9] = [
     "busiest_memory",
     "downloads",
 ];
-const PAGES: [&str; 8] = [
-    "home", "controls", "media", "system", "timer", "close", "pin", "unpin",
+const PAGES: [&str; 9] = [
+    "home", "controls", "media", "system", "timer", "agents", "close", "pin", "unpin",
 ];
 const SWITCHES: [&str; 4] = ["stay_awake", "night_light", "do_not_disturb", "microphone"];
 const TIMER_ACTIONS: [&str; 5] = ["pause", "resume", "reset", "restart", "add"];

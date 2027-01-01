@@ -1,4 +1,5 @@
 use beekeeper_core::panel::cards::WeatherNow;
+use beekeeper_core::panel::limits::{AgentUsage, UsageWindow};
 use beekeeper_core::panel::pill::{Glyph, MAX_PICKS, Piece, pill, tidy, toggle};
 use beekeeper_core::panel::{Gpu, Pick, Sensors, tint};
 use chrono::NaiveDate;
@@ -11,6 +12,10 @@ fn written(groups: &[Vec<Piece>]) -> String {
         .map(|piece| match &piece.glyph {
             Glyph::Icon(name) => format!("{name};"),
             Glyph::Text(text) => format!("{text};"),
+            Glyph::Ring { outer, inner, .. } => {
+                let inner = inner.map_or(String::new(), |inner| format!("/{}", inner.fill));
+                format!("ring {}{inner};", outer.fill)
+            }
         })
         .collect()
 }
@@ -37,7 +42,41 @@ fn sunday() -> NaiveDate {
 }
 
 fn shown(picks: &[Pick], sensors: &Sensors) -> String {
-    written(&pill(picks, sensors, None, sunday(), false))
+    written(&pill(picks, sensors, None, &[], sunday(), false))
+}
+
+#[test]
+fn the_ai_pick_names_its_agents_when_there_are_two_and_tints_a_spent_one() {
+    let window = |used: f32| UsageWindow {
+        label: "5 hours".to_string(),
+        fill: 1.0 - used,
+        used,
+        number: format!("{}%", ((1.0 - used) * 100.0).round()),
+        resets: String::new(),
+    };
+    let agent = |name: &str, used: f32, shown: bool| AgentUsage {
+        name: name.to_string(),
+        group: String::new(),
+        key: name.to_string(),
+        shown,
+        left: true,
+        windows: vec![window(used), window(0.5)],
+        counting: 0,
+    };
+    let picks = [Pick::Ram, Pick::AiUsage];
+    let groups =
+        |agents: &[AgentUsage]| written(&pill(&picks, &sensors(), None, agents, sunday(), false));
+    assert_eq!(groups(&[]), "RAM;44%;");
+    let one = [agent("Claude", 0.25, true), agent("Codex", 0.5, false)];
+    assert_eq!(groups(&one), "RAM;44%;ring 0.75/0.5;75%;");
+    let two = [agent("Claude", 0.25, true), agent("Codex", 0.9, true)];
+    assert_eq!(
+        groups(&two),
+        "RAM;44%;Claude;ring 0.75/0.5;75%;Codex;ring 0.1/0.5;10%;"
+    );
+    let pieces = pill(&picks, &sensors(), None, &two, sunday(), false);
+    assert_eq!(pieces[1][2].tint, tint::WHITE);
+    assert_eq!(pieces[2][2].tint, tint::quota(90));
 }
 
 #[test]
@@ -82,7 +121,14 @@ fn old_weather_is_greyed() {
         is_day: true,
         stale: true,
     };
-    let groups = pill(&[Pick::Weather], &sensors(), Some(&old), sunday(), false);
+    let groups = pill(
+        &[Pick::Weather],
+        &sensors(),
+        Some(&old),
+        &[],
+        sunday(),
+        false,
+    );
     assert_eq!(written(&groups), "cloud-sun;8°;");
     assert!(groups[0].iter().all(|piece| piece.tint == tint::GREY));
 }
