@@ -456,6 +456,8 @@ struct Scene {
     notif: bool,
     /// What the pointer is on.
     hover: Option<HitId>,
+    /// The Controls page shows its mixer.
+    mixer: bool,
     set: fn(&mut AppData, &mut MotionState),
 }
 
@@ -469,6 +471,11 @@ impl Scene {
         self.notif = true;
         self
     }
+
+    fn mixer(mut self) -> Self {
+        self.mixer = true;
+        self
+    }
 }
 
 fn pill(name: &'static str, set: fn(&mut AppData, &mut MotionState)) -> Scene {
@@ -477,6 +484,7 @@ fn pill(name: &'static str, set: fn(&mut AppData, &mut MotionState)) -> Scene {
         tab: None,
         notif: false,
         hover: None,
+        mixer: false,
         set,
     }
 }
@@ -486,6 +494,46 @@ fn page(name: &'static str, tab: ActiveTab, set: fn(&mut AppData, &mut MotionSta
         tab: Some(tab),
         ..pill(name, set)
     }
+}
+
+/// The pill as the app builds it: a chip's two picks named once, the network's two rates, the date.
+fn app_pill(d: &mut AppData) {
+    let mut s = snapshot();
+    s.pill = panel::pill::pill(
+        &[Pick::GpuTemp, Pick::GpuLoad, Pick::Network, Pick::Date],
+        &sensors(),
+        panel::cards::Weather::NoCity,
+        &[],
+        Default::default(),
+        false,
+    );
+    feed::panel(d, s);
+}
+
+/// More outputs and apps than the mixer shows at once.
+fn many_sounds(d: &mut AppData) {
+    let mut s = snapshot();
+    if let Some(controls) = &mut s.controls {
+        for name in ["TV", "Dock", "USB DAC"] {
+            controls.outputs.push(panel::Device {
+                id: name.into(),
+                name: name.into(),
+                current: false,
+            });
+        }
+        for name in ["Chrome", "Discord", "VLC"] {
+            controls.apps.push(panel::AppSound {
+                pid: std::process::id(),
+                name: name.into(),
+                sound: panel::Level {
+                    level: 0.5,
+                    muted: false,
+                },
+                active: false,
+            });
+        }
+    }
+    feed::panel(d, s);
 }
 
 /// The original's states: `pill.png`, `bubbles.png`, `answer.png`, then the panel's pages.
@@ -584,6 +632,21 @@ fn original() -> Vec<Scene> {
         page("previsioni", ActiveTab::Monitor, |_, m| {
             (m.dentro, m.previsioni) = (true, true);
         }),
+        // What the app adds: its pill, every device and app in the mixer, and the city typed in the forecast
+        pill("dell_app", |d, _| app_pill(d)),
+        page("centro_mixer", ActiveTab::ControlCenter, |d, _| many_sounds(d)).mixer(),
+        page("citta_scrive", ActiveTab::Monitor, |_, m| {
+            (m.dentro, m.previsioni) = (true, true);
+            m.scrive = Some(Scrive {
+                testo: "Pune".into(),
+                citta: true,
+                ..Default::default()
+            });
+        }),
+        page("citta_no", ActiveTab::Monitor, |d, m| {
+            (m.dentro, m.previsioni) = (true, true);
+            d.citta_problema = Some(panel::CityProblem::NotFound);
+        }),
         page("bolle_elenco", ActiveTab::ControlCenter, |d, _| {
             bubbles(d, true);
         })
@@ -671,7 +734,7 @@ fn shoot(r: &mut Renderer, m: &mut MotionState, d: &AppData, scene: &Scene) -> V
             scene.tab.is_some(),
             tab,
             scene.notif,
-            false,
+            scene.mixer,
             false,
             false,
             false,
@@ -684,9 +747,9 @@ fn shoot(r: &mut Renderer, m: &mut MotionState, d: &AppData, scene: &Scene) -> V
         m.step_dt(1.0 / HZ, scene.hover, false, d);
     }
     // Twice: pictures such as covers arrive from another thread.
-    r.render_and_present(0, 0, tab, scene.notif, false, None, m, d);
+    r.render_and_present(0, 0, tab, scene.notif, scene.mixer, None, m, d);
     std::thread::sleep(Duration::from_millis(100));
-    r.render_and_present(0, 0, tab, scene.notif, false, None, m, d);
+    r.render_and_present(0, 0, tab, scene.notif, scene.mixer, None, m, d);
     r.leggi_pixel()
 }
 
@@ -746,6 +809,7 @@ const SHEETS: [(&str, usize, &[&str]); 11] = [
             "testo",
             "spia_musica",
             "ev_schermata",
+            "dell_app",
         ],
     ),
     (
@@ -756,8 +820,12 @@ const SHEETS: [(&str, usize, &[&str]); 11] = [
     ("other", 140, &["attached", "musica"]),
     ("answer", 440, &["ch_comando", "ch_domanda", "ch_file"]),
     ("home", 510, &["casa_brano", "aperta_media"]),
-    ("controls", 510, &["centro", "sistema"]),
-    ("system", 510, &["processi", "previsioni"]),
+    ("controls", 510, &["centro", "sistema", "centro_mixer"]),
+    (
+        "system",
+        510,
+        &["processi", "previsioni", "citta_scrive", "citta_no"],
+    ),
     ("lists", 510, &["bolle_elenco", "appunti"]),
     ("timer", 510, &["timer_scrive", "timer_corre"]),
     ("agents", 510, &["agenti"]),
