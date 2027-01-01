@@ -411,6 +411,24 @@ fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
+/// `width` × `height` logical pixels, or as much of it as the main screen holds with a title bar: a 1920 × 1080 screen
+/// at 150 % has a work area of only 1280 × 672.
+pub fn fitted(app: &AppHandle, width: f64, height: f64) -> (f64, f64) {
+    let Ok(Some(monitor)) = app.primary_monitor() else {
+        return (width, height);
+    };
+    let work = monitor
+        .work_area()
+        .size
+        .to_logical::<f64>(monitor.scale_factor());
+    fit((width, height), (work.width, work.height))
+}
+
+/// Room for the title bar and the window's frame.
+fn fit((width, height): (f64, f64), (work_width, work_height): (f64, f64)) -> (f64, f64) {
+    (width.min(work_width - 16.0), height.min(work_height - 48.0))
+}
+
 /// Runs on the main thread, where every show and hide runs, so that none comes between another's check and its act.
 pub fn on_main(app: &AppHandle, act: impl FnOnce(&AppHandle) + Send + 'static) {
     let handle = app.clone();
@@ -1598,4 +1616,16 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     }
     latency::started("setup");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_window_fits_a_small_screen() {
+        assert_eq!(
+            super::fit((1020.0, 720.0), (1280.0, 672.0)),
+            (1020.0, 624.0)
+        );
+        assert_eq!(super::fit((900.0, 660.0), (1920.0, 1032.0)), (900.0, 660.0));
+    }
 }
