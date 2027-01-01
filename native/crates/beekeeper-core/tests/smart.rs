@@ -842,6 +842,62 @@ fn by_default_every_change_is_asked_about_and_a_yes_does_them_in_order() {
 }
 
 #[test]
+fn a_second_app_chooser_of_a_yes_is_asked_after_the_first_is_answered() {
+    let fake = Fake::default();
+    let shortcut = |name: &str| InstalledApp::new(name, AppKind::Shortcut, format!("{name}.lnk"));
+    *fake.apps.borrow_mut() = Some(
+        [
+            "Photo Editor Pro",
+            "Photo Editor Max",
+            "Text Editor Pro",
+            "Text Editor Max",
+        ]
+        .map(shortcut)
+        .to_vec(),
+    );
+    fake.answers.borrow_mut().push_back(Ok(vec![
+        call(0, Some("volume"), "{\"action\":\"mute\"}"),
+        call(1, Some("open_app"), "{\"name\":\"photo editor\"}"),
+        call(2, Some("open_app"), "{\"name\":\"text editor\"}"),
+    ]));
+    let session = Session::default();
+    let mut settings = local();
+    settings["guardian"] = json!({ "autonomy": "ask" });
+    let asked = say_in(&fake, &session, "please do the usual setup now", &settings);
+    let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+    let done = with_machine(&fake, &session, true, |machine| confirm(id, machine));
+    let press = |card: &Value, label: &str| {
+        let action = card["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|action| action["label"] == label)
+            .unwrap();
+        let button = json!({ "text": action["text"], "source": "chip" });
+        with_machine(&fake, &session, false, |machine| {
+            submit(&button, &settings, machine)
+        })
+        .unwrap()
+    };
+    let next = press(&done["card"], "Open Photo Editor Max");
+    let second = next["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|card| card["title"] == "Which one did you mean?")
+        .unwrap_or_else(|| panic!("{next}"));
+    press(second, "Open Text Editor Max");
+    assert_eq!(
+        fake.done(),
+        [
+            "muted true",
+            "launch Photo Editor Max",
+            "launch Text Editor Max"
+        ]
+    );
+}
+
+#[test]
 fn a_yes_keeps_the_app_chooser_and_its_button_works() {
     let fake = Fake::default();
     let session = Session::default();

@@ -11,8 +11,8 @@ use super::steps::asks;
 use super::summaries::{self, Prepared};
 use super::{
     MAX_TURNS, Machine, Pasting, PowerAction, Run, SystemError, Ticket, TimerKind, Writing, answer,
-    changes, clipboard, duplicates, lock, model, notes, organize, paste, scheduled, workspaces,
-    writing,
+    changes, clipboard, duplicates, lock, model, notes, open, organize, paste, scheduled,
+    workspaces, writing,
 };
 use crate::commands::normalize::normalize;
 use crate::commands::{Context, Intent, Turn};
@@ -266,14 +266,53 @@ fn run_steps(
     let asking = done
         .iter()
         .position(|(_, outcome)| asks(outcome.context.as_ref()));
+    // A bar holds one question of which app was meant: the further ones are asked once it is answered.
+    let chooses = |outcome: &Outcome| {
+        outcome
+            .context
+            .as_ref()
+            .is_some_and(|context| context.get("chooseFrom").is_some())
+    };
+    let later: Vec<Value> = match asking {
+        Some(first) if chooses(&done[first].1) => done[first + 1..]
+            .iter()
+            .filter_map(|(_, outcome)| open::later_question(outcome))
+            .collect(),
+        _ => Vec::new(),
+    };
     if !run.ticket.ended()
         && let Some((intent, outcome)) = asking.map_or(done.last(), |at| done.get(at))
     {
-        keep_turn(turns, run, request, intent.clone(), outcome.context.clone());
+        let mut context = outcome.context.clone();
+        if let Some(offered) = context.as_mut().and_then(|held| held.get_mut("chooseFrom"))
+            && !later.is_empty()
+        {
+            offered["then"] = json!(later);
+        }
+        keep_turn(turns, run, request, intent.clone(), context);
     }
     let asked = asking.and_then(|at| done[at].1.cards.first().cloned());
-    let cards = done.into_iter().flat_map(|(_, outcome)| outcome.cards);
-    Done::Executed(one_card(cards.collect(), asked, run))
+    let mut cards: Vec<Value> = done
+        .into_iter()
+        .flat_map(|(_, outcome)| outcome.cards)
+        .collect();
+    cards.retain(|card| later.iter().all(|next| next["card"]["id"] != card["id"]));
+    let mut card = one_card(cards, asked, run);
+    if let Some(card) = card.as_mut().filter(|card| card["kind"] != "confirm")
+        && !later.is_empty()
+    {
+        let names: Vec<String> = later
+            .iter()
+            .filter_map(|next| next["chooseFrom"]["query"].as_str())
+            .map(|query| format!("\"{query}\""))
+            .collect();
+        let detail = card["detail"].as_str().unwrap_or_default();
+        card["detail"] = json!(format!(
+            "{detail} Then I'll ask about {}.",
+            names.join(" and ")
+        ));
+    }
+    Done::Executed(card)
 }
 
 /// The turn of a step that was agreed to, kept as `submit` keeps one, unless the conversation was forgotten meanwhile.

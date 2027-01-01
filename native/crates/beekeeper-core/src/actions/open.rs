@@ -156,7 +156,7 @@ fn chosen(pick: &str, slots: &Value, run: &Run) -> Outcome {
         let spoken = remembered.then_some("Opening your browser.");
         let mut outcome = launch(only, spoken, slots, run);
         outcome.keeps_here |= remembered;
-        return outcome;
+        return then_ask(outcome, offer, run);
     }
     let (title, detail) = if named.is_empty() {
         return expired_choice(run);
@@ -171,6 +171,40 @@ fn chosen(pick: &str, slots: &Value, run: &Run) -> Outcome {
         speech: Some(format!("{title}.")),
         ..Outcome::default()
     }
+}
+
+/// A question of which app was meant, to be asked once the one before it is answered: its card and what it offered.
+pub(super) fn later_question(outcome: &Outcome) -> Option<Value> {
+    let offered = outcome.context.as_ref()?.get("chooseFrom")?;
+    let card = outcome.cards.first()?;
+    Some(json!({ "card": card, "chooseFrom": offered }))
+}
+
+/// `outcome`, and the next question of a request that asked which app was meant more than once.
+fn then_ask(mut outcome: Outcome, offer: Option<&Value>, run: &Run) -> Outcome {
+    let later = offer.and_then(|offered| offered["then"].as_array());
+    let Some([next, rest @ ..]) = later.map(Vec::as_slice) else {
+        return outcome;
+    };
+    // Stopped, or read-only mode by now: nothing more is asked.
+    if run.ticket.ended() || (run.read_only)() {
+        return outcome;
+    }
+    let mut card = next["card"].clone();
+    card["id"] = json!((run.new_id)());
+    let mut offered = next["chooseFrom"].clone();
+    if !rest.is_empty() {
+        offered["then"] = json!(rest);
+    }
+    if let Some(title) = card["title"].as_str() {
+        let said = outcome.speech.take().map(|said| format!("{said} "));
+        outcome.speech = Some(said.unwrap_or_default() + title);
+    }
+    outcome.cards.push(card);
+    outcome.context = Some(json!({ "chooseFrom": offered }));
+    outcome.pin = true;
+    outcome.auto_close_ms = None;
+    outcome
 }
 
 /// A button whose question is gone: nothing is opened, and its words are not searched.
