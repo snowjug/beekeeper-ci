@@ -31,6 +31,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # The pins of the model server's archive.
 sha2 = "0.10"
 
+# The glass, which tests/notch_live_notifications.rs feeds and clicks on the CI's desktop.
+[target.'cfg(windows)'.dev-dependencies]
+beekeeper-notch = { path = "../beekeeper-notch" }
+
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 # The X protocol in Rust, for the screenshot.
 x11rb = { version = "0.13", features = ["randr", "res", "xkb", "xtest"] }
