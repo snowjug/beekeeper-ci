@@ -67,8 +67,26 @@ pub(super) fn clear_notifications(run: &Run) -> Outcome {
         0 => "No notifications to clear".to_string(),
         n => format!("Cleared {}", count(n, "notification")),
     };
-    let detail = (cleared > 0).then_some("From the notch only; Windows keeps them.");
+    let detail = (cleared > 0).then_some(
+        "From the notch only; Windows keeps them. Say “bring back my notifications” to undo.",
+    );
     let card = run.status("success", "trash", &title, detail);
+    run.reply(card, format!("{title}."), 5000)
+}
+
+pub(super) fn restore_notifications(run: &Run) -> Outcome {
+    let mut back = 0;
+    let read = run
+        .platform
+        .notch_notifications(&mut |center| back = center.restore() as u64);
+    if !read {
+        return off(run, "Notifications");
+    }
+    let title = match back {
+        0 => "No notifications to bring back".to_string(),
+        n => format!("Brought back {}", count(n, "notification")),
+    };
+    let card = run.status("success", "bell", &title, None);
     run.reply(card, format!("{title}."), 5000)
 }
 
@@ -191,7 +209,10 @@ fn listed(run: &Run, icon: &str, what: &str, rows: Vec<String>, actions: Value) 
 }
 
 fn off(run: &Run, what: &str) -> Outcome {
-    let title = format!("{what} {} off", if what.ends_with('s') { "are" } else { "is" });
+    let title = format!(
+        "{what} {} off",
+        if what.ends_with('s') { "are" } else { "is" }
+    );
     let detail = "Turn it on in the notch's settings.";
     let card = run.status("neutral", "info", &title, Some(detail));
     run.reply(card, format!("{title}."), 5000)

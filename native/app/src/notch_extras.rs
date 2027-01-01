@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -32,11 +32,16 @@ use crate::shell::{self, Shell};
 
 /// A drop-down of an AI agent's news is told from a live alert's by this bit of its id.
 const AGENT: u64 = 1 << 62;
+/// The drop-downs that undo a "clear all", by their ids (a live alert's are small numbers).
+const UNDO_SHELF: u64 = 1 << 61;
+const UNDO_NOTIFICATIONS: u64 = 1 << 60;
 /// How often the agents are looked at, while they are on.
 const AGENTS_LOOK: Duration = Duration::from_secs(1);
 /// T3 Code's own toast says what the notch says itself, with its buttons: it waits this long for that (LiquidNotch's).
 const T3_APP: &str = "com.t3tools.t3code";
 const T3_HELD: Duration = Duration::from_millis(1600);
+/// How long a change of the panel's size shows it (LiquidNotch's).
+const PREVIEW: Duration = Duration::from_millis(1600);
 
 struct Extras {
     app: AppHandle,
@@ -64,6 +69,9 @@ struct Extras {
     bubbles: Mutex<Option<Vec<Bubble>>>,
     /// When the last agent's drop-down showed.
     agent_alerted: Mutex<Option<Instant>>,
+    /// The panel's size as last set, and how many previews of it there were.
+    panel_scale: AtomicU64,
+    previews: AtomicU64,
 }
 
 enum AgentAsk {
@@ -116,6 +124,8 @@ pub fn start(app: &AppHandle, notch: &'static Notch) {
         full_screen: AtomicBool::new(false),
         bubbles: Mutex::new(None),
         agent_alerted: Mutex::new(None),
+        panel_scale: AtomicU64::new(0),
+        previews: AtomicU64::new(0),
     };
     if EXTRAS.set(extras).is_err() {
         return;
@@ -237,6 +247,25 @@ pub fn settings_changed(settings: &Value) {
     *lock(&extras.agent_settings) = (Options::of(notch), Length::of(notch));
     watch_agents(extras, notch["agents"] == true);
     register_keys(extras, settings.clone());
+    preview_size(extras, notch);
+}
+
+/// As the panel's size is changed, it shows for a moment, as LiquidNotch previews it.
+fn preview_size(extras: &'static Extras, notch: &Value) {
+    let size = notch["panelScale"].as_u64().unwrap_or(100);
+    let before = extras.panel_scale.swap(size, Ordering::Relaxed);
+    if before == 0 || before == size || notch["pinned"] == true {
+        return;
+    }
+    let turn = extras.previews.fetch_add(1, Ordering::Relaxed) + 1;
+    extras.notch.open(None);
+    tauri::async_runtime::spawn_blocking(move || {
+        thread::sleep(PREVIEW);
+        // A later change keeps it open for its own time.
+        if extras.previews.load(Ordering::Relaxed) == turn {
+            extras.notch.close();
+        }
+    });
 }
 
 /// Each snapshot of the panel: the song for its alert, and the temperatures for the alarms and the game summary.
@@ -280,27 +309,38 @@ pub fn showing(open: bool) {
     }
 }
 
-/// A click, drop or key on one of these; false for what is not one of them.
-pub fn heard(app: &AppHandle, event: &view::Event) -> bool {
+/// A click or a drop on the glass: none back when it was about these.
+pub fn heard(app: &AppHandle, event: view::Event) -> Option<view::Event> {
     let Some(extras) = EXTRAS.get() else {
-        return false;
+        return Some(event);
     };
     match event {
-        view::Event::Notification(id, view::ItemAction::Open) => open_notification(app, *id),
+        view::Event::Notification(id, view::ItemAction::Open) => open_notification(app, id),
         view::Event::Notification(id, view::ItemAction::Remove) => {
-            change_notifications(extras, |center| center.dismiss(*id));
+            change_notifications(extras, |center| center.dismiss(id));
         }
         view::Event::Notification(_, view::ItemAction::Clear) => {
-            change_notifications(extras, Center::clear);
+            let mut cleared = 0;
+            change_notifications(extras, |center| {
+                cleared = center.items().len();
+                center.clear();
+            });
+            offer_undo(extras, UNDO_NOTIFICATIONS, "Notifications cleared", cleared);
+        }
+        view::Event::Alert(UNDO_NOTIFICATIONS) => change_notifications(extras, |center| {
+            center.restore();
+        }),
+        view::Event::Alert(UNDO_SHELF) => {
+            extras.shelf.restore();
         }
         view::Event::Alert(id) if id & AGENT != 0 => {
-            let bubble = lock(&extras.agent_news).get(id).cloned();
+            let bubble = lock(&extras.agent_news).get(&id).cloned();
             if let Some(bubble) = bubble {
                 ask_agents(extras, AgentAsk::Open(bubble));
             }
         }
         view::Event::Alert(id) => {
-            let open = lock(&extras.queue).click(*id);
+            let open = lock(&extras.queue).click(id);
             match open {
                 Some(Open::Controls) => {
                     extras.notch.open(Some(view::Page::Data(Data::Controls)));
@@ -318,39 +358,61 @@ pub fn heard(app: &AppHandle, event: &view::Event) -> bool {
             }
         }
         view::Event::Shelf(id, view::ItemAction::Open) => {
-            if let Some(item) = extras.shelf.get(*id) {
+            if let Some(item) = extras.shelf.get(id) {
                 tauri::async_runtime::spawn_blocking(move || system::shelf::open(&item.path));
             }
         }
-        view::Event::Shelf(id, view::ItemAction::Remove) => extras.shelf.remove(*id),
-        view::Event::Shelf(_, view::ItemAction::Clear) => extras.shelf.clear(),
+        view::Event::Shelf(id, view::ItemAction::Remove) => extras.shelf.remove(id),
+        view::Event::Shelf(_, view::ItemAction::Clear) => {
+            let cleared = extras.shelf.items().len();
+            extras.shelf.clear();
+            offer_undo(extras, UNDO_SHELF, "Shelf cleared", cleared);
+        }
         view::Event::Dropped(paths) => {
             // Before the drop handler returns: what the source removes afterwards is copied first.
             if shelf::enabled(&app.state::<Shell>().settings()) {
-                extras.shelf.drop_files(paths);
+                extras.shelf.drop_files(&paths);
             }
         }
         // Files that are only inside the program they were dragged from (a browser's picture): kept as copies.
         view::Event::DroppedBytes(files) => {
             if shelf::enabled(&app.state::<Shell>().settings()) {
-                let copies = shelf::copies_folder();
-                let paths: Vec<_> = files
-                    .iter()
-                    .filter_map(|file| shelf::save_virtual(&copies, &file.name, &file.data))
-                    .collect();
-                extras.shelf.drop_files(&paths);
+                let files = files.into_iter().map(|file| (file.name, file.data));
+                extras.shelf.drop_bytes(files.collect());
             }
         }
-        view::Event::Agent(id) => ask_agents(extras, AgentAsk::Open(id.clone())),
-        view::Event::AgentAnswer(_, choice) => {
-            ask_agents(extras, AgentAsk::Answer(choice.clone()));
+        view::Event::Agent(id) => ask_agents(extras, AgentAsk::Open(id)),
+        view::Event::AgentAnswer(_, choice) => ask_agents(extras, AgentAsk::Answer(choice)),
+        view::Event::Clipboard(id, action) => clipboard(app, id, action),
+        // Looked at: the toasts are read, and the files that went leave the shelf.
+        view::Event::Opened(view::Page::Notifications) => {
+            change_notifications(extras, Center::mark_read);
         }
-        view::Event::Clipboard(id, action) => clipboard(app, *id, *action),
+        view::Event::Opened(view::Page::Shelf) => {
+            let shelf = extras.shelf.clone();
+            tauri::async_runtime::spawn_blocking(move || shelf.prune());
+        }
         view::Event::CopyText => crate::circle::copy_from_screen(app),
         view::Event::Settings => open_settings(app, "notch"),
-        _ => return false,
+        other => return Some(other),
     }
-    true
+    None
+}
+
+/// A way back from the glass's "clear all", which LiquidNotch has none of.
+fn offer_undo(extras: &Extras, id: u64, title: &str, cleared: usize) {
+    if cleared == 0 {
+        return;
+    }
+    extras.notch.alert(view::Alert {
+        id,
+        icon: "arrow-counter-clockwise!".into(),
+        title: title.into(),
+        detail: "Click to undo".into(),
+        seconds: 6.0,
+        clickable: true,
+        ..view::Alert::default()
+    });
 }
 
 fn open_settings(app: &AppHandle, section: &'static str) {
@@ -407,15 +469,17 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
     };
     let app = extras.app.clone();
     // After an update or a move, the connected hooks still name the old program.
-    for (tool, error) in system::agents::refresh(&mut |record| {
-        crate::guardian_page::write(&app, record)
-    }) {
+    for (tool, error) in
+        system::agents::refresh(&mut |record| crate::guardian_page::write(&app, record))
+    {
         eprintln!("{} could not be connected again: {error:?}", tool.name());
     }
     let mut looked: Option<Instant> = None;
     let mut news = 0;
     loop {
-        let wait = looked.map_or(Duration::ZERO, |at| AGENTS_LOOK.saturating_sub(at.elapsed()));
+        let wait = looked.map_or(Duration::ZERO, |at| {
+            AGENTS_LOOK.saturating_sub(at.elapsed())
+        });
         let (options, length) = *lock(&extras.agent_settings);
         watcher.set_options(options);
         match asked.recv_timeout(wait) {
@@ -440,7 +504,9 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
         looked = Some(Instant::now());
         let look = watcher.look();
         *lock(&extras.bubbles) = Some(look.bubbles.clone());
-        extras.notch.agents(look.bubbles.iter().map(agent).collect());
+        extras
+            .notch
+            .agents(look.bubbles.iter().map(agent).collect());
         for item in look.news {
             news += 1;
             let id = AGENT | news;
@@ -567,7 +633,7 @@ fn open_notification(app: &AppHandle, id: u64) {
                 });
                 extras.notch.alert(view::Alert {
                     id: 0,
-                    icon: "warning".into(),
+                    icon: "x-circle".into(),
                     title: "Not opened".into(),
                     detail,
                     ..view::Alert::default()
@@ -721,14 +787,21 @@ fn push_clips() {
     let Some(clips) = platform.clipboard_history() else {
         return;
     };
-    extras.notch.clipboard(clips.entries().iter().map(clip).collect());
+    extras
+        .notch
+        .clipboard(clips.entries().iter().map(clip).collect());
 }
 
 fn clip(entry: &Entry) -> view::Clip {
     let (text, picture) = match &entry.content {
         Content::Text(_) => (entry.preview.to_string(), None),
-        Content::Picture { thumbnail, .. } => (
-            String::new(),
+        Content::Picture {
+            width,
+            height,
+            thumbnail,
+            ..
+        } => (
+            format!("{width} × {height}"),
             Some(view::Picture {
                 width: thumbnail.width,
                 height: thumbnail.height,
@@ -740,6 +813,38 @@ fn clip(entry: &Entry) -> view::Clip {
         id: entry.id,
         text,
         picture,
+        copied: Some(entry.at / 1000),
+    }
+}
+
+/// Each kind of alert moves in its own way on the glass.
+fn gesture(kind: beekeeper_core::notch::alerts::Kind) -> view::AlertKind {
+    use beekeeper_core::notch::alerts::Kind as Of;
+    match kind {
+        Of::Track => view::AlertKind::Track,
+        Of::AudioOutput => view::AlertKind::AudioOutput,
+        Of::Controller => view::AlertKind::Controller,
+        Of::ControllerGone => view::AlertKind::ControllerGone,
+        Of::Drive => view::AlertKind::Drive,
+        Of::DriveGone => view::AlertKind::DriveGone,
+        Of::Download => view::AlertKind::Download,
+        Of::Microphone => view::AlertKind::Microphone,
+        Of::Camera => view::AlertKind::Camera,
+        Of::Screenshot => view::AlertKind::Screenshot,
+        Of::Playtime => view::AlertKind::Playtime,
+        Of::GpuHot | Of::CpuHot => view::AlertKind::Hot,
+        Of::Charging => view::AlertKind::Charging,
+        Of::OnBattery => view::AlertKind::OnBattery,
+        Of::BatteryLow => view::AlertKind::BatteryLow,
+        Of::MicOn => view::AlertKind::MicOn,
+        Of::MicOff => view::AlertKind::MicOff,
+        Of::CapsOn => view::AlertKind::CapsOn,
+        Of::CapsOff => view::AlertKind::CapsOff,
+        Of::Unlock => view::AlertKind::Unlock,
+        Of::TextCopied => view::AlertKind::TextCopied,
+        Of::NoText => view::AlertKind::NoText,
+        Of::UpdateReady | Of::UpdateFailed => view::AlertKind::Update,
+        Of::Updated => view::AlertKind::Updated,
     }
 }
 
@@ -867,15 +972,20 @@ fn toggle_microphone(extras: &'static Extras) {
     tauri::async_runtime::spawn_blocking(move || {
         let muted = system::alerts::toggle_microphone();
         let wanted = Wanted::of(&extras.app.state::<Shell>().settings()["notch"]);
-        let (icon, title) = match muted {
-            None => ("microphone-slash", "No microphone"),
+        let (icon, title, kind) = match muted {
+            None => ("microphone-slash", "No microphone", view::AlertKind::Other),
             Some(_) if wanted.alerts && wanted.keys => return,
-            Some(true) => ("microphone-slash", "Microphone off"),
-            Some(false) => ("microphone", "Microphone on"),
+            Some(true) => (
+                "microphone-slash",
+                "Microphone off",
+                view::AlertKind::MicOff,
+            ),
+            Some(false) => ("microphone", "Microphone on", view::AlertKind::MicOn),
         };
         extras.notch.alert(view::Alert {
             icon: icon.into(),
             title: title.into(),
+            kind,
             seconds: 2.1 * wanted.length.factor(),
             ..view::Alert::default()
         });
@@ -910,6 +1020,7 @@ fn pump() {
                     height,
                     bgra: bgra.into(),
                 }),
+                kind: gesture(alert.kind),
                 ..view::Alert::default()
             });
             queue = lock(&extras.queue);

@@ -283,10 +283,12 @@ finished request would not send. A release build named "Beekeeper Rust" also upd
 newest release, downloads a newer installer into its data folder (`updates/`), checked against the SHA-256 that GitHub
 lists, and runs it only when you press "Restart to update".
 
-**The notch** (Rust app on Windows, switched off in Settings > Notch) shows what it can read on this PC and keeps it in
-memory only; none of it is logged or sent. Windows notifications of every app: their database is copied to your temporary
-folder, read and the copy removed at once (also at the next start after a crash); dismissing one leaves Windows' own list
-as it is. The clipboard history keeps the last texts and pictures you copied, never what a password manager marks as
+**The notch** (Rust app on Windows; switch it off in Settings > Notch) shows what it can read on this PC and keeps it in
+memory only, except as said here; none of it is logged or sent. Windows notifications of every app: their database is
+copied to your temporary folder, read and the copy removed at once (also at the next start after a crash); dismissing one
+leaves Windows' own list as it is, and only its id and time are kept (`notifications-dismissed.json` in the data folder)
+so that it stays dismissed. `notch-version.txt` there holds the version last run, to say once that the app was updated.
+The clipboard history keeps the last texts and pictures you copied, never what a password manager marks as
 secret, files, or anything during a private session, and switching it off forgets it. The shelf saves the paths of the
 files you drag onto it; what exists only inside another program (a browser's picture) is copied to
 `%TEMP%\Beekeeper\shelf` and removed after it leaves the shelf. Live alerts and games mode read new file names in

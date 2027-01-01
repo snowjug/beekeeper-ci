@@ -210,7 +210,12 @@ impl Shelf {
     }
 
     pub fn get(&self, id: u64) -> Option<Item> {
-        self.shared.lock().items.iter().find(|item| item.id == id).cloned()
+        self.shared
+            .lock()
+            .items
+            .iter()
+            .find(|item| item.id == id)
+            .cloned()
     }
 
     /// Takes the files dropped on the notch. Those of the temporary folder are copied first, as archives and mail delete
@@ -227,6 +232,30 @@ impl Shelf {
             .filter_map(|path| self.secured(path))
             .collect();
         self.shared.add(kept);
+    }
+
+    /// Takes what was dropped from inside another program (a browser's picture, a mail attachment): each name and its
+    /// bytes, written into the copies. Big ones are written on a thread of their own, so that the drop does not wait.
+    pub fn drop_bytes(&self, files: Vec<(String, Vec<u8>)>) {
+        let size: u64 = files.iter().map(|(_, data)| data.len() as u64).sum();
+        let copies = self.copies.clone();
+        let shared = Arc::clone(&self.shared);
+        let save = move || {
+            let saved = files
+                .iter()
+                .take(MAX_ITEMS)
+                .filter_map(|(name, data)| save_virtual(&copies, name, data))
+                .collect();
+            shared.add(saved);
+        };
+        if size <= IN_THE_DROP {
+            save();
+        } else if let Err(error) = std::thread::Builder::new()
+            .name("notch-shelf-save".into())
+            .spawn(save)
+        {
+            eprintln!("What was dropped could not be kept: {error}");
+        }
     }
 
     pub fn remove(&self, id: u64) {
@@ -248,7 +277,10 @@ impl Shelf {
         let mut back = 0;
         self.shared.change(|state| {
             for item in std::mem::take(&mut state.cleared) {
-                let there = state.items.iter().any(|other| same_path(&other.path, &item.path));
+                let there = state
+                    .items
+                    .iter()
+                    .any(|other| same_path(&other.path, &item.path));
                 if !there && !gone(&item.path) && state.items.len() < MAX_ITEMS {
                     state.items.push(item);
                     back += 1;

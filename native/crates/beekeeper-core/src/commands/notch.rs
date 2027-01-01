@@ -11,10 +11,12 @@ use super::{Context, Found, Input, Matcher};
 pub const MATCHERS: &[(&str, Matcher)] = &[
     ("notch-notifications", notifications),
     ("notch-clear-notifications", clear_notifications),
+    ("notch-restore-notifications", restore_notifications),
     ("notch-shelf", shelf),
     ("notch-clear-shelf", clear_shelf),
     ("notch-restore-shelf", restore_shelf),
     ("notch-agents", agents),
+    ("clipboard-history", clipboard_history),
 ];
 
 /// "नोटिफ़िकेशन" and "शेल्फ़", with or without their dot.
@@ -33,7 +35,7 @@ fn found(pattern: &Regex, input: &Input, score: f64, slots: Value) -> Option<Fou
     pattern
         .is_match(&input.text)
         .unwrap_or(false)
-        .then(|| Found { score, slots })
+        .then_some(Found { score, slots })
 }
 
 static LIST: LazyLock<Regex> = LazyLock::new(|| {
@@ -49,11 +51,25 @@ static LIST: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Words that ask for what was not read yet.
 const NEW: [&str; 12] = [
-    "new", "unread", "any", "koi", "naya", "nayi", "naye", "कोई", "नया", "नई", "नये", "नए",
+    "new",
+    "unread",
+    "any",
+    "koi",
+    "naya",
+    "nayi",
+    "naye",
+    "कोई",
+    "नया",
+    "नई",
+    "नये",
+    "नए",
 ];
 
 fn notifications(input: &Input, _: &Context) -> Option<Found> {
-    let new_only = input.text.split_whitespace().any(|word| NEW.contains(&word));
+    let new_only = input
+        .text
+        .split_whitespace()
+        .any(|word| NEW.contains(&word));
     found(&LIST, input, 0.95, json!({ "newOnly": new_only }))
 }
 
@@ -69,6 +85,44 @@ static CLEAR: LazyLock<Regex> = LazyLock::new(|| {
 
 fn clear_notifications(input: &Input, _: &Context) -> Option<Found> {
     found(&CLEAR, input, 0.95, json!({}))
+}
+
+static RESTORE: LazyLock<Regex> = LazyLock::new(|| {
+    whole(&[
+        r"(?:restore|bring back|get back|undo (?:clearing|dismissing)(?: of)?)\s+(?:all\s+)?(?:the\s+|my\s+)?notifications",
+        r"(?:(?:saari|sari|sare|saare|meri|mere)\s+)*notifications?\s+(?:wapas|vapas|waapas)\s+(?:lao|laao|la do|karo)",
+        r"(?:(?:सारे|सारी|सभी|मेरे|मेरी)\s+)*{notification}\s+वापस\s+(?:लाओ|ला दो)",
+    ])
+});
+
+fn restore_notifications(input: &Input, _: &Context) -> Option<Found> {
+    found(&RESTORE, input, 0.95, json!({}))
+}
+
+/// The clipboard history's own commands are English (`tools/clipboardHistory.ts`); these are their Hindi and Hinglish.
+static CLIPS_LIST: LazyLock<Regex> = LazyLock::new(|| {
+    whole(&[
+        r"(?:(?:meri|mera)\s+)?clipboard(?:\s+history)?\s+(?:dikhao|dikha do|dikhado|batao|kholo)",
+        r"(?:(?:मेरा|मेरी)\s+)?क्लिपबोर्ड(?:\s+(?:हिस्ट्री|इतिहास))?\s+(?:दिखाओ|दिखा दो|बताओ|खोलो)",
+    ])
+});
+
+static CLIPS_CLEAR: LazyLock<Regex> = LazyLock::new(|| {
+    whole(&[
+        r"(?:(?:meri|mera)\s+)?clipboard(?:\s+history)?\s+(?:ko\s+)?(?:khali|saaf|saf|clear|delete|mita|mitao|hatao)(?:\s+(?:karo|kar do|kardo|do))?",
+        r"(?:(?:मेरा|मेरी)\s+)?क्लिपबोर्ड(?:\s+(?:हिस्ट्री|इतिहास))?\s+(?:को\s+)?(?:ख\u{093c}?ाली|साफ\u{093c}?|क्लियर|मिटा|मिटाओ|हटाओ)(?:\s+(?:करो|कर दो|दो))?",
+    ])
+});
+
+fn clipboard_history(input: &Input, _: &Context) -> Option<Found> {
+    found(&CLIPS_CLEAR, input, 0.96, json!({ "action": "clear" })).or_else(|| {
+        found(
+            &CLIPS_LIST,
+            input,
+            0.96,
+            json!({ "action": "list", "query": "" }),
+        )
+    })
 }
 
 static SHELF_LIST: LazyLock<Regex> = LazyLock::new(|| {
@@ -146,16 +200,48 @@ mod tests {
         for (text, id, slots) in [
             ("read my notifications", "notch-notifications", new(false)),
             ("any new notifications?", "notch-notifications", new(true)),
-            ("meri notifications dikhao", "notch-notifications", new(false)),
+            (
+                "meri notifications dikhao",
+                "notch-notifications",
+                new(false),
+            ),
             ("नए नोटिफिकेशन पढ़ो", "notch-notifications", new(true)),
-            ("clear all my notifications", "notch-clear-notifications", json!({})),
-            ("notifications saaf karo", "notch-clear-notifications", json!({})),
+            (
+                "clear all my notifications",
+                "notch-clear-notifications",
+                json!({}),
+            ),
+            (
+                "notifications saaf karo",
+                "notch-clear-notifications",
+                json!({}),
+            ),
+            (
+                "bring back my notifications",
+                "notch-restore-notifications",
+                json!({}),
+            ),
+            (
+                "नोटिफिकेशन वापस लाओ",
+                "notch-restore-notifications",
+                json!({}),
+            ),
             ("what's on the shelf", "notch-shelf", json!({})),
             ("list files on my shelf", "notch-shelf", json!({})),
             ("shelf pe kya hai", "notch-shelf", json!({})),
             ("empty my shelf", "notch-clear-shelf", json!({})),
             ("restore the shelf", "notch-restore-shelf", json!({})),
             ("what are my agents doing", "notch-agents", json!({})),
+            (
+                "clipboard history dikhao",
+                "clipboard-history",
+                json!({ "action": "list", "query": "" }),
+            ),
+            (
+                "क्लिपबोर्ड साफ़ करो",
+                "clipboard-history",
+                json!({ "action": "clear" }),
+            ),
         ] {
             assert_eq!(read(text), Some((id, slots)), "{text}");
         }

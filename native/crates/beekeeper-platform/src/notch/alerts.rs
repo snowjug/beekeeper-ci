@@ -202,9 +202,7 @@ pub fn open(target: &Open) -> bool {
         Open::Folder(path) => crate::windows::open_file(path),
         Open::Reveal(path) => crate::windows::reveal(path),
         // Shown in its folder, as LiquidNotch does; a temporary one is saved first.
-        Open::Picture(path) => {
-            crate::windows::reveal(&keep(path).unwrap_or_else(|| path.clone()))
-        }
+        Open::Picture(path) => crate::windows::reveal(&keep(path).unwrap_or_else(|| path.clone())),
         Open::Settings(page) => crate::windows::open_url(page),
         Open::Program { key, camera } => {
             let privacy = if *camera {
@@ -260,7 +258,7 @@ pub fn preview(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
             let mut sum = [0u64; 3];
             for row in top..bottom {
                 let line = rgba.get((row * width + left) * 4..(row * width + right) * 4)?;
-                for pixel in line.chunks_exact(4) {
+                for pixel in line.as_chunks::<4>().0 {
                     for (total, &value) in sum.iter_mut().zip(pixel) {
                         *total += u64::from(value);
                     }

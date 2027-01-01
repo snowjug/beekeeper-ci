@@ -878,6 +878,7 @@ fn perform(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "clipboard-history" => clipboard::history(slots, run),
         "notch-notifications" => notch::notifications(slots, run),
         "notch-clear-notifications" => notch::clear_notifications(run),
+        "notch-restore-notifications" => notch::restore_notifications(run),
         "notch-shelf" => notch::shelf(run),
         "notch-clear-shelf" => notch::clear_shelf(run),
         "notch-restore-shelf" => notch::restore_shelf(run),

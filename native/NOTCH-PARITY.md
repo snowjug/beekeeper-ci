@@ -539,3 +539,20 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 - [ ] B3 · Lower idle CPU and faster to open than the original · owner: tools2 · measure both
 - [ ] B4 · Right on mixed-DPI and several screens · owner: tools2
 - [ ] B5 · Weak spots found in the original fixed · owner: all · list each in Notes
+
+### Notes: weak spots of the original fixed (B5)
+
+* a: a waiting agent's card shows the tool's name and every argument, and offers Allow only when all of it shows; a yes
+  is asked once more in a window of Windows, recorded by Guardian and sent over a protected pipe
+  (`core/src/notch/agents/request.rs`).
+* a: the copy of Windows' notification database is removed after each read, and at the next start after a crash;
+  notifications can be switched off.
+* a: a notification's link opens at once only when it shows something, else it asks; the shelf opens only kinds of
+  files that run nothing, and shows the rest in their folder.
+* a: dismissed notifications stay dismissed after a restart (only ids and times are kept); one that could not be opened
+  comes back.
+* a: "clear all" of the notifications or the shelf can be undone: a drop-down to click, "bring back my notifications",
+  "restore the shelf".
+* a: big drops are copied off the window's thread (the original freezes); drops are ignored while the shelf is off.
+* a: toasts wait in the list while a game fills the screen.
+* a: the agents' hook stops waiting as soon as Beekeeper is closed; Windows' SQLite is loaded from System32 only.

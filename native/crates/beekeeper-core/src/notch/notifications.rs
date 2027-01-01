@@ -148,6 +148,8 @@ pub struct Center {
     file: Option<PathBuf>,
     /// The ones `open` took last, for `put_back`.
     opened: Vec<Notification>,
+    /// What the last `clear` took off, for `restore`.
+    cleared: Vec<Notification>,
 }
 
 impl Center {
@@ -162,6 +164,7 @@ impl Center {
             items: Vec::new(),
             file: None,
             opened: Vec::new(),
+            cleared: Vec::new(),
         }
     }
 
@@ -237,7 +240,30 @@ impl Center {
     }
 
     pub fn clear(&mut self) {
+        let items = self.items.clone();
         self.remove(|_| true);
+        if !items.is_empty() {
+            self.cleared = items;
+        }
+    }
+
+    /// Puts back what the last `clear` took off, as read (LiquidNotch has no way back): how many.
+    pub fn restore(&mut self) -> usize {
+        let cleared = std::mem::take(&mut self.cleared);
+        let back = cleared.len();
+        for mut item in cleared {
+            let key = (item.id, item.arrived);
+            self.dismissed.remove(&key);
+            self.items.retain(|other| (other.id, other.arrived) != key);
+            item.read = true;
+            self.items.push(item);
+        }
+        if back > 0 {
+            newest_first(&mut self.items);
+            self.items.truncate(MOST);
+            self.keep_dismissed();
+        }
+        back
     }
 
     /// A click: the notification leaves the list, and this is what to open. `put_back` if that fails.
@@ -849,6 +875,10 @@ mod tests {
         center.clear();
         let drops = center.update(&[toast(3, "a", 50), toast(1, "a", 10)]);
         assert_eq!((ids(&drops), ids(center.items())), (vec![3], vec![3]));
+        center.clear();
+        assert_eq!((center.restore(), center.restore()), (1, 0));
+        center.update(&[toast(3, "a", 50)]);
+        assert_eq!((ids(center.items()), center.missed()), (vec![3], 0));
     }
 
     #[test]
@@ -880,7 +910,10 @@ mod tests {
         let mut held = toast(1, "a", 10);
         held.silent = true;
         assert!(!shown(&held, false).drops(false, false));
-        let snip = shown(&toast(2, "Microsoft.ScreenSketch_8wekyb3d8bbwe!App", 10), false);
+        let snip = shown(
+            &toast(2, "Microsoft.ScreenSketch_8wekyb3d8bbwe!App", 10),
+            false,
+        );
         assert!(snip.drops(false, false));
         assert!(!snip.drops(true, false) && !snip.drops(false, true));
     }

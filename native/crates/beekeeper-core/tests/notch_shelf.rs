@@ -3,9 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::notch::shelf::{
-    MAX_ITEMS, Shelf, may_open, opens, safe_name, save_virtual,
-};
+use beekeeper_core::notch::shelf::{MAX_ITEMS, Shelf, may_open, opens, safe_name, save_virtual};
 
 fn folder(name: &str) -> PathBuf {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
@@ -110,10 +108,29 @@ fn a_big_temporary_file_is_copied_after_the_drop_and_a_cleared_shelf_comes_back(
     }
     let item = shelf.items().remove(0);
     assert!(item.path.starts_with(root.join("copies")));
-    assert_eq!(std::fs::metadata(&item.path).unwrap().len(), 9 * 1024 * 1024);
+    assert_eq!(
+        std::fs::metadata(&item.path).unwrap().len(),
+        9 * 1024 * 1024
+    );
     shelf.clear();
     assert_eq!((shelf.restore(), shelf.restore()), (1, 0));
     assert_eq!(names(&shelf), ["film.mp4"]);
+}
+
+#[test]
+fn what_is_dropped_as_bytes_is_written_into_the_copies() {
+    let root = folder("bytes");
+    let shelf = shelf(&root);
+    shelf.drop_bytes(vec![("..\\photo.png".into(), b"png".to_vec())]);
+    let item = shelf.items().remove(0);
+    assert_eq!(item.name, "photo.png");
+    assert!(item.path.starts_with(root.join("copies")) && item.path.is_file());
+    shelf.drop_bytes(vec![("film.mp4".into(), vec![7u8; 9 * 1024 * 1024])]);
+    let until = Instant::now() + Duration::from_secs(20);
+    while shelf.items().len() < 2 && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(names(&shelf), ["film.mp4", "photo.png"]);
 }
 
 #[test]
