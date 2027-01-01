@@ -17,6 +17,8 @@ function HintPill() {
   const controller = useController();
   const visible = useCircleStore((state) => state.hintVisible);
   const phase = useCircleStore((state) => state.phase);
+  // "Copy text from screen" (and a default action of copying) copies what is drawn around at once.
+  const copies = useCircleStore((state) => state.session?.defaultAction === 'copy');
 
   useEffect(() => {
     if (!visible) return undefined;
@@ -40,7 +42,9 @@ function HintPill() {
           <span className="text-accent-text">
             <Icon name="circle" size={20} />
           </span>
-          <span>Circle, scribble or tap anything</span>
+          <span>
+            {copies ? 'Draw a box around the text to copy' : 'Circle, scribble or tap anything'}
+          </span>
           <span className="hidden text-[13px] font-normal text-fg-muted sm:inline">
             Shift + drag for a rectangle &middot; Esc to cancel
           </span>

@@ -26,7 +26,12 @@ pub enum Key {
 /// Each chosen shortcut's setting, and what its "ctrl" and "win" are.
 const CHOSEN: [(Key, &str, &str, &str); 5] = [
     (Key::Panel, "keyPanel", "Ctrl+Alt+N", "Win+Alt+N"),
-    (Key::Notifications, "keyNotifications", "Ctrl+Alt+M", "Win+Alt+J"),
+    (
+        Key::Notifications,
+        "keyNotifications",
+        "Ctrl+Alt+M",
+        "Win+Alt+J",
+    ),
     (Key::CopyText, "keyCopyText", "Ctrl+Alt+T", "Win+Alt+C"),
     (Key::Microphone, "keyMicrophone", "Ctrl+Alt+V", "Win+Alt+V"),
     (Key::Agents, "keyAgents", "Ctrl+Alt+A", "Win+Alt+A"),
@@ -89,6 +94,14 @@ mod tests {
     fn nothing_but_the_call_over_a_full_screen_by_default() {
         assert!(shown(&json!({}), false).is_empty());
         assert_eq!(shown(&json!({}), true), [(Key::Call, "Ctrl+Alt+N".into())]);
+    }
+
+    #[test]
+    fn copy_text_switched_off_takes_its_key_away() {
+        let on = json!({ "notch": { "keyCopyText": "ctrl" } });
+        assert_eq!(shown(&on, false), [(Key::CopyText, "Ctrl+Alt+T".into())]);
+        let off = json!({ "notch": { "keyCopyText": "ctrl", "copyText": false } });
+        assert!(shown(&off, false).is_empty());
     }
 
     #[test]

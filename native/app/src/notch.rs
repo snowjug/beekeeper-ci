@@ -24,6 +24,8 @@ mod glass {
     static GLASS: OnceLock<Notch> = OnceLock::new();
     /// The glass stopped drawing for good, so the bar stays.
     static BROKEN: AtomicBool = AtomicBool::new(false);
+    /// "Copy text from screen" is selecting (`selecting`).
+    static SELECTING: AtomicBool = AtomicBool::new(false);
     /// The bar window's style before the cloak, to go back to.
     static PLAIN: AtomicIsize = AtomicIsize::new(0);
 
@@ -52,7 +54,7 @@ mod glass {
         let events = Arc::new(move |event| heard(&handle, event));
         match beekeeper_notch::start(Arc::new(NoPanel), events) {
             Ok(notch) => {
-                notch.config(view::Config::from_settings(&settings["notch"]));
+                notch.config(config(&settings));
                 if GLASS.set(notch).is_ok()
                     && let Some(notch) = GLASS.get()
                 {
@@ -69,8 +71,23 @@ mod glass {
 
     pub fn settings_changed(settings: &Value) {
         if let Some(notch) = GLASS.get() {
-            notch.config(view::Config::from_settings(&settings["notch"]));
+            notch.config(config(settings));
             crate::notch_extras::settings_changed(settings);
+        }
+    }
+
+    /// The glass's settings: a panel kept open is not while "Copy text from screen" selects.
+    fn config(settings: &Value) -> view::Config {
+        let mut config = view::Config::from_settings(&settings["notch"]);
+        config.pinned &= !SELECTING.load(Ordering::Acquire);
+        config
+    }
+
+    pub fn selecting(app: &AppHandle, on: bool) {
+        if SELECTING.swap(on, Ordering::AcqRel) != on
+            && let Some(notch) = GLASS.get()
+        {
+            notch.config(config(&app.state::<Shell>().settings()));
         }
     }
 
@@ -206,6 +223,16 @@ pub fn settings_changed(settings: &Value) {
 
 #[cfg(not(windows))]
 pub fn settings_changed(_: &Value) {}
+
+/// While "Copy text from screen" selects, a panel kept open gets out of the way and comes back after, as in
+/// LiquidNotch; the glass alone only hides over it while "hide in full screen" is on.
+#[cfg(windows)]
+pub fn selecting(app: &AppHandle, on: bool) {
+    glass::selecting(app, on);
+}
+
+#[cfg(not(windows))]
+pub fn selecting(_: &AppHandle, _: bool) {}
 
 /// `notch:voice`.
 #[cfg(windows)]

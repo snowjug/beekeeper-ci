@@ -178,9 +178,20 @@ pub struct Line {
 }
 
 impl Line {
+    /// The words a space apart, but for Chinese and Japanese, which put none between them while Windows' reader gives
+    /// each character as a word.
     pub(crate) fn text(&self) -> String {
-        let words: Vec<&str> = self.words.iter().map(|word| word.text.trim()).collect();
-        words.join(" ")
+        let mut text = String::new();
+        let words = self.words.iter().map(|word| word.text.trim());
+        for word in words.filter(|word| !word.is_empty()) {
+            let joined = text.chars().next_back().is_some_and(unspaced)
+                && word.chars().next().is_some_and(unspaced);
+            if !text.is_empty() && !joined {
+                text.push(' ');
+            }
+            text.push_str(word);
+        }
+        text
     }
 
     fn bbox(&self) -> Rect {
@@ -203,6 +214,20 @@ impl Line {
             }
         })
     }
+}
+
+/// A character of Chinese or Japanese writing, their punctuation and full-width forms included (Korean writes spaces).
+fn unspaced(c: char) -> bool {
+    matches!(
+        c,
+        '\u{3000}'..='\u{30FF}'
+            | '\u{31F0}'..='\u{31FF}'
+            | '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{FF00}'..='\u{FF9F}'
+            | '\u{20000}'..='\u{3FFFF}'
+    )
 }
 
 /// Lines that stand on one row next to each other, as one: Windows' reader splits text set in columns, as in Notepad or
