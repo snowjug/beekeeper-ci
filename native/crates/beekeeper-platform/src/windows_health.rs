@@ -136,11 +136,14 @@ fn registry_text(data: Vec<u8>) -> String {
 /// How the PC is connected; the probes only when `internet`, the user's switch of the internet checks, is on.
 pub fn network(internet: bool) -> Probed<Network> {
     let listed = listed_adapters().ok();
-    let probes = internet.then(|| probes(listed.as_deref().unwrap_or_default()));
+    let proxy = proxy();
+    // The fetch here does not go through the proxy of Windows: the page is asked only when none is set.
+    let direct = proxy == Proxy::None;
+    let probes = internet.then(|| probes(listed.as_deref().unwrap_or_default(), direct));
     Some(Ok(Network {
         adapters: listed.as_deref().map(net::adapters),
         connectivity: connectivity(),
-        proxy: Some(proxy()),
+        proxy: Some(proxy),
         probes,
     }))
 }
@@ -270,13 +273,14 @@ fn proxy() -> Proxy {
 }
 
 /// The internet checks (`doctor-network.ps1 -Probe 1`): the name of the one address of Microsoft that Windows asks is
-/// looked up, the router is pinged, and a small page of that address is fetched. Nothing of the user goes with them.
-fn probes(listed: &[Listed]) -> Probes {
+/// looked up, the router is pinged, and, when `direct`, a small page of that address is fetched. Nothing of the user goes
+/// with them.
+fn probes(listed: &[Listed], direct: bool) -> Probes {
     let (lookup, found) = lookup();
     let router = best_interface(found.unwrap_or(Ipv4Addr::UNSPECIFIED))
         .and_then(|interface| net::router(listed, interface))
         .and_then(ping);
-    let page = matches!(lookup, Lookup::Found(_)).then(page);
+    let page = (direct && matches!(lookup, Lookup::Found(_))).then(page);
     Probes {
         router,
         lookup,
