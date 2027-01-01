@@ -234,6 +234,11 @@ pub fn settings_changed(settings: &Value) {
 /// Each snapshot of the panel: the song for its alert, and the temperatures for the alarms and the game summary.
 pub fn panel(snapshot: &Snapshot) {
     let Some(extras) = EXTRAS.get() else { return };
+    if let Some(controls) = &snapshot.controls {
+        // Do not disturb (the panel's switch): only the urgent alerts drop.
+        lock(&extras.room).quiet = controls.do_not_disturb;
+        extras.woken.notify_one();
+    }
     if let Some(media) = &snapshot.media
         && let Some(alerts) = lock(&extras.alerts).as_ref()
     {
