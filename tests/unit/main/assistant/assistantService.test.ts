@@ -2095,7 +2095,8 @@ describe('a request for the Queen', () => {
       const { stream, streamer } = modelOnThisPc();
       const built = setup({ queen: port, streamer });
       const result = await built.service.submit(text, 'text');
-      expect(result.cards[0]).toMatchObject({ title: 'That asks about your own PC' });
+      // A search of the files of this PC, which is off here.
+      expect(result.cards[0]).toMatchObject({ title: 'Looking for files is off' });
       expect(built.services.ui.openExternal).not.toHaveBeenCalled();
       expect(start).not.toHaveBeenCalled();
       expect(stream).not.toHaveBeenCalled();
