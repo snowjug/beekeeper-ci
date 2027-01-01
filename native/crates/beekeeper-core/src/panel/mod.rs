@@ -184,6 +184,8 @@ pub struct Controls {
     pub volume: Level,
     /// What plays, in five bands, 0..=1.
     pub bands: [f32; 5],
+    /// The output's peak now, 0..=1; 0 when muted.
+    pub peak: f32,
     pub mic: Option<Mic>,
     /// 0..=1; None where this screen has none to set.
     pub brightness: Option<f32>,

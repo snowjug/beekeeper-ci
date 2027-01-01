@@ -166,6 +166,7 @@ mod core_audio {
             self.stepped = now;
             controls.volume = volume;
             controls.bands = self.bands.update(left, right, volume.muted, dt);
+            controls.peak = if volume.muted { 0.0 } else { peak };
             controls.mic = self.mic.as_ref().and_then(Capture::read);
             if controls.mic.is_none() {
                 self.mic = None;
