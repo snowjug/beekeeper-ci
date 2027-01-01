@@ -962,14 +962,14 @@ mod live {
              }\n",
         )
         .expect("the driver");
-        let spawned = Command::new("node")
+        let node = Command::new("node")
             .arg(driver)
             .arg(format!("./{}.mjs", tool.key()))
             .arg(home().join("work"))
             .stdin(Stdio::piped())
             .creation_flags(HIDDEN)
             .spawn();
-        let Ok(mut node) = spawned else {
+        let Ok(mut node) = node else {
             unseen("A108", "no node to run the OpenCode plugin");
             return;
         };
