@@ -48,7 +48,10 @@ impl Note {
     pub fn parse(bytes: &[u8]) -> Option<Note> {
         let mut note: Note = serde_json::from_slice(bytes).ok()?;
         Tool::named(&note.agent)?;
-        note.folder = note.folder.chars().take(1000).collect();
+        note.folder = crate::text::strip_hidden(&note.folder)
+            .chars()
+            .take(1000)
+            .collect();
         note.log = note.log.filter(|path| local(path));
         note.chat = note
             .chat

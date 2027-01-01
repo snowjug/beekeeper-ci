@@ -127,11 +127,14 @@ fn thread(id: String, title: &str, provider: String, since: i64, waiting: bool) 
     if id.is_empty() || id.len() > 200 {
         return None;
     }
-    let title: String = title.trim().chars().filter(|c| !c.is_control()).take(80).collect();
-    let title = if title.is_empty() {
-        "Conversation".to_string()
-    } else {
-        title
+    let title: String = crate::text::strip_hidden(title)
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(80)
+        .collect();
+    let title = match title.trim() {
+        "" => "Conversation".to_string(),
+        title => title.to_string(),
     };
     Some(Thread {
         id,
