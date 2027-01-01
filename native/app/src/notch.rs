@@ -32,9 +32,7 @@ mod glass {
 
     impl Panel for NoPanel {
         fn act(&self, _: Action) {}
-        fn showing(&self, page: Option<Page>) {
-            crate::notch_extras::showing(page.is_some());
-        }
+        fn showing(&self, _: Option<Page>) {}
     }
 
     /// The app's bar is shown in the glass unless the settings switch it off (`BEEKEEPER_NOTCH=0` too, for tests).
@@ -249,3 +247,15 @@ pub fn records(who: Recorder, active: bool) {
 
 #[cfg(not(windows))]
 pub fn records(_: Recorder, _: bool) {}
+
+/// `notch:screens`: the screens it can stay on, for the settings.
+pub fn screens() -> Value {
+    #[cfg(windows)]
+    let screens: Vec<Value> = beekeeper_notch::screens()
+        .into_iter()
+        .map(|(id, name)| serde_json::json!({ "id": id, "name": name }))
+        .collect();
+    #[cfg(not(windows))]
+    let screens: Vec<Value> = Vec::new();
+    serde_json::json!({ "screens": screens })
+}

@@ -147,6 +147,31 @@ describe('the Notch page', () => {
     h.stop();
   });
 
+  it('offers this PC’s screens and saves the one picked by its id', async () => {
+    const user = userEvent.setup();
+    const h = await startController({
+      view: makeView((view) => {
+        view.notch.monitor = 'DELL U2720Q';
+      }),
+      handlers: {
+        'notch:screens': () => ({
+          screens: [
+            { id: 'BOE0812', name: 'Laptop screen' },
+            { id: 'DEL41D9', name: 'DELL U2720Q' },
+          ],
+        }),
+      },
+    });
+    renderWithController(<NotchSection />, h.controller);
+    const screens = screen.getByRole('combobox', { name: 'Screen' });
+    await waitFor(() => expect(screens).toHaveTextContent('Laptop screen'));
+    // Saved by its name, it stays chosen.
+    expect(screens).toHaveDisplayValue('DELL U2720Q');
+    await user.selectOptions(screens, 'Laptop screen');
+    expect(h.inputsOf('settings:update')).toEqual([{ notch: { monitor: 'BOE0812' } }]);
+    h.stop();
+  });
+
   it('lists the agents only while AI agents are on, and connects and disconnects each', async () => {
     const user = userEvent.setup();
     const agent = (tool: NotchAgentTool, name: string): NotchAgent => ({

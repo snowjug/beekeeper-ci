@@ -12,6 +12,7 @@ import { useSectionUpdater, useSetter, useView } from '../context';
 import { SliderField } from '../ui/fields';
 import { SectionPage } from '../ui/SectionPage';
 import { AgentRows } from './notch/AgentRows';
+import { ScreenRow } from './notch/ScreenRow';
 
 /** The settings of the notch that are a switch. */
 type Switch = {
@@ -209,16 +210,6 @@ function alarmOptions(current: number): SelectOption[] {
   }));
 }
 
-/** The main screen, the pointer's, and the screen that was chosen by its name, if one was. */
-function screenOptions(monitor: string): SelectOption[] {
-  const options = [
-    { value: '', label: 'Main screen' },
-    { value: 'pointer', label: 'Follow the mouse' },
-  ];
-  if (options.some((option) => option.value === monitor)) return options;
-  return [...options, { value: monitor, label: monitor }];
-}
-
 function percent(value: number): string {
   return `${value}%`;
 }
@@ -381,14 +372,7 @@ export function NotchSection() {
             onCommit={(size) => setNotch('panelScale', size)}
           />
         </SettingRow>
-        <SettingRow label="Screen" description="Where it stays.">
-          <SelectField
-            label="Screen"
-            value={notch.monitor}
-            options={screenOptions(notch.monitor)}
-            onChange={(monitor) => setNotch('monitor', monitor)}
-          />
-        </SettingRow>
+        <ScreenRow />
         {toggle({
           key: 'hour12',
           label: '12-hour clock',

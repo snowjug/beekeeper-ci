@@ -7,6 +7,8 @@ type Roles = readonly WindowRole[];
 export const NOTCH_INVOKE = {
   /** What the glass shows of the bar. */
   'notch:voice': ['assistant'],
+  /** The screens that the notch can stay on, by id and model name. None off Windows. */
+  'notch:screens': ['settings'],
   /**
    * The AI agents that the notch of the Rust app can follow, and whether each is on this PC and connected. Nothing of them is read while AI agents are off.
    * The Electron app has no notch, and answers none.

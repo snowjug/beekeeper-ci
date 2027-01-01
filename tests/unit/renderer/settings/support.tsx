@@ -237,6 +237,7 @@ export async function startController(options: StartOptions = {}): Promise<Harne
     'live:status': () => ({ available: false, reason: 'off' as const, host: null }),
     'context:status': () => ({ unkept: false }),
     'notch:agents': () => ({ agents: [] }),
+    'notch:screens': () => ({ screens: [] }),
     'updates:state': () => ({ status: 'idle' as const }),
     'app:log': () => undefined,
     ...options.handlers,

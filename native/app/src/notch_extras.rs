@@ -336,8 +336,8 @@ pub fn wants_temperatures() -> bool {
     })
 }
 
-/// The panel is open or closed (`panel::Panel::showing`): alerts wait for it, and a called notch stays.
-pub fn showing(open: bool) {
+/// The panel, at any page or list, opened or closed (`view::Event::Shown`): alerts wait for it, and a called notch stays.
+fn showing(open: bool) {
     let Some(extras) = EXTRAS.get() else { return };
     lock(&extras.room).panel_open = open;
     extras.woken.notify_one();
@@ -436,6 +436,7 @@ pub fn heard(app: &AppHandle, event: view::Event) -> Option<view::Event> {
             let shelf = extras.shelf.clone();
             tauri::async_runtime::spawn_blocking(move || shelf.prune());
         }
+        view::Event::Shown(open) => showing(open),
         view::Event::Opened(_) => {}
         view::Event::CopyText => crate::circle::copy_from_screen(app),
         view::Event::Settings => open_settings(app, "notch"),

@@ -342,12 +342,8 @@ pub fn ipc(
             notch::voice(&input)?;
             Value::Null
         }
+        "notch:screens" => notch::screens(),
         "pin:getInfo" => pins::info(&app, window.label()),
-        // Every change of the bar's words, to the glass in the order that they came (it is not in `ipc_slow`).
-        "notch:voice" => {
-            notch::voice(&input)?;
-            Value::Null
-        }
         // Answered here, in the order that they came: see bridge.js. Its copy and save go to `ipc_slow`.
         "pin:action" => pins::act(
             &app,

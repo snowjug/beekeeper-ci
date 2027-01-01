@@ -68,8 +68,19 @@ export interface NotchAgents {
 
 export type NotchAgentSwitched = NotchAgents & ({ ok: true } | { ok: false; message: string });
 
+/** A screen of this PC, the main one first. `notch.monitor` holds its id (or its name). */
+export interface NotchScreen {
+  id: string;
+  name: string;
+}
+
+export interface NotchScreens {
+  screens: NotchScreen[];
+}
+
 export const notchInvokeSchemas = {
   'notch:voice': { input: notchVoiceSchema, output: z.void() },
+  'notch:screens': { input: z.void(), output: out<NotchScreens>() },
   'notch:agents': { input: z.void(), output: out<NotchAgents>() },
   'notch:switchAgent': {
     input: z
