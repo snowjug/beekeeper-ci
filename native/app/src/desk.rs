@@ -428,11 +428,24 @@ pub fn notify(app: &AppHandle, title: &str, body: &str) {
 
 /// Quit writes what is not on the disk yet. When that fails it says so, and the next Quit goes anyway.
 pub fn quit(app: &AppHandle) {
+    leave(app, "Quit again to close anyway.", |app| app.exit(0));
+}
+
+/// Restarts, after writing as `quit` does: asked through the event loop, so that the app's end is as when it quits.
+pub fn restart(app: &AppHandle) {
+    leave(
+        app,
+        "Restart again to restart anyway.",
+        AppHandle::request_restart,
+    );
+}
+
+fn leave(app: &AppHandle, again: &str, how: impl FnOnce(&AppHandle)) {
     let desk = app.state::<Desk>();
     if desk.save() || desk.quit_warned.swap(true, Ordering::AcqRel) {
-        app.exit(0);
+        how(app);
     } else {
-        notify(app, "Not saved yet", "Quit again to close anyway.");
+        notify(app, "Not saved yet", again);
     }
 }
 

@@ -32,6 +32,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, Shortcut, ShortcutState};
 
+use crate::escape;
 use crate::notch::Recorder;
 use crate::shell::{self, ASSISTANT, Shell};
 
@@ -46,6 +47,8 @@ const FAILED_RED: [u8; 3] = [255, 132, 122];
 const PREVIEW: Duration = Duration::from_millis(1600);
 /// A web view's microphone stays its own this long after it stops recording.
 const CLOSING: Duration = Duration::from_secs(3);
+/// A panel that shows this soon after a shortcut was opened by it, so that Esc closes it.
+const BY_KEY: Duration = Duration::from_secs(2);
 /// The files of the app's data that keep the last version seen, the one being installed, and the newest update said.
 const VERSION: &str = "notch-version.txt";
 const UPDATING: &str = "notch-updating.txt";
@@ -73,6 +76,13 @@ struct Extras {
     gaming: AtomicBool,
     /// The notch's shortcuts as registered now.
     keys: Mutex<Vec<(Key, Accelerator)>>,
+    /// Those of another program, which could not be registered at the last try, and the combinations already said.
+    taken: Mutex<Vec<Key>>,
+    said_taken: Mutex<Vec<String>>,
+    /// When a shortcut last opened or closed the panel.
+    by_key: Mutex<Option<Instant>>,
+    /// Whether the last sample of the PC had a graphics card's and the processor's temperature.
+    sensed: Mutex<Option<(bool, bool)>>,
     /// Something fills the screen: the shortcut that calls the notch is on.
     full_screen: AtomicBool,
     /// The agents' bubbles, while they are watched.
@@ -140,6 +150,10 @@ pub fn start(app: &AppHandle, notch: &'static Notch) {
         agent_settings: Mutex::default(),
         gaming: AtomicBool::new(false),
         keys: Mutex::default(),
+        taken: Mutex::default(),
+        said_taken: Mutex::default(),
+        by_key: Mutex::default(),
+        sensed: Mutex::default(),
         full_screen: AtomicBool::new(false),
         bubbles: Mutex::new(None),
         panel_scale: AtomicU64::new(0),
@@ -398,6 +412,7 @@ pub fn panel(snapshot: &Snapshot) {
 /// `wants_temperatures`.
 pub fn sensors(sensors: &Sensors) {
     let Some(extras) = EXTRAS.get() else { return };
+    *lock(&extras.sensed) = Some((sensors.gpu.is_some(), sensors.cpu_temp_c.is_some()));
     if let Some(games) = lock(&extras.games).as_ref() {
         let gpu = sensors.gpu.as_ref().map(|gpu| gpu.temp_c);
         games.temperatures(gpu, sensors.cpu_temp_c);
@@ -420,6 +435,19 @@ fn showing(open: bool) {
     wake(extras);
     if let Some(games) = lock(&extras.games).as_ref() {
         games.busy(open);
+    }
+    if !open {
+        *lock(&extras.by_key) = None;
+        escape::panel(&extras.app, false);
+    } else if lock(&extras.by_key).is_some_and(|at| at.elapsed() < BY_KEY) {
+        arm_escape(extras);
+    }
+}
+
+/// Esc closes a panel that a shortcut opened (LiquidNotch leaves it open), unless it is kept open.
+fn arm_escape(extras: &Extras) {
+    if extras.app.state::<Shell>().settings()["notch"]["pinned"] != true {
+        escape::panel(&extras.app, true);
     }
 }
 
@@ -871,10 +899,18 @@ fn unix_now() -> i64 {
         .map_or(0, |since| since.as_secs() as i64)
 }
 
-/// Why Windows' notifications cannot be read, in `notch.log` of the app's folder, which can be sent: nothing of what
-/// they say.
+/// Why Windows' notifications cannot be read: nothing of what they say.
 fn log_trouble(data: &Path, why: &str) {
-    eprintln!("Windows' notifications: {why}");
+    write_log(data, "notifications", why);
+}
+
+fn log(app: &AppHandle, area: &str, why: &str) {
+    write_log(&app.path().app_data_dir().unwrap_or_default(), area, why);
+}
+
+/// `notch.log` of the app's folder, which can be sent: why something of the notch does not work.
+fn write_log(data: &Path, area: &str, why: &str) {
+    eprintln!("The notch's {area}: {why}");
     let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
     let written = std::fs::create_dir_all(data).and_then(|()| {
         let file = data.join("notch.log");
@@ -882,7 +918,7 @@ fn log_trouble(data: &Path, why: &str) {
             .create(true)
             .append(true)
             .open(file)?;
-        writeln!(log, "{now} notifications: {why}")
+        writeln!(log, "{now} {area}: {why}")
     });
     if let Err(error) = written {
         eprintln!("notch.log could not be written: {error}");
@@ -1049,51 +1085,117 @@ fn set_full_screen(order: Order) {
 /// the system asks them to be.
 fn register_keys(extras: &'static Extras, settings: Value) {
     let app = extras.app.clone();
-    let done = extras.app.run_on_main_thread(move || {
-        let wanted = keys::bindings(&settings, extras.full_screen.load(Ordering::Relaxed));
-        let apps: Vec<_> = hotkeys::SHORTCUTS
-            .iter()
-            .filter_map(|name| hotkeys::shortcut_of(&settings, name))
-            .collect();
-        let shortcuts = app.global_shortcut();
-        let mut held = lock(&extras.keys);
-        for (_, old) in held.drain(..) {
-            // One that the app's own shortcuts took over stays registered, for them.
-            if !wanted.iter().any(|(_, w)| *w == old)
-                && !apps.contains(&old)
-                && let Err(error) = shortcuts.unregister(old.for_system().as_str())
-            {
-                eprintln!("The shortcut {} could not be let go: {error}", old.shown());
-            }
-        }
-        let mut taken = Vec::new();
-        for (key, combo) in wanted {
-            let name = combo.for_system();
-            if !shortcuts.is_registered(name.as_str())
-                && let Err(error) = shortcuts.on_shortcut(name.as_str(), |app, pressed, event| {
-                    if event.state() == ShortcutState::Pressed {
-                        key_pressed(app, pressed);
-                    }
-                })
-            {
-                eprintln!("The shortcut {} could not be had: {error}", combo.shown());
-                taken.push(combo.shown());
-                continue;
-            }
-            held.push((key, combo));
-        }
-        drop(held);
-        if !taken.is_empty() {
-            let words = format!(
-                "Another program uses {}. Choose other keys in Settings > Notch.",
-                taken.join(", ")
-            );
-            crate::desk::notify(&app, "Shortcut not working", &words);
-        }
-    });
+    let done = extras
+        .app
+        .run_on_main_thread(move || register_now(&app, extras, &settings));
     if let Err(error) = done {
         eprintln!("The notch's shortcuts could not be set: {error}");
     }
+}
+
+/// `register_keys`, on the main thread: one that another program holds is said once, and kept in `taken`.
+fn register_now(app: &AppHandle, extras: &Extras, settings: &Value) {
+    let wanted = keys::bindings(settings, extras.full_screen.load(Ordering::Relaxed));
+    let apps: Vec<_> = hotkeys::SHORTCUTS
+        .iter()
+        .filter_map(|name| hotkeys::shortcut_of(settings, name))
+        .collect();
+    let shortcuts = app.global_shortcut();
+    let mut held = lock(&extras.keys);
+    for (_, old) in held.drain(..) {
+        // One that the app's own shortcuts took over stays registered, for them.
+        if !wanted.iter().any(|(_, w)| *w == old)
+            && !apps.contains(&old)
+            && let Err(error) = shortcuts.unregister(old.for_system().as_str())
+        {
+            eprintln!("The shortcut {} could not be let go: {error}", old.shown());
+        }
+    }
+    let mut taken = Vec::new();
+    let mut said = Vec::new();
+    for (key, combo) in wanted {
+        let name = combo.for_system();
+        if !shortcuts.is_registered(name.as_str())
+            && let Err(error) = shortcuts.on_shortcut(name.as_str(), |app, pressed, event| {
+                if event.state() == ShortcutState::Pressed {
+                    key_pressed(app, pressed);
+                }
+            })
+        {
+            eprintln!("The shortcut {} could not be had: {error}", combo.shown());
+            taken.push(key);
+            said.push(combo.shown());
+            continue;
+        }
+        held.push((key, combo));
+    }
+    drop(held);
+    *lock(&extras.taken) = taken;
+    let mut already = lock(&extras.said_taken);
+    said.retain(|combo| !already.contains(combo));
+    if !said.is_empty() {
+        already.extend(said.iter().cloned());
+        let words = format!(
+            "Another program uses {}. Choose other keys in Settings > Notch.",
+            said.join(", ")
+        );
+        log(app, "keys", &words);
+        crate::desk::notify(app, "Shortcut not working", &words);
+    }
+}
+
+/// `notch:status`: each shortcut setting that does not work, `taken` by another program or held by `beekeeper`'s own, and
+/// whether the last sample had a graphics card's and the processor's temperature.
+pub fn status(app: &AppHandle) -> (Value, Option<bool>, Option<bool>) {
+    let Some(extras) = EXTRAS.get() else {
+        return (json!({}), None, None);
+    };
+    let (answer, answered) = mpsc::channel();
+    let handle = app.clone();
+    let asked = app.run_on_main_thread(move || {
+        let settings = handle.state::<Shell>().settings();
+        // One that another program let go meanwhile is taken now.
+        register_now(&handle, extras, &settings);
+        let _ = answer.send(key_status(&handle, extras, &settings));
+    });
+    let keys = asked
+        .ok()
+        .and_then(|()| answered.recv_timeout(Duration::from_secs(2)).ok())
+        .unwrap_or_else(|| json!({}));
+    let sensed = *lock(&extras.sensed);
+    (keys, sensed.map(|(gpu, _)| gpu), sensed.map(|(_, cpu)| cpu))
+}
+
+fn key_status(app: &AppHandle, extras: &Extras, settings: &Value) -> Value {
+    let mut status = serde_json::Map::new();
+    let mut say = |key: Key, why: &str| {
+        status.insert(key.setting().to_string(), Value::from(why));
+    };
+    for &key in lock(&extras.taken).iter() {
+        say(key, "taken");
+    }
+    // The call's key is registered only over a full screen: it is tried for a moment, so that it is said before then.
+    if !extras.full_screen.load(Ordering::Relaxed)
+        && settings["notch"]["hideInFullscreen"] != false
+        && let Some((_, combo)) = keys::bindings(settings, true)
+            .into_iter()
+            .find(|&(key, _)| key == Key::Call)
+    {
+        let shortcuts = app.global_shortcut();
+        let name = combo.for_system();
+        if !shortcuts.is_registered(name.as_str()) {
+            match shortcuts.register(name.as_str()) {
+                Ok(()) => {
+                    let _ = shortcuts.unregister(name.as_str());
+                }
+                Err(_) => say(Key::Call, "taken"),
+            }
+        }
+    }
+    for key in keys::held_by_app(settings, true) {
+        say(key, "beekeeper");
+    }
+    Value::Object(status)
 }
 
 fn key_pressed(app: &AppHandle, pressed: &Shortcut) {
@@ -1134,6 +1236,11 @@ fn panel_key(extras: &Extras, key: Key) {
     {
         games.call();
     }
+    *lock(&extras.by_key) = Some(Instant::now());
+    // One that shows already stays open (the notifications' list over it) or closes, which lets Esc go.
+    if lock(&extras.room).panel_open {
+        arm_escape(extras);
+    }
     extras.notch.toggle(match press.show {
         Show::Panel => None,
         Show::Notifications => Some(view::Page::Notifications),
@@ -1146,15 +1253,13 @@ fn toggle_microphone(extras: &'static Extras) {
     tauri::async_runtime::spawn_blocking(move || {
         let muted = system::alerts::toggle_microphone();
         let wanted = Wanted::of(&extras.app.state::<Shell>().settings()["notch"]);
-        let (icon, title, kind) = match muted {
-            None => return toast(extras.notch, "No microphone", wanted.length),
-            Some(_) if wanted.alerts && wanted.keys => return,
-            Some(true) => (
-                "microphone-slash",
-                "Microphone off",
-                view::AlertKind::MicOff,
-            ),
-            Some(false) => ("microphone", "Microphone on", view::AlertKind::MicOn),
+        let Some(title) = alerts::microphone_key(muted, &wanted) else {
+            return;
+        };
+        let (icon, kind) = match muted {
+            None => return toast(extras.notch, title, wanted.length),
+            Some(true) => ("microphone-slash", view::AlertKind::MicOff),
+            Some(false) => ("microphone", view::AlertKind::MicOn),
         };
         extras.notch.alert(view::Alert {
             icon: icon.into(),
@@ -1164,6 +1269,14 @@ fn toggle_microphone(extras: &'static Extras) {
             ..view::Alert::default()
         });
     });
+}
+
+/// A few words from the notch, as its own toasts.
+pub fn say(app: &AppHandle, words: &str) {
+    if let Some(extras) = EXTRAS.get() {
+        let length = Length::of(&app.state::<Shell>().settings()["notch"]);
+        toast(extras.notch, words, length);
+    }
 }
 
 /// Drops the alerts down in their turn; it sleeps until there is one.

@@ -33,6 +33,8 @@ const SECTIONS: &[&str] = &[
 
 /// Opens it, or brings it forward, at `section` when that is one of its pages.
 pub fn open(app: &AppHandle, section: Option<&str>) -> tauri::Result<()> {
+    // Its switch says what Windows will do, also when the start was switched off there meanwhile.
+    shell::sync_login(app);
     let section = section.filter(|section| SECTIONS.contains(section));
     let shown = app.get_webview_window(SETTINGS);
     let window = match &shown {

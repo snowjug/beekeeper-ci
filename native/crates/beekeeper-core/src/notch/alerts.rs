@@ -356,6 +356,17 @@ impl Alert {
     }
 }
 
+/// What the microphone's shortcut says by itself, as LiquidNotch's: "No microphone", or what it did while the live
+/// alerts (which say it otherwise) are off.
+pub fn microphone_key(muted: Option<bool>, wanted: &Wanted) -> Option<&'static str> {
+    match muted {
+        None => Some("No microphone"),
+        Some(_) if wanted.alerts && wanted.keys => None,
+        Some(true) => Some("Microphone off"),
+        Some(false) => Some("Microphone on"),
+    }
+}
+
 /// How long the drop-downs stay (`notch.alertDuration`): LiquidNotch's Short, Normal and Long.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Length {
@@ -1101,6 +1112,17 @@ mod tests {
 
     fn alert(kind: Kind, title: &str) -> Alert {
         Alert::new(kind, "bell", title, "")
+    }
+
+    #[test]
+    fn the_microphones_key_speaks_for_itself_only_where_no_live_alert_would() {
+        let on = Wanted::of(&serde_json::json!({}));
+        let off = Wanted::of(&serde_json::json!({ "alertKeys": false }));
+        let none = Wanted::of(&serde_json::json!({ "alerts": false }));
+        assert_eq!(microphone_key(Some(true), &on), None);
+        assert_eq!(microphone_key(Some(true), &off), Some("Microphone off"));
+        assert_eq!(microphone_key(Some(false), &none), Some("Microphone on"));
+        assert_eq!(microphone_key(None, &on), Some("No microphone"));
     }
 
     #[test]

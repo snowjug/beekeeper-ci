@@ -398,6 +398,12 @@
     "notch:screens": [
       "settings"
     ],
+    "notch:usage": [
+      "settings"
+    ],
+    "notch:status": [
+      "settings"
+    ],
     "notch:agents": [
       "settings"
     ],

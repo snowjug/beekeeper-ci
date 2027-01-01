@@ -1,5 +1,6 @@
-//! Esc, registered for the whole system only while something can be cancelled with it: a dictation, or a capture whose
-//! preview is not on screen yet (which has no window of its own to hear the key).
+//! Esc, registered for the whole system only while something can be cancelled with it: a dictation, a capture whose
+//! preview is not on screen yet (which has no window of its own to hear the key), or a panel of the notch that a shortcut
+//! opened.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
@@ -9,6 +10,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
 use crate::dictation;
 use crate::guardian_page;
+use crate::notch;
 use crate::shell;
 
 const ESCAPE: &str = "Escape";
@@ -17,6 +19,7 @@ const ESCAPE: &str = "Escape";
 pub struct Escape {
     dictating: AtomicBool,
     captures: AtomicU32,
+    notch: AtomicBool,
     registered: AtomicBool,
 }
 
@@ -34,6 +37,17 @@ pub fn pressed(app: &AppHandle) {
     }
     if escape.dictating.load(Ordering::SeqCst) {
         dictation::cancel(app, Cancel::Escape);
+    }
+    if escape.notch.load(Ordering::SeqCst) {
+        notch::escape();
+    }
+}
+
+/// Esc closes the notch's panel, or no longer does.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn panel(app: &AppHandle, armed: bool) {
+    if app.state::<Escape>().notch.swap(armed, Ordering::SeqCst) != armed {
+        shell::on_main(app, register);
     }
 }
 
@@ -71,8 +85,9 @@ impl Drop for Capture {
 /// Runs on the main thread only, so that registering and letting go never cross, and no lock is held meanwhile.
 fn register(app: &AppHandle) {
     let escape = app.state::<Escape>();
-    let wanted =
-        escape.dictating.load(Ordering::SeqCst) || escape.captures.load(Ordering::SeqCst) > 0;
+    let wanted = escape.dictating.load(Ordering::SeqCst)
+        || escape.captures.load(Ordering::SeqCst) > 0
+        || escape.notch.load(Ordering::SeqCst);
     if escape.registered.swap(wanted, Ordering::SeqCst) == wanted {
         return;
     }

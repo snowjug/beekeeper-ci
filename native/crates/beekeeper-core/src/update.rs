@@ -114,6 +114,16 @@ pub fn install(
     }
 }
 
+/// What the tray's update item says: the version that waits, as LiquidNotch's "Update to X…", or the way to look.
+pub fn menu_label(state: &Value) -> String {
+    match (state["status"].as_str(), state["version"].as_str()) {
+        (Some("available" | "downloading" | "ready"), Some(version)) => {
+            format!("Update to {version}…")
+        }
+        _ => "Check for updates".to_string(),
+    }
+}
+
 /// "1.2.3" as numbers; none for anything else.
 fn numbers(version: &str) -> Option<[u64; 3]> {
     let mut parts = version.split('.').map(|part| part.parse().ok());
@@ -130,6 +140,17 @@ mod tests {
     fn asset(name: &str) -> Value {
         json!({ "name": name, "size": 7, "digest": format!("sha256:{}", "Ab".repeat(32)),
             "browser_download_url": format!("{DOWNLOADS}v1.2.0/{name}") })
+    }
+
+    #[test]
+    fn the_tray_names_the_version_that_waits() {
+        for status in ["available", "downloading", "ready"] {
+            let state = json!({ "status": status, "version": "1.2.0" });
+            assert_eq!(menu_label(&state), "Update to 1.2.0…");
+        }
+        for state in [json!({ "status": "none" }), json!({ "status": "ready" })] {
+            assert_eq!(menu_label(&state), "Check for updates");
+        }
     }
 
     #[test]

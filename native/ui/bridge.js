@@ -54,6 +54,8 @@
     'doctor:fix',
     'notch:agents',
     'notch:switchAgent',
+    'notch:usage',
+    'notch:status',
     'guardian:audit',
     'guardian:verifyAudit',
     'guardian:clearAudit',

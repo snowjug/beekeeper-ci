@@ -238,6 +238,8 @@ export async function startController(options: StartOptions = {}): Promise<Harne
     'context:status': () => ({ unkept: false }),
     'notch:agents': () => ({ agents: [] }),
     'notch:screens': () => ({ screens: [] }),
+    'notch:usage': () => ({ cpu: null, mb: 0 }),
+    'notch:status': () => ({ keys: {}, battery: null, gpuSensor: null, cpuSensor: null }),
     'updates:state': () => ({ status: 'idle' as const }),
     'app:log': () => undefined,
     ...options.handlers,
