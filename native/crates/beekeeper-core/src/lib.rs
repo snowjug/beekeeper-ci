@@ -32,6 +32,7 @@ pub mod mask;
 pub mod memory;
 pub mod pace;
 pub mod packs;
+pub mod panel;
 pub mod pin;
 pub mod processes;
 pub mod reflex;
