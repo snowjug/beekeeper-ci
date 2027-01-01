@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::alerts::{Alert, Kind, Open, capitalized};
+use super::alerts::{Alert, Kind, Length, Open, capitalized};
 
 /// Games mode's settings (`settings["notch"]`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +18,10 @@ pub struct Rules {
     /// Degrees Celsius; 0 is off.
     pub gpu_alarm: u8,
     pub cpu_alarm: u8,
+    /// How long its alerts stay.
+    pub length: Length,
+    /// Temperatures are said in Fahrenheit (`general.units`).
+    pub fahrenheit: bool,
 }
 
 impl Default for Rules {
@@ -28,6 +32,8 @@ impl Default for Rules {
             playtime: true,
             gpu_alarm: 85,
             cpu_alarm: 90,
+            length: Length::Normal,
+            fahrenheit: false,
         }
     }
 }
@@ -47,7 +53,26 @@ impl Rules {
             playtime: on("playtime", usual.playtime),
             gpu_alarm: degrees("gpuAlarm", usual.gpu_alarm),
             cpu_alarm: degrees("cpuAlarm", usual.cpu_alarm),
+            length: Length::of(notch),
+            fahrenheit: false,
         }
+    }
+
+    /// `of` the notch's settings, with the units of the general ones.
+    pub fn of_settings(settings: &Value) -> Rules {
+        Rules {
+            fahrenheit: settings["general"]["units"] == "imperial",
+            ..Rules::of(&settings["notch"])
+        }
+    }
+}
+
+/// A temperature as it is said, from Celsius.
+fn degrees(celsius: f32, fahrenheit: bool) -> f32 {
+    if fahrenheit {
+        celsius * 9.0 / 5.0 + 32.0
+    } else {
+        celsius
     }
 }
 
@@ -332,11 +357,23 @@ impl Playtime {
     }
 
     pub fn end(self, now: Instant) -> Option<Alert> {
+        self.end_with(now, false)
+    }
+
+    /// `end`, with the temperatures in the units asked for.
+    pub fn end_with(self, now: Instant, fahrenheit: bool) -> Option<Alert> {
         let played = now.duration_since(self.since);
         if played < Self::LEAST {
             return None;
         }
-        let detail = summary(played, self.gpu, self.cpu);
+        let said = |most: f32| {
+            if most > 0.0 {
+                degrees(most, fahrenheit)
+            } else {
+                0.0
+            }
+        };
+        let detail = summary(played, said(self.gpu), said(self.cpu));
         let alert = Alert::new(Kind::Playtime, "game-controller", self.name, detail);
         Some(alert.opening(Open::System))
     }
@@ -423,9 +460,11 @@ impl Heat {
         ] {
             let temp = temp.unwrap_or(0.0);
             if alarm.sample(temp, limit, now) {
-                let title = format!("{name} at {temp:.0}°");
-                let detail = format!("Over your {limit}° limit");
-                let alert = Alert::new(kind, "thermometer-hot", title, detail);
+                let title = format!("{name} at {:.0}°", degrees(temp, rules.fahrenheit));
+                let limit = degrees(f32::from(limit), rules.fahrenheit);
+                let detail = format!("Over your {limit:.0}° limit");
+                let mut alert = Alert::new(kind, "thermometer-hot", title, detail);
+                alert.seconds *= rules.length.factor();
                 alerts.push(alert.opening(Open::System));
             }
         }
@@ -516,6 +555,27 @@ mod tests {
             heat.sample(&off, Some(99.0), None, ms(t, s * 1000))
                 .is_empty()
         }));
+    }
+
+    #[test]
+    fn temperatures_are_said_in_the_units_of_the_settings() {
+        let settings = serde_json::json!({
+            "general": { "units": "imperial" },
+            "notch": { "alertDuration": "short" },
+        });
+        let rules = Rules::of_settings(&settings);
+        assert!(rules.fahrenheit);
+        let t = Instant::now();
+        let mut heat = Heat::default();
+        let hot = (0..3).flat_map(|s| heat.sample(&rules, Some(90.0), None, ms(t, s * 1000)));
+        let hot: Vec<Alert> = hot.collect();
+        assert_eq!(hot[0].title, "GPU at 194°");
+        assert_eq!(hot[0].detail, "Over your 185° limit");
+        assert!((hot[0].seconds - 8.0 * 0.65).abs() < 1e-3);
+        let mut played = Playtime::new("Game".into(), t);
+        played.sample(Some(70.0), None);
+        let said = played.end_with(ms(t, 600_000), true).unwrap();
+        assert_eq!(said.detail, "10 min · GPU max 158°");
     }
 
     #[test]

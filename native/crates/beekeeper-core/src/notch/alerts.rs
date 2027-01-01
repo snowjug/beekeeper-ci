@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use chrono::{DateTime, TimeZone};
 use serde_json::Value;
 
 // LiquidNotch's tints.
@@ -36,6 +37,18 @@ pub enum Kind {
     Charging,
     OnBattery,
     BatteryLow,
+    /// The microphone was muted or unmuted (`Microphone` is a program using it).
+    MicOn,
+    MicOff,
+    CapsOn,
+    CapsOff,
+    Unlock,
+    /// The text copied off the screen, or none was found.
+    TextCopied,
+    NoText,
+    UpdateReady,
+    Updated,
+    UpdateFailed,
 }
 
 /// Which alerts drop over a full screen, and how long one waits for its turn.
@@ -64,9 +77,36 @@ impl Kind {
             | Kind::Charging
             | Kind::OnBattery
             | Kind::BatteryLow => Importance::Urgent,
-            Kind::Controller | Kind::ControllerGone | Kind::Screenshot => Importance::Notable,
+            Kind::Controller
+            | Kind::ControllerGone
+            | Kind::Screenshot
+            | Kind::MicOn
+            | Kind::MicOff
+            | Kind::TextCopied
+            | Kind::NoText => Importance::Notable,
             _ => Importance::Passing,
         }
+    }
+
+    /// How long one waits for its turn; news of an update is as good later, though never over a full screen.
+    fn waits(self) -> Duration {
+        match self {
+            Kind::UpdateReady | Kind::Updated | Kind::UpdateFailed => Importance::Urgent.waits(),
+            _ => self.importance().waits(),
+        }
+    }
+
+    /// Whether it drops down while do not disturb is on: LiquidNotch's temperature, microphone and Caps Lock.
+    fn breaks_quiet(self) -> bool {
+        matches!(
+            self,
+            Kind::GpuHot
+                | Kind::CpuHot
+                | Kind::MicOn
+                | Kind::MicOff
+                | Kind::CapsOn
+                | Kind::CapsOff
+        )
     }
 
     /// Alerts of one group are about the same thing: a new one takes the old one's place.
@@ -84,16 +124,28 @@ impl Kind {
             Kind::GpuHot => 9,
             Kind::CpuHot => 10,
             Kind::Charging | Kind::OnBattery | Kind::BatteryLow => 11,
+            Kind::MicOn | Kind::MicOff => 12,
+            Kind::CapsOn | Kind::CapsOff => 13,
+            Kind::Unlock => 14,
+            Kind::TextCopied | Kind::NoText => 15,
+            Kind::UpdateReady | Kind::Updated | Kind::UpdateFailed => 16,
         }
     }
 
     fn seconds(self) -> f32 {
         match self {
             Kind::Playtime => 12.0,
-            Kind::GpuHot | Kind::CpuHot | Kind::BatteryLow => 8.0,
+            Kind::GpuHot
+            | Kind::CpuHot
+            | Kind::BatteryLow
+            | Kind::UpdateReady
+            | Kind::Updated
+            | Kind::UpdateFailed => 8.0,
             Kind::Screenshot => 6.0,
             Kind::Download => 4.5,
-            Kind::Track | Kind::AudioOutput | Kind::Controller | Kind::Drive => 3.0,
+            Kind::TextCopied | Kind::NoText => 4.0,
+            Kind::Track | Kind::AudioOutput | Kind::Controller | Kind::Drive | Kind::Unlock => 3.0,
+            Kind::MicOn | Kind::MicOff | Kind::CapsOn | Kind::CapsOff => 1.5,
             _ => 2.4,
         }
     }
@@ -101,18 +153,28 @@ impl Kind {
     fn accent(self) -> [u8; 3] {
         match self {
             Kind::Track => [0; 3],
-            Kind::AudioOutput | Kind::Download | Kind::Screenshot | Kind::OnBattery => BLUE,
-            Kind::Drive | Kind::Camera | Kind::Charging => GREEN,
-            Kind::Microphone | Kind::BatteryLow => ORANGE,
-            Kind::GpuHot | Kind::CpuHot => RED,
+            Kind::AudioOutput
+            | Kind::Download
+            | Kind::Screenshot
+            | Kind::OnBattery
+            | Kind::TextCopied
+            | Kind::UpdateReady => BLUE,
+            Kind::Drive
+            | Kind::Camera
+            | Kind::Charging
+            | Kind::CapsOn
+            | Kind::Unlock
+            | Kind::Updated => GREEN,
+            Kind::Microphone | Kind::BatteryLow | Kind::MicOn | Kind::UpdateFailed => ORANGE,
+            Kind::GpuHot | Kind::CpuHot | Kind::MicOff => RED,
             Kind::Controller | Kind::Playtime => VIOLET,
-            Kind::ControllerGone | Kind::DriveGone => GREY,
+            Kind::ControllerGone | Kind::DriveGone | Kind::CapsOff | Kind::NoText => GREY,
         }
     }
 }
 
-/// What a click on an alert opens. The app does `Player`, `Controls` and `System` on the panel, the platform's
-/// `notch::alerts::open` the others.
+/// What a click on an alert opens. The app does `Player`, `Controls`, `System`, `Home`, `Clipboard` and `Update` itself,
+/// the platform's `notch::alerts::open` the others.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Open {
     /// The window of what plays.
@@ -121,6 +183,12 @@ pub enum Open {
     Controls,
     /// The System page.
     System,
+    /// The Home page.
+    Home,
+    /// The Clipboard page.
+    Clipboard,
+    /// The app's update.
+    Update,
     /// A folder, such as a drive's.
     Folder(PathBuf),
     /// A file, shown in its folder, never run.
@@ -181,10 +249,85 @@ impl Alert {
     pub fn importance(&self) -> Importance {
         self.kind.importance()
     }
+
+    /// "Welcome back" with the date and the time, as the PC is unlocked; a click opens Home.
+    pub fn unlocked<Zone: TimeZone>(at: DateTime<Zone>, hour12: bool) -> Alert
+    where
+        Zone::Offset: std::fmt::Display,
+    {
+        let time = if hour12 { "%-I:%M %p" } else { "%H:%M" };
+        let detail = format!("{} · {}", at.format("%a %-d %b"), at.format(time));
+        Alert::new(Kind::Unlock, "lock-open", "Welcome back", detail).opening(Open::Home)
+    }
+
+    /// `unlocked` now, in this PC's time.
+    pub fn welcome_back(hour12: bool) -> Alert {
+        Alert::unlocked(chrono::Local::now(), hour12)
+    }
+
+    /// The text copied off the screen, with its first words; a click opens the clipboard history.
+    pub fn text_copied(text: &str) -> Alert {
+        let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut first: String = words.chars().take(80).collect();
+        if first.len() < words.len() {
+            first.push('…');
+        }
+        Alert::new(Kind::TextCopied, "text-aa", "Text copied", first).opening(Open::Clipboard)
+    }
+
+    pub fn no_text() -> Alert {
+        Alert::new(Kind::NoText, "text-aa", "No text found", "Try a wider box")
+    }
+
+    /// A newer version waits; said once per version by whoever knows of it.
+    pub fn update_ready(version: &str) -> Alert {
+        let title = format!("Beekeeper {version} is out");
+        let alert = Alert::new(Kind::UpdateReady, "download-simple", title, "Click to update");
+        alert.opening(Open::Update)
+    }
+
+    pub fn updated(version: &str) -> Alert {
+        let title = format!("Updated to {version}");
+        let alert = Alert::new(Kind::Updated, "check-circle", title, "See what's new");
+        alert.opening(Open::Update)
+    }
+
+    pub fn update_failed(version: &str) -> Alert {
+        let title = format!("Beekeeper {version} didn't start");
+        let alert = Alert::new(Kind::UpdateFailed, "download-simple", title, "");
+        alert.opening(Open::Update)
+    }
+}
+
+/// How long the drop-downs stay (`notch.alertDuration`): LiquidNotch's Short, Normal and Long.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Length {
+    Short,
+    #[default]
+    Normal,
+    Long,
+}
+
+impl Length {
+    pub fn of(notch: &Value) -> Length {
+        match notch["alertDuration"].as_str() {
+            Some("short") => Length::Short,
+            Some("long") => Length::Long,
+            _ => Length::Normal,
+        }
+    }
+
+    pub fn factor(self) -> f32 {
+        match self {
+            Length::Short => 0.65,
+            Length::Normal => 1.0,
+            Length::Long => 1.8,
+        }
+    }
 }
 
 /// Which alerts the person wants (`settings["notch"]`). A game's end and the temperature alarms have their own settings
-/// (`games::Rules`).
+/// (`games::Rules`); the news of updates and of copied text have none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Wanted {
     pub alerts: bool,
@@ -194,6 +337,13 @@ pub struct Wanted {
     pub privacy: bool,
     pub screenshots: bool,
     pub battery: bool,
+    /// The microphone's mute and Caps Lock.
+    pub keys: bool,
+    /// "Welcome back" on unlock.
+    pub greeting: bool,
+    pub length: Length,
+    /// The clock of the greeting.
+    pub hour12: bool,
 }
 
 impl Wanted {
@@ -208,12 +358,23 @@ impl Wanted {
             privacy: on("alertPrivacy"),
             screenshots: on("alertScreenshots"),
             battery: on("alertBattery"),
+            keys: on("alertKeys"),
+            greeting: on("alertGreeting"),
+            length: Length::of(notch),
+            hour12: notch["hour12"] == true,
         }
     }
 
     pub fn allows(&self, kind: Kind) -> bool {
         let own = match kind {
-            Kind::Playtime | Kind::GpuHot | Kind::CpuHot => return true,
+            Kind::Playtime
+            | Kind::GpuHot
+            | Kind::CpuHot
+            | Kind::TextCopied
+            | Kind::NoText
+            | Kind::UpdateReady
+            | Kind::Updated
+            | Kind::UpdateFailed => return true,
             Kind::Track => self.tracks,
             Kind::AudioOutput
             | Kind::Controller
@@ -224,6 +385,8 @@ impl Wanted {
             Kind::Microphone | Kind::Camera => self.privacy,
             Kind::Screenshot => self.screenshots,
             Kind::Charging | Kind::OnBattery | Kind::BatteryLow => self.battery,
+            Kind::MicOn | Kind::MicOff | Kind::CapsOn | Kind::CapsOff => self.keys,
+            Kind::Unlock => self.greeting,
         };
         self.alerts && own
     }
@@ -241,9 +404,9 @@ pub struct Room {
 }
 
 impl Room {
-    fn lets(self, importance: Importance) -> bool {
-        !(self.full_screen && importance < Importance::Notable)
-            && !(self.quiet && importance < Importance::Urgent)
+    fn lets(self, kind: Kind) -> bool {
+        !(self.full_screen && kind.importance() < Importance::Notable)
+            && !(self.quiet && !kind.breaks_quiet())
     }
 }
 
@@ -294,13 +457,12 @@ impl Queue {
     /// urgent one behind a passing one. Ask after each push, at `wake`, and when the room changes.
     pub fn next(&mut self, room: Room, now: Instant) -> Option<Alert> {
         self.waiting.retain(|(alert, since)| {
-            now.duration_since(*since) <= alert.importance().waits()
-                && room.lets(alert.importance())
+            now.duration_since(*since) <= alert.kind.waits() && room.lets(alert.kind)
         });
         if self
             .shown
             .as_ref()
-            .is_some_and(|(alert, until)| now >= *until || !room.lets(alert.importance()))
+            .is_some_and(|(alert, until)| now >= *until || !room.lets(alert.kind))
         {
             self.leave();
         }
@@ -487,8 +649,13 @@ impl Controllers {
 pub struct Drives(HashMap<char, String>);
 
 impl Drives {
+    /// One that was there at the start: no news until it goes.
+    pub fn there(&mut self, letter: char, label: &str) {
+        self.0.insert(letter, drive_name(label).to_string());
+    }
+
     pub fn arrived(&mut self, letter: char, label: &str) -> Alert {
-        let name = if label.is_empty() { "USB drive" } else { label };
+        let name = drive_name(label);
         self.0.insert(letter, name.to_string());
         let root = PathBuf::from(format!("{letter}:\\"));
         let detail = format!("Connected as {letter}:");
@@ -498,6 +665,47 @@ impl Drives {
     pub fn removed(&mut self, letter: char) -> Option<Alert> {
         let name = self.0.remove(&letter)?;
         Some(Alert::new(Kind::DriveGone, "eject", name, "Disconnected"))
+    }
+}
+
+fn drive_name(label: &str) -> &str {
+    if label.is_empty() { "USB drive" } else { label }
+}
+
+/// The default microphone's mute, said when it changes: from a key, a headset's button or a program. Its first state is
+/// no news, and none is known while there is no microphone.
+#[derive(Debug, Default)]
+pub struct Mute(Option<bool>);
+
+impl Mute {
+    pub fn observe(&mut self, muted: Option<bool>) -> Option<Alert> {
+        let muted = muted?;
+        if self.0.replace(muted)? == muted {
+            return None;
+        }
+        let (kind, icon, title) = if muted {
+            (Kind::MicOff, "microphone-slash", "Microphone off")
+        } else {
+            (Kind::MicOn, "microphone", "Microphone on")
+        };
+        Some(Alert::new(kind, icon, title, "").opening(Open::Controls))
+    }
+}
+
+/// Caps Lock, said when it changes; the first state seen is no news.
+#[derive(Debug, Default)]
+pub struct CapsLock(Option<bool>);
+
+impl CapsLock {
+    pub fn observe(&mut self, on: bool) -> Option<Alert> {
+        if self.0.replace(on)? == on {
+            return None;
+        }
+        Some(if on {
+            Alert::new(Kind::CapsOn, "arrow-fat-line-up+", "Caps Lock on", "")
+        } else {
+            Alert::new(Kind::CapsOff, "arrow-fat-line-up", "Caps Lock off", "")
+        })
     }
 }
 
@@ -794,8 +1002,8 @@ impl Screenshots {
 mod tests {
     use super::*;
 
-    fn ms(base: Instant, ms: u64) -> Instant {
-        base + Duration::from_millis(ms)
+    fn seconds(base: Instant, seconds: f32) -> Instant {
+        base + Duration::from_secs_f32(seconds)
     }
 
     fn alert(kind: Kind, title: &str) -> Alert {
@@ -883,6 +1091,59 @@ mod tests {
         assert!(off.allows(Kind::GpuHot), "its own switch");
         let on = Wanted::of(&serde_json::json!({ "alertDevices": false }));
         assert!(on.allows(Kind::Track) && !on.allows(Kind::Drive));
+    }
+
+    #[test]
+    fn do_not_disturb_lets_the_temperature_and_the_keys_through() {
+        let t = Instant::now();
+        let quiet = Room {
+            quiet: true,
+            ..Room::default()
+        };
+        let mut queue = Queue::default();
+        queue.push(alert(Kind::Playtime, "game"), t);
+        queue.push(alert(Kind::MicOff, "off"), t);
+        assert_eq!(queue.next(quiet, t).unwrap().title, "off");
+        assert_eq!(queue.next(Room::default(), seconds(t, 2.0)), None);
+        // News of an update waits like the urgent ones, but never drops over a full screen.
+        let full = Room {
+            full_screen: true,
+            ..Room::default()
+        };
+        queue.push(Alert::update_ready("9.9.9"), seconds(t, 3.0));
+        assert_eq!(queue.next(full, seconds(t, 3.0)), None);
+        let wanted = Wanted::of(&serde_json::json!({ "alerts": false, "alertDuration": "long" }));
+        assert!(wanted.allows(Kind::TextCopied) && !wanted.allows(Kind::CapsOn));
+        assert_eq!(wanted.length.factor(), 1.8);
+    }
+
+    #[test]
+    fn the_keys_say_only_changes() {
+        let mut mute = Mute::default();
+        assert_eq!(mute.observe(Some(false)), None, "as found");
+        assert_eq!(mute.observe(None), None);
+        assert_eq!(mute.observe(Some(true)).unwrap().title, "Microphone off");
+        assert_eq!(mute.observe(Some(true)), None);
+        assert_eq!(mute.observe(Some(false)).unwrap().kind, Kind::MicOn);
+        let mut caps = CapsLock::default();
+        assert_eq!(caps.observe(true), None);
+        assert_eq!(caps.observe(false).unwrap().title, "Caps Lock off");
+        assert_eq!(caps.observe(false), None);
+        let mut drives = Drives::default();
+        drives.there('E', "");
+        assert_eq!(drives.removed('E').unwrap().title, "USB drive");
+    }
+
+    #[test]
+    fn the_greeting_and_the_copied_text_say_when_and_what() {
+        let at = chrono::DateTime::from_timestamp(13 * 3600 + 5 * 60, 0).unwrap();
+        let greeting = Alert::unlocked(at, false);
+        assert_eq!(greeting.detail, "Thu 1 Jan · 13:05");
+        assert_eq!(greeting.open, Some(Open::Home));
+        assert_eq!(Alert::unlocked(at, true).detail, "Thu 1 Jan · 1:05 PM");
+        let copied = Alert::text_copied(&format!("one\n\n two {}", "x".repeat(100)));
+        assert!(copied.detail.starts_with("one two x") && copied.detail.ends_with('…'));
+        assert_eq!(copied.open, Some(Open::Clipboard));
     }
 
     #[test]

@@ -102,6 +102,8 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_Pipes",
   "Win32_System_Power",
   "Win32_System_Registry",
+  # The notch's greeting on unlock.
+  "Win32_System_RemoteDesktop",
   "Win32_System_Services",
   "Win32_System_Shutdown",
   "Win32_System_Threading",

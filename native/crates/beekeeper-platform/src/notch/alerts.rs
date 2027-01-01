@@ -1,6 +1,7 @@
 //! The events of Windows that the live alerts tell of, on one thread that sleeps until Windows says something changed:
-//! devices and drives, the default audio output, the battery, the ConsentStore (microphone and camera), the Downloads
-//! and screenshot folders and the clipboard. Only a download that waits for its mark is looked at again, a second later.
+//! devices and drives, the default audio output, the microphone's mute, the battery, the ConsentStore (microphone and
+//! camera), the Downloads and screenshot folders, the clipboard and unlocking. A download that waits for its mark is
+//! looked at again a second later, and Caps Lock 8 times a second while its alert is wanted, as LiquidNotch does.
 //!
 //! Ported from LiquidNotch (MIT, Copyright (c) 2026 Heska99)
 
@@ -15,14 +16,18 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
 use beekeeper_core::notch::alerts::{
-    Alert, Arrivals, Controllers, Drives, InUse, Open, Output, Power, Privacy, Screenshots, Tracks,
-    Wanted, controller_name, is_own, uses,
+    Alert, Arrivals, CapsLock, Controllers, Drives, InUse, Mute, Open, Output, Power, Privacy,
+    Screenshots, Tracks, Wanted, controller_name, is_own, uses,
 };
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::PROPERTYKEY;
+use windows::Win32::Media::Audio::Endpoints::{
+    IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl,
+};
 use windows::Win32::Media::Audio::{
-    DEVICE_STATE, EDataFlow, ERole, IMMDeviceEnumerator, IMMNotificationClient,
-    IMMNotificationClient_Impl, MMDeviceEnumerator, eMultimedia, eRender,
+    AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, EDataFlow, ERole, IMMDeviceEnumerator,
+    IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator, eCapture, eConsole,
+    eMultimedia, eRender,
 };
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, STGM_READ};
 use windows::core::PCWSTR;
@@ -37,12 +42,14 @@ use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FILE_ACTION_ADDED, FILE_ACTION_RENAMED_NEW_NAME, FILE_ACTION_RENAMED_OLD_NAME,
     FILE_ATTRIBUTE_NORMAL, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY,
     FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_INFORMATION, FILE_SHARE_DELETE, FILE_SHARE_READ,
-    FILE_SHARE_WRITE, GetDriveTypeW, GetVolumeInformationW, OPEN_EXISTING, ReadDirectoryChangesW,
+    FILE_SHARE_WRITE, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW, OPEN_EXISTING,
+    ReadDirectoryChangesW,
 };
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::DataExchange::{
     AddClipboardFormatListener, IsClipboardFormatAvailable, RemoveClipboardFormatListener,
 };
+use windows_sys::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SetThreadErrorMode};
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Power::{
@@ -54,6 +61,9 @@ use windows_sys::Win32::System::Registry::{
     REG_NOTIFY_CHANGE_NAME, RRF_RT_REG_QWORD, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW,
     RegGetValueW, RegNotifyChangeKeyValue, RegOpenKeyExW,
 };
+use windows_sys::Win32::System::RemoteDesktop::{
+    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
+};
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::SystemServices::{
     GUID_ACDC_POWER_SOURCE, GUID_BATTERY_PERCENTAGE_REMAINING,
@@ -62,6 +72,7 @@ use windows_sys::Win32::System::Threading::{
     CreateEventW, INFINITE, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
     QueryFullProcessImageNameW,
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CAPITAL};
 use windows_sys::Win32::UI::Input::{
     GetRawInputDeviceInfoW, GetRawInputDeviceList, RAWINPUTDEVICELIST, RID_DEVICE_INFO,
     RIDI_DEVICEINFO, RIDI_DEVICENAME, RIM_TYPEHID,
@@ -77,8 +88,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     IsIconic, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW,
     PostMessageW, QS_ALLINPUT, RegisterClassW, RegisterDeviceNotificationW, SW_RESTORE,
     SetForegroundWindow, ShowWindow, TranslateMessage, UnregisterDeviceNotification,
-    WINDOW_EX_STYLE, WM_APP, WM_CLIPBOARDUPDATE, WM_DEVICECHANGE, WM_POWERBROADCAST, WNDCLASSW,
-    WNDPROC, WS_EX_TOOLWINDOW, WS_POPUP,
+    WINDOW_EX_STYLE, WM_APP, WM_CLIPBOARDUPDATE, WM_DEVICECHANGE, WM_POWERBROADCAST,
+    WM_WTSSESSION_CHANGE, WNDCLASSW, WNDPROC, WS_EX_TOOLWINDOW, WS_POPUP, WTS_SESSION_UNLOCK,
 };
 use windows_sys::core::GUID;
 
@@ -86,6 +97,12 @@ use crate::windows_com::Com;
 
 const WM_ASK: u32 = WM_APP + 1;
 const WM_OUTPUT: u32 = WM_APP + 2;
+/// The default microphone's mute changed (the wparam).
+const WM_MUTE: u32 = WM_APP + 3;
+/// Another microphone is the default one.
+const WM_MICROPHONE: u32 = WM_APP + 4;
+/// How often Caps Lock is looked at while its alert is wanted.
+const CAPS_EVERY: Duration = Duration::from_millis(125);
 /// A picture in the clipboard.
 const CF_DIB: u32 = 8;
 const CONSENT: &str =
@@ -141,6 +158,9 @@ impl Watcher {
 
     pub fn set_wanted(&self, wanted: Wanted) {
         *self.wanted.lock().unwrap_or_else(PoisonError::into_inner) = wanted;
+        // So that the thread starts or stops looking at Caps Lock.
+        // SAFETY: our thread's window; a gone one is refused.
+        unsafe { PostMessageW(self.window as HWND, WM_ASK, 0, 0) };
     }
 
     /// What plays now (`panel::Media`), for the new-track alert.
@@ -175,13 +195,15 @@ impl Drop for Watcher {
     }
 }
 
-/// What a click on an alert does, where Windows itself can: `Player`, `Controls` and `System` are the panel's.
+/// What a click on an alert does, where Windows itself can: the others (`Player`, `Controls`, `System`, `Home`,
+/// `Clipboard`, `Update`) are the app's.
 pub fn open(target: &Open) -> bool {
     match target {
         Open::Folder(path) => crate::windows::open_file(path),
         Open::Reveal(path) => crate::windows::reveal(path),
+        // Shown in its folder, as LiquidNotch does; a temporary one is saved first.
         Open::Picture(path) => {
-            crate::windows::open_file(&keep(path).unwrap_or_else(|| path.clone()))
+            crate::windows::reveal(&keep(path).unwrap_or_else(|| path.clone()))
         }
         Open::Settings(page) => crate::windows::open_url(page),
         Open::Program { key, camera } => {
@@ -193,7 +215,12 @@ pub fn open(target: &Open) -> bool {
             // One with no window can at least be stopped there.
             to_program(key) || crate::windows::open_url(privacy)
         }
-        Open::Player | Open::Controls | Open::System => false,
+        Open::Player
+        | Open::Controls
+        | Open::System
+        | Open::Home
+        | Open::Clipboard
+        | Open::Update => false,
     }
 }
 
@@ -236,6 +263,9 @@ enum Seen {
     Power,
     Clipboard,
     Output,
+    Mute(bool),
+    Microphone,
+    Unlock,
 }
 
 thread_local! {
@@ -251,6 +281,9 @@ unsafe extern "system" fn notices(
     let seen = match message {
         WM_ASK => Some(Seen::Ask),
         WM_OUTPUT => Some(Seen::Output),
+        WM_MUTE => Some(Seen::Mute(wparam != 0)),
+        WM_MICROPHONE => Some(Seen::Microphone),
+        WM_WTSSESSION_CHANGE if wparam == WTS_SESSION_UNLOCK as WPARAM => Some(Seen::Unlock),
         WM_CLIPBOARDUPDATE => Some(Seen::Clipboard),
         WM_POWERBROADCAST => Some(Seen::Power),
         // SAFETY: Windows sends the data that the event says.
@@ -261,7 +294,7 @@ unsafe extern "system" fn notices(
         INBOX.with_borrow_mut(|inbox| inbox.push(seen));
     }
     match message {
-        WM_ASK | WM_OUTPUT | WM_CLIPBOARDUPDATE => 0,
+        WM_ASK | WM_OUTPUT | WM_MUTE | WM_MICROPHONE | WM_CLIPBOARDUPDATE => 0,
         WM_DEVICECHANGE | WM_POWERBROADCAST => 1,
         // SAFETY: passed on as it came.
         _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
@@ -699,16 +732,61 @@ impl IMMNotificationClient_Impl for Listener_Impl {
         role: ERole,
         _: &PCWSTR,
     ) -> windows::core::Result<()> {
-        if flow == eRender && role == eMultimedia {
-            // Asked about on our thread, not in the callback.
+        // Asked about on our thread, not in the callback.
+        let message = match (flow, role) {
+            (flow, role) if flow == eRender && role == eMultimedia => Some(WM_OUTPUT),
+            (flow, role) if flow == eCapture && role == eConsole => Some(WM_MICROPHONE),
+            _ => None,
+        };
+        if let Some(message) = message {
             // SAFETY: our window; a gone one is refused.
-            unsafe { PostMessageW(self.window as HWND, WM_OUTPUT, 0, 0) };
+            unsafe { PostMessageW(self.window as HWND, message, 0, 0) };
         }
         Ok(())
     }
 
     fn OnPropertyValueChanged(&self, _: &PCWSTR, _: &PROPERTYKEY) -> windows::core::Result<()> {
         Ok(())
+    }
+}
+
+/// Hears the default microphone's mute.
+#[windows::core::implement(IAudioEndpointVolumeCallback)]
+struct MuteListener {
+    window: isize,
+}
+
+impl IAudioEndpointVolumeCallback_Impl for MuteListener_Impl {
+    fn OnNotify(&self, data: *mut AUDIO_VOLUME_NOTIFICATION_DATA) -> windows::core::Result<()> {
+        // SAFETY: Windows gives the data for the length of the call.
+        if let Some(data) = unsafe { data.as_ref() } {
+            let muted = usize::from(data.bMuted.as_bool());
+            // SAFETY: our window; a gone one is refused.
+            unsafe { PostMessageW(self.window as HWND, WM_MUTE, muted, 0) };
+        }
+        Ok(())
+    }
+}
+
+/// The default microphone, listened to until it is dropped.
+struct Mic {
+    endpoint: IAudioEndpointVolume,
+    listener: IAudioEndpointVolumeCallback,
+}
+
+impl Mic {
+    fn muted(&self) -> Option<bool> {
+        // SAFETY: a live endpoint.
+        unsafe { self.endpoint.GetMute() }
+            .ok()
+            .map(|muted| muted.as_bool())
+    }
+}
+
+impl Drop for Mic {
+    fn drop(&mut self) {
+        // SAFETY: registered when made.
+        let _ = unsafe { self.endpoint.UnregisterControlChangeNotify(&self.listener) };
     }
 }
 
@@ -730,6 +808,23 @@ impl Sound {
         // SAFETY: a live listener, unregistered on drop.
         unsafe { devices.RegisterEndpointNotificationCallback(&listener) }.ok()?;
         Some(Sound { devices, listener })
+    }
+
+    fn microphone(&self, window: HWND) -> Option<Mic> {
+        let listener: IAudioEndpointVolumeCallback = MuteListener {
+            window: window as isize,
+        }
+        .into();
+        // SAFETY: live interfaces; the listener is unregistered when the Mic is dropped.
+        unsafe {
+            let device = self
+                .devices
+                .GetDefaultAudioEndpoint(eCapture, eConsole)
+                .ok()?;
+            let endpoint: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None).ok()?;
+            endpoint.RegisterControlChangeNotify(&listener).ok()?;
+            Some(Mic { endpoint, listener })
+        }
     }
 
     fn output(&self) -> Option<String> {
@@ -944,6 +1039,9 @@ fn run(
     tell: Box<dyn Fn(Told) + Send>,
 ) {
     let _com = Com::new(COINIT_MULTITHREADED);
+    // An empty card reader is no reason for a window of Windows.
+    // SAFETY: this thread's error mode; the old one is not asked for.
+    unsafe { SetThreadErrorMode(SEM_FAILCRITICALERRORS, std::ptr::null_mut()) };
     let window = match hidden_window("BeekeeperNotchAlerts", Some(notices), WS_EX_TOOLWINDOW) {
         Ok(window) => window,
         Err(error) => {
@@ -965,6 +1063,10 @@ struct Watching {
     devices: HDEVNOTIFY,
     power_notes: [HPOWERNOTIFY; 2],
     sound: Option<Sound>,
+    mic: Option<Mic>,
+    mute: Mute,
+    caps: CapsLock,
+    caps_due: Option<Instant>,
     keys: Option<KeyWatch>,
     folders: Vec<(Folder, FolderWatch)>,
     screenshot_folder: Option<PathBuf>,
@@ -1011,15 +1113,24 @@ impl Watching {
             });
         // SAFETY: our window.
         unsafe { AddClipboardFormatListener(window) };
+        // Unlocking is told of to this window.
+        // SAFETY: our window, for this session.
+        unsafe { WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION) };
         let screenshot_folder = known_folder(&FOLDERID_Screenshots);
         let folders = folders(screenshot_folder.as_deref());
+        let sound = Sound::new(window);
+        let mic = sound.as_ref().and_then(|sound| sound.microphone(window));
         Watching {
             window,
             wanted,
             tell,
             devices,
             power_notes,
-            sound: Sound::new(window),
+            sound,
+            mic,
+            mute: Mute::default(),
+            caps: CapsLock::default(),
+            caps_due: None,
             keys: KeyWatch::new(CONSENT),
             folders,
             screenshot_folder,
@@ -1049,6 +1160,37 @@ impl Watching {
         self.seen(Seen::Output);
         self.seen(Seen::Power);
         self.look_for_users();
+        let muted = self.mic.as_ref().and_then(Mic::muted);
+        self.mute.observe(muted);
+        self.look_at_caps(Instant::now());
+        // SAFETY: no arguments.
+        let drives = unsafe { GetLogicalDrives() };
+        for (bit, letter) in ('A'..='Z').enumerate() {
+            if drives & (1 << bit) != 0
+                && let Some(label) = drive_label(letter)
+            {
+                self.drives.there(letter, &label);
+            }
+        }
+    }
+
+    /// Caps Lock, looked at only while its alert is wanted.
+    fn look_at_caps(&mut self, now: Instant) {
+        let wanted = *self.wanted.lock().unwrap_or_else(PoisonError::into_inner);
+        if !(wanted.alerts && wanted.keys) {
+            // Forgotten, so that a change made meanwhile is no news later.
+            (self.caps, self.caps_due) = (CapsLock::default(), None);
+            return;
+        }
+        if self.caps_due.is_some_and(|due| now < due) {
+            return;
+        }
+        self.caps_due = Some(now + CAPS_EVERY);
+        // SAFETY: a key's number.
+        let on = unsafe { GetKeyState(i32::from(VK_CAPITAL)) } & 1 != 0;
+        if let Some(alert) = self.caps.observe(on) {
+            self.say(alert);
+        }
     }
 
     fn run(&mut self, asked: &mpsc::Receiver<Ask>) {
@@ -1064,6 +1206,7 @@ impl Watching {
                 self.arrivals_due,
                 self.screenshots.due(),
                 self.tracks.due(),
+                self.caps_due,
             ];
             if let Some(index) = sleep(&handles, due.into_iter().flatten().min()) {
                 self.signaled(index);
@@ -1097,9 +1240,10 @@ impl Watching {
         }
     }
 
-    fn say(&self, alert: Alert) {
+    fn say(&self, mut alert: Alert) {
         let wanted = *self.wanted.lock().unwrap_or_else(PoisonError::into_inner);
         if wanted.allows(alert.kind) {
+            alert.seconds *= wanted.length.factor();
             (self.tell)(Told::Alert(alert));
         }
     }
@@ -1185,6 +1329,23 @@ impl Watching {
                 }
                 None
             }
+            Seen::Mute(muted) => self.mute.observe(Some(muted)),
+            Seen::Microphone => {
+                self.mic = self
+                    .sound
+                    .as_ref()
+                    .and_then(|sound| sound.microphone(self.window));
+                let muted = self.mic.as_ref().and_then(Mic::muted);
+                self.mute.observe(muted)
+            }
+            Seen::Unlock => {
+                let hour12 = self
+                    .wanted
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .hour12;
+                Some(Alert::welcome_back(hour12))
+            }
             Seen::Ask => None,
         };
         if let Some(alert) = alert {
@@ -1242,6 +1403,7 @@ impl Watching {
         if self.tracks.due().is_some_and(|due| now >= due) {
             self.listen();
         }
+        self.look_at_caps(now);
     }
 }
 
@@ -1250,6 +1412,7 @@ impl Drop for Watching {
         // SAFETY: registered in `new` on this thread; the window is ours.
         unsafe {
             RemoveClipboardFormatListener(self.window);
+            WTSUnRegisterSessionNotification(self.window);
             if !self.devices.is_null() {
                 UnregisterDeviceNotification(self.devices);
             }

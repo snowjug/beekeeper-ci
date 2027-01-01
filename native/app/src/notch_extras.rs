@@ -17,6 +17,7 @@ use beekeeper_core::notch::clipboard::{Content, Entry};
 use beekeeper_core::notch::games::{Order, Rules};
 use beekeeper_core::notch::notifications::{self, Activation, Center, Notification, Toast};
 use beekeeper_core::notch::shelf::{self, Shelf};
+use beekeeper_core::panel::Page as Data;
 use beekeeper_notch::{Notch, view};
 use beekeeper_platform::SystemPlatform;
 use beekeeper_platform::notch as system;
@@ -140,7 +141,7 @@ pub fn settings_changed(settings: &Value) {
             .ok();
         }
     }
-    let rules = Rules::of(notch);
+    let rules = Rules::of_settings(settings);
     let mut games = lock(&extras.games);
     match games.as_ref() {
         Some(watcher) => watcher.set_rules(rules),
@@ -180,11 +181,19 @@ pub fn heard(app: &AppHandle, event: &view::Event) -> bool {
         }
         view::Event::Alert(id) => {
             let open = lock(&extras.queue).click(*id);
-            // The player, the Controls and the System pages are the panel's.
-            if let Some(open) = open.filter(|open| {
-                !matches!(open, Open::Player | Open::Controls | Open::System)
-            }) {
-                tauri::async_runtime::spawn_blocking(move || system::alerts::open(&open));
+            match open {
+                Some(Open::Controls) => {
+                    extras.notch.open(Some(view::Page::Data(Data::Controls)));
+                }
+                Some(Open::System) => extras.notch.open(Some(view::Page::Data(Data::System))),
+                Some(Open::Home) => extras.notch.open(Some(view::Page::Data(Data::Home))),
+                Some(Open::Clipboard) => extras.notch.open(Some(view::Page::Clipboard)),
+                Some(Open::Update) => open_settings(app, "about"),
+                // The player is the panel's action (`panel::Action::OpenPlayer`).
+                Some(Open::Player) | None => {}
+                Some(open) => {
+                    tauri::async_runtime::spawn_blocking(move || system::alerts::open(&open));
+                }
             }
         }
         view::Event::Shelf(id, view::ItemAction::Open) => {
@@ -217,17 +226,19 @@ pub fn heard(app: &AppHandle, event: &view::Event) -> bool {
         }
         view::Event::Clipboard(id, action) => clipboard(app, *id, *action),
         view::Event::CopyText => crate::circle::copy_from_screen(app),
-        view::Event::Settings => {
-            let app = app.clone();
-            tauri::async_runtime::spawn_blocking(move || {
-                if let Err(error) = crate::preferences::open(&app, Some("notch")) {
-                    eprintln!("The settings could not be opened: {error}");
-                }
-            });
-        }
+        view::Event::Settings => open_settings(app, "notch"),
         _ => return false,
     }
     true
+}
+
+fn open_settings(app: &AppHandle, section: &'static str) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = crate::preferences::open(&app, Some(section)) {
+            eprintln!("The settings could not be opened: {error}");
+        }
+    });
 }
 
 /// The agents' thread runs only while they are on; switched off, their hooks are taken out again.

@@ -551,9 +551,12 @@ impl Games {
             unsafe { CloseHandle(running.process) };
         }
         self.kinds.remove(&running.pid);
-        if let Some(alert) = running.play.end(Instant::now())
+        if let Some(mut alert) = running
+            .play
+            .end_with(Instant::now(), self.rules.fahrenheit)
             && self.rules.playtime
         {
+            alert.seconds *= self.rules.length.factor();
             (self.tell)(Told::Alert(alert));
         }
         self.update_wants();
