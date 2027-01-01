@@ -96,26 +96,77 @@ fn durata(p: &[String]) -> Option<(f32, usize)> {
     (preso > 0 && (j >= pezzi.len() || pezzi[j].1 >= preso)).then_some((tot, preso))
 }
 
+/// "5 baje", "shaam ko 5:30 baje", "5 o'clock": the next time the clock says so, never five minutes (a bug of the
+/// original). The seconds until then, and the first word that says it (the half of the day comes before the hour).
+fn alle_ore(p: &[String], i: usize, adesso: u32) -> Option<(u32, usize)> {
+    let dopo = p.get(i + 1)?.as_str();
+    if !matches!(dopo, "baje" | "बजे" | "o'clock" | "o’clock" | "oclock") {
+        return None;
+    }
+    let (h, m) = match p[i].split_once([':', '.']) {
+        Some((h, m)) if m.len() == 2 => (h.parse::<u32>().ok()?, m.parse::<u32>().ok()?),
+        Some(_) => return None,
+        None => (p[i].parse::<u32>().ok()?, 0),
+    };
+    if h > 23 || m > 59 {
+        return None;
+    }
+    let prima = i - (i > 0 && p[i - 1] == "ko") as usize;
+    // "raat", night, is before midnight from six o'clock and after it until then
+    let pomeriggio = match prima.checked_sub(1).map(|j| p[j].as_str()) {
+        Some("subah" | "savere" | "सुबह") => Some(false),
+        Some("dopahar" | "shaam" | "sham" | "दोपहर" | "शाम") => Some(true),
+        Some("raat" | "रात") => Some((6..12).contains(&h)),
+        _ => None,
+    };
+    let ore = match pomeriggio {
+        Some(pm) if h <= 12 => [h % 12 + 12 * pm as u32; 2],
+        None if (1..=12).contains(&h) => [h % 12, h % 12 + 12],
+        _ => [h; 2],
+    };
+    // Already past: that of tomorrow
+    let fra = ore.map(
+        |o| match (o * 3600 + m * 60 + 86_400 - adesso % 86_400) % 86_400 {
+            0 => 86_400,
+            s => s,
+        },
+    );
+    let da = if pomeriggio.is_some() { prima - 1 } else { i };
+    Some((fra[0].min(fra[1]), da))
+}
+
 /// Legge "20 pizza", "1h30 forno", "pizza 20", "18:30 riunione", "alle 18". `adesso`: secondi dalla mezzanotte.
 pub fn leggi(testo: &str, adesso: u32) -> Option<Scritto> {
     let parole: Vec<&str> = testo.split_whitespace().collect();
     let basse: Vec<String> = parole.iter().map(|p| p.to_lowercase()).collect();
     for i in (0..parole.len()).filter(|i| basse[*i].starts_with(|c: char| c.is_ascii_digit())) {
-        let prima = i.checked_sub(1).map(|j| basse[j].as_str());
-        let detto = matches!(prima, Some("alle" | "at" | "ore" | "@"));
-        let cosa = match orario(&basse[i], basse.get(i + 1).map(|s| s.as_str()), detto) {
-            Some((quando, meta)) => {
-                // Già passata: è quella di domani
-                let fra = (quando + 86_400 - adesso % 86_400) % 86_400;
-                Some((if fra == 0 { 86_400 } else { fra }, 1 + meta as usize))
-            }
-            None => durata(&basse[i..]).map(|(s, n)| (s.round() as u32, n)),
+        let detto = i
+            .checked_sub(1)
+            .is_some_and(|j| matches!(basse[j].as_str(), "alle" | "at" | "ore" | "@"));
+        // What it says, how many words from the hour on, and where it starts
+        let (cosa, da) = if let Some((secs, da)) = alle_ore(&basse, i, adesso) {
+            (Some((secs, 2)), da)
+        } else {
+            let cosa = match orario(&basse[i], basse.get(i + 1).map(|s| s.as_str()), detto) {
+                Some((quando, meta)) => {
+                    // Già passata: è quella di domani
+                    let fra = (quando + 86_400 - adesso % 86_400) % 86_400;
+                    Some((if fra == 0 { 86_400 } else { fra }, 1 + meta as usize))
+                }
+                None => durata(&basse[i..]).map(|(s, n)| (s.round() as u32, n)),
+            };
+            (cosa, i)
         };
         let Some((secs, n)) = cosa.filter(|(s, _)| (1..=MASSIMO).contains(s)) else {
             continue;
         };
-        let via =
-            i - (detto || matches!(prima, Some("tra" | "fra" | "in" | "per" | "for"))) as usize;
+        let via = da
+            - da.checked_sub(1).is_some_and(|j| {
+                matches!(
+                    basse[j].as_str(),
+                    "alle" | "at" | "ore" | "@" | "tra" | "fra" | "in" | "per" | "for"
+                )
+            }) as usize;
         let etichetta: String = parole[..via]
             .iter()
             .chain(&parole[i + n..])
@@ -165,6 +216,15 @@ mod tests {
         ok("8am sveglia", 14 * 3600, "sveglia");
         ok("18:00", 86_400, "");
         ok("17:00", 23 * 3600, "");
+        // "At five o'clock" in Hindi and English: the next five, never five minutes
+        ok("5 baje", 11 * 3600, "");
+        ok("8 baje chai", 2 * 3600, "chai");
+        ok("shaam ko 7 baje walk", 3600, "walk");
+        ok("subah 7 baje", 13 * 3600, "");
+        ok("raat 11 baje", 5 * 3600, "");
+        ok("raat 1 baje", 7 * 3600, "");
+        ok("5:30 baje", 11 * 3600 + 1800, "");
+        ok("call at 5 o'clock", 11 * 3600, "call");
         for no in [
             "", "pizza", "0", "0 pizza", "25:00", "30h", "3d", "18:7", "13pm", "ciao 3d", "-",
             "1.2.3",
