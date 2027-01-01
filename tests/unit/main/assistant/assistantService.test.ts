@@ -2989,6 +2989,8 @@ describe('a request for the Queen', () => {
     "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\Mrs.Smith's class\\lesson.py'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\ACME.Inc's tools\\lesson.py'",
     'why does this fail: ENOENT: no such file or directory, open "C:\\school\\Students\' work\\read documents\\lesson.py"',
+    // c-win 040801 F3: a dot and a space in a folder's name are no suffix.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\St. James' work\\app.js'",
     // c-adv 010421 F4: a division in a comment that says "explain".
     'why does this fail:\nTraceback (most recent call last):\n  File "C:\\work\\a.py", line 1, in main\n    for x in d: # explain x / total\nTypeError: \'NoneType\' object is not iterable',
     'why does this fail:\nTraceback (most recent call last):\n  File "C:\\work\\a.py", line 1, in main\n    for x in d: # find x / total\nTypeError: \'NoneType\' object is not iterable',
