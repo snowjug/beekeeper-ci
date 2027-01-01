@@ -155,6 +155,11 @@ pub enum AlertKind {
     Quota,
     Update,
     Updated,
+    /// An AI agent finished, stopped with an error or waits for a reply: its logo with a tick, a cross or a question
+    /// mark. The card of a waiting agent (`Notch::agents`) already says the last, which is then left out.
+    AgentDone,
+    AgentFailed,
+    AgentWaiting,
 }
 
 /// How much of an AI agent's subscription limits is used, as its own files tell.
@@ -190,6 +195,8 @@ pub struct Notification {
     pub body: String,
     /// "14:05".
     pub time: String,
+    /// When it arrived, in Unix seconds, so that the list can say how long ago; 0 shows `time`.
+    pub arrived: i64,
     pub read: bool,
 }
 
@@ -244,6 +251,10 @@ pub struct Agent {
     pub detail: String,
     /// Seconds in this state.
     pub seconds: u32,
+    /// For one that finished or failed, how long it had worked, in seconds; None says no time.
+    pub took: Option<u32>,
+    /// While it waits: its own window is in front, so no card drops for it.
+    pub quiet: bool,
     /// While it waits: the card that drops under the pill, with what it asks and the answers it takes.
     pub ask: Option<Ask>,
 }
@@ -392,6 +403,8 @@ pub struct Config {
     pub pinned: bool,
     /// Windows notifications drop down; off, they only wait in its list.
     pub notification_banners: bool,
+    /// A screenshot has the notch's own drop-down, so the Snipping Tool's banner is not shown too.
+    pub screenshot_alerts: bool,
     /// The "Copy text" button on the Controls page.
     pub copy_text: bool,
     /// What a waiting agent asks drops as a card; off, only its row.
@@ -439,6 +452,7 @@ impl Default for Config {
             clock_12h: false,
             pinned: false,
             notification_banners: true,
+            screenshot_alerts: true,
             copy_text: true,
             agent_cards: true,
             waiting_glow: true,
@@ -495,6 +509,7 @@ impl Config {
             clock_12h: on("hour12", false),
             pinned: on("pinned", false),
             notification_banners: on("notificationBanners", true),
+            screenshot_alerts: on("alerts", true) && on("alertScreenshots", true),
             copy_text: on("copyText", true),
             agent_cards: on("agentsShowAsks", true),
             waiting_glow: on("waitingGlow", true),

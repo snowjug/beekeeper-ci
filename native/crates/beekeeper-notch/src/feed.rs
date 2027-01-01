@@ -11,7 +11,7 @@ use beekeeper_core::panel::{self, Pick, Snapshot};
 use crate::agenti::{Agente, Limite, Uso};
 use crate::appunti::{self, Cosa, Miniatura, Ritaglio};
 use crate::eventi::{Evento, Scarico, Tipo, aggiungi};
-use crate::lingua::{tf, tr};
+use crate::lingua::tr;
 use crate::richiesta::{Che, Richiesta, SCELTE};
 use crate::state::{
     AlbumArt, AppAudioSession, AppConfig, AppData, AudioDeviceInfo, DiskInfo, GlassTheme, GpuStats,
@@ -280,7 +280,6 @@ pub fn config(d: &mut AppData, c: view::Config) {
     let p = c.pages;
     let b = c.bubbles;
     crate::monitors::ORE12.store(c.clock_12h, Ordering::Relaxed);
-    crate::animation::animazioni(c.animations);
     crate::PRESTAZIONI.store(c.performance as u8, Ordering::Relaxed);
     let monitor = if c.monitor == "pointer" {
         crate::schermi::MOUSE.to_string()
@@ -331,6 +330,7 @@ pub fn config(d: &mut AppData, c: view::Config) {
         chiedono: c.agent_cards,
         avvisa: crate::state::Avvisa {
             attesa: c.waiting_glow,
+            schermate: c.screenshot_alerts,
             ..before.avvisa
         },
         durata: match c.lasting {
@@ -343,6 +343,10 @@ pub fn config(d: &mut AppData, c: view::Config) {
 }
 
 pub fn alert(d: &mut AppData, alert: view::Alert) {
+    // The card of a waiting agent says it already
+    if alert.kind == AlertKind::AgentWaiting && d.t3.iter().any(|l| l.aspetta) {
+        return;
+    }
     d.eventi_seq += 1;
     // The bit keeps its bitmap apart from the clipboard's.
     let mini = alert.picture.as_ref().map(|p| {
@@ -396,6 +400,10 @@ fn tipo(kind: AlertKind) -> Tipo {
         AlertKind::Quota => Tipo::Quota,
         AlertKind::Update => Tipo::Aggiorna,
         AlertKind::Updated => Tipo::Aggiornato,
+        AlertKind::AgentDone => Tipo::T3Finito,
+        AlertKind::AgentFailed => Tipo::T3Errore,
+        // Not the rows' kind, which takes its rows from the agents
+        AlertKind::AgentWaiting => Tipo::Avviso,
     }
 }
 
@@ -450,7 +458,7 @@ pub fn notifications(d: &mut AppData, items: Vec<view::Notification>) {
             title: n.title,
             body: n.body,
             time_hhmm: n.time,
-            arrival_unix: 0,
+            arrival_unix: n.arrived,
             read: n.read,
             attiva: String::new(),
             protocollo: false,
@@ -515,6 +523,7 @@ pub fn agents(d: &mut AppData, agents: Vec<view::Agent>) {
     let now = crate::t3::adesso();
     let working = std::mem::take(&mut d.t3);
     let asked = std::mem::take(&mut d.richieste);
+    let mut quiet = Vec::new();
     d.finite.clear();
     for a in agents {
         let thread: Arc<str> = a.id.as_str().into();
@@ -529,6 +538,9 @@ pub fn agents(d: &mut AppData, agents: Vec<view::Agent>) {
             inizio: now - i64::from(a.seconds),
             aspetta: a.state == AgentState::Waiting,
         };
+        if a.quiet {
+            quiet.push(thread.clone());
+        }
         match a.state {
             AgentState::Working | AgentState::Waiting => {
                 if let Some(ask) = a.ask.filter(|_| a.state == AgentState::Waiting) {
@@ -538,7 +550,11 @@ pub fn agents(d: &mut AppData, agents: Vec<view::Agent>) {
                 d.t3.push(work);
             }
             AgentState::Done | AgentState::Failed => d.finite.push(Finita {
-                lavoro: work,
+                lavoro: Lavoro {
+                    // When it started, from how long it worked; 0 when not known, and no time is said
+                    inizio: a.took.map_or(0, |took| work.inizio - i64::from(took)),
+                    ..work
+                },
                 fine: now - i64::from(a.seconds),
                 errore: a.state == AgentState::Failed,
             }),
@@ -549,27 +565,26 @@ pub fn agents(d: &mut AppData, agents: Vec<view::Agent>) {
             .find(|(t, _)| **t == *thread)
             .map(|(_, r)| r.testo.clone())
     };
-    let mut news = Vec::new();
-    for l in d.t3.iter().filter(|l| l.aspetta) {
-        let waited = working.iter().any(|w| w.thread == l.thread && w.aspetta);
-        if !waited || question(&asked, &l.thread) != question(&d.richieste, &l.thread) {
-            let waiting = tr("Aspetta una tua risposta").to_string();
-            news.push((Tipo::T3Aspetta, l.titolo.clone(), waiting, l.thread.clone()));
-        }
-    }
-    for f in &d.finite {
-        if let Some(w) = working.iter().find(|w| w.thread == f.lavoro.thread) {
-            let (kind, said) = if f.errore {
-                (Tipo::T3Errore, tr("Si è fermato per un errore").to_string())
-            } else {
-                let long = crate::t3::durata(f.fine - w.inizio);
-                (Tipo::T3Finito, tf("Ha finito · {}", &[&long]))
-            };
-            news.push((kind, w.titolo.clone(), said, w.thread.clone()));
-        }
-    }
-    for (kind, title, said, thread) in news {
-        aggiungi(d, kind, title.to_string(), said, thread.to_string(), None);
+    // A wait drops its card; finished and failed runs drop as the app's own alerts (`AlertKind::AgentDone`...)
+    let news: Vec<_> =
+        d.t3.iter()
+            .filter(|l| l.aspetta && !quiet.contains(&l.thread))
+            .filter(|l| {
+                let waited = working.iter().any(|w| w.thread == l.thread && w.aspetta);
+                !waited || question(&asked, &l.thread) != question(&d.richieste, &l.thread)
+            })
+            .map(|l| (l.titolo.clone(), l.thread.clone()))
+            .collect();
+    for (title, thread) in news {
+        let waiting = tr("Aspetta una tua risposta").to_string();
+        aggiungi(
+            d,
+            Tipo::T3Aspetta,
+            title.to_string(),
+            waiting,
+            thread.to_string(),
+            None,
+        );
     }
 }
 
@@ -681,10 +696,20 @@ mod tests {
         assert_eq!(d.notifications.latest_seq, 1);
         notifications(&mut d, vec![note(3, true), note(2, false)]);
         assert_eq!(d.notifications.latest_seq, 1);
+
+        // Its age is told from when it arrived
+        let _english = crate::lingua::prova(crate::lingua::Lingua::English);
+        let arrived = view::Notification {
+            arrived: crate::t3::adesso() - 400,
+            time: "14:05".into(),
+            ..note(4, true)
+        };
+        notifications(&mut d, vec![arrived]);
+        assert_eq!(crate::pile::quando(&d.notifications.items[0]), "6 min");
     }
 
     #[test]
-    fn a_new_wait_or_finish_drops_down_once() {
+    fn a_new_wait_drops_its_card_once_and_the_app_says_the_rest() {
         let agent = |state, ask: Option<&str>| view::Agent {
             id: "a".into(),
             name: "Claude".into(),
@@ -696,27 +721,43 @@ mod tests {
             }),
             ..Default::default()
         };
-        let mut d = AppData::default();
-        let mut push = |a| {
-            agents(&mut d, vec![a]);
-            d.eventi.iter().map(|e| e.tipo).collect::<Vec<_>>()
+        let says = |kind| view::Alert {
+            kind,
+            ..Default::default()
         };
-        assert!(push(agent(AgentState::Working, None)).is_empty());
-        assert_eq!(
-            push(agent(AgentState::Waiting, Some("q1"))),
-            [Tipo::T3Aspetta]
-        );
+        let kinds = |d: &AppData| d.eventi.iter().map(|e| e.tipo).collect::<Vec<_>>();
+        let mut d = AppData::default();
+        agents(&mut d, vec![agent(AgentState::Working, None)]);
+        assert!(kinds(&d).is_empty());
+        agents(&mut d, vec![agent(AgentState::Waiting, Some("q1"))]);
+        assert_eq!(kinds(&d), [Tipo::T3Aspetta]);
         // The same wait again says nothing; another question does
-        assert_eq!(
-            push(agent(AgentState::Waiting, Some("q1"))),
-            [Tipo::T3Aspetta]
-        );
-        assert_eq!(push(agent(AgentState::Waiting, Some("q2"))).len(), 2);
-        assert_eq!(
-            push(agent(AgentState::Done, None)).last(),
-            Some(&Tipo::T3Finito)
-        );
-        assert_eq!(push(agent(AgentState::Done, None)).len(), 3);
+        agents(&mut d, vec![agent(AgentState::Waiting, Some("q1"))]);
+        assert_eq!(kinds(&d), [Tipo::T3Aspetta]);
+        agents(&mut d, vec![agent(AgentState::Waiting, Some("q2"))]);
+        assert_eq!(kinds(&d).len(), 2);
+        // The card says it waits, so the app's own drop-down for that is left out
+        alert(&mut d, says(AlertKind::AgentWaiting));
+        assert_eq!(kinds(&d).len(), 2);
+        // A finished run is the app's to say; its row tells how long it took
+        let done = view::Agent {
+            took: Some(660),
+            ..agent(AgentState::Done, None)
+        };
+        agents(&mut d, vec![done]);
+        assert_eq!(kinds(&d).len(), 2);
+        alert(&mut d, says(AlertKind::AgentDone));
+        assert_eq!(kinds(&d).last(), Some(&Tipo::T3Finito));
+        let _english = crate::lingua::prova(crate::lingua::Lingua::English);
+        assert_eq!(crate::t3::elenco(&d)[0].body, "Claude · Finished · 11 min");
+        // With its window in front, no card drops
+        let mut d = AppData::default();
+        let quiet = view::Agent {
+            quiet: true,
+            ..agent(AgentState::Waiting, Some("q"))
+        };
+        agents(&mut d, vec![quiet]);
+        assert!(kinds(&d).is_empty());
     }
 
     #[test]

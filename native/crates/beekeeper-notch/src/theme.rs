@@ -121,6 +121,8 @@ mod tests {
 
     #[test]
     fn il_colore_segue_la_temperatura() {
+        // Un Ryzen lavora più caldo: otto gradi di più prima di cambiare colore
+        assert_eq!(colore_cpu(60), colore_temperatura(52));
         assert_eq!(colore_temperatura(20), colore_temperatura(36));
         assert_eq!(colore_temperatura(99), CORALLO);
         // Nessuno scatto e nessun grado uguale al precedente lungo la scala
@@ -132,5 +134,20 @@ mod tests {
                 .unwrap();
             assert!((1..=20).contains(&d), "{t} gradi: salto {d}");
         }
+    }
+
+    #[test]
+    fn la_quota_va_dal_verde_al_corallo_e_i_colori_scuri_si_accendono() {
+        assert_eq!(
+            [0, 65, 96, 100].map(colore_quota),
+            [VERDE, GIALLO, CORALLO, CORALLO]
+        );
+        for p in 1..=96 {
+            let (a, b) = (colore_quota(p - 1), colore_quota(p));
+            assert!((0..3).all(|i| a[i].abs_diff(b[i]) <= 20), "{p}%");
+        }
+        // A dark colour from a cover is lifted until it reads on the glass
+        let [r, g, b] = vivo([0, 0, 100]);
+        assert!(b >= 215 && r >= 25 && g >= 25, "{r} {g} {b}");
     }
 }
