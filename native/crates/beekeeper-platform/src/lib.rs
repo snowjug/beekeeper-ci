@@ -77,9 +77,12 @@ use beekeeper_core::apps::{InstalledApp, merge_apps};
 use beekeeper_core::arrange::{Arranged, Desktop, Move};
 use beekeeper_core::file_search::{Files, Folder};
 use beekeeper_core::llm::{self, Provider};
+use beekeeper_core::notch::agents::Bubble;
 use beekeeper_core::notch::clipboard::Clips;
 #[cfg(windows)]
 use beekeeper_core::notch::clipboard::Content;
+use beekeeper_core::notch::notifications::Center;
+use beekeeper_core::notch::shelf::Shelf;
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::recorder::Recorder;
 use beekeeper_core::scroll::engine::Area;
@@ -173,6 +176,10 @@ type Notice = Box<dyn Fn(&str, &str) + Send + Sync>;
 type Dictate = Box<dyn Fn() + Send + Sync>;
 type OpenSettings = Box<dyn Fn(Ticket) + Send + Sync>;
 type Circle = Box<dyn Fn() + Send + Sync>;
+/// The notch's notifications, shelf and agents, as the app keeps them.
+type Notifications = Box<dyn Fn(&mut dyn FnMut(&mut Center)) -> bool + Send + Sync>;
+type ShelfNow = Box<dyn Fn() -> Option<Arc<Shelf>> + Send + Sync>;
+type Agents = Box<dyn Fn() -> Option<Vec<Bubble>> + Send + Sync>;
 /// The app's models for the smart path, with their keys and its own server.
 type Models = Box<dyn Fn(&Value) -> Vec<Provider> + Send + Sync>;
 /// Why its own model can't be asked yet, when it is chosen.
@@ -203,6 +210,9 @@ pub struct SystemPlatform {
     circle_copy: OnceLock<Circle>,
     /// The notch's clipboard history.
     clips: OnceLock<Arc<Clips>>,
+    notifications: OnceLock<Notifications>,
+    shelf: OnceLock<ShelfNow>,
+    agents: OnceLock<Agents>,
     models: OnceLock<Models>,
     pending: OnceLock<Pending>,
     apps: Arc<Mutex<Option<AppList>>>,
@@ -260,6 +270,9 @@ impl SystemPlatform {
             circle: OnceLock::new(),
             circle_copy: OnceLock::new(),
             clips: OnceLock::new(),
+            notifications: OnceLock::new(),
+            shelf: OnceLock::new(),
+            agents: OnceLock::new(),
             models: OnceLock::new(),
             pending: OnceLock::new(),
             apps: Arc::default(),
@@ -351,6 +364,24 @@ impl SystemPlatform {
     /// Set once, by the app that keeps the notch's clipboard history, which `notch::clipboard::watch` fills.
     pub fn clipboard_with(&self, clips: Arc<Clips>) {
         let _ = self.clips.set(clips);
+    }
+
+    /// Set once, by the app whose notch reads the notifications.
+    pub fn notifications_with(
+        &self,
+        read: impl Fn(&mut dyn FnMut(&mut Center)) -> bool + Send + Sync + 'static,
+    ) {
+        let _ = self.notifications.set(Box::new(read));
+    }
+
+    /// Set once, by the app whose notch keeps the shelf.
+    pub fn shelf_with(&self, shelf: impl Fn() -> Option<Arc<Shelf>> + Send + Sync + 'static) {
+        let _ = self.shelf.set(Box::new(shelf));
+    }
+
+    /// Set once, by the app whose notch watches the AI agents.
+    pub fn agents_with(&self, agents: impl Fn() -> Option<Vec<Bubble>> + Send + Sync + 'static) {
+        let _ = self.agents.set(Box::new(agents));
     }
 
     /// Set once, by the app that keeps the model keys and runs its own model.
@@ -927,6 +958,18 @@ impl Platform for SystemPlatform {
 
     fn clipboard_history(&self) -> Option<&Clips> {
         self.clips.get().map(Arc::as_ref)
+    }
+
+    fn notch_notifications(&self, act: &mut dyn FnMut(&mut Center)) -> bool {
+        self.notifications.get().is_some_and(|read| read(act))
+    }
+
+    fn notch_shelf(&self) -> Option<Arc<Shelf>> {
+        self.shelf.get().and_then(|shelf| shelf())
+    }
+
+    fn notch_agents(&self) -> Option<Vec<Bubble>> {
+        self.agents.get().and_then(|agents| agents())
     }
 
     #[cfg(windows)]

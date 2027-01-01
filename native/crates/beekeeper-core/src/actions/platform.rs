@@ -2,14 +2,17 @@
 //! tests give their own.
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::actions::Ticket;
 use crate::apps::InstalledApp;
 use crate::arrange::{Arranged, Desktop, Move};
 use crate::file_search::Files;
 use crate::llm::{self, Provider};
+use crate::notch::agents::Bubble;
 use crate::notch::clipboard::{Clips, Content};
+use crate::notch::notifications::Center;
+use crate::notch::shelf::Shelf;
 use crate::processes::RunningProcess;
 use crate::recorder::Recorder;
 use crate::scroll::engine::Area;
@@ -417,6 +420,18 @@ pub trait Platform {
     }
     /// The notch's clipboard history, where the app keeps one.
     fn clipboard_history(&self) -> Option<&Clips> {
+        None
+    }
+    /// Runs `act` on the notch's notifications and shows what it changed; false while they are not read.
+    fn notch_notifications(&self, _act: &mut dyn FnMut(&mut Center)) -> bool {
+        false
+    }
+    /// The notch's shelf, while it is on.
+    fn notch_shelf(&self) -> Option<Arc<Shelf>> {
+        None
+    }
+    /// The AI agents' bubbles, while the notch watches them.
+    fn notch_agents(&self) -> Option<Vec<Bubble>> {
         None
     }
     /// Puts a copy of the clipboard history back on the clipboard; false when it could not.

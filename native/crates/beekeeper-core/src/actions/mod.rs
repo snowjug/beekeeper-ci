@@ -15,6 +15,7 @@ mod focus;
 mod history;
 mod info;
 mod model;
+mod notch;
 mod notes;
 mod open;
 mod platform;
@@ -790,7 +791,10 @@ pub fn changes(id: &str, slots: &Value) -> bool {
         | "stop"
         | "settings-and-help"
         | "repeat"
-        | "task-status" => false,
+        | "task-status"
+        | "notch-notifications"
+        | "notch-shelf"
+        | "notch-agents" => false,
         "timer" | "alarm" | "reminder" | "notes" => action != Some("list"),
         "volume" | "brightness" => action != Some("get"),
         "workspace" => !matches!(action, Some("list" | "show" | "delete")),
@@ -872,6 +876,12 @@ fn perform(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "screenshot" => screenshot::screenshot(slots, run),
         "circle-to-search" => screenshot::circle(slots, run),
         "clipboard-history" => clipboard::history(slots, run),
+        "notch-notifications" => notch::notifications(slots, run),
+        "notch-clear-notifications" => notch::clear_notifications(run),
+        "notch-shelf" => notch::shelf(run),
+        "notch-clear-shelf" => notch::clear_shelf(run),
+        "notch-restore-shelf" => notch::restore_shelf(run),
+        "notch-agents" => notch::agents(run),
         "window-control" => control::window_control(slots, run),
         "arrange-windows" => arrange::arrange(slots, run),
         "search-files" => files::search(slots, run),
@@ -892,19 +902,21 @@ fn perform(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
 }
 
 /// Commands whose answers show what was saved on this PC (notes, reminders, meetings, the day, the programs of focus,
-/// what was copied) or say an earlier answer again: no model off this PC is given their exchange.
+/// what was copied, the notch's notifications, shelf and agents) or say an earlier answer again: no model off this PC is
+/// given their exchange.
 fn shows_saved(id: &str) -> bool {
-    matches!(
-        id,
-        "notes"
-            | "clipboard-history"
-            | "timer"
-            | "alarm"
-            | "reminder"
-            | "briefing"
-            | "routines"
-            | "focus"
-            | "repeat"
-            | "copy-that"
-    )
+    id.starts_with("notch-")
+        || matches!(
+            id,
+            "notes"
+                | "clipboard-history"
+                | "timer"
+                | "alarm"
+                | "reminder"
+                | "briefing"
+                | "routines"
+                | "focus"
+                | "repeat"
+                | "copy-that"
+        )
 }

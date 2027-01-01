@@ -17,11 +17,17 @@ use crate::processes::match_processes;
 /// The commands that only search the web, which a step said after them does not belong to.
 const SEARCHES_THE_WEB: [&str; 2] = ["web-search", "youtube"];
 /// Commands whose words stay on this PC (`KEPT_FROM_MODELS`): a step of theirs is never searched for.
-const KEPT_FROM_MODELS: [&str; 13] = [
+const KEPT_FROM_MODELS: [&str; 19] = [
     "alarm",
     "clipboard-history",
     "find-duplicates",
     "found-file",
+    "notch-agents",
+    "notch-clear-notifications",
+    "notch-clear-shelf",
+    "notch-notifications",
+    "notch-restore-shelf",
+    "notch-shelf",
     "notes",
     "organize-files",
     "reminder",

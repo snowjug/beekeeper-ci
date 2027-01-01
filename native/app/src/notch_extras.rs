@@ -56,8 +56,8 @@ struct Extras {
     keys: Mutex<Vec<(Key, Accelerator)>>,
     /// Something fills the screen: the shortcut that calls the notch is on.
     full_screen: AtomicBool,
-    /// An agent's card waits for an answer.
-    asking: AtomicBool,
+    /// The agents' bubbles, while they are watched.
+    bubbles: Mutex<Option<Vec<Bubble>>>,
 }
 
 enum AgentAsk {
@@ -108,12 +108,13 @@ pub fn start(app: &AppHandle, notch: &'static Notch) {
         gaming: AtomicBool::new(false),
         keys: Mutex::default(),
         full_screen: AtomicBool::new(false),
-        asking: AtomicBool::new(false),
+        bubbles: Mutex::new(None),
     };
     if EXTRAS.set(extras).is_err() {
         return;
     }
     let Some(extras) = EXTRAS.get() else { return };
+    answer_commands(&app.state::<SystemPlatform>());
     extras.shelf.on_change(push_shelf);
     push_shelf();
     if let Some(clips) = app.state::<SystemPlatform>().clipboard_history() {
@@ -127,6 +128,25 @@ pub fn start(app: &AppHandle, notch: &'static Notch) {
         eprintln!("The notch's alerts could not be started: {error}");
     }
     settings_changed(&app.state::<Shell>().settings());
+}
+
+/// The voice and typed commands about the notch are answered from these.
+fn answer_commands(platform: &SystemPlatform) {
+    platform.notifications_with(|act| {
+        let Some(extras) = EXTRAS.get() else {
+            return false;
+        };
+        if lock(&extras.notifications).watcher.is_none() {
+            return false;
+        }
+        change_notifications(extras, |center| act(center));
+        true
+    });
+    platform.shelf_with(|| {
+        let extras = EXTRAS.get()?;
+        shelf::enabled(&extras.app.state::<Shell>().settings()).then(|| extras.shelf.clone())
+    });
+    platform.agents_with(|| lock(&EXTRAS.get()?.bubbles).clone());
 }
 
 /// Starts, stops and retunes what watches, as the settings say.
@@ -336,8 +356,7 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
         }
         looked = Some(Instant::now());
         let look = watcher.look();
-        let asking = look.bubbles.iter().any(|b| b.question.is_some());
-        extras.asking.store(asking, Ordering::Relaxed);
+        *lock(&extras.bubbles) = Some(look.bubbles.clone());
         extras.notch.agents(look.bubbles.iter().map(agent).collect());
         for item in look.news {
             news += 1;
@@ -354,7 +373,7 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
             });
         }
     }
-    extras.asking.store(false, Ordering::Relaxed);
+    *lock(&extras.bubbles) = None;
     extras.notch.agents(Vec::new());
 }
 
@@ -714,7 +733,10 @@ fn key_pressed(app: &AppHandle, pressed: &Shortcut) {
                 games.call();
             }
             // Over a game, an agent that asks comes first.
-            let asking = extras.asking.load(Ordering::Relaxed);
+            let asking = lock(&extras.bubbles)
+                .iter()
+                .flatten()
+                .any(|bubble| bubble.question.is_some());
             extras.notch.toggle(asking.then_some(view::Page::Agents));
         }
         None => {}

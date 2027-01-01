@@ -1,0 +1,198 @@
+//! The notch's commands: its notifications, its shelf and the AI agents, answered from what is on this PC. What names
+//! apps, files or projects is on cards marked sensitive and is never spoken, as a voice may be a service off the PC.
+
+use serde_json::{Value, json};
+
+use super::files::{code_span, shown};
+use super::{Outcome, Run, count};
+use crate::notch::agents::{Bubble, State};
+
+/// The most rows of one list.
+const ROWS: usize = 10;
+
+pub(super) fn notifications(slots: &Value, run: &Run) -> Outcome {
+    let new_only = slots["newOnly"] == true;
+    let now = run.context.now / 1000;
+    let mut rows = Vec::new();
+    let mut total = 0;
+    let read = run.platform.notch_notifications(&mut |center| {
+        for item in center.items().iter().filter(|n| !new_only || !n.read) {
+            total += 1;
+            if rows.len() < ROWS {
+                rows.push(format!(
+                    "{}. {} · {}: {}",
+                    rows.len() + 1,
+                    code_span(&shown(&item.app, 40)),
+                    item.when(now),
+                    code_span(&shown(&format!("{}: {}", item.title, item.body), 160)),
+                ));
+            }
+        }
+        // Asked for, as the list opened.
+        center.mark_read();
+    });
+    if !read {
+        return off(run, "Notifications");
+    }
+    let kind = if new_only {
+        "new notification"
+    } else {
+        "notification"
+    };
+    if total == 0 {
+        let title = format!("No {kind}s");
+        let card = run.status("neutral", "bell", &title, None);
+        return run.reply(card, format!("{title}."), 5000);
+    }
+    let what = count(total, kind);
+    if total > ROWS as u64 {
+        rows.push(format!("…and {} more.", total - ROWS as u64));
+    }
+    let actions = json!([
+        { "type": "command", "label": "Clear them", "text": "clear my notifications" },
+    ]);
+    listed(run, "bell", &what, rows, actions)
+}
+
+pub(super) fn clear_notifications(run: &Run) -> Outcome {
+    let mut cleared = 0;
+    let read = run.platform.notch_notifications(&mut |center| {
+        cleared = center.items().len() as u64;
+        center.clear();
+    });
+    if !read {
+        return off(run, "Notifications");
+    }
+    let title = match cleared {
+        0 => "No notifications to clear".to_string(),
+        n => format!("Cleared {}", count(n, "notification")),
+    };
+    let detail = (cleared > 0).then_some("From the notch only; Windows keeps them.");
+    let card = run.status("success", "trash", &title, detail);
+    run.reply(card, format!("{title}."), 5000)
+}
+
+pub(super) fn shelf(run: &Run) -> Outcome {
+    let Some(shelf) = run.platform.notch_shelf() else {
+        return off(run, "The shelf");
+    };
+    let items = shelf.items();
+    if items.is_empty() {
+        let detail = "Drag files onto the notch to keep them at hand.";
+        let card = run.status("neutral", "copy", "The shelf is empty", Some(detail));
+        return run.reply(card, "The shelf is empty.", 5000);
+    }
+    let rows = items
+        .iter()
+        .enumerate()
+        .map(|(at, item)| {
+            let kind = if item.folder { " (folder)" } else { "" };
+            format!("{}. {}{kind}", at + 1, code_span(&shown(&item.name, 120)))
+        })
+        .collect();
+    let what = format!("{} on the shelf", count(items.len() as u64, "file"));
+    let actions = json!([
+        { "type": "command", "label": "Clear the shelf", "text": "clear the shelf" },
+    ]);
+    listed(run, "copy", &what, rows, actions)
+}
+
+pub(super) fn clear_shelf(run: &Run) -> Outcome {
+    let Some(shelf) = run.platform.notch_shelf() else {
+        return off(run, "The shelf");
+    };
+    let items = shelf.items().len() as u64;
+    if items == 0 {
+        let card = run.status("neutral", "trash", "The shelf is empty", None);
+        return run.reply(card, "The shelf is already empty.", 5000);
+    }
+    shelf.clear();
+    let title = format!("Cleared {} from the shelf", count(items, "file"));
+    let detail = "The files themselves are untouched. Say “restore the shelf” to undo.";
+    let card = run.status("success", "trash", &title, Some(detail));
+    run.reply(card, format!("{title}."), 6000)
+}
+
+pub(super) fn restore_shelf(run: &Run) -> Outcome {
+    let Some(shelf) = run.platform.notch_shelf() else {
+        return off(run, "The shelf");
+    };
+    let title = match shelf.restore() {
+        0 => "Nothing to restore to the shelf".to_string(),
+        n => format!("Put {} back on the shelf", count(n as u64, "file")),
+    };
+    let card = run.status("success", "copy", &title, None);
+    run.reply(card, format!("{title}."), 5000)
+}
+
+pub(super) fn agents(run: &Run) -> Outcome {
+    let Some(bubbles) = run.platform.notch_agents() else {
+        return off(run, "AI agents");
+    };
+    if bubbles.is_empty() {
+        let card = run.status("neutral", "info", "No agent is working or waiting", None);
+        return run.reply(card, "No agent is working or waiting.", 5000);
+    }
+    let summary = summary(&bubbles);
+    let rows = bubbles.iter().take(ROWS).map(agent).collect();
+    listed(run, "info", &summary, rows, json!([]))
+}
+
+/// "1 agent waiting, 2 working".
+fn summary(bubbles: &[Bubble]) -> String {
+    let of = |states: &[State]| bubbles.iter().filter(|b| states.contains(&b.state)).count();
+    [
+        (of(&[State::Waiting]), "waiting for you"),
+        (of(&[State::Working]), "working"),
+        (of(&[State::Done, State::Failed]), "finished"),
+    ]
+    .iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|&(n, what)| format!("{} {what}", count(n as u64, "agent")))
+    .collect::<Vec<_>>()
+    .join(", ")
+}
+
+fn agent(bubble: &Bubble) -> String {
+    let state = match bubble.state {
+        State::Waiting => "waiting for you",
+        State::Working => "working",
+        State::Done => "finished",
+        State::Failed => "stopped with an error",
+    };
+    let time = match bubble.seconds {
+        s if s < 60 => format!("{s} s"),
+        s => format!("{} min", s / 60),
+    };
+    format!(
+        "- {} {state} · {time}: {}",
+        code_span(&bubble.name),
+        code_span(&shown(&bubble.detail, 160))
+    )
+}
+
+/// A count said aloud, and the rows on a card that is read when gone to, and never what "copy that" takes.
+fn listed(run: &Run, icon: &str, what: &str, rows: Vec<String>, actions: Value) -> Outcome {
+    let status = run.status("success", icon, what, None);
+    let list = run.card(
+        "text",
+        json!({
+            "markdown": rows.join("\n"),
+            "announce": format!("{what}."),
+            "sensitive": true,
+            "actions": actions,
+        }),
+    );
+    Outcome {
+        cards: vec![status, list],
+        speech: Some(format!("{what}.")),
+        ..Outcome::default()
+    }
+}
+
+fn off(run: &Run, what: &str) -> Outcome {
+    let title = format!("{what} {} off", if what.ends_with('s') { "are" } else { "is" });
+    let detail = "Turn it on in the notch's settings.";
+    let card = run.status("neutral", "info", &title, Some(detail));
+    run.reply(card, format!("{title}."), 5000)
+}

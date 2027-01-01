@@ -1,0 +1,167 @@
+//! The notch's commands: its notifications, its shelf and the AI agents, in English and Hindi or Hinglish. They are the
+//! Rust app's own, so the generated registry of the app's commands does not have them, and their answers stay on this PC.
+
+use std::sync::LazyLock;
+
+use fancy_regex::Regex;
+use serde_json::{Value, json};
+
+use super::{Context, Found, Input, Matcher};
+
+pub const MATCHERS: &[(&str, Matcher)] = &[
+    ("notch-notifications", notifications),
+    ("notch-clear-notifications", clear_notifications),
+    ("notch-shelf", shelf),
+    ("notch-clear-shelf", clear_shelf),
+    ("notch-restore-shelf", restore_shelf),
+    ("notch-agents", agents),
+];
+
+/// "नोटिफ़िकेशन" and "शेल्फ़", with or without their dot.
+const NOTIFICATION: &str = r"नोटिफ\u{093c}?िकेशन(?:्स|ंस)?";
+const SHELF: &str = r"शेल्फ\u{093c}?";
+
+fn whole(forms: &[&str]) -> Regex {
+    let forms = forms
+        .join("|")
+        .replace("{notification}", NOTIFICATION)
+        .replace("{shelf}", SHELF);
+    Regex::new(&format!("^(?:{forms})$")).expect("a pattern of the notch's commands")
+}
+
+fn found(pattern: &Regex, input: &Input, score: f64, slots: Value) -> Option<Found> {
+    pattern
+        .is_match(&input.text)
+        .unwrap_or(false)
+        .then(|| Found { score, slots })
+}
+
+static LIST: LazyLock<Regex> = LazyLock::new(|| {
+    whole(&[
+        r"(?:(?:read|show|list|check|see|get|tell)(?:\s+out)?(?:\s+me)?|what(?:'s| is| are)|any|do i have(?: any)?|have i got(?: any)?)(?:\s+(?:all|the|my|new|unread|latest|recent|are|of))*\s+notifications?(?:\s+(?:out|out loud|to me|do i have|are there|again))?",
+        r"(?:(?:my|the|new|unread|latest|recent)\s+)*notifications",
+        r"(?:(?:meri|mere|mera|saari|sari|sare|saare|naye|nayi|naya|new)\s+)*notifications?(?:\s+ko)?\s+(?:dikhao|dikha do|dikhado|batao|bata do|padho|padh do|padh ke sunao|padhke sunao|sunao|suna do|sunado|check karo)",
+        r"(?:kya\s+)?(?:koi\s+)?(?:(?:naya|nayi|naye|new)\s+)?notifications?\s+(?:hai|hain|aaya|aaya hai|aayi|aayi hai|aaye hain)(?:\s+kya)?",
+        r"(?:(?:मेरे|मेरी|सारे|सभी|नए|नये|नई)\s+)*{notification}(?:\s+को)?\s+(?:दिखाओ|दिखा दो|बताओ|बता दो|पढ\u{093c}?ो|पढ\u{093c}? दो|पढ\u{093c}?कर सुनाओ|सुनाओ|सुना दो)",
+        r"(?:क्या\s+)?(?:कोई\s+)?(?:(?:नया|नई|नये|नए)\s+)?{notification}\s+(?:है|हैं|आया|आया है|आई|आई है|आए हैं)(?:\s+क्या)?",
+    ])
+});
+
+/// Words that ask for what was not read yet.
+const NEW: [&str; 12] = [
+    "new", "unread", "any", "koi", "naya", "nayi", "naye", "कोई", "नया", "नई", "नये", "नए",
+];
+
+fn notifications(input: &Input, _: &Context) -> Option<Found> {
+    let new_only = input.text.split_whitespace().any(|word| NEW.contains(&word));
+    found(&LIST, input, 0.95, json!({ "newOnly": new_only }))
+}
+
+/// Plural, or "all": "dismiss the notification" is another request.
+static CLEAR: LazyLock<Regex> = LazyLock::new(|| {
+    whole(&[
+        r"(?:clear|dismiss|delete|remove|wipe|empty)(?:\s+(?:all(?:\s+of)?|the|my))*\s+notifications",
+        r"(?:clear|dismiss|delete|remove)\s+all\s+(?:the\s+|my\s+)?notification",
+        r"(?:(?:saari|sari|sare|saare|meri|mere)\s+)*notifications?\s+(?:ko\s+)?(?:saaf|saf|clear|delete|hata|hatao|mitao|mita)(?:\s+(?:karo|kar do|kardo|do))?",
+        r"(?:(?:सारे|सारी|सभी|मेरे|मेरी)\s+)*{notification}\s+(?:को\s+)?(?:साफ\u{093c}?|क्लियर|हटा|हटाओ|मिटा|मिटाओ)(?:\s+(?:करो|कर दो|दो))?",
+    ])
+});
+
+fn clear_notifications(input: &Input, _: &Context) -> Option<Found> {
+    found(&CLEAR, input, 0.95, json!({}))
+}
+
+static SHELF_LIST: LazyLock<Regex> = LazyLock::new(|| {
+    whole(&[
+        r"(?:what(?:'s| is|s)?|which files are|what files are)\s+(?:on|in)\s+(?:the|my)\s+shelf",
+        r"(?:show|list|read|check|see|tell me|display)(?:\s+me)?\s+(?:what(?:'s| is)\s+(?:on|in)\s+)?(?:(?:the\s+|my\s+|all\s+)?files\s+(?:on|in)\s+)?(?:the\s+|my\s+)shelf(?:\s+files)?",
+        r"my shelf|shelf files",
+        r"(?:(?:meri|mera)\s+)?shelf\s+(?:(?:pe|par|mein|me)\s+(?:kya\s+(?:hai|rakha hai|pada hai)|kaun\s?si files? (?:hai|hain))|dikhao|dikha do|batao)",
+        r"(?:(?:मेरी|मेरा)\s+)?{shelf}\s+(?:(?:पे|पर|में)\s+क्या\s+(?:है|रखा है|पड\u{093c}?ा है)|दिखाओ|दिखा दो|बताओ)",
+    ])
+});
+
+// Above a search of files, which "list files on my shelf" also looks like.
+fn shelf(input: &Input, _: &Context) -> Option<Found> {
+    found(&SHELF_LIST, input, 0.98, json!({}))
+}
+
+static SHELF_CLEAR: LazyLock<Regex> = LazyLock::new(|| {
+    whole(&[
+        r"(?:clear|empty|wipe|clean)(?:\s+out)?\s+(?:the\s+|my\s+)shelf",
+        r"(?:remove|delete|clear)\s+(?:all|everything|all (?:the )?files)\s+(?:from|on|off)\s+(?:the|my)\s+shelf",
+        r"(?:(?:meri|mera)\s+)?shelf\s+(?:ko\s+)?(?:khali|saaf|saf|clear)(?:\s+(?:karo|kar do|kardo))?",
+        r"(?:(?:मेरी|मेरा)\s+)?{shelf}\s+(?:को\s+)?(?:ख\u{093c}?ाली|साफ\u{093c}?)(?:\s+(?:करो|कर दो))?",
+    ])
+});
+
+fn clear_shelf(input: &Input, _: &Context) -> Option<Found> {
+    found(&SHELF_CLEAR, input, 0.98, json!({}))
+}
+
+static SHELF_RESTORE: LazyLock<Regex> = LazyLock::new(|| {
+    whole(&[
+        r"(?:restore|bring back|get back|undo (?:clearing|emptying)(?: of)?)\s+(?:the\s+|my\s+)?shelf(?:\s+files)?",
+        r"(?:(?:meri|mera)\s+)?shelf\s+(?:wapas|vapas|waapas)\s+(?:lao|laao|la do|karo)",
+        r"(?:(?:मेरी|मेरा)\s+)?{shelf}\s+वापस\s+(?:लाओ|ला दो)",
+    ])
+});
+
+fn restore_shelf(input: &Input, _: &Context) -> Option<Found> {
+    found(&SHELF_RESTORE, input, 0.98, json!({}))
+}
+
+static AGENTS: LazyLock<Regex> = LazyLock::new(|| {
+    whole(&[
+        r"what(?:'s| is| are)\s+(?:my\s+|the\s+)?(?:ai\s+|coding\s+)?agents?\s+(?:doing|up to|working on)",
+        r"(?:show|check|list|see|tell me)(?:\s+me)?\s+(?:my\s+|the\s+)?(?:ai\s+|coding\s+)?agents(?:\s+status)?",
+        r"(?:(?:my|the)\s+)?(?:ai\s+)?agents?\s+status|status of (?:my|the) (?:ai )?agents?",
+        r"(?:is|are)\s+(?:claude|codex|copilot|gemini|antigravity|(?:my|any)\s+agents?)\s+(?:waiting|done|finished|working|still working)(?:\s+for me)?",
+        r"(?:mere\s+)?agents?\s+(?:kya\s+kar\s+(?:rahe|raha)\s+(?:hain|hai)|ka status(?:\s+batao)?|status batao)",
+        r"(?:मेरे\s+)?एजे(?:ं|न्)ट(?:्स)?\s+क्या\s+कर\s+(?:रहे|रहा)\s+(?:हैं|है)",
+    ])
+});
+
+fn agents(input: &Input, _: &Context) -> Option<Found> {
+    found(&AGENTS, input, 0.95, json!({}))
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+    use serde_json::json;
+
+    use crate::commands::{Context, understand};
+
+    #[test]
+    fn the_notch_is_asked_in_english_and_hindi() {
+        let context = Context {
+            now: 0,
+            zone: &Utc,
+            heard: false,
+            turns: &[],
+        };
+        let read = |text: &str| understand(text, &context).0.map(|i| (i.id, i.slots));
+        let new = |new: bool| json!({ "newOnly": new });
+        for (text, id, slots) in [
+            ("read my notifications", "notch-notifications", new(false)),
+            ("any new notifications?", "notch-notifications", new(true)),
+            ("meri notifications dikhao", "notch-notifications", new(false)),
+            ("नए नोटिफिकेशन पढ़ो", "notch-notifications", new(true)),
+            ("clear all my notifications", "notch-clear-notifications", json!({})),
+            ("notifications saaf karo", "notch-clear-notifications", json!({})),
+            ("what's on the shelf", "notch-shelf", json!({})),
+            ("list files on my shelf", "notch-shelf", json!({})),
+            ("shelf pe kya hai", "notch-shelf", json!({})),
+            ("empty my shelf", "notch-clear-shelf", json!({})),
+            ("restore the shelf", "notch-restore-shelf", json!({})),
+            ("what are my agents doing", "notch-agents", json!({})),
+        ] {
+            assert_eq!(read(text), Some((id, slots)), "{text}");
+        }
+        for other in ["dismiss the notification", "notification settings"] {
+            let id = read(other).map(|(id, _)| id);
+            assert!(!id.is_some_and(|id| id.starts_with("notch-")), "{other}");
+        }
+    }
+}
