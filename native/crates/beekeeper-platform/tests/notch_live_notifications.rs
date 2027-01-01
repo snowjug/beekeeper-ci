@@ -967,6 +967,7 @@ fn drawn(item: &Notification) -> view::Notification {
         body: item.body.clone(),
         time: item.time.clone(),
         read: item.read,
+        arrived: item.arrived,
     }
 }
 
@@ -1791,6 +1792,8 @@ fn drive(glass: &Glass, hub: &str, report: &mut Report, drops: &mut Sheet, list:
         state: view::AgentState::Working,
         detail: "Refactoring".into(),
         seconds: 40,
+        took: None,
+        quiet: false,
         ask: None,
     }]);
     pause(900);
