@@ -229,9 +229,7 @@ impl Watcher {
         shown.extend(
             waits
                 .into_iter()
-                .filter_map(|wait| {
-                    waiting(notes, wait, now_ms, self.options.show_asks, &mut news)
-                }),
+                .filter_map(|wait| waiting(notes, wait, now_ms, self.options.show_asks, &mut news)),
         );
         self.antigravity(machine, now_ms, &mut news, &mut shown);
         shown.sort_by_key(|s| order(&s.bubble));
@@ -356,9 +354,7 @@ impl Watcher {
     /// A button of a card was pressed. A no goes to the hook at once; a yes is confirmed first.
     pub fn press(&mut self, button: &str, machine: &mut dyn Machine, now: Instant) -> Pressed {
         let nothing = Pressed::Done(None);
-        let Some((id, choice)) = button
-            .strip_prefix(CHOICE)
-            .and_then(|b| b.rsplit_once('#'))
+        let Some((id, choice)) = button.strip_prefix(CHOICE).and_then(|b| b.rsplit_once('#'))
         else {
             return nothing;
         };
@@ -374,7 +370,8 @@ impl Watcher {
             self.open(&bubble, machine);
             return nothing;
         }
-        let (Some(question), Some(hook), Some(ask)) = (&shown.bubble.question, shown.hook, &shown.ask)
+        let (Some(question), Some(hook), Some(ask)) =
+            (&shown.bubble.question, shown.hook, &shown.ask)
         else {
             return nothing;
         };
@@ -439,12 +436,10 @@ impl Watcher {
     /// The question is answered: its card goes at once.
     fn finish(&mut self, question: &str, now: Instant) {
         self.done.insert(question.to_string());
-        let shown = self.shown.iter_mut().find(|s| {
-            s.bubble
-                .question
-                .as_ref()
-                .is_some_and(|q| q.id == question)
-        });
+        let shown = self
+            .shown
+            .iter_mut()
+            .find(|s| s.bubble.question.as_ref().is_some_and(|q| q.id == question));
         if let Some(shown) = shown {
             shown.bubble.question = None;
             shown.hook = None;
@@ -469,7 +464,8 @@ impl Watcher {
             t3::Read::New(snapshot) => {
                 if let Some(before) = &self.before {
                     let mut changes = t3::changes(before, &snapshot.runs);
-                    let quick = |change: &Change| matches!(change, Change::Done(_, took) if *took < QUICK);
+                    let quick =
+                        |change: &Change| matches!(change, Change::Done(_, took) if *took < QUICK);
                     if changes.iter().any(quick) && machine.t3_in_front() {
                         changes.retain(|change| !quick(change));
                     }
@@ -621,14 +617,19 @@ impl Watcher {
                 None => thread.title.clone(),
             };
             let question = found.map(|(ask, hooked)| {
-                let (key, listening) = hooked.map_or((id.as_str(), false), |h| (h.key.as_str(), true));
+                let (key, listening) =
+                    hooked.map_or((id.as_str(), false), |h| (h.key.as_str(), true));
                 card(key, &called, &thread.title, ask, listening)
             });
             let bubble = Bubble {
                 id,
                 name: called,
                 logo,
-                state: if waiting { State::Waiting } else { State::Working },
+                state: if waiting {
+                    State::Waiting
+                } else {
+                    State::Working
+                },
                 detail,
                 seconds: seconds(now, thread.since),
                 question,
@@ -801,7 +802,8 @@ fn choose<'a>(
 fn card(id: &str, agent: &str, place: &str, ask: &Request, listening: bool) -> Question {
     let (body, fits) = ask.card();
     let labels = ask.options.iter().map(String::as_str).chain(["Open"]);
-    let whole = ask.intact && fits && (ask.options.is_empty() || request::card_holds(&body, labels));
+    let whole =
+        ask.intact && fits && (ask.options.is_empty() || request::card_holds(&body, labels));
     let choice = |name: &str, label: &str, kind: ChoiceKind| Choice {
         id: format!("{CHOICE}{id}#{name}"),
         label: label.to_string(),
@@ -1140,9 +1142,17 @@ mod tests {
         let confirm = pressed(&mut watcher, &mut pc, &choices[0].id);
         assert!(watcher.confirm(confirm, true, &mut pc, now, &mut record));
         assert_eq!(pc.sent, [(7, "allow".to_string())]);
-        assert_eq!(outcomes, [Some(Outcome::Cancelled), Some(Outcome::Approved)]);
+        assert_eq!(
+            outcomes,
+            [Some(Outcome::Cancelled), Some(Outcome::Approved)]
+        );
         // Until its hook takes the note away, it does not show again.
-        assert!(watcher.look(&dir, &mut pc, since + 3000, now).bubbles.is_empty());
+        assert!(
+            watcher
+                .look(&dir, &mut pc, since + 3000, now)
+                .bubbles
+                .is_empty()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1211,14 +1221,20 @@ mod tests {
         };
         let (mut watcher, now) = (Watcher::default(), Instant::now());
         let look = watcher.look(&dir, &mut pc, 200_000, now);
-        assert_eq!(states(&look), [("t3:a", State::Waiting), ("t3:b", State::Done)]);
+        assert_eq!(
+            states(&look),
+            [("t3:a", State::Waiting), ("t3:b", State::Done)]
+        );
         let choices = look.bubbles[0].question.clone().unwrap().choices;
         assert_eq!(choices[1].id, "agent:claude-2:199000#deny");
         let denied = watcher.press(&choices[1].id, &mut pc, now);
         assert!(matches!(denied, Pressed::Done(Some(r)) if r.outcome == Some(Outcome::Declined)));
         assert_eq!(pc.sent, [(3, "deny".to_string())]);
         watcher.open("t3:b", &mut pc);
-        assert_eq!(pc.opened, [Target::T3(Some("t3code://threads/env/b".into()))]);
+        assert_eq!(
+            pc.opened,
+            [Target::T3(Some("t3code://threads/env/b".into()))]
+        );
         let look = watcher.look(&dir, &mut pc, 201_000, now);
         assert_eq!(states(&look), [("t3:a", State::Working)]);
         let _ = std::fs::remove_dir_all(&dir);
@@ -1256,7 +1272,10 @@ mod tests {
         pc.t3 = snapshot(vec![run("a", Some(110)), run("b", Some(150))]);
         let look = watcher.look(&dir, &mut pc, 151_000, now);
         assert_eq!(look.news.len(), 1);
-        assert_eq!((look.news[0].title.as_str(), look.news[0].seconds), ("b", 7.0));
+        assert_eq!(
+            (look.news[0].title.as_str(), look.news[0].seconds),
+            ("b", 7.0)
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1335,7 +1354,9 @@ mod tests {
         let size = || std::fs::metadata(&log).ok().map(|m| m.len());
         let mut memory = Memory::default();
         assert!(!memory.codex_moved(2000, size(), &log));
-        write("{\"payload\":{\"type\":\"custom_tool_call_output\",\"output\":\"Script running with cell ID 1\"}}\n{\"payload\":{\"type\":\"function_call_out");
+        write(
+            "{\"payload\":{\"type\":\"custom_tool_call_output\",\"output\":\"Script running with cell ID 1\"}}\n{\"payload\":{\"type\":\"function_call_out",
+        );
         assert!(!memory.codex_moved(33_000, size(), &log));
         write("put\",\"output\":\"done\"}}\n");
         assert!(memory.codex_moved(36_000, size(), &log));

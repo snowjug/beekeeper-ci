@@ -46,7 +46,10 @@ impl Node {
     }
 
     pub fn get(&self, key: &str) -> Option<&Node> {
-        self.members().iter().find(|m| m.key == key).map(|m| &m.value)
+        self.members()
+            .iter()
+            .find(|m| m.key == key)
+            .map(|m| &m.value)
     }
 }
 
@@ -112,7 +115,13 @@ impl Scanner<'_> {
                         return None;
                     }
                 }
-                Some(Node::Object(Span { start, end: self.at }, members))
+                Some(Node::Object(
+                    Span {
+                        start,
+                        end: self.at,
+                    },
+                    members,
+                ))
             }
             b'[' => {
                 self.at += 1;
@@ -128,11 +137,20 @@ impl Scanner<'_> {
                         return None;
                     }
                 }
-                Some(Node::Array(Span { start, end: self.at }, items))
+                Some(Node::Array(
+                    Span {
+                        start,
+                        end: self.at,
+                    },
+                    items,
+                ))
             }
             b'"' => {
                 self.string()?;
-                Some(Node::Leaf(Span { start, end: self.at }))
+                Some(Node::Leaf(Span {
+                    start,
+                    end: self.at,
+                }))
             }
             _ => {
                 while !matches!(
@@ -141,7 +159,10 @@ impl Scanner<'_> {
                 ) {
                     self.at += 1;
                 }
-                (self.at > start).then_some(Node::Leaf(Span { start, end: self.at }))
+                (self.at > start).then_some(Node::Leaf(Span {
+                    start,
+                    end: self.at,
+                }))
             }
         }
     }
@@ -201,7 +222,10 @@ fn written(value: &Value, indent: &str, text: &str) -> String {
             if i == 0 {
                 rest.to_string()
             } else {
-                format!("{indent}{}{rest}", unit.repeat((line.len() - rest.len()) / 2))
+                format!(
+                    "{indent}{}{rest}",
+                    unit.repeat((line.len() - rest.len()) / 2)
+                )
             }
         })
         .collect::<Vec<_>>()
@@ -222,7 +246,12 @@ fn add(
     let nl = newline(text);
     match last {
         Some((start, end)) => match indent_at(text, start) {
-            Some(indent) => splice(text, end, end, &format!(",{nl}{indent}{}", entry(Some(indent)))),
+            Some(indent) => splice(
+                text,
+                end,
+                end,
+                &format!(",{nl}{indent}{}", entry(Some(indent))),
+            ),
             None => splice(text, end, end, &format!(",{}", entry(None))),
         },
         None if !text.trim_end().contains('\n') => {
@@ -240,7 +269,10 @@ fn add(
 /// `value` added as the last member of `object`.
 pub fn add_member(text: &str, object: &Node, key: &str, value: &Value) -> String {
     let key = Value::from(key).to_string();
-    let last = object.members().last().map(|m| (m.start, m.value.span().end));
+    let last = object
+        .members()
+        .last()
+        .map(|m| (m.start, m.value.span().end));
     add(text, object.span(), last, &|indent| match indent {
         Some(indent) => format!("{key}: {}", written(value, indent, text)),
         None => format!("{key}:{value}"),
@@ -260,8 +292,14 @@ pub fn add_item(text: &str, array: &Node, value: &Value) -> String {
 pub fn remove(text: &str, container: &Node, index: usize) -> String {
     let span = container.span();
     let children: Vec<(usize, usize)> = match container {
-        Node::Object(_, members) => members.iter().map(|m| (m.start, m.value.span().end)).collect(),
-        Node::Array(_, items) => items.iter().map(|i| (i.span().start, i.span().end)).collect(),
+        Node::Object(_, members) => members
+            .iter()
+            .map(|m| (m.start, m.value.span().end))
+            .collect(),
+        Node::Array(_, items) => items
+            .iter()
+            .map(|i| (i.span().start, i.span().end))
+            .collect(),
         Node::Leaf(_) => Vec::new(),
     };
     let (from, to) = match index {
@@ -294,7 +332,11 @@ mod tests {
             let list = root.get("list").unwrap();
             let longer = add_item(&grown, list, &json!({ "two": 2 }));
             let (value, root) = parse(&longer).unwrap();
-            assert_eq!(value["list"].as_array().unwrap().last().unwrap()["two"], 2, "{longer}");
+            assert_eq!(
+                value["list"].as_array().unwrap().last().unwrap()["two"],
+                2,
+                "{longer}"
+            );
             let list = root.get("list").unwrap();
             let back = remove(&longer, list, list.items().len() - 1);
             let (_, root) = parse(&back).unwrap();

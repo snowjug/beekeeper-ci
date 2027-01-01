@@ -134,9 +134,8 @@ pub fn born(pid: u32) -> Option<u64> {
         CloseHandle(process);
         let [created, exited, ..] = times;
         // One that ended but is not forgotten yet has a time of exit.
-        (read && exited.dwHighDateTime == 0).then(|| {
-            (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime)
-        })
+        (read && exited.dwHighDateTime == 0)
+            .then(|| (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
     }
 }
 
@@ -262,9 +261,7 @@ pub fn stdin_is_pipe() -> bool {
     // SAFETY: a missing or bad handle is answered, not used.
     unsafe {
         let handle = GetStdHandle(STD_INPUT_HANDLE);
-        !handle.is_null()
-            && handle != INVALID_HANDLE_VALUE
-            && GetFileType(handle) == FILE_TYPE_PIPE
+        !handle.is_null() && handle != INVALID_HANDLE_VALUE && GetFileType(handle) == FILE_TYPE_PIPE
     }
 }
 
@@ -344,7 +341,8 @@ fn tabs(automation: &IUIAutomation) -> Vec<(usize, String, IUIAutomationElement)
     let kind = VARIANT::from(UIA_TabItemControlTypeId.0);
     // SAFETY: COM calls on this thread's automation; a gone window or element answers with an error.
     unsafe {
-        let Ok(is_tab) = automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &kind) else {
+        let Ok(is_tab) = automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &kind)
+        else {
             return found;
         };
         for top in top_windows().into_iter().filter(|t| t.terminal) {

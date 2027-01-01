@@ -26,7 +26,12 @@ pub enum Key {
 /// Each chosen shortcut's setting, and what its "ctrl" and "win" are.
 const CHOSEN: [(Key, &str, &str, &str); 5] = [
     (Key::Panel, "keyPanel", "Ctrl+Alt+N", "Win+Alt+N"),
-    (Key::Notifications, "keyNotifications", "Ctrl+Alt+M", "Win+Alt+J"),
+    (
+        Key::Notifications,
+        "keyNotifications",
+        "Ctrl+Alt+M",
+        "Win+Alt+J",
+    ),
     (Key::CopyText, "keyCopyText", "Ctrl+Alt+T", "Win+Alt+C"),
     (Key::Microphone, "keyMicrophone", "Ctrl+Alt+V", "Win+Alt+V"),
     (Key::Agents, "keyAgents", "Ctrl+Alt+A", "Win+Alt+A"),
