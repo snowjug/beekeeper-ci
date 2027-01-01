@@ -17,6 +17,13 @@ pub(crate) fn tls() -> TlsConfig {
         .build()
 }
 
+/// The app's name to the services that ask for one.
+const USER_AGENT: &str = concat!(
+    "Beekeeper/",
+    env!("CARGO_PKG_VERSION"),
+    " (https://github.com/snowjug/Beekeeper)"
+);
+
 pub(crate) fn get_json(url: &str, timeout: Duration) -> Result<Value, FetchError> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .tls_config(tls())
@@ -24,20 +31,57 @@ pub(crate) fn get_json(url: &str, timeout: Duration) -> Result<Value, FetchError
         .timeout_global(Some(timeout))
         .build()
         .into();
-    let failed = |error: Error| match error {
-        Error::StatusCode(status) => FetchError::Status(status),
-        Error::Timeout(_) => FetchError::Timeout,
-        Error::Json(_) => FetchError::Json,
-        _ => FetchError::Network,
-    };
     agent
         .get(url)
         .header("accept", "application/json")
         .call()
-        .map_err(failed)?
+        .map_err(fetch_error)?
         .body_mut()
         .read_json()
-        .map_err(failed)
+        .map_err(fetch_error)
+}
+
+/// `get_json` with query parameters, following no redirect and reading at most `limit` bytes. An answer that is larger
+/// or no JSON is `FetchError::Json`.
+pub(crate) fn search_json(
+    url: &str,
+    query: &[(&str, &str)],
+    timeout: Duration,
+    limit: u64,
+) -> Result<Value, FetchError> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .tls_config(tls())
+        .https_only(true)
+        .max_redirects(0)
+        .user_agent(USER_AGENT)
+        .timeout_global(Some(timeout))
+        .build()
+        .into();
+    let mut request = agent.get(url).header("accept", "application/json");
+    for (key, value) in query {
+        request = request.query(key, value);
+    }
+    let text = request
+        .call()
+        .map_err(fetch_error)?
+        .body_mut()
+        .with_config()
+        .limit(limit)
+        .read_to_string()
+        .map_err(|error| match error {
+            Error::BodyExceedsLimit(_) => FetchError::Json,
+            error => fetch_error(error),
+        })?;
+    serde_json::from_str(&text).map_err(|_| FetchError::Json)
+}
+
+fn fetch_error(error: Error) -> FetchError {
+    match error {
+        Error::StatusCode(status) => FetchError::Status(status),
+        Error::Timeout(_) => FetchError::Timeout,
+        Error::Json(_) => FetchError::Json,
+        _ => FetchError::Network,
+    }
 }
 
 /// Whether a model service takes a key, as far as asking it for its models tells.

@@ -1,0 +1,180 @@
+// Ported from LiquidNotch (MIT), Copyright (c) 2026 Heska99.
+//! The playing song's timed lyrics from lrclib.net, looked for only while lyrics are on and never in a private session;
+//! only the title and artist are sent. Kept in memory for the songs heard.
+
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use beekeeper_core::actions::FetchError;
+use beekeeper_core::panel::Media;
+use beekeeper_core::panel::lyrics::{parse, pick, search_terms};
+
+use crate::http;
+
+type Lines = Arc<[(f32, String)]>;
+/// Ok(None): lrclib has none for the song. Err: the network failed, so it is asked again later.
+type Fetched = Result<Option<Lines>, ()>;
+
+const SEARCH: &str = "https://lrclib.net/api/search";
+const TIMEOUT: Duration = Duration::from_secs(10);
+/// An answer is a handful of songs with their lyrics.
+const LIMIT: u64 = 1 << 20;
+/// Players change a song's title and artist one after the other: a song is searched once it holds still.
+const SETTLE: Duration = Duration::from_millis(700);
+const RETRY: Duration = Duration::from_secs(20);
+const KEPT: usize = 32;
+
+/// The lyrics of the songs heard. A search runs on a thread of its own, one at a time, and only when asked for.
+pub struct Lyrics {
+    fetch: fn(&str, &str, f32) -> Fetched,
+    /// The songs searched already, the newest last.
+    found: VecDeque<(String, Option<Lines>)>,
+    /// The song asked about last, and since when.
+    asked: Option<(String, Instant)>,
+    searching: Option<(String, Receiver<Fetched>)>,
+    failed: Option<(String, Instant)>,
+}
+
+impl Default for Lyrics {
+    fn default() -> Self {
+        Self::fetching(fetch)
+    }
+}
+
+impl Lyrics {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn fetching(fetch: fn(&str, &str, f32) -> Fetched) -> Self {
+        Self {
+            fetch,
+            found: VecDeque::new(),
+            asked: None,
+            searching: None,
+            failed: None,
+        }
+    }
+
+    /// The lines of `media`'s song once they have come: None while lyrics are off, in a private session and for a song
+    /// without them. Returns at once.
+    pub fn lines(&mut self, media: &Media, on: bool, private: bool) -> Option<Lines> {
+        self.lines_at(media, on, private, Instant::now())
+    }
+
+    fn lines_at(&mut self, media: &Media, on: bool, private: bool, now: Instant) -> Option<Lines> {
+        if !on || private {
+            self.asked = None;
+            return None;
+        }
+        self.collect(now);
+        let (title, artist) = search_terms(&media.title, &media.artist);
+        if title.is_empty() || artist.is_empty() {
+            return None;
+        }
+        let song = format!("{title}\n{artist}");
+        if let Some((_, lines)) = self.found.iter().find(|(found, _)| *found == song) {
+            return lines.clone();
+        }
+        let still = match &self.asked {
+            Some((asked, since)) if *asked == song => now.duration_since(*since) >= SETTLE,
+            _ => {
+                self.asked = Some((song.clone(), now));
+                false
+            }
+        };
+        let waiting = self
+            .failed
+            .as_ref()
+            .is_some_and(|(failed, at)| *failed == song && now.duration_since(*at) < RETRY);
+        // A song with no length is a stream, or not read yet.
+        if !still || waiting || self.searching.is_some() || media.duration_secs < 1.0 {
+            return None;
+        }
+        let (send, receive) = mpsc::channel();
+        let (fetch, duration) = (self.fetch, media.duration_secs);
+        thread::spawn(move || {
+            let _ = send.send(fetch(&title, &artist, duration));
+        });
+        self.searching = Some((song, receive));
+        None
+    }
+
+    /// Keeps the answer of a search once it came.
+    fn collect(&mut self, now: Instant) {
+        let Some((song, receive)) = &self.searching else {
+            return;
+        };
+        match receive.try_recv() {
+            Err(TryRecvError::Empty) => return,
+            Ok(Ok(lines)) => {
+                self.found.push_back((song.clone(), lines));
+                if self.found.len() > KEPT {
+                    self.found.pop_front();
+                }
+            }
+            Ok(Err(())) | Err(TryRecvError::Disconnected) => {
+                self.failed = Some((song.clone(), now));
+            }
+        }
+        self.searching = None;
+    }
+}
+
+fn fetch(title: &str, artist: &str, duration_secs: f32) -> Fetched {
+    let query = [("track_name", title), ("artist_name", artist)];
+    match http::search_json(SEARCH, &query, TIMEOUT, LIMIT) {
+        Ok(results) => Ok(pick(&results, duration_secs)
+            .map(parse)
+            .filter(|lines| !lines.is_empty())
+            .map(Lines::from)),
+        // Refused as asked, or an answer of no use: asking again would give the same.
+        Err(FetchError::Status(status)) if status < 500 && status != 429 => Ok(None),
+        Err(FetchError::Json) => Ok(None),
+        Err(_) => Err(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use beekeeper_core::panel::Media;
+
+    use super::{Fetched, Lines, Lyrics};
+
+    #[test]
+    fn lyrics_are_searched_only_when_on_and_never_in_a_private_session() {
+        fn found(title: &str, _: &str, _: f32) -> Fetched {
+            Ok(Some(Lines::from(vec![(1.0, title.to_string())])))
+        }
+        let media = Media {
+            title: "Song".into(),
+            artist: "Band".into(),
+            duration_secs: 200.0,
+            ..Media::default()
+        };
+        let start = Instant::now();
+        // Past the wait for the song to hold still.
+        let later = start + Duration::from_secs(1);
+        for (on, private) in [(false, false), (true, true), (false, true)] {
+            let mut lyrics = Lyrics::fetching(found);
+            assert!(lyrics.lines_at(&media, on, private, start).is_none());
+            assert!(lyrics.lines_at(&media, on, private, later).is_none());
+            assert!(lyrics.searching.is_none(), "{on} {private}");
+        }
+        let mut lyrics = Lyrics::fetching(found);
+        assert!(lyrics.lines_at(&media, true, false, start).is_none());
+        assert!(lyrics.searching.is_none());
+        let lines = (0..500).find_map(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            lyrics.lines_at(&media, true, false, later)
+        });
+        assert_eq!(lines.as_deref(), Some(&[(1.0, "Song".to_string())][..]));
+        // Kept, but not shown in a private session.
+        assert!(lyrics.lines_at(&media, true, true, later).is_none());
+    }
+}
