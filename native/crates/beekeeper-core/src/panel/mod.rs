@@ -47,6 +47,15 @@ pub struct Snapshot {
     pub forecast: Option<Forecast>,
     /// Why the city typed last was not saved.
     pub city_problem: Option<CityProblem>,
+    /// A line to show for a moment, as when a click could not be done.
+    pub notice: Option<Notice>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Notice {
+    /// Goes up with each notice.
+    pub id: u64,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -420,6 +429,8 @@ pub enum Action {
     ShowDownload(PathBuf),
     /// A city typed for the weather: saved when Open-Meteo knows it (`Snapshot::city_problem` says why not).
     SetCity(String),
+    /// The notch's page of the settings, as from a pill with no picks.
+    OpenSettings,
 }
 
 /// What the glass calls. Called on the notch's own thread: each returns at once and does its work elsewhere.

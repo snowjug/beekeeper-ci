@@ -6,13 +6,14 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::actions::{Platform, TimerKind, TimerRecord};
-use beekeeper_core::panel::cards::{History, WeatherNow, cards};
+use beekeeper_core::actions::{Platform, SystemError, TimerKind, TimerRecord};
+use beekeeper_core::panel::cards::{History, WeatherNow};
 use beekeeper_core::panel::downloads;
 use beekeeper_core::panel::timer::{self, Dial};
 use beekeeper_core::panel::weather::{self, PanelWeather};
 use beekeeper_core::panel::{
-    Action, CityProblem, Controls, Forecast, Page, Panel, Pick, Sensors, Snapshot, System,
+    Action, CityProblem, Controls, Forecast, Notice, Page, Panel, Pick, Sensors, Snapshot, System,
+    cards, pill,
 };
 use beekeeper_platform::panel::mixer::Mixer;
 use beekeeper_platform::panel::player::Player;
@@ -24,7 +25,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt as _, MessageDialogButtons};
 
 use crate::desk::Desk;
-use crate::preferences::SETTINGS;
+use crate::preferences::{self, SETTINGS};
 use crate::shell::{self, Shell};
 
 /// As LiquidNotch samples the PC and its programs.
@@ -183,13 +184,13 @@ fn fahrenheit(settings: &Value) -> bool {
 /// At most four, as LiquidNotch; its picks when none are chosen.
 fn picks(settings: &Value) -> Vec<Pick> {
     settings["notch"]["picks"].as_array().map_or_else(
-        || vec![Pick::GpuTemp, Pick::CpuTemp, Pick::Weather],
+        || pill::DEFAULT_PICKS.to_vec(),
         |names| {
-            names
+            let named: Vec<Pick> = names
                 .iter()
                 .filter_map(|name| name.as_str().and_then(Pick::named))
-                .take(4)
-                .collect()
+                .collect();
+            pill::tidy(&named)
         },
     )
 }
@@ -255,6 +256,10 @@ struct Worker<S> {
     looked: Looked,
     snapshot: Snapshot,
     changed: bool,
+    /// The System page's list by memory instead of by the processors.
+    by_memory: bool,
+    /// The notices shown so far.
+    notices: u64,
 }
 
 impl<S: Fn(Snapshot)> Worker<S> {
@@ -271,6 +276,8 @@ impl<S: Fn(Snapshot)> Worker<S> {
             looked: Looked::default(),
             snapshot: Snapshot::default(),
             changed: true,
+            by_memory: false,
+            notices: 0,
         }
     }
 
@@ -398,38 +405,59 @@ impl<S: Fn(Snapshot)> Worker<S> {
         controls.stay_awake = switches.stay_awake();
     }
 
-    /// The picks, and the System page.
+    /// The picks, the header's temperatures and the System page.
     fn pc(&mut self) {
         if !due(&mut self.looked.sensors, SENSORS_EVERY) {
             return;
         }
         let picks = picks(&self.settings);
-        let shows = matches!(self.page, Some(Page::Home | Page::System));
-        if !shows && picks.is_empty() {
+        // The header of every page shows the temperatures.
+        if self.page.is_none() && picks.is_empty() {
+            if !self.snapshot.cards.is_empty() || !self.snapshot.pill.is_empty() {
+                self.snapshot.cards.clear();
+                self.snapshot.pill.clear();
+                self.changed = true;
+            }
             return;
         }
         let platform = self.app.state::<SystemPlatform>();
         self.sensors = platform.panel_probes().sensors();
         self.history.push(&self.sensors);
-        let weather = lock(&self.app.state::<Kept>().weather).now;
-        let cards = cards(
+        let now = lock(&self.app.state::<Kept>().weather).now;
+        let weather = match saved_city(&self.settings) {
+            Some(_) => cards::Weather::from(now.as_ref()),
+            None => cards::Weather::NoCity,
+        };
+        let (today, fahrenheit) = (Local::now().date_naive(), fahrenheit(&self.settings));
+        let cards = cards::cards(
             &picks,
             &self.sensors,
             &self.history,
-            weather.as_ref(),
-            Local::now().date_naive(),
-            fahrenheit(&self.settings),
+            weather,
+            today,
+            fahrenheit,
         );
-        if cards != self.snapshot.cards {
+        let pill = pill::pill(&picks, &self.sensors, weather, today, fahrenheit);
+        let heat = Some(cards::heat(&self.sensors, fahrenheit));
+        if cards != self.snapshot.cards || pill != self.snapshot.pill || heat != self.snapshot.heat
+        {
             self.snapshot.cards = cards;
+            self.snapshot.pill = pill;
+            self.snapshot.heat = heat;
             self.changed = true;
         }
         if self.page == Some(Page::System) {
             let mut system = self.snapshot.system.clone().unwrap_or_default();
             system.sensors = self.sensors.clone();
             system.disks = platform.panel_probes().disks();
+            system.network = self.history.network_graph();
             if due(&mut self.looked.programs, PROGRAMS_EVERY) {
-                system.programs = platform.panel_probes().busiest(PROGRAMS_SHOWN);
+                let probes = platform.panel_probes();
+                system.programs = if self.by_memory {
+                    probes.heaviest(PROGRAMS_SHOWN)
+                } else {
+                    probes.busiest(PROGRAMS_SHOWN)
+                };
             }
             if self.snapshot.system.as_ref() != Some(&system) {
                 self.snapshot.system = Some(system);
@@ -484,11 +512,24 @@ impl<S: Fn(Snapshot)> Worker<S> {
     }
 
     fn act(&mut self, action: Action) {
-        // A setting of the person's own, which read-only mode leaves them to change, as Settings does.
-        if let Action::SetCity(city) = action {
-            self.set_city(city);
-            return;
-        }
+        let action = match action {
+            // A setting of the person's own, which read-only mode leaves them to change, as Settings does.
+            Action::SetCity(city) => return self.set_city(city),
+            // Only which programs the list shows.
+            Action::SortPrograms { by_memory } => {
+                self.by_memory = by_memory;
+                self.looked.sensors = None;
+                self.looked.programs = None;
+                return;
+            }
+            Action::OpenSettings => {
+                if let Err(error) = preferences::open(&self.app, Some("notch")) {
+                    eprintln!("The settings could not be opened: {error}");
+                }
+                return;
+            }
+            action => action,
+        };
         let shell = self.app.state::<Shell>();
         // Read-only mode: Beekeeper changes nothing, also when a click here asks for it.
         if shell.read_only() {
@@ -525,10 +566,26 @@ impl<S: Fn(Snapshot)> Worker<S> {
             Action::TaskManager => {
                 let _ = quiet::task_manager();
             }
-            Action::CloseProgram(name) => self.ask_to_close(name),
+            Action::CloseProgram(name) => {
+                self.confirm(format!("Close {name}?"), "Close", move |platform| {
+                    programs::close(platform, &name).map(|_| ())
+                })
+            }
+            Action::ForceCloseProgram(name) => self.confirm(
+                format!("Force {name} to close? Unsaved work in it is lost."),
+                "Force close",
+                move |platform| programs::force(platform, &name).map(|_| ()),
+            ),
             Action::ShowProgram(name) => {
-                if self.mixer.show_app(&name).is_none() {
-                    programs::show(platform.inner(), &name);
+                let shown = matches!(self.mixer.show_app(&name), Some(Ok(())))
+                    || programs::show(platform.inner(), &name);
+                if !shown {
+                    self.notices += 1;
+                    self.snapshot.notice = Some(Notice {
+                        id: self.notices,
+                        text: format!("{name} has no open windows"),
+                    });
+                    self.changed = true;
                 }
             }
             Action::ShowDownload(path) => {
@@ -578,30 +635,35 @@ impl<S: Fn(Snapshot)> Worker<S> {
         });
     }
 
-    /// Asked first, as closing may lose work; the windows are asked to close, nothing is ended.
-    fn ask_to_close(&self, name: String) {
+    /// Asked in a dialog first, as what it does may lose work; `run` then does it, unless read-only mode is on.
+    fn confirm(
+        &self,
+        message: String,
+        yes: &str,
+        run: impl FnOnce(&SystemPlatform) -> Result<(), SystemError> + Send + 'static,
+    ) {
         let app = self.app.clone();
         self.app
             .dialog()
-            .message(format!("Close {name}?"))
+            .message(message)
             .title("Beekeeper")
             .buttons(MessageDialogButtons::OkCancelCustom(
-                "Close".into(),
+                yes.into(),
                 "Cancel".into(),
             ))
-            .show(move |yes| {
-                if !yes || app.state::<Shell>().read_only() {
+            .show(move |answer| {
+                if !answer || app.state::<Shell>().read_only() {
                     return;
                 }
                 std::thread::spawn(move || {
                     let platform = app.state::<SystemPlatform>();
                     let read_only = app.clone();
-                    let closed = holding(
+                    let done = holding(
                         move || read_only.state::<Shell>().read_only(),
-                        || programs::close(platform.inner(), &name),
+                        || run(platform.inner()),
                     );
-                    if let Err(error) = closed {
-                        eprintln!("{name} was not asked to close: {}", error.message);
+                    if let Err(error) = done {
+                        eprintln!("A program was not closed: {}", error.message);
                     }
                 });
             });

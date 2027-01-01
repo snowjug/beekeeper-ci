@@ -38,6 +38,10 @@ impl Probes {
         lock(&self.programs).busiest(count)
     }
 
+    pub fn heaviest(&self, count: usize) -> Vec<Program> {
+        lock(&self.programs).heaviest(count)
+    }
+
     /// The files coming into `folder`. With `settle`, a first look waits for a second one, which can tell them apart
     /// from the files that are there.
     pub fn downloads(&self, folder: &Path, settle: bool) -> Vec<Download> {
