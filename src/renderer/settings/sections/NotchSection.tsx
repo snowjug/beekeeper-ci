@@ -409,7 +409,10 @@ export function NotchSection() {
             options={LEVELS.filter(
               (each) => each.value !== 'custom' || level === 'custom' || notch.customShow !== '',
             )}
-            onChange={(chosen) => setSeveral(atLevel(notch, chosen))}
+            onChange={(chosen) => {
+              // Clicking "Custom" again would save over its choices.
+              if (chosen !== level) setSeveral(atLevel(notch, chosen));
+            }}
           />
         </SettingRow>
         {FEATURES.map(toggle)}

@@ -218,7 +218,9 @@ pub fn open(target: &Open) -> bool {
         | Open::System
         | Open::Home
         | Open::Clipboard
-        | Open::Update => false,
+        | Open::Update
+        | Open::ShelfBack
+        | Open::NotificationsBack => false,
     }
 }
 

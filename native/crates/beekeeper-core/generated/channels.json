@@ -395,6 +395,12 @@
     "notch:voice": [
       "assistant"
     ],
+    "notch:agents": [
+      "settings"
+    ],
+    "notch:switchAgent": [
+      "settings"
+    ],
     "llm:status": [
       "settings",
       "onboarding"
@@ -412,12 +418,6 @@
       "onboarding"
     ],
     "context:status": [
-      "settings"
-    ],
-    "notch:agents": [
-      "settings"
-    ],
-    "notch:switchAgent": [
       "settings"
     ],
     "app:info": [

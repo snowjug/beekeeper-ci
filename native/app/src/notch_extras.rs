@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -28,13 +28,11 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, Shortcut, ShortcutState};
 
+use crate::notch::Recorder;
 use crate::shell::{self, Shell};
 
 /// A drop-down of an AI agent's news is told from a live alert's by this bit of its id.
 const AGENT: u64 = 1 << 62;
-/// The drop-downs that undo a "clear all", by their ids (a live alert's are small numbers).
-const UNDO_SHELF: u64 = 1 << 61;
-const UNDO_NOTIFICATIONS: u64 = 1 << 60;
 /// How often the agents are looked at, while they are on.
 const AGENTS_LOOK: Duration = Duration::from_secs(1);
 /// T3 Code's own toast says what the notch says itself, with its buttons: it waits this long for that (LiquidNotch's).
@@ -42,6 +40,8 @@ const T3_APP: &str = "com.t3tools.t3code";
 const T3_HELD: Duration = Duration::from_millis(1600);
 /// How long a change of the panel's size shows it (LiquidNotch's).
 const PREVIEW: Duration = Duration::from_millis(1600);
+/// A web view's microphone stays its own this long after it stops recording.
+const CLOSING: Duration = Duration::from_secs(3);
 
 struct Extras {
     app: AppHandle,
@@ -72,6 +72,9 @@ struct Extras {
     /// The panel's size as last set, and how many previews of it there were.
     panel_scale: AtomicU64,
     previews: AtomicU64,
+    /// Which of Beekeeper's own parts record now, one bit each, and how often that changed.
+    recording: AtomicU8,
+    recordings: AtomicU64,
 }
 
 enum AgentAsk {
@@ -126,6 +129,8 @@ pub fn start(app: &AppHandle, notch: &'static Notch) {
         agent_alerted: Mutex::new(None),
         panel_scale: AtomicU64::new(0),
         previews: AtomicU64::new(0),
+        recording: AtomicU8::new(0),
+        recordings: AtomicU64::new(0),
     };
     if EXTRAS.set(extras).is_err() {
         return;
@@ -198,6 +203,32 @@ fn say_updated(data: &Path, version: &str) {
     }
 }
 
+/// Beekeeper's own web views use the microphone, which is not another program's. Their streams close a moment after
+/// they say so.
+pub fn records(who: Recorder, active: bool) {
+    let Some(extras) = EXTRAS.get() else { return };
+    let bit = 1u8 << who as u8;
+    let turn = extras.recordings.fetch_add(1, Ordering::SeqCst) + 1;
+    if active {
+        extras.recording.fetch_or(bit, Ordering::SeqCst);
+        if let Some(watcher) = lock(&extras.alerts).as_ref() {
+            watcher.set_recording(true);
+        }
+        return;
+    }
+    if extras.recording.fetch_and(!bit, Ordering::SeqCst) & !bit != 0 {
+        return;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        thread::sleep(CLOSING);
+        if extras.recordings.load(Ordering::SeqCst) == turn
+            && let Some(watcher) = lock(&extras.alerts).as_ref()
+        {
+            watcher.set_recording(false);
+        }
+    });
+}
+
 /// Starts, stops and retunes what watches, as the settings say.
 pub fn settings_changed(settings: &Value) {
     let Some(extras) = EXTRAS.get() else { return };
@@ -225,9 +256,13 @@ pub fn settings_changed(settings: &Value) {
                 }
             })
             .inspect_err(|error| eprintln!("The live alerts could not be started: {error}"))
-            .ok();
+            .ok()
+            .inspect(|watcher| {
+                watcher.set_recording(extras.recording.load(Ordering::SeqCst) != 0);
+            });
         }
     }
+    drop(alerts);
     let rules = Rules::of_settings(settings);
     let mut games = lock(&extras.games);
     match games.as_ref() {
@@ -327,13 +362,12 @@ pub fn heard(app: &AppHandle, event: view::Event) -> Option<view::Event> {
                 cleared = center.items().len();
                 center.clear();
             });
-            offer_undo(extras, UNDO_NOTIFICATIONS, "Notifications cleared", cleared);
-        }
-        view::Event::Alert(UNDO_NOTIFICATIONS) => change_notifications(extras, |center| {
-            center.restore();
-        }),
-        view::Event::Alert(UNDO_SHELF) => {
-            extras.shelf.restore();
+            if cleared > 0 {
+                push_alert(Alert::cleared(
+                    Open::NotificationsBack,
+                    "Notifications cleared",
+                ));
+            }
         }
         view::Event::Alert(id) if id & AGENT != 0 => {
             let bubble = lock(&extras.agent_news).get(&id).cloned();
@@ -353,6 +387,12 @@ pub fn heard(app: &AppHandle, event: view::Event) -> Option<view::Event> {
                 Some(Open::Update) => open_settings(app, "about"),
                 // The song's player is brought forward by the panel; here its page opens.
                 Some(Open::Player) => extras.notch.open(Some(view::Page::Data(Data::Media))),
+                Some(Open::ShelfBack) => {
+                    extras.shelf.restore();
+                }
+                Some(Open::NotificationsBack) => change_notifications(extras, |center| {
+                    center.restore();
+                }),
                 None => {}
                 Some(open) => {
                     tauri::async_runtime::spawn_blocking(move || system::alerts::open(&open));
@@ -368,7 +408,9 @@ pub fn heard(app: &AppHandle, event: view::Event) -> Option<view::Event> {
         view::Event::Shelf(_, view::ItemAction::Clear) => {
             let cleared = extras.shelf.items().len();
             extras.shelf.clear();
-            offer_undo(extras, UNDO_SHELF, "Shelf cleared", cleared);
+            if cleared > 0 {
+                push_alert(Alert::cleared(Open::ShelfBack, "Shelf cleared"));
+            }
         }
         view::Event::Dropped(paths) => {
             // Before the drop handler returns: what the source removes afterwards is copied first.
@@ -400,22 +442,6 @@ pub fn heard(app: &AppHandle, event: view::Event) -> Option<view::Event> {
         other => return Some(other),
     }
     None
-}
-
-/// A way back from the glass's "clear all", which LiquidNotch has none of.
-fn offer_undo(extras: &Extras, id: u64, title: &str, cleared: usize) {
-    if cleared == 0 {
-        return;
-    }
-    extras.notch.alert(view::Alert {
-        id,
-        icon: "arrow-counter-clockwise!".into(),
-        title: title.into(),
-        detail: "Click to undo".into(),
-        seconds: 6.0,
-        clickable: true,
-        ..view::Alert::default()
-    });
 }
 
 fn open_settings(app: &AppHandle, section: &'static str) {
@@ -848,6 +874,7 @@ fn gesture(kind: beekeeper_core::notch::alerts::Kind) -> view::AlertKind {
         Of::NoText => view::AlertKind::NoText,
         Of::UpdateReady | Of::UpdateFailed => view::AlertKind::Update,
         Of::Updated => view::AlertKind::Updated,
+        Of::Undo => view::AlertKind::Other,
     }
 }
 

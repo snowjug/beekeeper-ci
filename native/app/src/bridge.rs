@@ -151,7 +151,6 @@ pub async fn ipc_slow(
                 Ok(shell::keys_changed(&app, window.label()))
             }
             "ai:test" => cloud::test(&app, &input),
-            "notch:voice" => notch::voice(&input).map(|()| Value::Null),
             "focus:programs" => Ok(focus_mode::programs(&app)),
             "window:openSettings" => preferences::open(&app, input["section"].as_str())
                 .map(|()| Value::Null)
@@ -339,6 +338,11 @@ pub fn ipc(
     Ok(match channel.as_str() {
         "app:info" => app_info(&window),
         "pin:getInfo" => pins::info(&app, window.label()),
+        // Every change of the bar's words, to the glass in the order that they came (it is not in `ipc_slow`).
+        "notch:voice" => {
+            notch::voice(&input)?;
+            Value::Null
+        }
         // Answered here, in the order that they came: see bridge.js. Its copy and save go to `ipc_slow`.
         "pin:action" => pins::act(
             &app,
@@ -468,6 +472,7 @@ pub fn ipc(
             Value::Null
         }
         "voice:micActive" => {
+            notch::records(notch::Recorder::Page, input["active"] == true);
             if input["active"] == true {
                 latency::reached("listening");
             }

@@ -128,6 +128,9 @@ describe('the Notch page', () => {
     const level = (name: string) => screen.getByRole('radio', { name });
     const toggle = (name: string) => screen.getByRole('switch', { name });
     expect(level('Custom')).toBeChecked();
+    await user.click(level('Custom'));
+    expect(toggle('Songs')).not.toBeChecked();
+    expect(h.inputsOf('settings:update')).toEqual([]);
 
     await user.click(level('Essential'));
     await waitFor(() => expect(toggle('System tab')).not.toBeChecked());

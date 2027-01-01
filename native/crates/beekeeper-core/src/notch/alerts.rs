@@ -49,6 +49,8 @@ pub enum Kind {
     UpdateReady,
     Updated,
     UpdateFailed,
+    /// A way back from a "clear all".
+    Undo,
 }
 
 /// Which alerts drop over a full screen, and how long one waits for its turn.
@@ -68,6 +70,9 @@ impl Importance {
     }
 }
 
+/// How long one that matters waits for the panel to close.
+const HELD: Duration = Duration::from_secs(60);
+
 impl Kind {
     pub fn importance(self) -> Importance {
         match self {
@@ -83,7 +88,8 @@ impl Kind {
             | Kind::MicOn
             | Kind::MicOff
             | Kind::TextCopied
-            | Kind::NoText => Importance::Notable,
+            | Kind::NoText
+            | Kind::Undo => Importance::Notable,
             _ => Importance::Passing,
         }
     }
@@ -96,7 +102,8 @@ impl Kind {
         }
     }
 
-    /// Whether it drops down while do not disturb is on: LiquidNotch's temperature, microphone and Caps Lock.
+    /// Whether it drops down while do not disturb is on: LiquidNotch's temperature, microphone and Caps Lock, and what
+    /// answers his own click.
     fn breaks_quiet(self) -> bool {
         matches!(
             self,
@@ -106,6 +113,7 @@ impl Kind {
                 | Kind::MicOff
                 | Kind::CapsOn
                 | Kind::CapsOff
+                | Kind::Undo
         )
     }
 
@@ -129,6 +137,7 @@ impl Kind {
             Kind::Unlock => 14,
             Kind::TextCopied | Kind::NoText => 15,
             Kind::UpdateReady | Kind::Updated | Kind::UpdateFailed => 16,
+            Kind::Undo => 17,
         }
     }
 
@@ -141,7 +150,7 @@ impl Kind {
             | Kind::UpdateReady
             | Kind::Updated
             | Kind::UpdateFailed => 8.0,
-            Kind::Screenshot => 6.0,
+            Kind::Screenshot | Kind::Undo => 6.0,
             Kind::Download => 4.5,
             Kind::TextCopied | Kind::NoText => 4.0,
             Kind::Track | Kind::AudioOutput | Kind::Controller | Kind::Drive | Kind::Unlock => 3.0,
@@ -158,7 +167,8 @@ impl Kind {
             | Kind::Screenshot
             | Kind::OnBattery
             | Kind::TextCopied
-            | Kind::UpdateReady => BLUE,
+            | Kind::UpdateReady
+            | Kind::Undo => BLUE,
             Kind::Drive
             | Kind::Camera
             | Kind::Charging
@@ -196,9 +206,15 @@ pub enum Open {
     /// A screenshot; a temporary one is saved first.
     Picture(PathBuf),
     /// The program that uses the microphone or camera, as the ConsentStore names it.
-    Program { key: String, camera: bool },
+    Program {
+        key: String,
+        camera: bool,
+    },
     /// A page of Windows' Settings.
     Settings(&'static str),
+    /// What the last "clear all" took off the shelf, or off the notifications, comes back.
+    ShelfBack,
+    NotificationsBack,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -282,7 +298,12 @@ impl Alert {
     /// A newer version waits; said once per version by whoever knows of it.
     pub fn update_ready(version: &str) -> Alert {
         let title = format!("Beekeeper {version} is out");
-        let alert = Alert::new(Kind::UpdateReady, "download-simple", title, "Click to update");
+        let alert = Alert::new(
+            Kind::UpdateReady,
+            "download-simple",
+            title,
+            "Click to update",
+        );
         alert.opening(Open::Update)
     }
 
@@ -296,6 +317,17 @@ impl Alert {
         let title = format!("Beekeeper {version} didn't start");
         let alert = Alert::new(Kind::UpdateFailed, "download-simple", title, "");
         alert.opening(Open::Update)
+    }
+
+    /// A way back from the glass's "clear all", which LiquidNotch has none of.
+    pub fn cleared(back: Open, title: impl Into<String>) -> Alert {
+        Alert::new(
+            Kind::Undo,
+            "arrow-counter-clockwise!",
+            title,
+            "Click to undo",
+        )
+        .opening(back)
     }
 }
 
@@ -374,7 +406,8 @@ impl Wanted {
             | Kind::NoText
             | Kind::UpdateReady
             | Kind::Updated
-            | Kind::UpdateFailed => return true,
+            | Kind::UpdateFailed
+            | Kind::Undo => return true,
             Kind::Track => self.tracks,
             Kind::AudioOutput
             | Kind::Controller
@@ -415,7 +448,7 @@ impl Room {
 #[derive(Debug, Default)]
 pub struct Queue {
     last_id: u64,
-    waiting: Vec<(Alert, Instant)>,
+    waiting: Vec<(Alert, Instant, bool)>,
     /// The one shown, and until when.
     shown: Option<(Alert, Instant)>,
     /// The one shown before it, for a click that comes as it leaves.
@@ -430,7 +463,7 @@ impl Queue {
     /// one shown says is not said again.
     pub fn push(&mut self, mut alert: Alert, now: Instant) -> u64 {
         self.waiting
-            .retain(|(other, _)| other.kind.group() != alert.kind.group());
+            .retain(|(other, ..)| other.kind.group() != alert.kind.group());
         if let Some((shown, until)) = &self.shown
             && now < *until
             && (shown.kind, &shown.title, &shown.detail)
@@ -440,14 +473,14 @@ impl Queue {
         }
         self.last_id += 1;
         alert.id = self.last_id;
-        self.waiting.push((alert, now));
+        self.waiting.push((alert, now, false));
         if self.waiting.len() > Self::WAITING {
             // The oldest of the least important goes.
-            let least = self.waiting.iter().map(|(a, _)| a.importance()).min();
+            let least = self.waiting.iter().map(|(a, ..)| a.importance()).min();
             let at = self
                 .waiting
                 .iter()
-                .position(|(a, _)| Some(a.importance()) == least);
+                .position(|(a, ..)| Some(a.importance()) == least);
             self.waiting.remove(at.unwrap_or(0));
         }
         self.last_id
@@ -456,8 +489,10 @@ impl Queue {
     /// The alert to show now, if any: once the one shown has left, or at once for a newer one of its group, or an
     /// urgent one behind a passing one. Ask after each push, at `wake`, and when the room changes.
     pub fn next(&mut self, room: Room, now: Instant) -> Option<Alert> {
-        self.waiting.retain(|(alert, since)| {
-            now.duration_since(*since) <= alert.kind.waits() && room.lets(alert.kind)
+        self.waiting.retain(|(alert, since, held)| {
+            let waits = alert.kind.waits();
+            let patience = if *held { waits.max(HELD) } else { waits };
+            now.duration_since(*since) <= patience && room.lets(alert.kind)
         });
         if self
             .shown
@@ -467,25 +502,30 @@ impl Queue {
             self.leave();
         }
         if room.panel_open {
-            // Only what is urgent waits for the panel to close.
-            self.waiting
-                .retain(|(alert, _)| alert.importance() == Importance::Urgent);
+            // The panel shows what is passing; the rest waits for it to close (LiquidNotch loses all but the urgent).
+            self.waiting.retain(|(alert, ..)| {
+                alert.importance() > Importance::Passing
+                    || alert.kind.waits() > Importance::Passing.waits()
+            });
+            for (.., held) in &mut self.waiting {
+                *held = true;
+            }
             return None;
         }
         let shown = self.shown.as_ref().map(|(alert, _)| alert.kind);
-        let top = self.waiting.iter().map(|(a, _)| a.importance()).max()?;
+        let top = self.waiting.iter().map(|(a, ..)| a.importance()).max()?;
         let at = match shown {
             None => self
                 .waiting
                 .iter()
-                .position(|(a, _)| a.importance() == top)?,
-            Some(kind) => self.waiting.iter().position(|(a, _)| {
+                .position(|(a, ..)| a.importance() == top)?,
+            Some(kind) => self.waiting.iter().position(|(a, ..)| {
                 let cuts_in = a.importance() == Importance::Urgent
                     && kind.importance() == Importance::Passing;
                 a.kind.group() == kind.group() || cuts_in
             })?,
         };
-        let (alert, _) = self.waiting.remove(at);
+        let (alert, ..) = self.waiting.remove(at);
         self.leave();
         let until = now + Duration::from_secs_f32(alert.seconds);
         self.shown = Some((alert.clone(), until));
@@ -1060,6 +1100,25 @@ mod tests {
                 .title,
             "game"
         );
+    }
+
+    #[test]
+    fn the_panel_holds_what_matters_for_a_minute_and_the_undo_of_a_clear_all() {
+        let t = Instant::now();
+        let open = Room {
+            panel_open: true,
+            ..Room::default()
+        };
+        let mut queue = Queue::default();
+        queue.push(alert(Kind::Track, "song"), t);
+        queue.push(Alert::cleared(Open::ShelfBack, "Shelf cleared"), t);
+        assert_eq!(queue.next(open, t), None);
+        let closed = queue.next(Room::default(), seconds(t, 30.0)).unwrap();
+        assert_eq!(closed.title, "Shelf cleared");
+        assert_eq!(queue.click(closed.id), Some(Open::ShelfBack));
+        queue.push(alert(Kind::Controller, "pad"), seconds(t, 40.0));
+        assert_eq!(queue.next(open, seconds(t, 40.0)), None);
+        assert_eq!(queue.next(Room::default(), seconds(t, 101.0)), None);
     }
 
     #[test]

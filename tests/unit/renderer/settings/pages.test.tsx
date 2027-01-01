@@ -580,10 +580,11 @@ describe('About section', () => {
     const licences = screen.getByRole('group', { name: 'Licences' });
     expect(within(licences).getByText(/Copyright \(c\) 2026 Heska99/)).toBeInTheDocument();
     expect(within(licences).getByText(/SIL OPEN FONT LICENSE Version 1\.1/)).toBeInTheDocument();
-    expect(within(licences).getByText('Phosphor Icons (if shipped)')).toBeInTheDocument();
+    expect(within(licences).getByText('Phosphor Icons')).toBeInTheDocument();
     expect(within(licences).getByText(/2020-2021 Phosphor Icons/)).toBeInTheDocument();
+    expect(within(licences).getByText(/2023 LobeHub/)).toBeInTheDocument();
     expect(
-      within(licences).getByText('The names and logos of AI agents belong to their owners.'),
+      within(licences).getByText(/names and logos of AI agents belong to their owners/),
     ).toBeInTheDocument();
     h.stop();
   });

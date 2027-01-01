@@ -233,3 +233,19 @@ pub fn cloak(window: &WebviewWindow) {
 
 #[cfg(not(windows))]
 pub fn cloak(_: &WebviewWindow) {}
+
+/// The parts of Beekeeper that record through a web view: the alerts must not take that for another program using the
+/// microphone.
+#[derive(Debug, Clone, Copy)]
+pub enum Recorder {
+    Page,
+    Dictation,
+}
+
+#[cfg(windows)]
+pub fn records(who: Recorder, active: bool) {
+    crate::notch_extras::records(who, active);
+}
+
+#[cfg(not(windows))]
+pub fn records(_: Recorder, _: bool) {}
