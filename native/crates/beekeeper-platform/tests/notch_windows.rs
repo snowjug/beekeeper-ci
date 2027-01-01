@@ -78,10 +78,14 @@ const ALBUM: &str = "A Night at the Opera";
 const LENGTH: i64 = 355;
 
 /// Adds a line to the report, which starts anew with each run.
+// `println!` would be held back by the test harness unless the test failed.
+#[allow(clippy::explicit_write)]
 fn say(line: String) {
     static REPORT: OnceLock<Mutex<Option<File>>> = OnceLock::new();
     let line = line.replace(['\r', '\n'], " ");
-    println!("{line}");
+    // Written to the stream itself, which the test harness does not hold back, on a line of its own: the Windows CI's
+    // report gathers these from the log.
+    let _ = writeln!(std::io::stdout(), "\n{line}");
     let report = REPORT.get_or_init(|| {
         let shots = std::env::var_os("GITHUB_WORKSPACE")
             .map(|workspace| PathBuf::from(workspace).join("native-result").join("shots"))
