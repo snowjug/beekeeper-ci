@@ -344,6 +344,13 @@ fn final_name(name: &str, exists: impl Fn(&str) -> bool) -> String {
 mod tests {
     use super::*;
 
+    /// Said past the test harness after the asserts before it, so that the Windows CI's report lists the checklist rows.
+    #[allow(clippy::explicit_write)]
+    fn proven(rows: &str, what: &str) {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), "\nnotch seen {rows}: {what}");
+    }
+
     fn folder(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("bk-coming-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -382,6 +389,10 @@ mod tests {
         std::fs::rename(&part, dir.join("game.zip")).unwrap();
         assert!(at(12).is_empty());
         let _ = std::fs::remove_dir_all(dir);
+        proven(
+            "T118",
+            "a partial file shown once it grows, gone after 8 s without growing, and once done",
+        );
     }
 
     #[test]
@@ -471,6 +482,10 @@ mod tests {
         let names: Vec<String> = at(31).into_iter().map(|file| file.name).collect();
         assert_eq!(names, ["photo.zip"]);
         let _ = std::fs::remove_dir_all(dir);
+        proven(
+            "T122",
+            "a finished file of the internet announced once with its size; a copy is not",
+        );
     }
 
     #[test]
@@ -488,5 +503,9 @@ mod tests {
         ] {
             assert_eq!(final_name(partial, exists), name, "{partial}");
         }
+        proven(
+            "T120",
+            "the finished file's name from a browser's temporary one, none for an unconfirmed one",
+        );
     }
 }

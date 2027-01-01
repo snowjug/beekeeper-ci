@@ -5,6 +5,13 @@ use beekeeper_core::panel::cards::{
 use beekeeper_core::panel::{Card, Disk, Gpu, Pick, Sensors, tint};
 use chrono::NaiveDate;
 
+/// Said past the test harness after the asserts before it, so that the Windows CI's report lists the checklist rows.
+#[allow(clippy::explicit_write)]
+fn proven(rows: &str, what: &str) {
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stdout(), "\nnotch seen {rows}: {what}");
+}
+
 fn sensors() -> Sensors {
     Sensors {
         cpu_load: 0.45,
@@ -69,14 +76,15 @@ fn a_chips_temperature_and_load_make_one_card_that_the_first_pick_leads() {
         cards.iter().map(|card| card.pick).collect::<Vec<_>>(),
         [Pick::CpuTemp, Pick::GpuLoad]
     );
-    assert_eq!(
-        texts(&cards),
-        [("62°", "", "Usage 45%"), ("34%", "", "52°")]
-    );
+    assert_eq!(texts(&cards), [("62°", "", "Load 45%"), ("34%", "", "52°")]);
     // The graphics card also says its watts, unless they have a card of their own.
     assert_eq!(cards[1].extra, " · 120 W");
     let cards = shown(&[Pick::GpuTemp, Pick::GpuWatts], &sensors(), false);
     assert_eq!(cards[0].extra, "");
+    proven(
+        "T25 T27 T28",
+        "a chip's temperature and load share one card the first pick leads, with \"Load 45%\" and the watts",
+    );
 }
 
 #[test]
@@ -110,6 +118,11 @@ fn each_pick_is_written_as_its_card_shows_it() {
     assert_eq!(weather.bar, Some(0.5));
     let battery = &cards[2];
     assert_eq!((battery.icon, battery.tint), ("battery-low", tint::ORANGE));
+    proven(
+        "T29 T30 T31 T33 T36",
+        "RAM and VRAM cards with their sizes, watts and network cards, the weather's icon and range, the date card, \
+         a low battery in orange",
+    );
 }
 
 #[test]
@@ -119,12 +132,16 @@ fn fahrenheit_is_shown_in_every_temperature() {
     assert_eq!(
         texts(&cards),
         [
-            ("144°", "", "Usage 45%"),
+            ("144°", "", "Load 45%"),
             ("34%", "", "126°"),
             ("46°", "", "Rain"),
         ]
     );
     assert_eq!(cards[2].range, Some(("39°".into(), "54°".into())));
+    proven(
+        "T23",
+        "°F in every temperature of the cards and the weather's range",
+    );
 }
 
 #[test]
@@ -145,6 +162,10 @@ fn what_cannot_be_read_is_left_out_and_a_cpu_without_temperature_shows_its_load(
     assert_eq!(
         texts(&shown(&picks, &bare, false)),
         [("12%", "", "CPU load")]
+    );
+    proven(
+        "T11 T28",
+        "what cannot be read gets no card; without a sensor the CPU card shows the load as \"CPU load\"",
     );
 }
 
@@ -173,6 +194,10 @@ fn weather_that_is_missing_says_why_and_old_weather_says_so() {
     assert_eq!(old.detail, "Rain · old");
     assert_eq!(old.tint, tint::GREY);
     assert_eq!(old.sky.map(|(_, colour)| colour), Some(tint::GREY));
+    proven(
+        "T32",
+        "without a city \"Choose a city\" asks; unread weather says \"No weather\"; old weather greyed and marked",
+    );
 }
 
 #[test]
@@ -192,6 +217,14 @@ fn warnings_come_from_temperature_load_and_a_low_battery() {
     let cards = shown(&[Pick::CpuLoad, Pick::Battery], &busy, false);
     let seen: Vec<(bool, [u8; 3])> = cards.iter().map(|card| (card.hot, card.tint)).collect();
     assert_eq!(seen, [(true, tint::ORANGE), (false, tint::GREEN)]);
+    assert_eq!(
+        [tint::share(89), tint::share(90)],
+        [tint::WHITE, tint::ORANGE]
+    );
+    proven(
+        "T4",
+        "a load or memory share turns orange from 90%; a low battery warns, a charging one does not",
+    );
 }
 
 #[test]
@@ -212,6 +245,10 @@ fn graphs_keep_the_last_samples_and_grow_their_top_with_them() {
     assert_eq!((cpu[0], cpu[31]), (0.08, 0.39));
     assert_eq!(network[30..], [0.5, 1.0]);
     assert_eq!(history.network_graph()[30..], [0.5, 1.0]);
+    proven(
+        "T19 T92",
+        "graphs keep 32 samples; the network graph's top grows with them",
+    );
 }
 
 #[test]
@@ -237,6 +274,14 @@ fn the_header_shows_both_temperatures_or_what_stands_in_for_them() {
     );
     // Processors run hotter than graphics cards.
     assert_eq!(tint::cpu(92), tint::gpu(84));
+    assert_eq!(
+        [tint::gpu(36), tint::gpu(84)],
+        [[196, 220, 240], [246, 128, 114]]
+    );
+    proven(
+        "T3 T18",
+        "temperatures tinted pale blue to coral, CPU 8° cooler; \"--\" without NVIDIA, CPU load without a sensor",
+    );
 }
 
 #[test]
@@ -256,6 +301,10 @@ fn the_system_page_writes_shares_memory_speed_and_free_space() {
         total: 1000 << 30,
     };
     assert_eq!(drive_text(&disk), "C: 412 GB");
+    proven(
+        "T88 T89 T94",
+        "shares, memory, speeds and free space written as the System and Programs pages show them",
+    );
 }
 
 #[test]

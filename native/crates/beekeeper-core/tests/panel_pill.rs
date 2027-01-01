@@ -1,8 +1,15 @@
 use beekeeper_core::panel::cards::WeatherNow;
 use beekeeper_core::panel::limits::{AgentUsage, UsageWindow};
-use beekeeper_core::panel::pill::{Glyph, MAX_PICKS, Piece, pill, tidy, toggle};
+use beekeeper_core::panel::pill::{Glyph, MAX_PICKS, Piece, pill, saved, tidy, toggle};
 use beekeeper_core::panel::{Gpu, Pick, Sensors, tint};
 use chrono::NaiveDate;
+
+/// Said past the test harness after the asserts before it, so that the Windows CI's report lists the checklist rows.
+#[allow(clippy::explicit_write)]
+fn proven(rows: &str, what: &str) {
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stdout(), "\nnotch seen {rows}: {what}");
+}
 
 /// What the pieces say, as `voci.rs` writes them out in its tests.
 fn written(groups: &[Vec<Piece>]) -> String {
@@ -82,6 +89,10 @@ fn the_ai_pick_names_its_agents_when_there_are_two_and_tints_a_spent_one() {
     let pieces = pill(&picks, &sensors(), None, &two, sunday(), false);
     assert_eq!(pieces[1][2].tint, tint::WHITE);
     assert_eq!(pieces[2][2].tint, tint::quota(90));
+    proven(
+        "T13",
+        "the AI pick: each shown agent's ring and session %, names with two, a spent one tinted",
+    );
 }
 
 #[test]
@@ -93,6 +104,10 @@ fn the_picks_keep_their_order_and_name_a_chip_once() {
     assert_eq!(
         shown(&[Pick::GpuLoad, Pick::Ram, Pick::GpuTemp], &sensors()),
         "GPU;34%;RAM;44%;GPU;52°;"
+    );
+    proven(
+        "T5",
+        "a chip's two picks side by side are named once, in the person's order",
     );
 }
 
@@ -106,6 +121,10 @@ fn what_is_missing_leaves_no_gap() {
     bare.cpu_temp_c = None;
     assert_eq!(shown(&picks, &bare), "CPU;12%;RAM;44%;");
     assert_eq!(shown(&[Pick::CpuTemp, Pick::CpuLoad], &bare), "CPU;12%;");
+    proven(
+        "T8 T10 T11",
+        "without a city RAM stands for the weather, nothing missing leaves a gap, CPU temp shows the load once",
+    );
 }
 
 #[test]
@@ -113,6 +132,10 @@ fn the_network_and_date_are_written_short() {
     assert_eq!(
         shown(&[Pick::Network, Pick::Date], &sensors()),
         "arrow-down!;12;arrow-up!;1;Sun 27 Dec;"
+    );
+    proven(
+        "T6 T9",
+        "network: arrows and whole Mb/s without a unit; date \"Sun 27 Dec\"",
     );
 }
 
@@ -162,5 +185,13 @@ fn no_more_than_four_picks_are_kept_and_a_new_one_goes_last() {
     assert_eq!(
         tidy(&[Pick::Ram, Pick::Ram, Pick::Date]),
         [Pick::Ram, Pick::Date]
+    );
+    assert_eq!(
+        saved(&serde_json::Value::Null),
+        [Pick::GpuTemp, Pick::CpuTemp, Pick::Weather]
+    );
+    proven(
+        "T1",
+        "four picks at most in the person's order, a new one last; by default GPU temp, CPU temp, weather",
     );
 }

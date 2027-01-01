@@ -257,7 +257,7 @@ fn card(
             let card = if pick == Pick::GpuTemp {
                 Card {
                     tint: heat.tint,
-                    detail: format!("Usage {usage}"),
+                    detail: format!("Load {usage}"),
                     hot: gpu.temp_c.round() >= GPU_HOT_C,
                     ..plain("GPU", "graphics-card", heat.value)
                 }
@@ -289,7 +289,7 @@ fn card(
             let (value, colour, detail, hot) = match sensors.cpu_temp_c {
                 Some(temp) if pick == Pick::CpuTemp => {
                     let hot = temp.round() >= CPU_HOT_C;
-                    (heat.value, heat.tint, format!("Usage {usage}"), hot)
+                    (heat.value, heat.tint, format!("Load {usage}"), hot)
                 }
                 Some(_) => (usage, tint::share(used), heat.value, full),
                 // Without MSI Afterburner there is only the load.

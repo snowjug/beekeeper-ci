@@ -268,6 +268,13 @@ mod tests {
 
     use super::*;
 
+    /// Said past the test harness after the asserts before it, so that the Windows CI's report lists the checklist rows.
+    #[allow(clippy::explicit_write)]
+    fn proven(rows: &str, what: &str) {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), "\nnotch seen {rows}: {what}");
+    }
+
     fn reply() -> Value {
         let hours: Vec<String> = (0..48)
             .map(|i| format!("2026-12-{:02}T{:02}:00", 30 + i / 24, i % 24))
@@ -340,6 +347,10 @@ mod tests {
         assert_eq!(lookup("rome", &down), Err(CityProblem::Offline));
         let none = |_: &str| Some(json!({}));
         assert_eq!(lookup("qqqq", &none), Err(CityProblem::NotFound));
+        proven(
+            "T104",
+            "the saved city read every 15 min, retried after a minute, looked up once; °F; old data marked",
+        );
     }
 
     #[test]
@@ -357,5 +368,6 @@ mod tests {
         assert_eq!(place("Hyderabad, France"), None);
         assert!(geocoding_url("Hyderabad, Pakistan").contains("name=Hyderabad&count=10&"));
         assert!(geocoding_url("New York").contains("name=New%20York&count=1&"));
+        proven("T105", "a region or country tells cities of one name apart");
     }
 }
