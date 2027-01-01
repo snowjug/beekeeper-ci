@@ -598,8 +598,10 @@ mod tests {
 
     fn change(steps: Value) -> Change {
         let record = record();
-        parse(&json!({ "id": record.id, "digest": record.digest, "name": " Evening ",
-            "description": "", "steps": steps }))
+        parse(
+            &json!({ "id": record.id, "digest": record.digest, "name": " Evening ",
+            "description": "", "steps": steps }),
+        )
         .unwrap()
     }
 
@@ -639,7 +641,10 @@ mod tests {
                 "{values}"
             );
         }
-        assert_eq!(edited(&record(), &change(json!([])), &CONTEXT), Err("invalid"));
+        assert_eq!(
+            edited(&record(), &change(json!([])), &CONTEXT),
+            Err("invalid")
+        );
         let twice = json!([{ "from": 0, "values": {} }, { "from": 0, "values": {} }]);
         assert_eq!(edited(&record(), &change(twice), &CONTEXT), Err("invalid"));
         let mut stale = change(json!([{ "from": 0, "values": {} }]));

@@ -410,7 +410,10 @@ mod tests {
             ("start recording", Some(Said::Start)),
             ("stop the recording please", Some(Said::Stop)),
             ("save recording", Some(Said::Save(None))),
-            ("Save the workflow as Morning Routine.", save("Morning Routine")),
+            (
+                "Save the workflow as Morning Routine.",
+                save("Morning Routine"),
+            ),
             ("stop recording and save it as Work", save("Work")),
             ("cancel recording", Some(Said::Discard)),
             ("recording band karo", Some(Said::Stop)),

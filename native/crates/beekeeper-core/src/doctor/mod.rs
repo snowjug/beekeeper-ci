@@ -1036,7 +1036,10 @@ mod tests {
             Some(Fix::Startup)
         );
         assert_eq!(fix_request(&json!({ "fix": "format" })), None);
-        assert_eq!(fix_request(&json!({ "fix": "startup", "force": true })), None);
+        assert_eq!(
+            fix_request(&json!({ "fix": "startup", "force": true })),
+            None
+        );
     }
 
     #[test]

@@ -667,7 +667,10 @@ fn failure_rule(check: &mut Check, reading: &Reading, services: &Services, log: 
         let Some(&(_, at, words)) = FAILURES.iter().find(|kind| kind.0 == event.source.id) else {
             continue;
         };
-        let value = event.values.get(at).map(|value| value.trim().to_lowercase());
+        let value = event
+            .values
+            .get(at)
+            .map(|value| value.trim().to_lowercase());
         let Some(&Some(name)) = value.and_then(|value| names.get(&value)) else {
             continue;
         };

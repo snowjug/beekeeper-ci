@@ -227,7 +227,10 @@ fn refusal(why: &str, run: &Run) -> Outcome {
         "off" => ("Workflows are off", "Turn them on in Settings > Workflows."),
         "private" => ("Not in a private session", "End it first."),
         "not-recording" => ("Nothing is being recorded", "Say “record a workflow”."),
-        "nothing" => ("Nothing to save", "No command that a workflow can hold ran."),
+        "nothing" => (
+            "Nothing to save",
+            "No command that a workflow can hold ran.",
+        ),
         "declined" => ("Not saved", "Say “save recording” or “cancel recording”."),
         "changed" => ("Not saved", "Something changed. Try again."),
         "busy" => (
@@ -287,13 +290,14 @@ pub fn save_recording(
         || recorder::default_name(held.since, context),
         str::to_string,
     );
-    let workflow = workflow_page::parse_workflow(&recorder::workflow(&name, &steps)).map_err(
-        |problem| match problem {
-            Problem::Invalid if given.is_some() => "bad-name",
-            Problem::Invalid => "not-runnable",
-            Problem::TooBig => "too-long",
-        },
-    )?;
+    let workflow =
+        workflow_page::parse_workflow(&recorder::workflow(&name, &steps)).map_err(|problem| {
+            match problem {
+                Problem::Invalid if given.is_some() => "bad-name",
+                Problem::Invalid => "not-runnable",
+                Problem::TooBig => "too-long",
+            }
+        })?;
     let questions = recorder::questions(&workflow, held.left_out, context)?;
     if !questions
         .iter()
@@ -302,13 +306,7 @@ pub fn save_recording(
         return Err("declined");
     }
     // The windows may have been open a while.
-    allowed().map_err(|why| {
-        if why == "declined" {
-            why
-        } else {
-            "changed"
-        }
-    })?;
+    allowed().map_err(|why| if why == "declined" { why } else { "changed" })?;
     if lock(recording)
         .status(context.now)
         .is_none_or(|now| now.since != held.since)

@@ -65,7 +65,10 @@ mod tests {
 
     #[test]
     fn only_the_accounts_temporary_folder_may_be_emptied() {
-        let usual = std::env::temp_dir().join("AppData").join("Local").join("Temp");
+        let usual = std::env::temp_dir()
+            .join("AppData")
+            .join("Local")
+            .join("Temp");
         assert!(may_empty(&usual, &usual));
         assert!(may_empty(&usual.join("2"), &usual));
         assert!(!may_empty(usual.parent().unwrap_or(&usual), &usual));

@@ -170,8 +170,9 @@ fn live(app: &AppHandle) -> Value {
     }
 }
 
-/// What the probes read of this PC, one after the other, so that none of them measures the others.
-fn read(app: &AppHandle) -> Reading {
+/// What the probes read of this PC, one after the other, so that none of them measures the others; the internet checks
+/// end between any two when `go_on` no longer holds.
+fn read(app: &AppHandle, go_on: &dyn Fn() -> bool) -> Reading {
     let activity = health::activity();
     let os = os();
     let internet = app.state::<Shell>().settings()["doctor"]["internetChecks"] == true;
@@ -187,7 +188,7 @@ fn read(app: &AppHandle) -> Reading {
         battery: app.state::<SystemPlatform>().battery().ok(),
         temp: health::temp(),
         now: Utc::now().timestamp_millis(),
-        network: health::network(internet),
+        network: health::network(internet, go_on),
         services: health::services(),
         system_log: health::system_log(),
         app_log: health::app_log(),
@@ -286,7 +287,7 @@ fn check(app: &AppHandle) -> Value {
     let private = app.state::<Shell>().private();
     let stop = app.state::<Desk>().stops.confirmed();
     let _running = guardian_page::running(app);
-    let judged = doctor::check(&read(app));
+    let judged = doctor::check(&read(app, &|| !stop.ended()));
     // Esc, or a switch turned while it ran.
     let mut found = if stop.ended() {
         Err(Refusal::Stopped)

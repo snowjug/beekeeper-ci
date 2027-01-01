@@ -80,7 +80,11 @@ mod tests {
         };
         reading.graphics = Some(Ok(vec![
             adapter("NVIDIA GeForce RTX 3060", "NVIDIA", "3-14-2022"),
-            adapter("Intel(R) UHD Graphics 630", "Intel Corporation", "10-1-2026"),
+            adapter(
+                "Intel(R) UHD Graphics 630",
+                "Intel Corporation",
+                "10-1-2026",
+            ),
             adapter("Microsoft Basic Display Adapter", "Microsoft", "6-21-2006"),
         ]));
         let found = crate::doctor::check(&reading);

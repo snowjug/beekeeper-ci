@@ -304,7 +304,11 @@ const BINS: [(Bin, &str, &str); 10] = [
         "corrected hardware error",
         "corrected hardware errors",
     ),
-    (Bin::Display, "graphics driver reset", "graphics driver resets"),
+    (
+        Bin::Display,
+        "graphics driver reset",
+        "graphics driver resets",
+    ),
     (Bin::Memory, "low memory warning", "low memory warnings"),
     (
         Bin::Throttle,
@@ -414,7 +418,10 @@ fn bugcheck_words(bugchecks: &Tally) -> String {
         .iter()
         .map(|&code| match stopcodes::known(code) {
             Some(known) => {
-                format!("The stop code 0x{code:08x} ({}): {}", known.name, known.words)
+                format!(
+                    "The stop code 0x{code:08x} ({}): {}",
+                    known.name, known.words
+                )
             }
             None => format!("I have no words for the stop code 0x{code:08x}."),
         })

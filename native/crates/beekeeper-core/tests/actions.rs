@@ -4018,7 +4018,10 @@ fn a_recording_keeps_the_commands_that_ran_after_a_yes() {
     let started = send(&fake, &kept, "record a workflow", &on);
     assert_eq!(started["cards"][0]["title"], "Recording", "{started}");
     let volume = send(&fake, &kept, "set volume to 30", &on);
-    assert_eq!(volume["cards"][1]["title"], "Recording · step 1", "{volume}");
+    assert_eq!(
+        volume["cards"][1]["title"], "Recording · step 1",
+        "{volume}"
+    );
     send(&fake, &kept, "open chrome", &on);
     // A workflow can't lock the PC, and no secret is noted.
     let locked = send(&fake, &kept, "lock my pc", &on);
@@ -4065,7 +4068,8 @@ fn a_recording_keeps_the_commands_that_ran_after_a_yes() {
 #[test]
 fn a_saved_workflow_a_stop_or_a_private_session_adds_nothing_to_a_recording() {
     let on = json!({ "workflows": { "enabled": true } });
-    let open = json!({ "id": "a", "tool": "open_app", "args": { "name": "chrome" }, "maxRisk": "low" });
+    let open =
+        json!({ "id": "a", "tool": "open_app", "args": { "name": "chrome" }, "maxRisk": "low" });
     let fake = Fake {
         workflows: Some(saved_morning(json!([open]))),
         yes_in_window: true,

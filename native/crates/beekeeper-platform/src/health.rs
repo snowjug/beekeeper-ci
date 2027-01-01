@@ -263,7 +263,13 @@ pub fn temp_to_empty() -> Option<PathBuf> {
 pub fn empty_temp(folder: &Path, now: SystemTime, go_on: &dyn Fn() -> bool) -> Cleaned {
     let mut cleaned = Cleaned::default();
     let until = Instant::now() + EMPTY_TIME;
-    empty(folder, 0, now, &|| go_on() && Instant::now() < until, &mut cleaned);
+    empty(
+        folder,
+        0,
+        now,
+        &|| go_on() && Instant::now() < until,
+        &mut cleaned,
+    );
     cleaned
 }
 
@@ -324,7 +330,7 @@ mod elsewhere {
     use beekeeper_core::doctor::network::Network;
     use beekeeper_core::doctor::services::Services;
 
-    pub fn network(_internet: bool) -> Probed<Network> {
+    pub fn network(_internet: bool, _go_on: &dyn Fn() -> bool) -> Probed<Network> {
         None
     }
 

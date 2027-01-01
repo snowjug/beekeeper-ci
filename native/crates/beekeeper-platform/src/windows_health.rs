@@ -136,12 +136,13 @@ fn registry_text(data: Vec<u8>) -> String {
 // ---- the network ------------------------------------------------------------------------------------------------------
 
 /// How the PC is connected; the probes only when `internet`, the user's switch of the internet checks, is on.
-pub fn network(internet: bool) -> Probed<Network> {
+pub fn network(internet: bool, go_on: &dyn Fn() -> bool) -> Probed<Network> {
     let listed = listed_adapters().ok();
     let proxy = proxy();
     // The fetch here does not go through the proxy of Windows: the page is asked only when none is set.
     let direct = proxy == Proxy::None;
-    let probes = internet.then(|| probes(listed.as_deref().unwrap_or_default(), direct));
+    let probes =
+        (internet && go_on()).then(|| probes(listed.as_deref().unwrap_or_default(), direct, go_on));
     Some(Ok(Network {
         adapters: listed.as_deref().map(net::adapters),
         connectivity: connectivity(),
@@ -277,12 +278,13 @@ fn proxy() -> Proxy {
 /// The internet checks (`doctor-network.ps1 -Probe 1`): the name of the one address of Microsoft that Windows asks is
 /// looked up, the router is pinged, and, when `direct`, a small page of that address is fetched. Nothing of the user goes
 /// with them.
-fn probes(listed: &[Listed], direct: bool) -> Probes {
+/// Stop ends them between any two.
+fn probes(listed: &[Listed], direct: bool, go_on: &dyn Fn() -> bool) -> Probes {
     let (lookup, found) = lookup();
     let router = best_interface(found.unwrap_or(Ipv4Addr::UNSPECIFIED))
         .and_then(|interface| net::router(listed, interface))
-        .and_then(ping);
-    let page = (direct && matches!(lookup, Lookup::Found(_))).then(page);
+        .and_then(|router| ping(router, go_on));
+    let page = (direct && matches!(lookup, Lookup::Found(_)) && go_on()).then(|| page(go_on));
     Probes {
         router,
         lookup,
@@ -321,7 +323,7 @@ fn best_interface(to: Ipv4Addr) -> Option<u32> {
     (found == ERROR_SUCCESS).then_some(index)
 }
 
-fn ping(router: Ipv4Addr) -> Option<Ping> {
+fn ping(router: Ipv4Addr, go_on: &dyn Fn() -> bool) -> Option<Ping> {
     // SAFETY: the call takes nothing.
     let handle = unsafe { IcmpCreateFile() };
     if handle == INVALID_HANDLE_VALUE {
@@ -330,6 +332,9 @@ fn ping(router: Ipv4Addr) -> Option<Ping> {
     let data = [0u8; 32];
     let times: Vec<Option<u64>> = (0..PINGS)
         .map(|_| {
+            if !go_on() {
+                return None;
+            }
             // In words, so that the reply at its start is aligned: it holds the reply, the data and an ICMP error.
             let mut buffer = [0u64; 32];
             // SAFETY: the buffers are given with their sizes, and the handle is open.
@@ -346,8 +351,7 @@ fn ping(router: Ipv4Addr) -> Option<Ping> {
                 )
             };
             // SAFETY: a reply was written at the start of the buffer.
-            let reply =
-                (heard > 0).then(|| unsafe { &*buffer.as_ptr().cast::<ICMP_ECHO_REPLY>() });
+            let reply = (heard > 0).then(|| unsafe { &*buffer.as_ptr().cast::<ICMP_ECHO_REPLY>() });
             reply
                 .filter(|reply| reply.Status == IP_SUCCESS)
                 .map(|reply| u64::from(reply.RoundTripTime))
@@ -360,7 +364,7 @@ fn ping(router: Ipv4Addr) -> Option<Ping> {
 
 /// The small page of Microsoft: no redirect is followed, no cookie or credential is sent, and at most a few bytes are
 /// read. Without a name-resolution or IPv6 route that works, IPv4 alone is tried once more.
-fn page() -> Page {
+fn page(go_on: &dyn Fn() -> bool) -> Page {
     let fetch = |family: ureq::config::IpFamily| {
         let started = Instant::now();
         let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -393,10 +397,11 @@ fn page() -> Page {
     };
     match fetch(ureq::config::IpFamily::Any) {
         page @ (Page::Came(_) | Page::Portal(_)) => page,
-        page => match fetch(ureq::config::IpFamily::Ipv4Only) {
+        page if go_on() => match fetch(ureq::config::IpFamily::Ipv4Only) {
             again @ (Page::Came(_) | Page::Portal(_)) => again,
             _ => page,
         },
+        page => page,
     }
 }
 
@@ -485,12 +490,8 @@ fn service(manager: &Handle, name: &'static str) -> Result<Option<Service>, Gap>
     // SAFETY: the call wrote the structure at the start, and its strings after it in the buffer.
     let config = unsafe { &*buffer.as_ptr().cast::<QUERY_SERVICE_CONFIGW>() };
     // SAFETY: strings of the configuration.
-    let (needs, display_name) = unsafe {
-        (
-            names(config.lpDependencies),
-            text(config.lpDisplayName),
-        )
-    };
+    let (needs, display_name) =
+        unsafe { (names(config.lpDependencies), text(config.lpDisplayName)) };
     let mut delayed = SERVICE_DELAYED_AUTO_START_INFO::default();
     // SAFETY: the structure is given with its size.
     let read = unsafe {
@@ -515,8 +516,8 @@ fn service(manager: &Handle, name: &'static str) -> Result<Option<Service>, Gap>
         )
     };
     // SAFETY: the call wrote the structure at the start of the buffer.
-    let triggered = read != 0
-        && unsafe { (*triggers.as_ptr().cast::<SERVICE_TRIGGER_INFO>()).cTriggers } > 0;
+    let triggered =
+        read != 0 && unsafe { (*triggers.as_ptr().cast::<SERVICE_TRIGGER_INFO>()).cTriggers } > 0;
     Ok(Some(Service {
         name,
         state: State::from_windows(status.dwCurrentState),
@@ -570,7 +571,11 @@ pub fn system_log() -> Probed<Log> {
 }
 
 pub fn app_log() -> Probed<Log> {
-    Some(read_log("Application", events::APPLICATION, APPLICATION_TIME))
+    Some(read_log(
+        "Application",
+        events::APPLICATION,
+        APPLICATION_TIME,
+    ))
 }
 
 fn read_log(channel: &str, sources: &'static [Source], time: Duration) -> Result<Log, Gap> {
@@ -618,7 +623,9 @@ fn read_source(
     let mut taken = 0;
     loop {
         let left = until.saturating_duration_since(Instant::now());
-        let wait = u32::try_from(left.as_millis()).unwrap_or(u32::MAX).min(2000);
+        let wait = u32::try_from(left.as_millis())
+            .unwrap_or(u32::MAX)
+            .min(2000);
         let mut handles = [0isize; 32];
         let mut returned = 0;
         // SAFETY: the array takes as many handles as it is told.
@@ -721,9 +728,8 @@ pub fn graphics() -> Probed<Vec<Adapter>> {
     let mut found: Vec<Adapter> = Vec::new();
     for index in 0..64 {
         let key = format!(r"{DISPLAY_CLASS}\{index:04}");
-        let read = |name: &str| {
-            registry(HKEY_LOCAL_MACHINE, &key, name, RRF_RT_REG_SZ).map(registry_text)
-        };
+        let read =
+            |name: &str| registry(HKEY_LOCAL_MACHINE, &key, name, RRF_RT_REG_SZ).map(registry_text);
         let Some(name) = read("DriverDesc").filter(|name| shown.contains(name)) else {
             continue;
         };

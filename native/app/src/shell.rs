@@ -1484,9 +1484,10 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.state::<SystemPlatform>()
         .notify_with(move |title, body| desk::notify(&notices, title, body));
     let asks = app.clone();
-    app.state::<SystemPlatform>().asks_with(move |question, steps| {
-        ask_in_a_window(&asks, &format!("{question}\n\n{steps}"), "Run")
-    });
+    app.state::<SystemPlatform>()
+        .asks_with(move |question, steps| {
+            ask_in_a_window(&asks, &format!("{question}\n\n{steps}"), "Run")
+        });
     let keeping = app.clone();
     app.state::<SystemPlatform>()
         .asks_to_keep_with(move |text, ok| ask_in_a_window(&keeping, text, ok));

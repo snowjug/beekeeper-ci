@@ -432,7 +432,9 @@ fn findings(check: &mut Check, network: &Network) {
 
     if known && up.is_empty() && !online && verdict != Some(Connectivity::Local) && !reached {
         let wifi = adapters.iter().any(|adapter| adapter.kind == Kind::Wifi);
-        let cable = adapters.iter().any(|adapter| adapter.kind == Kind::Ethernet);
+        let cable = adapters
+            .iter()
+            .any(|adapter| adapter.kind == Kind::Ethernet);
         let mut said = vec!["No network adapter is connected."];
         if wifi {
             said.push("Wi-Fi is off or not joined to a network: turn it on, check that airplane mode is off, and pick your network in the Wi-Fi menu of the taskbar.");
@@ -638,7 +640,10 @@ fn probe_findings(
     {
         let mut parts = Vec::new();
         if router.lost * 100 >= ROUTER_LOSS_PERCENT * router.sent && router.lost > 0 {
-            parts.push(format!("{} of {} pings were lost", router.lost, router.sent));
+            parts.push(format!(
+                "{} of {} pings were lost",
+                router.lost, router.sent
+            ));
         }
         if let Some(ms) = router.ms.filter(|&ms| ms >= ROUTER_MS) {
             parts.push(format!("the middle answer took {}", millis(ms)));
@@ -737,10 +742,7 @@ mod tests {
         let listed = [virtual_switch, wifi(true), cable];
         let found = adapters(&listed);
         assert_eq!(found.len(), 2);
-        assert_eq!(
-            adapter_words(&found[0]),
-            "Wi-Fi connected, 866 Mbps"
-        );
+        assert_eq!(adapter_words(&found[0]), "Wi-Fi connected, 866 Mbps");
         assert_eq!(found[0].dns, Dns::Router);
         assert_eq!(found[1].address, Address::SelfMade);
         assert_eq!(found[1].dns, Dns::None);
