@@ -76,6 +76,13 @@ impl Processes {
         self.0.get(&pid).map(|p| p.1.as_str())
     }
 
+    pub fn named<'a>(&'a self, name: &'a str) -> impl Iterator<Item = u32> + 'a {
+        self.0
+            .iter()
+            .filter(move |(_, (_, program))| program == name)
+            .map(|(&pid, _)| pid)
+    }
+
     /// Who started whom, the nearest first. A parent born after its child is another process with the same number.
     pub fn ancestors(&self, pid: u32) -> Vec<u32> {
         let (mut found, mut at) = (Vec::new(), pid);
@@ -326,7 +333,8 @@ fn set_title(title: &str) {
     unsafe { SetConsoleTitleW(title.as_ptr()) };
 }
 
-fn console_title(pid: u32) -> Option<String> {
+/// What the console of `pid` is titled, if it has one.
+pub fn console_title(pid: u32) -> Option<String> {
     in_console(pid, read_title).filter(|t| !t.is_empty())
 }
 

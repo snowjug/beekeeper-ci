@@ -286,6 +286,79 @@ pub fn disconnect_all(
     failed
 }
 
+/// Writes the hooks again where they name another program than `exe`, as after an update or a move; what could not
+/// be. Who connected them agreed to Beekeeper's hooks, so nothing is asked.
+pub fn refresh(
+    places: &Places,
+    exe: &str,
+    record: &mut dyn FnMut(Record) -> bool,
+) -> Vec<(Tool, SwitchError)> {
+    let mut failed = Vec::new();
+    for tool in Tool::ALL {
+        let Status::On { answers } = status(tool, places) else {
+            continue;
+        };
+        if points_at(tool, places, exe) {
+            continue;
+        }
+        let change = match plan(tool, true, answers, places, exe) {
+            Ok(Some(change)) => change,
+            Ok(None) => continue,
+            Err(error) => {
+                failed.push((tool, error));
+                continue;
+            }
+        };
+        let done = apply(&change);
+        let file = change.path.strip_prefix(places.home()).unwrap_or(&change.path);
+        record(audit::agent_hook(
+            tool.name(),
+            true,
+            &file.display().to_string(),
+            done.is_ok(),
+        ));
+        if let Err(error) = done {
+            failed.push((tool, error));
+        }
+    }
+    failed
+}
+
+/// Whether every hook of ours runs `exe`.
+fn points_at(tool: Tool, places: &Places, exe: &str) -> bool {
+    let Ok(Some(bytes)) = read(&places.file(tool)) else {
+        return false;
+    };
+    let Some((_, text)) = decode(Some(&bytes)) else {
+        return false;
+    };
+    if matches!(mode(tool), Mode::Plugin) {
+        return text.contains(&json!(exe).to_string());
+    }
+    let Ok(value) = serde_json::from_str::<Value>(&text) else {
+        return false;
+    };
+    let quoted = power_shell(tool, exe, "");
+    let quoted = quoted.split(OPTION).next().unwrap_or_default();
+    let forms = [exe.to_string(), exe.replace('\\', "/"), quoted.to_string()];
+    let runs = |hook: &Value| {
+        ["command", "powershell"]
+            .iter()
+            .filter_map(|field| hook[*field].as_str())
+            .any(|line| forms.iter().any(|form| line.contains(form.as_str())))
+    };
+    match mode(tool) {
+        Mode::Own(_) => value["hooks"].as_object().is_some_and(|hooks| {
+            hooks
+                .values()
+                .filter_map(Value::as_array)
+                .flatten()
+                .all(runs)
+        }),
+        _ => grouped(&value).filter(|hook| is_ours(hook, tool)).all(runs),
+    }
+}
+
 fn consent(tool: Tool, answers: bool, file: &Path) -> Consent {
     let name = tool.name();
     let entries = matches!(mode(tool), Mode::Entries(..));
@@ -746,6 +819,29 @@ mod tests {
 
     fn text(path: &Path) -> String {
         std::fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn hooks_are_pointed_at_the_program_that_runs_now() {
+        let (_pc, places) = Pc::new("moved");
+        let connected = [Tool::Claude, Tool::Codex, Tool::Gemini, Tool::Copilot, Tool::OpenCode];
+        for tool in connected {
+            set(tool, true, true, &places).unwrap();
+        }
+        let mut records = 0;
+        let mut record = |_: Record| {
+            records += 1;
+            true
+        };
+        assert!(refresh(&places, EXE, &mut record).is_empty());
+        let moved = r"D:\new\beekeeper.exe";
+        assert!(refresh(&places, moved, &mut record).is_empty());
+        assert_eq!(records, connected.len());
+        for tool in connected {
+            assert!(points_at(tool, &places, moved), "{tool:?}");
+        }
+        assert_eq!(status(Tool::Claude, &places), Status::On { answers: true });
+        assert_eq!(status(Tool::Qwen, &places), Status::Off);
     }
 
     #[test]

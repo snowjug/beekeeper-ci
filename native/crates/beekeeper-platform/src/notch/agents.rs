@@ -17,7 +17,9 @@ use beekeeper_core::notch::agents::hooks::{
 };
 use beekeeper_core::notch::agents::note::{self, Note};
 use beekeeper_core::notch::agents::request::{self, Request};
-use beekeeper_core::notch::agents::watch::{self, Confirm, Hook, Machine, Pressed, Target};
+use beekeeper_core::notch::agents::watch::{
+    self, Agy, Confirm, Hook, Machine, Options, Pressed, Target,
+};
 use beekeeper_core::notch::agents::{ASK, DONE, Look, OPTION, Tool, WAIT, t3};
 use serde_json::Value;
 
@@ -75,6 +77,14 @@ pub fn disconnect_all(record: &mut dyn FnMut(Record) -> bool) -> Vec<(Tool, Swit
     }
 }
 
+/// Points the hooks at this program where they name another, as after an update or a move.
+pub fn refresh(record: &mut dyn FnMut(Record) -> bool) -> Vec<(Tool, SwitchError)> {
+    match places().zip(this_program()) {
+        Some((places, exe)) => hooks::refresh(&places, &exe, record),
+        None => Vec::new(),
+    }
+}
+
 /// Called first by main(): true when an agent's hook started this run, which has then done its work. No window opens.
 pub fn hook_asked() -> bool {
     let args: Vec<String> = std::env::args_os()
@@ -88,6 +98,14 @@ pub fn hook_asked() -> bool {
                 && [ASK, WAIT, DONE].contains(what)
             {
                 hook(tool, what, &input);
+            }
+            true
+        }
+        // The uninstaller's: no hook may stay behind to start a program that is gone.
+        [OPTION, "remove"] => {
+            // Without the window's record writer: Guardian's log goes with the app.
+            for (tool, error) in disconnect_all(&mut |_| true) {
+                eprintln!("{} could not be disconnected: {error:?}", tool.name());
             }
             true
         }
@@ -265,6 +283,11 @@ fn stamp(shm: &Path) -> u64 {
     })
 }
 
+fn has_antigravity() -> bool {
+    variable("USERPROFILE")
+        .is_some_and(|dir| dir.join(".gemini").join("antigravity-cli").is_dir())
+}
+
 fn open_link(link: &str) {
     system::let_others_forward();
     crate::windows::open_url(link);
@@ -284,6 +307,8 @@ impl Watcher {
             t3_stamp: 0,
             t3_checked: None,
             t3_running: false,
+            agy: Vec::new(),
+            agy_checked: None,
             _listening: system::listen(LISTENING)?,
             server: pipe::Server::start(),
         };
@@ -322,6 +347,16 @@ impl Watcher {
     pub fn open(&mut self, bubble: &str) {
         self.watch.open(bubble, &mut self.pc);
     }
+
+    pub fn set_options(&mut self, options: Options) {
+        self.watch.set_options(options);
+    }
+
+    /// The shortcut: to an agent that waits, or else one that finished.
+    pub fn go(&mut self) -> bool {
+        self.pc.processes = None;
+        self.watch.go(&mut self.pc)
+    }
 }
 
 impl Drop for Watcher {
@@ -338,6 +373,9 @@ struct Pc {
     t3_stamp: u64,
     t3_checked: Option<Instant>,
     t3_running: bool,
+    /// The Antigravity CLIs open in terminals, by process and when it started.
+    agy: Vec<(u32, u64)>,
+    agy_checked: Option<Instant>,
     _listening: system::Listening,
     /// None when the pipe could not be made safely: then cards only show, and jump to the chat.
     server: Option<pipe::Server>,
@@ -377,6 +415,47 @@ impl Machine for Pc {
         if let Some(server) = &self.server {
             server.release(hook);
         }
+    }
+
+    fn t3_in_front(&mut self) -> bool {
+        let Some(engine) = t3_engine() else {
+            return false;
+        };
+        system::window_of(self.processes(), engine, false) == Some(system::foreground())
+    }
+
+    fn antigravity(&mut self) -> Vec<Agy> {
+        // Looking for the programs costs more than reading a title: every few seconds.
+        if self
+            .agy_checked
+            .is_none_or(|at| at.elapsed() >= Duration::from_millis(3600))
+        {
+            self.agy_checked = Some(Instant::now());
+            self.agy = if has_antigravity() {
+                let engine = t3_engine();
+                let processes = self.processes();
+                processes
+                    .named("agy.exe")
+                    // Not those of T3 Code, nor the helpers that one starts by itself.
+                    .filter(|&pid| {
+                        !processes.ancestors(pid).iter().any(|&a| {
+                            Some(a) == engine || processes.name(a) == Some("agy.exe")
+                        })
+                    })
+                    .filter_map(|pid| Some((pid, system::born(pid)?)))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+        }
+        self.agy
+            .iter()
+            .filter(|&&(pid, born)| system::born(pid) == Some(born))
+            .filter_map(|&(pid, born)| {
+                let title = system::console_title(pid)?;
+                Some(Agy { pid, born, title })
+            })
+            .collect()
     }
 
     fn t3(&mut self) -> t3::Read {

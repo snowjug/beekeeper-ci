@@ -151,6 +151,8 @@ pub struct News {
     pub detail: String,
     pub logo: &'static str,
     pub state: State,
+    /// How long the drop-down stays.
+    pub seconds: f32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

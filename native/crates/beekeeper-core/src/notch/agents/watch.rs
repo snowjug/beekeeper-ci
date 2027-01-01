@@ -31,6 +31,49 @@ const CONNECT: u64 = 3000;
 const ANSWERED: Duration = Duration::from_millis(2500);
 /// A conversation that just finished (seconds) may be the one looked at: T3 Code notes that a moment later.
 const JUST: i64 = 3;
+/// A reply this quick (seconds) while T3 Code is in front needs no drop-down.
+const QUICK: i64 = 20;
+/// How long the drop-downs of a question and of an end stay.
+const NEWS_WAITING: f32 = 12.0;
+const NEWS_ENDED: f32 = 7.0;
+
+/// What of the agents shows (`settings["notch"]`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Options {
+    /// "Show what they ask": off, there is no card, and a hook that waits lets its agent ask in its own window.
+    pub show_asks: bool,
+    pub t3: bool,
+    pub antigravity: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            show_asks: true,
+            t3: true,
+            antigravity: true,
+        }
+    }
+}
+
+impl Options {
+    pub fn of(notch: &Value) -> Options {
+        let on = |key: &str| notch[key].as_bool() != Some(false);
+        Options {
+            show_asks: on("agentsShowAsks"),
+            t3: on("agentsT3"),
+            antigravity: on("agentsAntigravity"),
+        }
+    }
+}
+
+/// An Antigravity CLI open in a terminal, and its console's title: it has no hooks, and says there that it waits.
+#[derive(Debug, Clone)]
+pub struct Agy {
+    pub pid: u32,
+    pub born: u64,
+    pub title: String,
+}
 
 /// Where a click goes.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,6 +111,14 @@ pub trait Machine {
     fn answer(&mut self, hook: u64, choice: &str) -> bool;
     /// Lets a hook go without an answer, as its question is over.
     fn release(&mut self, hook: u64);
+    /// Whether the person looks at T3 Code now.
+    fn t3_in_front(&mut self) -> bool {
+        false
+    }
+    /// The Antigravity CLIs open in terminals.
+    fn antigravity(&mut self) -> Vec<Agy> {
+        Vec::new()
+    }
 }
 
 /// What a press on a button comes to.
@@ -145,6 +196,11 @@ pub struct Watcher {
     /// Finished conversations opened from here.
     opened: Vec<(String, i64)>,
     shown: Vec<Shown>,
+    options: Options,
+    /// The one that the shortcut went to last.
+    gone: Option<String>,
+    /// The Antigravity that waits, by process and when it started: since when (ms).
+    waiting_agy: HashMap<(u32, u64), u64>,
 }
 
 impl Watcher {
@@ -173,12 +229,111 @@ impl Watcher {
         shown.extend(
             waits
                 .into_iter()
-                .filter_map(|wait| waiting(notes, wait, now_ms, &mut news)),
+                .filter_map(|wait| {
+                    waiting(notes, wait, now_ms, self.options.show_asks, &mut news)
+                }),
         );
+        self.antigravity(machine, now_ms, &mut news, &mut shown);
         shown.sort_by_key(|s| order(&s.bubble));
         let bubbles = shown.iter().map(|s| s.bubble.clone()).collect();
         self.shown = shown;
         Look { bubbles, news }
+    }
+
+    pub fn set_options(&mut self, options: Options) {
+        self.options = options;
+    }
+
+    /// The shortcut's, as LiquidNotch's: to an agent that waits, else to one that finished and was not opened, the next
+    /// one at each press. False when there is none.
+    pub fn go(&mut self, machine: &mut dyn Machine) -> bool {
+        let of = |states: &[State]| -> Vec<String> {
+            let shown = self.shown.iter();
+            shown
+                .filter(|s| states.contains(&s.bubble.state))
+                .map(|s| s.bubble.id.clone())
+                .collect()
+        };
+        let mut list = of(&[State::Waiting]);
+        if list.is_empty() {
+            list = of(&[State::Done, State::Failed]);
+        }
+        let last = self
+            .gone
+            .as_ref()
+            .and_then(|last| list.iter().position(|id| id == last));
+        let at = last.map_or(0, |at| (at + 1) % list.len());
+        let Some(next) = list.get(at).cloned() else {
+            return false;
+        };
+        self.open(&next, machine);
+        self.gone = Some(next);
+        true
+    }
+
+    /// The Antigravity CLIs whose title says that they wait.
+    fn antigravity(
+        &mut self,
+        machine: &mut dyn Machine,
+        now_ms: u64,
+        news: &mut Vec<News>,
+        shown: &mut Vec<Shown>,
+    ) {
+        let open = if self.options.antigravity {
+            machine.antigravity()
+        } else {
+            Vec::new()
+        };
+        let mut waiting = HashMap::new();
+        for agy in open {
+            let Some(chat) = agy_waits(&agy.title) else {
+                continue;
+            };
+            let known = self.waiting_agy.get(&(agy.pid, agy.born)).copied();
+            let since = known.unwrap_or(now_ms);
+            waiting.insert((agy.pid, agy.born), since);
+            let id = format!("cli:agy-{}-{}:{since}", agy.pid, agy.born);
+            if known.is_none() && !machine.in_front(agy.pid) {
+                let title = if chat.is_empty() {
+                    "Antigravity".to_string()
+                } else {
+                    format!("Antigravity · {chat}")
+                };
+                news.push(News {
+                    bubble: id.clone(),
+                    title,
+                    detail: "Waiting for your reply".to_string(),
+                    logo: "antigravity",
+                    state: State::Waiting,
+                    seconds: NEWS_WAITING,
+                });
+            }
+            let detail = if chat.is_empty() {
+                "waiting for you".to_string()
+            } else {
+                format!("{chat} · waiting for you")
+            };
+            let bubble = Bubble {
+                id,
+                name: "Antigravity".to_string(),
+                logo: "antigravity",
+                state: State::Waiting,
+                detail,
+                seconds: seconds((now_ms / 1000) as i64, (since / 1000) as i64),
+                question: None,
+            };
+            // Its title says when it is answered.
+            shown.push(Shown {
+                bubble,
+                target: Target::Terminal(agy.pid),
+                ask: None,
+                hook: None,
+                forget: None,
+                finished: None,
+                asked: None,
+            });
+        }
+        self.waiting_agy = waiting;
     }
 
     /// A click on a bubble: goes to the agent's window.
@@ -300,7 +455,12 @@ impl Watcher {
     }
 
     fn read_t3(&mut self, machine: &mut dyn Machine, news: &mut Vec<News>) {
-        match machine.t3() {
+        let read = if self.options.t3 {
+            machine.t3()
+        } else {
+            t3::Read::Closed
+        };
+        match read {
             t3::Read::Closed => {
                 self.t3 = None;
                 self.before = None;
@@ -308,7 +468,11 @@ impl Watcher {
             t3::Read::Same => {}
             t3::Read::New(snapshot) => {
                 if let Some(before) = &self.before {
-                    let changes = t3::changes(before, &snapshot.runs);
+                    let mut changes = t3::changes(before, &snapshot.runs);
+                    let quick = |change: &Change| matches!(change, Change::Done(_, took) if *took < QUICK);
+                    if changes.iter().any(quick) && machine.t3_in_front() {
+                        changes.retain(|change| !quick(change));
+                    }
                     news.extend(changes.into_iter().map(t3_news));
                 }
                 let under_way = snapshot.runs.iter().filter(|r| r.finished.is_none());
@@ -342,6 +506,11 @@ impl Watcher {
         // A hook writes its note before it connects, so the notes read after this hold those of every hook.
         let mut hooks: HashMap<String, (u64, Note)> = HashMap::new();
         for hook in machine.hooks() {
+            // With the asks hidden, each agent asks in its own window.
+            if !self.options.show_asks {
+                machine.release(hook.id);
+                continue;
+            }
             // The same hook set twice asks twice: the newest is answered.
             if let Some((older, _)) = hooks.insert(hook.stem, (hook.id, hook.note)) {
                 machine.release(older);
@@ -444,7 +613,8 @@ impl Watcher {
             let id = format!("t3:{}", thread.id);
             let found = waiting
                 .then(|| choose(&thread.id, &snapshot.asked, heard))
-                .flatten();
+                .flatten()
+                .filter(|_| self.options.show_asks);
             let detail = match &found {
                 Some((ask, _)) => format!("{} · {}: {}", thread.title, ask.verb(), ask.short()),
                 None if waiting => format!("{} · waiting for you", thread.title),
@@ -520,8 +690,24 @@ fn seconds(now: i64, since: i64) -> u32 {
     u32::try_from(now - since).unwrap_or(0)
 }
 
+/// The conversation of an Antigravity whose console says that it waits: "⚑ 2 need you · Antigravity CLI · chat".
+fn agy_waits(title: &str) -> Option<String> {
+    let mut parts = title.strip_prefix('⚑')?.splitn(3, " · ");
+    let count = parts.next()?.trim();
+    if !count.ends_with("need you") && !count.ends_with("needs you") {
+        return None;
+    }
+    Some(parts.nth(1).map_or("", str::trim).to_string())
+}
+
 /// The bubble of an agent that waits in a terminal (or in the Codex app).
-fn waiting(dir: &Path, wait: Wait, now_ms: u64, news: &mut Vec<News>) -> Option<Shown> {
+fn waiting(
+    dir: &Path,
+    wait: Wait,
+    now_ms: u64,
+    show_asks: bool,
+    news: &mut Vec<News>,
+) -> Option<Shown> {
     let Wait {
         key,
         stem,
@@ -532,7 +718,9 @@ fn waiting(dir: &Path, wait: Wait, now_ms: u64, news: &mut Vec<News>) -> Option<
     let tool = Tool::named(&note.agent)?;
     let name = tool.name().to_string();
     let place = folder_name(&note.folder).to_string();
-    let said = note.ask.as_ref().map_or_else(
+    // Hidden, what it asks is not shown, not even the command.
+    let ask = note.ask.filter(|_| show_asks);
+    let said = ask.as_ref().map_or_else(
         || "waiting for you".to_string(),
         |a| format!("{}: {}", a.verb(), a.short()),
     );
@@ -541,8 +729,7 @@ fn waiting(dir: &Path, wait: Wait, now_ms: u64, news: &mut Vec<News>) -> Option<
     } else {
         (format!("{place} · {said}"), format!("{name} · {place}"))
     };
-    let question = note
-        .ask
+    let question = ask
         .as_ref()
         .map(|ask| card(&key, &name, &place, ask, hook.is_some()));
     let id = format!("cli:{key}");
@@ -550,9 +737,10 @@ fn waiting(dir: &Path, wait: Wait, now_ms: u64, news: &mut Vec<News>) -> Option<
         news.push(News {
             bubble: id.clone(),
             title,
-            detail: "Waiting for your answer".to_string(),
+            detail: "Waiting for your reply".to_string(),
             logo: tool.key(),
             state: State::Waiting,
+            seconds: NEWS_WAITING,
         });
     }
     // Whether an answer given in its own window can be told; if not, going there ends the wait.
@@ -577,7 +765,7 @@ fn waiting(dir: &Path, wait: Wait, now_ms: u64, news: &mut Vec<News>) -> Option<
     Some(Shown {
         bubble,
         target,
-        ask: note.ask,
+        ask,
         hook,
         forget: (!told).then(|| note::path(dir, &stem)),
         finished: None,
@@ -667,13 +855,18 @@ fn t3_news(change: Change) -> News {
     let (thread, state, detail) = match change {
         Change::Done(t, took) => (t, State::Done, format!("Finished · {}", duration(took))),
         Change::Failed(t) => (t, State::Failed, "Stopped with an error".to_string()),
-        Change::Waiting(t) => (t, State::Waiting, "Waiting for your answer".to_string()),
+        Change::Waiting(t) => (t, State::Waiting, "Waiting for your reply".to_string()),
     };
     News {
         bubble: format!("t3:{}", thread.id),
         logo: t3::provider(&thread.provider).1,
         title: thread.title,
         detail,
+        seconds: if state == State::Waiting {
+            NEWS_WAITING
+        } else {
+            NEWS_ENDED
+        },
         state,
     }
 }
@@ -812,11 +1005,21 @@ mod tests {
         hooks: Vec<Hook>,
         sent: Vec<(u64, String)>,
         released: Vec<u64>,
+        t3_front: bool,
+        agy: Vec<Agy>,
     }
 
     impl Machine for Fake {
         fn alive(&self, _: u32, born: u64) -> bool {
             born != 0
+        }
+
+        fn t3_in_front(&mut self) -> bool {
+            self.t3_front
+        }
+
+        fn antigravity(&mut self) -> Vec<Agy> {
+            self.agy.clone()
         }
 
         fn started_by(&mut self, _: u32, _: u64) -> Vec<u32> {
@@ -1018,6 +1221,107 @@ mod tests {
         assert_eq!(pc.opened, [Target::T3(Some("t3code://threads/env/b".into()))]);
         let look = watcher.look(&dir, &mut pc, 201_000, now);
         assert_eq!(states(&look), [("t3:a", State::Working)]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_quick_reply_in_front_needs_no_drop_down() {
+        let (dir, _) = folder("quick");
+        let thread = |id: &str| Thread {
+            id: id.into(),
+            title: id.into(),
+            provider: "codex".into(),
+            since: 100,
+            waiting: false,
+        };
+        let run = |id: &str, finished| t3::Run {
+            run: id.into(),
+            thread: thread(id),
+            status: "completed".into(),
+            finished,
+            asked: String::new(),
+        };
+        let snapshot = |runs| {
+            Some(t3::Read::New(t3::Snapshot {
+                runs,
+                finished: Vec::new(),
+                asked: Vec::new(),
+                environment: "env".into(),
+            }))
+        };
+        let (mut watcher, mut pc, now) = (Watcher::default(), Fake::default(), Instant::now());
+        pc.t3_front = true;
+        pc.t3 = snapshot(vec![run("a", None), run("b", None)]);
+        watcher.look(&dir, &mut pc, 105_000, now);
+        pc.t3 = snapshot(vec![run("a", Some(110)), run("b", Some(150))]);
+        let look = watcher.look(&dir, &mut pc, 151_000, now);
+        assert_eq!(look.news.len(), 1);
+        assert_eq!((look.news[0].title.as_str(), look.news[0].seconds), ("b", 7.0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hidden_asks_leave_the_question_to_the_agent() {
+        let (dir, log) = folder("hidden");
+        let note = waits(&log, 1000, "rm -rf build");
+        note::write(&dir, "claude-1", &note).unwrap();
+        let (mut watcher, mut pc, now) = (Watcher::default(), Fake::default(), Instant::now());
+        pc.hooks = vec![Hook {
+            id: 4,
+            stem: "claude-1".into(),
+            note,
+        }];
+        watcher.set_options(Options {
+            show_asks: false,
+            ..Options::default()
+        });
+        let look = watcher.look(&dir, &mut pc, 2000, now);
+        assert_eq!(pc.released, [4]);
+        assert!(look.bubbles[0].question.is_none());
+        assert_eq!(look.bubbles[0].detail, "site · waiting for you");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_shortcut_goes_to_one_that_waits_and_then_the_next() {
+        let (dir, log) = folder("go");
+        note::write(&dir, "claude-1", &waits(&log, 1000, "ls")).unwrap();
+        let second = Note {
+            pid: 6,
+            ..waits(&log, 2000, "ls")
+        };
+        note::write(&dir, "claude-2", &second).unwrap();
+        let (mut watcher, mut pc, now) = (Watcher::default(), Fake::default(), Instant::now());
+        assert!(!watcher.go(&mut pc));
+        watcher.look(&dir, &mut pc, 3000, now);
+        assert!(watcher.go(&mut pc) && watcher.go(&mut pc) && watcher.go(&mut pc));
+        assert_eq!(
+            pc.opened,
+            [
+                Target::Terminal(5),
+                Target::Terminal(6),
+                Target::Terminal(5)
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn antigravity_says_in_its_title_that_it_waits() {
+        let (dir, _) = folder("agy");
+        let agy = |title: &str| Agy {
+            pid: 7,
+            born: 1,
+            title: title.into(),
+        };
+        let (mut watcher, mut pc, now) = (Watcher::default(), Fake::default(), Instant::now());
+        pc.agy = vec![agy("⚑ 1 needs you · Antigravity CLI · the menu · fix")];
+        let look = watcher.look(&dir, &mut pc, 5000, now);
+        assert_eq!(states(&look), [("cli:agy-7-1:5000", State::Waiting)]);
+        assert_eq!(look.news[0].title, "Antigravity · the menu · fix");
+        assert!(watcher.look(&dir, &mut pc, 6000, now).news.is_empty());
+        pc.agy = vec![agy("⚑ other · Antigravity CLI · x")];
+        assert!(watcher.look(&dir, &mut pc, 7000, now).bubbles.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -10,9 +10,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use beekeeper_core::actions::Platform as _;
 use beekeeper_core::notch::agents::request::Kind;
-use beekeeper_core::notch::agents::watch::Pressed;
+use beekeeper_core::notch::agents::watch::{Options, Pressed};
 use beekeeper_core::notch::agents::{Bubble, ChoiceKind, Question, State};
-use beekeeper_core::notch::alerts::{Alert, Open, Queue, Room, Wanted};
+use beekeeper_core::notch::alerts::{Alert, Length, Open, Queue, Room, Wanted};
 use beekeeper_core::notch::clipboard::{Content, Entry};
 use beekeeper_core::notch::games::{Order, Rules};
 use beekeeper_core::notch::notifications::{self, Activation, Center, Notification, Toast};
@@ -28,7 +28,6 @@ use crate::shell::{self, Shell};
 
 /// A drop-down of an AI agent's news is told from a live alert's by this bit of its id.
 const AGENT: u64 = 1 << 62;
-const AGENT_SECONDS: f32 = 7.0;
 /// How often the agents are looked at, while they are on.
 const AGENTS_LOOK: Duration = Duration::from_secs(1);
 
@@ -46,6 +45,8 @@ struct Extras {
     agents: Mutex<Option<mpsc::Sender<AgentAsk>>>,
     /// The bubble that each drop-down of news is about.
     agent_news: Mutex<HashMap<u64, String>>,
+    /// What of the agents shows, and how long their drop-downs stay.
+    agent_settings: Mutex<(Options, Length)>,
     /// A game fills the screen: toasts wait in the list (LiquidNotch drops them over games).
     gaming: AtomicBool,
 }
@@ -54,6 +55,8 @@ enum AgentAsk {
     /// A press of a card's choice, by its id.
     Answer(String),
     Open(String),
+    /// The shortcut: to the next one that waits.
+    Go,
 }
 
 struct Notices {
@@ -92,6 +95,7 @@ pub fn start(app: &AppHandle, notch: &'static Notch) {
         games: Mutex::new(None),
         agents: Mutex::new(None),
         agent_news: Mutex::default(),
+        agent_settings: Mutex::default(),
         gaming: AtomicBool::new(false),
     };
     if EXTRAS.set(extras).is_err() {
@@ -157,6 +161,7 @@ pub fn settings_changed(settings: &Value) {
         }
     }
     drop(games);
+    *lock(&extras.agent_settings) = (Options::of(notch), Length::of(notch));
     watch_agents(extras, notch["agents"] == true);
 }
 
@@ -284,13 +289,32 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
         eprintln!("The agents cannot be watched on this PC.");
         return;
     };
+    let app = extras.app.clone();
+    // After an update or a move, the connected hooks still name the old program.
+    for (tool, error) in system::agents::refresh(&mut |record| {
+        crate::guardian_page::write(&app, record)
+    }) {
+        eprintln!("{} could not be connected again: {error:?}", tool.name());
+    }
     let mut looked: Option<Instant> = None;
     let mut news = 0;
     loop {
         let wait = looked.map_or(Duration::ZERO, |at| AGENTS_LOOK.saturating_sub(at.elapsed()));
+        let (options, length) = *lock(&extras.agent_settings);
+        watcher.set_options(options);
         match asked.recv_timeout(wait) {
             Ok(AgentAsk::Open(bubble)) => watcher.open(&bubble),
             Ok(AgentAsk::Answer(choice)) => press(extras, &mut watcher, &choice),
+            Ok(AgentAsk::Go) => {
+                if !watcher.go() {
+                    extras.notch.alert(view::Alert {
+                        icon: "sparkle".into(),
+                        title: "No agent is waiting for you".into(),
+                        seconds: 4.0 * length.factor(),
+                        ..view::Alert::default()
+                    });
+                }
+            }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
@@ -306,10 +330,10 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
             lock(&extras.agent_news).insert(id, item.bubble);
             extras.notch.alert(view::Alert {
                 id,
-                app: item.logo.into(),
+                app: format!("logo:{}", item.logo),
                 title: item.title,
                 detail: item.detail,
-                seconds: AGENT_SECONDS,
+                seconds: item.seconds * length.factor(),
                 clickable: true,
                 ..view::Alert::default()
             });
