@@ -21,6 +21,9 @@ use crate::theme::{CANVAS_H, CANVAS_W};
 use crate::view::{self, AgentState, AskKind, Button, Reply, Tone, VoiceState};
 use crate::voci::Voce;
 
+#[path = "banco_dati.rs"]
+mod dati;
+
 /// Twice the size at 96 dpi, as the original's pictures are.
 const SCALE: f32 = 2.0;
 const HZ: f32 = 164.0;
@@ -945,7 +948,7 @@ fn the_glass_draws_each_state_and_swells_for_the_voice() {
     let mut r = Renderer::new((96.0 * SCALE) as u32, 100, 100).expect("renderer");
     let mut covered = HashMap::new();
     let mut shots = HashMap::new();
-    for scene in original().into_iter().chain(spoken()) {
+    for scene in original().into_iter().chain(spoken()).chain(dati::scenes()) {
         let mut d = start(&frame);
         let mut m = MotionState::new();
         // What comes after the first look is new, so it drops down.
@@ -977,11 +980,13 @@ fn the_glass_draws_each_state_and_swells_for_the_voice() {
         for (name, height, parts) in SHEETS {
             let cells: Vec<Vec<u8>> = parts
                 .iter()
+                .chain(&dati::cells(name))
                 .map(|p| crop(&shots[p], width, height))
                 .collect();
             let (picture, size) = grid(&cells, CROP, height);
             save(&dir, name, &picture, size);
         }
+        dati::save_pages(&dir, &shots, width);
         let frames = motion(&mut r, &wall, &frame, width);
         let (picture, size) = grid(&frames, CROP / 2, 255);
         save(&dir, "motion", &picture, size);
