@@ -171,7 +171,7 @@ pub struct Card {
     pub sky: Option<(&'static str, [u8; 3])>,
     /// Today's lowest and highest, at both ends of the weather's bar.
     pub range: Option<(String, String)>,
-    /// The weather card without a city: a click chooses one (`Action::ChooseCity`).
+    /// The weather card without a city: a click asks for one (`Action::SetCity`).
     pub ask_city: bool,
 }
 
@@ -406,8 +406,6 @@ pub enum Action {
     SortPrograms {
         by_memory: bool,
     },
-    /// The weather's city is to be chosen.
-    ChooseCity,
     TaskManager,
     /// The ring, or a preset.
     TimerStart {
