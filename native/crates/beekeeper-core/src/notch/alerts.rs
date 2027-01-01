@@ -94,11 +94,17 @@ impl Kind {
         }
     }
 
-    /// How long one waits for its turn; news of an update is as good later, though never over a full screen.
+    /// News of an update: as good later, though never over a full screen.
+    fn is_news(self) -> bool {
+        matches!(self, Kind::UpdateReady | Kind::Updated | Kind::UpdateFailed)
+    }
+
+    /// How long one waits for its turn.
     fn waits(self) -> Duration {
-        match self {
-            Kind::UpdateReady | Kind::Updated | Kind::UpdateFailed => Importance::Urgent.waits(),
-            _ => self.importance().waits(),
+        if self.is_news() {
+            Importance::Urgent.waits()
+        } else {
+            self.importance().waits()
         }
     }
 
@@ -322,13 +328,19 @@ impl Alert {
 
     pub fn updated(version: &str) -> Alert {
         let title = format!("Updated to {version}");
-        let alert = Alert::new(Kind::Updated, "check-circle", title, "See what's new");
+        let alert = Alert::new(
+            Kind::Updated,
+            "check-circle",
+            title,
+            "Click to see what's new",
+        );
         alert.opening(Open::Update)
     }
 
     pub fn update_failed(version: &str) -> Alert {
         let title = format!("Beekeeper {version} didn't start");
-        let alert = Alert::new(Kind::UpdateFailed, "download-simple", title, "");
+        let detail = "You're still on the previous one";
+        let alert = Alert::new(Kind::UpdateFailed, "download-simple", title, detail);
         alert.opening(Open::Update)
     }
 
@@ -392,7 +404,7 @@ pub struct Wanted {
 }
 
 impl Wanted {
-    /// A switch that is not set is on.
+    /// A switch that is not set is on, but the battery's, which LiquidNotch leaves off.
     pub fn of(notch: &Value) -> Wanted {
         let on = |key: &str| notch[key].as_bool() != Some(false);
         Wanted {
@@ -402,7 +414,7 @@ impl Wanted {
             downloads: on("alertDownloads"),
             privacy: on("alertPrivacy"),
             screenshots: on("alertScreenshots"),
-            battery: on("alertBattery"),
+            battery: notch["alertBattery"] == true,
             keys: on("alertKeys"),
             greeting: on("alertGreeting"),
             length: Length::of(notch),
@@ -421,6 +433,8 @@ impl Wanted {
             | Kind::Updated
             | Kind::UpdateFailed
             | Kind::Undo => return true,
+            // As in LiquidNotch, the battery's own switch alone.
+            Kind::Charging | Kind::OnBattery | Kind::BatteryLow => return self.battery,
             Kind::Track => self.tracks,
             Kind::AudioOutput
             | Kind::Controller
@@ -430,7 +444,6 @@ impl Wanted {
             Kind::Download => self.downloads,
             Kind::Microphone | Kind::Camera => self.privacy,
             Kind::Screenshot => self.screenshots,
-            Kind::Charging | Kind::OnBattery | Kind::BatteryLow => self.battery,
             Kind::MicOn | Kind::MicOff | Kind::CapsOn | Kind::CapsOff => self.keys,
             Kind::Unlock => self.greeting,
         };
@@ -505,7 +518,9 @@ impl Queue {
         self.waiting.retain(|(alert, since, held)| {
             let waits = alert.kind.waits();
             let patience = if *held { waits.max(HELD) } else { waits };
-            now.duration_since(*since) <= patience && room.lets(alert.kind)
+            // News of an update waits for a full screen or do not disturb to end.
+            now.duration_since(*since) <= patience
+                && (room.lets(alert.kind) || alert.kind.is_news())
         });
         if self
             .shown
@@ -526,16 +541,21 @@ impl Queue {
             return None;
         }
         let shown = self.shown.as_ref().map(|(alert, _)| alert.kind);
-        let top = self.waiting.iter().map(|(a, ..)| a.importance()).max()?;
-        let at = match shown {
-            None => self
-                .waiting
-                .iter()
-                .position(|(a, ..)| a.importance() == top)?,
-            Some(kind) => self.waiting.iter().position(|(a, ..)| {
-                let cuts_in = a.importance() == Importance::Urgent
-                    && kind.importance() == Importance::Passing;
-                a.kind.group() == kind.group() || cuts_in
+        // Those that the room lets through now, by place.
+        let ready: Vec<(usize, Kind)> = self
+            .waiting
+            .iter()
+            .map(|(a, ..)| a.kind)
+            .enumerate()
+            .filter(|&(_, kind)| room.lets(kind))
+            .collect();
+        let top = ready.iter().map(|(_, kind)| kind.importance()).max()?;
+        let &(at, _) = match shown {
+            None => ready.iter().find(|(_, kind)| kind.importance() == top)?,
+            Some(shown) => ready.iter().find(|(_, kind)| {
+                let cuts_in = kind.importance() == Importance::Urgent
+                    && shown.importance() == Importance::Passing;
+                kind.group() == shown.group() || cuts_in
             })?,
         };
         let (alert, ..) = self.waiting.remove(at);
@@ -567,6 +587,20 @@ impl Queue {
             .find(|alert| alert.id == id)?
             .open
             .clone()
+    }
+
+    /// Whether `id` is one that `push` gave: the glass's clicks on other parts' alerts are theirs.
+    pub fn gave(&self, id: u64) -> bool {
+        (1..=self.last_id).contains(&id)
+    }
+
+    /// `click`; the glass takes the clicked one away, so the next may come.
+    pub fn clicked(&mut self, id: u64) -> Option<Open> {
+        let open = self.click(id);
+        if self.shown.as_ref().is_some_and(|(alert, _)| alert.id == id) {
+            self.leave();
+        }
+        open
     }
 
     pub fn set_private(&mut self, private: bool) {
@@ -660,7 +694,7 @@ pub fn controller_name(vendor: u32, product: u32) -> Option<&'static str> {
         (0x054C, 0x0CE6) => "DualSense",
         (0x054C, 0x0DF2) => "DualSense Edge",
         (0x054C, 0x05C4 | 0x09CC) => "DualShock 4",
-        (0x045E, _) => "Xbox controller",
+        (0x045E, _) => "Xbox Controller",
         (0x057E, 0x2009) => "Switch Pro Controller",
         _ => return None,
     })
@@ -719,6 +753,11 @@ impl Drives {
         let name = self.0.remove(&letter)?;
         Some(Alert::new(Kind::DriveGone, "eject", name, "Disconnected"))
     }
+
+    /// Whether `letter` is known to be there, so that it is not said twice.
+    pub fn has(&self, letter: char) -> bool {
+        self.0.contains_key(&letter)
+    }
 }
 
 fn drive_name(label: &str) -> &str {
@@ -774,7 +813,7 @@ impl Power {
             ((_, false), (_, true)) => (Kind::Charging, "battery-charging", "Charging"),
             ((_, true), (_, false)) => (Kind::OnBattery, "battery-medium", "On battery"),
             ((was, false), (is, false)) if [20, 10].iter().any(|&low| was > low && is <= low) => {
-                (Kind::BatteryLow, "battery-low", "Battery low")
+                (Kind::BatteryLow, "battery-low", "Battery running low")
             }
             _ => return None,
         };
@@ -825,9 +864,9 @@ impl Privacy {
             {
                 let camera = kind == Kind::Camera;
                 let (icon, detail) = if camera {
-                    ("video-camera", "Using the camera")
+                    ("video-camera", "Is using the camera")
                 } else {
-                    ("microphone", "Using the microphone")
+                    ("microphone", "Is using the microphone")
                 };
                 let key = key.to_string();
                 let open = Open::Program { key, camera };
@@ -1042,11 +1081,11 @@ impl Screenshots {
         }
         self.said = Some(path.clone());
         let detail = if saved {
-            "Saved to Pictures"
+            "Saved to Pictures · click to view"
         } else {
-            "Click to save"
+            "On the clipboard · click to save"
         };
-        let alert = Alert::new(Kind::Screenshot, "image", "Screenshot", detail);
+        let alert = Alert::new(Kind::Screenshot, "image", "Screenshot taken", detail);
         Some(alert.opening(Open::Picture(path)))
     }
 }
@@ -1154,6 +1193,76 @@ mod tests {
         queue.push(alert(Kind::Track, "other"), seconds(t, 24.0));
         queue.next(Room::default(), seconds(t, 24.0));
         assert_eq!(queue.click(id), None);
+    }
+
+    #[test]
+    fn the_battery_is_off_until_switched_on_and_needs_no_live_alerts() {
+        assert!(!Wanted::of(&serde_json::json!({})).allows(Kind::BatteryLow));
+        let notch = serde_json::json!({ "alerts": false, "alertBattery": true });
+        let wanted = Wanted::of(&notch);
+        assert!(wanted.allows(Kind::Charging) && !wanted.allows(Kind::Drive));
+    }
+
+    #[test]
+    fn update_news_waits_for_do_not_disturb_and_a_full_screen_to_end() {
+        let t = Instant::now();
+        let mut queue = Queue::default();
+        queue.push(Alert::update_ready("9.9.9"), t);
+        let full = Room {
+            full_screen: true,
+            ..Room::default()
+        };
+        assert_eq!(queue.next(full, t), None);
+        let quiet = Room {
+            quiet: true,
+            ..Room::default()
+        };
+        assert_eq!(queue.next(quiet, seconds(t, 60.0)), None);
+        let shown = queue.next(Room::default(), seconds(t, 300.0));
+        assert_eq!(shown.map(|alert| alert.kind), Some(Kind::UpdateReady));
+    }
+
+    #[test]
+    fn a_new_output_and_the_controllers_are_said() {
+        let mut output = Output::default();
+        assert_eq!(output.observe("Speakers (Realtek(R) Audio)"), None);
+        let said = output.observe("Headphones (WH-1000XM5)").unwrap();
+        assert_eq!(said.detail, "Audio output");
+        assert_eq!((said.icon, said.open), ("headphones", Some(Open::Controls)));
+        for (name, icon) in [
+            ("LG TV (NVIDIA High Definition Audio)", "monitor"),
+            ("Speakers (Realtek(R) Audio)", "speaker-hifi"),
+            ("Headset (DualSense Wireless Controller)", "game-controller"),
+        ] {
+            assert_eq!(output.observe(name).unwrap().icon, icon, "{name}");
+        }
+
+        let mut pads = Controllers::default();
+        assert_eq!(pads.observe(HashMap::new()), None);
+        let name = controller_name(0x054C, 0x0CE6).unwrap().to_string();
+        let said = pads
+            .observe(HashMap::from([("hid#1".to_string(), name)]))
+            .unwrap();
+        assert_eq!(
+            (said.title, said.detail),
+            ("DualSense".into(), "Connected".into())
+        );
+        let said = pads.observe(HashMap::new()).unwrap();
+        assert_eq!(said.kind, Kind::ControllerGone);
+    }
+
+    #[test]
+    fn a_clicked_alert_makes_way_for_the_next_at_once() {
+        let t = Instant::now();
+        let mut queue = Queue::default();
+        let id = queue.push(alert(Kind::Drive, "stick").opening(Open::Controls), t);
+        queue.next(Room::default(), t);
+        queue.push(alert(Kind::CapsOn, "caps"), seconds(t, 0.5));
+        assert_eq!(queue.next(Room::default(), seconds(t, 0.5)), None);
+        assert!(queue.gave(id) && !queue.gave(0x0E02 << 48) && !queue.gave(0));
+        assert_eq!(queue.clicked(id), Some(Open::Controls));
+        let next = queue.next(Room::default(), seconds(t, 0.6));
+        assert_eq!(next.map(|alert| alert.title), Some("caps".into()));
     }
 
     #[test]
@@ -1341,7 +1450,7 @@ mod tests {
         );
         assert_eq!(
             shots.take(seconds(t, 20.8)).unwrap().detail,
-            "Click to save"
+            "On the clipboard · click to save"
         );
     }
 }

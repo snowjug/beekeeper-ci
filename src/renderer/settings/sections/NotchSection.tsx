@@ -139,7 +139,6 @@ const ALERTS: readonly SwitchRow[] = [
     key: 'alertBattery',
     label: 'Battery',
     description: 'Charger plugged in or out, and a low battery.',
-    under: 'alerts',
   },
   {
     key: 'alertKeys',

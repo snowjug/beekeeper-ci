@@ -48,7 +48,8 @@ windows-core = "0.62"
 # The glass notch.
 beekeeper-notch = { path = "../crates/beekeeper-notch" }
 
-# tests/windows_capture.rs presses the capture shortcuts and looks for their windows.
+# tests/windows_capture.rs presses the capture shortcuts and looks for their windows; tests/windows_notch.rs drives the
+# notch's alerts.
 [target.'cfg(windows)'.dev-dependencies]
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",

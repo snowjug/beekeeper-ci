@@ -1,7 +1,8 @@
 //! The events of Windows that the live alerts tell of, on one thread that sleeps until Windows says something changed:
 //! devices and drives, the default audio output, the microphone's mute, the battery, the ConsentStore (microphone and
 //! camera), the Downloads and screenshot folders, the clipboard and unlocking. A download that waits for its mark is
-//! looked at again a second later, and Caps Lock 8 times a second while its alert is wanted, as LiquidNotch does.
+//! looked at again a second later, the drive letters once a second (a virtual drive sends no news), and Caps Lock 8
+//! times a second while its alert is wanted, as LiquidNotch does.
 //!
 //! Ported from LiquidNotch (MIT, Copyright (c) 2026 Heska99)
 
@@ -103,10 +104,39 @@ const WM_MUTE: u32 = WM_APP + 3;
 const WM_MICROPHONE: u32 = WM_APP + 4;
 /// How often Caps Lock is looked at while its alert is wanted.
 const CAPS_EVERY: Duration = Duration::from_millis(125);
+/// How often the drive letters are looked at, and the ConsentStore while its key cannot be watched.
+const DRIVES_EVERY: Duration = Duration::from_secs(1);
+const CONSENT_AGAIN: Duration = Duration::from_secs(2);
 /// A picture in the clipboard.
 const CF_DIB: u32 = 8;
 const CONSENT: &str =
     r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
+
+/// Where the watcher looks: Windows' own places, or a test's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Places {
+    /// The current user's registry key of who uses the microphone and camera.
+    pub consent: String,
+    pub downloads: Option<PathBuf>,
+    /// Where screenshots are saved; the pictures folder is watched for them until it is there.
+    pub screenshots: Option<PathBuf>,
+    pub pictures: Option<PathBuf>,
+    /// The Snipping Tool's package, whose temporary copies are under its "TempState".
+    pub snips: Option<PathBuf>,
+}
+
+impl Places {
+    pub fn windows() -> Places {
+        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        Places {
+            consent: CONSENT.to_string(),
+            downloads: known_folder(&FOLDERID_Downloads),
+            screenshots: known_folder(&FOLDERID_Screenshots),
+            pictures: known_folder(&FOLDERID_Pictures),
+            snips: local.map(|local| local.join(r"Packages\Microsoft.ScreenSketch_8wekyb3d8bbwe")),
+        }
+    }
+}
 
 /// What the watcher tells, on its own thread.
 #[derive(Debug, Clone, PartialEq)]
@@ -138,13 +168,22 @@ pub struct Watcher {
 
 impl Watcher {
     pub fn start(wanted: Wanted, tell: impl Fn(Told) + Send + 'static) -> io::Result<Watcher> {
+        Watcher::start_at(Places::windows(), wanted, tell)
+    }
+
+    /// `start`, looking at `places`.
+    pub fn start_at(
+        places: Places,
+        wanted: Wanted,
+        tell: impl Fn(Told) + Send + 'static,
+    ) -> io::Result<Watcher> {
         let (asks, asked) = mpsc::channel();
         let (ready, window) = mpsc::channel();
         let wanted = Arc::new(Mutex::new(wanted));
         let shared = wanted.clone();
         let thread = std::thread::Builder::new()
             .name("notch-alerts".into())
-            .spawn(move || run(asked, ready, shared, Box::new(tell)))?;
+            .spawn(move || run(asked, ready, places, shared, Box::new(tell)))?;
         let window = window
             .recv()
             .map_err(|_| io::Error::other("The alerts' thread ended."))??;
@@ -227,10 +266,7 @@ pub fn open(target: &Open) -> bool {
 
 /// The Snipping Tool's temporary copy, kept in the screenshots folder before it is opened.
 fn keep(path: &Path) -> Option<PathBuf> {
-    let temporary = path
-        .components()
-        .any(|part| part.as_os_str().eq_ignore_ascii_case("TempState"));
-    let folder = known_folder(&FOLDERID_Screenshots).filter(|_| temporary)?;
+    let folder = known_folder(&FOLDERID_Screenshots).filter(|_| temporary(path))?;
     std::fs::create_dir_all(&folder).ok()?;
     let kept = folder.join(path.file_name()?);
     if !kept.exists() {
@@ -239,14 +275,31 @@ fn keep(path: &Path) -> Option<PathBuf> {
     Some(kept)
 }
 
+/// Whether the file is one of the Snipping Tool's temporary ones.
+fn temporary(path: &Path) -> bool {
+    path.components()
+        .any(|part| part.as_os_str().eq_ignore_ascii_case("TempState"))
+}
+
 /// A screenshot's miniature for its alert, twice LiquidNotch's 52 × 36 for sharpness: width, height and BGRA.
 pub fn preview(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
     /// No screenshot is this large; a file that is holds something else.
     const MOST: u64 = 64 << 20;
-    if std::fs::metadata(path).ok()?.len() > MOST {
-        return None;
+    // A new file may still be being written.
+    for _ in 0..10 {
+        if std::fs::metadata(path).ok()?.len() > MOST {
+            return None;
+        }
+        if let Some(picture) = std::fs::read(path).ok().and_then(|png| miniature(&png)) {
+            return Some(picture);
+        }
+        std::thread::sleep(Duration::from_millis(100));
     }
-    let (width, height, rgba) = crate::screen::rgba(&std::fs::read(path).ok()?)?;
+    None
+}
+
+fn miniature(png: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let (width, height, rgba) = crate::screen::rgba(png)?;
     let scale = (width as f64 / 104.0).max(height as f64 / 72.0).max(1.0);
     let small = |side: usize| ((side as f64 / scale) as usize).max(1);
     let (across, down) = (small(width), small(height));
@@ -541,8 +594,14 @@ fn number_value(key: &str, value: &str) -> Option<u64> {
 
 /// The program that uses the microphone or webcam now, as the ConsentStore names it. Entries older than the PC's start
 /// are left by a crash or a power cut.
-fn user_of(resource: &str, since: u64, own: &str, recording: bool) -> Option<String> {
-    let store = format!(r"{CONSENT}\{resource}");
+fn user_of(
+    consent: &str,
+    resource: &str,
+    since: u64,
+    own: &str,
+    recording: bool,
+) -> Option<String> {
+    let store = format!(r"{consent}\{resource}");
     for branch in [store.clone(), format!(r"{store}\NonPackaged")] {
         for app in subkeys(&branch) {
             let key = format!(r"{branch}\{app}");
@@ -1018,6 +1077,14 @@ fn product_name(path: &str) -> String {
     }
 }
 
+/// The drive letters of a mask such as `GetLogicalDrives` gives.
+fn letters(mask: u32) -> impl Iterator<Item = char> {
+    ('A'..='Z')
+        .enumerate()
+        .filter(move |&(bit, _)| mask & (1 << bit) != 0)
+        .map(|(_, letter)| letter)
+}
+
 /// The label of a drive worth telling of: removable, or a disk (an external one).
 fn drive_label(letter: char) -> Option<String> {
     let root = wide(&format!("{letter}:\\"));
@@ -1061,19 +1128,14 @@ enum Folder {
     Snips,
 }
 
-fn folders(screenshots: Option<&Path>) -> Vec<(Folder, FolderWatch)> {
-    let downloads =
-        known_folder(&FOLDERID_Downloads).and_then(|path| FolderWatch::new(path, false));
-    let pictures = screenshots
-        .filter(|path| path.is_dir())
-        .map(Path::to_path_buf)
-        .or_else(|| known_folder(&FOLDERID_Pictures))
-        .and_then(|path| FolderWatch::new(path, true));
-    let snips = std::env::var_os("LOCALAPPDATA").and_then(|local| {
-        let path =
-            PathBuf::from(local).join(r"Packages\Microsoft.ScreenSketch_8wekyb3d8bbwe\TempState");
-        FolderWatch::new(path, true)
-    });
+fn folders(places: &Places) -> Vec<(Folder, FolderWatch)> {
+    let watch = |path: Option<&PathBuf>, subtree| {
+        path.and_then(|path| FolderWatch::new(path.clone(), subtree))
+    };
+    let downloads = watch(places.downloads.as_ref(), false);
+    let screenshots = places.screenshots.as_ref().filter(|path| path.is_dir());
+    let pictures = watch(screenshots.or(places.pictures.as_ref()), true);
+    let snips = watch(places.snips.as_ref(), true);
     [
         downloads.map(|watch| (Folder::Downloads, watch)),
         pictures.map(|watch| (Folder::Pictures, watch)),
@@ -1087,6 +1149,7 @@ fn folders(screenshots: Option<&Path>) -> Vec<(Folder, FolderWatch)> {
 fn run(
     asked: mpsc::Receiver<Ask>,
     ready: mpsc::Sender<io::Result<isize>>,
+    places: Places,
     wanted: Arc<Mutex<Wanted>>,
     tell: Box<dyn Fn(Told) + Send>,
 ) {
@@ -1101,7 +1164,7 @@ fn run(
             return;
         }
     };
-    let mut watching = Watching::new(window, wanted, tell);
+    let mut watching = Watching::new(window, places, wanted, tell);
     let _ = ready.send(Ok(window as isize));
     // Only now may the app be called back: it is no longer waiting for the start.
     watching.first_look();
@@ -1120,8 +1183,9 @@ struct Watching {
     caps: CapsLock,
     caps_due: Option<Instant>,
     keys: Option<KeyWatch>,
+    keys_due: Option<Instant>,
     folders: Vec<(Folder, FolderWatch)>,
-    screenshot_folder: Option<PathBuf>,
+    places: Places,
     /// This program's path, and the PC's start, for the ConsentStore.
     own: String,
     since: u64,
@@ -1133,6 +1197,9 @@ struct Watching {
     pads: Controllers,
     pad_names: HashMap<String, String>,
     drives: Drives,
+    /// The drive letters as last looked at (`GetLogicalDrives`).
+    mounted: u32,
+    drives_due: Option<Instant>,
     privacy: Privacy,
     arrivals: Arrivals,
     screenshots: Screenshots,
@@ -1141,7 +1208,12 @@ struct Watching {
 }
 
 impl Watching {
-    fn new(window: HWND, wanted: Arc<Mutex<Wanted>>, tell: Box<dyn Fn(Told) + Send>) -> Watching {
+    fn new(
+        window: HWND,
+        places: Places,
+        wanted: Arc<Mutex<Wanted>>,
+        tell: Box<dyn Fn(Told) + Send>,
+    ) -> Watching {
         // SAFETY: a plain struct, for which all zeros is a value.
         let mut filter: DEV_BROADCAST_DEVICEINTERFACE_W = unsafe { std::mem::zeroed() };
         filter.dbcc_size = size_of::<DEV_BROADCAST_DEVICEINTERFACE_W>() as u32;
@@ -1168,8 +1240,7 @@ impl Watching {
         // Unlocking is told of to this window.
         // SAFETY: our window, for this session.
         unsafe { WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION) };
-        let screenshot_folder = known_folder(&FOLDERID_Screenshots);
-        let folders = folders(screenshot_folder.as_deref());
+        let folders = folders(&places);
         let sound = Sound::new(window);
         let mic = sound.as_ref().and_then(|sound| sound.microphone(window));
         Watching {
@@ -1183,9 +1254,10 @@ impl Watching {
             mute: Mute::default(),
             caps: CapsLock::default(),
             caps_due: None,
-            keys: KeyWatch::new(CONSENT),
+            keys: KeyWatch::new(&places.consent),
+            keys_due: None,
             folders,
-            screenshot_folder,
+            places,
             own: std::env::current_exe()
                 .map(|exe| exe.to_string_lossy().into_owned())
                 .unwrap_or_default(),
@@ -1198,6 +1270,8 @@ impl Watching {
             pads: Controllers::default(),
             pad_names: HashMap::new(),
             drives: Drives::default(),
+            mounted: 0,
+            drives_due: None,
             privacy: Privacy::default(),
             arrivals: Arrivals::default(),
             screenshots: Screenshots::default(),
@@ -1212,16 +1286,49 @@ impl Watching {
         self.seen(Seen::Output);
         self.seen(Seen::Power);
         self.look_for_users();
+        let now = Instant::now();
+        self.keys_due = self.keys.is_none().then(|| now + CONSENT_AGAIN);
         let muted = self.mic.as_ref().and_then(Mic::muted);
         self.mute.observe(muted);
-        self.look_at_caps(Instant::now());
+        self.look_at_caps(now);
         // SAFETY: no arguments.
-        let drives = unsafe { GetLogicalDrives() };
-        for (bit, letter) in ('A'..='Z').enumerate() {
-            if drives & (1 << bit) != 0
+        self.mounted = unsafe { GetLogicalDrives() };
+        for letter in letters(self.mounted) {
+            if let Some(label) = drive_label(letter) {
+                self.drives.there(letter, &label);
+            }
+        }
+        self.drives_due = Some(now + DRIVES_EVERY);
+    }
+
+    /// The drives that came or went without Windows telling, as a virtual one does.
+    fn look_at_drives(&mut self, now: Instant) {
+        if self.drives_due.is_some_and(|due| now < due) {
+            return;
+        }
+        self.drives_due = Some(now + DRIVES_EVERY);
+        // SAFETY: no arguments.
+        let mounted = unsafe { GetLogicalDrives() };
+        let before = std::mem::replace(&mut self.mounted, mounted);
+        self.drives_came(mounted & !before);
+        self.drives_went(before & !mounted);
+    }
+
+    fn drives_came(&mut self, mask: u32) {
+        for letter in letters(mask) {
+            if !self.drives.has(letter)
                 && let Some(label) = drive_label(letter)
             {
-                self.drives.there(letter, &label);
+                let alert = self.drives.arrived(letter, &label);
+                self.say(alert);
+            }
+        }
+    }
+
+    fn drives_went(&mut self, mask: u32) {
+        for letter in letters(mask) {
+            if let Some(alert) = self.drives.removed(letter) {
+                self.say(alert);
             }
         }
     }
@@ -1259,6 +1366,8 @@ impl Watching {
                 self.screenshots.due(),
                 self.tracks.due(),
                 self.caps_due,
+                self.keys_due,
+                self.drives_due,
             ];
             if let Some(index) = sleep(&handles, due.into_iter().flatten().min()) {
                 self.signaled(index);
@@ -1303,8 +1412,11 @@ impl Watching {
     fn signaled(&mut self, index: usize) {
         let keys = usize::from(self.keys.is_some());
         if index < keys {
-            if let Some(watch) = &self.keys {
-                watch.arm();
+            // A key that cannot be watched again (it was deleted) is looked for every few seconds.
+            if let Some(watch) = &self.keys
+                && !watch.arm()
+            {
+                (self.keys, self.keys_due) = (None, Some(Instant::now() + CONSENT_AGAIN));
             }
             self.look_for_users();
             return;
@@ -1331,7 +1443,7 @@ impl Watching {
                     self.arrivals_due = Some(now);
                 }
                 Folder::Pictures => {
-                    let saved = self.screenshot_folder.as_ref().is_some_and(|folder| {
+                    let saved = self.places.screenshots.as_ref().is_some_and(|folder| {
                         path.parent().is_some_and(|parent| {
                             parent.as_os_str().eq_ignore_ascii_case(folder.as_os_str())
                         })
@@ -1340,7 +1452,11 @@ impl Watching {
                         self.screenshots.appeared(path, true, now);
                     }
                 }
-                Folder::Snips => self.screenshots.appeared(path, false, now),
+                Folder::Snips => {
+                    if temporary(&path) {
+                        self.screenshots.appeared(path, false, now);
+                    }
+                }
             }
         }
     }
@@ -1348,18 +1464,10 @@ impl Watching {
     fn seen(&mut self, seen: Seen) {
         let alert = match seen {
             Seen::Volumes { mask, arrived } => {
-                for (bit, letter) in ('A'..='Z').enumerate() {
-                    if mask & (1 << bit) == 0 {
-                        continue;
-                    }
-                    let alert = if arrived {
-                        drive_label(letter).map(|label| self.drives.arrived(letter, &label))
-                    } else {
-                        self.drives.removed(letter)
-                    };
-                    if let Some(alert) = alert {
-                        self.say(alert);
-                    }
+                if arrived {
+                    self.drives_came(mask);
+                } else {
+                    self.drives_went(mask);
                 }
                 None
             }
@@ -1425,7 +1533,10 @@ impl Watching {
     }
 
     fn look_for_users(&mut self) {
-        let user = |resource| user_of(resource, self.since, &self.own, self.recording);
+        let user = |resource| {
+            let consent = &self.places.consent;
+            user_of(consent, resource, self.since, &self.own, self.recording)
+        };
         let (microphone, camera) = (user("microphone"), user("webcam"));
         if let Some((dots, alerts)) = self
             .privacy
@@ -1455,6 +1566,12 @@ impl Watching {
         if self.tracks.due().is_some_and(|due| now >= due) {
             self.listen();
         }
+        if self.keys_due.is_some_and(|due| now >= due) {
+            self.keys = KeyWatch::new(&self.places.consent);
+            self.keys_due = self.keys.is_none().then(|| now + CONSENT_AGAIN);
+            self.look_for_users();
+        }
+        self.look_at_drives(now);
         self.look_at_caps(now);
     }
 }

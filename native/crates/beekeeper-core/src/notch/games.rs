@@ -334,21 +334,29 @@ pub fn game_name(path: &str, product: Option<&str>) -> String {
 pub struct Playtime {
     name: String,
     since: Instant,
+    least: Duration,
     gpu: f32,
     cpu: f32,
 }
 
 impl Playtime {
     /// Shorter, it was only a start.
-    const LEAST: Duration = Duration::from_secs(180);
+    pub const LEAST: Duration = Duration::from_secs(180);
 
     pub fn new(name: String, now: Instant) -> Playtime {
         Playtime {
             name,
             since: now,
+            least: Self::LEAST,
             gpu: 0.0,
             cpu: 0.0,
         }
+    }
+
+    /// Counts a game from `least` on instead.
+    pub fn at_least(mut self, least: Duration) -> Playtime {
+        self.least = least;
+        self
     }
 
     pub fn sample(&mut self, gpu: Option<f32>, cpu: Option<f32>) {
@@ -363,7 +371,7 @@ impl Playtime {
     /// `end`, with the temperatures in the units asked for.
     pub fn end_with(self, now: Instant, fahrenheit: bool) -> Option<Alert> {
         let played = now.duration_since(self.since);
-        if played < Self::LEAST {
+        if played < self.least {
             return None;
         }
         let said = |most: f32| {
@@ -462,7 +470,7 @@ impl Heat {
             if alarm.sample(temp, limit, now) {
                 let title = format!("{name} at {:.0}°", degrees(temp, rules.fahrenheit));
                 let limit = degrees(f32::from(limit), rules.fahrenheit);
-                let detail = format!("Over your {limit:.0}° limit");
+                let detail = format!("Above your limit of {limit:.0}°");
                 let mut alert = Alert::new(kind, "thermometer-hot", title, detail);
                 alert.seconds *= rules.length.factor();
                 alerts.push(alert.opening(Open::System));
@@ -570,7 +578,7 @@ mod tests {
         let hot = (0..3).flat_map(|s| heat.sample(&rules, Some(90.0), None, ms(t, s * 1000)));
         let hot: Vec<Alert> = hot.collect();
         assert_eq!(hot[0].title, "GPU at 194°");
-        assert_eq!(hot[0].detail, "Over your 185° limit");
+        assert_eq!(hot[0].detail, "Above your limit of 185°");
         assert!((hot[0].seconds - 8.0 * 0.65).abs() < 1e-3);
         let mut played = Playtime::new("Game".into(), t);
         played.sample(Some(70.0), None);

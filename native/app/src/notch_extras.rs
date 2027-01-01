@@ -1,6 +1,7 @@
 //! What the glass notch shows beyond the voice and the panel, and what its clicks on them do: Windows notifications,
 //! the shelf, the clipboard history, live alerts and games (`beekeeper_core::notch`, `beekeeper_platform::notch`). The
-//! glass draws them; it hides in full screen itself, so games only add their alerts and hold back the passing ones.
+//! glass draws them; it hides in full screen itself, so games only add their alerts, hold back the passing ones and
+//! keep a game's screen from being captured.
 
 use std::collections::HashMap;
 use std::io::Write as _;
@@ -18,12 +19,12 @@ use beekeeper_core::notch::agents::{Bubble, ChoiceKind, Question, State};
 use beekeeper_core::notch::alerts::{self, Alert, Length, Open, Queue, Room, Wanted};
 use beekeeper_core::notch::clipboard::{Content, Entry};
 use beekeeper_core::notch::games::{Order, Rules};
-use beekeeper_core::notch::keys::{self, Key};
+use beekeeper_core::notch::keys::{self, Key, Show};
 use beekeeper_core::notch::notifications::{
     self, Activation, Center, Notification, Rules as ToastRules, Toast,
 };
 use beekeeper_core::notch::shelf::{self, Shelf};
-use beekeeper_core::panel::{Page as Data, Snapshot};
+use beekeeper_core::panel::{Page as Data, Sensors, Snapshot};
 use beekeeper_notch::{Notch, view};
 use beekeeper_platform::SystemPlatform;
 use beekeeper_platform::notch as system;
@@ -45,6 +46,10 @@ const FAILED_RED: [u8; 3] = [255, 132, 122];
 const PREVIEW: Duration = Duration::from_millis(1600);
 /// A web view's microphone stays its own this long after it stops recording.
 const CLOSING: Duration = Duration::from_secs(3);
+/// The files of the app's data that keep the last version seen, the one being installed, and the newest update said.
+const VERSION: &str = "notch-version.txt";
+const UPDATING: &str = "notch-updating.txt";
+const UPDATE_SAID: &str = "notch-update.txt";
 
 struct Extras {
     app: AppHandle,
@@ -66,6 +71,8 @@ struct Extras {
     agent_settings: Mutex<(Options, Length)>,
     /// A game fills the screen: toasts wait in the list (LiquidNotch drops them over games).
     gaming: AtomicBool,
+    /// A game fills the screen, also while the notch is called over it: the glass captures nothing of it then.
+    game: AtomicBool,
     /// The notch's shortcuts as registered now.
     keys: Mutex<Vec<(Key, Accelerator)>>,
     /// Something fills the screen: the shortcut that calls the notch is on.
@@ -134,6 +141,7 @@ pub fn start(app: &AppHandle, notch: &'static Notch) {
         confirming: AtomicBool::new(false),
         agent_settings: Mutex::default(),
         gaming: AtomicBool::new(false),
+        game: AtomicBool::new(false),
         keys: Mutex::default(),
         full_screen: AtomicBool::new(false),
         bubbles: Mutex::new(None),
@@ -191,20 +199,55 @@ fn answer_commands(platform: &SystemPlatform) {
             .is_some_and(|extras| ask_agents(extras, AgentAsk::Answer(choice.to_string())))
     });
     platform.alerts_with(|alert| {
-        // While notifications are read, the update's own Windows notification drops from the notch already.
-        let toasted = alert.kind == beekeeper_core::notch::alerts::Kind::UpdateReady
-            && EXTRAS
-                .get()
-                .is_some_and(|extras| lock(&extras.notifications).watcher.is_some());
-        if !toasted {
-            push_alert(alert);
+        let Some(extras) = EXTRAS.get() else { return };
+        // While notifications are read, the update's own Windows notification drops from the notch already. Each
+        // version is said once (LiquidNotch's).
+        if alert.kind == beekeeper_core::notch::alerts::Kind::UpdateReady
+            && (lock(&extras.notifications).watcher.is_some() || said(extras, &alert.title))
+        {
+            return;
         }
+        push_own(alert);
     });
 }
 
-/// "Updated to X · See what's new", once after an update.
+/// Whether the drop-down of the update `title` showed before.
+fn said(extras: &Extras, title: &str) -> bool {
+    let data = extras.app.path().app_data_dir().unwrap_or_default();
+    std::fs::read_to_string(data.join(UPDATE_SAID)).is_ok_and(|said| said == title)
+}
+
+fn keep_said(extras: &Extras, title: &str) {
+    write_data(&extras.app, UPDATE_SAID, title);
+}
+
+fn write_data(app: &AppHandle, name: &str, text: &str) {
+    let data = app.path().app_data_dir().unwrap_or_default();
+    if let Err(error) =
+        std::fs::create_dir_all(&data).and_then(|()| std::fs::write(data.join(name), text))
+    {
+        eprintln!("{name} could not be kept: {error}");
+    }
+}
+
+/// An installer of `version` runs: at the next start the notch says if it did not take.
+pub fn updating(app: &AppHandle, version: &str) {
+    write_data(app, UPDATING, version);
+}
+
+/// "Updated to X · Click to see what's new" once after an update, or "X didn't start" when an update did not take.
 fn say_updated(data: &Path, version: &str) {
-    let file = data.join("notch-version.txt");
+    let updating = data.join(UPDATING);
+    if let Ok(wanted) = std::fs::read_to_string(&updating) {
+        if let Err(error) = std::fs::remove_file(&updating) {
+            eprintln!("{UPDATING} could not be removed: {error}");
+        }
+        let wanted = wanted.trim();
+        if !wanted.is_empty() && wanted != version {
+            push_own(Alert::update_failed(wanted));
+        }
+    }
+    let file = data.join(VERSION);
     let before = std::fs::read_to_string(&file).ok();
     if before.as_deref() == Some(version) {
         return;
@@ -214,7 +257,7 @@ fn say_updated(data: &Path, version: &str) {
         eprintln!("The version could not be kept: {error}");
     }
     if before.is_some() {
-        push_alert(Alert::updated(version));
+        push_own(Alert::updated(version));
     }
 }
 
@@ -251,7 +294,7 @@ pub fn settings_changed(settings: &Value) {
     // Do not disturb as saved; the panel's live switch follows in `panel`.
     if let Some(quiet) = notch["quiet"].as_bool() {
         lock(&extras.room).quiet = quiet;
-        extras.woken.notify_one();
+        wake(extras);
     }
     watch_notifications(extras, notifications::enabled(settings));
     let wanted = Wanted::of(notch);
@@ -287,6 +330,7 @@ pub fn settings_changed(settings: &Value) {
                 system::games::Told::Alert(alert) => push_alert(alert),
                 // The glass hides and comes back by itself; only what may drop changes.
                 system::games::Told::Order(order) => set_full_screen(order),
+                system::games::Told::Game(game) => set_game(game),
             })
             .inspect_err(|error| eprintln!("Games mode could not be started: {error}"))
             .ok()
@@ -294,10 +338,30 @@ pub fn settings_changed(settings: &Value) {
         }
     }
     drop(games);
+    // The app has just given the glass its settings; over a game they change.
+    if extras.game.load(Ordering::Relaxed) {
+        configure(extras, settings);
+    }
     *lock(&extras.agent_settings) = (Options::of(notch), Length::of(notch));
     watch_agents(extras, notch["agents"] == true);
     register_keys(extras, settings.clone());
     preview_size(extras, notch);
+}
+
+/// The glass's settings, over a game with no capture of the screen and no call from the top edge.
+fn configure(extras: &Extras, settings: &Value) {
+    let mut config = view::Config::from_settings(&settings["notch"]);
+    if extras.game.load(Ordering::Relaxed) {
+        (config.live_glass, config.call_from_edge) = (false, false);
+    }
+    extras.notch.config(config);
+}
+
+/// A game fills the screen, or no longer.
+fn set_game(game: bool) {
+    let Some(extras) = EXTRAS.get() else { return };
+    extras.game.store(game, Ordering::Relaxed);
+    configure(extras, &extras.app.state::<Shell>().settings());
 }
 
 /// As the panel's size is changed, it shows for a moment, as LiquidNotch previews it.
@@ -318,24 +382,31 @@ fn preview_size(extras: &'static Extras, notch: &Value) {
     });
 }
 
-/// Each snapshot of the panel: the song for its alert, and the temperatures for the alarms and the game summary.
+/// Each snapshot of the panel: the song for its alert, do not disturb, and the temperatures where it has them.
 #[allow(dead_code)] // The panel's providers call it.
 pub fn panel(snapshot: &Snapshot) {
     let Some(extras) = EXTRAS.get() else { return };
     if let Some(controls) = &snapshot.controls {
         // Do not disturb (the panel's switch): only the urgent alerts drop.
         lock(&extras.room).quiet = controls.do_not_disturb;
-        extras.woken.notify_one();
+        wake(extras);
     }
     if let Some(media) = &snapshot.media
         && let Some(alerts) = lock(&extras.alerts).as_ref()
     {
         alerts.media(media.playing, &media.title, &media.artist, &media.app);
     }
-    if let Some(sampled) = &snapshot.system
-        && let Some(games) = lock(&extras.games).as_ref()
-    {
-        let sensors = &sampled.sensors;
+    if let Some(system) = &snapshot.system {
+        sensors(&system.sensors);
+    }
+}
+
+/// The temperatures of each sample of the PC, for the alarms and the game summary, also with the panel closed while
+/// `wants_temperatures`.
+#[allow(dead_code)] // The panel's providers call it.
+pub fn sensors(sensors: &Sensors) {
+    let Some(extras) = EXTRAS.get() else { return };
+    if let Some(games) = lock(&extras.games).as_ref() {
         let gpu = sensors.gpu.as_ref().map(|gpu| gpu.temp_c);
         games.temperatures(gpu, sensors.cpu_temp_c);
     }
@@ -355,10 +426,16 @@ pub fn wants_temperatures() -> bool {
 fn showing(open: bool) {
     let Some(extras) = EXTRAS.get() else { return };
     lock(&extras.room).panel_open = open;
-    extras.woken.notify_one();
+    wake(extras);
     if let Some(games) = lock(&extras.games).as_ref() {
         games.busy(open);
     }
+}
+
+/// Tells the queue's thread that the room changed, under the queue's lock so that it is not missed.
+fn wake(extras: &Extras) {
+    let _queue = lock(&extras.queue);
+    extras.woken.notify_one();
 }
 
 /// A click or a drop on the glass: none back when it was about these.
@@ -378,7 +455,7 @@ pub fn heard(app: &AppHandle, event: view::Event) -> Option<view::Event> {
                 center.clear();
             });
             if cleared > 0 {
-                push_alert(Alert::cleared(
+                push_own(Alert::cleared(
                     Open::NotificationsBack,
                     "Notifications cleared",
                 ));
@@ -390,8 +467,9 @@ pub fn heard(app: &AppHandle, event: view::Event) -> Option<view::Event> {
                 ask_agents(extras, AgentAsk::Open(bubble));
             }
         }
-        view::Event::Alert(id) => {
-            let open = lock(&extras.queue).click(id);
+        view::Event::Alert(id) if lock(&extras.queue).gave(id) => {
+            let open = lock(&extras.queue).clicked(id);
+            wake(extras);
             match open {
                 Some(Open::Controls) => {
                     extras.notch.open(Some(view::Page::Data(Data::Controls)));
@@ -400,8 +478,8 @@ pub fn heard(app: &AppHandle, event: view::Event) -> Option<view::Event> {
                 Some(Open::Home) => extras.notch.open(Some(view::Page::Data(Data::Home))),
                 Some(Open::Clipboard) => extras.notch.open(Some(view::Page::Clipboard)),
                 Some(Open::Update) => open_settings(app, "about"),
-                // The song's player is brought forward by the panel; here its page opens.
-                Some(Open::Player) => extras.notch.open(Some(view::Page::Data(Data::Media))),
+                // The song's player comes forward, on its own browser tab (the panel's providers).
+                Some(Open::Player) => crate::notch::open_player(),
                 Some(Open::ShelfBack) => {
                     extras.shelf.restore();
                 }
@@ -429,7 +507,7 @@ pub fn heard(app: &AppHandle, event: view::Event) -> Option<view::Event> {
             let cleared = extras.shelf.items().len();
             extras.shelf.clear();
             if cleared > 0 {
-                push_alert(Alert::cleared(Open::ShelfBack, "Shelf cleared"));
+                push_own(Alert::cleared(Open::ShelfBack, "Shelf cleared"));
             }
         }
         view::Event::Dropped(paths) => {
@@ -547,7 +625,7 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
             }
             Ok(AgentAsk::Go) => {
                 if !watcher.go() {
-                    no_agent_waits(extras, length);
+                    toast(extras.notch, "No agent is waiting for you", length);
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -592,16 +670,6 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
 /// The glass's name for an agent's logo.
 fn logo(key: &str) -> String {
     format!("logo:{}", if key == "codex" { "openai" } else { key })
-}
-
-fn no_agent_waits(extras: &Extras, length: Length) {
-    extras.notch.alert(view::Alert {
-        icon: "check!".into(),
-        title: "No agent is waiting for you".into(),
-        accent: DONE_GREEN,
-        seconds: 2.1 * length.factor(),
-        ..view::Alert::default()
-    });
 }
 
 /// A no goes at once; a yes is asked once more in a window of the system, on a thread of its own so that the agents
@@ -928,6 +996,24 @@ fn push_alert(alert: Alert) {
     extras.woken.notify_one();
 }
 
+/// A drop-down of the app's own stays as long as the others (Short, Normal, Long).
+fn push_own(mut alert: Alert) {
+    let Some(extras) = EXTRAS.get() else { return };
+    alert.seconds *= Length::of(&extras.app.state::<Shell>().settings()["notch"]).factor();
+    push_alert(alert);
+}
+
+/// A few words with a green check for 2.1 s, as LiquidNotch's toasts.
+fn toast(notch: &Notch, title: &str, length: Length) {
+    notch.alert(view::Alert {
+        icon: "check-circle".into(),
+        title: title.into(),
+        accent: [140, 224, 186],
+        seconds: 2.1 * length.factor(),
+        ..view::Alert::default()
+    });
+}
+
 /// Only the passing alerts care about a full screen; the toasts also about a game.
 fn set_full_screen(order: Order) {
     let Some(extras) = EXTRAS.get() else { return };
@@ -937,7 +1023,7 @@ fn set_full_screen(order: Order) {
     };
     lock(&extras.room).full_screen = full;
     extras.gaming.store(game, Ordering::Relaxed);
-    extras.woken.notify_one();
+    wake(extras);
     // The call's key stays on while the notch is called, so that it can send it away again.
     let keyed = match order {
         Order::Hide { .. } => true,
@@ -1021,28 +1107,39 @@ fn key_pressed(app: &AppHandle, pressed: &Shortcut) {
         })
         .map(|&(key, _)| key);
     match key {
-        Some(Key::Panel) => extras.notch.toggle(None),
-        Some(Key::Notifications) => extras.notch.toggle(Some(view::Page::Notifications)),
         Some(Key::CopyText) => crate::circle::copy_from_screen(app),
         Some(Key::Microphone) => toggle_microphone(extras),
         Some(Key::Agents) => {
             if !ask_agents(extras, AgentAsk::Go) {
-                no_agent_waits(extras, lock(&extras.agent_settings).1);
+                let length = lock(&extras.agent_settings).1;
+                toast(extras.notch, "No agent is waiting for you", length);
             }
         }
-        Some(Key::Call) => {
-            if let Some(games) = lock(&extras.games).as_ref() {
-                games.call();
-            }
-            // Over a game, an agent that asks comes first.
-            let asking = lock(&extras.bubbles)
-                .iter()
-                .flatten()
-                .any(|bubble| bubble.question.is_some());
-            extras.notch.toggle(asking.then_some(view::Page::Agents));
-        }
+        Some(key) => panel_key(extras, key),
         None => {}
     }
+}
+
+/// The panel's, the notifications' and the call's shortcuts (`keys::press`).
+fn panel_key(extras: &Extras, key: Key) {
+    let asking = lock(&extras.bubbles)
+        .iter()
+        .flatten()
+        .any(|bubble| bubble.question.is_some());
+    let full_screen = extras.full_screen.load(Ordering::Relaxed);
+    let Some(press) = keys::press(key, full_screen, asking) else {
+        return;
+    };
+    if press.call
+        && let Some(games) = lock(&extras.games).as_ref()
+    {
+        games.call();
+    }
+    extras.notch.toggle(match press.show {
+        Show::Panel => None,
+        Show::Notifications => Some(view::Page::Notifications),
+        Show::Request => Some(view::Page::Agents),
+    });
 }
 
 /// The microphone's key, in games too; the live alert says what it did, unless it is off.
@@ -1051,7 +1148,7 @@ fn toggle_microphone(extras: &'static Extras) {
         let muted = system::alerts::toggle_microphone();
         let wanted = Wanted::of(&extras.app.state::<Shell>().settings()["notch"]);
         let (icon, title, kind) = match muted {
-            None => ("microphone-slash", "No microphone", view::AlertKind::Other),
+            None => return toast(extras.notch, "No microphone", wanted.length),
             Some(_) if wanted.alerts && wanted.keys => return,
             Some(true) => (
                 "microphone-slash",
@@ -1079,6 +1176,9 @@ fn pump() {
         let room = *lock(&extras.room);
         if let Some(alert) = queue.next(room, Instant::now()) {
             drop(queue);
+            if alert.kind == beekeeper_core::notch::alerts::Kind::UpdateReady {
+                keep_said(extras, &alert.title);
+            }
             // A screenshot's alert shows it.
             let picture = match &alert.open {
                 Some(Open::Picture(path)) => system::alerts::preview(path),

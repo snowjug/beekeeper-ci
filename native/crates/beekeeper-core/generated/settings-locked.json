@@ -203,7 +203,7 @@
     "alertDownloads": true,
     "alertPrivacy": true,
     "alertScreenshots": true,
-    "alertBattery": true,
+    "alertBattery": false,
     "alertKeys": true,
     "alertGreeting": true,
     "playtime": true,

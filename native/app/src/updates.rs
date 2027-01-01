@@ -302,7 +302,10 @@ pub fn install(app: &AppHandle) {
         || app.state::<Desk>().save(),
         // Only its progress is shown, the shortcuts are kept and the app starts again.
         || match Command::new(&target).args(["/P", "/R", "/UPDATE"]).spawn() {
-            Ok(_) => true,
+            Ok(_) => {
+                crate::notch::updating(app, &installer.version);
+                true
+            }
             Err(error) => {
                 eprintln!("The update could not be started: {error}");
                 false
