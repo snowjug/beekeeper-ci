@@ -263,7 +263,7 @@ mod tests {
         assert_eq!(log_of(Tool::Copilot, "../../x", "", None, Path::new("/c")), None);
         assert_eq!(codex_chat(Tool::Codex, "019b-a1").as_deref(), Some("codex://threads/019b-a1"));
         assert_eq!(codex_chat(Tool::Codex, "a/../b"), None);
-        let t3 = |vars: &'static [(&str, &str)]| {
+        let t3 = |vars: &'static [(&'static str, &'static str)]| {
             from_t3_terminal(&move |n| vars.iter().find(|v| v.0 == n).map(|v| v.1.to_string()))
         };
         assert!(t3(&[("TERM_PROGRAM", "t3code")]));
