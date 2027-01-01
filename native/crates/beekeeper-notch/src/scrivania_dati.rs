@@ -452,7 +452,7 @@ fn wheel_works(registro: &Registro) -> bool {
 }
 
 fn home(notch: &Notch, registro: &Registro, report: &mut Report) {
-    settings(notch, |c| c.pages.agents = true);
+    settings(notch, |c| c.pages.agents = false);
     notch.usage(vec![usage("Claude", 44.0, true)]);
     let picks = [Pick::Ram, Pick::Weather, Pick::Date];
     let mut cards = cards_of(&picks, &sensors(), Weather::Known(&SKY));
@@ -1898,7 +1898,8 @@ fn huds(notch: &Notch, report: &mut Report) {
 }
 
 fn agents(notch: &Notch, registro: &Registro, report: &mut Report) {
-    settings(notch, |c| c.pages.agents = true);
+    // Without the terminal agents' hooks, as by default
+    settings(notch, |c| c.pages.agents = false);
     notch.usage(Vec::new());
     // Open, the tab keeps its place even with nothing to show: look from Home
     let shown =
