@@ -269,6 +269,7 @@ fn preview_size(extras: &'static Extras, notch: &Value) {
 }
 
 /// Each snapshot of the panel: the song for its alert, and the temperatures for the alarms and the game summary.
+#[allow(dead_code)] // The panel's providers call it.
 pub fn panel(snapshot: &Snapshot) {
     let Some(extras) = EXTRAS.get() else { return };
     if let Some(controls) = &snapshot.controls {
@@ -291,6 +292,7 @@ pub fn panel(snapshot: &Snapshot) {
 }
 
 /// Whether the snapshots should hold the temperatures even with the panel closed.
+#[allow(dead_code)] // The panel's providers call it.
 pub fn wants_temperatures() -> bool {
     EXTRAS.get().is_some_and(|extras| {
         lock(&extras.games)
@@ -392,6 +394,7 @@ pub fn heard(app: &AppHandle, event: view::Event) -> Option<view::Event> {
             let shelf = extras.shelf.clone();
             tauri::async_runtime::spawn_blocking(move || shelf.prune());
         }
+        view::Event::Opened(_) => {}
         view::Event::CopyText => crate::circle::copy_from_screen(app),
         view::Event::Settings => open_settings(app, "notch"),
         other => return Some(other),

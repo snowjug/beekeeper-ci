@@ -32,7 +32,9 @@ mod glass {
 
     impl Panel for NoPanel {
         fn act(&self, _: Action) {}
-        fn showing(&self, _: Option<Page>) {}
+        fn showing(&self, page: Option<Page>) {
+            crate::notch_extras::showing(page.is_some());
+        }
     }
 
     /// The app's bar is shown in the glass unless the settings switch it off (`BEEKEEPER_NOTCH=0` too, for tests).
@@ -51,7 +53,15 @@ mod glass {
         match beekeeper_notch::start(Arc::new(NoPanel), events) {
             Ok(notch) => {
                 notch.config(view::Config::from_settings(&settings["notch"]));
-                let _ = GLASS.set(notch);
+                if GLASS.set(notch).is_ok()
+                    && let Some(notch) = GLASS.get()
+                {
+                    // Notifications, shelf, clipboard, alerts, games and agents; off this thread, as they read the disk.
+                    let app = app.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        crate::notch_extras::start(&app, notch);
+                    });
+                }
             }
             Err(error) => eprintln!("The notch could not be shown, so the bar is: {error}"),
         }
@@ -60,6 +70,7 @@ mod glass {
     pub fn settings_changed(settings: &Value) {
         if let Some(notch) = GLASS.get() {
             notch.config(view::Config::from_settings(&settings["notch"]));
+            crate::notch_extras::settings_changed(settings);
         }
     }
 
@@ -79,6 +90,10 @@ mod glass {
     }
 
     fn heard(app: &AppHandle, event: view::Event) {
+        // What is on the extras (a notification, the shelf, a clip, an agent, a drop) is theirs.
+        let Some(event) = crate::notch_extras::heard(app, event) else {
+            return;
+        };
         match event {
             view::Event::Button(id) => act(app, json!({ "type": "button", "id": id })),
             view::Event::Cancel => act(app, json!({ "type": "cancel" })),
@@ -95,7 +110,6 @@ mod glass {
             view::Event::Broken => uncloak(app),
             view::Event::Restart => app.restart(),
             view::Event::Quit => app.exit(0),
-            // Notifications, shelf, clipboard, agents and screen text are the notch's extras, plugged in with them.
             other => eprintln!("The notch asked for what is not built yet: {other:?}"),
         }
     }
