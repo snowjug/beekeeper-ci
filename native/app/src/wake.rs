@@ -12,7 +12,7 @@ use beekeeper_core::listener::{WakeProblem, WakeReport, keep_listening};
 use beekeeper_core::wake;
 use beekeeper_core::wake_model::{ModelDownload, WAKE_MODEL};
 use beekeeper_platform::Https;
-use beekeeper_speech::model::{self, unpacked_or_fetched};
+use beekeeper_speech::model::{self, unpacked, unpacked_or_fetched};
 use beekeeper_speech::vosk::{LIBRARY_NAME, Model, Vosk};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
@@ -37,6 +37,8 @@ struct Listener {
 pub struct Wake {
     current: Mutex<Option<Listener>>,
     model: Arc<ModelDownload>,
+    /// The model once loaded, which the bar's listening uses too; held while it loads, so that it is loaded once.
+    loaded: Mutex<Option<Model>>,
     /// The last that was said of the listener, for a page that opens after.
     said: Mutex<Option<Value>>,
 }
@@ -67,8 +69,28 @@ impl Wake {
         Self {
             current: Mutex::new(None),
             model: Arc::new(model),
+            loaded: Mutex::new(None),
             said: Mutex::new(None),
         }
+    }
+
+    /// The model, where it is loaded: nothing waits for it.
+    pub fn loaded(&self) -> Option<Model> {
+        self.loaded.try_lock().ok()?.clone()
+    }
+
+    /// The model, loaded from `folder` unless it is there already.
+    fn load(
+        &self,
+        folder: impl FnOnce() -> Result<PathBuf, (WakeProblem, String)>,
+    ) -> Result<Model, (WakeProblem, String)> {
+        let mut loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(model) = &*loaded {
+            return Ok(model.clone());
+        }
+        let model = load_model(&folder()?)?;
+        *loaded = Some(model.clone());
+        Ok(model)
     }
 
     fn current(&self) -> MutexGuard<'_, Option<Listener>> {
@@ -149,6 +171,7 @@ impl Wake {
             let _unpacking = model::lock();
             self.model.remove()
         };
+        *self.loaded.lock().unwrap_or_else(PoisonError::into_inner) = None;
         self.apply(app, &app.state::<Shell>().settings());
         removed.map_err(|error| format!("The model could not be removed: {}", error.kind()))?;
         Ok(self.model.status())
@@ -194,9 +217,8 @@ fn report_status(app: &AppHandle, state: &str, message: Option<&str>) {
     }
 }
 
-/// libvosk (beside the program, or BEEKEEPER_VOSK_LIB) and the model (BEEKEEPER_VOSK_MODEL, or the app's or the
-/// Electron app's download unpacked into this app's data).
-fn model_of(app: &AppHandle) -> Result<Model, (WakeProblem, String)> {
+/// libvosk (beside the program, or BEEKEEPER_VOSK_LIB) with the model of `folder`.
+fn load_model(folder: &Path) -> Result<Model, (WakeProblem, String)> {
     let no_library = |why: String| (WakeProblem::Library, why);
     let library = match std::env::var_os("BEEKEEPER_VOSK_LIB") {
         Some(path) => PathBuf::from(path),
@@ -205,17 +227,34 @@ fn model_of(app: &AppHandle) -> Result<Model, (WakeProblem, String)> {
             .with_file_name(LIBRARY_NAME),
     };
     let vosk = Vosk::load(&library).map_err(|error| no_library(error.to_string()))?;
-    let no_model = |why: String| (WakeProblem::Model, why);
-    let folder = match std::env::var_os("BEEKEEPER_VOSK_MODEL") {
-        Some(path) => PathBuf::from(path),
-        None => {
-            let download = &app.state::<Wake>().model;
-            unpacked_or_fetched(&WAKE_MODEL, download)
-                .map_err(|error| no_model(error.to_string()))?
-        }
-    };
-    vosk.model(&folder)
-        .map_err(|error| no_model(error.to_string()))
+    vosk.model(folder)
+        .map_err(|error| (WakeProblem::Model, error.to_string()))
+}
+
+/// The wake word's model: BEEKEEPER_VOSK_MODEL, or the app's or the Electron app's download unpacked into this app's
+/// data, and downloaded where there is none.
+fn model_of(app: &AppHandle) -> Result<Model, (WakeProblem, String)> {
+    let wake = app.state::<Wake>();
+    wake.load(|| match std::env::var_os("BEEKEEPER_VOSK_MODEL") {
+        Some(path) => Ok(PathBuf::from(path)),
+        None => unpacked_or_fetched(&WAKE_MODEL, &wake.model)
+            .map_err(|error| (WakeProblem::Model, error.to_string())),
+    })
+}
+
+/// Loads the model, where it is there, for the bar to show the words of what is said as they come: nothing is downloaded
+/// for that.
+pub fn load_for_preview(app: &AppHandle) {
+    let wake = app.state::<Wake>();
+    let loaded = wake.load(|| match std::env::var_os("BEEKEEPER_VOSK_MODEL") {
+        Some(path) => Ok(PathBuf::from(path)),
+        None => unpacked(&WAKE_MODEL, &wake.model.archive(), wake.model.own())
+            .map_err(|error| (WakeProblem::Model, error.to_string())),
+    });
+    // Without it, the words come as the recogniser reads them.
+    if let Err((problem @ WakeProblem::Library, why)) = loaded {
+        eprintln!("{}: {why}", problem.message());
+    }
 }
 
 fn listen(app: &AppHandle, phrase: &str, stop: &Arc<AtomicBool>) {

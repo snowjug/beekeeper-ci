@@ -124,6 +124,46 @@ fn verdict(status: u16) -> KeyCheck {
     }
 }
 
+/// Posts to a cloud service with the user's key: https only, and no redirect is followed, so that the key goes to that
+/// address and nowhere else. The status, and at most `most` bytes of a successful answer; a refusal's is not read.
+pub fn post_cloud(
+    url: &str,
+    headers: &[(&'static str, String)],
+    body: &[u8],
+    timeout: Duration,
+    most: u64,
+) -> Result<(u16, Vec<u8>), FetchError> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .tls_config(tls())
+        .https_only(true)
+        .max_redirects(0)
+        .max_redirects_will_error(false)
+        .http_status_as_error(false)
+        .timeout_global(Some(timeout))
+        .build()
+        .into();
+    let failed = |error: Error| match error {
+        Error::Timeout(_) => FetchError::Timeout,
+        _ => FetchError::Network,
+    };
+    let mut request = agent.post(url);
+    for (name, value) in headers {
+        request = request.header(*name, value.as_str());
+    }
+    let mut response = request.send(body).map_err(failed)?;
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Ok((status, Vec::new()));
+    }
+    let answer = response
+        .body_mut()
+        .with_config()
+        .limit(most)
+        .read_to_vec()
+        .map_err(failed)?;
+    Ok((status, answer))
+}
+
 /// The models of the Ollama at `address` (this PC), none where it doesn't run.
 pub fn ollama_models(address: &str) -> Vec<String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()

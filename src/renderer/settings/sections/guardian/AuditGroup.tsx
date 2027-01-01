@@ -4,6 +4,7 @@ import { Button } from '@renderer/components/Button';
 import { SettingRow, SettingsGroup, StatusPill } from '@renderer/components/forms';
 import { showToast } from '@renderer/components/Toast';
 import { formatBytes } from '@renderer/lib/format';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController } from '../../context';
 import { describeEntry, type EntryView } from '../../lib/audit';
 import { pluralize } from '../../lib/format';
@@ -63,7 +64,10 @@ export function AuditGroup() {
     // A clear that stopped may have taken part of the log: what was checked before is out of date, and the screen says
     // what the log says now.
     setVerification(null);
-    if (result !== undefined) showToast({ title: 'Audit log cleared', tone: 'success' });
+    // The Rust app answers 0 when its window was answered no.
+    if (result !== undefined && !(inNativeApp() && result.removed === 0)) {
+      showToast({ title: 'Audit log cleared', tone: 'success' });
+    }
     await load();
   };
 
@@ -76,7 +80,9 @@ export function AuditGroup() {
       more="Every entry carries the hash of the one before it, so changing, removing or adding an entry breaks the chain and “Check” says where. It stays on this PC (in the audit folder of your Beekeeper data), secrets are redacted, and clearing it deletes it for good."
     >
       <SettingRow
-        label="Record of what Beekeeper’s agents did"
+        label={
+          inNativeApp() ? 'Record of what Beekeeper did' : 'Record of what Beekeeper’s agents did'
+        }
         status={
           status === null ? undefined : status.healthy ? (
             <StatusPill tone="success">Intact at start</StatusPill>

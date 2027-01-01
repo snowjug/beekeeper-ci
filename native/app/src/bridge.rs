@@ -16,10 +16,13 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 use crate::ask;
 use crate::circle;
 use crate::clipboard_watch;
+use crate::cloud;
 use crate::desk::{self, Desk};
 use crate::dictation;
+use crate::doctor;
 use crate::focus_mode;
 use crate::glow;
+use crate::guardian_page;
 use crate::latency;
 use crate::listen;
 use crate::models::Models;
@@ -32,6 +35,7 @@ use crate::studio;
 use crate::updates;
 use crate::voice;
 use crate::wake::Wake;
+use crate::workflows_page;
 
 #[tauri::command]
 pub fn bridge_ready(app: AppHandle, window: WebviewWindow) {
@@ -137,6 +141,15 @@ pub async fn ipc_slow(
                 shell::set_shortcut(&app, id, accelerator)
             }
             "privacy:clearNotes" => app.state::<Desk>().clear_notes().map(|count| json!(count)),
+            "ai:setKey" => {
+                cloud::set_key(&app, &input)?;
+                Ok(shell::keys_changed(&app, window.label()))
+            }
+            "ai:clearKey" => {
+                cloud::clear_key(&app, &input)?;
+                Ok(shell::keys_changed(&app, window.label()))
+            }
+            "ai:test" => cloud::test(&app, &input),
             "focus:programs" => Ok(focus_mode::programs(&app)),
             "clipboard:status" => Ok(clipboard_watch::status(&app)),
             "clipboard:clear" => clipboard_watch::clear(&app, &input),
@@ -198,6 +211,13 @@ pub async fn ipc_slow(
             },
             "pin:action" => pins::act(&app, window.label(), &input, &pressed),
             name if name.starts_with("studio:") => studio::answer(&app, &channel, &input, pressed),
+            name if name.starts_with("doctor:") => doctor::answer(&app, &channel, &input),
+            "guardian:audit" | "guardian:verifyAudit" | "guardian:clearAudit" | "guardian:stop" => {
+                guardian_page::answer(&app, &channel, &input)
+            }
+            name if name.starts_with("workflows:") => {
+                workflows_page::answer(&app, &channel, &input)
+            }
             _ => ask::answer(&app, &channel, &input),
         }
     })
@@ -221,7 +241,7 @@ pub async fn speech_synthesize(
         // A voice asked for grants nothing by itself, as any text can be asked for: only the audio of an answer's voice
         // does, once it is made.
         let mut voicing = bar.then(|| shell.voicing());
-        let spoken = speech::synthesize(&app, &request);
+        let spoken = speech::synthesize(&app, &request, bar);
         if let (Some(voicing), Ok((_, true))) = (voicing.as_mut(), &spoken) {
             voicing.made();
         }
@@ -281,8 +301,14 @@ pub async fn speech_transcribe(
         ),
     };
     latency::reached("heard");
+    // Only the bar's recording may go to Azure Speech, as in the Electron app.
+    let bar = window.label() == shell::ASSISTANT;
     tauri::async_runtime::spawn_blocking(move || {
-        let text = speech::transcribe(&app, &samples, language);
+        let text = if bar {
+            speech::transcribe_bar(&app, &samples, language)
+        } else {
+            speech::transcribe(&app, &samples, language)
+        };
         latency::reached("recognized");
         text
     })
@@ -324,7 +350,7 @@ pub fn ipc(
             log_from_page(role, &input)?;
             Value::Null
         }
-        "settings:get" => settings::view_for(role, &shell.settings(), |_| false),
+        "settings:get" => shell::view_of(&app, role, &shell.settings()),
         "guardian:status" => json!({ "privateSession": shell.private() }),
         "guardian:setPrivate" => {
             let on = input["on"]
@@ -341,6 +367,9 @@ pub fn ipc(
             if was != on {
                 app.state::<Desk>().forget_shown_memories();
                 app.state::<Desk>().halt_workspaces();
+                doctor::private_changed(&app);
+                guardian_page::private_changed(&app, on);
+                workflows_page::changed(&app);
             }
             // The bar's lock and the settings' switch agree.
             let state = json!({ "privateSession": on });
@@ -458,7 +487,7 @@ pub fn ipc(
             };
             // Esc is the user's "stop": it ends whatever still runs for them.
             if reason == HideReason::Escape {
-                app.state::<Desk>().stop();
+                guardian_page::stop(&app, "esc");
             }
             shell::hide(app.app_handle(), reason);
             Value::Null

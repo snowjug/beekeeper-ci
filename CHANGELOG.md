@@ -8,6 +8,9 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **Rust app: Dashboard, Workflows, PC doctor and Guardian's audit log in Settings.** Saved workflows are listed, run,
+  renamed by their phrase, deleted, exported and imported; the PC doctor (off at first) checks this PC and changes
+  nothing; Guardian keeps a tamper-evident log of what models and workflows did and has a Stop button.
 - **A browser you name is the one that opens.** "Open youtube in brave", "play lofi on youtube in chrome",
   "search for cats in firefox" or "brave mein youtube kholo" go to Brave, Chrome, Edge or Firefox; something that is
   not a known site ("open amazon prime in brave") is searched there.

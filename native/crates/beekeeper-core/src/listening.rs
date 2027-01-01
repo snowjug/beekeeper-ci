@@ -3,6 +3,7 @@
 
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 
+use chrono::Utc;
 use serde_json::Value;
 
 use crate::apps::InstalledApp;
@@ -41,8 +42,11 @@ pub enum Event {
     Level(f32),
     /// The speaker went quiet: the last words are being read.
     Quiet,
-    /// All the words so far.
+    /// All the words so far, as the recogniser read them.
     Partial(String),
+    /// The words to show while they say more than those read so far, with the preview's after them. Nothing else is to
+    /// come of them: noise may be in them.
+    Preview(String),
     /// Words that already make a command: what can't do harm may be got ready.
     Likely(String),
     /// The words of the request, or of a phrase of a dictation.
@@ -379,6 +383,37 @@ fn destructive(words: &[String]) -> bool {
     })
 }
 
+/// What the command engine would close, cancel, delete, lock or put away on these words: the command and its slots.
+fn acts_for_good(text: &str) -> Option<(&'static str, Value)> {
+    let context = Context {
+        now: 0,
+        zone: &Utc,
+        heard: true,
+        turns: &[],
+    };
+    commands::natural::understand_naturally(text, &context)
+        .0
+        // What was read, without greetings, reasons and the like: a search for how to close things closes nothing.
+        .filter(|intent| !matches!(intent.id, "web-search" | "youtube"))
+        .filter(|intent| destructive(&words_of(&intent.input.text)))
+        .map(|intent| (intent.id, intent.slots))
+}
+
+/// Whether the second reading of what was said replaces the first: as `goes_on_from` says, but for what the words would
+/// do. A reading that no longer does anything for good is believed, as it may have heard the "not"; one that would, or
+/// would do something else, only where it goes on from the first.
+fn takes_second(first: &str, second: &str, only_goes_on: bool) -> bool {
+    match (acts_for_good(first), acts_for_good(second)) {
+        (Some(_), None) if !second.trim().is_empty() => true,
+        (was, Some(is))
+            if was.as_ref() != Some(&is) && !words_of(second).starts_with(&words_of(first)) =>
+        {
+            false
+        }
+        _ => goes_on_from(first, second, true, only_goes_on),
+    }
+}
+
 /// The words that two readings are compared by: without articles, but with "one" for an "a" or "an" that counts a unit
 /// ("a minute", "7 a m").
 fn compared(words: &[String]) -> Vec<String> {
@@ -399,6 +434,86 @@ fn compared(words: &[String]) -> Vec<String> {
 fn alike(word: &str, other: &str) -> bool {
     let long = |word: &str| word.chars().count() >= 4;
     long(word) && long(other) && word.chars().take(3).eq(other.chars().take(3))
+}
+
+/// What the small model makes of a cough or a chair: alone, it is not shown.
+const NOISE: &[&str] = &[
+    "a", "and", "huh", "hmm", "i", "it", "mm", "oh", "the", "uh", "um", "you",
+];
+
+/// The words to show while they are said: those read so far, and after them what `quick`, a rougher reading of the same
+/// audio that does not lag behind, has heard since.
+pub fn ahead(read: &str, quick: &str) -> String {
+    fn plain(text: &str) -> Vec<(&str, String)> {
+        text.split_whitespace()
+            .filter(|word| *word != "[unk]")
+            .map(|word| {
+                let plain = word
+                    .chars()
+                    .filter(|c| c.is_alphanumeric())
+                    .flat_map(char::to_lowercase)
+                    .collect::<String>();
+                (word, plain)
+            })
+            .filter(|(_, plain)| !plain.is_empty())
+            .collect()
+    }
+    let (read_words, quick_words) = (plain(read), plain(quick));
+    if read_words.is_empty() {
+        if quick_words
+            .iter()
+            .all(|(_, word)| NOISE.contains(&word.as_str()))
+        {
+            return read.to_string();
+        }
+        let said = quick_words
+            .iter()
+            .map(|(word, _)| *word)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut chars = said.chars();
+        return chars.next().map_or_else(String::new, |first| {
+            first.to_uppercase().chain(chars).collect()
+        });
+    }
+    let old: Vec<String> = read_words.iter().map(|(_, word)| word.clone()).collect();
+    let new: Vec<String> = quick_words.iter().map(|(_, word)| word.clone()).collect();
+    let places = places_in(&old, &new);
+    let (matched, mut next) = places
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(i, place)| place.map(|place| (i + 1, place + 1)))
+        .unwrap_or((0, 0));
+    // The words read after the last one that both heard are skipped in the quick reading by their letters: "youtube" may
+    // be "you tube" there.
+    let letters = |word: &String| word.chars().count();
+    let unmatched: usize = old[matched..].iter().map(letters).sum();
+    let mut skipped = 0;
+    while next < new.len() && skipped * 4 < unmatched * 3 {
+        skipped += letters(&new[next]);
+        next += 1;
+    }
+    if next >= new.len() {
+        return read.to_string();
+    }
+    let mut words: Vec<&str> = read_words.iter().map(|(word, _)| *word).collect();
+    // A word cut by the end of a chunk ("you" of "youtube"): the quick reading has it whole.
+    if matched < old.len()
+        && next > 0
+        && let (Some(cut), Some(whole)) = (old.last(), new.get(next - 1))
+        && whole != cut
+        && whole.starts_with(cut.as_str())
+        && let Some(last) = words.last_mut()
+    {
+        *last = quick_words[next - 1].0;
+    }
+    // "Open YouTube." goes on: its full stop goes.
+    if let Some(last) = words.last_mut() {
+        *last = last.trim_end_matches(['.', '?', '!', ',']);
+    }
+    words.extend(quick_words[next..].iter().map(|(word, _)| *word));
+    words.join(" ")
 }
 
 /// Where each word of `old` stands in `new`, for the most of them that stand there in the same order.
@@ -443,10 +558,15 @@ fn words_of(text: &str) -> Vec<String> {
 pub struct Listening<R> {
     mode: Mode,
     recognizer: R,
+    /// A quicker, rougher recogniser of the same audio, whose words are shown until the recogniser has them too.
+    preview: Option<Box<dyn Streaming>>,
+    quick: String,
     voice: Voice,
     words: String,
     /// The last words told: a re-read that has fewer of them for a moment is not told.
     told: String,
+    /// The words last shown, which the preview's may go on from.
+    shown: String,
     /// The audio of the utterance, or of a phrase of a dictation.
     audio: Vec<f32>,
     /// The recogniser was given silence: it takes no more audio unless the speech goes on.
@@ -471,9 +591,12 @@ impl<R: Streaming> Listening<R> {
         Listening {
             mode,
             recognizer,
+            preview: None,
+            quick: String::new(),
             voice: Voice::default(),
             words: String::new(),
             told: String::new(),
+            shown: String::new(),
             audio: Vec::new(),
             flushed: false,
             soft_ms: 0,
@@ -486,6 +609,12 @@ impl<R: Streaming> Listening<R> {
             elapsed_ms: 0,
             over: false,
         }
+    }
+
+    /// Shows the words of `preview` while the recogniser has not read them yet. They change nothing but what is shown.
+    pub fn previewed(mut self, preview: impl Streaming + 'static) -> Self {
+        self.preview = Some(Box::new(preview));
+        self
     }
 
     /// Whether it has ended: no more audio is wanted.
@@ -510,6 +639,9 @@ impl<R: Streaming> Listening<R> {
         events.push(Event::Level(level.min(1.0)));
         self.voice.push(level, ms);
         self.audio.extend_from_slice(samples);
+        if let Some(preview) = &mut self.preview {
+            self.quick = preview.accept(samples, rate);
+        }
         if !self.flushed {
             let words = self.recognizer.accept(samples, rate);
             self.heard(words, ms, &mut events);
@@ -555,6 +687,7 @@ impl<R: Streaming> Listening<R> {
             self.likely.clone_from(&self.words);
             events.push(Event::Likely(self.words.clone()));
         }
+        self.show_ahead(&mut events);
         self.ends(pace, rate, &mut events);
         events
     }
@@ -576,8 +709,23 @@ impl<R: Streaming> Listening<R> {
             self.stable_ms = 0;
             if !self.told.starts_with(&self.words) {
                 self.told.clone_from(&self.words);
+                self.shown.clone_from(&self.words);
                 events.push(Event::Partial(self.words.clone()));
             }
+            self.show_ahead(events);
+        }
+    }
+
+    /// Shows what the preview has heard after the words read so far, when it changes what is shown. Once flushed, all is
+    /// read.
+    fn show_ahead(&mut self, events: &mut Vec<Event>) {
+        if self.preview.is_none() || self.flushed {
+            return;
+        }
+        let shown = ahead(&self.words, &self.quick);
+        if shown != self.shown && !self.shown.starts_with(&shown) {
+            self.shown.clone_from(&shown);
+            events.push(Event::Preview(shown));
         }
     }
 
@@ -606,12 +754,11 @@ impl<R: Streaming> Listening<R> {
             self.heard(words, 0, events);
         }
         if let Some(flushed) = flushed
-            && !goes_on_from(
-                &flushed,
-                &self.words,
-                self.mode != Mode::Dictation,
-                only_goes_on,
-            )
+            && !match self.mode {
+                // A dictation only types the words.
+                Mode::Dictation => goes_on_from(&flushed, &self.words, false, only_goes_on),
+                _ => takes_second(&flushed, &self.words, only_goes_on),
+            }
         {
             self.words = flushed;
         }
@@ -691,9 +838,14 @@ impl<R: Streaming> Listening<R> {
                         events.push(Event::Final(std::mem::take(&mut self.words)));
                     }
                     self.recognizer.reset();
+                    if let Some(preview) = &mut self.preview {
+                        preview.reset();
+                    }
+                    self.quick.clear();
                     self.voice = Voice::default();
                     self.audio.clear();
                     self.told.clear();
+                    self.shown.clear();
                     self.flushed = false;
                 }
             }

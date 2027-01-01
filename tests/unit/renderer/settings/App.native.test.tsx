@@ -14,6 +14,9 @@ import {
 
 /** What the Rust app answers to the settings window (native/app/src/bridge.rs and ask.rs). */
 const ANSWERED = new Set([
+  'ai:clearKey',
+  'ai:setKey',
+  'ai:test',
   'app:copyText',
   'app:info',
   'app:log',
@@ -21,8 +24,20 @@ const ANSWERED = new Set([
   'assistant:clearHistory',
   'assistant:history',
   'capture:start',
+  'doctor:check',
+  'doctor:checkUnderWay',
+  'doctor:forgetMemory',
+  'doctor:history',
+  'doctor:live',
+  'doctor:memory',
+  'doctor:pendingCheck',
+  'doctor:removeHistory',
+  'guardian:audit',
+  'guardian:clearAudit',
   'guardian:setPrivate',
   'guardian:status',
+  'guardian:stop',
+  'guardian:verifyAudit',
   'hotkeys:set',
   'hotkeys:status',
   'llm:act',
@@ -52,6 +67,7 @@ const ANSWERED = new Set([
   'voice:modelRemove',
   'voice:modelStatus',
   'window:openOnboarding',
+  'workflows:view',
 ]);
 
 const heading = (name: string) => screen.findByRole('heading', { level: 1, name });
@@ -70,8 +86,43 @@ const SMART: LlmStatus = {
 /** The Rust app's answers that the default fake of the pages does not give. */
 const RUST: Handlers = {
   'assistant:history': () => ({ entries: [], total: 3 }),
+  'doctor:memory': () => ({ state: 'off', problems: [], helped: [] }),
+  'guardian:audit': () => ({
+    entries: [],
+    status: {
+      entries: 0,
+      files: 0,
+      bytes: 0,
+      lastSeq: 0,
+      lastAt: null,
+      healthy: true,
+      problem: null,
+    },
+  }),
   'guardian:status': () => ({ privateSession: false }),
   'llm:status': () => SMART,
+  'workflows:view': () => ({
+    state: 'ready',
+    enabled: false,
+    private: false,
+    dropped: 0,
+    revision: 0,
+    workflows: [],
+    history: {
+      state: 'ready',
+      enabled: false,
+      dropped: 0,
+      total: 0,
+      runs: [],
+      trouble: [],
+      stamp: 'ready|0|0|',
+    },
+    confirming: false,
+    drafting: false,
+    puttingBack: false,
+    offersPaused: false,
+    recording: null,
+  }),
 };
 
 describe('the settings window of the Rust app', () => {
@@ -89,6 +140,7 @@ describe('the settings window of the Rust app', () => {
     renderWithController(<App />, h.controller);
     await heading('General');
     expect(tabNames()).toEqual([
+      'Dashboard',
       'General',
       'Voice',
       'Hotkeys',
@@ -98,12 +150,15 @@ describe('the settings window of the Rust app', () => {
       'Tools',
       'AI',
       'Memory',
+      'Workflows',
       'Privacy',
+      'Doctor',
       'Guardian',
       'Updates',
       'About',
     ]);
     for (const [page, title] of [
+      ['Dashboard', 'Dashboard'],
       ['Voice', 'Voice'],
       ['Hotkeys', 'Hotkeys'],
       ['Circle to Search', 'Circle to Search'],
@@ -112,7 +167,9 @@ describe('the settings window of the Rust app', () => {
       ['Tools', 'Everyday tools'],
       ['AI', 'AI (optional)'],
       ['Memory', 'Memory'],
+      ['Workflows', 'Workflows'],
       ['Privacy', 'Privacy'],
+      ['Doctor', 'PC doctor'],
       ['Guardian', 'Guardian'],
       ['Updates', 'Updates'],
       ['About', 'About'],
@@ -131,7 +188,7 @@ describe('the settings window of the Rust app', () => {
     h.emit('settings:navigate', { section: 'voice' });
     expect(await heading('Voice')).toBeInTheDocument();
     // Every page is opened in turn: more than the usual time on a busy machine.
-  }, 20_000);
+  }, 40_000);
 
   it('sets up the smart answers in one step: the model on this PC, or a key', async () => {
     const user = userEvent.setup();

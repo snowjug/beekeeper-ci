@@ -69,10 +69,10 @@ export function MicrophoneScreen({ direction, mic, bridge }: MicrophoneScreenPro
           Let’s try your <span className="bk-brand-text">microphone</span>
         </>
       }
-      // The Rust app has neither Azure speech nor live conversations.
+      // The Rust app has no live conversations.
       description={
         inNativeApp()
-          ? 'Your audio never leaves this PC.'
+          ? 'Your audio never leaves this PC unless you enable Azure speech.'
           : 'Your audio never leaves this PC unless you enable Azure speech or a live conversation.'
       }
       more={{
