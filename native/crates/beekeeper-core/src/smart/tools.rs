@@ -72,6 +72,18 @@ static CATALOG: LazyLock<Value> = LazyLock::new(|| {
             &["action"]
         ),
         tool(
+            "app_volume",
+            "Mute, unmute or change the volume of one app, or the level of the microphone (app: microphone).",
+            json!({ "app": text("App name"), "action": level_actions, "level": number("Percent, for set") }),
+            &["app", "action"]
+        ),
+        tool(
+            "audio_output",
+            "Play the sound on other speakers or headphones; next: the next output.",
+            json!({ "device": text("Like headphones, or next") }),
+            &["device"]
+        ),
+        tool(
             "brightness",
             "Change the screen brightness: down when too bright (screen tez hai), up when too dim.",
             json!({ "action": one_of(&["up", "down", "set"]), "level": number("Percent, for set") }),
@@ -84,12 +96,23 @@ static CATALOG: LazyLock<Value> = LazyLock::new(|| {
             &["mode"]
         ),
         tool(
+            "quiet_toggle",
+            "Switch on or off keeping the PC awake, night light, Do Not Disturb or the microphone; leave on out to ask whether it is on.",
+            json!({ "what": one_of(&SWITCHES), "on": { "type": "boolean" } }),
+            &["what"]
+        ),
+        tool(
             "media",
-            "Control music or video: play (chalao, chalu karo), pause (roko), next, previous.",
-            json!({ "action": one_of(&["play", "pause", "next", "previous"]) }),
+            "Control music or video: play (chalao, chalu karo), pause (roko), next, previous, restart; song says what plays, lyrics shows its lyrics.",
+            json!({ "action": one_of(&["play", "pause", "next", "previous", "restart", "song", "lyrics"]) }),
             &["action"]
         ),
-        tool("screenshot", "Take a screenshot.", json!({}), &[]),
+        tool(
+            "screenshot",
+            "Take a screenshot; region: snip a part of the screen.",
+            json!({ "region": { "type": "boolean" } }),
+            &[]
+        ),
         tool("lock_pc", "Lock the PC.", json!({}), &[]),
         tool(
             "power",
@@ -116,6 +139,12 @@ static CATALOG: LazyLock<Value> = LazyLock::new(|| {
             &["seconds"]
         ),
         tool(
+            "timer_control",
+            "Pause, resume, reset or restart the running timer, or add time to it.",
+            json!({ "action": one_of(&TIMER_ACTIONS), "seconds": number("Time to add") }),
+            &["action"]
+        ),
+        tool(
             "alarm",
             "Set an alarm.",
             json!({ "time": text("24-hour HH:MM"), "day": one_of(&["today", "tomorrow"]) }),
@@ -138,6 +167,18 @@ static CATALOG: LazyLock<Value> = LazyLock::new(|| {
             "Say the time, date, day, battery or PC details.",
             json!({ "what": one_of(&["time", "date", "day", "battery", "system"]) }),
             &["what"]
+        ),
+        tool(
+            "pc_stats",
+            "How hot the PC is, its usage, memory and network speed now, the busiest apps, or downloads still running.",
+            json!({ "what": one_of(&FIGURES) }),
+            &["what"]
+        ),
+        tool(
+            "show_panel",
+            "Show a page of Beekeeper's panel, or close, pin or unpin it.",
+            json!({ "page": one_of(&PAGES) }),
+            &["page"]
         ),
         tool(
             "weather",
@@ -221,6 +262,22 @@ static CATALOG: LazyLock<Value> = LazyLock::new(|| {
 });
 
 const FOLDERS: [&str; 4] = ["downloads", "documents", "desktop", "pictures"];
+const FIGURES: [&str; 9] = [
+    "temps",
+    "gpu",
+    "cpu",
+    "ram",
+    "vram",
+    "network",
+    "busiest_cpu",
+    "busiest_memory",
+    "downloads",
+];
+const PAGES: [&str; 9] = [
+    "home", "controls", "media", "system", "timer", "agents", "close", "pin", "unpin",
+];
+const SWITCHES: [&str; 4] = ["stay_awake", "night_light", "do_not_disturb", "microphone"];
+const TIMER_ACTIONS: [&str; 5] = ["pause", "resume", "reset", "restart", "add"];
 const COPIED_ACTIONS: [&str; 7] = [
     "summarize",
     "proofread",
@@ -263,6 +320,15 @@ fn number(args: &Value, name: &str, range: std::ops::RangeInclusive<f64>) -> Opt
         _ => None,
     }?;
     range.contains(&value).then_some(value)
+}
+
+/// true or false, also written as words ("on", "off").
+fn flag(args: &Value, name: &str) -> Option<bool> {
+    match &args[name] {
+        Value::Bool(on) => Some(*on),
+        _ => choice(args, name, &["on", "off", "true", "false"])
+            .map(|said| matches!(said, "on" | "true")),
+    }
 }
 
 /// The browser, when one of the four is named; anything else is the default one.
@@ -332,6 +398,68 @@ fn call(name: &str, args: &Value, context: &Context) -> Option<(&'static str, Va
             ("youtube", with_browser(slots, args))
         }
         "volume" => ("volume", level(args)?),
+        "app_volume" => {
+            let app = words(args, "app", 100)?.to_lowercase();
+            let mut slots = level(args)?;
+            if matches!(app.as_str(), "mic" | "microphone" | "mike") {
+                let on = match slots["action"].as_str() {
+                    Some("mute") => Some(false),
+                    Some("unmute") => Some(true),
+                    _ => None,
+                };
+                match on {
+                    Some(on) => ("quiet-toggle", json!({ "what": "mic", "on": on })),
+                    None => ("mic-volume", slots),
+                }
+            } else if commands::panel::is_system_sound(&app) {
+                return None;
+            } else {
+                slots["app"] = app.into();
+                ("app-volume", slots)
+            }
+        }
+        "audio_output" => {
+            let device = words(args, "device", 100)?.to_lowercase();
+            let slots = if matches!(device.as_str(), "next" | "next output") {
+                json!({ "action": "next" })
+            } else {
+                json!({ "action": "switch", "device": device })
+            };
+            ("audio-output", slots)
+        }
+        "quiet_toggle" => {
+            let what = match choice(args, "what", &SWITCHES)? {
+                "stay_awake" => "stay-awake",
+                "night_light" => "night-light",
+                "do_not_disturb" => "do-not-disturb",
+                _ => "mic",
+            };
+            let slots = match &args["on"] {
+                Value::Null => json!({ "what": what, "action": "get" }),
+                _ => json!({ "what": what, "on": flag(args, "on")? }),
+            };
+            ("quiet-toggle", slots)
+        }
+        "pc_stats" => match choice(args, "what", &FIGURES)? {
+            "downloads" => ("download-status", json!({ "action": "status" })),
+            what => ("pc-stats", json!({ "stat": what.replace('_', "-") })),
+        },
+        "show_panel" => match choice(args, "page", &PAGES)? {
+            action @ ("close" | "pin" | "unpin") => ("show-panel", json!({ "action": action })),
+            page => ("show-panel", json!({ "page": page })),
+        },
+        "timer_control" => {
+            let action = choice(args, "action", &TIMER_ACTIONS)?;
+            let mut slots = json!({ "action": action });
+            if action == "add" {
+                let seconds = match &args["seconds"] {
+                    Value::Null => 60.0,
+                    _ => number(args, "seconds", 1.0..=86_400.0)?,
+                };
+                slots["ms"] = ((seconds.round() * 1000.0) as i64).into();
+            }
+            ("timer-control", slots)
+        }
         "brightness" => {
             let slots = level(args)
                 .filter(|slots| !matches!(slots["action"].as_str(), Some("mute" | "unmute")))?;
@@ -341,10 +469,17 @@ fn call(name: &str, args: &Value, context: &Context) -> Option<(&'static str, Va
             "dark-mode",
             json!({ "mode": choice(args, "mode", &["dark", "light"])? }),
         ),
-        "media" => (
-            "media",
-            json!({ "action": choice(args, "action", &["play", "pause", "next", "previous"])? }),
-        ),
+        "media" => {
+            let actions = [
+                "play", "pause", "next", "previous", "restart", "song", "lyrics",
+            ];
+            match choice(args, "action", &actions)? {
+                "song" => ("song", json!({ "action": "name" })),
+                action @ ("restart" | "lyrics") => ("song", json!({ "action": action })),
+                action => ("media", json!({ "action": action })),
+            }
+        }
+        "screenshot" if flag(args, "region") == Some(true) => ("snip", json!({})),
         "screenshot" => ("screenshot", json!({})),
         "lock_pc" => ("lock", json!({})),
         "power" => (

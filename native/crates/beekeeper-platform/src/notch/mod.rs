@@ -1,5 +1,5 @@
 //! The Windows side of the notch's features: what is read of the system for them. Each is used through the types of
-//! `beekeeper_core::notch`.
+//! `beekeeper_core::notch`; the panel's AI limits read with Windows' own SQLite too.
 
 #[cfg(windows)]
 pub mod agents;

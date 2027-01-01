@@ -10,7 +10,7 @@ mod glass {
     use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
     use std::sync::{Arc, OnceLock};
 
-    use beekeeper_core::panel::{Action, Page, Panel};
+    use beekeeper_core::panel::{Action, Panel};
     use beekeeper_notch::{Notch, view};
     use serde_json::{Value, json};
     use tauri::{AppHandle, Manager, WebviewWindow};
@@ -19,6 +19,7 @@ mod glass {
         WS_EX_LAYERED, WS_EX_TRANSPARENT,
     };
 
+    use crate::notch_panel;
     use crate::shell::{self, ASSISTANT, Shell};
 
     static GLASS: OnceLock<Notch> = OnceLock::new();
@@ -33,14 +34,6 @@ mod glass {
     /// The bar window's style before the cloak, to go back to.
     static PLAIN: AtomicIsize = AtomicIsize::new(0);
 
-    /// The panel's data and actions come with their providers (`beekeeper_platform::panel`).
-    struct NoPanel;
-
-    impl Panel for NoPanel {
-        fn act(&self, _: Action) {}
-        fn showing(&self, _: Option<Page>) {}
-    }
-
     /// The app's bar is shown in the glass unless the settings switch it off (`BEEKEEPER_NOTCH=0` too, for tests).
     fn wanted(settings: &Value) -> bool {
         settings["notch"]["enabled"] != false
@@ -54,13 +47,14 @@ mod glass {
         }
         let handle = app.clone();
         let events = Arc::new(move |event| heard(&handle, event));
-        let panel = PANEL.get_or_init(|| Arc::new(NoPanel)).clone();
+        let panel = PANEL.get_or_init(|| notch_panel::new(app)).clone();
         match beekeeper_notch::start(panel, events) {
             Ok(notch) => {
                 notch.config(config(&settings));
                 if GLASS.set(notch).is_ok()
                     && let Some(notch) = GLASS.get()
                 {
+                    notch_panel::start(app, notch.clone());
                     // Notifications, shelf, clipboard, alerts, games and agents; off this thread, as they read the disk.
                     let app = app.clone();
                     tauri::async_runtime::spawn_blocking(move || {
@@ -149,6 +143,7 @@ mod glass {
             view::Event::Broken => uncloak(app),
             view::Event::Restart => app.restart(),
             view::Event::Quit => app.exit(0),
+            view::Event::Alert(id) if notch_panel::clicked(app, id) => {}
             other => eprintln!("The notch asked for what is not built yet: {other:?}"),
         }
     }

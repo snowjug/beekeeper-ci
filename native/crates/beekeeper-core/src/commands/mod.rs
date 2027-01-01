@@ -12,6 +12,7 @@ pub mod info;
 pub mod natural;
 pub mod normalize;
 pub mod notch;
+pub mod panel;
 pub mod productivity;
 pub mod system;
 pub mod this_pc;

@@ -464,6 +464,8 @@ pub fn run_clock(app: AppHandle, wake: Receiver<()>) {
             let mut fired = lock(&desk.timers).start(now());
             loop {
                 for timer in fired {
+                    #[cfg(windows)]
+                    crate::notch_panel::fired(&app, &timer.record);
                     tell(&app, timer);
                 }
                 desk.save();

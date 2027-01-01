@@ -1,4 +1,5 @@
 //! Contenuti del notch: lastre di vetro, simboli a tratto sottile, una sola tinta d'accento.
+use beekeeper_core::panel::CityProblem;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::ID2D1GeometrySink;
 
@@ -66,6 +67,10 @@ fn simbolo_app(nome: &str) -> &'static str {
 }
 
 pub(crate) fn gradi_gpu(d: &AppData) -> (String, [u8; 3]) {
+    // As the app sends them, in the person's unit and with every sensor sample, System open or not.
+    if let Some([gpu, _]) = &d.heat {
+        return (gpu.value.clone(), gpu.tint);
+    }
     if d.gpu.available {
         (
             format!("{}°", gradi(d.gpu.temp_c)),
@@ -78,6 +83,9 @@ pub(crate) fn gradi_gpu(d: &AppData) -> (String, [u8; 3]) {
 
 /// Senza Afterburner la temperatura non si può leggere: al suo posto il carico.
 pub(crate) fn gradi_cpu(d: &AppData) -> (String, [u8; 3]) {
+    if let Some([_, cpu]) = &d.heat {
+        return (cpu.value.clone(), cpu.tint);
+    }
     match d.cpu_temp {
         Some(t) => (format!("{}°", gradi(t)), vivo(colore_cpu(t))),
         None => (format!("{}%", d.cpu_pct), [235, 235, 245]),
@@ -330,7 +338,8 @@ impl Renderer {
         self.testo(
             testo,
             D2D_RECT_F {
-                left: fine - 44.0,
+                // Room for a word, as "Unsupported"; the text ends at `fine`.
+                left: fine - 96.0,
                 right: fine,
                 ..q
             },
@@ -1708,13 +1717,25 @@ impl Renderer {
         // Ingranaggio e puntina
         let punta = dx - 9.0;
         let ingr = punta - 30.0;
-        let x = ingr
-            - 21.0
-            - self.car.larghezza("GPU", 8.4, S)
-            - 3.4
-            - self.car.larghezza("88°", 12.0, S);
-        self.calore(x, cy - 7.2, 12.0, "GPU", gradi_gpu(d));
-        self.calore(x, cy + 7.2, 12.0, "CPU", gradi_cpu(d));
+        // A timer that runs out while the panel is open says so where the temperatures stand.
+        if m.hud_kind == TransientHudKind::TimerDone && m.hud_remaining > 0.0 {
+            let e = &d.timer.etichetta;
+            let detto = if e.is_empty() {
+                tr("Timer terminato").to_string()
+            } else {
+                tf("{} · tempo scaduto", &[e])
+            };
+            let spazio = r(x + 6.0, cy - 10.0, (ingr - 23.0 - x - 6.0).max(0.0), 20.0);
+            self.testo(&detto, spazio, 12.0, S, Dx, col(ACCENTO, 1.0));
+        } else {
+            let x = ingr
+                - 21.0
+                - self.car.larghezza("GPU", 8.4, S)
+                - 3.4
+                - self.car.larghezza("88°", 12.0, S);
+            self.calore(x, cy - 7.2, 12.0, "GPU", gradi_gpu(d));
+            self.calore(x, cy + 7.2, 12.0, "CPU", gradi_cpu(d));
+        }
         for (x, id) in [(ingr, HitId::Ingranaggio), (punta, HitId::PinToggle)] {
             let hov = m.hover[id as usize];
             self.cerchio(x, cy, 14.0, bianco(0.10 * hov));
@@ -1906,6 +1927,11 @@ impl Renderer {
         let presa = r(sx + 24.0, y + PASSO, w - 48.0, H);
         if d.config.luminosita {
             let b = m.bright_bar.pos.clamp(0.0, 1.0);
+            let scritta = if d.brightness.available {
+                format!("{}", (b * 100.0).round() as i32)
+            } else {
+                tr("Non supportata").to_string()
+            };
             self.cursore_spesso(
                 q,
                 b,
@@ -1913,7 +1939,7 @@ impl Renderer {
                 m.bright_swell.pos,
                 hov(HitId::CcBrightSlider),
                 if b < 0.5 { "sun-dim" } else { "sun" },
-                &format!("{}", (b * 100.0).round() as i32),
+                &scritta,
             );
             self.zona(ok, q, HitId::CcBrightSlider);
             if ok {
@@ -2166,6 +2192,21 @@ impl Renderer {
         self.alfa = base;
     }
 
+    /// "1–3 / 5" beside a column of the mixer that the wheel can move.
+    fn quante(&mut self, sx: f32, dx: f32, y: f32, da: usize, n: usize) {
+        if n <= 3 {
+            return;
+        }
+        self.testo(
+            &format!("{}–{} / {n}", da + 1, da + 3),
+            r(sx, y - 4.0, dx - sx, 16.0),
+            10.5,
+            M,
+            Dx,
+            bianco(T3),
+        );
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn mixer(
         &mut self,
@@ -2186,7 +2227,10 @@ impl Renderer {
             Sx,
             bianco(T2),
         );
-        for (i, dev) in d.audio.devices.iter().take(3).enumerate() {
+        // Every device and app, three at a time (the original shows the first three only)
+        let da = m.mixer_da[0].min(d.audio.devices.len().saturating_sub(3));
+        self.quante(sx + w - 70.0, sx + w, y, da, d.audio.devices.len());
+        for (i, dev) in d.audio.devices.iter().skip(da).take(3).enumerate() {
             let id = [HitId::CcDevice0, HitId::CcDevice1, HitId::CcDevice2][i];
             let q = r(sx, y + 16.0 + 36.0 * i as f32, w, 34.0);
             let h = m.hover[id as usize];
@@ -2274,7 +2318,12 @@ impl Renderer {
                 bianco(T3),
             );
         }
-        for (i, s) in d.audio.sessions.iter().take(3).enumerate() {
+        let da = m.mixer_da[1].min(d.audio.sessions.len().saturating_sub(3));
+        if ok {
+            self.mixer_app_x = ax;
+        }
+        self.quante(dx - 92.0, dx - 22.0, y, da, d.audio.sessions.len());
+        for (i, s) in d.audio.sessions.iter().skip(da).take(3).enumerate() {
             let (im, iv) = [
                 (HitId::CcAppMute0, HitId::CcAppVol0),
                 (HitId::CcAppMute1, HitId::CcAppVol1),
@@ -2600,7 +2649,12 @@ impl Renderer {
     fn sistema(&mut self, ok: bool, sx: f32, dx: f32, y: f32, m: &MotionState, d: &AppData) {
         // Quattro anelli sottili; oltre il 90% cambiano tinta
         let g = &d.gpu;
-        let vram = g.vram_used_gb / g.vram_total_gb.max(0.1);
+        // Without the card's total there is no share to draw.
+        let vram = if g.vram_total_gb > 0.0 {
+            g.vram_used_gb / g.vram_total_gb
+        } else {
+            0.0
+        };
         let voci = [
             (
                 "CPU",
@@ -2707,7 +2761,7 @@ impl Renderer {
         let fine = self.calore(x, ty + 22.0, 13.0, "GPU", gradi_gpu(d));
         self.calore(fine + 9.0, ty + 22.0, 13.0, "CPU", gradi_cpu(d));
         let mut sotto = Vec::new();
-        if g.available {
+        if g.available && g.power_w > 0 {
             sotto.push(format!("{} W", g.power_w));
         }
         // Con più dischi si danno il cambio
@@ -2958,11 +3012,7 @@ impl Renderer {
             );
             if p.protetto {
                 self.testo(
-                    if p.nome.to_lowercase().starts_with("beekeeper") {
-                        tr("sono io")
-                    } else {
-                        "Windows"
-                    },
+                    if p.proprio { tr("sono io") } else { "Windows" },
                     r(dx - 82.0, ry, 76.0, 32.0),
                     11.0,
                     M,
@@ -2999,6 +3049,38 @@ impl Renderer {
         }
     }
 
+    /// The city being typed, where the forecast's title and "Change city" are.
+    fn campo_citta(&mut self, ok: bool, q: D2D_RECT_F, testo: &str) {
+        self.pieno(q, 13.0, col(ACCENTO, 0.16));
+        self.zona(ok, q, HitId::Citta);
+        let (x0, x1, cy) = (q.left + 12.0, q.right - 12.0, (q.top + q.bottom) * 0.5);
+        if testo.is_empty() {
+            let riga = D2D_RECT_F {
+                left: x0 + 6.0,
+                ..q
+            };
+            self.testo(tr("La tua città, poi Invio"), riga, 12.5, M, Sx, bianco(T2));
+        }
+        // A long name shows its end, where it is typed
+        let mut da = 0;
+        while self.car.larghezza(&testo[da..], 13.5, S) > x1 - x0 - 4.0 {
+            let Some(c) = testo[da..].chars().next() else {
+                break;
+            };
+            da += c.len_utf8();
+        }
+        let visto = &testo[da..];
+        let mut w = 0.0;
+        if !visto.is_empty() {
+            let riga = D2D_RECT_F { left: x0, ..q };
+            self.testo(visto, riga, 13.5, S, Sx, bianco(T1));
+            // Uno spazio in fondo non si misura: si conta a parte
+            let coda = visto.len() - visto.trim_end().len();
+            w = self.car.larghezza(visto.trim_end(), 13.5, S) + 3.8 * coda as f32;
+        }
+        self.pieno(r(x0 + w + 1.0, cy - 8.0, 1.6, 16.0), 0.8, col(ACCENTO, 1.0));
+    }
+
     /// Il meteo delle prossime ore e dei prossimi giorni.
     fn previsioni(&mut self, ok: bool, sx: f32, dx: f32, y: f32, m: &MotionState, d: &AppData) {
         let (me, cy) = (&d.weather, y + 5.0);
@@ -3006,38 +3088,73 @@ impl Renderer {
         self.cerchio(sx + 11.0, cy, 13.0, bianco(0.08 + 0.10 * h));
         self.icona("caret-left!", sx + 11.0, cy, 14.0, bianco(T2 + 0.35 * h));
         self.zona(ok, r(sx - 4.0, cy - 15.0, 30.0, 30.0), HitId::ProcEsci);
-        let t = tr("Cambia città");
-        let w = self.car.larghezza(t, 11.5, S) + 24.0;
-        let (q, h) = (
-            r(dx - w, cy - 13.0, w, 26.0),
-            m.hover[HitId::Citta as usize],
-        );
-        self.pieno(q, 13.0, bianco(0.08 + 0.10 * h));
-        self.testo(t, q, 11.5, S, Centro, bianco(T2 + 0.35 * h));
-        self.zona(ok, q, HitId::Citta);
-        let titolo = if me.available {
-            format!(
-                "{} · {}°, {}",
-                me.city,
-                gradi(me.temp_c),
-                crate::monitors::wmo_desc(me.wmo_code)
-            )
+        let typing = m.scrive.as_ref().filter(|s| s.citta);
+        if let Some(s) = typing {
+            self.campo_citta(ok, r(sx + 32.0, cy - 13.0, dx - sx - 32.0, 26.0), &s.testo);
         } else {
-            tr("Meteo").into()
-        };
-        self.testo(
-            &titolo,
-            D2D_RECT_F {
-                left: sx + 32.0,
-                top: y - 5.0,
-                right: dx - w - 10.0,
-                bottom: y + 15.0,
-            },
-            14.0,
-            S,
-            Sx,
-            bianco(T1),
-        );
+            let t = tr("Cambia città");
+            let w = self.car.larghezza(t, 11.5, S) + 24.0;
+            let (q, h) = (
+                r(dx - w, cy - 13.0, w, 26.0),
+                m.hover[HitId::Citta as usize],
+            );
+            self.pieno(q, 13.0, bianco(0.08 + 0.10 * h));
+            self.testo(t, q, 11.5, S, Centro, bianco(T2 + 0.35 * h));
+            self.zona(ok, q, HitId::Citta);
+            let titolo = match d.citta_problema {
+                Some(CityProblem::NotFound) => {
+                    tr("Città non trovata: prova il nome completo").into()
+                }
+                Some(CityProblem::Offline) => tr("Non riesco a collegarmi, riprova").into(),
+                Some(CityProblem::Searching) => tr("Cerco...").into(),
+                None if me.available => format!(
+                    "{} · {}°, {}",
+                    me.city,
+                    gradi(me.temp_c),
+                    crate::monitors::wmo_desc(me.wmo_code)
+                ),
+                None => tr("Meteo").into(),
+            };
+            self.testo(
+                &titolo,
+                D2D_RECT_F {
+                    left: sx + 32.0,
+                    top: y - 5.0,
+                    right: dx - w - 10.0,
+                    bottom: y + 15.0,
+                },
+                14.0,
+                S,
+                Sx,
+                match d.citta_problema {
+                    Some(CityProblem::NotFound | CityProblem::Offline) => col(ARANCIO, 1.0),
+                    Some(CityProblem::Searching) | None => bianco(T1),
+                },
+            );
+            // What the original leaves out: how it feels, the air, the wind, and old numbers said so
+            if me.available && !me.ore.is_empty() {
+                let mut dettagli = tf(
+                    "Percepiti {}° · Umidità {}% · Vento {} km/h",
+                    &[&me.feels_like_c, &me.humidity, &me.wind_kmh],
+                );
+                if me.stale {
+                    dettagli = format!("{dettagli} · {}", tr("dati vecchi"));
+                }
+                self.testo(
+                    &dettagli,
+                    D2D_RECT_F {
+                        left: sx + 32.0,
+                        top: y + 12.0,
+                        right: dx,
+                        bottom: y + 26.0,
+                    },
+                    10.5,
+                    M,
+                    Sx,
+                    bianco(T3),
+                );
+            }
+        }
         if me.ore.is_empty() && me.giorni.is_empty() {
             self.testo(
                 tr("Previsioni in arrivo…"),
@@ -3443,9 +3560,9 @@ impl Renderer {
             return;
         };
         self.pieno(q, 13.0, col(ACCENTO, 0.16));
-        // A destra si vede già cosa ha capito
+        // A destra si vede già cosa ha capito, read as the app will read it (Hindi and Hinglish too)
         let adesso = crate::monitors::secondi_del_giorno();
-        let capito = crate::monitors::timer::leggi(&s.testo, adesso);
+        let capito = beekeeper_core::panel::timer::typed_here(&s.testo);
         let detto = match &capito {
             Some(c) => {
                 let fine = (adesso + c.secs) % 86_400;

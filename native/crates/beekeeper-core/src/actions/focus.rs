@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::scheduled::at_phrase;
-use super::{Outcome, Run, lock};
+use super::{Outcome, Run, lock, panel};
 use crate::focus::{DEFAULT_MS, Keeping, Refusal, View, held_words, left_words};
 
 const CLOSE_AFTER_MS: u32 = 6_000;
@@ -113,7 +113,7 @@ fn not_on(run: &Run, do_not_disturb: bool) -> Value {
     )
 }
 
-/// "Do not disturb" is a feature of Windows that no program can switch on: nothing begins by those words.
+/// "Do not disturb" where it cannot be switched from here: why, and focus mode instead.
 fn do_not_disturb(duration: Option<i64>, run: &Run) -> Outcome {
     const TITLE: &str = "I cannot switch on Do Not Disturb in Windows";
     let length = duration
@@ -280,11 +280,33 @@ fn extend(extra: i64, run: &Run) -> Outcome {
 
 pub(super) fn focus(slots: &Value, run: &Run) -> Outcome {
     let duration = slots["durationMs"].as_f64().map(|ms| ms as i64);
+    let dnd = slots["doNotDisturb"] == true;
     match slots["action"].as_str() {
-        Some("start") if slots["doNotDisturb"] == true => do_not_disturb(duration, run),
+        // Windows' own where it can be switched from here; else it is said why not, and focus mode offered.
+        Some("start") if dnd => {
+            panel::do_not_disturb(true, run).unwrap_or_else(|| do_not_disturb(duration, run))
+        }
         Some("start") => start(duration, run),
+        Some("end") if dnd => end_do_not_disturb(slots, run),
         Some("end") => end(slots, run),
         Some("extend") => extend(duration.unwrap_or(0), run),
         _ => status(run),
     }
+}
+
+/// "Turn off do not disturb": Windows' own where it can be switched, and focus mode, which holds Beekeeper's notices.
+fn end_do_not_disturb(slots: &Value, run: &Run) -> Outcome {
+    let Some(mut off) = panel::do_not_disturb(false, run) else {
+        return end(slots, run);
+    };
+    let focusing = lock(run.focus).view().is_some();
+    if focusing {
+        let ended = end(slots, run);
+        off.cards.extend(ended.cards);
+        off.speech = [off.speech, ended.speech]
+            .into_iter()
+            .flatten()
+            .reduce(|said, more| format!("{said} {more}"));
+    }
+    off
 }

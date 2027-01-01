@@ -8,7 +8,7 @@ use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use crate::agenti::{Quota, parola};
 use crate::animation::{HitId, MotionState, Rullo};
 use crate::caratteri::Lato::*;
-use crate::lingua::{gradi, tf, tr};
+use crate::lingua::{tf, tr};
 use crate::pannelli::{M, S, T1, T2, T3, cascata};
 use crate::renderer::{Renderer, r};
 use crate::state::{ActiveTab, AppData};
@@ -28,8 +28,8 @@ struct Carta<'a> {
     coda: String,
     andamento: Option<(&'a [f32], f32)>,
     barra: Option<f32>,
-    /// Minima, massima e adesso
-    escursione: Option<[i32; 3]>,
+    /// Today's lowest and highest as written, and where now is between them, 0..=1.
+    escursione: Option<(String, String, f32)>,
     /// Sessione e settimana
     anelli: Option<(Quota, Option<Quota>)>,
     /// Più agenti insieme, una riga ciascuno
@@ -45,12 +45,18 @@ const BIANCO: [u8; 3] = [255, 255, 255];
 static AGENTE: LazyLock<Card> = LazyLock::new(|| Card {
     pick: Pick::AiUsage,
     title: "AI",
+    icon: "robot",
     value: String::new(),
     unit: "",
+    tint: BIANCO,
     detail: String::new(),
+    extra: String::new(),
     hot: false,
     graph: Vec::new(),
     bar: None,
+    sky: None,
+    range: None,
+    ask_city: false,
 });
 
 /// Le voci scelte, una carta ciascuna. Temperatura e uso della stessa scheda stanno insieme.
@@ -155,19 +161,26 @@ fn carta<'a>(c: &'a Card, d: &AppData) -> Carta<'a> {
     }
     let icona = match (c.pick, d.batteria) {
         (Pick::Battery, Some(b)) => b.icona(),
-        _ => voci::voce_di(c.pick).icona(),
+        _ => c.icon,
     };
+    // The card as the app says it: its icon and tint, the watts where they fit, the weather's sky and range.
     Carta {
         icona,
         nome: c.title.into(),
         valore: c.value.clone(),
         unita: c.unit,
-        tinta: if c.hot { ARANCIO } else { BIANCO },
+        tinta: if c.hot { ARANCIO } else { c.tint },
         sotto: c.detail.clone(),
+        coda: c.extra.clone(),
         andamento: (!c.graph.is_empty()).then_some((&c.graph[..], 1.0)),
         barra: c.bar,
-        // Il meteo senza città: il riquadro porta alle impostazioni
-        citta: c.pick == Pick::Weather && c.value.is_empty(),
+        grande: c.sky,
+        escursione: c
+            .range
+            .clone()
+            .map(|(min, max)| (min, max, c.bar.unwrap_or(0.5))),
+        // Il meteo senza città: il riquadro chiede la città
+        citta: c.ask_city,
         ..Default::default()
     }
 }
@@ -337,15 +350,14 @@ impl Renderer {
         );
 
         let by = q.bottom - if alta { 24.0 } else { 15.0 };
-        if let Some([min, max, ora]) = c.escursione {
-            let (da, a) = (format!("{}°", gradi(min)), format!("{}°", gradi(max)));
+        if let Some((da, a, p)) = &c.escursione {
             let (wa, wb) = (
-                self.car.larghezza(&da, 11.0, S),
-                self.car.larghezza(&a, 11.0, S),
+                self.car.larghezza(da, 11.0, S),
+                self.car.larghezza(a, 11.0, S),
             );
-            self.testo(&da, r(x, by - 9.0, wa + 4.0, 18.0), 11.0, S, Sx, bianco(T2));
+            self.testo(da, r(x, by - 9.0, wa + 4.0, 18.0), 11.0, S, Sx, bianco(T2));
             self.testo(
-                &a,
+                a,
                 r(fine - wb - 4.0, by - 9.0, wb + 4.0, 18.0),
                 11.0,
                 S,
@@ -355,7 +367,7 @@ impl Renderer {
             // Dove siamo fra la minima e la massima di oggi
             let (b0, b1) = (x + wa + 7.0, fine - wb - 7.0);
             self.pieno(r(b0, by - 2.0, b1 - b0, 4.0), 2.0, bianco(0.16));
-            let p = ((ora - min) as f32 / (max - min).max(1) as f32).clamp(0.0, 1.0);
+            let p = p.clamp(0.0, 1.0);
             self.cerchio(b0 + 3.0 + (b1 - b0 - 6.0) * p, by, 4.2, bianco(0.95));
             return;
         }
@@ -738,12 +750,18 @@ mod tests {
         Card {
             pick,
             title: "GPU",
+            icon: "",
             value: value.into(),
             unit: "",
+            tint: BIANCO,
             detail: String::new(),
+            extra: String::new(),
             hot: false,
             graph: Vec::new(),
             bar: None,
+            sky: None,
+            range: None,
+            ask_city: false,
         }
     }
 

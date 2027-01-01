@@ -767,6 +767,8 @@ pub struct MotionState {
     pub trascina: bool,
     pub rilascio: Spring,
     pub mixer_t: Spring,
+    /// The first device and app that the mixer's two columns show, moved by the wheel.
+    pub mixer_da: [usize; 2],
     // Value bars + iOS 26 elastic slider swell springs
     pub vol_bar: Spring,
     pub bright_bar: Spring,
@@ -895,6 +897,7 @@ impl MotionState {
             trascina: false,
             rilascio: Spring::molla(0.0, 0.30, 0.9).fine(),
             mixer_t: Spring::new(0.0, 380.0, 29.0).with_precision(0.003, 0.015),
+            mixer_da: [0, 0],
             vol_bar: Spring::new(0.5, 480.0, 34.0).with_precision(0.001, 0.01),
             bright_bar: Spring::new(0.85, 480.0, 34.0).with_precision(0.001, 0.01),
             mic_bar: Spring::new(0.0, 480.0, 34.0).with_precision(0.001, 0.01),
@@ -1478,7 +1481,7 @@ impl MotionState {
             self.bright_bar.snap(if data.brightness.available {
                 data.brightness.level.clamp(0.0, 1.0)
             } else {
-                0.85
+                0.0
             });
             self.mic_bar.snap(if data.mic.available && !data.mic.muted {
                 data.mic.volume.clamp(0.0, 1.0)
@@ -1857,7 +1860,7 @@ impl MotionState {
         let target_bright = bright_override.unwrap_or(if data.brightness.available {
             data.brightness.level.clamp(0.0, 1.0)
         } else {
-            0.85
+            0.0
         });
         self.bright_bar.set_target(target_bright);
         self.bright_swell
@@ -2362,12 +2365,14 @@ fn satelliti(d: &AppData, posti: usize) -> Vec<Satellite> {
     v
 }
 
-/// Il campo del timer mentre ci si scrive.
+/// Il campo del timer, o della città delle previsioni, mentre ci si scrive.
 #[derive(Clone, Default, Debug)]
 pub struct Scrive {
     pub testo: String,
     /// Invio su qualcosa che non si capisce: lo si dice finché non si cambia
     pub no: bool,
+    /// The forecast's city rather than the timer.
+    pub citta: bool,
 }
 
 /// Una riga sotto la pillola: chi aspetta.

@@ -79,6 +79,8 @@ pub struct Renderer {
     pub cc_bright_card_rect: Option<D2D_RECT_F>,
     pub cc_mic_slider_rect: Option<D2D_RECT_F>,
     pub cc_app_slider_rects: [Option<(u32, D2D_RECT_F)>; 3],
+    /// Where the mixer's app column starts.
+    pub mixer_app_x: f32,
     pub visible_notif_ids: [Option<u64>; 5],
     pub ripiano_in_vista: [Option<u64>; 5],
     pub ritagli_in_vista: [Option<u64>; 4],
@@ -245,6 +247,7 @@ impl Renderer {
                 cc_bright_card_rect: None,
                 cc_mic_slider_rect: None,
                 cc_app_slider_rects: [None; 3],
+                mixer_app_x: 0.0,
                 visible_notif_ids: [None; 5],
                 ripiano_in_vista: [None; 5],
                 ritagli_in_vista: [None; 4],

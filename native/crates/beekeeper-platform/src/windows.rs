@@ -479,6 +479,16 @@ pub(crate) fn owner_pid(window: HWND) -> u32 {
 
 /// The name of a process's program, without ".exe".
 pub(crate) fn process_name(pid: u32) -> Option<String> {
+    Some(
+        Path::new(&process_path(pid)?)
+            .file_stem()?
+            .to_string_lossy()
+            .into_owned(),
+    )
+}
+
+/// The whole path of a process's program.
+pub(crate) fn process_path(pid: u32) -> Option<String> {
     // SAFETY: asks only for what any user may know of a process.
     let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if process.is_null() {
@@ -493,8 +503,7 @@ pub(crate) fn process_name(pid: u32) -> Option<String> {
     if read == 0 {
         return None;
     }
-    let path = String::from_utf16_lossy(path.get(..length as usize)?);
-    Some(Path::new(&path).file_stem()?.to_string_lossy().into_owned())
+    Some(String::from_utf16_lossy(path.get(..length as usize)?))
 }
 
 /// The window that has the keys, unless it is ours, the desktop or the taskbar.
@@ -648,7 +657,7 @@ pub(crate) fn app_pid(window: HWND) -> u32 {
 }
 
 /// What `parse::is_app_window` reads of a window.
-fn looks(window: HWND) -> parse::WindowLooks {
+pub(crate) fn looks(window: HWND) -> parse::WindowLooks {
     let mut cloaked = 0u32;
     // SAFETY: the handle may be gone, which these answer; the value is written into the four bytes given.
     unsafe {
@@ -688,14 +697,20 @@ pub(crate) fn activate(_: &SystemPlatform, program: &RunningProcess) -> Result<(
             "That window is gone.",
         ));
     }
+    bring_forward(search.window)
+}
+
+/// Restores a window that is minimized and brings it to the front. Called once the bar or the notch was clicked or typed
+/// in: Beekeeper has the keys then, so it may give them away.
+pub(crate) fn bring_forward(window: HWND) -> Result<(), SystemError> {
     check_change()?;
-    // SAFETY: a window handle, which these answer even when it is gone. The bar has the keys, so it may give them away.
+    // SAFETY: a window handle, which these answer even when it is gone.
     let front = unsafe {
-        if IsIconic(search.window) != 0 {
-            ShowWindow(search.window, SW_RESTORE);
+        if IsIconic(window) != 0 {
+            ShowWindow(window, SW_RESTORE);
         }
         check_change()?;
-        SetForegroundWindow(search.window)
+        SetForegroundWindow(window)
     };
     if front == 0 {
         return Err(SystemError::new(

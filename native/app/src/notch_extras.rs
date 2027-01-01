@@ -379,8 +379,7 @@ fn preview_size(extras: &'static Extras, notch: &Value) {
     });
 }
 
-/// Each snapshot of the panel: the song for its alert, do not disturb, and the temperatures where it has them.
-#[allow(dead_code)] // The panel's providers call it.
+/// Each snapshot of the panel: the song for its alert, and do not disturb.
 pub fn panel(snapshot: &Snapshot) {
     let Some(extras) = EXTRAS.get() else { return };
     if let Some(controls) = &snapshot.controls {
@@ -393,14 +392,10 @@ pub fn panel(snapshot: &Snapshot) {
     {
         alerts.media(media.playing, &media.title, &media.artist, &media.app);
     }
-    if let Some(system) = &snapshot.system {
-        sensors(&system.sensors);
-    }
 }
 
 /// The temperatures of each sample of the PC, for the alarms and the game summary, also with the panel closed while
 /// `wants_temperatures`.
-#[allow(dead_code)] // The panel's providers call it.
 pub fn sensors(sensors: &Sensors) {
     let Some(extras) = EXTRAS.get() else { return };
     if let Some(games) = lock(&extras.games).as_ref() {
@@ -409,8 +404,7 @@ pub fn sensors(sensors: &Sensors) {
     }
 }
 
-/// Whether the snapshots should hold the temperatures even with the panel closed.
-#[allow(dead_code)] // The panel's providers call it.
+/// Whether the temperatures should be sampled even with the panel closed.
 pub fn wants_temperatures() -> bool {
     EXTRAS.get().is_some_and(|extras| {
         lock(&extras.games)

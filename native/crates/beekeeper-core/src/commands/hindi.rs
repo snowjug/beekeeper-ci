@@ -31,6 +31,11 @@ pub(crate) fn is_filler(word: &str) -> bool {
         .is_some_and(|token| token.sym == "FILLER")
 }
 
+/// What a number word says: "तीस" and "tees" are 30.
+pub(crate) fn number_word(word: &str) -> Option<f64> {
+    numbers::lookup_number_word(word, has_devanagari(word)).map(|number| number.value)
+}
+
 /// The app reads heard words that have no Devanagari with no typo tolerance (`words::exactly`).
 pub use script::has_devanagari;
 
@@ -131,6 +136,48 @@ fn rewrite(text: &str) -> Normalized {
         },
         _ => unchanged(text, Locale::Hi),
     }
+}
+
+/// A length or a time of day that Hindi or Hinglish words say, in the English that the time reader takes.
+pub(crate) enum Said {
+    /// "10 minutes", "1 hour 30 minutes".
+    Length(String),
+    /// "at 7 pm", "tomorrow at 9:30 am".
+    Time(String),
+}
+
+/// The words of a timer that only join its time to what it is for, or ask for it.
+const JOINING: &[&str] = &[
+    "TIMER", "SET", "START", "PLAY", "DO", "GIVE", "BE", "FILLER", "ME", "MY", "NEW", "NOW", "FOR",
+    "KA", "KO", "IN", "ON", "AFTER",
+];
+
+/// The first length or time of day in the words, and the other words as written, without those that only join it to
+/// them. Times with "am" or "pm" are left to the English reader, which refuses "13pm".
+pub(crate) fn said_time(text: &str) -> Option<(Said, Vec<String>)> {
+    let toks = Utterance::read(text).toks;
+    let at = toks.iter().position(|token| {
+        matches!(token.sym, "DUR" | "CLK")
+            && token.text.chars().any(char::is_alphabetic)
+            && !token
+                .text
+                .split(' ')
+                .any(|word| word.eq_ignore_ascii_case("am") || word.eq_ignore_ascii_case("pm"))
+    })?;
+    let token = &toks[at];
+    let said = if token.sym == "DUR" {
+        Said::Length(token.payload.clone()?)
+    } else {
+        let day = token.day.map(|day| format!("{day} ")).unwrap_or_default();
+        Said::Time(format!("{day}at {}", token.time.as_deref()?))
+    };
+    let rest = toks
+        .iter()
+        .enumerate()
+        .filter(|&(index, token)| index != at && !JOINING.contains(&token.sym))
+        .map(|(_, token)| token.text.clone())
+        .collect();
+    Some((said, rest))
 }
 
 /// Whether the words say how long, or when: "5 minutes", "पाँच मिनट", "7 बजे".

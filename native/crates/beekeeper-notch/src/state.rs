@@ -433,6 +433,8 @@ pub struct WeatherInfo {
     pub ore: Arc<[(u8, i32, bool, i32)]>,
     /// I prossimi giorni: della settimana (0 = domenica), tempo, minima e massima
     pub giorni: Arc<[(u8, i32, i32, i32)]>,
+    /// Not read for a while (offline).
+    pub stale: bool,
 }
 
 /// `WeatherInfo::desc` when no city is chosen: the weather tile then asks for one.
@@ -454,6 +456,7 @@ impl Default for WeatherInfo {
             desc: "Loading...".to_string(),
             ore: Arc::new([]),
             giorni: Arc::new([]),
+            stale: false,
         }
     }
 }
@@ -517,6 +520,8 @@ pub struct AppData {
     pub date_short: String,
     pub action_toast: String,
     pub toast_seq: u64,
+    /// The last notice of the app's that became a toast.
+    pub notice_id: u64,
     pub eventi: Vec<crate::eventi::Evento>,
     pub eventi_seq: u64,
     /// Chi usa adesso microfono e webcam
@@ -538,6 +543,14 @@ pub struct AppData {
     pub batteria: Option<crate::batteria::Batteria>,
     pub appunti: Vec<crate::appunti::Ritaglio>,
     pub processi: Vec<crate::processi::Processo>,
+    /// All that the app last sent, of which `processi` shows the first rows.
+    pub processi_tutti: Vec<crate::processi::Processo>,
+    /// The header's graphics card and processor temperatures (`panel::Snapshot::heat`).
+    pub heat: Option<[beekeeper_core::panel::Heat; 2]>,
+    /// Why the city typed on the forecast page was not saved.
+    pub citta_problema: Option<beekeeper_core::panel::CityProblem>,
+    /// The pill as the app builds it (`panel::Snapshot::pill`).
+    pub pillola: Vec<Vec<crate::voci::Pezzo>>,
     pub primo_processo: Option<crate::processi::Processo>,
     /// Luce notturna; None = non si riesce a leggere
     pub notturna: Option<bool>,
@@ -581,6 +594,7 @@ impl Default for AppData {
             date_short: String::new(),
             action_toast: String::new(),
             toast_seq: 0,
+            notice_id: 0,
             eventi: Vec::new(),
             eventi_seq: 0,
             in_uso: [None, None],
@@ -597,6 +611,10 @@ impl Default for AppData {
             batteria: None,
             appunti: Vec::new(),
             processi: Vec::new(),
+            processi_tutti: Vec::new(),
+            heat: None,
+            citta_problema: None,
+            pillola: Vec::new(),
             primo_processo: None,
             notturna: None,
             silenzio: false,

@@ -23,6 +23,9 @@ mod notch;
 mod notch_agents_page;
 #[cfg(windows)]
 mod notch_extras;
+// The glass panel's sampler, which `notch.rs` starts.
+#[cfg(windows)]
+mod notch_panel;
 mod onboarding;
 mod pins;
 mod preferences;

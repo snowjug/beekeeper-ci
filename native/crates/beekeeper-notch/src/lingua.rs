@@ -67,8 +67,9 @@ fn inglese(it: &str) -> Option<&'static str> {
         "Ripiano" => "Shelf",
         "Appunti" => "Clipboard",
         "Agenti" => "Agents",
-        "Uscita audio" => "Sound output",
+        "Uscita audio" => "Audio output",
         "Non c'è" => "None",
+        "Non supportata" => "Unsupported",
         "Spento" => "Off",
         "Acceso" => "On",
         "Microfono" => "Mic",
@@ -98,12 +99,20 @@ fn inglese(it: &str) -> Option<&'static str> {
         "Chiudo…" => "Closing…",
         "Forza" => "Force",
         "Cambia città" => "Change city",
+        "La tua città, poi Invio" => "Your city, then Enter",
+        "Città non trovata: prova il nome completo" => "City not found: try the full name",
+        "Non riesco a collegarmi, riprova" => "Can't connect, try again",
+        "Cerco..." => "Searching...",
+        "Percepiti {}° · Umidità {}% · Vento {} km/h" => {
+            "Feels like {}° · Humidity {}% · Wind {} km/h"
+        }
+        "dati vecchi" => "old data",
         "Previsioni in arrivo…" => "Forecast coming…",
         "in corso" => "running",
         "in pausa" => "paused",
         "pronto" => "ready",
         "Scrivi: 20 pizza, oppure 18:30 riunione" => "Type: 20 pizza, or 18:30 call",
-        "suona alle {}" => "rings at {}",
+        "suona alle {}" => "ends at {}",
         "Prima i minuti o l'ora" => "Minutes or a time first",
         "Ancora niente" => "Nothing yet",
         "Le quote compaiono quando usi un agente in T3 Code" => {
