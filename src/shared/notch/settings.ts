@@ -6,6 +6,8 @@ import { z } from 'zod';
 
 const Scale = z.number().int().min(70).max(160).default(100);
 const Degrees = z.number().int().min(0).max(110);
+/** A global shortcut: off, or its Ctrl or its Win combination (`notch::keys` of the Rust app). */
+const Shortcut = z.enum(['off', 'ctrl', 'win']).default('off');
 
 export const NotchSchema = z.object({
   /** The notch instead of the bar. */
@@ -37,14 +39,21 @@ export const NotchSchema = z.object({
   shelf: z.boolean().default(true),
   /** A bubble while files come down. */
   downloads: z.boolean().default(true),
+  /** "Copy text" from the screen: its button and shortcut. */
+  copyText: z.boolean().default(true),
   /** Live alerts, and which of them. */
   alerts: z.boolean().default(true),
+  alertDuration: z.enum(['short', 'normal', 'long']).default('normal'),
   alertTracks: z.boolean().default(true),
   alertDevices: z.boolean().default(true),
   alertDownloads: z.boolean().default(true),
   alertPrivacy: z.boolean().default(true),
   alertScreenshots: z.boolean().default(true),
   alertBattery: z.boolean().default(true),
+  /** The microphone's mute and Caps Lock. */
+  alertKeys: z.boolean().default(true),
+  /** "Welcome back" when the PC is unlocked. */
+  alertGreeting: z.boolean().default(true),
   /** When a game ends, how long it was played and how hot the PC got. */
   playtime: z.boolean().default(true),
   /** Degrees Celsius above which it warns; 0 is off. */
@@ -52,6 +61,17 @@ export const NotchSchema = z.object({
   cpuAlarm: Degrees.default(90),
   /** AI agents in terminals get a bubble; connecting one writes a hook into its settings, asked first. */
   agents: z.boolean().default(false),
+  /** What an agent asks shows on a card; off, each asks in its own window. */
+  agentsShowAsks: z.boolean().default(true),
+  agentsT3: z.boolean().default(true),
+  agentsAntigravity: z.boolean().default(true),
+  keyPanel: Shortcut,
+  keyNotifications: Shortcut,
+  keyCopyText: Shortcut,
+  keyMicrophone: Shortcut,
+  keyAgents: Shortcut,
+  /** Ctrl+Alt+N calls it over a full screen, registered only while one shows. */
+  keyFullScreen: z.boolean().default(true),
 });
 
 export type NotchSettings = z.infer<typeof NotchSchema>;

@@ -65,6 +65,11 @@ const FEATURES: readonly SwitchRow[] = [
   },
   { key: 'shelf', label: 'Shelf', description: 'Files you drag onto it wait there.' },
   { key: 'downloads', label: 'Downloads bubble', description: 'Shows while files come down.' },
+  {
+    key: 'copyText',
+    label: 'Copy text from the screen',
+    description: 'Its button on the notch, and its shortcut.',
+  },
 ];
 
 const ALERTS: readonly SwitchRow[] = [
@@ -100,6 +105,49 @@ const ALERTS: readonly SwitchRow[] = [
     description: 'Charger plugged in or out, and a low battery.',
     under: 'alerts',
   },
+  {
+    key: 'alertKeys',
+    label: 'Mute and Caps Lock',
+    description: 'When the microphone is muted or Caps Lock switched.',
+    under: 'alerts',
+  },
+  {
+    key: 'alertGreeting',
+    label: 'Welcome back',
+    description: 'When you unlock the PC.',
+    under: 'alerts',
+  },
+];
+
+const DURATIONS: readonly SegmentedOption<NotchSettings['alertDuration']>[] = [
+  { value: 'short', label: 'Short' },
+  { value: 'normal', label: 'Normal' },
+  { value: 'long', label: 'Long' },
+];
+
+const AGENT_SWITCHES: readonly SwitchRow[] = [
+  {
+    key: 'agentsShowAsks',
+    label: 'Show what they ask',
+    description: 'A card to answer from. Off: each asks in its own window.',
+  },
+  { key: 'agentsT3', label: 'T3 Code', description: 'Its conversations get bubbles too.' },
+  {
+    key: 'agentsAntigravity',
+    label: 'Antigravity',
+    description: 'Seen by its window title; nothing of it is changed.',
+  },
+];
+
+type ShortcutKey = 'keyPanel' | 'keyNotifications' | 'keyCopyText' | 'keyMicrophone' | 'keyAgents';
+
+/** The combinations that the Rust app registers for each (`notch::keys`). */
+const SHORTCUTS: readonly { key: ShortcutKey; label: string; ctrl: string; win: string }[] = [
+  { key: 'keyPanel', label: 'Open the panel', ctrl: 'Ctrl+Alt+N', win: 'Win+Alt+N' },
+  { key: 'keyNotifications', label: 'Notifications', ctrl: 'Ctrl+Alt+M', win: 'Win+Alt+J' },
+  { key: 'keyCopyText', label: 'Copy text', ctrl: 'Ctrl+Alt+T', win: 'Win+Alt+C' },
+  { key: 'keyMicrophone', label: 'Mute the microphone', ctrl: 'Ctrl+Alt+V', win: 'Win+Alt+V' },
+  { key: 'keyAgents', label: 'Waiting agent', ctrl: 'Ctrl+Alt+A', win: 'Win+Alt+A' },
 ];
 
 const ALARM_DEGREES: readonly number[] = [0, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110];
@@ -222,7 +270,17 @@ export function NotchSection() {
 
       <SettingsGroup title="Notch features">{FEATURES.map(toggle)}</SettingsGroup>
 
-      <SettingsGroup title="Alerts">{ALERTS.map(toggle)}</SettingsGroup>
+      <SettingsGroup title="Alerts">
+        {ALERTS.map(toggle)}
+        <SettingRow label="Alert time" description="How long they stay.">
+          <Segmented
+            label="Alert time"
+            value={notch.alertDuration}
+            options={DURATIONS}
+            onChange={(duration) => setNotch('alertDuration', duration)}
+          />
+        </SettingRow>
+      </SettingsGroup>
 
       <SettingsGroup title="Games">
         {toggle({
@@ -256,6 +314,29 @@ export function NotchSection() {
             'Bubbles for terminal agents. Connecting one writes a hook into its settings, asked first.',
         })}
         {notch.agents ? <AgentRows /> : null}
+        {notch.agents ? AGENT_SWITCHES.map(toggle) : null}
+      </SettingsGroup>
+
+      <SettingsGroup title="Shortcuts">
+        {SHORTCUTS.map(({ key, label, ctrl, win }) => (
+          <SettingRow key={key} label={label} description="From any program.">
+            <SelectField
+              label={label}
+              value={notch[key]}
+              options={[
+                { value: 'off', label: 'Off' },
+                { value: 'ctrl', label: ctrl },
+                { value: 'win', label: win },
+              ]}
+              onChange={(chosen) => setNotch(key, chosen as NotchSettings[ShortcutKey])}
+            />
+          </SettingRow>
+        ))}
+        {toggle({
+          key: 'keyFullScreen',
+          label: 'Ctrl+Alt+N over full screen',
+          description: 'Calls the notch over a game or video; only while one shows.',
+        })}
       </SettingsGroup>
     </SectionPage>
   );
