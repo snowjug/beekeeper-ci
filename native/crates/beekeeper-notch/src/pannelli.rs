@@ -3409,7 +3409,7 @@ impl Renderer {
             let attivo = s == 0 || !t.in_corso();
             let prima = self.alfa;
             if !attivo {
-                self.alfa = prima * 0.45;
+                self.alfa = prima * 0.6;
             }
             self.attorno(
                 px,
