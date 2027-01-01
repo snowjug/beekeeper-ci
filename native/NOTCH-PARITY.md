@@ -555,3 +555,11 @@ Weak spots of the original (found while reading it) that are fixed here. Each ow
   failed agent is told by a tick or a cross, not by colour alone; buttons that throw things away act when let go on
   them, so a slip can be taken back; drop-downs and bubbles count by the clock, so a busy PC no longer stretches them;
   `dcomp.dll` is loaded from System32 only, never from beside the app.
+- Panel data and actions (tools): brightness reads the screen before the first write and says "unsupported" instead of a
+  made-up 85% (a laptop's own screen is set through WMI); the mixer lists every program, leaving out only Beekeeper's own
+  processes; a slow song cover is asked for again; "Song - From Film" titles are not swapped in the lyrics search; Force
+  close is offered only when a program stays open, asks first, and closing one Python leaves the others; a running or
+  paused countdown is never replaced by a preset, the ring or the drum; a finished timer rings until dismissed and shows
+  with the panel open; timers are kept across restarts and run side by side; quiet and stay awake are remembered;
+  "City, Country" tells cities of one name apart and old weather is marked; a finished download is shown in Explorer; the
+  timer reads Hindi and Hinglish; without NVIDIA's library any card that MSI Afterburner reads is shown.
