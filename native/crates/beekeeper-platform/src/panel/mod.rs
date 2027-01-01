@@ -1,1 +1,6 @@
 //! The Windows probes and controls behind the notch panel (`beekeeper_core::panel`).
+
+#[cfg(windows)]
+mod nvml;
+pub mod programs;
+pub mod sensors;
