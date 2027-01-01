@@ -134,7 +134,10 @@ search, a video, a place, a page) is asked about first, with the words in the qu
 names the saved city, or says that it finds the PC from its internet address. The setup's **Do what you ask**
 (`ai.agentEnabled`) lets the model act through Guardian, asking about each step or only the risky ones. While the
 Electron app's monthly limit on cloud models is set, none is asked, as this app can't count spending; Settings > AI can
-take the limit away.
+take the limit away. The model may also find and organize files, find copies, summarize a document or the clipboard,
+open a workspace, focus and search everything, each only while switched on in Settings > Tools and asking as the command
+does. The app's own model runs on a discrete graphics card when there is one (on Windows) and is kept warm while the PC
+is on mains power.
 
 ## Speech models
 
@@ -181,7 +184,7 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Focus mode                                               | done, while on in Settings > Tools    |
 | Meetings and your day ("start a meeting", "wrap up")     | done, while on in Settings > Tools    |
 | Find files and folders, then "open 2" or "show 1"        | done (off until on)                   |
-| Organise, rename and undo files; duplicates              | read, answered "Not in this version"  |
+| Organise, rename and undo files; duplicates              | done (off until on; asks first)       |
 | Arranging windows (snap, maximize, tile, put back)       | done on Windows (off until on)        |
 | Clipboard history, pasting into a program                | done on Windows (off until on)        |
 | Rewrite, proofread, summarize, translate what you copied | done (off until on)                   |
@@ -214,7 +217,9 @@ password-manager copies or anything of a private session. **Pasting into a progr
 terminal, a remote desktop, a password manager or an elevated window. **Rewriting and summaries** use a model on this
 PC; a cloud model only with "Let a cloud model read what you ask about", after a yes each time. **Workspaces** are kept
 in `workspaces.json` (copied once from the Electron app); starting, replacing and deleting one are asked about first and
-nothing is ever closed. **Search everything** looks only in the places switched on and indexes nothing.
+nothing is ever closed. **Search everything** looks only in the places switched on and indexes nothing. **Organizing and
+renaming files and removing copies** show the whole plan and change nothing before a yes; "undo" puts the last sorting
+or renaming back, and a removed copy goes to the Recycle Bin.
 
 Circle to Search (its shortcut, "circle to search") freezes the screen under the pointer for a circle, scribble, box or
 tap. Windows' own text recognition reads it, on Windows only. It copies, searches or translates (in the browser) the

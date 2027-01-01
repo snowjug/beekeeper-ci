@@ -263,8 +263,10 @@ history. Workspaces are kept in `workspaces.json` of its data folder, copied onc
 open windows in a private session or in read-only mode. "Search everything" indexes nothing and sends nothing; the
 history keeps your request and "Searched your things". A summary or a rewriting goes to a cloud model only with "Let a
 cloud model read what you ask about" on, "Keep questions on this PC" off, no monthly limit and your yes that time;
-the summary is not kept in the history, in "copy that" or in what a later question gives a model. No task (there are
-none) is told of anything these tools read.
+the summary is not kept in the history, in "copy that" or in what a later question gives a model. Sorting and renaming
+files, undoing that and removing duplicate files work as the paragraphs on those switches below say, with the record for
+undo in `file-changes.json` of its data folder (copied once from the app's), and without Guardian's audit log, which this
+app does not keep. No task (there are none) is told of anything these tools read.
 
 ## What can use the network
 

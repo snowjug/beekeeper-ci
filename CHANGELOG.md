@@ -32,7 +32,8 @@ All notable changes to Beekeeper are documented here. The format follows
   release adds its own installer (`Beekeeper-Rust-Setup`), which takes the Electron app's place (its settings, notes and
   saved keys come along; a notification says that it runs) and updates itself. Its everyday tools, each off until switched
   on, now include clipboard history and pasting into a program (Windows), rewriting and translating what you copied,
-  summarizing a document you name, workspaces and "search everything", and the local model uses a discrete graphics card
+  summarizing a document you name, workspaces, "search everything", sorting and renaming files (with undo) and finding
+  duplicate files, and the local model uses a discrete graphics card
   when there is one. Much is not ported yet, and the Electron
   installer still ships that app; what works and what does not is in [native/PARITY.md](native/PARITY.md). Unit-tested and
   smoke-tested on Linux; not tried by a person.

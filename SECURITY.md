@@ -2055,7 +2055,11 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   The clipboard history never keeps what looks like a secret, a password manager's copy or a private session's. A summary
   reads only a document that the file search may open (no link out of the folders, no secret or hidden file, bounded
   archives), masks passwords, cards, keys and ID numbers, and gives the text to a model as data with no tools. A
-  workspace opens programs, files and pages only as opening them directly would, closes nothing and asks first.
+  workspace opens programs, files and pages only as opening them directly would, closes nothing and asks first. Sorting,
+  renaming and removing duplicate files work only in the four document folders, as the app's do: the whole plan is shown
+  and nothing moves before a yes; each file is checked to be the one planned right before it moves; no file is replaced,
+  copied or deleted (a duplicate goes to the Recycle Bin, its content compared again first); and "undo" puts back only
+  what the record says.
 
 ## Dependencies
 
