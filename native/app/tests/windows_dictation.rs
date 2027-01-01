@@ -81,6 +81,9 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
+/// An unassigned key: pressed while Alt is held, its release opens no window's menu.
+const MASK_KEY: u8 = 0xE8;
+
 /// A text box in front, with the keyboard.
 fn edit() -> Edit {
     let (class, title) = (wide("EDIT"), wide(""));
@@ -102,8 +105,9 @@ fn edit() -> Edit {
         )
     };
     assert!(!window.is_null(), "no window");
-    // Only the process that had the last input takes the foreground: a press of Alt makes that this one.
-    press(&[VK_MENU as u8]);
+    // Only the process that had the last input takes the foreground: a press of Alt makes that this one. Alt alone would
+    // open this window's menu, whose own loop never returns to the test.
+    press(&[VK_MENU as u8, MASK_KEY]);
     // SAFETY: the window made above.
     unsafe {
         SetForegroundWindow(window);
@@ -275,6 +279,7 @@ fn what_is_said_is_typed_once_into_the_window_with_the_keyboard() {
     thread::sleep(Duration::from_secs(5));
 
     let window = edit();
+    steps.note("the text box made");
     pump();
     // SAFETY: no arguments.
     if unsafe { GetForegroundWindow() } != window.0 {

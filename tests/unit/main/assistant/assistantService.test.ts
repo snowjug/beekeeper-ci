@@ -2087,7 +2087,7 @@ describe('a request for the Queen', () => {
     expect(performance.now() - began).toBeLessThan(5_000);
   });
 
-  // The Hindi rewriting drops the "mere" that says whose the documents are: neither the web nor a model is given them.
+  // These are a search of the files of this PC (off here): neither the web nor a model is given them.
   it.each(['mere documents mein payroll search karo', 'मेरे डाउनलोड में payslip ढूंढो'])(
     'keeps "%s" from the web and the models',
     async (text) => {

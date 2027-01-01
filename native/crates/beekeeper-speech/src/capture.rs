@@ -5,19 +5,23 @@ use std::fmt;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 
+/// Why the microphone could not be opened; `None` when the system has no input device.
 #[derive(Debug)]
-pub struct CaptureError(String);
+pub struct CaptureError(Option<String>);
 
 impl fmt::Display for CaptureError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "The microphone could not be opened: {}", self.0)
+        match &self.0 {
+            None => f.write_str("No microphone found."),
+            Some(why) => write!(f, "The microphone could not be opened: {why}"),
+        }
     }
 }
 
 impl std::error::Error for CaptureError {}
 
 fn failed(error: impl fmt::Display) -> CaptureError {
-    CaptureError(error.to_string())
+    CaptureError(Some(error.to_string()))
 }
 
 /// Mixes interleaved frames down to one channel and hands them on 100 ms at a time.
@@ -69,7 +73,7 @@ impl Microphone {
     ) -> Result<Microphone, CaptureError> {
         let device = cpal::default_host()
             .default_input_device()
-            .ok_or_else(|| CaptureError("there is none".to_string()))?;
+            .ok_or(CaptureError(None))?;
         let config = device.default_input_config().map_err(failed)?;
         let rate = config.sample_rate();
         let chunker = Chunker::new(rate, config.channels());
@@ -78,7 +82,7 @@ impl Microphone {
             SampleFormat::I16 => stream::<i16>(&device, config.into(), chunker, sink, lost),
             SampleFormat::U16 => stream::<u16>(&device, config.into(), chunker, sink, lost),
             SampleFormat::I32 => stream::<i32>(&device, config.into(), chunker, sink, lost),
-            other => Err(CaptureError(format!("its samples are {other}"))),
+            other => Err(CaptureError(Some(format!("its samples are {other}")))),
         }?;
         stream.play().map_err(failed)?;
         Ok(Microphone {
