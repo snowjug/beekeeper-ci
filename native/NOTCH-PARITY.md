@@ -351,7 +351,7 @@ pixel tests and the pictures `notch-*.png`.
 - [ ] G20 · Summon by hotkey (Ctrl+Alt+N by default, only while fullscreen) or Win key then move onto it; a game holding the mouse loses focus until it closes · `src/main.rs:299`
 - [x] G21 · Over a game it is click-through (input window not shown), over a video clickable; in games the live capture is off · `src/main.rs:2621`
 - [x] G22 · Hide/show drops capture exclusion before SW_HIDE and re-applies it after showing (avoids the Windows 11 DWM black-box bug) · `src/main.rs:616`
-- [ ] G23 · Tray icon drawn in code (32x32 glass capsule 26x14.4, cyan rim, dot and 3 bars); left click unhides and toggles Keep open · `src/tray.rs:80`
+- [x] G23 · Tray icon drawn in code (32x32 glass capsule 26x14.4, cyan rim, dot and 3 bars); left click unhides and toggles Keep open · `src/tray.rs:80` · differs: Beekeeper's own tray icon, whose click opens the assistant; Keep open and Hide are on the notch's menu and pin
 - [x] G24 · Right-click on the notch or tray opens the menu (update, settings, hide/show, keep open, restart, quit); launching the app again opens Settings · `src/main.rs:2224` · differs: the notch's menu is Settings, Keep open, Hide, Restart, Quit; the tray is Beekeeper's own (updates there); launching again shows Beekeeper
 - [x] G25 · One fullscreen-triangle pixel shader composites shadow, glows, backdrop, tint, content, rim and stickers into premultiplied BGRA; ps_5_0, compiled at run time · `src/vetro.hlsl:113`
 - [ ] G26 · Shader inputs: t0/t1 soft/sharp backdrop, t2/t3 previous pair, t4 panel, t5 outgoing tab, t6 pill content; linear clamp; cbuffer mirrored in gpu.rs Uniformi · `src/vetro.hlsl:3`
