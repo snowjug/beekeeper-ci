@@ -2198,15 +2198,12 @@ pub fn agent_hook(agent: &str, connected: bool, file: &str, done: bool) -> Recor
     }
 }
 
-/// A yes, a no or a choice given from the notch to an AI agent; `asked` is the agent and what it asked.
-pub fn agent_answer(asked: &str, allowed: bool) -> Record {
+/// A yes, a no or a choice given from the notch to an AI agent, and what came of it; `asked` is the agent and what it
+/// asked.
+pub fn agent_answer(asked: &str, outcome: Outcome) -> Record {
     Record {
         summary: Some(asked.to_string()),
-        outcome: Some(if allowed {
-            Outcome::Approved
-        } else {
-            Outcome::Declined
-        }),
+        outcome: Some(outcome),
         ..Record::new(EventType::Approval, "user")
     }
 }

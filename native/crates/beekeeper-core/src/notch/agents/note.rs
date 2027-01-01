@@ -1,12 +1,11 @@
-//! The note that a hook leaves while its agent waits, and the answer that the notch leaves back. Every note is read as
-//! untrusted: small, its strings only shown, its paths never followed off this PC's disks.
+//! The note that a hook leaves while its agent waits, to show it: never to answer it (see `channel`). Every note is
+//! read as untrusted: small, its strings only shown, its paths never followed off this PC's disks.
 //!
 //! Ported from LiquidNotch (MIT, Copyright (c) 2026 Heska99).
 
 use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -36,9 +35,6 @@ pub struct Note {
     /// T3 Code's conversation, when it runs the agent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thread: Option<String>,
-    /// The hook that waits for the answer, and when it started.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub listener: Option<(u32, u64)>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ask: Option<Request>,
 }
@@ -46,19 +42,22 @@ pub struct Note {
 impl Note {
     /// What may be believed of a note; None for one that is not sound.
     pub fn parse(bytes: &[u8]) -> Option<Note> {
-        let mut note: Note = serde_json::from_slice(bytes).ok()?;
-        Tool::named(&note.agent)?;
-        note.folder = crate::text::strip_hidden(&note.folder)
+        serde_json::from_slice::<Note>(bytes).ok()?.sound()
+    }
+
+    pub fn sound(mut self) -> Option<Note> {
+        Tool::named(&self.agent)?;
+        self.folder = crate::text::strip_hidden(&self.folder)
             .chars()
             .take(1000)
             .collect();
-        note.log = note.log.filter(|path| local(path));
-        note.chat = note
+        self.log = self.log.filter(|path| local(path));
+        self.chat = self
             .chat
             .filter(|c| c.strip_prefix("codex://threads/").is_some_and(plain));
-        note.thread = note.thread.filter(|t| !t.is_empty() && t.len() <= 200);
-        note.ask = note.ask.map(|ask| ask.checked());
-        Some(note)
+        self.thread = self.thread.filter(|t| !t.is_empty() && t.len() <= 200);
+        self.ask = self.ask.map(|ask| ask.checked());
+        Some(self)
     }
 }
 
@@ -87,6 +86,7 @@ pub fn is_stem(stem: &str) -> bool {
     stem.split_once('-').is_some_and(|(agent, rest)| {
         Tool::named(agent).is_some()
             && !rest.is_empty()
+            && rest.len() <= 40
             && rest.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
     })
 }
@@ -95,22 +95,17 @@ pub fn path(dir: &Path, stem: &str) -> PathBuf {
     dir.join(format!("{stem}.json"))
 }
 
-pub fn answer_path(dir: &Path, stem: &str) -> PathBuf {
-    dir.join(format!("{stem}.answer"))
-}
-
-fn small(path: &Path) -> Option<Vec<u8>> {
+pub fn read(path: &Path) -> Option<Note> {
     let mut bytes = Vec::new();
     fs::File::open(path)
         .ok()?
         .take(SIZE + 1)
         .read_to_end(&mut bytes)
         .ok()?;
-    (bytes.len() as u64 <= SIZE).then_some(bytes)
-}
-
-pub fn read(path: &Path) -> Option<Note> {
-    Note::parse(&small(path)?)
+    if bytes.len() as u64 > SIZE {
+        return None;
+    }
+    Note::parse(&bytes)
 }
 
 /// The sound notes in `dir` with their names, oldest first.
@@ -133,15 +128,13 @@ pub fn read_all(dir: &Path) -> Vec<(String, Note)> {
     notes
 }
 
-/// Writes the note all at once; what was written tells later whether it is still there.
-pub fn write(dir: &Path, stem: &str, note: &Note) -> std::io::Result<Vec<u8>> {
+/// Writes the note all at once.
+pub fn write(dir: &Path, stem: &str, note: &Note) -> std::io::Result<()> {
     fs::create_dir_all(dir)?;
-    let bytes = serde_json::to_vec(note)?;
     // The writer's number in the name: two may write at once.
     let new = dir.join(format!("{stem}.{}.tmp", std::process::id()));
-    fs::write(&new, &bytes)?;
-    fs::rename(&new, path(dir, stem))?;
-    Ok(bytes)
+    fs::write(&new, serde_json::to_vec(note)?)?;
+    fs::rename(&new, path(dir, stem))
 }
 
 /// The session's questions are over: its notes go.
@@ -218,52 +211,6 @@ pub fn codex_chat(tool: Tool, session: &str) -> Option<String> {
     (tool == Tool::Codex && plain(session)).then(|| format!("codex://threads/{session}"))
 }
 
-/// Leaves the button pressed for the hook that listens to the note of `since`.
-pub fn answer(dir: &Path, stem: &str, since: u64, choice: &str) -> std::io::Result<()> {
-    let new = dir.join(format!("{stem}.answer-tmp"));
-    fs::write(&new, format!("{since} {choice}"))?;
-    fs::rename(&new, answer_path(dir, stem))
-}
-
-/// Waits for the button pressed in the notch for the note written as `written`. None once the question is over (the note
-/// went or changed, or the agent ended), or once `leave` says to stop: then the note stays, without its listener.
-pub fn wait_for_answer(
-    dir: &Path,
-    stem: &str,
-    written: &[u8],
-    since: u64,
-    agent_alive: impl Fn() -> bool,
-    leave: impl Fn() -> bool,
-) -> Option<String> {
-    let (note, answered) = (path(dir, stem), answer_path(dir, stem));
-    loop {
-        std::thread::sleep(Duration::from_millis(120));
-        if !small(&note).is_some_and(|now| now == written) {
-            return None;
-        }
-        if let Some(said) = small(&answered) {
-            let _ = fs::remove_file(&note);
-            let _ = fs::remove_file(&answered);
-            // Only the answer to this request, not to one before it.
-            let said = String::from_utf8(said).ok()?;
-            return said
-                .split_once(' ')
-                .filter(|(at, _)| *at == since.to_string())
-                .map(|(_, choice)| choice.to_string());
-        }
-        if !agent_alive() {
-            let _ = fs::remove_file(&note);
-            return None;
-        }
-        if leave() {
-            let mut unheard = Note::parse(written)?;
-            unheard.listener = None;
-            let _ = write(dir, stem, &unheard);
-            return None;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -294,36 +241,8 @@ mod tests {
         assert_eq!((&note.log, &note.chat), (&None, &None));
         assert!(!note.ask.as_ref().unwrap().intact);
         assert!(local(r"C:\a.jsonl") && !local(r"\\?\C:\a") && !local("a.jsonl"));
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn the_button_reaches_only_its_own_question() {
-        let dir = folder("answer");
-        let note = Note {
-            agent: "claude".into(),
-            since: 7,
-            listener: Some((1, 1)),
-            ..Default::default()
-        };
-        let stem = "claude-1";
-        let written = write(&dir, stem, &note).unwrap();
-        answer(&dir, stem, 7, "allow").unwrap();
-        let wait = |written: &[u8]| wait_for_answer(&dir, stem, written, 7, || true, || false);
-        assert_eq!(wait(&written).as_deref(), Some("allow"));
-        assert!(!path(&dir, stem).exists() && !answer_path(&dir, stem).exists());
-        // An answer to the question before is not for this one.
-        let written = write(&dir, stem, &note).unwrap();
-        answer(&dir, stem, 6, "allow").unwrap();
-        assert_eq!(wait(&written), None);
-        // Answered elsewhere: the note is gone.
-        let written = write(&dir, stem, &note).unwrap();
-        forget(&dir, stem);
-        assert_eq!(wait(&written), None);
-        // The notch stops listening but the note stays.
-        let written = write(&dir, stem, &note).unwrap();
-        assert_eq!(wait_for_answer(&dir, stem, &written, 7, || true, || true), None);
-        assert_eq!(read(&path(&dir, stem)).unwrap().listener, None);
+        forget(&dir, "claude-00");
+        assert!(read_all(&dir).is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -336,9 +255,10 @@ mod tests {
         assert!(is_stem(&name) && is_stem(&format!("{name}-0000abcd")) && !is_stem("../x"));
         let told = Some("/u/.claude/projects/p/abc.jsonl");
         assert_eq!(log_of(Tool::Claude, "abc", "", told, Path::new("/c")).as_deref(), told);
+        let helper = Path::new("/u/.claude/projects/p/abc").join("subagents").join("agent-a1.jsonl");
         assert_eq!(
             log_of(Tool::Claude, "abc", "a1", told, Path::new("/c")),
-            Some(text_of(Path::new("/u/.claude/projects/p/abc").join("subagents").join("agent-a1.jsonl")))
+            Some(helper.to_string_lossy().into_owned())
         );
         assert_eq!(log_of(Tool::Copilot, "../../x", "", None, Path::new("/c")), None);
         assert_eq!(codex_chat(Tool::Codex, "019b-a1").as_deref(), Some("codex://threads/019b-a1"));
@@ -348,9 +268,5 @@ mod tests {
         };
         assert!(t3(&[("TERM_PROGRAM", "t3code")]));
         assert!(!t3(&[("TERM_PROGRAM", "t3code"), ("T3CODE_THREAD_ID", "a")]));
-    }
-
-    fn text_of(path: PathBuf) -> String {
-        path.to_string_lossy().into_owned()
     }
 }

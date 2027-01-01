@@ -229,7 +229,8 @@ pub fn status(tool: Tool, places: &Places) -> Status {
 }
 
 /// Switches the agent's hook on or off. `exe` is Beekeeper's program; `answers` lets the notch answer (Claude Code and
-/// Codex only). `confirm` asks in a window of the system; `record` writes Guardian's audit log and says whether it could.
+/// Codex only). `confirm` asks in a window of the system; `record` writes Guardian's audit log and says whether it
+/// could.
 pub fn switch(
     tool: Tool,
     on: bool,
@@ -297,7 +298,7 @@ fn consent(tool: Tool, answers: bool, file: &Path) -> Consent {
         text.push_str(" A copy of the file is kept.");
     }
     if answers && tool == Tool::Claude {
-        text.push_str("\n\nYou can then answer it from the notch.");
+        text.push_str("\n\nYou can then answer it from the notch; a yes is asked again in a window.");
     }
     if tool == Tool::Codex {
         if answers {

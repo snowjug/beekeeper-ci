@@ -83,19 +83,23 @@ windows-sys = { version = "0.61", features = [
   "Win32_NetworkManagement_Ndis",
   "Win32_Networking_WinSock",
   "Win32_Security",
+  # The pipe between the agents' hooks and the notch.
+  "Win32_Security_Authorization",
   "Win32_Security_Credentials",
   "Win32_Security_Cryptography",
   # The notch's notifications: the folder's changes and Windows' SQLite. Its clipboard history packs pictures with
-  # Windows' compression. The agents' hooks: their input, processes, console titles.
+  # Windows' compression. The agents' hooks: their input, pipe, processes, console titles.
   "Win32_Storage_Compression",
   "Win32_Storage_FileSystem",
   "Win32_System_Console",
   "Win32_System_DataExchange",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_EventLog",
+  "Win32_System_IO",
   "Win32_System_JobObjects",
   "Win32_System_LibraryLoader",
   "Win32_System_Memory",
+  "Win32_System_Pipes",
   "Win32_System_Power",
   "Win32_System_Registry",
   "Win32_System_Services",

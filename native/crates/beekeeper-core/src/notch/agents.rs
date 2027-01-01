@@ -1,10 +1,11 @@
 //! The bubbles of AI agents that work in terminals and in T3 Code: working, waiting for you (with what they ask),
-//! finished and not opened, failed. Connecting an agent writes a hook into its own settings (`hooks`), only after a yes;
-//! the hook leaves a note while the agent waits (`note`), and `watch` turns the notes and T3 Code's database into
-//! bubbles, and sends back the choice pressed on a waiting one's card.
+//! finished and not opened, failed. Connecting an agent writes a hook into its own settings (`hooks`), only after a
+//! yes; the hook leaves a note while the agent waits (`note`) and, to be answered, connects to the notch (`channel`);
+//! `watch` turns all of it and T3 Code's database into bubbles, and sends back what is pressed on a card.
 //!
 //! Ported from LiquidNotch (MIT, Copyright (c) 2026 Heska99).
 
+pub mod channel;
 mod edit;
 pub mod hooks;
 pub mod note;

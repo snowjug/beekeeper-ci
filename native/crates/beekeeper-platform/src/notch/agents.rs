@@ -1,9 +1,10 @@
-//! What the agents in terminals leave on this PC: the hook that they run, their processes and windows, and T3 Code's
-//! database. `hook_asked` is main()'s first call; `Watcher` is what the app looks with while agents are on; `switch`
-//! connects an agent.
+//! What the agents in terminals leave on this PC: the hook that they run, its pipe to the notch, their processes and
+//! windows, and T3 Code's database. `hook_asked` is main()'s first call; `Watcher` is what the app looks with while
+//! agents are on; `switch` connects an agent.
 //!
 //! Ported from LiquidNotch (MIT, Copyright (c) 2026 Heska99).
 
+mod pipe;
 mod system;
 
 use std::io::{Read as _, Write as _};
@@ -16,7 +17,7 @@ use beekeeper_core::notch::agents::hooks::{
 };
 use beekeeper_core::notch::agents::note::{self, Note};
 use beekeeper_core::notch::agents::request::{self, Request};
-use beekeeper_core::notch::agents::watch::{self, Machine, Target};
+use beekeeper_core::notch::agents::watch::{self, Confirm, Hook, Machine, Pressed, Target};
 use beekeeper_core::notch::agents::{ASK, DONE, Look, OPTION, Tool, WAIT, t3};
 use serde_json::Value;
 
@@ -120,7 +121,8 @@ fn from_stdin(wait: Duration) -> Value {
     rx.recv_timeout(wait).unwrap_or(Value::Null)
 }
 
-/// Notes what the agent asks, or that it is over; when it waits, prints the button pressed on the notch.
+/// Notes what the agent asks, or that it is over; when it waits, asks the notch over its pipe and prints the choice
+/// made there.
 fn hook(tool: Tool, what: &str, input: &Value) {
     // Unless Beekeeper looks (agents on), nothing is read or written.
     if !system::listening(LISTENING) {
@@ -138,8 +140,7 @@ fn hook(tool: Tool, what: &str, input: &Value) {
         note::forget(&dir, &stem);
         return;
     }
-    let home = places.home().to_string_lossy().into_owned();
-    let ask = Request::from_hook(input, &home);
+    let ask = Request::from_hook(input);
     let host = env("CLAUDE_CODE_ENTRYPOINT").unwrap_or_default();
     let may_wait = what == WAIT && ask.is_some() && tool.can_answer();
     let processes = system::Processes::now();
@@ -184,10 +185,6 @@ fn hook(tool: Tool, what: &str, input: &Value) {
     let codex_app = ancestors
         .iter()
         .any(|&p| processes.name(p) == Some(CODEX_APP));
-    let me = std::process::id();
-    let listener = waits
-        .then(|| system::born(me).map(|born| (me, born)))
-        .flatten();
     let waiting = Note {
         agent: tool.key().to_string(),
         folder: field("cwd")
@@ -202,36 +199,29 @@ fn hook(tool: Tool, what: &str, input: &Value) {
             .then(|| note::codex_chat(tool, &session))
             .flatten(),
         thread,
-        listener,
         ask,
     };
     // A note for each request that waits: there can be two at once.
-    let stem = match listener {
-        Some(_) => {
-            let of_request = note::fnv(&input["tool_input"].to_string()) as u32;
-            format!("{stem}-{of_request:08x}")
-        }
-        None => stem,
+    let stem = if waits {
+        let of_request = note::fnv(&input["tool_input"].to_string()) as u32;
+        format!("{stem}-{of_request:08x}")
+    } else {
+        stem
     };
-    // The same hook may be set twice, for everyone and for one project: the first one listens.
-    let taken = note::read(&note::path(&dir, &stem)).and_then(|n| n.listener);
-    if taken.is_some_and(|(p, born)| system::born(p) == Some(born)) {
+    if note::write(&dir, &stem, &waiting).is_err() || !waits {
         return;
     }
-    let Ok(written) = note::write(&dir, &stem, &waiting) else {
-        return;
-    };
-    if listener.is_some() {
-        let alive = || waiting.pid == 0 || system::born(waiting.pid) == Some(waiting.born);
-        let choice = note::wait_for_answer(&dir, &stem, &written, waiting.since, alive, leave);
-        if !system::listening(LISTENING) {
-            let _ = std::fs::remove_file(note::path(&dir, &stem));
-        }
-        if let Some(choice) = choice
-            && let Some(response) = request::response(input, &home, &choice)
-        {
-            let _ = writeln!(std::io::stdout(), "{response}");
-        }
+    let path = note::path(&dir, &stem);
+    let alive = || waiting.pid == 0 || system::born(waiting.pid) == Some(waiting.born);
+    if let Some(choice) = pipe::ask(&stem, &waiting, alive, leave)
+        && let Some(response) = request::response(input, &choice)
+    {
+        let _ = writeln!(std::io::stdout(), "{response}");
+        let _ = std::fs::remove_file(&path);
+    }
+    // Switched off meanwhile: the note may hold a command.
+    if !system::listening(LISTENING) {
+        let _ = std::fs::remove_file(&path);
     }
 }
 
@@ -295,10 +285,13 @@ impl Watcher {
             t3_checked: None,
             t3_running: false,
             _listening: system::listen(LISTENING)?,
+            server: pipe::Server::start(),
         };
-        let watch = watch::Watcher::default();
-        watch.forget_old(&pc.notes, &pc);
-        Some(Self { watch, pc })
+        watch::Watcher::forget_all(&pc.notes);
+        Some(Self {
+            watch: watch::Watcher::default(),
+            pc,
+        })
     }
 
     /// What the agents do now. Call it about once a second while agents are on, not on the UI thread.
@@ -309,11 +302,20 @@ impl Watcher {
             .look(&notes, &mut self.pc, now_ms(), Instant::now())
     }
 
-    /// A button of a question's card; what to put on record when it answered.
-    pub fn press(&mut self, button: &str) -> Option<Record> {
-        let notes = self.pc.notes.clone();
+    /// A button of a question's card: a no is sent at once; a yes is first asked again in a window of the system.
+    pub fn press(&mut self, button: &str) -> Pressed {
+        self.watch.press(button, &mut self.pc, Instant::now())
+    }
+
+    /// What that window said. A yes goes only once `record` has put it in Guardian's audit log.
+    pub fn confirm(
+        &mut self,
+        confirm: Confirm,
+        yes: bool,
+        record: &mut dyn FnMut(Record) -> bool,
+    ) -> bool {
         self.watch
-            .press(button, &notes, &mut self.pc, Instant::now())
+            .confirm(confirm, yes, &mut self.pc, Instant::now(), record)
     }
 
     /// A click on an agent's bubble.
@@ -323,9 +325,9 @@ impl Watcher {
 }
 
 impl Drop for Watcher {
-    /// Agents switched off: what no hook waits on goes, as it may hold a command.
+    /// Agents switched off: every note goes, as it may hold a command.
     fn drop(&mut self) {
-        self.watch.forget_old(&self.pc.notes, &self.pc);
+        watch::Watcher::forget_all(&self.pc.notes);
     }
 }
 
@@ -337,6 +339,8 @@ struct Pc {
     t3_checked: Option<Instant>,
     t3_running: bool,
     _listening: system::Listening,
+    /// None when the pipe could not be made safely: then cards only show, and jump to the chat.
+    server: Option<pipe::Server>,
 }
 
 impl Pc {
@@ -359,6 +363,20 @@ impl Machine for Pc {
 
     fn in_front(&mut self, pid: u32) -> bool {
         system::in_front(self.processes(), pid)
+    }
+
+    fn hooks(&mut self) -> Vec<Hook> {
+        self.server.as_ref().map(pipe::Server::hooks).unwrap_or_default()
+    }
+
+    fn answer(&mut self, hook: u64, choice: &str) -> bool {
+        self.server.as_ref().is_some_and(|s| s.answer(hook, choice))
+    }
+
+    fn release(&mut self, hook: u64) {
+        if let Some(server) = &self.server {
+            server.release(hook);
+        }
     }
 
     fn t3(&mut self) -> t3::Read {

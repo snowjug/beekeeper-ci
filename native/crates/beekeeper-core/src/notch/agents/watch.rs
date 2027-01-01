@@ -1,5 +1,6 @@
-//! What the hooks' notes and T3 Code's database say, as bubbles, and what a press on one does. The system is asked
-//! through `Machine`.
+//! What the hooks (their notes, and their connections on the pipe) and T3 Code's database say, as bubbles, and what a
+//! press on one does. A card that can be answered is made only of what came over the hook's connection. The system is
+//! asked through `Machine`.
 //!
 //! Ported from LiquidNotch (MIT, Copyright (c) 2026 Heska99).
 
@@ -14,7 +15,7 @@ use super::note::{self, Note};
 use super::request::{self, Kind, Request};
 use super::t3::{self, Change, Thread};
 use super::{Bubble, CHOICE, Choice, ChoiceKind, Look, News, Question, State, Tool};
-use crate::audit::{self, Record};
+use crate::audit::{self, Outcome, Record};
 
 /// The choice that goes to the agent's window.
 const OPEN: &str = "open";
@@ -24,6 +25,8 @@ const RESUMED: Duration = Duration::from_secs(4);
 const SETTLE: u64 = 1500;
 /// T3 Code may say that it waits a few rounds later.
 const GRACE: Duration = Duration::from_secs(5);
+/// A hook writes its note and then connects: this long (ms) it may take.
+const CONNECT: u64 = 3000;
 /// Answered from here: until T3 Code notes it, it would still show as waiting.
 const ANSWERED: Duration = Duration::from_millis(2500);
 /// A conversation that just finished (seconds) may be the one looked at: T3 Code notes that a moment later.
@@ -40,6 +43,16 @@ pub enum Target {
     T3(Option<String>),
 }
 
+/// A hook that waits on the pipe, and what it asks there.
+#[derive(Debug, Clone)]
+pub struct Hook {
+    /// Of this connection.
+    pub id: u64,
+    /// Of its note, which shows that the question is still open.
+    pub stem: String,
+    pub note: Note,
+}
+
 pub trait Machine {
     /// Whether the process that started at `born` still runs.
     fn alive(&self, pid: u32, born: u64) -> bool;
@@ -49,6 +62,33 @@ pub trait Machine {
     fn in_front(&mut self, pid: u32) -> bool;
     fn t3(&mut self) -> t3::Read;
     fn open(&mut self, target: &Target);
+    /// The hooks that wait now, oldest first.
+    fn hooks(&mut self) -> Vec<Hook>;
+    /// Sends the choice to the hook of that connection; false when it is gone.
+    fn answer(&mut self, hook: u64, choice: &str) -> bool;
+    /// Lets a hook go without an answer, as its question is over.
+    fn release(&mut self, hook: u64);
+}
+
+/// What a press on a button comes to.
+pub enum Pressed {
+    /// Done, or nothing to do: what to put on record.
+    Done(Option<Record>),
+    /// A yes is asked once more in a window of the system; then `Watcher::confirm`.
+    Confirm(Confirm),
+}
+
+/// A yes that waits for the window of the system.
+pub struct Confirm {
+    /// The question for the window: all of what is allowed.
+    pub text: String,
+    /// What its yes button does.
+    pub button: &'static str,
+    /// The question it answers, by id.
+    question: String,
+    hook: u64,
+    choice: String,
+    what: String,
 }
 
 /// What is known of a wait from earlier rounds.
@@ -66,16 +106,24 @@ struct Wait {
     key: String,
     stem: String,
     note: Note,
-    listening: bool,
+    hook: Option<u64>,
     new: bool,
 }
 
-/// A question that a hook listens to, for a conversation of T3 Code: conversation, request, question id.
-type Heard = (String, Request, String);
+/// A question that a hook waits on, for a conversation of T3 Code.
+struct Heard {
+    thread: String,
+    ask: Request,
+    key: String,
+    hook: u64,
+}
 
 struct Shown {
     bubble: Bubble,
     target: Target,
+    /// What the card shows, and the connection that it answers.
+    ask: Option<Request>,
+    hook: Option<u64>,
     /// The note that a click ends, when nothing else can tell that it was answered.
     forget: Option<PathBuf>,
     /// When a finished conversation finished, not to show it again once opened.
@@ -92,23 +140,22 @@ pub struct Watcher {
     before: Option<HashMap<String, (Thread, String)>>,
     /// T3 Code questions answered from here: conversation, when it asked, when it was answered.
     answered: Vec<(String, String, Instant)>,
+    /// Questions answered from here whose note is still there.
+    done: HashSet<String>,
     /// Finished conversations opened from here.
     opened: Vec<(String, i64)>,
     shown: Vec<Shown>,
 }
 
 impl Watcher {
-    /// Drops the notes that no hook listens to, which may be long answered: those left from before a watcher began,
-    /// and all of them once it ends.
-    pub fn forget_old(&self, notes: &Path, machine: &dyn Machine) {
-        for (stem, note) in note::read_all(notes) {
-            if !note.listener.is_some_and(|(pid, born)| machine.alive(pid, born)) {
-                let _ = std::fs::remove_file(note::path(notes, &stem));
-            }
+    /// Drops every note: those left from before a watcher began, or once it ends, may be long answered.
+    pub fn forget_all(notes: &Path) {
+        for (stem, _) in note::read_all(notes) {
+            let _ = std::fs::remove_file(note::path(notes, &stem));
         }
     }
 
-    /// One round: what the notes in `notes` and T3 Code say now. About once a second while agents are on.
+    /// One round: what the hooks and T3 Code say now. About once a second while agents are on.
     pub fn look(
         &mut self,
         notes: &Path,
@@ -151,38 +198,105 @@ impl Watcher {
         machine.open(&shown.target);
     }
 
-    /// A button of a card was pressed. A yes or no goes to the hook that listens, and what to put on record comes back.
-    pub fn press(
-        &mut self,
-        button: &str,
-        notes: &Path,
-        machine: &mut dyn Machine,
-        now: Instant,
-    ) -> Option<Record> {
-        let (id, choice) = button.strip_prefix(CHOICE)?.rsplit_once('#')?;
+    /// A button of a card was pressed. A no goes to the hook at once; a yes is confirmed first.
+    pub fn press(&mut self, button: &str, machine: &mut dyn Machine, now: Instant) -> Pressed {
+        let nothing = Pressed::Done(None);
+        let Some((id, choice)) = button
+            .strip_prefix(CHOICE)
+            .and_then(|b| b.rsplit_once('#'))
+        else {
+            return nothing;
+        };
         // Only a choice that is on a card now.
-        let at = self.shown.iter().position(|s| {
+        let Some(shown) = self.shown.iter().find(|s| {
             let question = s.bubble.question.as_ref();
             question.is_some_and(|q| q.choices.iter().any(|c| c.id == button))
-        })?;
+        }) else {
+            return nothing;
+        };
         if choice == OPEN {
-            let bubble = self.shown[at].bubble.id.clone();
+            let bubble = shown.bubble.id.clone();
             self.open(&bubble, machine);
-            return None;
+            return nothing;
         }
-        let (stem, since) = id.rsplit_once(':')?;
-        if !note::is_stem(stem) {
-            return None;
+        let (Some(question), Some(hook), Some(ask)) = (&shown.bubble.question, shown.hook, &shown.ask)
+        else {
+            return nothing;
+        };
+        let what = format!("{}: {}", question.title, ask.short());
+        if choice == request::DENY {
+            if !machine.answer(hook, request::DENY) {
+                return nothing;
+            }
+            self.finish(id, now);
+            return Pressed::Done(Some(audit::agent_answer(&what, Outcome::Declined)));
         }
-        note::answer(notes, stem, since.parse().ok()?, choice).ok()?;
-        let shown = &mut self.shown[at];
-        let question = shown.bubble.question.take()?;
-        if let Some((thread, asked)) = shown.asked.take() {
-            self.answered.push((thread, asked, now));
+        let label = question
+            .choices
+            .iter()
+            .find(|c| c.id == button)
+            .map_or("", |c| c.label.as_str());
+        let (last, button) = if ask.kind == Kind::Question {
+            (format!("Answer \"{label}\"?"), "Answer")
+        } else {
+            ("Allow this?".to_string(), "Allow")
+        };
+        let place = if question.detail.is_empty() {
+            String::new()
+        } else {
+            format!(" in {}", question.detail)
+        };
+        let text = format!("{}{place}:\n\n{}\n\n{last}", question.title, ask.text);
+        Pressed::Confirm(Confirm {
+            text,
+            button,
+            question: id.to_string(),
+            hook,
+            choice: choice.to_string(),
+            what,
+        })
+    }
+
+    /// The window of the system answered. A yes goes to the hook only once it is on record; says whether it went.
+    pub fn confirm(
+        &mut self,
+        confirm: Confirm,
+        yes: bool,
+        machine: &mut dyn Machine,
+        now: Instant,
+        record: &mut dyn FnMut(Record) -> bool,
+    ) -> bool {
+        if !yes {
+            record(audit::agent_answer(&confirm.what, Outcome::Cancelled));
+            return false;
         }
-        let first = question.body.lines().next().unwrap_or_default();
-        let what = format!("{}: {first}", question.title);
-        Some(audit::agent_answer(&what, choice != request::DENY))
+        if !record(audit::agent_answer(&confirm.what, Outcome::Approved)) {
+            return false;
+        }
+        if !machine.answer(confirm.hook, &confirm.choice) {
+            record(audit::agent_answer(&confirm.what, Outcome::Expired));
+            return false;
+        }
+        self.finish(&confirm.question, now);
+        true
+    }
+
+    /// The question is answered: its card goes at once.
+    fn finish(&mut self, question: &str, now: Instant) {
+        self.done.insert(question.to_string());
+        let shown = self.shown.iter_mut().find(|s| {
+            s.bubble
+                .question
+                .as_ref()
+                .is_some_and(|q| q.id == question)
+        });
+        if let Some(shown) = shown {
+            shown.bubble.question = None;
+            shown.hook = None;
+            if let Some((thread, asked)) = shown.asked.take() {
+                self.answered.push((thread, asked, now));
+            }
+        }
     }
 
     fn read_t3(&mut self, machine: &mut dyn Machine, news: &mut Vec<News>) {
@@ -225,60 +339,88 @@ impl Watcher {
             .filter(|r| r.finished.is_none() && r.thread.waiting)
             .map(|r| r.thread.id.clone())
             .collect();
-        let (mut waits, mut heard, mut kept) = (Vec::new(), Vec::new(), HashSet::new());
-        for (stem, note) in note::read_all(dir) {
-            let key = format!("{stem}:{}", note.since);
-            let listening = note
-                .listener
-                .is_some_and(|(pid, born)| machine.alive(pid, born));
-            let answer = note::answer_path(dir, &stem);
-            if answer.exists() {
-                if listening {
-                    // The hook is about to take it.
-                    kept.insert(key);
-                    continue;
-                }
-                let _ = std::fs::remove_file(answer);
+        // A hook writes its note before it connects, so the notes read after this hold those of every hook.
+        let mut hooks: HashMap<String, (u64, Note)> = HashMap::new();
+        for hook in machine.hooks() {
+            // The same hook set twice asks twice: the newest is answered.
+            if let Some((older, _)) = hooks.insert(hook.stem, (hook.id, hook.note)) {
+                machine.release(older);
             }
+        }
+        let (mut waits, mut heard) = (Vec::new(), Vec::new());
+        let (mut kept, mut answered) = (HashSet::new(), HashSet::new());
+        for (stem, note) in note::read_all(dir) {
+            // What came over the connection is believed over the note, which anyone can write.
+            let (note, hook) = match hooks.remove(&stem) {
+                Some((id, asked)) => (asked, Some(id)),
+                None => (note, None),
+            };
+            let key = format!("{stem}:{}", note.since);
+            if self.done.contains(&key) {
+                // Answered from here: its hook takes the note away.
+                if let Some(hook) = hook {
+                    machine.release(hook);
+                }
+                answered.insert(key);
+                continue;
+            }
+            let age = now_ms.saturating_sub(note.since);
             if let Some(thread) = &note.thread {
-                // T3 Code says that it waits; the note is only there to answer it.
+                // T3 Code says that it waits; only its hook can answer it from here.
                 let memory = self.memory.entry(key.clone()).or_default();
                 let seen = memory.t3_seen.get_or_insert(now);
                 if t3_waiting.contains(thread) {
                     *seen = now;
                 }
-                if listening && now.saturating_duration_since(*seen) < GRACE {
-                    if let Some(ask) = &note.ask {
-                        heard.push((thread.clone(), ask.clone(), key.clone()));
+                let gone = now.saturating_duration_since(*seen) >= GRACE;
+                if gone || (hook.is_none() && age > CONNECT) {
+                    if let Some(hook) = hook {
+                        machine.release(hook);
                     }
-                    kept.insert(key);
-                } else {
                     let _ = std::fs::remove_file(note::path(dir, &stem));
+                    continue;
                 }
+                if let (Some(hook), Some(ask)) = (hook, &note.ask) {
+                    heard.push(Heard {
+                        thread: thread.clone(),
+                        ask: ask.clone(),
+                        key: key.clone(),
+                        hook,
+                    });
+                }
+                kept.insert(key);
                 continue;
             }
             let first = !self.memory.contains_key(&key);
             let memory = self.memory.entry(key.clone()).or_default();
-            if over(machine, &note, memory, now_ms, now) {
+            if over(machine, &note, hook.is_some(), memory, now_ms, now) {
+                if let Some(hook) = hook {
+                    machine.release(hook);
+                }
                 // It may have left a new one meanwhile.
-                if note::read(&note::path(dir, &stem)).as_ref() == Some(&note) {
+                let now_there = note::read(&note::path(dir, &stem));
+                if now_there.is_some_and(|n| n.since == note.since) {
                     let _ = std::fs::remove_file(note::path(dir, &stem));
                 }
                 continue;
             }
             // Who has that terminal in front sees it already.
-            let recent = now_ms.saturating_sub(note.since) < 60_000;
-            let new = first && recent && !machine.in_front(note.pid);
+            let new = first && age < 60_000 && !machine.in_front(note.pid);
             kept.insert(key.clone());
             waits.push(Wait {
                 key,
                 stem,
                 note,
-                listening,
+                hook,
                 new,
             });
         }
+        // A hook whose note is gone: its question is over.
+        for (id, _) in hooks.into_values() {
+            machine.release(id);
+        }
         self.memory.retain(|key, _| kept.contains(key));
+        self.done.retain(|key| answered.contains(key));
         (waits, heard)
     }
 
@@ -300,16 +442,17 @@ impl Watcher {
             let waiting = thread.waiting && !answered;
             let (called, logo) = t3::provider(&thread.provider);
             let id = format!("t3:{}", thread.id);
-            let asked = waiting
+            let found = waiting
                 .then(|| choose(&thread.id, &snapshot.asked, heard))
                 .flatten();
-            let detail = match &asked {
+            let detail = match &found {
                 Some((ask, _)) => format!("{} · {}: {}", thread.title, ask.verb(), ask.short()),
                 None if waiting => format!("{} · waiting for you", thread.title),
                 None => thread.title.clone(),
             };
-            let question = asked.map(|(ask, key)| {
-                card(key.unwrap_or(&id), &called, &thread.title, ask, key.is_some())
+            let question = found.map(|(ask, hooked)| {
+                let (key, listening) = hooked.map_or((id.as_str(), false), |h| (h.key.as_str(), true));
+                card(key, &called, &thread.title, ask, listening)
             });
             let bubble = Bubble {
                 id,
@@ -323,6 +466,8 @@ impl Watcher {
             shown.push(Shown {
                 bubble,
                 target: Target::T3(t3::link(&snapshot.environment, &thread.id)),
+                ask: found.map(|(ask, _)| ask.clone()),
+                hook: found.and_then(|(_, h)| h.map(|h| h.hook)),
                 forget: None,
                 finished: None,
                 asked: waiting.then(|| (thread.id.clone(), run.asked.clone())),
@@ -352,6 +497,8 @@ impl Watcher {
             shown.push(Shown {
                 bubble,
                 target: Target::T3(t3::link(&snapshot.environment, id)),
+                ask: None,
+                hook: None,
                 forget: None,
                 finished: Some(done.at),
                 asked: None,
@@ -379,7 +526,7 @@ fn waiting(dir: &Path, wait: Wait, now_ms: u64, news: &mut Vec<News>) -> Option<
         key,
         stem,
         note,
-        listening,
+        hook,
         new,
     } = wait;
     let tool = Tool::named(&note.agent)?;
@@ -397,7 +544,7 @@ fn waiting(dir: &Path, wait: Wait, now_ms: u64, news: &mut Vec<News>) -> Option<
     let question = note
         .ask
         .as_ref()
-        .map(|ask| card(&key, &name, &place, ask, listening));
+        .map(|ask| card(&key, &name, &place, ask, hook.is_some()));
     let id = format!("cli:{key}");
     if new {
         news.push(News {
@@ -430,6 +577,8 @@ fn waiting(dir: &Path, wait: Wait, now_ms: u64, news: &mut Vec<News>) -> Option<
     Some(Shown {
         bubble,
         target,
+        ask: note.ask,
+        hook,
         forget: (!told).then(|| note::path(dir, &stem)),
         finished: None,
         asked: None,
@@ -445,22 +594,22 @@ fn folder_name(folder: &str) -> &str {
         .unwrap_or_default()
 }
 
-/// What a waiting conversation asks: the one that T3 Code shows, answered by the hook that listens for it, if any.
+/// What a waiting conversation asks: the one that T3 Code shows, answered by the hook that waits for it, if any.
 fn choose<'a>(
     thread: &str,
     theirs: &'a [(String, Request)],
     heard: &'a [Heard],
-) -> Option<(&'a Request, Option<&'a str>)> {
+) -> Option<(&'a Request, Option<&'a Heard>)> {
     let shown = theirs.iter().find(|a| a.0 == thread).map(|a| &a.1);
-    let mine = || heard.iter().filter(move |h| h.0 == thread);
+    let mine = || heard.iter().filter(move |h| h.thread == thread);
     mine()
-        .find(|h| shown.is_some_and(|s| h.1.same(s)))
+        .find(|h| shown.is_some_and(|s| h.ask.same(s)))
         .or_else(|| mine().next())
-        .map(|h| (&h.1, Some(h.2.as_str())))
+        .map(|h| (&h.ask, Some(h)))
         .or_else(|| shown.map(|s| (s, None)))
 }
 
-/// The card of a request: only a hook that listens can be answered, and a yes is only for what the card shows in full.
+/// The card of a request: only a hook that waits can be answered, and a yes is only for what the card shows in full.
 fn card(id: &str, agent: &str, place: &str, ask: &Request, listening: bool) -> Question {
     let (body, fits) = ask.card();
     let labels = ask.options.iter().map(String::as_str).chain(["Open"]);
@@ -540,6 +689,7 @@ fn duration(seconds: i64) -> String {
 fn over(
     machine: &mut dyn Machine,
     note: &Note,
+    listening: bool,
     memory: &mut Memory,
     now_ms: u64,
     now: Instant,
@@ -555,11 +705,8 @@ fn over(
     let log = note.log.as_deref();
     let size = log.and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len());
     if note.agent == Tool::Codex.key() {
-        // While its hook listens, Codex stands still.
-        if note
-            .listener
-            .is_some_and(|(pid, born)| machine.alive(pid, born))
-        {
+        // While its hook waits, Codex stands still.
+        if listening {
             return false;
         }
         if let Some(log) = log
@@ -656,12 +803,14 @@ mod tests {
     use std::io::Write as _;
 
     use super::*;
-    use crate::audit::Outcome;
 
     #[derive(Default)]
     struct Fake {
         t3: Option<t3::Read>,
         opened: Vec<Target>,
+        hooks: Vec<Hook>,
+        sent: Vec<(u64, String)>,
+        released: Vec<u64>,
     }
 
     impl Machine for Fake {
@@ -684,9 +833,27 @@ mod tests {
         fn open(&mut self, target: &Target) {
             self.opened.push(target.clone());
         }
+
+        fn hooks(&mut self) -> Vec<Hook> {
+            self.hooks.clone()
+        }
+
+        fn answer(&mut self, hook: u64, choice: &str) -> bool {
+            let there = self.hooks.iter().any(|h| h.id == hook);
+            if there {
+                self.hooks.retain(|h| h.id != hook);
+                self.sent.push((hook, choice.to_string()));
+            }
+            there
+        }
+
+        fn release(&mut self, hook: u64) {
+            self.hooks.retain(|h| h.id != hook);
+            self.released.push(hook);
+        }
     }
 
-    /// A folder of notes with an empty log of the agent.
+    /// A folder of notes with a log of the agent.
     fn folder(name: &str) -> (PathBuf, String) {
         let dir =
             std::env::temp_dir().join(format!("beekeeper-watch-{name}-{}", std::process::id()));
@@ -704,54 +871,103 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn a_waiting_agent_is_shown_answered_and_gone() {
-        let (dir, log) = folder("answer");
-        let since = 10_000;
-        let note = Note {
+    fn command(line: &str) -> Request {
+        Request::new(Kind::Command, &format!("Bash\ncommand: {line}"))
+    }
+
+    fn waits(log: &str, since: u64, line: &str) -> Note {
+        Note {
             agent: "claude".into(),
             folder: r"C:\work\site".into(),
-            log: Some(log.clone()),
+            log: Some(log.to_string()),
             pid: 5,
             born: 1,
             since,
-            listener: Some((6, 1)),
-            ask: Some(Request::new(Kind::Command, "npm test")),
+            ask: Some(command(line)),
+            ..Default::default()
+        }
+    }
+
+    fn pressed(watcher: &mut Watcher, pc: &mut Fake, button: &str) -> Confirm {
+        match watcher.press(button, pc, Instant::now()) {
+            Pressed::Confirm(confirm) => confirm,
+            Pressed::Done(_) => panic!("{button} is not confirmed"),
+        }
+    }
+
+    #[test]
+    fn a_yes_is_for_what_the_hook_said_and_only_once_confirmed_and_on_record() {
+        let (dir, log) = folder("answer");
+        let since = 10_000;
+        // Anyone can write the note: what the card shows comes from the connection.
+        note::write(&dir, "claude-1", &waits(&log, since, "ls")).unwrap();
+        let mut pc = Fake {
+            hooks: vec![Hook {
+                id: 7,
+                stem: "claude-1".into(),
+                note: waits(&log, since, "rm -rf build"),
+            }],
             ..Default::default()
         };
-        note::write(&dir, "claude-1", &note).unwrap();
-        let (mut watcher, mut pc, now) = (Watcher::default(), Fake::default(), Instant::now());
+        let (mut watcher, now) = (Watcher::default(), Instant::now());
         let look = watcher.look(&dir, &mut pc, since + 2000, now);
         let bubble = &look.bubbles[0];
-        assert_eq!(
-            (bubble.name.as_str(), bubble.detail.as_str(), bubble.seconds),
-            ("Claude Code", "site · wants to run: npm test", 2)
-        );
+        assert_eq!(bubble.detail, "site · wants to run: rm -rf build");
         assert_eq!(look.news.len(), 1);
         let choices = bubble.question.clone().unwrap().choices;
         let labels: Vec<_> = choices.iter().map(|c| c.label.as_str()).collect();
         assert_eq!(labels, ["Allow", "Deny", "Open"]);
-        assert!(watcher.press("agent:claude-1:1#allow", &dir, &mut pc, now).is_none());
-        let record = watcher.press(&choices[0].id, &dir, &mut pc, now).unwrap();
-        assert_eq!(record.outcome, Some(Outcome::Approved));
-        let answer = std::fs::read_to_string(note::answer_path(&dir, "claude-1")).unwrap();
-        assert_eq!(answer, format!("{since} allow"));
+        assert!(matches!(
+            watcher.press("agent:claude-1:1#allow", &mut pc, now),
+            Pressed::Done(None)
+        ));
+        let confirm = pressed(&mut watcher, &mut pc, &choices[0].id);
+        assert!(confirm.text.contains("command: rm -rf build") && confirm.button == "Allow");
+        let mut outcomes = Vec::new();
+        let mut record = |r: Record| {
+            outcomes.push(r.outcome);
+            true
+        };
+        assert!(!watcher.confirm(confirm, false, &mut pc, now, &mut record));
+        // Not on record, not allowed.
+        let confirm = pressed(&mut watcher, &mut pc, &choices[0].id);
+        assert!(!watcher.confirm(confirm, true, &mut pc, now, &mut |_| false));
+        assert!(pc.sent.is_empty());
+        let confirm = pressed(&mut watcher, &mut pc, &choices[0].id);
+        assert!(watcher.confirm(confirm, true, &mut pc, now, &mut record));
+        assert_eq!(pc.sent, [(7, "allow".to_string())]);
+        assert_eq!(outcomes, [Some(Outcome::Cancelled), Some(Outcome::Approved)]);
+        // Until its hook takes the note away, it does not show again.
         assert!(watcher.look(&dir, &mut pc, since + 3000, now).bubbles.is_empty());
-        // Asked again, then answered in the terminal: the log moves on, and the note goes.
-        std::fs::remove_file(note::answer_path(&dir, "claude-1")).unwrap();
-        note::write(&dir, "claude-1", &Note { since: since + 4000, listener: None, ..note }).unwrap();
-        let look = watcher.look(&dir, &mut pc, since + 6000, now);
-        let labels: Vec<_> = look.bubbles[0].question.as_ref().unwrap().choices.iter().map(|c| c.kind).collect();
-        assert_eq!(labels, [ChoiceKind::Open]);
-        std::fs::write(&log, "question\nanswer\n").unwrap();
-        assert!(watcher.look(&dir, &mut pc, since + 7000, now).bubbles.is_empty());
-        assert!(note::read_all(&dir).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn t3_code_shows_until_opened() {
-        let (dir, _) = folder("t3");
+    fn without_its_hook_a_wait_is_only_shown_and_ends_with_the_log() {
+        let (dir, log) = folder("view");
+        note::write(&dir, "claude-1", &waits(&log, 10_000, "ls")).unwrap();
+        let (mut watcher, mut pc, now) = (Watcher::default(), Fake::default(), Instant::now());
+        let look = watcher.look(&dir, &mut pc, 12_000, now);
+        let question = look.bubbles[0].question.as_ref().unwrap();
+        let kinds: Vec<_> = question.choices.iter().map(|c| c.kind).collect();
+        assert_eq!(kinds, [ChoiceKind::Open]);
+        std::fs::write(&log, "question\nanswer\n").unwrap();
+        assert!(watcher.look(&dir, &mut pc, 13_000, now).bubbles.is_empty());
+        assert!(note::read_all(&dir).is_empty());
+        // A hook whose note is gone is let go.
+        pc.hooks.push(Hook {
+            id: 9,
+            stem: "claude-2".into(),
+            note: waits(&log, 13_000, "ls"),
+        });
+        watcher.look(&dir, &mut pc, 14_000, now);
+        assert_eq!(pc.released, [9]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn t3_code_shows_until_opened_and_is_answered_by_its_hook() {
+        let (dir, log) = folder("t3");
         let thread = |id: &str, waiting| Thread {
             id: id.into(),
             title: id.into(),
@@ -776,24 +992,27 @@ mod tests {
             environment: "env".into(),
         };
         let note = Note {
-            agent: "claude".into(),
-            since: 5,
             thread: Some("a".into()),
-            listener: Some((6, 1)),
-            ask: Some(Request::new(Kind::Command, "ls")),
-            ..Default::default()
+            ..waits(&log, 199_000, "ls")
         };
         note::write(&dir, "claude-2", &note).unwrap();
         let mut pc = Fake {
             t3: Some(t3::Read::New(snapshot)),
+            hooks: vec![Hook {
+                id: 3,
+                stem: "claude-2".into(),
+                note,
+            }],
             ..Default::default()
         };
         let (mut watcher, now) = (Watcher::default(), Instant::now());
         let look = watcher.look(&dir, &mut pc, 200_000, now);
         assert_eq!(states(&look), [("t3:a", State::Waiting), ("t3:b", State::Done)]);
         let choices = look.bubbles[0].question.clone().unwrap().choices;
-        assert_eq!(choices[0].id, "agent:claude-2:5#allow");
-        assert!(watcher.press(&choices[1].id, &dir, &mut pc, now).is_some());
+        assert_eq!(choices[1].id, "agent:claude-2:199000#deny");
+        let denied = watcher.press(&choices[1].id, &mut pc, now);
+        assert!(matches!(denied, Pressed::Done(Some(r)) if r.outcome == Some(Outcome::Declined)));
+        assert_eq!(pc.sent, [(3, "deny".to_string())]);
         watcher.open("t3:b", &mut pc);
         assert_eq!(pc.opened, [Target::T3(Some("t3code://threads/env/b".into()))]);
         let look = watcher.look(&dir, &mut pc, 201_000, now);
