@@ -45,7 +45,7 @@ pub fn level(d: &mut AppData, level: f32) {
 }
 
 pub fn panel(d: &mut AppData, s: Snapshot) {
-    weather(d, &s.cards, s.forecast);
+    weather(d, &s.cards, s.forecast, s.no_city);
     d.picks = s.cards;
     d.heat = s.heat;
     // A new notice is said in the pill, as the original's toast
@@ -87,8 +87,14 @@ pub fn panel(d: &mut AppData, s: Snapshot) {
     }
 }
 
-/// The System page's weather card and forecast; with no forecast read, the card shows what the weather pick says.
-fn weather(d: &mut AppData, cards: &[panel::Card], forecast: Option<panel::Forecast>) {
+/// The System page's weather card and forecast; with no forecast read, the card shows what the weather pick says, asks
+/// for a city while none is saved, or says there is no weather.
+fn weather(
+    d: &mut AppData,
+    cards: &[panel::Card],
+    forecast: Option<panel::Forecast>,
+    no_city: bool,
+) {
     if let Some(f) = forecast {
         let w = &mut d.weather;
         (w.available, w.is_day, w.city, w.stale) = (true, f.day, f.city, f.stale);
@@ -119,6 +125,11 @@ fn weather(d: &mut AppData, cards: &[panel::Card], forecast: Option<panel::Forec
         .find(|c| c.pick == Pick::Weather && !c.value.is_empty())
     else {
         d.weather.available = false;
+        d.weather.desc = if no_city {
+            crate::state::SENZA_CITTA.into()
+        } else {
+            String::new()
+        };
         return;
     };
     let number: String = card
@@ -706,6 +717,19 @@ mod tests {
             ["p8", "p7", "p6", "p5"]
         );
         assert_eq!(d.cpu_history, [25.0]);
+    }
+
+    #[test]
+    fn with_no_city_the_system_page_asks_for_one() {
+        let mut d = AppData::default();
+        let snapshot = |no_city| Snapshot {
+            no_city,
+            ..Default::default()
+        };
+        panel(&mut d, snapshot(true));
+        assert_eq!(d.weather.desc, crate::state::SENZA_CITTA);
+        panel(&mut d, snapshot(false));
+        assert_ne!(d.weather.desc, crate::state::SENZA_CITTA);
     }
 
     #[test]

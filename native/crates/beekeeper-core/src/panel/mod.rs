@@ -49,6 +49,8 @@ pub struct Snapshot {
     pub downloads: Vec<Download>,
     /// The saved city's weather, for the forecast; None with no city or before it is read.
     pub forecast: Option<Forecast>,
+    /// No city is saved for the weather: the System page's weather card asks for one.
+    pub no_city: bool,
     /// Why the city typed last was not saved.
     pub city_problem: Option<CityProblem>,
     /// A line to show for a moment, as when a click could not be done.
