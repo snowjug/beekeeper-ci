@@ -575,6 +575,12 @@ mod tests {
             l(&[]) < l(std::slice::from_ref(&gpu))
                 && l(std::slice::from_ref(&gpu)) < l(&[gpu.clone(), ram.clone()])
         );
-        assert!(l(&[gpu, ram, net]) < 470.0);
+        assert!(l(&[gpu.clone(), ram.clone(), net]) < 470.0);
+        // Past the panel's width the last items leave, never the agents' rings
+        let lunga = pick(Pick::Network, &"8".repeat(30), "Mb/s");
+        let d = dati(vec![gpu, ram, lunga.clone(), lunga]);
+        let car = Caratteri::new().expect("DirectWrite");
+        assert!(in_pillola(&car, &d).len() < fila(&d).len());
+        assert!(larga_pillola(&d) <= 512.0);
     }
 }

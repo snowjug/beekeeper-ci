@@ -114,7 +114,7 @@ fn compila(nome: PCSTR, modello: PCSTR) -> Result<Vec<u8>> {
         if let (Err(_), Some(e)) = (&r, &errori) {
             let t =
                 std::slice::from_raw_parts(e.GetBufferPointer() as *const u8, e.GetBufferSize());
-            panic!("shader: {}", String::from_utf8_lossy(t));
+            eprintln!("shader: {}", String::from_utf8_lossy(t));
         }
         r?;
         let b = codice.unwrap();

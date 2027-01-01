@@ -548,8 +548,20 @@ fn on_a_real_desktop_the_notch_behaves() {
     let registro = Arc::new(Registro::default());
     let sink = registro.clone();
     let events = Arc::new(move |e: Event| super::blocca(&sink.events).push(e));
+    let chiesto = Instant::now();
     let notch = super::start(registro.clone(), events).expect("the notch starts");
+    let partito = chiesto.elapsed();
     if wait(20, |v| v.vetro != 0 && v.area.2 > v.area.0) {
+        report.lines.push(format!(
+            "notch info: start returned after {} ms, the glass was drawn after {} ms",
+            partito.as_millis(),
+            chiesto.elapsed().as_millis()
+        ));
+        report.check(
+            "G1",
+            "the app does not wait for the glass to start",
+            partito < Duration::from_millis(500),
+        );
         drive(&notch, &registro, &mut report);
         dati::drive(&notch, &registro, &mut report);
     } else {
@@ -586,6 +598,7 @@ fn drive(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     timer(notch, registro, report);
     drop_downs(notch, registro, report);
     bubbles(notch, registro, report);
+    bubble_clicks(notch, registro, report);
     lists(notch, registro, report);
     sizes(notch, registro, report);
     agent_card(notch, registro, report);
@@ -1292,6 +1305,97 @@ fn bubbles(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     notch.agents(Vec::new());
     settings(notch, |_| {});
     leave();
+}
+
+/// The bubble that shows now, clicked once it has settled.
+fn click_bubble() -> bool {
+    let there = wait(8, |v| !v.aperto && v.has(HitId::Bolla));
+    pause(500);
+    let Some(at) = zone(HitId::Bolla).filter(|_| there) else {
+        return false;
+    };
+    point(at);
+    pause(100);
+    click();
+    true
+}
+
+/// The other bubbles go to their things too: the timer's and the shelf's tab, the one notification, the list.
+fn bubble_clicks(notch: &super::Notch, registro: &Registro, report: &mut Report) {
+    leave();
+    pause(900);
+    let closed = || {
+        leave();
+        wait(5, |v| !v.aperto);
+        pause(600);
+    };
+    let note = |id: u64| view::Notification {
+        id,
+        app_id: format!("app{id}"),
+        app: format!("App {id}"),
+        title: "Message".into(),
+        body: "Hello".into(),
+        time: "14:05".into(),
+        ..Default::default()
+    };
+    let mut wrong = Vec::new();
+
+    notch.panel(panel::Snapshot {
+        timer: panel::Timer {
+            running: true,
+            total_secs: 600,
+            remaining_secs: 540,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    if !(click_bubble() && wait(4, |v| v.aperto && v.tab == ActiveTab::Timer)) {
+        wrong.push("the timer's");
+    }
+    notch.panel(Default::default());
+    closed();
+
+    notch.shelf(vec![view::ShelfItem {
+        id: 41,
+        name: "file.txt".into(),
+        path: PathBuf::from("C:\\beekeeper-test\\file.txt"),
+        folder: false,
+    }]);
+    if !(click_bubble() && wait(4, |v| v.aperto && v.tab == ActiveTab::File)) {
+        wrong.push("the shelf's");
+    }
+    notch.shelf(Vec::new());
+    closed();
+
+    super::blocca(&registro.events).clear();
+    notch.notifications(vec![note(50)]);
+    // Its banner first, then its bubble
+    wait(12, |v| !v.has(HitId::NotifPopupOpen));
+    if !(click_bubble()
+        && told(registro, |e| {
+            matches!(e, Event::Notification(50, view::ItemAction::Open))
+        }))
+    {
+        wrong.push("one notification's");
+    }
+    notch.notifications(Vec::new());
+    closed();
+
+    notch.notifications(vec![note(52), note(51)]);
+    wait(12, |v| !v.has(HitId::NotifPopupOpen));
+    if !(click_bubble() && wait(4, |v| v.aperto && v.notices)) {
+        wrong.push("several notifications'");
+    }
+    notch.notifications(Vec::new());
+    closed();
+
+    report.check(
+        "G113",
+        &format!(
+            "the timer's, the shelf's and the notifications' bubbles go to them (wrong: {wrong:?})"
+        ),
+        wrong.is_empty(),
+    );
 }
 
 /// The wheel in the lists, and a notification card that acts when let go.
