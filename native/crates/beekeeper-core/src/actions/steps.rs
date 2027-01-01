@@ -164,8 +164,13 @@ pub(super) struct InTurn {
     pub went: Vec<(&'static str, u64)>,
 }
 
-/// Each command in turn, until one is ended ("stop", Esc).
-pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> InTurn {
+/// Each command in turn, until one is ended ("stop", Esc), each done by `perform`: `answer`, which a recording notes,
+/// or without it.
+pub(super) fn one_by_one(
+    steps: &[(String, Intent)],
+    run: &Run,
+    perform: fn(&str, Option<&Intent>, &Run) -> Outcome,
+) -> InTurn {
     let mut all = Outcome::default();
     let mut speech = Vec::new();
     let mut ran = None;
@@ -192,7 +197,7 @@ pub(super) fn one_by_one(steps: &[(String, Intent)], run: &Run) -> InTurn {
         };
         let refused = (run.read_only)() && changes(intent.id, &intent.slots);
         let began = Instant::now();
-        let done = answer(words, Some(intent), &now);
+        let done = perform(words, Some(intent), &now);
         went.push((
             went_as(refused, run.ticket.ended(), &done.cards),
             u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),

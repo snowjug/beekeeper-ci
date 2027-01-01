@@ -202,10 +202,16 @@ pub(super) fn run(
         };
         let mut round = Round::default();
         let mut reply = Reply::default();
+        // For a step on a condition the calls wait for the whole answer: its look-ups run first, whatever their order.
+        let mut held = Vec::new();
         let sent = now.platform.post_lines(&request, &mut |line| {
             for call in reply.line(line) {
-                let result = step(call, &asked, &now, spent, &mut task, &mut round);
-                round.results.push(result);
+                if asked.conditional {
+                    held.push(call);
+                } else {
+                    let result = step(call, &asked, &now, spent, &mut task, &mut round);
+                    round.results.push(result);
+                }
             }
             !now.ticket.ended()
         });
@@ -215,9 +221,17 @@ pub(super) fn run(
         let answered = sent.is_ok_and(|status| (200..300).contains(&status));
         if answered {
             for call in reply.finish() {
-                let result = step(call, &asked, &now, spent, &mut task, &mut round);
-                round.results.push(result);
+                if asked.conditional {
+                    held.push(call);
+                } else {
+                    let result = step(call, &asked, &now, spent, &mut task, &mut round);
+                    round.results.push(result);
+                }
             }
+        }
+        if !held.is_empty() {
+            let results = look_ups_first(held, &asked, &now, spent, &mut task, &mut round);
+            round.results = results;
         }
         if run.ticket.ended() {
             return done_with(Outcome::default(), None);
@@ -288,6 +302,29 @@ pub(super) fn run(
         done.0.keeps_here = true;
     }
     result
+}
+
+/// Does an answer's calls with its look-ups first, so that every change of the answer waits for what they say; what the
+/// model is told of each, in the order of the answer.
+fn look_ups_first(
+    calls: Vec<(String, Value)>,
+    asked: &Asked,
+    run: &Run,
+    spent: bool,
+    task: &mut Task,
+    round: &mut Round,
+) -> Vec<String> {
+    let mut order: Vec<usize> = (0..calls.len()).collect();
+    order.sort_by_key(|&at| {
+        let (name, args) = &calls[at];
+        tools::intent(name, args, asked.context)
+            .is_some_and(|intent| changes(intent.id, &intent.slots))
+    });
+    let mut results = vec![String::new(); calls.len()];
+    for at in order {
+        results[at] = step(calls[at].clone(), asked, run, spent, task, round);
+    }
+    results
 }
 
 /// Does a call as `act` does it; what the model is told of it.
@@ -375,12 +412,9 @@ fn tell(provider: &Provider, intent: &Intent, outcome: &Outcome) -> Told {
         return status(format!("Not done. {}", title.unwrap_or_default()));
     }
     if ACTIONS.contains(&intent.id) && changes(intent.id, &intent.slots) {
-        let failed = cards.iter().any(|card| {
-            matches!(
-                card["tone"].as_str(),
-                Some("neutral" | "warning" | "error")
-            )
-        });
+        let failed = cards
+            .iter()
+            .any(|card| matches!(card["tone"].as_str(), Some("neutral" | "warning" | "error")));
         return status(if failed { "Not done." } else { "Done." }.to_string());
     }
     let private = !SHARED.contains(&intent.id)
@@ -435,7 +469,11 @@ fn report(provider: &Provider, intent: &Intent, outcome: &Outcome) -> String {
 /// A forecast in a line a day, with its place only where the model may know it.
 fn forecast(card: &Value, place: bool) -> String {
     let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
-    let unit = if card["units"] == "imperial" { "F" } else { "C" };
+    let unit = if card["units"] == "imperial" {
+        "F"
+    } else {
+        "C"
+    };
     let current = &card["current"];
     let now = format!(
         "Now {}°{unit}, {}.",

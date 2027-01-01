@@ -19,6 +19,7 @@ use crate::dictation;
 use crate::focus_mode;
 use crate::shell::{self, ASSISTANT, Shell};
 use crate::voice;
+use crate::workflows_page;
 
 /// The requests under way, and how many stops have counted them: what a stop ended is not counted again.
 static RUNNING: Mutex<(u64, usize)> = Mutex::new((0, 0));
@@ -110,12 +111,12 @@ fn log(app: &AppHandle) -> Result<Arc<AuditLog>, String> {
     Ok(audit::shared(&data.join(audit::FOLDER)))
 }
 
-/// Writes down what happened. Nothing waits for these, so a failure is only told.
-fn write(app: &AppHandle, record: Record) {
+/// Writes down what happened; false when it could not be written. Most do not wait for it, and it is only told.
+pub fn write(app: &AppHandle, record: Record) -> bool {
     let written = log(app).and_then(|log| log.record(&[record]).map_err(|error| error.to_string()));
-    if let Err(error) = written {
-        eprintln!("Guardian's audit log could not be written: {error}");
-    }
+    written
+        .inspect_err(|error| eprintln!("Guardian's audit log could not be written: {error}"))
+        .is_ok()
 }
 
 /// Puts a stop on record when it ended something; how long it took.
@@ -173,6 +174,8 @@ fn stop_everything(app: &AppHandle) -> Value {
         kept
     };
     focus_mode::changed(app);
+    // A recording of a workflow stops noting too; what it noted waits.
+    workflows_page::stop_recording(app);
     let focus = kept && !app.state::<Shell>().private();
     let ended = [
         ("confirmations", confirmations),

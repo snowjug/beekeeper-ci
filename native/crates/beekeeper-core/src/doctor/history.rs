@@ -37,7 +37,7 @@ pub struct Problem {
     pub last_day: String,
 }
 
-/// The `DoctorMemoryView` of the page; this app offers no fixes, so none helped.
+/// The `DoctorMemoryView` of the page; this app measures no fix afterwards, so none is told as one that helped.
 pub fn view(state: &str, problems: &[Problem]) -> Value {
     json!({ "state": state, "problems": problems, "helped": [] })
 }
@@ -52,6 +52,37 @@ fn label(rule: Rule) -> &'static str {
         Rule::StartupOptional => "An optional startup program",
         Rule::HeavyProgram => "A program using a lot",
         Rule::TempLarge => "Large temporary files",
+        Rule::NetOffline => "Not connected to a network",
+        Rule::NetNoAddress => "No address from the network",
+        Rule::NetNoInternet => "No internet",
+        Rule::NetNoDns => "No DNS server",
+        Rule::NetProxy => "A proxy while offline",
+        Rule::NetVerdictDiffers => "Windows wrong about the internet",
+        Rule::NetLinkSlow => "A slow network link",
+        Rule::NetPortal => "A sign-in page in the way",
+        Rule::NetRouterSilent => "The router not answering",
+        Rule::NetDnsFailing => "Names not found",
+        Rule::NetWebFailed => "The internet not reached",
+        Rule::NetSlow => "A slow connection",
+        Rule::SvCore => "Parts of Windows not running",
+        Rule::SvDependency => "A service that cannot start",
+        Rule::SvFailures => "Trouble with services",
+        Rule::SvDisabled => "Services set to Disabled",
+        Rule::SvStopped => "Services not running",
+        Rule::EvUnexpectedShutdown => "Shutdowns without warning",
+        Rule::EvBugcheck => "Blue screens",
+        Rule::EvDiskFailing => "Signs of a failing drive",
+        Rule::EvDiskRetries => "Drive retries",
+        Rule::EvHardwareErrors => "Hardware errors",
+        Rule::EvHardwareCorrected => "Corrected hardware errors",
+        Rule::EvDisplayReset => "Graphics driver resets",
+        Rule::EvLowMemory => "Windows short of memory",
+        Rule::EvCpuLimited => "The processor held back",
+        Rule::EvUpdateFailing => "Failed Windows updates",
+        Rule::ApCrashes => "Programs that crash",
+        Rule::ApHangs => "Programs that freeze",
+        Rule::ApMany => "Many crashes",
+        Rule::GraphicsOld => "An old graphics driver",
     }
 }
 
@@ -187,6 +218,7 @@ mod tests {
             severity,
             title: String::new(),
             summary: String::new(),
+            fix: None,
         }
     }
 

@@ -11,7 +11,9 @@ import {
 import { WORKFLOW_LIMITS } from '@shared/hive/workflow';
 import type { WorkflowItem } from '@shared/hive/workflowPage';
 import { Button } from '@renderer/components/Button';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { EDITABLE_WORDS, failingWords, fieldLabel } from '../../lib/workflows';
+import { NATIVE_WAITING } from './nativeWords';
 
 export interface WorkflowEditorProps {
   item: WorkflowItem;
@@ -89,6 +91,7 @@ export function WorkflowEditor({
   const [refused, setRefused] = useState(false);
   const id = useId();
   const workflowId = item.id;
+  const native = inNativeApp();
 
   useEffect(() => {
     let wanted = true;
@@ -327,7 +330,9 @@ export function WorkflowEditor({
       </ol>
       {rows.length === 0 ? (
         <p className="text-[12px] leading-[18px] text-fg-muted">
-          No step is left. Write what the new steps should do, or press Cancel.
+          {native
+            ? 'No step is left. Press Cancel.'
+            : 'No step is left. Write what the new steps should do, or press Cancel.'}
         </p>
       ) : null}
       {loaded.canAdd ? (
@@ -350,7 +355,9 @@ export function WorkflowEditor({
         </div>
       ) : null}
       <p className="text-[12px] leading-[18px] text-fg-muted">
-        Saving opens a window of Windows that shows every step and asks you to confirm.
+        {native
+          ? 'A system window lists every step first.'
+          : 'Saving opens a window of Windows that shows every step and asks you to confirm.'}
       </p>
       <div className="flex items-center gap-2">
         <Button
@@ -376,7 +383,9 @@ export function WorkflowEditor({
         <p role="status" className="text-[12px] leading-[18px] text-fg-muted">
           {drafting
             ? 'Asking the model for the new steps. Esc or Stop ends it.'
-            : 'Waiting for you in the window of Windows that shows the steps.'}
+            : native
+              ? NATIVE_WAITING
+              : 'Waiting for you in the window of Windows that shows the steps.'}
         </p>
       ) : null}
     </form>

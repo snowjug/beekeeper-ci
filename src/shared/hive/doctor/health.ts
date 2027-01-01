@@ -1,6 +1,6 @@
 /**
- * What the health view of Settings > Doctor shows (UX-14, DO-01): figures that are read every few seconds while it is open, and one check that the user asks for. Types only, for the
- * main process and the page.
+ * What the health view of Settings > Doctor shows (UX-14, DO-01): figures that are read every few seconds while it is open, and one check that the user asks for. Types, and the
+ * names of the fixes that the Rust app offers, for the main process and the page.
  */
 import type { Severity } from './findings';
 
@@ -15,14 +15,31 @@ export interface LiveHealth {
   uptimeSeconds: number;
 }
 
+/** What the Rust app offers for a finding: emptying the temporary files (asked first), or a page of Windows Settings. */
+export const DOCTOR_FIXES = [
+  'empty-temp',
+  'startup',
+  'storage',
+  'network',
+  'proxy',
+  'update',
+] as const;
+export type DoctorFix = (typeof DOCTOR_FIXES)[number];
+
 export interface HealthCheckFinding {
   severity: Severity;
   title: string;
   summary: string;
+  fix?: DoctorFix;
 }
 
 /** Why the view cannot be shown, or a check was not made. */
 export type HealthRefusal = 'off' | 'not-allowed' | 'busy' | 'stopped' | 'failed';
+
+/** What came of a fix: what is said of it, or why nothing was done. */
+export type FixAnswer =
+  | { ok: true; message: string | null }
+  | { ok: false; reason: HealthRefusal | 'read-only' | 'declined' };
 
 /** What the page of the settings is shown of what the doctor remembers (DO-16). */
 export interface DoctorMemoryView {

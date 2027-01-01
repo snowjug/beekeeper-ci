@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use crate::commands::normalize::normalize;
 use crate::commands::{self, Context, Intent};
 use crate::memory;
+use crate::recorder;
 use crate::smart::guard;
 use crate::text::{is_hidden, js_trim};
 use crate::workflows;
@@ -272,7 +273,7 @@ fn is_param_name(name: &str) -> bool {
     is_name(name, 30, false) && name != "constructor"
 }
 
-fn is_arg_key(key: &str) -> bool {
+pub(crate) fn is_arg_key(key: &str) -> bool {
     const TAKEN: [&str; 7] = [
         "constructor",
         "hasOwnProperty",
@@ -1020,9 +1021,11 @@ pub struct Switches {
     /// A window of the system of the page is open.
     pub confirming: bool,
     pub revision: u64,
+    /// A recording that is on or waits.
+    pub recording: Option<recorder::Status>,
 }
 
-/// `WorkflowsView`: this app offers nothing on its own, drafts, records and puts back nothing.
+/// `WorkflowsView`: this app offers nothing on its own, drafts and puts back nothing.
 pub fn view(
     store: &Loaded<Store>,
     history: &Loaded<History>,
@@ -1073,7 +1076,12 @@ pub fn view(
         "drafting": false,
         "puttingBack": false,
         "offersPaused": false,
-        "recording": null,
+        // The page counts programs, as the Electron app notes them: here, the steps noted.
+        "recording": switches.recording.map(|held| json!({
+            "state": if held.on { "recording" } else { "ended" },
+            "since": held.since,
+            "apps": held.steps,
+        })),
     })
 }
 
@@ -1105,9 +1113,11 @@ pub fn phrases_text(phrases: &BTreeMap<String, String>) -> String {
     document_text(&json!({ "version": 1, "phrases": phrases }))
 }
 
-/// Whether Beekeeper reads these words as something of its own: a command, or words for the memory (`readsAsRequest`).
+/// Whether Beekeeper reads these words as something of its own: a command, words of a recording, or words for the memory
+/// (`readsAsRequest`).
 fn reads(words: &str, context: &Context) -> bool {
     commands::understand(words, context).0.is_some()
+        || recorder::said(words).is_some()
         || memory::parse(words).is_some()
         || memory::missed(words).is_some()
 }
@@ -1378,7 +1388,7 @@ pub fn apply_history(
     }
 }
 
-/// What keeping an imported workflow comes to.
+/// What keeping an imported or recorded workflow comes to.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kept {
     /// It is there already, under this id.
@@ -1386,7 +1396,7 @@ pub enum Kept {
     Added(Vec<Record>),
 }
 
-/// `WorkflowStore.save` of an imported workflow under `id`.
+/// `WorkflowStore.save` of a new workflow under `id`.
 pub fn keep(
     store: &Loaded<Store>,
     workflow: Value,
@@ -1423,6 +1433,47 @@ pub fn keep(
     Ok(Kept::Added(records))
 }
 
+/// `WorkflowStore.replace`: `workflow` in the place of the one of `id` that had the digest `seen`; None when it is the
+/// same workflow.
+pub fn replace(
+    store: &Loaded<Store>,
+    id: &str,
+    workflow: Value,
+    seen: &str,
+    now: u64,
+) -> Result<Option<Vec<Record>>, &'static str> {
+    let Loaded::Ready(held) = store else {
+        return Err("unreadable");
+    };
+    if held.dropped > 0 {
+        return Err("needs-repair");
+    }
+    let old = held.get(id).ok_or("missing")?;
+    if old.digest != seen {
+        return Err("changed");
+    }
+    let digest = digest(&workflow);
+    if old.digest == digest {
+        return Ok(None);
+    }
+    let new = Record {
+        id: old.id.clone(),
+        created_at: old.created_at,
+        updated_at: now,
+        digest,
+        workflow,
+    };
+    let records: Vec<Record> = held
+        .records
+        .iter()
+        .map(|one| (if one.id == id { &new } else { one }).clone())
+        .collect();
+    if store_text(&records).len() > STORE_BYTES {
+        return Err("full");
+    }
+    Ok(Some(records))
+}
+
 /// Why a file's workflow can't be kept here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unimportable {
@@ -1451,8 +1502,8 @@ fn takes(tool: &str) -> Option<&'static [&'static str]> {
     })
 }
 
-/// What each parameter is given for the review of an import (`valuesForReview`): its default, or what stands for it.
-fn stand_ins(params: &Value) -> Map<String, Value> {
+/// What each parameter is given for a review (`valuesForReview`): its default, or what stands for it.
+pub(crate) fn stand_ins(params: &Value) -> Map<String, Value> {
     params
         .as_array()
         .into_iter()
@@ -1479,10 +1530,91 @@ fn stand_ins(params: &Value) -> Map<String, Value> {
         .collect()
 }
 
-/// A window of an import holds this many lines of this many characters, and there are no more windows than `PAGES`.
+/// A window holds this many lines of this many characters, and there are no more windows than `PAGES`.
 const COLUMNS: usize = 64;
 const PAGE_LINES: usize = 16;
 const PAGES: usize = 12;
+
+/// Lines in windows of the system, read one after the other, the last one's button `ok`; None when they are too many.
+pub(crate) fn paged(lines: &[String], title: &str, ok: &'static str) -> Option<Vec<Question>> {
+    let pages: Vec<&[String]> = lines.chunks(PAGE_LINES).collect();
+    if pages.len() > PAGES {
+        return None;
+    }
+    let count = pages.len();
+    let questions = pages.into_iter().enumerate().map(|(at, page)| {
+        let part = if count == 1 {
+            String::new()
+        } else {
+            format!(" ({} of {count})", at + 1)
+        };
+        Question {
+            title: format!("{title}{part}"),
+            detail: page.join("\n"),
+            ok: if at + 1 == count { ok } else { "Next" },
+        }
+    });
+    Some(questions.collect())
+}
+
+/// A command in words (`guard::describe`), as the window that asks before a run says it.
+pub(crate) fn in_words(id: &'static str, slots: Value, context: &Context) -> String {
+    let year = context.zone.local(context.now).year();
+    let intent = Intent {
+        id,
+        score: 1.0,
+        slots,
+        input: normalize(id),
+    };
+    guard::describe(&intent, |at| {
+        let at = context.zone.local(at);
+        let format = if at.year() == year {
+            "%a %-d %b %H:%M"
+        } else {
+            "%a %-d %b %Y %H:%M"
+        };
+        at.format(format).to_string()
+    })
+}
+
+/// The values of a step that a model chose (`derived`), or every text and number of one from a file, to be checked.
+pub(crate) fn not_yours(step: &Value, imported: bool) -> Vec<String> {
+    let args = &step["args"];
+    let places: Vec<String> = if imported {
+        args.as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(_, value)| value.is_string() || value.is_number())
+            .map(|(key, _)| format!("/{key}"))
+            .collect()
+    } else {
+        step["derived"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|place| place.as_str().map(str::to_string))
+            .collect()
+    };
+    let lines: Vec<String> = places
+        .iter()
+        .filter_map(|place| {
+            let value = args
+                .pointer(place)
+                .filter(|value| !value.is_object() && !value.is_array())?;
+            let shown = value
+                .as_str()
+                .map_or_else(|| value.to_string(), str::to_string);
+            Some(data(&format!("{place}: {shown}")))
+        })
+        .flatten()
+        .collect();
+    if lines.is_empty() {
+        return lines;
+    }
+    let mut all = vec!["Not from your words:".to_string()];
+    all.extend(lines);
+    all
+}
 
 /// Every step and every value of a file's workflow, to be read before it is kept (`importConfirmation`). Only a
 /// workflow that this app runs, by its voice command or its page, is kept.
@@ -1514,27 +1646,9 @@ pub fn import_questions(
     let planned = workflows::chosen("", workflow, &values, context)
         .steps
         .map_err(|_| Unimportable::NotRunnable)?;
-    let year = context.zone.local(context.now).year();
-    let when = |at: i64| {
-        let at = context.zone.local(at);
-        let format = if at.year() == year {
-            "%a %-d %b %H:%M"
-        } else {
-            "%a %-d %b %Y %H:%M"
-        };
-        at.format(format).to_string()
-    };
     let said: Vec<String> = planned
         .into_iter()
-        .map(|(id, slots)| {
-            let intent = Intent {
-                id,
-                score: 1.0,
-                slots,
-                input: normalize(id),
-            };
-            guard::describe(&intent, when)
-        })
+        .map(|(id, slots)| in_words(id, slots, context))
         .collect();
     // As the window that asks before a run: each step whole on one line.
     if said
@@ -1582,29 +1696,7 @@ pub fn import_questions(
             lines.extend(values.iter().flat_map(|value| data(value)));
         }
     }
-    let pages: Vec<&[String]> = lines.chunks(PAGE_LINES).collect();
-    if pages.len() > PAGES {
-        return Err(Unimportable::TooLong);
-    }
-    let count = pages.len();
-    let questions = pages.into_iter().enumerate().map(|(at, page)| {
-        let part = if count == 1 {
-            String::new()
-        } else {
-            format!(" ({} of {count})", at + 1)
-        };
-        let ok = if at + 1 == count {
-            "Keep workflow"
-        } else {
-            "Next"
-        };
-        Question {
-            title: format!("Keep this workflow from a file?{part}"),
-            detail: page.join("\n"),
-            ok,
-        }
-    });
-    Ok(questions.collect())
+    paged(&lines, "Keep this workflow from a file?", "Keep workflow").ok_or(Unimportable::TooLong)
 }
 
 /// `text` in lines of at most `width` characters, broken before blanks where there are some, with nothing lost.
@@ -1624,13 +1716,13 @@ fn lines_of(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
-fn wrapped(words: &str) -> Vec<String> {
+pub(crate) fn wrapped(words: &str) -> Vec<String> {
     lines_of(words, COLUMNS)
 }
 
 /// A text of a workflow on lines that say that it is data (`| `, and `|+` where one goes on), so that it can't pass for
 /// Beekeeper's own words.
-fn data(text: &str) -> Vec<String> {
+pub(crate) fn data(text: &str) -> Vec<String> {
     text.replace('\t', " ")
         .split(['\n', '\u{2028}', '\u{2029}'])
         .flat_map(|written| {
@@ -1722,6 +1814,30 @@ mod tests {
         };
         assert!(!backup);
         assert_eq!(store_text(&records), r#"{"records":[],"version":1}"#);
+    }
+
+    #[test]
+    fn a_changed_workflow_takes_the_place_of_the_one_it_was_made_from() {
+        let loaded = store(ELECTRON);
+        let old = loaded.ready().unwrap().records[0].clone();
+        let mut changed = old.workflow.clone();
+        changed["name"] = "Evening".into();
+        let records = replace(&loaded, "morning-1", changed.clone(), &old.digest, 9);
+        let records = records.unwrap().unwrap();
+        assert_eq!(
+            (records[0].created_at, records[0].updated_at, records.len()),
+            (1, 9, 1)
+        );
+        let next = store(&store_text(&records));
+        assert_eq!(next.ready().unwrap().records[0].workflow["name"], "Evening");
+        assert_eq!(
+            replace(&loaded, "morning-1", old.workflow.clone(), &old.digest, 9),
+            Ok(None)
+        );
+        assert_eq!(
+            replace(&next, "morning-1", changed, &old.digest, 9),
+            Err("changed")
+        );
     }
 
     #[test]
