@@ -1042,8 +1042,9 @@ impl Screenshots {
 mod tests {
     use super::*;
 
+    /// `seconds` after `base`, exact to the millisecond (`from_secs_f32` of 20.8 falls just short of it).
     fn seconds(base: Instant, seconds: f32) -> Instant {
-        base + Duration::from_secs_f32(seconds)
+        base + Duration::from_millis((seconds * 1000.0).round() as u64)
     }
 
     fn alert(kind: Kind, title: &str) -> Alert {
