@@ -31,6 +31,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # The pins of the model server's archive.
 sha2 = "0.10"
 
+[target.'cfg(windows)'.dev-dependencies]
+# The notch test's own media session, made as a player makes it for a window of its own.
+windows = { version = "0.62", features = ["Media", "Win32_System_WinRT"] }
+
 [target.'cfg(unix)'.dependencies]
 # The rename that replaces nothing, in one call.
 libc = "0.2"
