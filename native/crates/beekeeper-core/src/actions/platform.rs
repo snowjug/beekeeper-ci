@@ -11,7 +11,7 @@ use crate::clipboard::{AppWindow, CopySource, KeptCopies, Pressed, Shortcut};
 use crate::document::{DocumentBytes, ReadLimits, ReadRefusal};
 use crate::file_search::Files;
 use crate::llm::{self, Provider};
-use crate::panel::{AppSound, Device, Page, Sensors};
+use crate::panel::{AppSound, Device, Download, Media, Mic, Page, Program, Sensors};
 use crate::processes::RunningProcess;
 use crate::scroll::engine::Area;
 use crate::scroll::service::{Screen, Shown};
@@ -617,11 +617,21 @@ pub trait Platform {
     fn sensors(&self) -> Result<Sensors, SystemError> {
         not_here()
     }
+    /// Every program as the System page lists it, the busiest first, its share of the processors taken over the last
+    /// moment.
+    fn busiest_programs(&self) -> Result<Vec<Program>, SystemError> {
+        not_here()
+    }
+    /// The files still coming into Downloads (`panel::downloads::Downloads`), the largest first.
+    fn downloads(&self) -> Result<Vec<Download>, SystemError> {
+        not_here()
+    }
     /// Each program's own volume in the mixer.
     fn app_sounds(&self) -> Result<Vec<AppSound>, SystemError> {
         not_here()
     }
-    /// Sets the volume (0 to 1) of the program of this `AppSound::pid`; its mute stays as it is.
+    /// Sets the volume (0 to 1) of the program of this `AppSound::pid`; above zero it unmutes it, as the panel's slider
+    /// does.
     fn set_app_volume(&self, _pid: u32, _level: f32) -> Result<(), SystemError> {
         not_here()
     }
@@ -636,8 +646,32 @@ pub trait Platform {
     fn set_audio_output(&self, _id: &str) -> Result<(), SystemError> {
         not_here()
     }
+    /// The default microphone; Unsupported where there is none.
+    fn mic(&self) -> Result<Mic, SystemError> {
+        not_here()
+    }
+    /// Sets the default microphone's level (0 to 1); above zero it unmutes it, as the panel's slider does.
+    fn set_mic_volume(&self, _level: f32) -> Result<(), SystemError> {
+        not_here()
+    }
     /// Mutes or unmutes the default microphone.
     fn set_mic_muted(&self, _muted: bool) -> Result<(), SystemError> {
+        not_here()
+    }
+    /// What plays or is paused now, None where nothing does.
+    fn media(&self) -> Result<Option<Media>, SystemError> {
+        not_here()
+    }
+    /// Moves to this share (0 to 1) of the song.
+    fn seek_media(&self, _to: f32) -> Result<(), SystemError> {
+        not_here()
+    }
+    /// Brings the window of the player forward.
+    fn open_player(&self) -> Result<(), SystemError> {
+        not_here()
+    }
+    /// Whether the PC is kept awake.
+    fn stay_awake(&self) -> Result<bool, SystemError> {
         not_here()
     }
     /// Keeps the PC and its screen awake, or lets them sleep as the power settings say.
@@ -648,18 +682,35 @@ pub trait Platform {
     fn night_light(&self) -> Result<Option<bool>, SystemError> {
         not_here()
     }
+    /// Where it cannot switch it, it opens Windows' Night light page itself and answers Unsupported.
     fn set_night_light(&self, _on: bool) -> Result<(), SystemError> {
         not_here()
     }
-    /// Whether Windows' Do Not Disturb is on; Unsupported where it cannot be switched from here.
+    /// Whether the panel is quiet: it holds back its own alerts. Windows' Do Not Disturb no program may switch.
     fn do_not_disturb(&self) -> Result<bool, SystemError> {
         not_here()
     }
     fn set_do_not_disturb(&self, _on: bool) -> Result<(), SystemError> {
         not_here()
     }
+    /// The snipping tool's rectangle.
+    fn snip_screen(&self) -> Result<(), SystemError> {
+        not_here()
+    }
     /// Opens the notch panel at this page; false where the app has none.
     fn show_panel(&self, _page: Page) -> bool {
+        false
+    }
+    /// Closes the open panel; false where the app has none.
+    fn close_panel(&self) -> bool {
+        false
+    }
+    /// Keeps the panel open, or lets it close again; false where the app has none.
+    fn pin_panel(&self, _pinned: bool) -> bool {
+        false
+    }
+    /// Turns the panel's lyrics on or off; false where the app has none.
+    fn set_lyrics(&self, _on: bool) -> bool {
         false
     }
 }

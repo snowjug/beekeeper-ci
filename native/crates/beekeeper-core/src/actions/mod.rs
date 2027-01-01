@@ -820,8 +820,12 @@ pub fn changes(id: &str, slots: &Value) -> bool {
         | "pc-stats"
         | "show-panel" => false,
         "timer" | "alarm" | "reminder" | "notes" => action != Some("list"),
-        "volume" | "brightness" | "app-volume" => action != Some("get"),
+        "volume" | "brightness" | "app-volume" | "mic-volume" | "quiet-toggle" => {
+            action != Some("get")
+        }
         "audio-output" => action != Some("list"),
+        "song" => !matches!(action, Some("name" | "lyrics" | "hide-lyrics")),
+        "download-status" => action == Some("show"),
         "workspace" => !matches!(action, Some("list" | "show" | "delete")),
         "focus" => match action {
             Some("start") => slots["doNotDisturb"] != true,
@@ -913,8 +917,13 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "pc-stats" => panel::pc_stats(slots, run),
         "show-panel" => panel::show_panel(slots, run),
         "app-volume" => panel::app_volume(slots, run),
+        "mic-volume" => panel::mic_volume(slots, run),
         "audio-output" => panel::audio_output(slots, run),
         "quiet-toggle" => panel::quiet_toggle(slots, run),
+        "song" => panel::song(slots, run),
+        "timer-control" => panel::timer_control(slots, run),
+        "download-status" => panel::download_status(slots, run),
+        "snip" => panel::snip(run),
         // Read by the engine but not run here yet: never taken for something else.
         _ => run.not_in_this_version(),
     };
@@ -923,15 +932,20 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
 }
 
 /// Commands whose answers show what was saved on this PC (notes, reminders, meetings, the day, the programs of focus),
-/// tell of this PC (its figures, the programs that sound and its speakers) or say an earlier answer again: no model off
-/// this PC is given their exchange.
+/// tell of this PC (its figures, programs, sound devices, song, downloads and switches) or say an earlier answer again:
+/// no model off this PC is given their exchange.
 fn shows_saved(id: &str) -> bool {
     matches!(
         id,
         "notes"
             | "pc-stats"
             | "app-volume"
+            | "mic-volume"
             | "audio-output"
+            | "quiet-toggle"
+            | "song"
+            | "timer-control"
+            | "download-status"
             | "timer"
             | "alarm"
             | "reminder"

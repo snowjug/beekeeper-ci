@@ -556,7 +556,7 @@ patterns! {
 /// What plays: its name, its lyrics, moving in it and its player.
 fn songs(text: &str) -> Option<Read> {
     if let Some(g) = groups(&SEEK_PERCENT, text) {
-        let percent = g[1].parse().ok().filter(|&percent| percent <= 100)?;
+        let percent = g[1].parse::<u32>().ok().filter(|&percent| percent <= 100)?;
         return Some(seek("percent", percent));
     }
     if let Some(g) = groups(&SEEK_TIME, text) {

@@ -2,12 +2,14 @@
 //! output device and the quiet toggles. The answers are figures and names more than words, and what they tell of this PC
 //! stays on it (`shows_saved`).
 
+use std::cmp::Reverse;
+
 use serde_json::{Value, json};
 
 use super::info::format_bytes;
-use super::{ErrorKind, Outcome, Run, SystemError, focus, system, vetted};
+use super::{ErrorKind, Outcome, Run, SystemError, focus, lock, scheduled, system, vetted};
 use crate::commands::words::{format_number, title_case};
-use crate::panel::{AppSound, Device, Gpu, Level, Page, Sensors};
+use crate::panel::{AppSound, Device, Gpu, Level, Media, Page, Sensors};
 use crate::processes::{RunningProcess, match_processes};
 
 /// How long a change stays in view.
@@ -204,6 +206,10 @@ fn figure(stat: &str, sensors: &Sensors) -> Result<Figure, Missing> {
 
 /// "How hot is my GPU": a figure of this PC, now.
 pub(super) fn pc_stats(slots: &Value, run: &Run) -> Outcome {
+    let stat = slots["stat"].as_str().unwrap_or_default();
+    if let Some(by) = stat.strip_prefix("busiest-") {
+        return busiest(by == "memory", run);
+    }
     let sensors = match run.platform.sensors() {
         Ok(sensors) => sensors,
         Err(error) => return run.failure("read your PC's figures", &error),
@@ -212,7 +218,6 @@ pub(super) fn pc_stats(slots: &Value, run: &Run) -> Outcome {
     if run.ticket.ended() {
         return Outcome::default();
     }
-    let stat = slots["stat"].as_str().unwrap_or_default();
     let icon = if stat == "network" { "globe" } else { "cpu" };
     match figure(stat, &sensors) {
         Ok((title, detail, speech)) => {
@@ -222,7 +227,96 @@ pub(super) fn pc_stats(slots: &Value, run: &Run) -> Outcome {
     }
 }
 
-/// "Show my music": the panel opens at that page.
+/// How many programs the card of the busiest ones names.
+const BUSIEST_SHOWN: usize = 3;
+
+/// "Which app is using the most": the busiest programs, with a button that asks the first to close.
+fn busiest(by_memory: bool, run: &Run) -> Outcome {
+    let mut programs = match run.platform.busiest_programs() {
+        Ok(programs) => programs,
+        Err(error) => return run.failure("see which programs are busy", &error),
+    };
+    // Reading them takes a moment, in which Esc or "stop" may have come.
+    if run.ticket.ended() {
+        return Outcome::default();
+    }
+    if by_memory {
+        programs.sort_by_key(|program| Reverse(program.memory));
+    }
+    let Some(first) = programs.first() else {
+        let (title, why) = NO_FIGURE;
+        return card(run, "warning", "cpu", title, Some(why), format!("{title}."));
+    };
+    let (used, speech) = if by_memory {
+        let used = format_bytes(first.memory);
+        let speech = format!("{} uses the most memory: {used}.", first.name);
+        (used, speech)
+    } else {
+        let used = format!("{}%", percent(first.cpu));
+        let busy = percent(first.cpu);
+        let speech = format!("{} is the busiest, at {busy} percent.", first.name);
+        (used, speech)
+    };
+    let detail = programs
+        .iter()
+        .take(BUSIEST_SHOWN)
+        .map(|program| {
+            let cpu = percent(program.cpu);
+            format!("{} {cpu}% {}", program.name, format_bytes(program.memory))
+        })
+        .collect::<Vec<_>>()
+        .join(" · ");
+    // As a click on its row in the panel: it is asked to close, never ended.
+    let label = format!("Close {}", first.name);
+    let text = format!("close {}", first.name);
+    let card = run.card(
+        "status",
+        json!({
+            "tone": "neutral",
+            "icon": "cpu",
+            "title": format!("{} · {used}", first.name),
+            "detail": detail,
+            "actions": [{ "type": "command", "label": label, "text": text }],
+        }),
+    );
+    Outcome {
+        cards: vec![card],
+        speech: Some(speech),
+        ..Outcome::default()
+    }
+}
+
+/// The card of what this PC's panel does, where the app has none.
+fn no_panel(run: &Run) -> Outcome {
+    let title = "No panel here";
+    let speech = "The panel isn't available here.".to_string();
+    card(
+        run,
+        "warning",
+        "dashboard",
+        title,
+        Some("Not available here."),
+        speech,
+    )
+}
+
+/// The panel opens at this page and is the answer: the bar makes way for it.
+fn open_page(page: Page, name: &str, run: &Run) -> Outcome {
+    // Esc, "stop" or a newer request ended this one: nothing more is shown for it.
+    if run.ticket.ended() {
+        return Outcome::default();
+    }
+    if !run.platform.show_panel(page) {
+        return no_panel(run);
+    }
+    Outcome {
+        cards: vec![run.status("success", "dashboard", name, None)],
+        close_now: true,
+        ..Outcome::default()
+    }
+}
+
+/// "Show my music", "close the panel", "pin the notch".
 pub(super) fn show_panel(slots: &Value, run: &Run) -> Outcome {
     let (page, name) = match slots["page"].as_str() {
         Some("controls") => (Page::Controls, "Controls"),
@@ -231,25 +325,20 @@ pub(super) fn show_panel(slots: &Value, run: &Run) -> Outcome {
         Some("timer") => (Page::Timer, "Timer"),
         _ => (Page::Home, "Home"),
     };
-    // Esc, "stop" or a newer request ended this one: nothing more is shown for it.
+    // Esc, "stop" or a newer request ended this one: nothing more is done for it.
     if run.ticket.ended() {
         return Outcome::default();
     }
-    if !run.platform.show_panel(page) {
-        return card(
-            run,
-            "warning",
-            "dashboard",
-            "No panel here",
-            Some("Not available here."),
-            "The panel isn't available here.".to_string(),
-        );
-    }
-    // The panel is the answer: the bar makes way for it.
-    Outcome {
-        cards: vec![run.status("success", "dashboard", name, None)],
-        close_now: true,
-        ..Outcome::default()
+    let (did, title) = match slots["action"].as_str() {
+        Some("close") => (run.platform.close_panel(), "Panel closed"),
+        Some("pin") => (run.platform.pin_panel(true), "Panel pinned"),
+        Some("unpin") => (run.platform.pin_panel(false), "Panel unpinned"),
+        _ => return open_page(page, name, run),
+    };
+    if did {
+        done(run, "dashboard", title)
+    } else {
+        no_panel(run)
     }
 }
 
@@ -271,8 +360,23 @@ fn shown(name: &str) -> String {
     }
 }
 
+/// Names that people say for programs that the mixer calls otherwise.
+const SAID_AS: [(&str, &str); 7] = [
+    ("code", "vs code"),
+    ("visual code", "vs code"),
+    ("visual studio code", "vs code"),
+    ("edge browser", "edge"),
+    ("microsoft edge", "edge"),
+    ("ms edge", "edge"),
+    ("obs", "obs studio"),
+];
+
 /// The mixer's programs that the name means, found as "close" finds the running ones.
 pub(super) fn sounds_of<'a>(name: &str, sounds: &'a [AppSound]) -> Vec<&'a AppSound> {
+    let name = SAID_AS
+        .iter()
+        .find(|(said, _)| *said == name)
+        .map_or(name, |&(_, own)| own);
     let programs: Vec<RunningProcess> = sounds
         .iter()
         .map(|sound| RunningProcess {
@@ -304,38 +408,46 @@ fn silent(wanted: &str, sounds: &[AppSound], run: &Run) -> Outcome {
     card(run, "neutral", "volume", &title, detail.as_deref(), speech)
 }
 
-/// Does to one program's sound what the slots say; how it is then.
-fn change(slots: &Value, sound: &AppSound, run: &Run) -> Result<Level, SystemError> {
-    let (pid, Level { level, muted }) = (sound.pid, sound.sound);
-    let platform = run.platform;
+/// A new level of a sound that is set, turned up or down, muted or unmuted, and how it is then. `set` unmutes above
+/// zero, as the panel's sliders do: turning a muted sound down leaves it muted.
+fn adjust(
+    slots: &Value,
+    sound: Level,
+    set: impl Fn(f32) -> Result<(), SystemError>,
+    mute: impl Fn(bool) -> Result<(), SystemError>,
+) -> Result<Level, SystemError> {
+    let Level { level, muted } = sound;
     Ok(match slots["action"].as_str() {
         Some(action @ ("mute" | "unmute")) => {
             let muted = action == "mute";
-            platform.set_app_muted(pid, muted)?;
+            mute(muted)?;
             Level { level, muted }
         }
         Some("set") => {
             let wanted = slots["percent"].as_f64().unwrap_or_default() / 100.0;
             let level = wanted.clamp(0.0, 1.0) as f32;
-            platform.set_app_volume(pid, level)?;
-            Level { level, muted }
+            set(level)?;
+            Level {
+                level,
+                muted: muted && percent(level) == 0,
+            }
         }
         Some("step") => {
             let up = slots["direction"] != "down";
             let by = slots["amount"].as_f64().unwrap_or(10.0) / 100.0;
             let level = f64::from(level) + if up { by } else { -by };
             let level = level.clamp(0.0, 1.0) as f32;
-            platform.set_app_volume(pid, level)?;
-            // Turning it up is to hear it, as with the volume keys: it is unmuted.
-            if up && muted {
-                platform.set_app_muted(pid, false)?;
+            set(level)?;
+            // Turning it up is to hear it, as with the volume keys.
+            if muted {
+                mute(!up)?;
             }
             Level {
                 level,
                 muted: muted && !up,
             }
         }
-        _ => sound.sound,
+        _ => sound,
     })
 }
 
@@ -370,7 +482,14 @@ pub(super) fn app_volume(slots: &Value, run: &Run) -> Outcome {
     }
     let mut now = first.sound;
     for (at, sound) in ours.iter().enumerate() {
-        match change(slots, sound, run) {
+        let pid = sound.pid;
+        let changed = adjust(
+            slots,
+            sound.sound,
+            |level| run.platform.set_app_volume(pid, level),
+            |muted| run.platform.set_app_muted(pid, muted),
+        );
+        match changed {
             Ok(level) if at == 0 => now = level,
             Ok(_) => {}
             Err(error) => return run.failure(&doing, &error),
@@ -496,7 +615,29 @@ fn outputs_card(run: &Run, tone: &str, title: &str, outputs: &[Device], speech: 
     }
 }
 
-/// "Switch audio to headphones", "use the speakers", "list audio devices".
+/// Plays the sound on this device.
+fn switch_to(device: &Device, outputs: &[Device], run: &Run) -> Outcome {
+    if device.current {
+        let title = format!("Already on {}", device.name);
+        let speech = format!("Already on {}.", short(&device.name));
+        return outputs_card(run, "neutral", &title, outputs, speech);
+    }
+    // Listing them takes a moment.
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    if let Err(error) = run.platform.set_audio_output(&device.id) {
+        return run.failure("switch the sound", &error);
+    }
+    let title = format!("Sound on {}", device.name);
+    let speech = format!("Switched to {}.", short(&device.name));
+    Outcome {
+        auto_close_ms: Some(CLOSE_AFTER_MS),
+        ..card(run, "success", "speaker", &title, None, speech)
+    }
+}
+
+/// "Switch audio to headphones", "use the speakers", "next audio device", "list audio devices".
 pub(super) fn audio_output(slots: &Value, run: &Run) -> Outcome {
     let listing = slots["action"] == "list";
     if !listing && let Some(refused) = run.refused_now() {
@@ -526,30 +667,30 @@ pub(super) fn audio_output(slots: &Value, run: &Run) -> Outcome {
         };
         return outputs_card(run, "neutral", &title, &outputs, speech);
     }
+    // As a click on the panel's output tile: the one after what plays, around to the first.
+    if slots["action"] == "next" {
+        let next = match outputs.iter().position(|device| device.current) {
+            Some(at) => outputs
+                .get((at + 1) % outputs.len())
+                .filter(|device| !device.current),
+            None => outputs.first(),
+        };
+        return match next {
+            Some(device) => switch_to(device, &outputs, run),
+            None => {
+                let title = "No other output";
+                let speech = format!("{title}.");
+                outputs_card(run, "neutral", title, &outputs, speech)
+            }
+        };
+    }
     let wanted = slots["device"].as_str().unwrap_or_default();
     let Some(device) = output_named(wanted, &outputs) else {
         let title = format!("No {wanted} found");
         let speech = format!("I can't find {wanted}.");
         return outputs_card(run, "warning", &title, &outputs, speech);
     };
-    if device.current {
-        let title = format!("Already on {}", device.name);
-        let speech = format!("Already on {}.", short(&device.name));
-        return card(run, "neutral", "speaker", &title, None, speech);
-    }
-    // Listing them takes a moment.
-    if let Some(refused) = run.refused_now() {
-        return refused;
-    }
-    if let Err(error) = run.platform.set_audio_output(&device.id) {
-        return run.failure("switch the sound", &error);
-    }
-    let title = format!("Sound on {}", device.name);
-    let speech = format!("Switched to {}.", short(&device.name));
-    Outcome {
-        auto_close_ms: Some(CLOSE_AFTER_MS),
-        ..card(run, "success", "speaker", &title, None, speech)
-    }
+    switch_to(device, &outputs, run)
 }
 
 fn stay_awake(on: bool, run: &Run) -> Outcome {
@@ -571,33 +712,38 @@ fn stay_awake(on: bool, run: &Run) -> Outcome {
     }
 }
 
-/// Night light "on", "off" or "toggle": switched where it can be, else the Display settings, which have it, are opened.
+/// Night light "on", "off" or "toggle": switched where it can be, else its settings are opened.
 pub(super) fn night_light(state: &str, run: &Run) -> Outcome {
     if let Some(refused) = run.refused_now() {
         return refused;
     }
-    let on = match state {
-        "on" => Some(true),
-        "off" => Some(false),
-        _ => run.platform.night_light().ok().flatten().map(|lit| !lit),
+    let lit = match run.platform.night_light() {
+        Ok(lit) => lit,
+        // No switch here: the Display settings have it.
+        Err(error) if error.kind == ErrorKind::Unsupported => {
+            return system::settings_page(&json!({ "page": "display" }), run);
+        }
+        Err(error) => return run.failure("change Night light", &error),
     };
-    match on.map(|on| (on, run.platform.set_night_light(on))) {
-        Some((on, Ok(()))) => {
-            let title = if on {
-                "Night light on"
-            } else {
-                "Night light off"
-            };
-            done(run, "moon", title)
+    let on = match state {
+        "on" => true,
+        "off" => false,
+        _ => !lit.unwrap_or(false),
+    };
+    match run.platform.set_night_light(on) {
+        Ok(()) if on => done(run, "moon", "Night light on"),
+        Ok(()) => done(run, "moon", "Night light off"),
+        // Its page was opened instead.
+        Err(error) if error.kind == ErrorKind::Unsupported => {
+            let title = "Switch it in Settings";
+            let speech = "Switch night light in Settings.".to_string();
+            card(run, "neutral", "moon", title, None, speech)
         }
-        Some((_, Err(error))) if error.kind != ErrorKind::Unsupported => {
-            run.failure("change Night light", &error)
-        }
-        _ => system::settings_page(&json!({ "page": "display" }), run),
+        Err(error) => run.failure("change Night light", &error),
     }
 }
 
-/// Windows' own Do Not Disturb, where it can be switched from here; None where it cannot.
+/// The panel's Do Not Disturb, which holds back its own alerts; None where there is none.
 pub(super) fn do_not_disturb(on: bool, run: &Run) -> Option<Outcome> {
     if matches!(run.platform.do_not_disturb(), Err(error) if error.kind == ErrorKind::Unsupported) {
         return None;
@@ -607,11 +753,11 @@ pub(super) fn do_not_disturb(on: bool, run: &Run) -> Option<Outcome> {
     }
     match run.platform.set_do_not_disturb(on) {
         Ok(()) if on => {
-            let mut outcome = done(run, "moon", "Do not disturb on");
-            outcome.cards[0]["detail"] = json!("Say \"do not disturb off\" to end it.");
+            let mut outcome = done(run, "moon", "Notch quiet");
+            outcome.cards[0]["detail"] = json!("Windows still shows its own notifications.");
             Some(outcome)
         }
-        Ok(()) => Some(done(run, "moon", "Do not disturb off")),
+        Ok(()) => Some(done(run, "moon", "Notch alerts back")),
         Err(error) if error.kind == ErrorKind::Unsupported => None,
         Err(error) => Some(run.failure("change Do Not Disturb", &error)),
     }
@@ -632,18 +778,372 @@ fn microphone(on: bool, run: &Run) -> Outcome {
     done(run, "mic", if on { "Mic on" } else { "Mic muted" })
 }
 
+/// "Set mic volume to 50", "turn my mic down": the microphone's own level.
+pub(super) fn mic_volume(slots: &Value, run: &Run) -> Outcome {
+    let changing = slots["action"] != "get";
+    if changing && let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let mic = match run.platform.mic() {
+        Ok(mic) => mic,
+        Err(error) => return run.failure("reach your microphone", &error),
+    };
+    // Reading it takes a moment, in which Esc, "stop" or read-only mode may have come.
+    if changing && let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let now = match adjust(
+        slots,
+        mic.sound,
+        |level| run.platform.set_mic_volume(level),
+        |muted| run.platform.set_mic_muted(muted),
+    ) {
+        Ok(now) => now,
+        Err(error) => return run.failure("change your microphone", &error),
+    };
+    let level = percent(now.level);
+    let (title, speech) = if now.muted {
+        ("Mic muted".to_string(), "Mic muted.".to_string())
+    } else {
+        (format!("Mic {level}%"), format!("Mic {level} percent."))
+    };
+    let tone = if changing { "success" } else { "neutral" };
+    Outcome {
+        auto_close_ms: Some(CLOSE_AFTER_MS),
+        ..card(run, tone, "mic", &title, Some(&mic.name), speech)
+    }
+}
+
+/// "Is night light on": how a switch is now.
+fn state(what: &str, run: &Run) -> Outcome {
+    let (name, read) = match what {
+        "stay-awake" => ("Stay awake", run.platform.stay_awake().map(Some)),
+        "night-light" => ("Night light", run.platform.night_light()),
+        "do-not-disturb" => ("Do not disturb", run.platform.do_not_disturb().map(Some)),
+        _ => ("Mic", run.platform.mic().map(|mic| Some(!mic.sound.muted))),
+    };
+    let on = match read {
+        Ok(on) => on,
+        Err(error) => return run.failure(&format!("check {}", name.to_lowercase()), &error),
+    };
+    let title = match on {
+        Some(false) if name == "Mic" => "Mic muted".to_string(),
+        Some(true) => format!("{name} on"),
+        Some(false) => format!("{name} off"),
+        None => format!("{name} can't be read"),
+    };
+    let speech = format!("{title}.");
+    card(run, "neutral", "dashboard", &title, None, speech)
+}
+
 /// "Keep my PC awake", "mute my mic" and the other switches.
 pub(super) fn quiet_toggle(slots: &Value, run: &Run) -> Outcome {
+    let what = slots["what"].as_str().unwrap_or_default();
+    if slots["action"] == "get" {
+        return state(what, run);
+    }
     let on = slots["on"] == true;
-    match slots["what"].as_str() {
-        Some("stay-awake") => stay_awake(on, run),
-        Some("night-light") => night_light(if on { "on" } else { "off" }, run),
+    match what {
+        "stay-awake" => stay_awake(on, run),
+        "night-light" => night_light(if on { "on" } else { "off" }, run),
         // As "do not disturb on" is read.
-        Some("do-not-disturb") => {
+        "do-not-disturb" => {
             let action = if on { "start" } else { "end" };
             focus::focus(&json!({ "action": action, "doNotDisturb": true }), run)
         }
-        Some("mic") => microphone(on, run),
+        "mic" => microphone(on, run),
         _ => run.crashed(),
+    }
+}
+
+/// A place in a song: "1:30".
+fn clock(secs: f32) -> String {
+    let secs = secs.round().max(0.0) as u32;
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+/// What `act` makes of what plays now.
+fn with_media(run: &Run, act: impl FnOnce(Media) -> Outcome) -> Outcome {
+    match run.platform.media() {
+        Err(error) => run.failure("see what's playing", &error),
+        // Reading it takes a moment.
+        _ if run.ticket.ended() => Outcome::default(),
+        Ok(Some(media)) => act(media),
+        Ok(None) => {
+            let title = "Nothing is playing";
+            card(run, "neutral", "youtube", title, None, format!("{title}."))
+        }
+    }
+}
+
+/// "What song is this".
+fn now_playing(media: &Media, run: &Run) -> Outcome {
+    let title = if media.title.is_empty() {
+        &media.app
+    } else {
+        &media.title
+    };
+    let paused = if media.playing { "" } else { "Paused" };
+    let detail = [media.artist.as_str(), media.app.as_str(), paused]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let speech = if media.artist.is_empty() {
+        format!("{title}.")
+    } else {
+        format!("{title} by {}.", media.artist)
+    };
+    let card = run.card(
+        "status",
+        json!({
+            "tone": "neutral",
+            "icon": "youtube",
+            "title": title,
+            "detail": detail,
+            "actions": [
+                { "type": "command", "label": "Lyrics", "text": "show lyrics" },
+                { "type": "command", "label": "Player", "text": "show the player" },
+            ],
+        }),
+    );
+    Outcome {
+        cards: vec![card],
+        speech: Some(speech),
+        ..Outcome::default()
+    }
+}
+
+/// Moves to where `to` says in the song, 0..=1; None past its end. Nothing is said: it would talk over the song.
+fn move_in_song(run: &Run, to: impl FnOnce(&Media) -> Option<f32>) -> Outcome {
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    with_media(run, |media| {
+        let refusal = |title: &str| Outcome {
+            cards: vec![run.status("neutral", "youtube", title, None)],
+            auto_close_ms: Some(CLOSE_AFTER_MS),
+            ..Outcome::default()
+        };
+        if !media.can_seek {
+            return refusal("This song can't be moved in");
+        }
+        let Some(to) = to(&media) else {
+            return refusal(&format!("The song is only {}", clock(media.duration_secs)));
+        };
+        if let Some(refused) = run.refused_now() {
+            return refused;
+        }
+        if let Err(error) = run.platform.seek_media(to) {
+            return run.failure("move in the song", &error);
+        }
+        let title = format!("At {}", clock(to * media.duration_secs));
+        Outcome {
+            cards: vec![run.status("success", "youtube", &title, None)],
+            auto_close_ms: Some(CLOSE_AFTER_MS),
+            ..Outcome::default()
+        }
+    })
+}
+
+/// Where "skip to 1:30" or "seek to 50 percent" goes, as a share of the song.
+fn place(slots: &Value, media: &Media) -> Option<f32> {
+    if let Some(percent) = slots["percent"].as_f64() {
+        return Some((percent / 100.0).clamp(0.0, 1.0) as f32);
+    }
+    let seconds = slots["seconds"].as_f64()? as f32;
+    (media.duration_secs > 0.0 && seconds <= media.duration_secs)
+        .then(|| seconds / media.duration_secs)
+}
+
+/// The panel's lyrics, on its Media page.
+fn lyrics(on: bool, run: &Run) -> Outcome {
+    if run.ticket.ended() {
+        return Outcome::default();
+    }
+    if !run.platform.set_lyrics(on) {
+        return no_panel(run);
+    }
+    if on {
+        open_page(Page::Media, "Lyrics", run)
+    } else {
+        done(run, "youtube", "Lyrics off")
+    }
+}
+
+/// What plays: its name, its lyrics, moving in it and its player.
+pub(super) fn song(slots: &Value, run: &Run) -> Outcome {
+    match slots["action"].as_str() {
+        Some("name") => with_media(run, |media| now_playing(&media, run)),
+        Some(action @ ("lyrics" | "hide-lyrics")) => lyrics(action == "lyrics", run),
+        Some("restart") => move_in_song(run, |_| Some(0.0)),
+        Some("seek") => move_in_song(run, |media| place(slots, media)),
+        Some("player") => {
+            if let Some(refused) = run.refused_now() {
+                return refused;
+            }
+            match run.platform.open_player() {
+                Ok(()) => Outcome {
+                    cards: vec![run.status("success", "youtube", "Player", None)],
+                    close_now: true,
+                    ..Outcome::default()
+                },
+                Err(error) => run.failure("bring the player forward", &error),
+            }
+        }
+        _ => run.crashed(),
+    }
+}
+
+/// "Is my download done": the files still coming into Downloads, or the largest shown in its folder.
+pub(super) fn download_status(slots: &Value, run: &Run) -> Outcome {
+    let show = slots["action"] == "show";
+    if show && let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let downloads = match run.platform.downloads() {
+        Ok(downloads) => downloads,
+        Err(error) => return run.failure("look at your downloads", &error),
+    };
+    // Looking takes a moment.
+    if run.ticket.ended() {
+        return Outcome::default();
+    }
+    let Some(first) = downloads.first() else {
+        let title = "No download running";
+        let card = run.card(
+            "status",
+            json!({
+                "tone": "neutral",
+                "icon": "folder",
+                "title": title,
+                "actions": [{ "type": "command", "label": "Downloads", "text": "open downloads" }],
+            }),
+        );
+        return Outcome {
+            cards: vec![card],
+            speech: Some(format!("{title}.")),
+            ..Outcome::default()
+        };
+    };
+    if show {
+        if let Some(refused) = run.refused_now() {
+            return refused;
+        }
+        if !run.platform.reveal_found(&first.path) {
+            let title = "Couldn't show the download";
+            let speech = format!("{title}.");
+            return card(run, "warning", "folder", title, Some(&first.name), speech);
+        }
+        return Outcome {
+            cards: vec![run.status("success", "folder", &first.name, None)],
+            close_now: true,
+            ..Outcome::default()
+        };
+    }
+    let so_far = format_bytes(first.bytes);
+    let pace = match first.speed {
+        0 => "paused".to_string(),
+        speed => format!("{}/s", format_bytes(speed)),
+    };
+    let detail = match downloads.len() - 1 {
+        0 => pace,
+        more => format!("{pace} · {more} more"),
+    };
+    let speech = format!("{} is still downloading, {so_far} so far.", first.name);
+    let title = format!("{} · {so_far}", first.name);
+    card(run, "neutral", "folder", &title, Some(&detail), speech)
+}
+
+/// The snipping tool's rectangle, as the panel's button takes it: the bar makes way for it.
+pub(super) fn snip(run: &Run) -> Outcome {
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    match run.platform.snip_screen() {
+        Ok(()) => Outcome {
+            cards: vec![run.status("success", "screenshot", "Snip", None)],
+            close_now: true,
+            ..Outcome::default()
+        },
+        Err(error) => run.failure("start a snip", &error),
+    }
+}
+
+/// "Pause the timer", "add a minute": what the panel's timer buttons do, on the timer that voice means.
+pub(super) fn timer_control(slots: &Value, run: &Run) -> Outcome {
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let action = slots["action"].as_str().unwrap_or_default();
+    let now = run.context.now;
+    let mut book = lock(run.timers);
+    if !book.readable() {
+        let title = "Timers are in use";
+        let detail = "Another program has the file of your timers.";
+        let speech = format!("{title}.");
+        return card(run, "error", "timer", title, Some(detail), speech);
+    }
+    let found = if action == "resume" {
+        book.paused().into_iter().next()
+    } else {
+        crate::panel::timer::current(&mut book, now)
+    };
+    let Some(found) = found else {
+        let running = !book.list(now).is_empty();
+        drop(book);
+        // "Add 10 minutes" while only focus mode runs is meant for it.
+        if action == "add" && lock(run.focus).view().is_some() {
+            let extended = json!({ "action": "extend", "durationMs": slots["ms"] });
+            return focus::focus(&extended, run);
+        }
+        let title = match action {
+            "resume" if running => "Already running",
+            "resume" => "No paused timer",
+            _ => "No timer running",
+        };
+        return card(run, "neutral", "timer", title, None, format!("{title}."));
+    };
+    let (record, state, speech) = match action {
+        "pause" => match book.pause(&found.id, now) {
+            Some(record) => (record, "paused", "Paused."),
+            None => (found, "paused", "It's already paused."),
+        },
+        "resume" => match book.resume(&found.id, now) {
+            Some(record) => (record, "running", "Resumed."),
+            None => (found, "running", "It's already running."),
+        },
+        "add" => {
+            let ms = slots["ms"].as_f64().unwrap_or(60_000.0);
+            let state = if found.paused_ms.is_some() {
+                "paused"
+            } else {
+                "running"
+            };
+            match book.extend(&found.id, ms, now) {
+                Some(record) => (record, state, "Added."),
+                None => (found, state, "It can't run longer than a day."),
+            }
+        }
+        "reset" => {
+            book.cancel(&found.id);
+            (found, "cancelled", "Timer cancelled.")
+        }
+        "restart" => {
+            let label = (found.label != "Timer").then_some(found.label.as_str());
+            book.cancel(&found.id);
+            match book.start_timer((run.new_id)(), found.duration_ms, label, now) {
+                Some(record) => (record, "running", "Restarted."),
+                None => return run.crashed(),
+            }
+        }
+        _ => return run.crashed(),
+    };
+    drop(book);
+    Outcome {
+        cards: vec![scheduled::timer_card(run, &record, state)],
+        speech: Some(speech.to_string()),
+        auto_close_ms: Some(CLOSE_AFTER_MS),
+        ..Outcome::default()
     }
 }
