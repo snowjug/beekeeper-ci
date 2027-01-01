@@ -950,15 +950,15 @@ export class AssistantService {
       (await runIntent(one, context));
     const found = await run(search);
     if (context.signal.aborted) return { result: found, turn: search };
-    const listed = found.context ?? {};
+    const listed: Record<string, unknown> = found.context ?? {};
     const open = this.readOfList(follow, listed, context, heard);
     if (open === null) {
       const count = Array.isArray(listed['found']) ? listed['found'].length : 0;
       const which = `I found ${count} matches. Say "open 1", or the number of the one you want.`;
       return { result: count > 1 ? { ...found, speech: which } : found, turn: search };
     }
-    const then = await run(open);
-    const done = then.cards.some((card) => card.kind === 'status' && card.tone === 'success');
+    const opened = await run(open);
+    const done = opened.cards.some((card) => card.kind === 'status' && card.tone === 'success');
     const { action, entry } = open.slots as { action?: string; entry?: { kind?: string } | null };
     const shown = action === 'reveal' || entry?.kind === 'folder';
     const speech = !done
@@ -966,12 +966,12 @@ export class AssistantService {
       : shown
         ? 'I found it and showed it in its folder.'
         : 'I found it and opened it.';
-    const kept = then.context ?? found.context;
+    const kept = opened.context ?? found.context;
     return {
       turn: open,
       result: {
         ...found,
-        cards: [...found.cards, ...then.cards],
+        cards: [...found.cards, ...opened.cards],
         ...(speech === undefined ? {} : { speech }),
         ...(kept === undefined ? {} : { context: kept }),
       },
