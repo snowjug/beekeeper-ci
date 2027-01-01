@@ -718,6 +718,8 @@ struct Kept {
     held_once: Cell<bool>,
     /// Read-only mode is switched on right after the next request is let through.
     switched_on: Option<Cell<bool>>,
+    /// A switch of Settings > Tools that was turned off after the request began.
+    switched_off: Option<&'static str>,
 }
 
 /// The machine that answers a request or a button with what is kept.
@@ -780,7 +782,7 @@ fn with_machine<T>(
         routines: &kept.routines,
         ticket,
         workspaces: &Mutex::default(),
-        switch_on: &|_: &str| true,
+        switch_on: &|name: &str| kept.switched_off != Some(name),
         clipboard: &Mutex::default(),
         settings_now: &|| Value::Null,
         journal: &Mutex::default(),
@@ -4325,6 +4327,18 @@ fn windows_are_arranged_while_that_is_on() {
 
     let off = send(&fake, &kept, "snap this window left", &json!({}));
     assert_eq!(off["cards"][0]["title"], "Arranging windows is off");
+    assert!(fake.log.borrow().is_empty());
+
+    // Switched off while the windows were looked at: none is moved, and nothing is kept to put back.
+    let switched_off = Kept {
+        switched_off: Some("windows"),
+        ..Kept::default()
+    };
+    let refused = send(&fake, &switched_off, "snap this window left", &on);
+    assert_eq!(
+        refused["cards"][0]["title"], "Arranging windows is off",
+        "{refused}"
+    );
     assert!(fake.log.borrow().is_empty());
 
     let left = send(&fake, &kept, "snap this window left", &on);
