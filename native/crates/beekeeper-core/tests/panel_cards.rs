@@ -352,4 +352,8 @@ fn forecast_hours_follow_the_clock() {
         ],
         ["12 AM", "2 PM", "14:00"]
     );
+    proven(
+        "T23",
+        "forecast hours read \"2 PM\" on the 12-hour clock, \"14:00\" on the 24-hour one",
+    );
 }

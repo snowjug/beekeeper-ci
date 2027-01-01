@@ -174,11 +174,10 @@ pub(crate) fn meteo(codice: i32, giorno: bool) -> (&'static str, [u8; 3]) {
 
 /// "14:00", o "2 PM" con l'orologio a 12 ore.
 fn ora_intera(h: u8) -> String {
-    if crate::monitors::ORE12.load(std::sync::atomic::Ordering::Relaxed) {
-        format!("{} {}", (h + 11) % 12 + 1, if h < 12 { "AM" } else { "PM" })
-    } else {
-        format!("{h}:00")
-    }
+    beekeeper_core::panel::cards::hour_label(
+        h,
+        crate::monitors::ORE12.load(std::sync::atomic::Ordering::Relaxed),
+    )
 }
 
 impl Renderer {
