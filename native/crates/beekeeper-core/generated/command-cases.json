@@ -1061,6 +1061,7 @@
 ["add 5 minutes to my focus",["focus",{"action":"extend","durationMs":300000,"said":"add 5 minutes to my focus"},true]],
 ["add 5 minutes to the timer",null],
 ["add a 5 minute timer to make tea",["timer",{"action":"start","durationMs":300000},true]],
+["add a countdown for 5 minutes to make tea",["timer",{"action":"start","durationMs":300000},true]],
 ["add a counter",null],
 ["add a note pick up dry cleaning",["notes",{"action":"add","text":"pick up dry cleaning"},true]],
 ["add a note remember passport",["notes",{"action":"add","text":"remember passport"},true]],
