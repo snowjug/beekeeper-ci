@@ -1,11 +1,12 @@
 //! Plain requests that no command reads as they are said, put as one does read them: "shut chrome down", "the screen
 //! is too dim, make it brighter". Only words that nothing understands (and "bring up the … window") are read this way,
-//! so nothing else that is understood changes.
+//! so nothing else that is understood changes. The notch panel's commands, which the Electron app has none of, are read
+//! first (`panel`).
 
 use super::normalize::{after_wake, normalize};
 use super::this_pc::keeps_said;
 use super::web::js::{self, Regex, patterns};
-use super::{Context, Intent, understand, understand_keeping};
+use super::{Context, Intent, panel, understand, understand_keeping};
 
 /// A command left once a reason said beside it is dropped is taken only when it is sure.
 const SURE: f64 = 0.9;
@@ -31,7 +32,6 @@ patterns! {
     MUSIC_ON = r"(?i)^(?:music|म्यूजिक|म्यूज़िक)\s+(?:chalu|chaalu|on|चालू|ऑन)\s+(?:karo|kar\s+do|kardo|करो|कर\s+दो)$";
     // Radios are not switched from here: their settings page is opened, as "bluetooth chalu karo" opens it.
     RADIO = r"(?i)^(?:(?:turn|switch)\s+(?:(?:on|off)\s+)?|(?:enable|disable)\s+)(?:the\s+|my\s+)?(wi-?fi|wi\s+fi|bluetooth)(?:\s+(?:on|off))?$";
-    NIGHT_LIGHT = r"(?i)^(?:(?:turn|switch)\s+(?:(?:on|off)\s+)?|(?:enable|disable)\s+)(?:the\s+)?night\s+light(?:\s+(?:on|off))?$";
     SHOW_DESKTOP = r"(?i)^show\s+(?:me\s+)?(?:the\s+|my\s+)?desktop$";
     HALF = r"(?i)^(?:(?:set|put|turn)\s+)?(?:the\s+)?(volume|brightness)\s+(?:to\s+)?half$";
     // "i need notepad": only the apps that everyone has, so that "i need a break" opens nothing.
@@ -124,9 +124,6 @@ fn rephrased(words: &str) -> Option<String> {
         };
         return Some(format!("open {page} settings"));
     }
-    if js::test(&NIGHT_LIGHT, words) {
-        return Some("open display settings".to_string());
-    }
     if let Some(setting) = part(&HALF) {
         return Some(format!("set the {} to 50", setting.to_lowercase()));
     }
@@ -154,6 +151,9 @@ fn without_reason(words: &str) -> Option<&str> {
 /// `understand`, and when nothing reads the words, what they plainly ask in other words; the words read are given too.
 /// What the words as said keep to this PC, the other words keep too.
 pub fn understand_naturally(text: &str, context: &Context) -> (Option<Intent>, Option<String>) {
+    if let Some(intent) = panel::read(text) {
+        return (Some(intent), None);
+    }
     let read = understand(text, context);
     let words = bare(asked(text));
     // "show desktop" minimizes every window, on every monitor: not an arrangement of Settings > Tools.
@@ -178,7 +178,12 @@ pub fn understand_naturally(text: &str, context: &Context) -> (Option<Intent>, O
     let (plain, least) = match rephrased(words) {
         Some(plain) => (plain, 0.0),
         None => match without_reason(words) {
-            Some(command) => (bare(command).to_string(), SURE),
+            Some(command) => {
+                if let Some(intent) = panel::read(command) {
+                    return (Some(intent), Some(command.to_string()));
+                }
+                (bare(command).to_string(), SURE)
+            }
             None => return read,
         },
     };
