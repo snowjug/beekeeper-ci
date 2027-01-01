@@ -70,7 +70,10 @@ fn repair_brave(text: &str) -> String {
     let masked = String::from_utf8_lossy(&masked);
     let mut repaired = String::with_capacity(text.len());
     let mut last = 0;
-    for found in MISHEARD_BRAVE.captures_iter(&masked).map_while(Result::ok) {
+    for found in MISHEARD_BRAVE
+        .captures_iter(masked.as_ref())
+        .map_while(Result::ok)
+    {
         if let Some(heard) = (1..=3).find_map(|group| found.get(group)) {
             repaired.push_str(&text[last..heard.start()]);
             repaired.push_str("brave browser");
