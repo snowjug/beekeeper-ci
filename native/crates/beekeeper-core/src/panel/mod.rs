@@ -260,13 +260,33 @@ pub struct Disk {
     pub total: u64,
 }
 
-/// A program as the System page lists it: all its processes together.
-#[derive(Debug, Clone, PartialEq)]
+/// A program as the System page lists it: all its processes together, an interpreter's one tree of them.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Program {
     pub name: String,
     /// Share of all processors, 0..=1.
     pub cpu: f32,
     pub memory: u64,
+    /// The process that holds the most of it, for the program's icon.
+    pub pid: u32,
+    /// Windows needs it, or it is Beekeeper: it is never closed.
+    pub protected: bool,
+    /// It is Beekeeper.
+    pub own: bool,
+    /// It has a window, which a click on its row brings forward.
+    pub window: bool,
+    pub closing: Closing,
+}
+
+/// What became of asking a program to close.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Closing {
+    #[default]
+    No,
+    /// Asked, and it may still be saving.
+    Asked,
+    /// It stays open: it may be ended, once confirmed.
+    Stuck,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -341,6 +361,12 @@ pub enum Action {
     CloseProgram(String),
     /// Brings the window of the program, by its name as listed, forward.
     ShowProgram(String),
+    /// Ends a program that did not close when asked; asked about first.
+    ForceCloseProgram(String),
+    /// The list of programs by memory, or by the processors.
+    SortPrograms {
+        by_memory: bool,
+    },
     TaskManager,
     /// The ring, or a preset.
     TimerStart {
