@@ -43,6 +43,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use crate::circle::{self, CIRCLE};
 use crate::clipboard_watch;
+use crate::cloud::{self, CloudKeys};
 use crate::desk::{self, Desk};
 use crate::dictation;
 use crate::escape;
@@ -61,6 +62,7 @@ use crate::updates;
 use crate::voice;
 use crate::wake::Wake;
 use crate::watch;
+use crate::workflows_page;
 
 pub const ASSISTANT: &str = "assistant";
 /// How often a hidden bar is asked whether its page is loaded anew yet.
@@ -451,10 +453,12 @@ fn show_view(app: &AppHandle, source: &str, view: Option<&str>) {
         send(app, ASSISTANT, "speech:state", state);
     }
     // The shortcut, the tray and the wake word open it to be spoken to, where the app can listen or its page can (with a
-    // Whisper model).
+    // Whisper model, or Azure Speech).
     let listen = view.is_none()
         && matches!(source, "hotkey" | "tray" | "wake")
-        && (listen::available(app) || app.state::<Speech>().hears());
+        && (listen::available(app)
+            || app.state::<Speech>().hears()
+            || cloud::azure_hears(app, &shell.settings()));
     let mut event = json!({ "listen": listen, "source": source });
     if let Some(view) = view {
         event["view"] = json!(view);
@@ -467,7 +471,9 @@ fn show_view(app: &AppHandle, source: &str, view: Option<&str>) {
 
 pub fn hide(app: &AppHandle, reason: HideReason) {
     let shell = app.state::<Shell>();
-    let own_voice = own_voice(&shell.settings()["voice"], app.state::<Speech>().speaks());
+    let settings = shell.settings();
+    let speaks = app.state::<Speech>().speaks() || cloud::speaks(app, &settings);
+    let own_voice = own_voice(&settings["voice"], speaks);
     lock(&shell.bar).set_own_voice(own_voice);
     let busy = shell.busy();
     let Some(turn) = lock(&shell.bar).hide(busy) else {
@@ -625,11 +631,34 @@ pub fn change_settings(app: &AppHandle, role: &str, patch: &Value) -> Result<Val
     if patch["voice"]["wakeWord"] == true {
         app.state::<Wake>().ensure_model(app);
     }
-    Ok(settings::view_for(
-        role,
-        &settings::for_native(next),
-        |_| false,
-    ))
+    Ok(view_of(app, role, &settings::for_native(next)))
+}
+
+/// The settings as the window of `role` sees them, with the saved speech keys masked (or only whether they are there).
+pub fn view_of(app: &AppHandle, role: &str, settings: &Value) -> Value {
+    let keys = app.try_state::<CloudKeys>();
+    settings::view_for(role, settings, |field| keys.as_ref()?.hint(field, settings))
+}
+
+/// Sends every page its part of the settings.
+fn tell_views(app: &AppHandle, settings: &Value) {
+    send(
+        app,
+        ASSISTANT,
+        "settings:changed",
+        view_of(app, ASSISTANT, settings),
+    );
+    for page in other_pages(app) {
+        send(app, page, "settings:changed", view_of(app, page, settings));
+    }
+}
+
+/// A speech key was saved or removed: every page hears of it, and that of `role` is given the settings.
+pub fn keys_changed(app: &AppHandle, role: &str) -> Value {
+    let settings = app.state::<Shell>().settings();
+    let view = view_of(app, role, &settings);
+    on_main(app, move |app| tell_views(app, &settings));
+    view
 }
 
 /// Applies settings on the main thread, in the order that they are given.
@@ -747,25 +776,36 @@ fn keep_bar(app: &AppHandle) -> Box<dyn FnOnce()> {
 /// Asks in a window of the system, which no page can press, whether to run these steps. The bar stays under it.
 fn ask_in_a_window(app: &AppHandle, question: &str, steps: &str) -> bool {
     let release = keep_bar(app);
-    #[cfg(windows)]
-    let yes = beekeeper_platform::ask_ok_cancel(
-        "Beekeeper",
-        &format!("{question}\n\n{steps}\n\nOK runs these steps."),
-    );
-    #[cfg(not(windows))]
-    let yes = {
-        let run = "Run".to_string();
-        let buttons = MessageDialogButtons::OkCancelCustom(run.clone(), "Cancel".to_string());
-        let pressed = app
-            .dialog()
-            .message(format!("{question}\n\n{steps}"))
-            .title("Beekeeper")
-            .buttons(buttons)
-            .blocking_show_with_result();
-        pressed == MessageDialogResult::Custom(run)
-    };
+    let yes = confirmed_in_a_window(app, &format!("{question}\n\n{steps}"), "Run");
     release();
     yes
+}
+
+/// A question in a window of the system, which no page can press: true only for the button that does `action`.
+#[cfg(windows)]
+pub fn confirmed_in_a_window(_: &AppHandle, text: &str, action: &str) -> bool {
+    beekeeper_platform::ask_ok_cancel("Beekeeper", &format!("{text}\n\nOK: {action}."))
+}
+
+/// A question in a window of the system, which no page can press: true only for the button that does `action`.
+#[cfg(not(windows))]
+pub fn confirmed_in_a_window(app: &AppHandle, text: &str, action: &str) -> bool {
+    // macOS gives Return to the first button, so Cancel goes there. Linux answers a closed window with the second.
+    let (first, second) = if cfg!(target_os = "macos") {
+        ("Cancel", action)
+    } else {
+        (action, "Cancel")
+    };
+    let pressed = app
+        .dialog()
+        .message(text)
+        .title("Beekeeper")
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            first.to_string(),
+            second.to_string(),
+        ))
+        .blocking_show_with_result();
+    pressed == MessageDialogResult::Custom(action.to_string())
 }
 
 /// Takes Beekeeper's own windows out of a picture of the screen; what it returns brings them back. Windows and macOS
@@ -1009,13 +1049,13 @@ fn takes_over() -> bool {
 
 /// Whether the Electron app runs.
 #[cfg(windows)]
-fn electron_runs() -> bool {
+pub fn electron_runs() -> bool {
     let own = std::env::current_exe().unwrap_or_default();
     takeover::running(|path| takeover::is_electron_app(path, &own))
 }
 
 #[cfg(not(windows))]
-fn electron_runs() -> bool {
+pub fn electron_runs() -> bool {
     false
 }
 
@@ -1089,6 +1129,22 @@ fn open_settings(app: &AppHandle, ticket: Option<Ticket>) {
             return;
         }
         if let Err(error) = preferences::open(&app, None) {
+            not_opened(&app, "The settings", &error);
+        }
+    });
+}
+
+/// Opens the settings at the page that BEEKEEPER_SETTINGS_PAGE names, to photograph it in CI (debug builds only).
+fn show_page_for_a_picture(app: &AppHandle) {
+    let Ok(page) = std::env::var("BEEKEEPER_SETTINGS_PAGE") else {
+        return;
+    };
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = preferences::open(&app, Some(&page)) {
             not_opened(&app, "The settings", &error);
         }
     });
@@ -1224,6 +1280,12 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     if old == settings {
         return;
     }
+    crate::doctor::settings_changed(app, &old, &settings);
+    crate::guardian_page::settings_changed(app, &old, &settings);
+    // The Workflows page shows whether they, and their history, are on.
+    if old["workflows"] != settings["workflows"] {
+        workflows_page::changed(app);
+    }
     let changed = |name: &str| old["hotkeys"][name] != settings["hotkeys"][name];
     if SHORTCUTS.iter().any(|name| changed(name)) {
         unregister_shortcuts(app, &old);
@@ -1280,12 +1342,7 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     if look(&old) != look(&settings) {
         repaint(app);
     }
-    let view = settings::view_for(ASSISTANT, &settings, |_| false);
-    send(app, ASSISTANT, "settings:changed", view);
-    for page in other_pages(app) {
-        let view = settings::view_for(page, &settings, |_| false);
-        send(app, page, "settings:changed", view);
-    }
+    tell_views(app, &settings);
 }
 
 /// The Electron app's saved keys come over once (PRIVACY.md); after a file that cannot be read or a key that cannot be
@@ -1376,6 +1433,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(voice::Voice::default());
     app.manage(escape::Escape::default());
     app.manage(Wake::new(app, &models, electron_data()));
+    app.manage(CloudKeys::open(&data));
     app.manage(Speech::open(app, &models, electron_data().as_deref()));
     app.manage(Models::open(app, &data, &models));
     app.manage(updates::Updates::open(app, &data));
@@ -1417,6 +1475,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let asks = app.clone();
     app.state::<SystemPlatform>()
         .asks_with(move |question, steps| ask_in_a_window(&asks, question, steps));
+    let recording = app.clone();
+    app.state::<SystemPlatform>()
+        .keeps_runs_with(move |run| workflows_page::record(&recording, run));
     let arranging = app.clone();
     app.state::<SystemPlatform>()
         .hold_while_arranging(move || keep_bar(&arranging));
@@ -1437,6 +1498,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     desk::run_clock(app.clone(), wake_clock);
     focus_mode::run(app.clone());
     clipboard_watch::run(app.clone());
+    show_page_for_a_picture(app);
     let platform = app.clone();
     let warm_up = std::thread::Builder::new()
         .name("warm-up".into())

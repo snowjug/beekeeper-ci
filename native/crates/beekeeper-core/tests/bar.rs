@@ -421,7 +421,7 @@ fn an_earlier_answers_voice_is_not_the_latest_ones() {
 
 #[test]
 fn only_the_systems_voice_is_the_pages_own() {
-    // A saved Azure or ElevenLabs choice is said in the natural voice: the app has no key of either.
+    // A saved Azure or ElevenLabs choice is said by the app: in that voice where it is set up, else the natural one.
     for engine in ["natural", "azure", "elevenlabs"] {
         let voice = json!({ "ttsEnabled": true, "ttsEngine": engine });
         assert!(!own_voice(&voice, true), "{engine}");

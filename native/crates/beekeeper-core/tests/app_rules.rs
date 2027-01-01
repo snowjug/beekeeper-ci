@@ -71,7 +71,8 @@ fn every_kept_page_that_may_hear_the_settings_or_the_look_is_told() {
 #[test]
 fn a_window_is_given_only_the_settings_that_its_page_reads() {
     let all = settings::defaults();
-    let view = settings::view_for("assistant", &all, |key| key == "speechKey");
+    let hint = |key: &str| (key == "speechKey").then(|| "••••••••abcd".to_string());
+    let view = settings::view_for("assistant", &all, hint);
     assert_eq!(view["voice"]["ttsEnabled"], all["voice"]["ttsEnabled"]);
     assert!(view["voice"].get("wakePhrase").is_none());
     assert!(view.get("general").is_none());
@@ -80,11 +81,14 @@ fn a_window_is_given_only_the_settings_that_its_page_reads() {
         json!({ "speechKey": true, "elevenLabsKey": false })
     );
     // The settings window has all of them, and the key hints its page reads.
-    let mut whole = settings::view_for("settings", &all, |_| false);
+    let mut whole = settings::view_for("settings", &all, |_| None);
     let secrets = whole.as_object_mut().unwrap().remove("secrets").unwrap();
     assert_eq!(whole, all);
     assert_eq!(secrets["elevenLabsKey"], json!(null));
     assert_eq!(secrets["llmKeys"], json!({}));
+    let hinted = settings::view_for("settings", &all, hint);
+    assert_eq!(hinted["secrets"]["speechKey"], "••••••••abcd");
+    assert_eq!(hinted["secrets"]["elevenLabsKey"], json!(null));
 }
 
 #[test]
@@ -149,7 +153,7 @@ fn a_microphone_chosen_in_the_electron_app_is_left_to_the_system() {
         json!({ "voice": { "micDeviceId": "an-id-of-the-electron-page", "language": "hi" } });
     let read = settings::for_native(settings::read_stored(Some(&stored)));
     // Neither the assistant's page nor what dictation sends to its pill names a device that these pages cannot open.
-    let view = settings::view_for("assistant", &read, |_| false);
+    let view = settings::view_for("assistant", &read, |_| None);
     assert_eq!(view["voice"]["micDeviceId"], "default");
     assert_eq!(read["voice"]["micDeviceId"], "default");
     assert_eq!(read["voice"]["language"], "hi");

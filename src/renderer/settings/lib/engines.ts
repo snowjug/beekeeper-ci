@@ -22,13 +22,13 @@ export function availabilityOf(
   speech: SpeechState | null,
   model: VoiceModelState | null,
 ): EngineAvailability {
-  // The Rust app hears with Whisper alone and speaks with the natural voice or the system's: Vosk only wakes it.
+  // The Rust app never hears with Vosk, which only wakes it.
   const native = inNativeApp();
   return {
     packs: speech ? SPEECH_PACK_IDS.filter((id) => speech.packs[id].state === 'ready') : [],
     voskReady: !native && model?.state === 'ready',
-    azureSpeechConfigured: !native && speechConfigured(view),
-    elevenLabsConfigured: !native && elevenLabsConfigured(view),
+    azureSpeechConfigured: speechConfigured(view),
+    elevenLabsConfigured: elevenLabsConfigured(view),
   };
 }
 
@@ -162,7 +162,7 @@ function hearsItself(view: SettingsView, speech: SpeechState | null): boolean {
     inNativeApp() &&
     speech?.listening === true &&
     voice.language !== 'hi' &&
-    voice.sttEngine !== 'azure' &&
+    !(voice.sttEngine === 'azure' && speechConfigured(view)) &&
     dictation.language !== 'hi'
   );
 }

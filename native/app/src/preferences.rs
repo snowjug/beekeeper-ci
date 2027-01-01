@@ -11,6 +11,7 @@ pub const SETTINGS: &str = "settings";
 
 /// The pages of Settings that this app shows (src/renderer/settings/lib/nav.ts).
 const SECTIONS: &[&str] = &[
+    "dashboard",
     "general",
     "voice",
     "hotkeys",
@@ -20,7 +21,9 @@ const SECTIONS: &[&str] = &[
     "tools",
     "ai",
     "memory",
+    "workflows",
     "privacy",
+    "doctor",
     "guardian",
     "updates",
     "about",

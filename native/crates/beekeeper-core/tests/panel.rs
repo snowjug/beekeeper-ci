@@ -378,6 +378,7 @@ fn pc() -> Pc {
         name: name.into(),
         cpu,
         memory,
+        ..Program::default()
     };
     Pc {
         apps: vec![app(7, "Spotify", false), app(9, "Chrome", true)],
@@ -542,7 +543,14 @@ fn title(answer: &Value) -> &str {
 
 #[test]
 fn figures_and_busy_programs_are_answered_and_stay_on_this_pc() {
-    let (pc, session) = (pc(), Session::default());
+    let (mut pc, session) = (pc(), Session::default());
+    // Windows' own is never named as the app to close, however much it uses.
+    pc.programs.push(Program {
+        name: "Windows graphics".into(),
+        memory: 8 << 30,
+        protected: true,
+        ..Program::default()
+    });
     assert_eq!(title(&ask(&pc, &session, "how hot is my GPU")), "GPU 62°C");
     let network = ask(&pc, &session, "what's my network speed");
     assert_eq!(title(&network), "↓ 12 Mb/s · ↑ 2 Mb/s");

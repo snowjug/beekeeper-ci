@@ -5,6 +5,7 @@
 //! Windows has no API for night light: its state is an undocumented CloudStore value in the registry, which is written
 //! only once all of it has been read (`blob`). Do not disturb is LiquidNotch's, which changes nothing of Windows.
 
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use beekeeper_core::actions::SystemError;
@@ -29,20 +30,33 @@ pub fn task_manager() -> Result<(), SystemError> {
     os::task_manager()
 }
 
-/// Do not disturb and stay awake. The app holds one, and both end with it.
+/// Windows' sound for an exclamation, once.
+pub fn beep() {
+    os::beep();
+}
+
+/// "Quiet" (do not disturb) and stay awake. Both are off when the app starts and end with it.
 #[derive(Debug, Default)]
 pub struct Switches {
     do_not_disturb: AtomicBool,
     awake: os::Awake,
 }
 
+/// The app's switches, which the panel, the voice and the notifications share.
+pub fn switches() -> &'static Switches {
+    static SWITCHES: LazyLock<Switches> = LazyLock::new(Switches::default);
+    &SWITCHES
+}
+
 impl Switches {
+    /// LiquidNotch's "quiet": the notch holds back its notification banners, the waiting glow and live alerts, but
+    /// not the temperature, microphone and Caps Lock ones.
     pub fn do_not_disturb(&self) -> bool {
         self.do_not_disturb.load(Ordering::Relaxed)
     }
 
-    /// LiquidNotch's "quiet": only the notch's own pop-ups are held back. The Do Not Disturb of Windows stays as the
-    /// person set it, so there is nothing of theirs to put back.
+    /// Only a flag that the notch reads: the Do Not Disturb of Windows stays as the person set it, so there is nothing
+    /// of theirs to put back.
     pub fn set_do_not_disturb(&self, on: bool) {
         self.do_not_disturb.store(on, Ordering::Relaxed);
     }
@@ -77,6 +91,8 @@ mod os {
     use super::blob;
     use crate::process::check_change;
     use crate::windows::{open_file, open_url};
+    use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
+    use windows_sys::Win32::UI::WindowsAndMessaging::MB_ICONEXCLAMATION;
 
     const NIGHT_LIGHT: &str = r"Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.bluelightreduction.bluelightreductionstate\windows.data.bluelightreduction.bluelightreductionstate";
 
@@ -186,6 +202,11 @@ mod os {
         }
     }
 
+    pub(super) fn beep() {
+        // SAFETY: a sound of the system, which Windows plays without waiting.
+        unsafe { MessageBeep(MB_ICONEXCLAMATION) };
+    }
+
     fn read() -> Option<Vec<u8>> {
         let (key, name) = (wide(NIGHT_LIGHT), wide("Data"));
         // The value is some forty bytes: one that does not fit is not of the known shape.
@@ -275,6 +296,8 @@ mod os {
     pub(super) fn task_manager() -> Result<(), SystemError> {
         Err(unsupported())
     }
+
+    pub(super) fn beep() {}
 
     fn unsupported() -> SystemError {
         SystemError::new(
@@ -426,6 +449,23 @@ mod tests {
         value.extend_from_slice(&inner);
         value.extend_from_slice(&[0, 0, 0]);
         value
+    }
+
+    /// LiquidNotch's sample of the value that Windows keeps while night light is off.
+    const SAMPLE: [u8; 38] = [
+        0x43, 0x42, 1, 0, 0x0a, 2, 1, 0, 0x2a, 6, 0xca, 0x93, 0xe6, 0xd1, 6, 0x2a, 0x2b, 0x0e,
+        0x10, 0x43, 0x42, 1, 0, 0xc6, 0x14, 0xbb, 0xd8, 0x96, 0xbc, 0xb7, 0xcf, 0xc0, 0xee, 1, 0,
+        0, 0, 0,
+    ];
+
+    #[test]
+    fn reads_the_value_that_liquidnotch_was_written_for() {
+        assert_eq!(is_on(&SAMPLE), Some(false));
+        let on = switched(&SAMPLE, true, 1_782_000_000).unwrap();
+        assert_eq!((is_on(&on), on.len(), on[18]), (Some(true), 40, 0x12));
+        let mut off = switched(&on, false, 1_782_000_000).unwrap();
+        off[10..15].copy_from_slice(&SAMPLE[10..15]);
+        assert_eq!(off, SAMPLE);
     }
 
     #[test]

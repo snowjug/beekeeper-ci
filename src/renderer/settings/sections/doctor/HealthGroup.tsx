@@ -15,6 +15,7 @@ import { Button } from '@renderer/components/Button';
 import { SettingRow, SettingsGroup } from '@renderer/components/forms';
 import { More } from '@renderer/components/More';
 import { formatBytes, formatUptime } from '@renderer/lib/format';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController } from '../../context';
 import { InlineNotice } from '../../ui/InlineNotice';
 
@@ -119,7 +120,9 @@ function CheckResult({ check }: { check: HealthCheck }) {
       {check.unread.length > 0 ? (
         <p className="mt-2 text-fg-muted">Could not read: {check.unread.join('; ')}.</p>
       ) : null}
-      <p className="mt-2 text-fg-muted">To fix it, ask in the bar: “my PC is slow”.</p>
+      {inNativeApp() ? null : (
+        <p className="mt-2 text-fg-muted">To fix it, ask in the bar: “my PC is slow”.</p>
+      )}
     </div>
   );
 }

@@ -11,6 +11,7 @@ use beekeeper_core::actions::{
     Confirmations, Fired, HistoryBook, NoteBook, Stops, Ticket, TimerBook, TimerKind, WeatherCache,
     WorkspaceBook, forget,
 };
+use beekeeper_core::audit;
 use beekeeper_core::clipboard::Clipboard;
 use beekeeper_core::commands::Turn;
 use beekeeper_core::context::Recent;
@@ -176,7 +177,7 @@ impl Desk {
             memory: Mutex::new(Memory::new(Box::new(SealedFile::new(
                 data.join("memory.bin"),
             )))),
-            confirms: Mutex::default(),
+            confirms: Mutex::new(Confirmations::audited(data.join(audit::FOLDER))),
             focus: Mutex::default(),
             focus_told: Mutex::new(json!({ "active": false })),
             // The start time tells this run's meetings from those of an earlier one.
@@ -463,6 +464,8 @@ pub fn run_clock(app: AppHandle, wake: Receiver<()>) {
             let mut fired = lock(&desk.timers).start(now());
             loop {
                 for timer in fired {
+                    #[cfg(windows)]
+                    crate::notch_panel::fired(&app, &timer.record);
                     tell(&app, timer);
                 }
                 desk.save();

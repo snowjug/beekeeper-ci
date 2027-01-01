@@ -7,15 +7,22 @@ mod ask;
 mod bridge;
 mod circle;
 mod clipboard_watch;
+mod cloud;
 mod desk;
 mod dictation;
+mod doctor;
 mod escape;
 mod focus_mode;
 mod glow;
+mod guardian_page;
 mod latency;
 mod listen;
 mod microphone;
 mod models;
+// The glass panel's sampler, which `notch.rs` (tools2's) starts; allowed unused until it does.
+#[cfg(windows)]
+#[allow(dead_code)]
+mod notch_panel;
 mod onboarding;
 mod pins;
 mod preferences;
@@ -26,6 +33,7 @@ mod updates;
 mod voice;
 mod wake;
 mod watch;
+mod workflows_page;
 
 use tauri::Manager;
 

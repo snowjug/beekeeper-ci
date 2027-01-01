@@ -5,10 +5,13 @@
 //!
 //! usage: cargo run --release --example listen_bench -- <sherpa library> <Kroko folder> [<libvosk> <Vosk model>] < list
 //!
+//! With libvosk and its model the listening also shows its words, as the app does (the first words' time).
+//!
 //! `list`: one 16-bit mono WAV file per line. With libvosk and its model each must say the wake phrase first, and a
 //! missed one fails the run; requests without it are timed in a run without them, as after the hotkey.
 //! BEEKEEPER_LATENCY_BUDGET_MS: fail when the median from the last word to the decision is more, over the requests that
-//! are commands.
+//! are commands. BEEKEEPER_BENCH_THREADS: the recogniser's threads, BEEKEEPER_BENCH_HOTWORDS: more hot words, to
+//! compare.
 
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
@@ -36,7 +39,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     };
     let loading = Instant::now();
-    let online = Online::load(Path::new(library), Path::new(folder), threads())?;
+    // To measure what more threads give.
+    let threads = std::env::var("BEEKEEPER_BENCH_THREADS")
+        .ok()
+        .and_then(|count| count.parse().ok())
+        .unwrap_or_else(threads);
+    let online = Online::load(Path::new(library), Path::new(folder), threads)?;
     let wake = match rest {
         [library, model] => Some(Vosk::load(Path::new(library))?.model(Path::new(model))?),
         _ => None,
@@ -51,6 +59,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|builtin| InstalledApp::new(builtin.name, AppKind::Builtin, builtin.target))
         .collect();
     names.extend(apps.iter().map(|app| app.name.as_str()));
+    // To measure what more hot words give: phrases apart by commas.
+    let more = std::env::var("BEEKEEPER_BENCH_HOTWORDS").unwrap_or_default();
+    names.extend(more.split(',').filter(|phrase| !phrase.is_empty()));
     let hotwords = hotwords(names);
     let mut ends = Vec::new();
     let mut waits = Vec::new();
@@ -228,6 +239,9 @@ fn time(
     }
     let size = (rate / 50) as usize;
     let mut listening = Listening::new(Mode::Command, online.stream(hotwords)?);
+    if let Some(model) = wake {
+        listening = listening.previewed(model.preview(rate)?);
+    }
     let habits = Habits::default();
     let judge = |words: &str| {
         judge(
@@ -249,7 +263,9 @@ fn time(
         timed.decode = timed.decode.max(ms(took));
         for event in events {
             match event {
-                Event::Partial(words) if !words.is_empty() && timed.partial.is_none() => {
+                Event::Partial(words) | Event::Preview(words)
+                    if !words.is_empty() && timed.partial.is_none() =>
+                {
                     timed.partial = Some(ms(clock - start));
                 }
                 Event::Likely(_) => timed.likely = Some(ms(clock - end)),
