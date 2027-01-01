@@ -56,6 +56,19 @@ impl Kind {
         }
     }
 
+    /// The kind that a command's slot names ("image").
+    pub fn named(name: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+
+    /// The kind that a file name is of, by its extension.
+    pub fn of_file(name: &str) -> Option<Kind> {
+        let extension = extension_of(name)?;
+        Kind::ALL
+            .into_iter()
+            .find(|kind| kind.extensions().contains(&extension.as_str()))
+    }
+
     fn name(self) -> &'static str {
         match self {
             Kind::Document => "document",

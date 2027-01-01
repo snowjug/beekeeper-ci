@@ -381,6 +381,7 @@ dependencies = [
  "core-graphics",
  "flate2",
  "getrandom 0.3.4",
+ "libc",
  "png",
  "security-framework",
  "serde_json",

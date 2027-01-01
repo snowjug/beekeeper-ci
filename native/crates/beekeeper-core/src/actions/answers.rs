@@ -11,15 +11,8 @@ use crate::commands::gallery;
 const MAX_SPOKEN_CHARS: usize = 3000;
 const PREVIEW_CHARS: usize = 100;
 
-/// What help leaves out: commands that are read but not run yet, and task-status, as no task runs here.
-const NOT_LISTED: [&str; 6] = [
-    "find-duplicates",
-    "organize-files",
-    "rename-files",
-    "suggest-organization",
-    "task-status",
-    "undo-file-changes",
-];
+/// What help leaves out: task-status, as no task runs here.
+const NOT_LISTED: [&str; 1] = ["task-status"];
 
 /// "open settings" opens the app's settings window, and so does "open dashboard", as this app has no dashboard page;
 /// help shows what the app does.

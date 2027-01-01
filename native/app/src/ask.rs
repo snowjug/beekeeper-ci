@@ -63,6 +63,7 @@ fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machin
         switch_on: &switch_on,
         clipboard: &desk.clipboard,
         settings_now: &settings_now,
+        journal: &desk.journal,
     };
     desk.reread();
     let running = ticket.clone();

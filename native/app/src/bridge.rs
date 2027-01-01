@@ -335,7 +335,7 @@ pub fn ipc(
             // Nothing copied in a private session is ever kept: the history is told at once.
             clipboard_watch::follow(&app);
             if was && !on {
-                app.state::<Desk>().forget_conversation();
+                app.state::<Desk>().end_private_session();
                 app.state::<SystemPlatform>().forget_arrangements();
             }
             if was != on {

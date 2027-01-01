@@ -382,6 +382,7 @@ impl Pc {
             workspaces: &Mutex::default(),
             switch_on: &|_: &str| true,
             settings_now: &|| Value::Null,
+            journal: &Mutex::default(),
         })
     }
 

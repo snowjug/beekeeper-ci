@@ -14,11 +14,12 @@ use beekeeper_core::actions::{
 use beekeeper_core::clipboard::Clipboard;
 use beekeeper_core::commands::Turn;
 use beekeeper_core::context::Recent;
+use beekeeper_core::file_changes::journal::{ChangeJournal, SessionEnd};
 use beekeeper_core::focus::Focus;
 use beekeeper_core::memory::Memory;
 use beekeeper_core::routines::Routines;
-use beekeeper_platform::documents;
 use beekeeper_platform::seal::SealedFile;
+use beekeeper_platform::{ChangeFile, documents};
 use chrono::Utc;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
@@ -50,6 +51,10 @@ pub struct Desk {
     pub workspaces: Mutex<WorkspaceBook>,
     /// The clipboard history, which the watcher fills while it is on.
     pub clipboard: Mutex<Clipboard>,
+    /// The changes of the user's files, which "undo" takes back.
+    pub journal: Mutex<ChangeJournal>,
+    /// Tells it that a private session ended, also while a change is being made.
+    session_end: SessionEnd,
     /// The user's stops and requests.
     pub stops: Stops,
     timers_file: PathBuf,
@@ -126,10 +131,16 @@ pub fn copied(keeps_history: bool) -> &'static [&'static str] {
             "timers.json",
             "notes.json",
             "workspaces.json",
+            "file-changes.json",
             "history.json",
         ]
     } else {
-        &["timers.json", "notes.json", "workspaces.json"]
+        &[
+            "timers.json",
+            "notes.json",
+            "workspaces.json",
+            "file-changes.json",
+        ]
     }
 }
 
@@ -143,6 +154,12 @@ impl Desk {
         let workspaces_file = data.join("workspaces.json");
         let earlier = |name: &str| electron.map(|folder| folder.join(name));
         let earlier_history = earlier("history.json").filter(|_| keeps_history);
+        let mut journal = ChangeJournal::new(Box::new(ChangeFile::new(
+            data.join("file-changes.json"),
+            earlier("file-changes.json"),
+        )));
+        // Read now, which copies the Electron app's.
+        journal.load();
         let (clock, wake) = channel();
         let desk = Desk {
             weather: Mutex::default(),
@@ -165,6 +182,8 @@ impl Desk {
             // The start time tells this run's meetings from those of an earlier one.
             routines: Mutex::new(Routines::new(now() as u32)),
             clipboard: Mutex::default(),
+            session_end: journal.session_end(),
+            journal: Mutex::new(journal),
             stops: Stops::default(),
             timers_file,
             notes_file,
@@ -367,6 +386,12 @@ impl Desk {
         Ok(json!({ "removed": removed, "saved": self.changed() }))
     }
 
+    /// A private session ended: what was said in it and what it changed are forgotten.
+    pub fn end_private_session(&self) {
+        self.session_end.end();
+        self.forget_conversation();
+    }
+
     /// The turns, the last answer, the recent exchanges and a question that waits are dropped: a cleared history or an
     /// ended private session leaves nothing for a follow-up.
     pub fn forget_conversation(&self) {
@@ -451,6 +476,10 @@ pub fn run_clock(app: AppHandle, wake: Receiver<()>) {
                 }
                 desk.reread();
                 let at = now();
+                // A change that is being made keeps the record to itself; the clock looks again.
+                if let Ok(mut journal) = desk.journal.try_lock() {
+                    journal.expire(at);
+                }
                 let mut timers = lock(&desk.timers);
                 fired = if at - before > asked + SLEPT {
                     timers.start(at)

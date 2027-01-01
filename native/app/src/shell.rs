@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::actions::{Platform, Ticket, files_allowed};
+use beekeeper_core::actions::{Platform, Ticket, files_allowed, tool_allowed};
 use beekeeper_core::bar::{
     Bar, HIDE_FALLBACK_MS, HideReason, Rect, Work, accent_hex, assistant_bounds, numbered,
     own_voice, pick_screen, theme,
@@ -179,6 +179,11 @@ impl Shell {
 
     pub fn read_only(&self) -> bool {
         lock(&self.settings)["guardian"]["readOnly"] == true
+    }
+
+    /// Whether a tool that changes files may be used, read in place: it is asked before every file.
+    pub fn tool_allowed(&self, switch: &str) -> bool {
+        tool_allowed(&lock(&self.settings), switch)
     }
 
     pub fn private(&self) -> bool {
@@ -1417,6 +1422,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let files = app.clone();
     app.state::<SystemPlatform>()
         .files_allowed_while(move || files_allowed(&files.state::<Shell>().settings()));
+    let changing = app.clone();
+    app.state::<SystemPlatform>()
+        .tools_allowed_while(move |switch| changing.state::<Shell>().tool_allowed(switch));
     register_shortcut(app);
     // Where the old app may hold them, `take_over` says it instead.
     if !takes_over() {

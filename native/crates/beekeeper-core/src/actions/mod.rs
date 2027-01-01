@@ -10,6 +10,7 @@ mod close;
 mod confirm;
 mod control;
 mod define;
+mod duplicates;
 mod files;
 mod focus;
 mod history;
@@ -17,6 +18,7 @@ mod info;
 mod model;
 mod notes;
 mod open;
+mod organize;
 mod paste;
 mod platform;
 mod prepare;
@@ -38,13 +40,13 @@ mod writing;
 
 use confirm::Done;
 pub use confirm::{Confirmations, Pending, confirm, counted_down};
-pub use files::files_allowed;
+pub use files::{files_allowed, tool_allowed};
 pub use history::{HistoryBook, Row, summarize};
 pub use notes::{Note, NoteBook};
 pub use paste::Pasting;
 pub use platform::{
-    Battery, Browser, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform,
-    PowerAction, SettingsPage, SystemError, SystemInfo, Volume,
+    Battery, Browser, Drive, ErrorKind, FetchError, FileId, MediaAction, MediaOutcome, MoveError,
+    Picture, Platform, PowerAction, SettingsPage, SystemError, SystemInfo, Volume,
 };
 pub use prepare::{prepare, to_prepare};
 pub use steps::commands_in_turn;
@@ -64,6 +66,7 @@ use crate::clipboard::Clipboard;
 use crate::commands::{self, Context, Intent, Turn, Zone};
 use crate::context::{self, Recent};
 use crate::cover;
+use crate::file_changes::journal::ChangeJournal;
 use crate::focus::Focus;
 use crate::llm;
 use crate::memory::{self, Memory};
@@ -177,6 +180,8 @@ pub struct Run<'a> {
     /// The settings as they are now: asked again before a document is read or sent, and at a yes, which is run with the
     /// settings of no request.
     pub settings_now: &'a dyn Fn() -> Value,
+    /// The changes of the user's files that can be taken back.
+    pub journal: &'a Mutex<ChangeJournal>,
 }
 
 impl Run<'_> {
@@ -420,6 +425,8 @@ pub struct Machine<'a> {
     pub clipboard: &'a Mutex<Clipboard>,
     /// The settings as they are now: they may change while a request waits, and a yes is given none.
     pub settings_now: &'a dyn Fn() -> Value,
+    /// The changes of the user's files that can be taken back.
+    pub journal: &'a Mutex<ChangeJournal>,
 }
 
 /// As many requests as the app keeps for follow-ups.
@@ -470,6 +477,7 @@ impl Machine<'_> {
             switch_on: self.switch_on,
             clipboard: self.clipboard,
             settings_now: self.settings_now,
+            journal: self.journal,
         }
     }
 
@@ -802,6 +810,8 @@ pub fn changes(id: &str, slots: &Value) -> bool {
             Some("start") => slots["doNotDisturb"] != true,
             other => !matches!(other, Some("end" | "status")),
         },
+        // After a search for copies, "undo" only says where they are.
+        "undo-file-changes" => slots["copies"] != true,
         "clipboard-history" => !matches!(action, Some("list" | "delete" | "clear")),
         "routines" => match action {
             Some("start") => slots["durationMs"].is_number(),
@@ -865,6 +875,11 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "search-files" => files::search(slots, run),
         "found-file" => files::found_file(slots, run),
         "summarize-document" => summaries::summarize(slots, run),
+        "organize-files" => organize::organize(slots, run),
+        "rename-files" => organize::rename(slots, run),
+        "undo-file-changes" => organize::undo(slots, run),
+        "suggest-organization" => organize::suggest(slots, run),
+        "find-duplicates" => duplicates::find(slots, run),
         "youtube" => web::youtube(slots, run),
         "open-website" => web::open_website(slots, run),
         "timer" => scheduled::timer(slots, run),
@@ -903,6 +918,11 @@ fn shows_saved(id: &str) -> bool {
             | "clipboard-history"
             | "clipboard-writing"
             | "paste-into"
+            | "organize-files"
+            | "rename-files"
+            | "undo-file-changes"
+            | "suggest-organization"
+            | "find-duplicates"
             | "repeat"
             | "copy-that"
     )

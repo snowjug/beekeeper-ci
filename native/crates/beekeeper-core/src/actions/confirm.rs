@@ -2,7 +2,7 @@
 //! minutes, and never while read-only mode is on, except a model's look-ups, which are asked about for what they send
 //! and change nothing. A summary in the cloud says itself why it is not sent while read-only mode is on.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -11,10 +11,13 @@ use super::steps::asks;
 use super::summaries::{self, Prepared};
 use super::{
     MAX_TURNS, Machine, Pasting, PowerAction, Run, SystemError, Ticket, TimerKind, Writing, answer,
-    changes, clipboard, lock, model, notes, paste, scheduled, workspaces, writing,
+    changes, clipboard, duplicates, lock, model, notes, organize, paste, scheduled, workspaces,
+    writing,
 };
 use crate::commands::normalize::normalize;
 use crate::commands::{Context, Intent, Turn};
+use crate::file_changes::duplicates::DuplicatePlan;
+use crate::file_changes::{FilePlan, PlanKind};
 use crate::processes::{RunningProcess, may_end};
 use crate::workspaces::Workspace;
 
@@ -52,6 +55,12 @@ pub enum Pending {
     ReplaceWorkspace { workspace: Workspace, session: u64 },
     /// Delete a workspace: the person's own list, which read-only mode does not keep.
     DeleteWorkspace { id: String },
+    /// Sort or rename the files as the plan that was shown says.
+    ChangeFiles(Arc<FilePlan>),
+    /// Put back what the change with this id did, if it is still the last one.
+    UndoChange { batch: String },
+    /// Move the copies that were listed to the Recycle Bin.
+    RemoveCopies(Arc<DuplicatePlan>),
     /// What a model chose to do, asked about first (Guardian): the request's words, each command with its slots, and the
     /// settings it was asked under, which the steps run with.
     Steps {
@@ -152,6 +161,10 @@ impl Pending {
             Pending::DeleteWorkspace { .. } => "delete that workspace",
             Pending::Steps { .. } => "do that",
             Pending::Summarize(_) => "summarize it",
+            Pending::ChangeFiles(plan) if plan.kind == PlanKind::Rename => "rename the files",
+            Pending::ChangeFiles(_) => "move the files",
+            Pending::UndoChange { .. } => "put them back",
+            Pending::RemoveCopies(_) => "remove the copies",
         }
     }
 
@@ -212,6 +225,9 @@ impl Pending {
                 ..
             } => run_steps(words, steps, *request, run, turns),
             Pending::Summarize(prepared) => summaries::confirmed(prepared, run),
+            Pending::ChangeFiles(plan) => organize::apply_asked(plan, run),
+            Pending::UndoChange { batch } => organize::undo_asked(batch, run),
+            Pending::RemoveCopies(plan) => duplicates::remove_asked(plan, run),
         }
     }
 }

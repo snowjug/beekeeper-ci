@@ -191,6 +191,7 @@ fn ask_about(
         switch_on: &|_: &str| true,
         clipboard: &Mutex::default(),
         settings_now: &|| Value::Null,
+        journal: &Mutex::default(),
     };
     answer(id, Some(&intent), &run)
 }
@@ -249,6 +250,7 @@ fn with_machine_at(
         switch_on: &|_: &str| true,
         clipboard: &Mutex::default(),
         settings_now: &|| Value::Null,
+        journal: &Mutex::default(),
     });
 }
 

@@ -8,6 +8,7 @@ mod clipboard_file;
 mod document_reader;
 pub mod documents;
 mod fast_png;
+mod files;
 mod http;
 pub mod keys;
 pub mod llm_server;
@@ -45,6 +46,8 @@ mod windows_clipboard;
 #[cfg(windows)]
 mod windows_com;
 #[cfg(windows)]
+mod windows_files;
+#[cfg(windows)]
 mod windows_media;
 #[cfg(windows)]
 mod windows_paste;
@@ -71,8 +74,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{
-    Battery, Browser, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform,
-    PowerAction, SettingsPage, SystemError, SystemInfo, Ticket, Volume,
+    Battery, Browser, Drive, ErrorKind, FetchError, FileId, MediaAction, MediaOutcome, MoveError,
+    Picture, Platform, PowerAction, SettingsPage, SystemError, SystemInfo, Ticket, Volume,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp, Started, builtin_started, merge_apps};
 #[cfg(windows)]
@@ -81,6 +84,7 @@ use beekeeper_core::clipboard::KeptCopies;
 #[cfg(windows)]
 use beekeeper_core::clipboard::{AppWindow, CopySource, Pressed, Shortcut};
 use beekeeper_core::document::{DocumentBytes, ReadLimits, ReadRefusal};
+use beekeeper_core::file_changes::disk::inside;
 use beekeeper_core::file_search::{Files, Folder};
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::processes::RunningProcess;
@@ -92,6 +96,7 @@ use beekeeper_core::studio::Captures;
 use serde_json::Value;
 
 pub use clipboard::copy_text;
+pub use files::ChangeFile;
 pub use http::{Https, KeyCheck, check_key, ollama_models};
 pub use process::{guarded, holding, stopping};
 #[cfg(windows)]
@@ -166,6 +171,8 @@ pub(crate) struct Front {
 type StepAside = Box<dyn Fn() -> Box<dyn FnOnce()> + Send + Sync>;
 /// The app's answer to whether something is allowed now.
 type Gate = Box<dyn Fn() -> bool + Send + Sync>;
+/// The same, for the tool that a switch of Settings > Tools stands for.
+type ToolGate = Box<dyn Fn(&str) -> bool + Send + Sync>;
 /// The app's preview of a picture that was taken and saved at the path.
 type Preview = Box<dyn Fn(&Picture, &str) + Send + Sync>;
 /// The app's notification, with a title and a body.
@@ -209,6 +216,8 @@ pub struct SystemPlatform {
     user_folders: Vec<Folder>,
     /// Whether the files tools may be used, as the settings are now.
     files_gate: OnceLock<Gate>,
+    /// Whether a tool that changes files may be used, as the settings are now.
+    tools_gate: OnceLock<ToolGate>,
     ask: OnceLock<Ask>,
     hold: OnceLock<StepAside>,
 }
@@ -236,6 +245,11 @@ impl SystemPlatform {
         let _ = self.files_gate.set(Box::new(allowed));
     }
 
+    /// Set once, by the app, which knows the settings as they are now: none of the tools is allowed until it is.
+    pub fn tools_allowed_while(&self, allowed: impl Fn(&str) -> bool + Send + Sync + 'static) {
+        let _ = self.tools_gate.set(Box::new(allowed));
+    }
+
     pub fn new(data_dir: PathBuf, pictures: Option<PathBuf>) -> Self {
         Self {
             data_dir,
@@ -257,6 +271,7 @@ impl SystemPlatform {
             workflows: None,
             user_folders: Vec::new(),
             files_gate: OnceLock::new(),
+            tools_gate: OnceLock::new(),
             ask: OnceLock::new(),
             hold: OnceLock::new(),
         }
@@ -467,6 +482,15 @@ fn protected_places(own: Vec<PathBuf>) -> Vec<PathBuf> {
     }
     places.retain(|place| place.is_absolute());
     places
+}
+
+/// This program, where it stands in one of the user's folders (a copy run from Downloads): its folder, or the file
+/// alone where that folder holds one of the user's.
+fn own_program(folders: &[Folder]) -> Option<PathBuf> {
+    let program = std::env::current_exe().ok()?;
+    let folder = program.parent()?;
+    let loose = folders.iter().any(|user| inside(folder, &user.path));
+    Some(if loose { program } else { folder.to_path_buf() })
 }
 
 impl Platform for SystemPlatform {
@@ -693,10 +717,40 @@ impl Platform for SystemPlatform {
 
     fn user_files(&self) -> Files {
         let own = [Some(&self.data_dir), self.workflows.as_ref()];
+        let mut protected = protected_places(own.into_iter().flatten().cloned().collect());
+        protected.extend(own_program(&self.user_folders));
         Files {
             folders: self.user_folders.clone(),
-            protected: protected_places(own.into_iter().flatten().cloned().collect()),
+            protected,
         }
+    }
+
+    fn tool_allowed(&self, switch: &str) -> bool {
+        self.tools_gate.get().is_some_and(|allowed| allowed(switch))
+    }
+
+    fn file_id(&self, path: &Path) -> Option<FileId> {
+        files::file_id(path)
+    }
+
+    fn drive_of(&self, path: &Path) -> Drive {
+        files::drive_of(path)
+    }
+
+    fn move_new(&self, from: &Path, to: &Path) -> Result<(), MoveError> {
+        files::move_new(from, to)
+    }
+
+    fn make_folder(&self, path: &Path) -> std::io::Result<()> {
+        files::make_folder(path)
+    }
+
+    fn remove_empty_folder(&self, path: &Path) -> std::io::Result<()> {
+        files::remove_empty_folder(path)
+    }
+
+    fn recycle_file(&self, path: &Path) -> Result<(), SystemError> {
+        files::recycle(path)
     }
 
     fn open_found(&self, path: &Path) -> bool {

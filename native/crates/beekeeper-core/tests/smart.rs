@@ -321,6 +321,7 @@ fn with_machine<T>(
         switch_on: &|_: &str| true,
         clipboard: &Mutex::default(),
         settings_now: &|| Value::Null,
+        journal: &Mutex::default(),
     })
 }
 

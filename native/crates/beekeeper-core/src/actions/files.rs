@@ -57,6 +57,11 @@ pub fn files_allowed(settings: &Value) -> bool {
     settings["tools"]["files"] == true && settings["guardian"]["fileAccess"] != "deny"
 }
 
+/// Whether Settings > Tools has `switch` ("fileChanges" or "duplicates") on, and Guardian may use files.
+pub fn tool_allowed(settings: &Value, switch: &str) -> bool {
+    settings["tools"][switch] == true && settings["guardian"]["fileAccess"] != "deny"
+}
+
 /// Switched off, or the permission taken away, while the files were looked at.
 fn withdrawn(run: &Run) -> Option<Outcome> {
     (!run.platform.may_use_files()).then(|| Outcome {

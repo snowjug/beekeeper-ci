@@ -267,6 +267,7 @@ fn with_machine<T>(
         workspaces: &Mutex::default(),
         switch_on: &|_: &str| true,
         clipboard: &Mutex::default(),
+        journal: &Mutex::default(),
     })
 }
 
