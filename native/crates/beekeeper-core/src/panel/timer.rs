@@ -1,7 +1,8 @@
 // Ported from LiquidNotch (MIT), Copyright (c) 2026 Heska99.
-//! The panel's timer is Beekeeper's own (`TimerBook`), so that voice and the panel agree: what the panel shows of the
-//! running timers, what the ring, a preset or a typed line ("20 pizza", "18:30 call") starts, and what its buttons do.
-//! Beekeeper's timers cannot be paused, so the panel's pause does nothing to a running one.
+//! The panel's timer is Beekeeper's own (`TimerBook`), so that voice and the panel agree. `Dial` keeps what LiquidNotch
+//! kept beside its one timer: the length that play starts at rest, the one that just ended and the one that the panel
+//! acted on. `shown` is what the panel draws of them, and `apply` does what its buttons, presets, ring and typed line
+//! ("20 pizza", "18:30 call") ask. Nothing replaces a running or paused timer: a new one starts beside it.
 
 use crate::actions::{TimerBook, TimerKind, TimerRecord};
 use crate::commands::hindi::{Said, has_devanagari, normalize_utterance, said_time};
@@ -12,10 +13,23 @@ use crate::panel::{Action, Timer};
 
 /// Beekeeper's longest timer, a day.
 pub const MAX_SECS: u32 = 86_400;
-/// How long a timer that ended stays on the panel, for its drop-down, before the next one is shown.
+/// How much of a typed line is read, in characters, as LiquidNotch takes it.
+pub const MAX_TYPED: usize = 60;
+/// How long a typed label may be.
+const MAX_LABEL: usize = 40;
+/// How long a timer that ended stays at 0:00, for its drop-down, before one that still runs is shown.
 const ENDED_MS: i64 = 7_000;
-/// The longest label, as the timer command keeps it.
-const MAX_LABEL: usize = 60;
+/// The Hinglish halves that the Hindi words lack, and the units that they are said before.
+const HALVES: [(&str, &str); 5] = [
+    ("aadha", "0.5"),
+    ("adha", "0.5"),
+    ("dedh", "1.5"),
+    ("dhai", "2.5"),
+    ("dhaai", "2.5"),
+];
+const UNITS: [&str; 8] = [
+    "ghanta", "ghante", "hour", "hours", "minat", "minute", "minutes", "min",
+];
 /// Words that join a length or a time to what it is for, dropped where they stand next to it.
 const BEFORE: [&str; 10] = [
     "in", "for", "after", "at", "@", "about", "ka", "ki", "ke", "liye",
@@ -25,28 +39,66 @@ const AFTER: [&str; 13] = [
     "wali",
 ];
 
-/// What the panel shows, and the running timer that it shows: the one that "reset" cancels and "+1 min" lengthens.
+/// What the panel keeps beside the book, as long as the app runs.
+#[derive(Debug)]
+pub struct Dial {
+    /// What play starts while no timer runs: 25 minutes at first, then as the last one that ended or was reset.
+    secs: u32,
+    label: String,
+    /// After one ended: what is left to play (0, or more after "+1 min") and since when.
+    rest: Option<(u32, i64)>,
+    /// The timer that the panel started or paused, and when: it is shown before the others until a newer one.
+    held: Option<(String, i64)>,
+    /// Goes up each time one ends.
+    done: u64,
+}
+
+impl Default for Dial {
+    fn default() -> Self {
+        Self {
+            secs: Timer::default().total_secs,
+            label: String::new(),
+            rest: None,
+            held: None,
+            done: 0,
+        }
+    }
+}
+
+impl Dial {
+    /// Told of every record that fires; alarms and reminders are not the panel's.
+    pub fn note(&mut self, record: &TimerRecord) {
+        if record.kind != TimerKind::Timer {
+            return;
+        }
+        self.done += 1;
+        self.secs = whole_secs(record.duration_ms).clamp(1, MAX_SECS);
+        self.label = label_of(record);
+        self.rest = Some((0, record.fired_at.unwrap_or(record.ends_at) as i64));
+    }
+
+    fn hold(&mut self, id: String, now: i64) {
+        self.rest = None;
+        self.held = Some((id, now));
+    }
+
+    /// "+1 min" with no timer there, as LiquidNotch: after the end a minute waits for play, and at rest the length
+    /// grows.
+    fn add_minute(&mut self, on_panel: &Timer, now: i64) {
+        let longer = on_panel.remaining_secs.saturating_add(60).min(MAX_SECS);
+        if on_panel.remaining_secs < on_panel.total_secs {
+            self.rest = Some((longer, now));
+        } else {
+            (self.secs, self.rest) = (longer, None);
+        }
+    }
+}
+
+/// What the panel shows, and the running or paused timer that it shows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shown {
     pub timer: Timer,
     pub id: Option<String>,
-}
-
-/// The timers that ended while the app ran, for the panel's drop-down.
-#[derive(Debug, Default)]
-pub struct Finished {
-    count: u64,
-    last: Option<TimerRecord>,
-}
-
-impl Finished {
-    /// Told of every record that fires; alarms and reminders are not the panel's.
-    pub fn note(&mut self, record: &TimerRecord) {
-        if record.kind == TimerKind::Timer {
-            self.count += 1;
-            self.last = Some(record.clone());
-        }
-    }
 }
 
 /// A typed timer: its length and what it is for.
@@ -54,12 +106,6 @@ impl Finished {
 pub struct Typed {
     pub secs: u32,
     pub label: String,
-}
-
-fn timers(running: &[TimerRecord]) -> impl Iterator<Item = &TimerRecord> {
-    running
-        .iter()
-        .filter(|record| record.kind == TimerKind::Timer && !record.done)
 }
 
 fn whole_secs(ms: f64) -> u32 {
@@ -75,81 +121,150 @@ fn label_of(record: &TimerRecord) -> String {
     }
 }
 
-/// The running timer that ends first (`running` is the book's `list`). For a moment after one ends, that one, so that
-/// the drop-down can name it, unless another was started since.
-pub fn shown(running: &[TimerRecord], finished: &Finished, now: i64) -> Shown {
-    let ended = finished.last.as_ref().filter(|ended| {
-        let at = ended.fired_at.unwrap_or(ended.ends_at);
-        (now as f64 - at).abs() < ENDED_MS as f64
-            && timers(running).all(|record| record.started_at <= at)
-    });
-    let next = timers(running).min_by(|a, b| {
-        a.ends_at
-            .total_cmp(&b.ends_at)
-            .then(a.started_at.total_cmp(&b.started_at))
-    });
-    let idle = Timer {
-        done: finished.count,
-        ..Timer::default()
-    };
-    let (timer, id) = match (ended, next) {
-        (Some(ended), _) => {
-            let timer = Timer {
-                remaining_secs: 0,
-                total_secs: whole_secs(ended.duration_ms),
-                label: label_of(ended),
-                ..idle
-            };
-            (timer, None)
-        }
-        (None, Some(next)) => {
-            let remaining = whole_secs(next.ends_at - now as f64);
-            let timer = Timer {
-                running: true,
-                remaining_secs: remaining,
-                total_secs: whole_secs(next.duration_ms).max(remaining),
-                label: label_of(next),
-                ..idle
-            };
-            (timer, Some(next.id.clone()))
-        }
-        (None, None) => (idle, None),
-    };
-    Shown { timer, id }
+/// The timers of the book: the running ones, the soonest first, then the paused ones.
+fn timers(book: &mut TimerBook, now: i64) -> Vec<TimerRecord> {
+    let mut timers = book.list(now);
+    timers.extend(book.paused());
+    timers.retain(|record| record.kind == TimerKind::Timer);
+    timers
 }
 
-/// Does in Beekeeper's book what a panel action asks, `shown` being what the panel shows. True when the book changed:
-/// the app then saves it and wakes the clock (`Desk::changed`). False for an action that is not the timer's, and where
-/// it does nothing: words with no time, nothing to cancel, or the pause of a running timer.
+/// The timer that voice acts on: the running one that ends first, else the paused one with the least left.
+pub fn current(book: &mut TimerBook, now: i64) -> Option<TimerRecord> {
+    timers(book, now).into_iter().next()
+}
+
+/// A running or paused timer as the panel shows it.
+fn view(record: &TimerRecord, done: u64, now: i64) -> Shown {
+    let running = record.paused_ms.is_none();
+    let mut remaining_secs = whole_secs(record.left_ms(now));
+    let total_secs = whole_secs(record.duration_ms).max(remaining_secs);
+    // The glass takes a stopped timer with all its time left for one not started, which the wheel may set.
+    if !running && remaining_secs >= total_secs {
+        remaining_secs = total_secs.saturating_sub(1).max(1);
+    }
+    let timer = Timer {
+        running,
+        remaining_secs,
+        total_secs,
+        label: label_of(record),
+        done,
+    };
+    Shown {
+        timer,
+        id: Some(record.id.clone()),
+    }
+}
+
+/// What the panel shows at `now`: the timer that it started or paused last, else the running one that ends first, else
+/// a paused one, else the length that play would start. One that just ended shows at 0:00 for its drop-down, and stays
+/// while there is no other.
+pub fn shown(book: &mut TimerBook, dial: &Dial, now: i64) -> Shown {
+    let timers = timers(book, now);
+    let newer = |at: i64| timers.iter().any(|record| record.started_at > at as f64);
+    let at_rest = |remaining_secs: u32, total_secs: u32| Shown {
+        timer: Timer {
+            running: false,
+            remaining_secs,
+            total_secs,
+            label: dial.label.clone(),
+            done: dial.done,
+        },
+        id: None,
+    };
+    if let Some((left, at)) = dial.rest
+        && !newer(at)
+        && (now - at < ENDED_MS || timers.is_empty())
+    {
+        return at_rest(left, dial.secs.max(left));
+    }
+    let held = dial
+        .held
+        .as_ref()
+        .filter(|(_, at)| !newer(*at))
+        .and_then(|(id, _)| timers.iter().find(|record| record.id == *id));
+    match held.or(timers.first()) {
+        Some(record) => view(record, dial.done, now),
+        None => at_rest(dial.secs, dial.secs),
+    }
+}
+
+/// Does what a panel action asks. True when the book changed: the app then saves it and wakes the clock
+/// (`Desk::changed`). After any action it pushes `shown` again. False too for an action that is not the timer's.
 pub fn apply(
     book: &mut TimerBook,
+    dial: &mut Dial,
     action: &Action,
-    shown: &Shown,
     zone: &dyn Zone,
     now: i64,
     new_id: impl FnOnce() -> String,
 ) -> bool {
-    let (secs, label) = match action {
-        Action::TimerStart { secs, label } => ((*secs).min(MAX_SECS), label.clone()),
-        Action::TimerTyped(text) => match typed(text, zone, now) {
-            Some(typed) => (typed.secs, typed.label),
-            None => return false,
+    let on_panel = shown(book, dial, now);
+    let timer = &on_panel.timer;
+    match action {
+        Action::TimerStart { secs, label } => {
+            // The play button sends the time and name of the paused one that it shows: that one goes on.
+            if !timer.running
+                && *secs == timer.remaining_secs
+                && *label == timer.label
+                && let Some(id) = on_panel.id
+                && book.resume(&id, now).is_some()
+            {
+                dial.hold(id, now);
+                return true;
+            }
+            start(book, dial, *secs, label, now, new_id)
+        }
+        Action::TimerTyped(text) => typed(text, zone, now)
+            .is_some_and(|typed| start(book, dial, typed.secs, &typed.label, now, new_id)),
+        Action::TimerPause => {
+            let Some(id) = on_panel.id.filter(|_| timer.running) else {
+                return false;
+            };
+            let paused = book.pause(&id, now).is_some();
+            if paused {
+                dial.hold(id, now);
+            }
+            paused
+        }
+        Action::TimerReset => {
+            (dial.rest, dial.held) = (None, None);
+            let Some(id) = on_panel.id else {
+                return false;
+            };
+            if !book.cancel(&id) {
+                return false;
+            }
+            // As LiquidNotch: its length and name stay, for play to start it again.
+            dial.secs = timer.total_secs;
+            dial.label = timer.label.clone();
+            true
+        }
+        Action::TimerAddMinute => match on_panel.id {
+            Some(id) => book.extend(&id, 60_000.0, now).is_some(),
+            None => {
+                dial.add_minute(timer, now);
+                false
+            }
         },
-        // LiquidNotch's play button: while nothing runs, it starts what is shown.
-        Action::TimerPause if shown.id.is_none() => {
-            (shown.timer.total_secs, shown.timer.label.clone())
-        }
-        Action::TimerReset => return shown.id.as_deref().is_some_and(|id| book.cancel(id)),
-        Action::TimerAddMinute => {
-            return shown
-                .id
-                .as_deref()
-                .is_some_and(|id| book.extend(id, 60_000.0, now).is_some());
-        }
-        _ => return false,
+        _ => false,
+    }
+}
+
+fn start(
+    book: &mut TimerBook,
+    dial: &mut Dial,
+    secs: u32,
+    label: &str,
+    now: i64,
+    new_id: impl FnOnce() -> String,
+) -> bool {
+    let ms = f64::from(secs.min(MAX_SECS)) * 1000.0;
+    let Some(record) = book.start_timer(new_id(), ms, Some(label), now) else {
+        return false;
     };
-    let ms = f64::from(secs) * 1000.0;
-    book.start_timer(new_id(), ms, Some(&label), now).is_some()
+    dial.hold(record.id, now);
+    true
 }
 
 /// Reads "20 pizza", "pizza 20", "1h30 tea", "90s", "18:30 call", "10 minute chai" or "10 मिनट चाय": as the timer
@@ -162,16 +277,52 @@ pub fn typed(text: &str, zone: &dyn Zone, now: i64) -> Option<Typed> {
         heard: false,
         turns: &[],
     };
+    let text = spelled(text);
     let words: Vec<String> = text.split_whitespace().map(str::to_string).collect();
-    if let Some(read) = command(text, &words, &context) {
+    if let Some(read) = command(&text, &words, &context) {
         return read;
     }
-    let read = if has_devanagari(text) {
-        hindi(text, &context).or_else(|| english(&words, &context))
+    let read = if has_devanagari(&text) {
+        hindi(&text, &context).or_else(|| english(&words, &context))
     } else {
-        english(&words, &context).or_else(|| hindi(text, &context))
+        english(&words, &context).or_else(|| hindi(&text, &context))
     };
     read.unwrap_or_else(|| minutes(&words))
+}
+
+/// The typed line as the readers take it: its first 60 characters, decimal commas as points ("1,5 hours") and the
+/// Hinglish halves as numbers ("dedh ghanta").
+fn spelled(text: &str) -> String {
+    let typed: Vec<char> = text.chars().take(MAX_TYPED).collect();
+    let digit = |at: usize| typed.get(at).is_some_and(char::is_ascii_digit);
+    let text: String = typed
+        .iter()
+        .enumerate()
+        .map(|(at, &c)| {
+            // "1,000" is a thousand, not a decimal.
+            let decimal = c == ','
+                && at > 0
+                && digit(at - 1)
+                && digit(at + 1)
+                && !(digit(at + 2) && digit(at + 3));
+            if decimal { '.' } else { c }
+        })
+        .collect();
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let spelled: Vec<&str> = words
+        .iter()
+        .enumerate()
+        .map(|(at, &word)| {
+            let unit_follows = words
+                .get(at + 1)
+                .is_some_and(|next| UNITS.iter().any(|unit| next.eq_ignore_ascii_case(unit)));
+            HALVES
+                .iter()
+                .find(|(half, _)| unit_follows && word.eq_ignore_ascii_case(half))
+                .map_or(word, |&(_, number)| number)
+        })
+        .collect();
+    spelled.join(" ")
 }
 
 /// A timer of `ms`, rounded up to whole seconds; None outside a second to a day.
@@ -179,7 +330,12 @@ fn lasting(ms: f64, label: String) -> Option<Typed> {
     let secs = (ms / 1000.0).ceil();
     (1.0..=f64::from(MAX_SECS)).contains(&secs).then(|| Typed {
         secs: secs as u32,
-        label,
+        label: label
+            .chars()
+            .take(MAX_LABEL)
+            .collect::<String>()
+            .trim_end()
+            .to_string(),
     })
 }
 
@@ -328,7 +484,7 @@ fn around(words: &[String], used: &[usize]) -> String {
     label(&left)
 }
 
-/// The words without a "set a timer" around them, no longer than the timer command keeps.
+/// The words without a "set a timer" around them.
 fn label(words: &[&str]) -> String {
     const ASKING: &[&str] = &[
         "set", "start", "create", "make", "begin", "run", "add", "put", "launch", "me", "a", "an",
@@ -348,7 +504,7 @@ fn label(words: &[&str]) -> String {
     {
         words = rest;
     }
-    words.join(" ").chars().take(MAX_LABEL).collect()
+    words.join(" ")
 }
 
 #[cfg(test)]
@@ -359,6 +515,7 @@ mod tests {
 
     /// 18:00 UTC of a day.
     const NOW: i64 = 20_833 * 86_400_000 + 18 * 3_600_000;
+    const HOUR: i64 = 3_600_000;
 
     fn read(text: &str) -> Option<(u32, String)> {
         typed(text, &Utc, NOW).map(|typed| (typed.secs, typed.label))
@@ -401,6 +558,17 @@ mod tests {
             ("१० मिनट चाय", 600, "चाय"),
             ("आधा घंटा", 1800, ""),
             ("चाय का 5 मिनट का टाइमर लगाओ", 300, "चाय"),
+            ("1 ghanta", 3600, ""),
+            ("paanch minute", 300, ""),
+            ("पांच minute", 300, ""),
+            // The next 5 o'clock by day, as Beekeeper's voice reads it.
+            ("5 baje", 23 * 3600, ""),
+            ("dedh ghanta", 5400, ""),
+            ("aadha ghanta chai", 1800, "chai"),
+            ("1,5 hours", 5400, ""),
+            ("1.5h oven", 5400, "oven"),
+            ("at 6", 12 * 3600, ""),
+            ("6pm", 86_400, ""),
         ] {
             assert_eq!(read(text), Some((secs, label.to_string())), "{text}");
         }
@@ -433,81 +601,140 @@ mod tests {
         assert_eq!(read(&long).map(|(_, label)| label.len()), Some(MAX_LABEL));
     }
 
-    #[test]
-    fn shows_the_one_that_ends_first_and_the_one_that_just_ended() {
-        let mut book = TimerBook::default();
-        book.start_timer("a".into(), 600_000.0, Some("tea"), NOW);
-        book.start_timer("b".into(), 90_500.0, None, NOW);
-        book.schedule("c".into(), TimerKind::Alarm, NOW as f64 + 1000.0, "up", NOW);
-        let mut finished = Finished::default();
-        let first = shown(&book.list(NOW), &finished, NOW + 500);
-        assert_eq!(first.id.as_deref(), Some("b"));
-        let expected = Timer {
-            running: true,
-            remaining_secs: 90,
-            total_secs: 91,
-            label: String::new(),
-            done: 0,
-        };
-        assert_eq!(first.timer, expected);
-
-        let at = NOW + 100_000;
-        for fired in book.fire_due(at) {
-            finished.note(&fired.record);
-        }
-        let ended = shown(&book.list(at), &finished, at + 6_999);
-        assert_eq!((ended.id, ended.timer.running), (None, false));
-        assert_eq!((ended.timer.remaining_secs, ended.timer.done), (0, 1));
-        let next = shown(&book.list(at), &finished, at + 7_000);
-        assert_eq!(next.id.as_deref(), Some("a"));
-        assert_eq!(
-            (next.timer.remaining_secs, next.timer.label),
-            (493, "tea".into())
-        );
-
-        book.start_timer("d".into(), 30_000.0, None, at + 2_000);
-        let started = shown(&book.list(at), &finished, at + 3_000);
-        assert_eq!(started.id.as_deref(), Some("d"));
+    /// The panel as the app runs it: a book, a dial and ids.
+    #[derive(Default)]
+    struct App {
+        book: TimerBook,
+        dial: Dial,
+        ids: u32,
     }
 
-    #[test]
-    fn the_buttons_work_on_the_books_timers() {
-        let mut book = TimerBook::default();
-        let finished = Finished::default();
-        let run = |book: &mut TimerBook, action: Action| {
-            let on_panel = shown(&book.list(NOW), &finished, NOW);
-            apply(book, &action, &on_panel, &Utc, NOW, || "t".into())
-        };
-        let left = |book: &mut TimerBook| {
-            let timer = shown(&book.list(NOW), &Finished::default(), NOW).timer;
+    impl App {
+        fn act(&mut self, action: Action, at: i64) -> bool {
+            let ids = &mut self.ids;
+            apply(&mut self.book, &mut self.dial, &action, &Utc, at, || {
+                *ids += 1;
+                ids.to_string()
+            })
+        }
+
+        /// Running, what is left, the whole and the name.
+        fn sees(&mut self, at: i64) -> (bool, u32, u32, String) {
+            let timer = shown(&mut self.book, &self.dial, at).timer;
             (
                 timer.running,
                 timer.remaining_secs,
                 timer.total_secs,
                 timer.label,
             )
-        };
-        assert!(!run(&mut book, Action::TimerTyped("pizza".into())));
-        assert!(run(&mut book, Action::TimerTyped("20 pizza".into())));
-        assert_eq!(left(&mut book), (true, 1200, 1200, "pizza".into()));
-        assert!(run(&mut book, Action::TimerAddMinute));
-        assert_eq!(left(&mut book), (true, 1260, 1260, "pizza".into()));
-        assert!(!run(&mut book, Action::TimerPause));
-        assert!(run(&mut book, Action::TimerReset));
-        assert!(!run(&mut book, Action::TimerReset));
-        assert!(!run(&mut book, Action::TimerAddMinute));
-        // The play button of an idle panel.
-        assert!(run(&mut book, Action::TimerPause));
-        assert_eq!(left(&mut book), (true, 1500, 1500, String::new()));
-        assert!(run(&mut book, Action::TimerReset));
+        }
 
-        let almost_a_day = Action::TimerStart {
-            secs: MAX_SECS - 30,
-            label: String::new(),
-        };
-        assert!(run(&mut book, almost_a_day));
-        assert!(run(&mut book, Action::TimerAddMinute));
-        assert_eq!(left(&mut book).1, MAX_SECS);
-        assert!(!run(&mut book, Action::TimerAddMinute));
+        fn fire(&mut self, at: i64) {
+            for fired in self.book.fire_due(at) {
+                self.dial.note(&fired.record);
+            }
+        }
+    }
+
+    fn start(secs: u32, label: &str) -> Action {
+        Action::TimerStart {
+            secs,
+            label: label.to_string(),
+        }
+    }
+
+    #[test]
+    fn shows_the_one_that_ends_first_and_the_one_that_just_ended() {
+        let mut app = App::default();
+        app.book
+            .start_timer("a".into(), 600_000.0, Some("tea"), NOW);
+        app.book.start_timer("b".into(), 90_500.0, None, NOW);
+        let alarm_at = NOW as f64 + 1000.0;
+        app.book
+            .schedule("c".into(), TimerKind::Alarm, alarm_at, "up", NOW);
+        assert_eq!(
+            shown(&mut app.book, &app.dial, NOW + 500).id.as_deref(),
+            Some("b")
+        );
+        assert_eq!(app.sees(NOW + 500), (true, 90, 91, String::new()));
+
+        let at = NOW + 100_000;
+        app.fire(at);
+        let ended = shown(&mut app.book, &app.dial, at + 6_999);
+        assert_eq!((ended.id, ended.timer.done), (None, 1));
+        assert_eq!(app.sees(at + 6_999), (false, 0, 91, String::new()));
+        assert_eq!(app.sees(at + 7_000), (true, 493, 600, "tea".into()));
+
+        app.book.start_timer("d".into(), 30_000.0, None, at + 2_000);
+        assert_eq!(app.sees(at + 3_000), (true, 29, 30, String::new()));
+    }
+
+    #[test]
+    fn the_buttons_pause_resume_and_replace_nothing() {
+        let mut app = App::default();
+        assert!(!app.act(Action::TimerTyped("pizza".into()), NOW));
+        assert!(app.act(Action::TimerTyped("20 pizza".into()), NOW));
+        assert!(app.act(Action::TimerAddMinute, NOW));
+        assert_eq!(app.sees(NOW), (true, 1260, 1260, "pizza".into()));
+
+        // Paused, it waits; a preset starts beside it, and reset brings it back.
+        let later = NOW + 10_000;
+        assert!(app.act(Action::TimerPause, later));
+        assert!(!app.act(Action::TimerPause, later));
+        assert_eq!(
+            app.sees(later + 60_000),
+            (false, 1250, 1260, "pizza".into())
+        );
+        assert!(app.act(start(300, ""), later));
+        assert_eq!(app.sees(later), (true, 300, 300, String::new()));
+        assert_eq!(app.book.paused().len(), 1);
+        assert!(app.act(Action::TimerReset, later));
+        assert_eq!(app.sees(later), (false, 1250, 1260, "pizza".into()));
+
+        // Play sends what the panel shows.
+        assert!(app.act(start(1250, "pizza"), later));
+        assert_eq!(app.sees(later), (true, 1250, 1260, "pizza".into()));
+        assert!(app.book.paused().is_empty());
+        assert_eq!(app.book.list(later).len(), 1);
+
+        // After reset the length and name stay, for play.
+        assert!(app.act(Action::TimerReset, later));
+        assert_eq!(app.sees(later), (false, 1260, 1260, "pizza".into()));
+        assert!(!app.act(Action::TimerReset, later));
+        assert!(!app.act(Action::TimerPause, later));
+    }
+
+    #[test]
+    fn a_minute_can_be_added_after_the_end_and_to_the_length_at_rest() {
+        let mut app = App::default();
+        assert!(!app.act(Action::TimerAddMinute, NOW));
+        assert_eq!(app.sees(NOW), (false, 1560, 1560, String::new()));
+
+        assert!(app.act(start(120, "tea"), NOW));
+        let done = NOW + 120_000;
+        app.fire(done);
+        assert_eq!(app.sees(done + HOUR), (false, 0, 120, "tea".into()));
+        assert!(!app.act(Action::TimerAddMinute, done + 1_000));
+        assert_eq!(app.sees(done + 1_000), (false, 60, 120, "tea".into()));
+        assert!(app.act(start(60, "tea"), done + 2_000));
+        assert_eq!(app.sees(done + 2_000), (true, 60, 60, "tea".into()));
+
+        assert!(app.act(Action::TimerReset, done + 2_000));
+        assert!(app.act(start(MAX_SECS - 30, ""), done + 2_000));
+        assert!(app.act(Action::TimerAddMinute, done + 2_000));
+        assert_eq!(app.sees(done + 2_000).1, MAX_SECS);
+        assert!(!app.act(Action::TimerAddMinute, done + 2_000));
+    }
+
+    #[test]
+    fn voice_acts_on_the_running_one_before_a_paused_one() {
+        let mut book = TimerBook::default();
+        book.start_timer("a".into(), 600_000.0, None, NOW);
+        book.start_timer("b".into(), 900_000.0, None, NOW);
+        assert_eq!(current(&mut book, NOW).map(|r| r.id), Some("a".into()));
+        book.pause("a", NOW);
+        assert_eq!(current(&mut book, NOW).map(|r| r.id), Some("b".into()));
+        book.pause("b", NOW);
+        assert_eq!(current(&mut book, NOW).map(|r| r.id), Some("a".into()));
     }
 }
