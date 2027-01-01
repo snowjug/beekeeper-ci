@@ -24,6 +24,8 @@ export const NotchSchema = z.object({
   /** The clock shows 12 hours, not 24. */
   hour12: z.boolean().default(false),
   openOnClick: z.boolean().default(false),
+  /** "Keep open", switched on the notch itself. */
+  pinned: z.boolean().default(false),
   hideInFullscreen: z.boolean().default(true),
   /** Over a video, pushing the pointer to the top centre brings it back; never over a game. */
   callFromEdge: z.boolean().default(true),
