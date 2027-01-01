@@ -20,7 +20,7 @@ use beekeeper_core::notch::games::{Order, Rules};
 use beekeeper_core::notch::keys::{self, Key};
 use beekeeper_core::notch::notifications::{self, Activation, Center, Notification, Toast};
 use beekeeper_core::notch::shelf::{self, Shelf};
-use beekeeper_core::panel::Page as Data;
+use beekeeper_core::panel::{Page as Data, Snapshot};
 use beekeeper_notch::{Notch, view};
 use beekeeper_platform::SystemPlatform;
 use beekeeper_platform::notch as system;
@@ -229,6 +229,42 @@ pub fn settings_changed(settings: &Value) {
     *lock(&extras.agent_settings) = (Options::of(notch), Length::of(notch));
     watch_agents(extras, notch["agents"] == true);
     register_keys(extras, settings.clone());
+}
+
+/// Each snapshot of the panel: the song for its alert, and the temperatures for the alarms and the game summary.
+pub fn panel(snapshot: &Snapshot) {
+    let Some(extras) = EXTRAS.get() else { return };
+    if let Some(media) = &snapshot.media
+        && let Some(alerts) = lock(&extras.alerts).as_ref()
+    {
+        alerts.media(media.playing, &media.title, &media.artist, &media.app);
+    }
+    if let Some(sampled) = &snapshot.system
+        && let Some(games) = lock(&extras.games).as_ref()
+    {
+        let sensors = &sampled.sensors;
+        let gpu = sensors.gpu.as_ref().map(|gpu| gpu.temp_c);
+        games.temperatures(gpu, sensors.cpu_temp_c);
+    }
+}
+
+/// Whether the snapshots should hold the temperatures even with the panel closed.
+pub fn wants_temperatures() -> bool {
+    EXTRAS.get().is_some_and(|extras| {
+        lock(&extras.games)
+            .as_ref()
+            .is_some_and(|games| games.wants_temperatures())
+    })
+}
+
+/// The panel is open or closed (`panel::Panel::showing`): alerts wait for it, and a called notch stays.
+pub fn showing(open: bool) {
+    let Some(extras) = EXTRAS.get() else { return };
+    lock(&extras.room).panel_open = open;
+    extras.woken.notify_one();
+    if let Some(games) = lock(&extras.games).as_ref() {
+        games.busy(open);
+    }
 }
 
 /// A click, drop or key on one of these; false for what is not one of them.
