@@ -161,8 +161,13 @@ impl Gpu {
                         Some(ctx),
                     )
                 };
-            crea(D3D_DRIVER_TYPE_HARDWARE, &mut dev, &mut ctx)
-                .or_else(|_| crea(D3D_DRIVER_TYPE_WARP, &mut dev, &mut ctx))?;
+            crea(D3D_DRIVER_TYPE_HARDWARE, &mut dev, &mut ctx).or_else(|e| {
+                beekeeper_core::panel::log::why(
+                    "glass",
+                    &format!("no graphics card can draw it ({e}): the processor does"),
+                );
+                crea(D3D_DRIVER_TYPE_WARP, &mut dev, &mut ctx)
+            })?;
             let (dev, ctx) = (dev.unwrap(), ctx.unwrap());
             let dxgi: IDXGIDevice = dev.cast()?;
             let dc = factory

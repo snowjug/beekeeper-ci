@@ -389,6 +389,8 @@ pub struct Config {
     pub bubbles: Bubbles,
     /// Out of the way while something is full screen.
     pub hide_in_fullscreen: bool,
+    /// What it does when other windows come where it is.
+    pub other_windows: OtherWindows,
     /// Over a full screen video, pushing the pointer to the top centre brings it down.
     pub call_from_edge: bool,
     /// Opens only on a click, not when the pointer rests on it.
@@ -426,6 +428,16 @@ pub struct Config {
     pub brightness_slider: bool,
 }
 
+/// Stays over other windows (the original's default), steps aside while one is maximized or snapped under it, or shows
+/// only on the desktop. Alerts still drop down, and the pointer held at the top centre calls it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OtherWindows {
+    #[default]
+    Visible,
+    StepAside,
+    DesktopOnly,
+}
+
 /// Fewer frames save the battery: on it only (`Auto`), never (`Smooth`) or always (`Saver`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Performance {
@@ -454,6 +466,7 @@ impl Default for Config {
             pages: Pages::default(),
             bubbles: Bubbles::default(),
             hide_in_fullscreen: true,
+            other_windows: OtherWindows::Visible,
             call_from_edge: true,
             open_on_click: false,
             live_glass: true,
@@ -516,6 +529,11 @@ impl Config {
                 downloads: on("downloads", true),
             },
             hide_in_fullscreen: on("hideInFullscreen", true),
+            other_windows: match notch["otherWindows"].as_str() {
+                Some("stepAside") => OtherWindows::StepAside,
+                Some("desktopOnly") => OtherWindows::DesktopOnly,
+                _ => OtherWindows::Visible,
+            },
             call_from_edge: on("callFromEdge", true),
             open_on_click: on("openOnClick", false),
             live_glass: on("liveGlass", true),
@@ -639,7 +657,9 @@ mod tests {
             "shape": "bezel", "glass": "crystal", "pillScale": 500, "hour12": true,
             "clipboard": false, "agents": true, "shelf": false, "pinned": true,
             "alertDuration": "long", "copyText": false, "bubbleFinished": false, "performance": "saver",
+            "otherWindows": "stepAside",
         }));
+        assert_eq!(config.other_windows, OtherWindows::StepAside);
         assert_eq!(
             (config.lasting, config.copy_text, config.bubbles.finished),
             (Lasting::Long, false, false)

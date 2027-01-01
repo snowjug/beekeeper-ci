@@ -960,7 +960,10 @@ fn hud(kind: TransientHudKind) -> fn(&mut AppData, &mut MotionState) {
 fn states() -> Vec<Scene> {
     let volume = hud(TransientHudKind::Volume);
     vec![
-        pill("clock_only", |d, _| d.config.in_vista = Vec::new()),
+        pill("clock_only", |d, _| {
+            d.config.in_vista = Vec::new();
+            d.picks.clear();
+        }),
         pill("agent_hot", |d, _| {
             d.config.in_vista = vec![Voce::Gpu, Voce::Agente];
             usage(d, &[("Claude", "", 91.0, 97.0)]);
@@ -1141,6 +1144,10 @@ fn alerts() -> Vec<Scene> {
             drop_down(d, Tipo::Scarica, "Battery low", "12%");
         }),
         pill("banner", |d, _| banner(d)),
+        // Another from the same app, under the pointer: the count, and the close button
+        pill("banner_again", |d, _| banner(d))
+            .each(|m| m.raffica = 3)
+            .hover(HitId::NotifPopupOpen),
     ];
     all.into_iter().map(|scene| scene.steps(220)).collect()
 }
@@ -1467,6 +1474,109 @@ fn start(frame: &BackdropFrame) -> AppData {
     d
 }
 
+/// The toggle tiles' gestures, a pause, files held over the shelf, and the pointer on a round button.
+fn tile_films() -> Vec<Film> {
+    vec![
+        film(
+            |d, _, v| {
+                (v.open, v.tab) = (true, ActiveTab::ControlCenter);
+                (d.mic.muted, d.notturna) = (true, Some(false));
+            },
+            |d, _, _| {
+                (d.mic.muted, d.notturna) = (false, Some(true));
+                (d.silenzio, d.sveglio) = (true, true);
+            },
+            [40, 100, 180, 400],
+        ),
+        film(
+            |d, _, v| {
+                music(d, false);
+                (v.open, v.tab) = (true, ActiveTab::Media);
+            },
+            |d, _, _| d.media.playing = false,
+            [40, 90, 160, 400],
+        ),
+        film(
+            |_, _, v| (v.open, v.tab) = (true, ActiveTab::File),
+            |_, m, _| m.trascina = true,
+            [60, 200, 340, 480],
+        ),
+        Film {
+            hover: Some(HitId::PinToggle),
+            ..film(|_, _, v| v.open = true, |_, _, _| {}, [20, 60, 130, 300])
+        },
+    ]
+}
+
+/// Each live alert's own gesture: a card flip, a slide, a ring that closes into a tick, a flash.
+fn gesture_films() -> Vec<Film> {
+    vec![
+        film(
+            |_, _, _| {},
+            |d, _, _| {
+                music(d, false);
+                drop_down(d, Tipo::Brano, "Midnight Harbour", "The Example Band");
+            },
+            [40, 200, 420, 700],
+        ),
+        film(
+            |_, _, _| {},
+            |d, _, _| drop_down(d, Tipo::Disco, "KINGSTON", "Connected as E:"),
+            [60, 150, 260, 500],
+        ),
+        film(
+            |_, _, _| {},
+            |d, _, _| drop_down(d, Tipo::Scaricato, "holiday-photos.zip", "Downloaded"),
+            [150, 420, 700, 950],
+        ),
+        film(
+            |_, _, _| {},
+            |d, _, _| {
+                feed::alert(
+                    d,
+                    view::Alert {
+                        id: 1,
+                        icon: "image".into(),
+                        title: "Screenshot taken".into(),
+                        detail: "On the clipboard · click to save".into(),
+                        seconds: 8.0,
+                        clickable: true,
+                        picture: Some(thumbnail(120)),
+                        kind: view::AlertKind::Screenshot,
+                        ..Default::default()
+                    },
+                );
+            },
+            [60, 160, 300, 600],
+        ),
+    ]
+}
+
+/// Pressed: the skip icon nudges, the snip tile and the round timer buttons shrink.
+fn press_films() -> Vec<Film> {
+    const AT: (f32, f32) = (CANVAS_W * 0.5, 120.0);
+    vec![
+        film(
+            |d, _, v| {
+                music(d, false);
+                (v.open, v.tab) = (true, ActiveTab::Media);
+            },
+            |_, m, _| m.trigger_press(HitId::MediaNext, AT.0, AT.1),
+            [10, 60, 130, 300],
+        ),
+        film(
+            |_, _, v| (v.open, v.tab) = (true, ActiveTab::ControlCenter),
+            |_, m, _| m.trigger_press(HitId::ActSnip, AT.0, AT.1),
+            [10, 60, 130, 300],
+        ),
+        film(
+            |_, _, v| (v.open, v.tab) = (true, ActiveTab::Timer),
+            |_, m, _| m.trigger_press(HitId::TimerStartPause, AT.0, AT.1),
+            [10, 60, 130, 300],
+        ),
+    ]
+}
+
 /// Where the panel is, for a moving picture.
 #[derive(Clone, Copy)]
 struct Vista {
@@ -1482,6 +1592,8 @@ struct Film {
     before: Passo,
     change: Passo,
     moments: [u32; 4],
+    /// What the pointer is on after the change.
+    hover: Option<HitId>,
 }
 
 fn film(before: Passo, change: Passo, moments: [u32; 4]) -> Film {
@@ -1489,6 +1601,7 @@ fn film(before: Passo, change: Passo, moments: [u32; 4]) -> Film {
         before,
         change,
         moments,
+        hover: None,
     }
 }
 
@@ -1612,7 +1725,7 @@ fn motion(
         for at in film.moments {
             while elapsed < at as f32 {
                 sync(&mut m, &d, v);
-                m.step_dt(1.0 / HZ, None, false, &d);
+                m.step_dt(1.0 / HZ, film.hover, false, &d);
                 elapsed += 1000.0 / HZ;
             }
             r.render_and_present(0, 0, v.tab, v.notif, false, None, &m, &d);
@@ -1663,6 +1776,9 @@ fn draw(r: &mut Renderer, walls: &[(Vec<u8>, BackdropFrame); 2], scene: &Scene) 
 
 #[test]
 fn the_glass_draws_each_state_and_swells_for_the_voice() {
+    let _shared = crate::ALONE
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (w, h) = ((CANVAS_W * SCALE) as u32, (CANVAS_H * SCALE) as u32);
     let walls = [frame(wall(w, h)), frame(textured(w, h))];
     let mut r = Renderer::new((96.0 * SCALE) as u32, 100, 100).expect("renderer");
@@ -1713,7 +1829,13 @@ fn the_glass_draws_each_state_and_swells_for_the_voice() {
             let (picture, size) = grid(&cells, CROP, height);
             save(dir, name, &picture, size);
         }
-        for (name, films) in [("motion", films()), ("motion2", more_films())] {
+        for (name, films) in [
+            ("motion", films()),
+            ("motion2", more_films()),
+            ("motion3", tile_films()),
+            ("motion4", gesture_films()),
+            ("motion5", press_films()),
+        ] {
             let (soft, frame) = &walls[0];
             let frames = motion(&mut r, soft, frame, width, &films);
             let (picture, size) = grid(&frames, CROP / 2, 255);
@@ -1775,6 +1897,9 @@ impl Pixels {
 /// What the shader says it does, read off its pixels: nothing a picture can show for sure.
 #[test]
 fn the_shader_lights_bends_and_dithers_the_glass() {
+    let _shared = crate::ALONE
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let (w, h) = ((CANVAS_W * SCALE) as u32, (CANVAS_H * SCALE) as u32);
     let walls = [frame(wall(w, h)), frame(textured(w, h))];
     let mut r = Renderer::new((96.0 * SCALE) as u32, 100, 100).expect("renderer");
@@ -1995,6 +2120,7 @@ fn the_shader_lights_bends_and_dithers_the_glass() {
     fn bare(d: &mut AppData) {
         (d.clock_hhmm, d.date_short) = (String::new(), String::new());
         d.config.in_vista.clear();
+        d.picks.clear();
     }
     let mut graded = |scene: Scene| {
         let drawn = draw(&mut r, &reds, &scene);
@@ -2117,6 +2243,37 @@ fn the_shader_lights_bends_and_dithers_the_glass() {
             .iter()
             .zip([0.30, 0.60, 0.16, 0.0])
             .all(|(a, b)| (a - b).abs() < 0.01),
+    );
+
+    // A newer version of the app puts an accent dot on the gear, and changes nothing else
+    let plain = draw(&mut r, &walls, &page("gear", ActiveTab::Casa, |_, _| {}));
+    let newer = draw(
+        &mut r,
+        &walls,
+        &page("gear newer", ActiveTab::Casa, |d, _| {
+            feed::update(d, Some("9.9.9".into()));
+        }),
+    );
+    let changed: Vec<&[u8; 4]> = plain
+        .shot
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(newer.shot.as_chunks::<4>().0)
+        .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 40))
+        .map(|(_, b)| b)
+        .collect();
+    let blue = changed
+        .iter()
+        .filter(|p| i32::from(p[2]) > i32::from(p[0]) + 20)
+        .count();
+    check(
+        "G120",
+        format!(
+            "a newer version puts a dot on the gear ({} pixels, {blue} blue)",
+            changed.len()
+        ),
+        (40..800).contains(&changed.len()) && blue * 10 >= changed.len() * 8,
     );
 
     // Another DPI (as after a lost graphics device) builds the drawing anew, which goes on drawing
