@@ -23,7 +23,7 @@ export function ToolsSection() {
 
 /** The switches of the tools that the Rust app has. */
 function NativeTools() {
-  const { tools, workflows } = useView();
+  const { workflows } = useView();
   const run = useWorkflowsSwitch('enabled');
   return (
     <SectionPage section="tools">
