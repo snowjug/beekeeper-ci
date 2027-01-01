@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@renderer/settings/App';
@@ -115,6 +115,42 @@ describe('the Notch page', () => {
       { notch: { alerts: true } },
       { notch: { hideInFullscreen: false } },
       { notch: { agents: true } },
+    ]);
+    h.stop();
+  }, 20_000);
+
+  it('adds a pick at the end and takes one out, and offers no more once four are chosen', async () => {
+    const user = userEvent.setup();
+    const h = await startController();
+    renderWithController(<NotchSection />, h.controller);
+    const picks = within(screen.getByRole('group', { name: 'In the pill and on Home' }));
+    const pick = (name: string) => picks.getByRole('switch', { name });
+
+    await user.click(pick('RAM'));
+    expect(pick('Battery')).toBeDisabled();
+    await user.click(pick('GPU temperature'));
+    expect(pick('Battery')).toBeEnabled();
+    await user.click(pick('Battery'));
+
+    expect(h.inputsOf('settings:update')).toEqual([
+      { notch: { picks: ['gpu', 'cpu', 'weather', 'ram'] } },
+      { notch: { picks: ['cpu', 'weather', 'ram'] } },
+      { notch: { picks: ['cpu', 'weather', 'ram', 'battery'] } },
+    ]);
+    h.stop();
+  });
+
+  it('saves the second slider and the AI limits as the Rust app reads them', async () => {
+    const user = userEvent.setup();
+    const h = await startController();
+    renderWithController(<NotchSection />, h.controller);
+
+    await user.click(screen.getByRole('radio', { name: 'Brightness' }));
+    await user.click(screen.getByRole('radio', { name: 'Used' }));
+
+    expect(h.inputsOf('settings:update')).toEqual([
+      { notch: { brightnessSlider: true } },
+      { notch: { aiLeft: false } },
     ]);
     h.stop();
   });

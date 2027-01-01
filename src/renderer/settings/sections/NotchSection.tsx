@@ -12,6 +12,7 @@ import { useSectionUpdater, useSetter, useView } from '../context';
 import { SliderField } from '../ui/fields';
 import { SectionPage } from '../ui/SectionPage';
 import { AgentRows } from './notch/AgentRows';
+import { PickRows } from './notch/PickRows';
 import { ScreenRow } from './notch/ScreenRow';
 
 /** The settings of the notch that are a switch. */
@@ -41,6 +42,16 @@ const OTHER_WINDOWS: readonly SegmentedOption<NotchSettings['otherWindows']>[] =
   { value: 'visible', label: 'Visible' },
   { value: 'stepAside', label: 'Step aside' },
   { value: 'desktopOnly', label: 'Desktop only' },
+];
+
+const SECOND_SLIDERS: readonly SegmentedOption<'mic' | 'brightness'>[] = [
+  { value: 'mic', label: 'Microphone' },
+  { value: 'brightness', label: 'Brightness' },
+];
+
+const AI_LIMITS: readonly SegmentedOption<'left' | 'used'>[] = [
+  { value: 'left', label: 'Left' },
+  { value: 'used', label: 'Used' },
 ];
 
 const FEATURES: readonly SwitchRow[] = [
@@ -398,6 +409,41 @@ export function NotchSection() {
           key: 'capturable',
           label: 'Show in screenshots and screen sharing',
           description: 'Off: it is left out of captures and streams.',
+        })}
+      </SettingsGroup>
+
+      <SettingsGroup title="Panel">
+        <PickRows />
+        {toggle({
+          key: 'musicInPill',
+          label: 'Song in the pill',
+          description: 'While music plays. Off: it keeps your picks.',
+        })}
+        <SettingRow label="Second slider" description="Below the volume on the Controls page.">
+          <Segmented
+            label="Second slider"
+            value={notch.brightnessSlider ? 'brightness' : 'mic'}
+            options={SECOND_SLIDERS}
+            onChange={(slider) => setNotch('brightnessSlider', slider === 'brightness')}
+          />
+        </SettingRow>
+        {toggle({
+          key: 'lyrics',
+          label: 'Lyrics',
+          description: 'Looked up on lrclib.net by title and artist. Never in a private session.',
+        })}
+        <SettingRow label="AI limits" description="What is left, or what is used.">
+          <Segmented
+            label="AI limits"
+            value={notch.aiLeft ? 'left' : 'used'}
+            options={AI_LIMITS}
+            onChange={(shown) => setNotch('aiLeft', shown === 'left')}
+          />
+        </SettingRow>
+        {toggle({
+          key: 'alertAiLimits',
+          label: 'AI limit alert',
+          description: 'When an AI limit passes 90% used.',
         })}
       </SettingsGroup>
 
