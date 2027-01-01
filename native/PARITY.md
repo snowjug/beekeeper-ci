@@ -58,8 +58,9 @@ page: the microphone is shared with the wake word, so words said in the same bre
 recogniser (Kroko's English streaming model) reads 1.3 s of audio at a time. Meanwhile the wake word's small model,
 where it is there (libvosk and its download), shows the words as they are said, and Kroko's replace them; only Kroko's
 words are acted on. At a pause the app hands Kroko 2 s of silence ahead of time, so that the last words come at once,
-and reads the sentence again if the speaker goes on; a soft sound that is going on when the end is due is waited for, up
-to 1 s, so that a quiet "in Brave" is not cut off. A second reading that hears a "not" wins, and a soft sound can add a
+and reads the sentence again if the speaker goes on; where more may follow, a soft sound that is going on when the end
+is due is waited for, up to 1 s, so that a quiet "in Brave" is not cut off (after "mute" it is only read with the rest).
+A second reading that hears a "not" wins, and a soft sound can add a
 close, lock or cancel only by going on from what was said. The request ends by what was said: after 0.1 s of quiet for a
 step such as "volume up" or "mute", and for opening an app that no other app's name goes on from; 0.3 s for
 "open youtube", "open visual studio" or "what time is it", 0.7 s for a search or anything destructive. It is biased to

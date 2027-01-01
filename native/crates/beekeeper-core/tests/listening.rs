@@ -328,6 +328,23 @@ fn a_soft_continuation_is_waited_for_not_cut_at_the_end() {
 }
 
 #[test]
+fn a_command_that_nothing_can_follow_is_not_held_for_a_soft_sound() {
+    let mut listening = listening(Mode::Command, &[(120, "volume up")]);
+    let mut clock = 0;
+    feed(&mut listening, true, 600, &mut clock);
+    feed(&mut listening, false, 40, &mut clock);
+    // A breath after the words, still going on when the end is due: 100 ms of quiet is all that is waited for.
+    let mut events = Vec::new();
+    for _ in 0..3 {
+        events.extend(listening.push(&[0.01; CHUNK], RATE, &judge));
+    }
+    assert!(
+        events.contains(&Event::Final("volume up".into())),
+        "{events:?}"
+    );
+}
+
+#[test]
 fn a_quiet_word_begun_just_before_the_end_is_heard_out() {
     let mut listening = listening(
         Mode::Command,
