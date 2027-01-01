@@ -330,6 +330,8 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   router.handle('voice:listen', () => null);
   router.handle('voice:feed', () => undefined);
   router.handle('voice:endListen', () => undefined);
+  // Only the Rust app has the notch.
+  router.handle('notch:voice', () => undefined);
   // Only the Rust app sets up the smart model this way; here it is set up in Settings > AI.
   const noLocalModel = (): LlmStatus => ({
     chosen: null,

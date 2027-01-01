@@ -1,0 +1,215 @@
+//! The liquid glass notch (Windows). The bar's page stays the brain, with its window made invisible and click-through
+//! (it keeps the keyboard, so typing and Esc work as before): the glass shows what the page shows (`notch:voice`) and
+//! the microphone's level, and its clicks go back to the page (`notch:action`). Elsewhere the bar is as before.
+
+use serde_json::Value;
+use tauri::{AppHandle, WebviewWindow};
+
+#[cfg(windows)]
+mod glass {
+    use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+    use std::sync::{Arc, OnceLock};
+
+    use beekeeper_notch::{Notch, view};
+    use serde_json::{Value, json};
+    use tauri::{AppHandle, Manager, WebviewWindow};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetWindowLongPtrW, LWA_ALPHA, SetLayeredWindowAttributes, SetWindowLongPtrW,
+        WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    };
+
+    use crate::notch_panel;
+    use crate::shell::{self, ASSISTANT, Shell};
+
+    static GLASS: OnceLock<Notch> = OnceLock::new();
+    /// The glass stopped drawing for good, so the bar stays.
+    static BROKEN: AtomicBool = AtomicBool::new(false);
+    /// The bar window's style before the cloak, to go back to.
+    static PLAIN: AtomicIsize = AtomicIsize::new(0);
+
+    /// The app's bar is shown in the glass unless the settings switch it off (`BEEKEEPER_NOTCH=0` too, for tests).
+    fn wanted(settings: &Value) -> bool {
+        settings["notch"]["enabled"] != false
+            && std::env::var_os("BEEKEEPER_NOTCH").is_none_or(|v| v != "0")
+    }
+
+    pub fn start(app: &AppHandle) {
+        let settings = app.state::<Shell>().settings();
+        if !wanted(&settings) {
+            return;
+        }
+        let handle = app.clone();
+        let events = Arc::new(move |event| heard(&handle, event));
+        match beekeeper_notch::start(notch_panel::new(app), events) {
+            Ok(notch) => {
+                notch.config(view::Config::from_settings(&settings["notch"]));
+                let _ = GLASS.set(notch.clone());
+                notch_panel::start(app, notch);
+            }
+            Err(error) => eprintln!("The notch could not be shown, so the bar is: {error}"),
+        }
+    }
+
+    pub fn settings_changed(settings: &Value) {
+        if let Some(notch) = GLASS.get() {
+            notch.config(view::Config::from_settings(&settings["notch"]));
+        }
+    }
+
+    fn act(app: &AppHandle, action: Value) {
+        shell::send(app, ASSISTANT, "notch:action", action);
+    }
+
+    /// "Keep open" switched on the glass is saved; off the glass's thread, as it writes the file.
+    fn save_pinned(app: &AppHandle, pinned: bool) {
+        let app = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let change = json!({ "notch": { "pinned": pinned } });
+            if let Err(error) = shell::change_settings(&app, ASSISTANT, &change) {
+                eprintln!("\"Keep open\" could not be saved: {error}");
+            }
+        });
+    }
+
+    fn heard(app: &AppHandle, event: view::Event) {
+        match event {
+            view::Event::Button(id) => act(app, json!({ "type": "button", "id": id })),
+            view::Event::Cancel => act(app, json!({ "type": "cancel" })),
+            view::Event::Listen => act(app, json!({ "type": "listen" })),
+            view::Event::Pinned(pinned) => save_pinned(app, pinned),
+            view::Event::Settings => {
+                let app = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    if let Err(error) = crate::preferences::open(&app, None) {
+                        eprintln!("The settings could not be opened: {error}");
+                    }
+                });
+            }
+            view::Event::Broken => uncloak(app),
+            view::Event::Restart => app.restart(),
+            view::Event::Quit => app.exit(0),
+            view::Event::Alert(id) if notch_panel::clicked(app, id) => {}
+            // Notifications, shelf, clipboard, agents and screen text are the notch's extras, plugged in with them.
+            other => eprintln!("The notch asked for what is not built yet: {other:?}"),
+        }
+    }
+
+    /// `notch:voice`: what the bar's page shows.
+    pub fn voice(input: &Value) -> Result<(), String> {
+        if let Some(notch) = GLASS.get() {
+            let voice = serde_json::from_value(input.clone()).map_err(|error| error.to_string())?;
+            notch.voice(voice);
+        }
+        Ok(())
+    }
+
+    /// The microphone's loudness (RMS) while it listens: speech is around 0.02 to 0.2, as the bar's orb scales it.
+    pub fn level(rms: f32) {
+        if let Some(notch) = GLASS.get() {
+            notch.level((rms * 6.0).min(1.0));
+        }
+    }
+
+    /// Keeps the bar's window out of sight while the glass shows what it says: fully transparent and click-through, so
+    /// it keeps running at full speed and keeps the keyboard.
+    pub fn cloak(window: &WebviewWindow) {
+        if GLASS.get().is_none() || BROKEN.load(Ordering::Acquire) {
+            return;
+        }
+        let Ok(hwnd) = window.hwnd() else {
+            return;
+        };
+        let hwnd = hwnd.0;
+        // SAFETY: the handle is the bar window's, which lives as long as the app.
+        let _ = PLAIN.compare_exchange(
+            0,
+            unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) },
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
+        // Also told to Tauri, whose own changes of the window's style would otherwise undo it.
+        if let Err(error) = window.set_ignore_cursor_events(true) {
+            eprintln!("The bar could not be made click-through: {error}");
+        }
+        // SAFETY: as above; only its style and alpha change.
+        unsafe {
+            let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let hidden = style | (WS_EX_LAYERED | WS_EX_TRANSPARENT) as isize;
+            if hidden != style {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, hidden);
+            }
+            SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA);
+        }
+    }
+
+    /// The glass is broken for good: the bar shows again, as it was.
+    fn uncloak(app: &AppHandle) {
+        BROKEN.store(true, Ordering::Release);
+        eprintln!("The notch can no longer draw: the bar shows instead");
+        let handle = app.clone();
+        let shown = app.run_on_main_thread(move || {
+            let Some(window) = handle.get_webview_window(ASSISTANT) else {
+                return;
+            };
+            if let Err(error) = window.set_ignore_cursor_events(false) {
+                eprintln!("The bar could not take the mouse again: {error}");
+            }
+            let plain = PLAIN.load(Ordering::Acquire);
+            if let Ok(hwnd) = window.hwnd()
+                && plain != 0
+            {
+                // SAFETY: the handle is the bar window's; the style is the one it had before it was cloaked.
+                unsafe {
+                    SetLayeredWindowAttributes(hwnd.0, 0, 255, LWA_ALPHA);
+                    SetWindowLongPtrW(hwnd.0, GWL_EXSTYLE, plain);
+                }
+            }
+        });
+        if let Err(error) = shown {
+            eprintln!("The bar could not be shown again: {error}");
+        }
+    }
+}
+
+#[cfg(windows)]
+pub fn start(app: &AppHandle) {
+    glass::start(app);
+}
+
+#[cfg(not(windows))]
+pub fn start(_: &AppHandle) {}
+
+#[cfg(windows)]
+pub fn settings_changed(settings: &Value) {
+    glass::settings_changed(settings);
+}
+
+#[cfg(not(windows))]
+pub fn settings_changed(_: &Value) {}
+
+/// `notch:voice`.
+#[cfg(windows)]
+pub fn voice(input: &Value) -> Result<(), String> {
+    glass::voice(input)
+}
+
+#[cfg(not(windows))]
+pub fn voice(_: &Value) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(windows)]
+pub fn level(rms: f32) {
+    glass::level(rms);
+}
+
+#[cfg(not(windows))]
+pub fn level(_: f32) {}
+
+#[cfg(windows)]
+pub fn cloak(window: &WebviewWindow) {
+    glass::cloak(window);
+}
+
+#[cfg(not(windows))]
+pub fn cloak(_: &WebviewWindow) {}

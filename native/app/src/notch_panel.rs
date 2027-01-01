@@ -17,6 +17,7 @@ use beekeeper_core::panel::{
     Action, Card, CityProblem, Controls, Forecast, Notice, Page, Panel, Pick, Sensors, Snapshot,
     cards, log, pill,
 };
+use beekeeper_notch::{Notch, view};
 use beekeeper_platform::panel::limits::{Places, Reader};
 use beekeeper_platform::panel::mixer::Mixer;
 use beekeeper_platform::panel::player::Player;
@@ -49,6 +50,10 @@ const RING_EVERY: Duration = Duration::from_secs(3);
 /// How often the AI agents' files are read, as LiquidNotch reads them, and how often what they say is laid out again.
 const USAGE_EVERY: Duration = Duration::from_secs(5);
 const USAGE_LAID_EVERY: Duration = Duration::from_millis(500);
+/// The ids of this module's drop-downs, a notice's and an AI limit's, told apart by their top bits; they keep clear
+/// of the ids of the notch's other drop-downs (`notch_extras.rs`), which use bits 60 to 62.
+const NOTICE_ALERTS: u64 = 0x0E01 << 48;
+const USAGE_ALERTS: u64 = 0x0E02 << 48;
 
 enum Job {
     Act(Action),
@@ -84,8 +89,8 @@ struct Kept {
     weather: Mutex<Weather>,
     /// Why the city typed last was not saved.
     city_problem: Mutex<Option<CityProblem>>,
-    /// What opens, closes and pins the glass when voice asks.
-    glass_ui: OnceLock<GlassUi>,
+    /// The glass, once it shows: voice opens, closes and pins it.
+    glass: OnceLock<Notch>,
     /// Goes up to start a ring, and again to stop it.
     rings: AtomicU64,
     usage: Mutex<Usage>,
@@ -99,13 +104,11 @@ struct Usage {
     alert: Option<UsageAlert>,
 }
 
-type GlassUi = Box<dyn Fn(PanelUi) -> bool + Send + Sync>;
-
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What the glass calls, once: its clicks wait until `run` answers them.
+/// What the glass calls, once: its clicks wait until `start` answers them.
 pub fn new(app: &AppHandle) -> Arc<dyn Panel> {
     let data = shell::data_folder(app);
     if !data.is_empty() {
@@ -118,33 +121,46 @@ pub fn new(app: &AppHandle) -> Arc<dyn Panel> {
         dial: Mutex::default(),
         weather: Mutex::default(),
         city_problem: Mutex::default(),
-        glass_ui: OnceLock::new(),
+        glass: OnceLock::new(),
         rings: AtomicU64::new(0),
         usage: Mutex::default(),
     });
     let ui = app.clone();
     app.state::<SystemPlatform>()
         .panel_ui(move |ask| match ask {
-            PanelUi::Lyrics(on) => {
-                let patch = json!({ "notch": { "lyrics": on } });
-                shell::change_settings(&ui, SETTINGS, &patch)
-                    .is_ok_and(|settings| settings["notch"]["lyrics"] == on)
-            }
+            PanelUi::Lyrics(on) => save_switch(&ui, "lyrics", on),
+            PanelUi::Pin(on) => save_switch(&ui, "pinned", on),
             PanelUi::Pick(pick, on) => save_pick(&ui, pick, on),
             PanelUi::PinAgent(agent) => save_pin(&ui, &agent),
-            _ => ui
-                .state::<Kept>()
-                .glass_ui
-                .get()
-                .is_some_and(|glass| glass(ask)),
+            PanelUi::Show(page) => on_glass(&ui, |glass| glass.open(Some(view::Page::Data(page)))),
+            PanelUi::Close => on_glass(&ui, Notch::close),
         });
     Arc::new(Glass(sender))
 }
 
-/// The glass's own answer to voice ("open the controls", "close the panel", "keep it open").
-pub fn glass_ui(app: &AppHandle, ui: impl Fn(PanelUi) -> bool + Send + Sync + 'static) {
-    if let Some(kept) = app.try_state::<Kept>() {
-        let _ = kept.glass_ui.set(Box::new(ui));
+/// A switch of the notch's settings that voice turns; true only when the saved settings show it.
+fn save_switch(app: &AppHandle, key: &str, on: bool) -> bool {
+    let mut patch = json!({ "notch": {} });
+    patch["notch"][key] = on.into();
+    shell::change_settings(app, SETTINGS, &patch).is_ok_and(|settings| settings["notch"][key] == on)
+}
+
+/// Does `ask` on the glass; false before it shows.
+fn on_glass(app: &AppHandle, ask: impl FnOnce(&Notch)) -> bool {
+    app.state::<Kept>().glass.get().map(ask).is_some()
+}
+
+/// A click on one of this module's drop-downs; false for another's.
+pub fn clicked(app: &AppHandle, id: u64) -> bool {
+    match id & (0xFFFF << 48) {
+        NOTICE_ALERTS => true,
+        USAGE_ALERTS => {
+            on_glass(app, |glass| {
+                glass.open(Some(view::Page::Data(Page::Agents)))
+            });
+            true
+        }
+        _ => false,
     }
 }
 
@@ -153,7 +169,8 @@ pub fn glass_ui(app: &AppHandle, ui: impl Fn(PanelUi) -> bool + Send + Sync + 's
 pub fn fired(app: &AppHandle, record: &TimerRecord) {
     if let Some(kept) = app.try_state::<Kept>() {
         lock(&kept.dial).note(record);
-        if record.kind != TimerKind::Reminder {
+        // Only with the glass on the screen, which stops the ring.
+        if record.kind != TimerKind::Reminder && kept.glass.get().is_some() {
             ring(app);
         }
     }
@@ -175,21 +192,22 @@ fn ring(app: &AppHandle) {
     });
 }
 
-/// Samples and hands every change to `show`, until the app ends.
-pub fn run(app: &AppHandle, show: impl Fn(Snapshot) + Send + 'static) {
+/// Samples and hands `notch` every change, until the app ends.
+pub fn start(app: &AppHandle, notch: Notch) {
     let Some(jobs) = app
         .try_state::<Kept>()
         .and_then(|kept| lock(&kept.jobs).take())
     else {
         return;
     };
+    let _ = app.state::<Kept>().glass.set(notch.clone());
     let weather = app.clone();
     let usage = app.clone();
     let app = app.clone();
     let (opened, opens) = mpsc::channel();
     let spawned = std::thread::Builder::new()
         .name("panel".into())
-        .spawn(move || Worker::new(app, show, opened).serve(&jobs))
+        .spawn(move || Worker::new(app, notch, opened).serve(&jobs))
         .and_then(|_| {
             std::thread::Builder::new()
                 .name("panel-weather".into())
@@ -336,6 +354,27 @@ fn read_weather(app: &AppHandle) {
     }
 }
 
+/// The AI limits as the glass's Agents tab and AI pick draw them, those that the pick shows marked as in use.
+fn glass_usage(agents: &[Agent], shown: &[&Agent]) -> Vec<view::Usage> {
+    agents
+        .iter()
+        .map(|agent| view::Usage {
+            name: agent.name.clone(),
+            group: agent.group.clone(),
+            windows: agent
+                .windows
+                .iter()
+                .map(|window| view::Window {
+                    minutes: u32::try_from(window.minutes).unwrap_or_default(),
+                    used_percent: window.used,
+                    resets: window.resets,
+                })
+                .collect(),
+            active: shown.contains(&agent),
+        })
+        .collect()
+}
+
 /// Whether `at` is old enough to look again; it is noted as looked at.
 fn due(at: &mut Option<Instant>, every: Duration) -> bool {
     let due = at.is_none_or(|at| at.elapsed() >= every);
@@ -370,9 +409,9 @@ struct Looked {
     usage: Option<Instant>,
 }
 
-struct Worker<S> {
+struct Worker {
     app: AppHandle,
-    show: S,
+    notch: Notch,
     /// Tells the reader of the AI limits that the panel opened or closed.
     opened: Sender<bool>,
     mixer: Mixer,
@@ -391,6 +430,11 @@ struct Worker<S> {
     by_memory: bool,
     /// The notices shown so far.
     notices: u64,
+    /// The AI limits as the glass last had them.
+    usage: Vec<view::Usage>,
+    /// The ids of the last notice and AI limit that dropped down.
+    noticed: u64,
+    warned: u64,
     /// Quiet and Stay awake: as the settings last had them, and as the switches were at that look.
     kept_switches: Option<((bool, bool), (bool, bool))>,
     /// The microphone's shortcut of the settings, and whether it is registered.
@@ -398,11 +442,11 @@ struct Worker<S> {
     mic_registered: bool,
 }
 
-impl<S: Fn(Snapshot)> Worker<S> {
-    fn new(app: AppHandle, show: S, opened: Sender<bool>) -> Self {
+impl Worker {
+    fn new(app: AppHandle, notch: Notch, opened: Sender<bool>) -> Self {
         Worker {
             app,
-            show,
+            notch,
             opened,
             mixer: Mixer::new(),
             player: Player::new(),
@@ -417,6 +461,9 @@ impl<S: Fn(Snapshot)> Worker<S> {
             changed: true,
             by_memory: false,
             notices: 0,
+            usage: Vec::new(),
+            noticed: 0,
+            warned: 0,
             kept_switches: None,
             mic_key: String::new(),
             mic_registered: false,
@@ -488,9 +535,39 @@ impl<S: Fn(Snapshot)> Worker<S> {
         self.downloads();
         self.weather();
         if std::mem::take(&mut self.changed) {
-            (self.show)(self.snapshot.clone());
+            self.push();
         }
         wait
+    }
+
+    /// The snapshot, and the drop-downs that a new notice and a new AI limit ask for.
+    fn push(&mut self) {
+        self.notch.panel(self.snapshot.clone());
+        if let Some(notice) = &self.snapshot.notice
+            && notice.id != self.noticed
+        {
+            self.noticed = notice.id;
+            self.notch.alert(view::Alert {
+                id: NOTICE_ALERTS | notice.id,
+                icon: "info".to_string(),
+                title: notice.text.clone(),
+                ..view::Alert::default()
+            });
+        }
+        if let Some(alert) = &self.snapshot.usage_alert
+            && alert.id != self.warned
+        {
+            self.warned = alert.id;
+            self.notch.alert(view::Alert {
+                id: USAGE_ALERTS | alert.id,
+                icon: "robot".to_string(),
+                title: alert.title.clone(),
+                detail: alert.detail.clone(),
+                clickable: true,
+                kind: view::AlertKind::Quota,
+                ..view::Alert::default()
+            });
+        }
     }
 
     /// Quiet and Stay awake stay across restarts: a change in the settings moves the switch, and a switch moved by a
@@ -757,7 +834,7 @@ impl<S: Fn(Snapshot)> Worker<S> {
         let picks = picks(&self.settings);
         let left = ai_left(&self.settings);
         let now = Utc::now().timestamp();
-        let (page, card, alert) = {
+        let (page, card, alert, drawn) = {
             let kept = self.app.state::<Kept>();
             let usage = lock(&kept.usage);
             let shown = if picks.contains(&Pick::AiUsage) {
@@ -767,12 +844,22 @@ impl<S: Fn(Snapshot)> Worker<S> {
                 Vec::new()
             };
             let page = limits::page(&usage.agents, &shown, left, now);
-            (page, limits::card(&shown, left, now), usage.alert.clone())
+            let card = limits::card(&shown, left, now);
+            (
+                page,
+                card,
+                usage.alert.clone(),
+                glass_usage(&usage.agents, &shown),
+            )
         };
         if page != self.snapshot.agents || alert != self.snapshot.usage_alert {
             self.snapshot.agents = page;
             self.snapshot.usage_alert = alert;
             self.changed = true;
+        }
+        if drawn != self.usage {
+            self.usage.clone_from(&drawn);
+            self.notch.usage(drawn);
         }
         if card != self.ai_card {
             self.ai_card = card;
@@ -803,7 +890,7 @@ impl<S: Fn(Snapshot)> Worker<S> {
             return;
         };
         let coming = platform.panel_probes().downloads(folder, false);
-        // Taken so that they do not pile up; the glass's drop-down for them comes with its alerts.
+        // Taken so that they do not pile up; the notch's alerts announce the finished ones.
         platform.panel_probes().arrived();
         if coming != self.snapshot.downloads {
             self.snapshot.downloads = coming;

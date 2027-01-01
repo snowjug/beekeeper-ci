@@ -19,9 +19,9 @@ mod latency;
 mod listen;
 mod microphone;
 mod models;
-// The glass panel's sampler, which `notch.rs` (tools2's) starts; allowed unused until it does.
+mod notch;
+// The glass panel's sampler, which `notch.rs` starts.
 #[cfg(windows)]
-#[allow(dead_code)]
 mod notch_panel;
 mod onboarding;
 mod pins;
