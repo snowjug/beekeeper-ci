@@ -17,7 +17,7 @@ pub enum Page {
 }
 
 /// What the app tells the glass. A section of a page that is not open is None: it is not sampled.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Snapshot {
     /// The picks, in the person's order (at most four): next to the clock, and large on Home.
     pub cards: Vec<Card>,
@@ -28,6 +28,48 @@ pub struct Snapshot {
     pub timer: Timer,
     /// Files coming down into Downloads: the bubble next to the pill.
     pub downloads: Vec<Download>,
+    /// The saved city's weather, for the forecast; None with no city or before it is read.
+    pub forecast: Option<Forecast>,
+}
+
+/// Today and what is coming, in the person's unit.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Forecast {
+    pub city: String,
+    pub temp: i16,
+    pub feels_like: i16,
+    pub low: i16,
+    pub high: i16,
+    /// Percent.
+    pub humidity: u8,
+    pub wind_kmh: u16,
+    /// The WMO weather code (`cards::sky` names it).
+    pub code: u8,
+    pub day: bool,
+    /// Every two hours from the next one.
+    pub hours: Vec<Hour>,
+    /// From tomorrow.
+    pub days: Vec<Day>,
+    /// Not read for a while (offline): drawn as old.
+    pub stale: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hour {
+    /// Of the day, 0..=23.
+    pub hour: u8,
+    pub code: u8,
+    pub day: bool,
+    pub temp: i16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Day {
+    /// From Sunday, 0.
+    pub weekday: u8,
+    pub code: u8,
+    pub low: i16,
+    pub high: i16,
 }
 
 /// One pick that the person chose to keep in view.
@@ -133,6 +175,8 @@ pub struct Controls {
     pub volume: Level,
     /// What plays, in five bands, 0..=1.
     pub bands: [f32; 5],
+    /// The output's peak now, 0..=1; 0 when muted.
+    pub peak: f32,
     pub mic: Option<Mic>,
     /// 0..=1; None where this screen has none to set.
     pub brightness: Option<f32>,
@@ -249,7 +293,7 @@ impl Default for Timer {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Download {
-    /// The name that the file will have.
+    /// The name that the file will have; empty while the browser has not chosen one.
     pub name: String,
     pub bytes: u64,
     /// Bytes a second.
@@ -262,6 +306,8 @@ pub struct Download {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     Volume(f32),
+    /// The volume wheel: this much up or down on the 0..=1 scale, from the volume as it is; only a raise unmutes.
+    VolumeStep(f32),
     ToggleMute,
     Brightness(f32),
     /// The output device by its id.
@@ -284,6 +330,8 @@ pub enum Action {
     OpenPlayer,
     /// Asks the program's windows to close; asked about first, as it may lose work.
     CloseProgram(String),
+    /// Brings the window of the program, by its name as listed, forward.
+    ShowProgram(String),
     TaskManager,
     /// The ring, or a preset.
     TimerStart {

@@ -328,6 +328,7 @@ dependencies = [
  "auto-launch",
  "base64 0.23.1",
  "beekeeper-core",
+ "beekeeper-notch",
  "beekeeper-platform",
  "beekeeper-speech",
  "chrono",
@@ -368,6 +369,19 @@ dependencies = [
  "sha2 0.10.9",
  "tar",
  "url",
+]
+
+[[package]]
+name = "beekeeper-notch"
+version = "0.1.0"
+dependencies = [
+ "beekeeper-core",
+ "png",
+ "serde",
+ "serde_json",
+ "windows",
+ "windows-core",
+ "windows-numerics",
 ]
 
 [[package]]

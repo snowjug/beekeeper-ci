@@ -30,7 +30,7 @@ import { liveEventSchemas, liveInvokeSchemas } from './areas/live.contract';
 import { listenEventSchemas, listenInvokeSchemas } from './areas/listen.contract';
 import { llmEventSchemas, llmInvokeSchemas } from './areas/llm.contract';
 import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract';
-import { notchInvokeSchemas } from './areas/notch.contract';
+import { notchEventSchemas, notchInvokeSchemas } from './areas/notch.contract';
 import { paletteEventSchemas, paletteInvokeSchemas } from './areas/palette.contract';
 import { pluginsInvokeSchemas } from './areas/plugins.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
@@ -145,9 +145,9 @@ export const invokeSchemas = {
   ...pluginsInvokeSchemas,
   ...liveInvokeSchemas,
   ...listenInvokeSchemas,
+  ...notchInvokeSchemas,
   ...llmInvokeSchemas,
   ...contextInvokeSchemas,
-  ...notchInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
     input: z.object({
@@ -349,6 +349,7 @@ export const eventSchemas = {
   ...workspacesEventSchemas,
   ...liveEventSchemas,
   ...listenEventSchemas,
+  ...notchEventSchemas,
   ...llmEventSchemas,
   ...doctorEventSchemas,
   'theme:changed': out<Appearance>(),

@@ -392,6 +392,9 @@
     "voice:endListen": [
       "assistant"
     ],
+    "notch:voice": [
+      "assistant"
+    ],
     "llm:status": [
       "settings",
       "onboarding"
@@ -800,6 +803,12 @@
       "backlog": true
     },
     "voice:heard": {
+      "roles": [
+        "assistant"
+      ],
+      "backlog": true
+    },
+    "notch:action": {
       "roles": [
         "assistant"
       ],

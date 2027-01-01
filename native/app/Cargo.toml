@@ -45,6 +45,8 @@ windows-sys = { version = "0.61", features = [
 ] }
 webview2-com = "0.39"
 windows-core = "0.62"
+# The glass notch.
+beekeeper-notch = { path = "../crates/beekeeper-notch" }
 
 # tests/windows_capture.rs presses the capture shortcuts and looks for their windows.
 [target.'cfg(windows)'.dev-dependencies]

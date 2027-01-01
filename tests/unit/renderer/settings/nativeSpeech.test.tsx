@@ -1,7 +1,7 @@
 /**
  * The Rust app never hears with Vosk, which only wakes it, and a fallback that stands in can still be chosen.
  */
-import { screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DictationSection } from '@renderer/settings/sections/DictationSection';
@@ -43,6 +43,32 @@ describe('speech recognition in the Rust app', () => {
     renderWithController(<DictationSection />, h.controller);
     expect(screen.queryByText(/none is ready yet/)).not.toBeInTheDocument();
     h.stop();
+  });
+
+  it('reads dictation on this PC when Azure hears the bar', async () => {
+    const view = makeView((v) => {
+      v.voice.sttEngine = 'azure';
+      v.ai.useAzureSpeech = true;
+      v.ai.speechRegion = 'westeurope';
+      v.secrets.speechKey = '\u2022\u2022\u2022\u20221a2b';
+    });
+    // Azure hears the bar only: dictation still needs the listening model or Whisper here.
+    const without = await startController({ view, speech: makeSpeech() });
+    renderWithController(<DictationSection />, without.controller);
+    expect(await screen.findByText(/none is ready yet/)).toBeInTheDocument();
+    without.stop();
+    cleanup();
+
+    for (const speech of [
+      { ...makeSpeech(), listening: true },
+      makeSpeech({ 'whisper-base': readyPack('whisper-base') }),
+    ]) {
+      const h = await startController({ view, speech });
+      renderWithController(<DictationSection />, h.controller);
+      expect(screen.queryByText(/none is ready yet/)).not.toBeInTheDocument();
+      h.stop();
+      cleanup();
+    }
   });
 
   it('keeps the choice that was saved, and takes the stand-in when it is picked', async () => {

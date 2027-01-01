@@ -11,10 +11,12 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
 use crate::ask;
+use crate::cloud;
 use crate::desk::Desk;
 use crate::latency;
 use crate::listen::{self, Heard, Mode, Session};
-use crate::shell::{self, ASSISTANT};
+use crate::notch;
+use crate::shell::{self, ASSISTANT, Shell};
 
 /// The listening under way: its number, what ends its getting ready early, and the feed of one that the page is the
 /// microphone of.
@@ -57,7 +59,8 @@ pub fn listen(app: &AppHandle, mode: &str, audio: &Value) -> Result<Value, Strin
     if !shell::visible(app) {
         return Err("The bar is not shown.".to_string());
     }
-    if !listen::available(app) {
+    // With Azure Speech chosen the page records and Azure hears; dictation still reads on this PC.
+    if !listen::available(app) || cloud::azure_hears(app, &app.state::<Shell>().settings()) {
         return Ok(Value::Null);
     }
     let voice = app.state::<Voice>();
@@ -83,6 +86,9 @@ pub fn listen(app: &AppHandle, mode: &str, audio: &Value) -> Result<Value, Strin
             && !shown_words.swap(true, Ordering::Relaxed)
         {
             latency::reached("words");
+        }
+        if let Heard::Level(level) = &heard {
+            notch::level(*level);
         }
         if let Some(mut said) = payload(heard) {
             said["session"] = session.into();

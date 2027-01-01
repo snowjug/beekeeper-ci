@@ -25,6 +25,7 @@ use crate::guardian_page;
 use crate::latency;
 use crate::listen;
 use crate::models::Models;
+use crate::notch;
 use crate::notch_agents_page;
 use crate::onboarding;
 use crate::pins;
@@ -150,6 +151,7 @@ pub async fn ipc_slow(
                 Ok(shell::keys_changed(&app, window.label()))
             }
             "ai:test" => cloud::test(&app, &input),
+            "notch:voice" => notch::voice(&input).map(|()| Value::Null),
             "focus:programs" => Ok(focus_mode::programs(&app)),
             "window:openSettings" => preferences::open(&app, input["section"].as_str())
                 .map(|()| Value::Null)

@@ -57,6 +57,7 @@ use crate::latency;
 use crate::listen;
 use crate::microphone;
 use crate::models::{self, Models};
+use crate::notch;
 use crate::onboarding::{self, ONBOARDING};
 use crate::pins;
 use crate::preferences::{self, SETTINGS};
@@ -447,6 +448,7 @@ fn show_view(app: &AppHandle, source: &str, view: Option<&str>) {
         eprintln!("The bar could not take the keyboard: {error}");
     }
     latency::reached("shown");
+    notch::cloak(&window);
     // A pack that was installed while Beekeeper runs is heard of before the page listens.
     if let Some(state) = app.state::<Speech>().news_for(ASSISTANT) {
         send(app, ASSISTANT, "speech:state", state);
@@ -1310,6 +1312,7 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     }
     crate::doctor::settings_changed(app, &old, &settings);
     crate::guardian_page::settings_changed(app, &old, &settings);
+    notch::settings_changed(&settings);
     // The Workflows page shows whether they, and their history, are on.
     if old["workflows"] != settings["workflows"] {
         workflows_page::changed(app);
@@ -1504,6 +1507,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(windows)]
     keep_clipboard(app);
     create_assistant(app)?;
+    notch::start(app);
     let windows = app.clone();
     app.state::<SystemPlatform>()
         .step_aside_for_pictures(move || step_aside(&windows));

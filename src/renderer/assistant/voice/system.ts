@@ -216,6 +216,8 @@ interface ListeningSession {
   cancelled: boolean;
   /** Whether the words are the answer to a question: a task's, as the capture began, or a command's, as main says when the capture is read; `known` resolves once main has said. */
   answers: { task: boolean; command: boolean; known: Promise<unknown> };
+  /** What the reading of the utterance says of itself, shown once the request is sent. */
+  readNotice: { text: string | null };
 }
 
 /** The microphone that listens for a voice over the answer that is said, and then, for a moment, is the capture of what the voice says. */
@@ -706,6 +708,10 @@ export function createVoiceSystem({
     const text = !answering && isJunkRequest(heard) ? '' : heard;
     if (text.trim().length > 0) store.getState().setTranscript({ partial: '', final: text });
     dispatch({ type: 'heard', epoch: session.epoch, text });
+    // Sending cleared the notice: what the reading said of itself stays with the answer.
+    if (session.readNotice.text !== null) {
+      store.getState().setNotice({ text: session.readNotice.text });
+    }
   };
 
   /** The microphone is let go of and the glow goes out; what was heard is then read, or dropped. */
@@ -1165,6 +1171,9 @@ export function createVoiceSystem({
       },
     };
     let recognition: Recognition;
+    // What the Rust app says of how it read the utterance (Azure not reached): shown once the request is sent, as sending
+    // clears the notice.
+    const readNotice: { text: string | null } = { text: null };
     // What is said for the question of a task or of a command is an answer: a short one ("okay") is not taken for noise.
     const answers = {
       task: route !== null && route.epoch === epoch,
@@ -1182,9 +1191,7 @@ export function createVoiceSystem({
         // The Rust app says when Azure could not be reached and Whisper read it.
         const readInApp = async (samples: Float32Array<ArrayBuffer>) => {
           const result = await read(samples);
-          if (result.notice !== undefined && speaksForTheBar()) {
-            store.getState().setNotice({ text: result.notice });
-          }
+          if (result.notice !== undefined) readNotice.text = result.notice;
           return result;
         };
         recognition = new WhisperRecognitionSession(
@@ -1233,6 +1240,7 @@ export function createVoiceSystem({
       epoch,
       cancelled: false,
       answers,
+      readNotice,
     };
     active = session;
     owner = session;

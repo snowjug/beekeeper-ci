@@ -18,7 +18,10 @@ mod latency;
 mod listen;
 mod microphone;
 mod models;
+mod notch;
 mod notch_agents_page;
+#[cfg(windows)]
+mod notch_extras;
 mod onboarding;
 mod pins;
 mod preferences;
