@@ -63,7 +63,7 @@ pub struct Renderer {
     id_sfondo: u64,
     luma: f32,
     pub(crate) alfa: f32,
-    ombra_testi: f32,
+    pub(crate) ombra_testi: f32,
     pub hit_zones: Vec<HitZone>,
     /// Frames in a row that could not be drawn (a graphics device lost and not back yet).
     pub guasti: u32,
@@ -1207,5 +1207,32 @@ impl Renderer {
             ((a.bottom + 48.0) * scala_vera) as i32
         };
         crate::monitors::backdrop::altezza_utile(utile);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_timer_ring_takes_the_mouse_on_its_band_only() {
+        let rect = D2D_RECT_F {
+            left: 0.0,
+            top: 0.0,
+            right: 100.0,
+            bottom: 100.0,
+        };
+        let ring = HitZone {
+            rect,
+            id: HitId::TimerAnello,
+        };
+        assert!(ring.contains(50.0, 5.0));
+        assert!(!ring.contains(50.0, 30.0));
+        assert!(!ring.contains(50.0, 50.0));
+        let button = HitZone {
+            rect,
+            id: HitId::PinToggle,
+        };
+        assert!(button.contains(50.0, 50.0));
     }
 }
