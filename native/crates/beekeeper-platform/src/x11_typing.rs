@@ -21,6 +21,8 @@ use crate::typing::{TypingSystem, press_each};
 
 const XK_RETURN: u32 = 0xff0d;
 const XK_TAB: u32 = 0xff09;
+const XK_CONTROL_L: u32 = 0xffe3;
+const XK_V: u32 = 0x76;
 /// How long the keys of the shortcut may stay down before the typing is given up.
 const HELD_MS: u64 = 1500;
 const HELD_LOOK_MS: u64 = 25;
@@ -224,6 +226,37 @@ impl X11Typing {
         Some(())
     }
 
+    /// Waits for the keys of the shortcut to be let go; false when they stay down.
+    fn released(&self) -> bool {
+        for waited in (0..).step_by(HELD_LOOK_MS as usize) {
+            if self.held() != Some(true) {
+                break;
+            }
+            if waited >= HELD_MS {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(HELD_LOOK_MS));
+        }
+        true
+    }
+
+    /// The key that gives the symbol unshifted.
+    fn keycode_of(&self, symbol: u32) -> Option<Keycode> {
+        let setup = self.connection.setup();
+        let (first, last) = (setup.min_keycode, setup.max_keycode);
+        let mapping = self
+            .connection
+            .get_keyboard_mapping(first, last - first + 1)
+            .ok()?
+            .reply()
+            .ok()?;
+        let each = usize::from(mapping.keysyms_per_keycode).max(1);
+        (first..=last)
+            .zip(mapping.keysyms.chunks(each))
+            .find(|(_, symbols)| symbols.first() == Some(&symbol))
+            .map(|(code, _)| code)
+    }
+
     fn press(&self, code: Keycode, shift: Option<Keycode>) -> Option<()> {
         let down = shift.map(|shift| (KEY_PRESS_EVENT, shift));
         let up = shift.map(|shift| (KEY_RELEASE_EVENT, shift));
@@ -349,15 +382,22 @@ impl TypingSystem for X11Typing {
             .any(|window| self.keeps_out(window))
     }
 
+    fn paste(&mut self, go_on: &dyn Fn() -> bool) -> bool {
+        if !self.released() || !go_on() {
+            return false;
+        }
+        let (Some(control), Some(v)) = (self.keycode_of(XK_CONTROL_L), self.keycode_of(XK_V))
+        else {
+            return false;
+        };
+        self.press(v, Some(control))
+            .and_then(|()| self.synced())
+            .is_some()
+    }
+
     fn type_text(&mut self, text: &str, go_on: &dyn Fn() -> bool) -> usize {
-        for waited in (0..).step_by(HELD_LOOK_MS as usize) {
-            if self.held() != Some(true) {
-                break;
-            }
-            if waited >= HELD_MS {
-                return 0;
-            }
-            thread::sleep(Duration::from_millis(HELD_LOOK_MS));
+        if !self.released() {
+            return 0;
         }
         let Some((spare, each)) = self.spare() else {
             return 0;

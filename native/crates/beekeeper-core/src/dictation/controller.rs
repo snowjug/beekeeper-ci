@@ -625,6 +625,19 @@ impl<P: Ports> Dictation<P> {
         }
     }
 
+    /// The words of the phrase as the preview heard them, ahead of the recogniser: the pill shows them, and nothing else
+    /// comes of them.
+    pub fn heard_ahead(&self, id: u64, text: &str) {
+        let mut state = self.lock();
+        if state
+            .live(id)
+            .is_some_and(|s| s.hearing && !s.stop_requested)
+        {
+            self.ports
+                .pill_status(json!({ "phase": "listening", "text": text }));
+        }
+    }
+
     /// Something was said: the first time, the silence that ends the listening is counted from here on.
     fn note_speech(&self, state: &mut State, id: u64) {
         let now = self.ports.now();

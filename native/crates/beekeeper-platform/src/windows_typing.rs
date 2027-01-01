@@ -25,6 +25,9 @@ use crate::typing::{TypingSystem, kept_out, releases};
 /// Events sent at once, and the pause between two batches so that slow apps keep up.
 const BATCH: usize = 64;
 const BETWEEN: Duration = Duration::from_millis(2);
+const SCAN_CONTROL: u16 = 0x1d;
+const VK_V: u16 = 0x56;
+const SCAN_V: u16 = 0x2f;
 /// How long the keys of the shortcut may stay down before the typing is given up.
 const HELD_MS: u64 = 1500;
 const HELD_LOOK_MS: u64 = 25;
@@ -70,6 +73,46 @@ fn held() -> bool {
         .iter()
         // SAFETY: a virtual key.
         .any(|&vk| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0)
+}
+
+/// Waits for the keys of the shortcut to be let go; false when they stay down.
+fn released() -> bool {
+    for waited in (0..).step_by(HELD_LOOK_MS as usize) {
+        if !held() {
+            break;
+        }
+        if waited >= HELD_MS {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(HELD_LOOK_MS));
+    }
+    true
+}
+
+/// Sends the events; those that went down and were not taken back are let go of. How many were taken.
+fn send_events(batch: &[INPUT]) -> u32 {
+    let count = batch.len() as u32;
+    // SAFETY: `count` events of this size.
+    let sent = unsafe { SendInput(count, batch.as_ptr(), std::mem::size_of::<INPUT>() as i32) };
+    if sent < count {
+        // A key that went down is let go of, so that none stays pressed.
+        let held = releases(batch, sent as usize, |input| {
+            // SAFETY: every event of a batch is a keyboard's.
+            let key = unsafe { input.Anonymous.ki };
+            ((key.wVk, key.wScan), key.dwFlags & KEYEVENTF_KEYUP != 0)
+        });
+        if !held.is_empty() {
+            // SAFETY: `held.len()` events of this size.
+            unsafe {
+                SendInput(
+                    held.len() as u32,
+                    held.as_ptr(),
+                    std::mem::size_of::<INPUT>() as i32,
+                )
+            };
+        }
+    }
+    sent
 }
 
 /// Whether the process runs elevated; none when that cannot be asked.
@@ -126,15 +169,22 @@ impl TypingSystem for WindowsTyping {
         kept_out(elevated(target.pid), elevated(std::process::id()))
     }
 
+    fn paste(&mut self, go_on: &dyn Fn() -> bool) -> bool {
+        if !released() || !go_on() {
+            return false;
+        }
+        let keys = [
+            event(VK_CONTROL, SCAN_CONTROL, 0),
+            event(VK_V, SCAN_V, 0),
+            event(VK_V, SCAN_V, KEYEVENTF_KEYUP),
+            event(VK_CONTROL, SCAN_CONTROL, KEYEVENTF_KEYUP),
+        ];
+        send_events(&keys) == keys.len() as u32
+    }
+
     fn type_text(&mut self, text: &str, go_on: &dyn Fn() -> bool) -> usize {
-        for waited in (0..).step_by(HELD_LOOK_MS as usize) {
-            if !held() {
-                break;
-            }
-            if waited >= HELD_MS {
-                return 0;
-            }
-            thread::sleep(Duration::from_millis(HELD_LOOK_MS));
+        if !released() {
+            return 0;
         }
         let mut typed = 0;
         let mut batch: Vec<INPUT> = Vec::new();
@@ -145,27 +195,7 @@ impl TypingSystem for WindowsTyping {
                 return false;
             }
             let count = batch.len() as u32;
-            // SAFETY: `count` events of this size.
-            let sent =
-                unsafe { SendInput(count, batch.as_ptr(), std::mem::size_of::<INPUT>() as i32) };
-            if sent < count {
-                // A key that went down is let go of, so that none stays pressed.
-                let held = releases(batch, sent as usize, |input| {
-                    // SAFETY: every event of a batch is a keyboard's.
-                    let key = unsafe { input.Anonymous.ki };
-                    ((key.wVk, key.wScan), key.dwFlags & KEYEVENTF_KEYUP != 0)
-                });
-                if !held.is_empty() {
-                    // SAFETY: `held.len()` events of this size.
-                    unsafe {
-                        SendInput(
-                            held.len() as u32,
-                            held.as_ptr(),
-                            std::mem::size_of::<INPUT>() as i32,
-                        )
-                    };
-                }
-            }
+            let sent = send_events(batch);
             let mut taken = sent as usize;
             for &(events, characters) in chars.iter() {
                 if events > taken {

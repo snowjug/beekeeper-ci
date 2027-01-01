@@ -11,6 +11,8 @@ pub trait TypingSystem: Send {
     /// Types `text` while `go_on` says so; how many of its characters were typed. Nothing is typed while Shift, Ctrl,
     /// Alt or Super stay down: they would make shortcuts of it.
     fn type_text(&mut self, text: &str, go_on: &dyn Fn() -> bool) -> usize;
+    /// Presses Ctrl+V, which pastes the clipboard, once no key is held and `go_on` still says so; whether it did.
+    fn paste(&mut self, go_on: &dyn Fn() -> bool) -> bool;
 }
 
 /// What is still to be sent when only the first `taken` events of `batch` were: the releases of the keys that those left
