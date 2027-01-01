@@ -143,6 +143,7 @@ describe('the settings window of the Rust app', () => {
     expect(tabNames()).toEqual([
       'Dashboard',
       'General',
+      'Notch',
       'Voice',
       'Hotkeys',
       'Circle to Search',
@@ -160,6 +161,7 @@ describe('the settings window of the Rust app', () => {
     ]);
     for (const [page, title] of [
       ['Dashboard', 'Dashboard'],
+      ['Notch', 'Notch'],
       ['Voice', 'Voice'],
       ['Hotkeys', 'Hotkeys'],
       ['Circle to Search', 'Circle to Search'],

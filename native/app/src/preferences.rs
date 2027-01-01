@@ -13,6 +13,8 @@ pub const SETTINGS: &str = "settings";
 const SECTIONS: &[&str] = &[
     "dashboard",
     "general",
+    #[cfg(windows)]
+    "notch",
     "voice",
     "hotkeys",
     "circle",

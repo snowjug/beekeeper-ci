@@ -163,12 +163,18 @@ function valueAt(settings: unknown, path: string): unknown {
 describe('the settings that stand for a file that cannot be read', () => {
   /**
    * Switched on by default, and off while nothing is known of what the user chose: what the program does by itself on the network or on the disk, and a permission that the user may have
-   * taken back (the microphone, GU-01).
+   * taken back (the microphone, GU-01; the notifications and the copied text that the Rust app's notch reads).
    */
-  const OFF_WHILE_LOCKED = ['privacy.saveHistory', 'updates.autoUpdate', 'voice.microphoneAllowed'];
+  const OFF_WHILE_LOCKED = [
+    'privacy.saveHistory',
+    'updates.autoUpdate',
+    'voice.microphoneAllowed',
+    'notch.notifications',
+    'notch.clipboard',
+  ];
   /**
    * Switched on by default and kept on: a convenience of this PC that does nothing on the network and nothing by itself (the voice that speaks an answer is the one of this PC, since the engines
-   * of the cloud are off by default; the studio shows a capture that the user took; dictation types what the user dictates on its hotkey).
+   * of the cloud are off by default; the studio shows a capture that the user took; dictation types what the user dictates on its hotkey; the notch's looks and alerts keep nothing).
    */
   const KEPT_ON = [
     'voice.ttsEnabled',
@@ -181,6 +187,21 @@ describe('the settings that stand for a file that cannot be read', () => {
     'dictation.enabled',
     'dictation.spokenPunctuation',
     'ai.azureVision',
+    'notch.enabled',
+    'notch.liveGlass',
+    'notch.animations',
+    'notch.hideInFullscreen',
+    'notch.callFromEdge',
+    'notch.shelf',
+    'notch.downloads',
+    'notch.alerts',
+    'notch.alertTracks',
+    'notch.alertDevices',
+    'notch.alertDownloads',
+    'notch.alertPrivacy',
+    'notch.alertScreenshots',
+    'notch.alertBattery',
+    'notch.playtime',
   ];
 
   it('have every setting that is on by default sorted: a setting that is switched on from now on is to be said to be off while the file cannot be read, or to be a convenience that stays', () => {

@@ -1,0 +1,118 @@
+import { fireEvent, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App } from '@renderer/settings/App';
+import { SettingsController } from '@renderer/settings/controller';
+import { NotchSection } from '@renderer/settings/sections/NotchSection';
+import { createSettingsStore } from '@renderer/settings/store';
+import {
+  clearToasts,
+  createFakeBridge,
+  gate,
+  HOTKEY_STATUS,
+  makeInfo,
+  makeModel,
+  makeSpeech,
+  makeView,
+  renderWithController,
+  startController,
+} from './support';
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  clearToasts();
+});
+
+const heading = (name: string) => screen.findByRole('heading', { level: 1, name });
+const notchTab = () => screen.queryByRole('tab', { name: 'Notch' });
+
+describe('the Notch page', () => {
+  it.each([
+    { app: 'the Rust app on Windows', native: '1', platform: 'win32', shown: true },
+    { app: 'the Rust app on Linux', native: '1', platform: 'linux', shown: false },
+    { app: 'the Electron app', native: '', platform: 'win32', shown: false },
+  ])('is shown in $app: $shown', async ({ native, platform, shown }) => {
+    vi.stubEnv('VITE_NATIVE', native);
+    const h = await startController({ info: makeInfo({ platform }) });
+    renderWithController(<App />, h.controller);
+    await heading('General');
+    expect(notchTab() !== null).toBe(shown);
+    h.emit('settings:navigate', { section: 'notch' });
+    expect(h.controller.store.getState().section).toBe(shown ? 'notch' : 'general');
+    h.stop();
+  });
+
+  it('can be opened before the window knows which system it is on', async () => {
+    vi.stubEnv('VITE_NATIVE', '1');
+    const info = gate();
+    const fake = createFakeBridge({
+      'settings:get': () => makeView(),
+      'app:info': async () => {
+        await info.promise;
+        return makeInfo();
+      },
+      'hotkeys:status': () => HOTKEY_STATUS,
+      'voice:modelStatus': () => makeModel(),
+      'speech:status': () => makeSpeech(),
+      'updates:state': () => ({ status: 'idle' }),
+      'app:log': () => undefined,
+    });
+    const controller = new SettingsController(fake.bridge, createSettingsStore());
+    const stop = controller.start();
+    renderWithController(<App />, controller);
+
+    fake.emit('settings:navigate', { section: 'notch' });
+    expect(await heading('Notch')).toBeInTheDocument();
+    expect(notchTab()).toBeNull();
+
+    info.open();
+    expect(await screen.findByRole('tab', { name: 'Notch' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    stop();
+  });
+
+  it('saves each change alone, and greys out what another switch turns off', async () => {
+    const user = userEvent.setup();
+    const h = await startController({
+      view: makeView((view) => {
+        view.notch.monitor = 'DELL U2720Q';
+        view.notch.alerts = false;
+      }),
+    });
+    renderWithController(<NotchSection />, h.controller);
+    const toggle = (name: string) => screen.getByRole('switch', { name });
+    const monitor = screen.getByRole('combobox', { name: 'Screen' });
+
+    expect(monitor).toHaveDisplayValue('DELL U2720Q');
+    expect(toggle('Songs')).toBeDisabled();
+
+    await user.click(screen.getByRole('radio', { name: 'Notch' }));
+    await user.click(screen.getByRole('radio', { name: 'Crystal' }));
+    await user.selectOptions(monitor, 'pointer');
+    const size = screen.getByRole('slider', { name: 'Pill size' });
+    fireEvent.change(size, { target: { value: '120' } });
+    fireEvent.pointerUp(size);
+    await user.click(toggle('Show in screenshots and screen sharing'));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Processor alarm' }), 'Off');
+    await user.click(toggle('Live alerts'));
+    expect(toggle('Songs')).toBeEnabled();
+    await user.click(toggle('Hide in full screen'));
+    expect(toggle('Call it back over videos')).toBeDisabled();
+    await user.click(toggle('AI agents'));
+
+    expect(h.inputsOf('settings:update')).toEqual([
+      { notch: { shape: 'bezel' } },
+      { notch: { glass: 'crystal' } },
+      { notch: { monitor: 'pointer' } },
+      { notch: { pillScale: 120 } },
+      { notch: { capturable: true } },
+      { notch: { cpuAlarm: 0 } },
+      { notch: { alerts: true } },
+      { notch: { hideInFullscreen: false } },
+      { notch: { agents: true } },
+    ]);
+    h.stop();
+  });
+});

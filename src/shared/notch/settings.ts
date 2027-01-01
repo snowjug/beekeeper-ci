@@ -14,10 +14,15 @@ export const NotchSchema = z.object({
   glass: z.enum(['smoked', 'crystal']).default('smoked'),
   /** The glass shows what is behind it, live. */
   liveGlass: z.boolean().default(true),
+  animations: z.boolean().default(true),
   pillScale: Scale,
   panelScale: Scale,
-  /** The name of the screen it stays on; '' follows the pointer. */
+  /** Where it stays: '' is the main screen, 'pointer' follows the mouse, anything else is a monitor's name. */
   monitor: z.string().max(128).default(''),
+  /** Shown in screenshots and screen sharing. */
+  capturable: z.boolean().default(false),
+  /** The clock shows 12 hours, not 24. */
+  hour12: z.boolean().default(false),
   openOnClick: z.boolean().default(false),
   hideInFullscreen: z.boolean().default(true),
   /** Over a video, pushing the pointer to the top centre brings it back; never over a game. */
@@ -28,6 +33,8 @@ export const NotchSchema = z.object({
   clipboard: z.boolean().default(true),
   /** Files dragged onto it wait on its shelf. */
   shelf: z.boolean().default(true),
+  /** A bubble while files come down. */
+  downloads: z.boolean().default(true),
   /** Live alerts, and which of them. */
   alerts: z.boolean().default(true),
   alertTracks: z.boolean().default(true),

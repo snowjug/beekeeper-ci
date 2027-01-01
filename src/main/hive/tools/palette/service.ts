@@ -11,9 +11,9 @@ import {
   paletteTakes,
   type PaletteAnswer,
   type PaletteItem,
+  type PaletteListedPage,
   type PaletteOpenResult,
   type PalettePart,
-  type PaletteSettingsPage,
 } from '@shared/hive/tools/palette';
 import { saysWorkspace } from '@shared/hive/tools/workspaces/names';
 import { isOpenablePath } from '../fileTools';
@@ -131,7 +131,7 @@ export function createPalette(deps: PaletteDeps): Palette {
   };
 
   const pages = (words: readonly string[]): PaletteItem[] => {
-    const found = (Object.keys(PALETTE_PAGES) as PaletteSettingsPage[]).flatMap((page) => {
+    const found = (Object.keys(PALETTE_PAGES) as PaletteListedPage[]).flatMap((page) => {
       const { title, words: more } = PALETTE_PAGES[page];
       if (!beginsAll(words, `settings ${title} ${more}`)) return [];
       return [{ worth: beginsAll(words, `settings ${title}`) ? 2 : 1, page, title }];

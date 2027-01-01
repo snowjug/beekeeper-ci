@@ -25,7 +25,10 @@ describe('SideNav keyboard navigation', () => {
       'aria-orientation',
       'vertical',
     );
-    expect(tabs().map((tab) => tab.textContent)).toEqual(SECTIONS.map((section) => section.label));
+    // The Notch page is listed by the Rust app on Windows alone (notch.test.tsx).
+    expect(tabs().map((tab) => tab.textContent)).toEqual(
+      SECTIONS.filter((section) => section.id !== 'notch').map((section) => section.label),
+    );
     expect(selected().map((tab) => tab.textContent)).toEqual(['Privacy']);
     expect(
       tabs()

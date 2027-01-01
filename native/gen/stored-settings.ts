@@ -27,6 +27,8 @@ export const STORED_SETTINGS: unknown[] = [
   { dictation: { enabled: false, silenceSeconds: 100 } },
   { capture: { autoSave: false, dismissAfterSeconds: 1.5 } },
   { privacy: { saveHistory: false, keepConversation: 'yes' } },
+  // the notch: what it would read or keep by itself stays off
+  { notch: { enabled: false, notifications: false, clipboard: false, pillScale: 500 } },
   {
     ai: {
       llmProviders: [

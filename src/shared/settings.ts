@@ -372,6 +372,12 @@ function keptRestrictions(section: keyof Settings, written: unknown): Record<str
   if (section === 'dictation') keep('enabled', false);
   if (section === 'capture') keep('autoSave', false);
   if (section === 'privacy') keep('saveHistory', false);
+  // The notch of the Rust app: what it would read or keep by itself stays off.
+  if (section === 'notch') {
+    keep('enabled', false);
+    keep('notifications', false);
+    keep('clipboard', false);
+  }
   if (section === 'ai') Object.assign(kept, keptLimits(value));
   if (section === 'guardian') {
     keep('readOnly', true);

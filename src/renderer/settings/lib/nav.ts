@@ -31,6 +31,12 @@ export const SECTIONS: readonly SectionMeta[] = [
   DASHBOARD,
   GENERAL,
   {
+    id: 'notch',
+    label: 'Notch',
+    title: 'Notch',
+    icon: 'display',
+  },
+  {
     id: 'voice',
     label: 'Voice',
     title: 'Voice',
@@ -128,6 +134,7 @@ export const DEFAULT_SECTION: SettingsPage = 'general';
 const NATIVE_PAGES: ReadonlySet<SettingsPage> = new Set<SettingsPage>([
   'dashboard',
   'general',
+  'notch',
   'voice',
   'hotkeys',
   'circle',
@@ -144,9 +151,17 @@ const NATIVE_PAGES: ReadonlySet<SettingsPage> = new Set<SettingsPage>([
   'about',
 ]);
 
-/** The pages that this app shows, in order. */
-export function shownSections(): readonly SectionMeta[] {
-  return inNativeApp() ? SECTIONS.filter((entry) => NATIVE_PAGES.has(entry.id)) : SECTIONS;
+/** The pages of the Rust app that it has on Windows only. */
+const WINDOWS_PAGES: ReadonlySet<SettingsPage> = new Set<SettingsPage>(['notch']);
+
+/** The pages that this app shows on `platform` (that of `app:info`), in order; none of Windows alone while it is not known. */
+export function shownSections(platform?: string): readonly SectionMeta[] {
+  const native = inNativeApp();
+  return SECTIONS.filter(
+    (entry) =>
+      (!native || NATIVE_PAGES.has(entry.id)) &&
+      (!WINDOWS_PAGES.has(entry.id) || (native && platform === 'win32')),
+  );
 }
 
 /** Id of the single tab panel; every tab controls it. */

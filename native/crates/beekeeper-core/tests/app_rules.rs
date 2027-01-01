@@ -114,6 +114,22 @@ fn a_change_from_a_page_is_taken_where_every_value_fits_its_field() {
 }
 
 #[test]
+fn turning_off_what_the_notch_reads_or_shows_holds_for_the_session() {
+    let turned = |key: &str, on: bool| settings::restricts(&json!({ "notch": { key: on } }));
+    for key in [
+        "enabled",
+        "notifications",
+        "clipboard",
+        "agents",
+        "capturable",
+    ] {
+        assert!(turned(key, false), "{key}");
+        assert!(!turned(key, true), "{key}");
+    }
+    assert!(!turned("shelf", false));
+}
+
+#[test]
 fn a_window_changes_only_what_the_electron_app_lets_it() {
     let writes: serde_json::Value =
         serde_json::from_str(include_str!("../generated/settings-writes.json")).unwrap();
