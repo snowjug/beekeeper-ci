@@ -49,29 +49,51 @@ pub struct TimerRecord {
     /// Milliseconds since the epoch, as `ends_at` and `fired_at`.
     pub started_at: f64,
     pub ends_at: f64,
-    /// It has fired (the app's state "done"); otherwise it is running.
+    /// It has fired (the app's state "done"); otherwise it is running or paused.
     pub done: bool,
     pub fired_at: Option<f64>,
+    /// A paused timer's time left, in milliseconds: the clock leaves it alone, and `ends_at` is out of date.
+    pub paused_ms: Option<f64>,
 }
 
 impl TimerRecord {
+    /// What is left of it at `now`, in milliseconds.
+    pub fn left_ms(&self, now: i64) -> f64 {
+        self.paused_ms.unwrap_or(self.ends_at - now as f64).max(0.0)
+    }
+
     /// The app's `TimerRecord`, as the pages read it (`assistant:timers`, `assistant:timerFired`).
     pub fn to_json(&self) -> Value {
-        json!({
+        let state = match self.paused_ms {
+            _ if self.done => "done",
+            Some(_) => "paused",
+            None => "running",
+        };
+        let mut record = json!({
             "id": self.id,
             "type": self.kind.name(),
             "label": self.label,
             "durationMs": number(self.duration_ms),
             "startedAt": number(self.started_at),
             "endsAt": number(self.ends_at),
-            "state": if self.done { "done" } else { "running" },
-        })
+            "state": state,
+        });
+        if let Some(left) = self.paused_ms {
+            record["remainingMs"] = number(left);
+        }
+        record
     }
 
     /// `toStoredTimer`: None for a damaged entry.
     fn read(entry: &Value) -> Option<Self> {
         let text = |name: &str| entry[name].as_str();
         let time = |name: &str| entry[name].as_f64();
+        let state = text("state")?;
+        let paused_ms = match state {
+            "paused" => Some(time("remainingMs")?),
+            "running" | "done" => None,
+            _ => return None,
+        };
         Some(Self {
             id: text("id").filter(|id| !id.is_empty())?.to_string(),
             kind: [TimerKind::Timer, TimerKind::Alarm, TimerKind::Reminder]
@@ -81,12 +103,9 @@ impl TimerRecord {
             duration_ms: time("durationMs")?,
             started_at: time("startedAt")?,
             ends_at: time("endsAt")?,
-            done: match text("state")? {
-                "running" => false,
-                "done" => true,
-                _ => return None,
-            },
+            done: state == "done",
             fired_at: time("firedAt"),
+            paused_ms,
         })
     }
 }
@@ -180,7 +199,7 @@ impl TimerBook {
     pub fn next_due(&self) -> Option<i64> {
         self.records
             .iter()
-            .filter(|record| !record.done)
+            .filter(|record| !record.done && record.paused_ms.is_none())
             .map(|record| record.ends_at.ceil() as i64)
             .min()
     }
@@ -190,7 +209,7 @@ impl TimerBook {
         self.prune(now);
         let mut fired = Vec::new();
         for record in &mut self.records {
-            if !record.done && record.ends_at <= now as f64 {
+            if !record.done && record.paused_ms.is_none() && record.ends_at <= now as f64 {
                 record.done = true;
                 record.fired_at = Some(now as f64);
                 fired.push(Fired {
@@ -212,11 +231,27 @@ impl TimerBook {
         let mut running: Vec<TimerRecord> = self
             .records
             .iter()
-            .filter(|record| !record.done)
+            .filter(|record| !record.done && record.paused_ms.is_none())
             .cloned()
             .collect();
         running.sort_by(by_due);
         running
+    }
+
+    /// The paused timers, the one with the least left first.
+    pub fn paused(&self) -> Vec<TimerRecord> {
+        let mut paused: Vec<TimerRecord> = self
+            .records
+            .iter()
+            .filter(|record| !record.done && record.paused_ms.is_some())
+            .cloned()
+            .collect();
+        paused.sort_by(|a, b| {
+            a.left_ms(0)
+                .total_cmp(&b.left_ms(0))
+                .then(a.started_at.total_cmp(&b.started_at))
+        });
+        paused
     }
 
     /// A countdown of `duration_ms`. None for a length that is not positive, or an unreadable book.
@@ -255,26 +290,57 @@ impl TimerBook {
         self.add(id, kind, label, now, at)
     }
 
-    /// Makes a running timer last `ms` longer, to at most a day from `now`. None when nothing was added: for one that
-    /// is not running, an alarm or a reminder.
-    pub fn extend(&mut self, id: &str, ms: f64, now: i64) -> Option<TimerRecord> {
-        let record = self
-            .records
-            .iter_mut()
-            .find(|record| record.id == id && !record.done && record.kind == TimerKind::Timer)?;
-        let ends_at = (record.ends_at + ms).min(now as f64 + MAX_TIMER_MS);
-        let added = ends_at - record.ends_at;
-        if !(added.is_finite() && added > 0.0) {
+    /// Holds a running timer with what is left of it. None for one that is paused already or due, and for an alarm or a
+    /// reminder.
+    pub fn pause(&mut self, id: &str, now: i64) -> Option<TimerRecord> {
+        let record = self.timer_mut(id)?;
+        let left = record.ends_at - now as f64;
+        if record.paused_ms.is_some() || left <= 0.0 {
             return None;
         }
-        record.duration_ms += added;
-        record.ends_at = ends_at;
+        record.paused_ms = Some(left);
         let record = record.clone();
         self.revisions.changed();
         Some(record)
     }
 
-    /// Removes a running record; false when there is none.
+    /// Lets a paused timer go on from `now`; None for one that is not paused.
+    pub fn resume(&mut self, id: &str, now: i64) -> Option<TimerRecord> {
+        let record = self.timer_mut(id)?;
+        record.ends_at = now as f64 + record.paused_ms.take()?;
+        let record = record.clone();
+        self.revisions.changed();
+        Some(record)
+    }
+
+    /// Gives a running or paused timer `ms` more, to at most a day left. As LiquidNotch does, its length grows only
+    /// when what is left outgrows it. None when nothing was added: for an ended one, an alarm or a reminder.
+    pub fn extend(&mut self, id: &str, ms: f64, now: i64) -> Option<TimerRecord> {
+        let record = self.timer_mut(id)?;
+        let left = record.left_ms(now);
+        let longer = (left + ms).min(MAX_TIMER_MS);
+        let added = longer - left;
+        if !(added.is_finite() && added > 0.0) {
+            return None;
+        }
+        match &mut record.paused_ms {
+            Some(paused) => *paused = longer,
+            None => record.ends_at += added,
+        }
+        record.duration_ms = record.duration_ms.max(longer);
+        let record = record.clone();
+        self.revisions.changed();
+        Some(record)
+    }
+
+    /// A timer that has not ended.
+    fn timer_mut(&mut self, id: &str) -> Option<&mut TimerRecord> {
+        self.records
+            .iter_mut()
+            .find(|record| record.id == id && !record.done && record.kind == TimerKind::Timer)
+    }
+
+    /// Removes a running or paused record; false when there is none.
     pub fn cancel(&mut self, id: &str) -> bool {
         if !self
             .records
@@ -314,6 +380,7 @@ impl TimerBook {
             ends_at,
             done: false,
             fired_at: None,
+            paused_ms: None,
         };
         self.records.push(record.clone());
         self.revisions.changed();

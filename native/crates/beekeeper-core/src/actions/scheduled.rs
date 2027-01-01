@@ -138,10 +138,19 @@ patterns! {
 }
 
 fn time_left(record: &TimerRecord, run: &Run) -> f64 {
-    record.ends_at - run.context.now as f64
+    record.left_ms(run.context.now)
 }
 
 fn timer_card(run: &Run, record: &TimerRecord, state: &str) -> Value {
+    // A countdown's ring runs over its length, up to an end that is what is left away: so it is right after a pause or
+    // "+1 min" too.
+    let ends_at = record
+        .paused_ms
+        .map_or(record.ends_at, |left| run.context.now as f64 + left);
+    let started_at = match record.kind {
+        TimerKind::Timer => ends_at - record.duration_ms,
+        _ => record.started_at,
+    };
     run.card(
         "timer",
         json!({
@@ -149,9 +158,10 @@ fn timer_card(run: &Run, record: &TimerRecord, state: &str) -> Value {
             "timerType": record.kind.name(),
             "label": record.label,
             "durationMs": number(record.duration_ms),
-            "startedAt": number(record.started_at),
-            "endsAt": number(record.ends_at),
+            "startedAt": number(started_at),
+            "endsAt": number(ends_at),
             "state": state,
+            "remainingMs": record.paused_ms.map(number),
         }),
     )
 }
@@ -159,7 +169,14 @@ fn timer_card(run: &Run, record: &TimerRecord, state: &str) -> Value {
 /// "Tea (2:30 left)" for a timer, "Call mom (at 4:32 PM)" for the rest.
 fn in_short(record: &TimerRecord, run: &Run) -> String {
     let when = match record.kind {
-        TimerKind::Timer => format!("{} left", format_remaining(time_left(record, run))),
+        TimerKind::Timer => {
+            let paused = if record.paused_ms.is_some() {
+                ", paused"
+            } else {
+                ""
+            };
+            format!("{} left{paused}", format_remaining(time_left(record, run)))
+        }
         _ => at_phrase(record.ends_at, run),
     };
     format!("{} ({when})", record.label)
@@ -169,10 +186,12 @@ fn describe_one(record: &TimerRecord, run: &Run) -> String {
     match record.kind {
         TimerKind::Timer => {
             let left = format_duration(time_left(record, run));
-            if record.label == "Timer" {
-                format!("{left} left on your timer")
-            } else {
-                format!("{} has {left} left", record.label)
+            let unnamed = record.label == "Timer";
+            match (record.paused_ms.is_some(), unnamed) {
+                (false, true) => format!("{left} left on your timer"),
+                (false, false) => format!("{} has {left} left", record.label),
+                (true, true) => format!("Your timer is paused with {left} left"),
+                (true, false) => format!("{} is paused with {left} left", record.label),
             }
         }
         TimerKind::Alarm => format!("Your alarm is set for {}", at_phrase(record.ends_at, run)),
@@ -184,13 +203,19 @@ fn describe_one(record: &TimerRecord, run: &Run) -> String {
     }
 }
 
-fn describe_many(total: usize, first: &TimerRecord, run: &Run) -> String {
-    let many = count(total as u64, first.kind.name());
+/// `records` are at least two, the running ones first.
+fn describe_many(records: &[TimerRecord], run: &Run) -> String {
+    let first = &records[0];
+    let many = count(records.len() as u64, first.kind.name());
     match first.kind {
-        TimerKind::Timer => format!(
-            "You have {many} running; the next has {} left.",
-            format_duration(time_left(first, run))
-        ),
+        TimerKind::Timer => {
+            let left = format_duration(time_left(first, run));
+            match records.iter().filter(|r| r.paused_ms.is_some()).count() {
+                0 => format!("You have {many} running; the next has {left} left."),
+                paused if paused == records.len() => format!("You have {many}, all paused."),
+                paused => format!("You have {many}, {paused} paused; the next has {left} left."),
+            }
+        }
         TimerKind::Alarm => format!(
             "You have {many} set; the next is {}.",
             at_phrase(first.ends_at, run)
@@ -203,8 +228,10 @@ fn describe_many(total: usize, first: &TimerRecord, run: &Run) -> String {
     }
 }
 
+/// The running records of a kind, and the paused timers after them.
 fn of_kind(kind: TimerKind, book: &mut TimerBook, run: &Run) -> Vec<TimerRecord> {
     let mut records = book.list(run.context.now);
+    records.extend(book.paused());
     records.retain(|record| record.kind == kind);
     records
 }
@@ -223,7 +250,7 @@ fn in_use(run: &Run, kind: TimerKind, title: &str) -> Outcome {
     run.reply(card, speech, 4000)
 }
 
-/// One card per running record, the soonest first.
+/// One card per running or paused record, the soonest first.
 fn list(kind: TimerKind, run: &Run) -> Outcome {
     let mut guard = book(run);
     if !guard.readable() {
@@ -240,12 +267,15 @@ fn list(kind: TimerKind, run: &Run) -> Outcome {
     let speech = if records.len() == 1 {
         describe_one(first, run)
     } else {
-        describe_many(records.len(), first, run)
+        describe_many(&records, run)
     };
     Outcome {
         cards: records
             .iter()
-            .map(|record| timer_card(run, record, "running"))
+            .map(|record| {
+                let paused = record.paused_ms.is_some();
+                timer_card(run, record, if paused { "paused" } else { "running" })
+            })
             .collect(),
         speech: Some(speech),
         pin: true,
