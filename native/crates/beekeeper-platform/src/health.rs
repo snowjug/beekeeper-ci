@@ -1,17 +1,25 @@
-//! The PC doctor's probes, none of which needs rights or changes anything: the processors, the memory, the drives, the
-//! programs, what starts at sign-in and the temporary files (`main/doctor/live.ts`, `resources/scripts/doctor-*.ps1`).
+//! The PC doctor's probes, none of which needs rights: the processors, the memory, the drives, the programs, what starts
+//! at sign-in and the temporary files (`main/doctor/live.ts`, `resources/scripts/doctor-*.ps1`), and, on Windows, the
+//! network, the services, the logs and the graphics drivers (`windows_health.rs`). Only `empty_temp` changes anything.
 
 use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
+use beekeeper_core::doctor::cleanup::{self, Cleaned};
 use beekeeper_core::doctor::startup::Startup;
 use beekeeper_core::doctor::{Gap, Memory, Mount, Process, Temp};
 use sysinfo::{
     DiskRefreshKind, Disks, Pid, ProcessRefreshKind, ProcessesToUpdate, System, ThreadKind,
     UpdateKind,
 };
+
+#[cfg(not(windows))]
+pub use elsewhere::{app_log, graphics, network, open_page, services, system_log};
+
+#[cfg(windows)]
+pub use crate::windows_health::{app_log, graphics, network, open_page, services, system_log};
 
 /// How long the processors and the programs are watched in a check.
 const WINDOW: Duration = Duration::from_secs(1);
@@ -21,6 +29,9 @@ const FIRST_GAP: Duration = Duration::from_millis(250);
 /// The most of the temporary folder that is counted, and the longest that may take.
 const TEMP_ENTRIES: usize = 50_000;
 const TEMP_TIME: Duration = Duration::from_millis(1500);
+/// The longest that emptying the temporary folder may go on, and the deepest folder that it goes into.
+const EMPTY_TIME: Duration = Duration::from_secs(120);
+const EMPTY_DEPTH: usize = 64;
 
 /// How busy the processors were since the look before, for the figures while the page is open.
 #[derive(Default)]
@@ -235,6 +246,107 @@ fn count_bytes(root: &Path, until: Instant) -> Option<Temp> {
         }
     }
     Some(temp)
+}
+
+/// The temporary folder that may be emptied: this account's own (%LOCALAPPDATA%\Temp); none when TEMP points elsewhere.
+pub fn temp_to_empty() -> Option<PathBuf> {
+    let usual = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Temp");
+    if !usual.is_absolute() {
+        return None;
+    }
+    let usual = std::fs::canonicalize(usual).ok()?;
+    let folder = std::fs::canonicalize(std::env::temp_dir()).ok()?;
+    cleanup::may_empty(&folder, &usual).then_some(folder)
+}
+
+/// Deletes what is old in `folder`, which stays, never through a link or a junction; `go_on` is asked as it goes.
+pub fn empty_temp(folder: &Path, now: SystemTime, go_on: &dyn Fn() -> bool) -> Cleaned {
+    let mut cleaned = Cleaned::default();
+    let until = Instant::now() + EMPTY_TIME;
+    empty(folder, 0, now, &|| go_on() && Instant::now() < until, &mut cleaned);
+    cleaned
+}
+
+fn empty(
+    folder: &Path,
+    depth: usize,
+    now: SystemTime,
+    go_on: &dyn Fn() -> bool,
+    cleaned: &mut Cleaned,
+) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        cleaned.left += 1;
+        return;
+    };
+    for entry in entries.flatten() {
+        if cleaned.ended || !go_on() {
+            cleaned.ended = true;
+            return;
+        }
+        // Neither of these follows a link.
+        let (Ok(kind), Ok(file)) = (entry.file_type(), entry.metadata()) else {
+            cleaned.left += 1;
+            continue;
+        };
+        // A link or a junction is left, and what it leads to with it.
+        if kind.is_symlink() {
+            continue;
+        }
+        // Taken before a folder is emptied, which writes to it.
+        let old = cleanup::old(file.modified().ok(), file.created().ok(), now);
+        let path = entry.path();
+        if kind.is_dir() {
+            if depth < EMPTY_DEPTH {
+                empty(&path, depth + 1, now, go_on, cleaned);
+            }
+            // Only an empty folder goes.
+            if old && !cleaned.ended {
+                let _ = std::fs::remove_dir(&path);
+            }
+        } else if old {
+            match std::fs::remove_file(&path) {
+                Ok(()) => {
+                    cleaned.files += 1;
+                    cleaned.bytes = cleaned.bytes.saturating_add(file.len());
+                }
+                Err(_) => cleaned.left += 1,
+            }
+        }
+    }
+}
+
+/// Only Windows offers these checks: elsewhere they are skipped.
+#[cfg(not(windows))]
+mod elsewhere {
+    use beekeeper_core::doctor::Probed;
+    use beekeeper_core::doctor::events::Log;
+    use beekeeper_core::doctor::graphics::Adapter;
+    use beekeeper_core::doctor::network::Network;
+    use beekeeper_core::doctor::services::Services;
+
+    pub fn network(_internet: bool) -> Probed<Network> {
+        None
+    }
+
+    pub fn services() -> Probed<Services> {
+        None
+    }
+
+    pub fn system_log() -> Probed<Log> {
+        None
+    }
+
+    pub fn app_log() -> Probed<Log> {
+        None
+    }
+
+    pub fn graphics() -> Probed<Vec<Adapter>> {
+        None
+    }
+
+    pub fn open_page(_page: &str) -> bool {
+        false
+    }
 }
 
 /// The files and links of a folder, by name; none when the folder is not there.
@@ -647,5 +759,40 @@ mod sign_in {
             found.place(entries);
         }
         found
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, SystemTime};
+
+    use beekeeper_core::doctor::cleanup;
+
+    use super::empty_temp;
+
+    #[test]
+    fn only_old_files_are_deleted_and_a_link_is_not_followed() {
+        let root = std::env::temp_dir().join(format!("bk-doctor-{}", std::process::id()));
+        let outside = root.with_extension("outside");
+        let old_folder = root.join("old-folder");
+        for folder in [&old_folder, &outside] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        std::fs::write(root.join("old.tmp"), "old").unwrap();
+        std::fs::write(old_folder.join("deep.tmp"), "deep").unwrap();
+        std::fs::write(outside.join("kept.txt"), "kept").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+        // A day later all of these are old, but for one that is written then.
+        let later = SystemTime::now() + cleanup::AGE + Duration::from_secs(3600);
+        let new = std::fs::File::create(root.join("new.tmp")).unwrap();
+        new.set_modified(later).unwrap();
+        drop(new);
+        let cleaned = empty_temp(&root, later, &|| true);
+        assert_eq!((cleaned.files, cleaned.bytes, cleaned.ended), (2, 7, false));
+        assert!(root.join("new.tmp").exists() && outside.join("kept.txt").exists());
+        assert!(!old_folder.exists() && !root.join("old.tmp").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+        std::fs::remove_dir_all(&outside).unwrap();
     }
 }

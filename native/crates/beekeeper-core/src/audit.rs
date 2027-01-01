@@ -163,6 +163,7 @@ const KINDS: &[(&str, &str)] = &[
     ("file.write", "medium"),
     ("clipboard.write", "medium"),
     ("trash.empty", "critical"),
+    ("file.delete", "high"),
     ("power.lock", "high"),
     ("power.sleep", "critical"),
     ("power.restart", "critical"),
@@ -2075,6 +2076,37 @@ pub fn note_confirmation(folder: Option<&Path>, pending: &Pending, event: Confir
         .is_ok()
 }
 
+/// The PC doctor's emptying of the temporary files, which is asked first in a window of the system.
+pub fn temp_cleanup(event: Confirmation) -> Record {
+    let kind = Some("file.delete");
+    let code = Some("always-ask");
+    match event {
+        Confirmation::Asked => Record {
+            kind,
+            code,
+            verdict: Some(Verdict::Ask),
+            summary: Some("Delete old temporary files".into()),
+            ..Record::new(EventType::Decision, "user")
+        },
+        Confirmation::Answered(outcome) => Record {
+            kind,
+            outcome: Some(outcome),
+            ..Record::new(EventType::Result, "user")
+        },
+        answered => Record {
+            kind,
+            code,
+            outcome: Some(match answered {
+                Confirmation::Approved => Outcome::Approved,
+                Confirmation::Declined => Outcome::Declined,
+                Confirmation::Expired => Outcome::Expired,
+                _ => Outcome::Cancelled,
+            }),
+            ..Record::new(EventType::Approval, "user")
+        },
+    }
+}
+
 /// A stop from `source` ("esc", "voice" or "ui") with how much of what it cancelled (`describeStop`); none when nothing
 /// ran.
 pub fn stopped(
@@ -2600,6 +2632,23 @@ mod tests {
         assert_eq!(entries[0].summary.as_deref(), Some("Open spotify"));
         assert_eq!(entries[1].summary, None);
         assert_eq!(entries[1].kind.as_deref(), Some("app.open"));
+    }
+
+    #[test]
+    fn a_cleanup_of_the_doctor_is_asked_answered_and_recorded_as_a_deletion() {
+        let memory = Memory::default();
+        let log = Arc::new(open_log(&memory));
+        log.record(&[
+            temp_cleanup(Confirmation::Asked),
+            temp_cleanup(Confirmation::Approved),
+            temp_cleanup(Confirmation::Answered(Outcome::Ok)),
+        ])
+        .unwrap();
+        let entries = log.recent(3).unwrap();
+        assert_eq!(entries[0].outcome, Some(Outcome::Ok));
+        assert_eq!(entries[1].outcome, Some(Outcome::Approved));
+        assert_eq!(entries[2].kind.as_deref(), Some("file.delete"));
+        assert_eq!(entries[2].risk.as_deref(), Some("high"));
     }
 
     #[test]

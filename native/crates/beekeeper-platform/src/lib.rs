@@ -42,6 +42,8 @@ mod windows_brightness;
 #[cfg(windows)]
 mod windows_com;
 #[cfg(windows)]
+mod windows_health;
+#[cfg(windows)]
 mod windows_media;
 #[cfg(windows)]
 mod windows_scroll;

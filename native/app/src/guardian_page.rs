@@ -110,12 +110,12 @@ fn log(app: &AppHandle) -> Result<Arc<AuditLog>, String> {
     Ok(audit::shared(&data.join(audit::FOLDER)))
 }
 
-/// Writes down what happened. Nothing waits for these, so a failure is only told.
-fn write(app: &AppHandle, record: Record) {
+/// Writes down what happened; false when it could not be written. Most do not wait for it, and it is only told.
+pub fn write(app: &AppHandle, record: Record) -> bool {
     let written = log(app).and_then(|log| log.record(&[record]).map_err(|error| error.to_string()));
-    if let Err(error) = written {
-        eprintln!("Guardian's audit log could not be written: {error}");
-    }
+    written
+        .inspect_err(|error| eprintln!("Guardian's audit log could not be written: {error}"))
+        .is_ok()
 }
 
 /// Puts a stop on record when it ended something; how long it took.
