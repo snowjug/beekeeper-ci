@@ -3428,9 +3428,9 @@ impl Renderer {
             return;
         };
         self.pieno(q, 13.0, col(ACCENTO, 0.16));
-        // A destra si vede già cosa ha capito
+        // A destra si vede già cosa ha capito, read as the app will read it (Hindi and Hinglish too)
         let adesso = crate::monitors::secondi_del_giorno();
-        let capito = crate::monitors::timer::leggi(&s.testo, adesso);
+        let capito = beekeeper_core::panel::timer::typed_here(&s.testo);
         let detto = match &capito {
             Some(c) => {
                 let fine = (adesso + c.secs) % 86_400;

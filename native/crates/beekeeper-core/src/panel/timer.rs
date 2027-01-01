@@ -267,6 +267,11 @@ fn start(
     true
 }
 
+/// [`typed`] by this PC's clock, for the glass's field: the same reading as the app's when Enter is pressed.
+pub fn typed_here(text: &str) -> Option<Typed> {
+    typed(text, &chrono::Local, chrono::Utc::now().timestamp_millis())
+}
+
 /// Reads "20 pizza", "pizza 20", "1h30 tea", "90s", "18:30 call", "10 minute chai" or "10 मिनट चाय": as the timer
 /// command reads it; else the first length or time that Beekeeper's time reader finds, Hindi ones too; else a number
 /// alone, in minutes, as LiquidNotch does. None where no time from a second to a day is said.

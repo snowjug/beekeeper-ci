@@ -2556,7 +2556,7 @@ impl UiState {
                 let testo = s.testo.trim().to_string();
                 if testo.is_empty() {
                     self.smetti_di_scrivere();
-                } else if monitors::timer::leggi(&testo, monitors::secondi_del_giorno()).is_some() {
+                } else if beekeeper_core::panel::timer::typed_here(&testo).is_some() {
                     self.smetti_di_scrivere();
                     *blocca(&self.shared.durata) = None;
                     self.agisci(Action::TimerTyped(testo));
