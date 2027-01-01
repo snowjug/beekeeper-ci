@@ -255,6 +255,17 @@ finished request would not send. A release build named "Beekeeper Rust" also upd
 newest release, downloads a newer installer into its data folder (`updates/`), checked against the SHA-256 that GitHub
 lists, and runs it only when you press "Restart to update".
 
+Its everyday tools (Settings > Tools) are off until you turn them on, and work as the sections on them say, with these
+differences. The clipboard history is kept in memory, and with "Keep it when Beekeeper closes" also in
+`clipboard-history\history.bin` of its data folder, sealed by Windows for your account (reading the clipboard and
+pasting are Windows only). Switching the history off or pressing Clear now removes that file and the Electron app's kept
+history. Workspaces are kept in `workspaces.json` of its data folder, copied once from the app's; none is made from the
+open windows in a private session or in read-only mode. "Search everything" indexes nothing and sends nothing; the
+history keeps your request and "Searched your things". A summary or a rewriting goes to a cloud model only with "Let a
+cloud model read what you ask about" on, "Keep questions on this PC" off, no monthly limit and your yes that time;
+the summary is not kept in the history, in "copy that" or in what a later question gives a model. No task (there are
+none) is told of anything these tools read.
+
 ## What can use the network
 
 | Feature                                     | Service                                                                                                                                                                      | What is sent                                                                                                                                                                                                                                                                                                                                                                                                                                               | When                                                                                                                                                              |

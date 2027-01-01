@@ -175,7 +175,7 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Empty the Recycle Bin                                    | done (asks first)                     |
 | Wi-Fi, Bluetooth, display and sound settings pages       | done (Linux: GNOME)                   |
 | Help ("what can you do")                                 | done (lists what works)               |
-| "Open settings"                                          | done (opens the settings window)      |
+| "Open settings", "open dashboard"                        | done (both open the settings window)  |
 | Daily briefing ("good morning", "brief me")              | done                                  |
 | "What are you doing?"                                    | done (no task runs here yet)          |
 | Focus mode                                               | done, while on in Settings > Tools    |
@@ -183,8 +183,11 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Find files and folders, then "open 2" or "show 1"        | done (off until on)                   |
 | Organise, rename and undo files; duplicates              | read, answered "Not in this version"  |
 | Arranging windows (snap, maximize, tile, put back)       | done on Windows (off until on)        |
-| Clipboard history, writing and pasting                   | read, answered "Not in this version"  |
-| Workspaces, document summaries, dashboard                | read, answered "Not in this version"  |
+| Clipboard history, pasting into a program                | done on Windows (off until on)        |
+| Rewrite, proofread, summarize, translate what you copied | done (off until on)                   |
+| Summarize a document you name                            | done (off until on)                   |
+| Workspaces (save your windows, start them again)         | done (off until on; asks first)       |
+| "Search everything for …"                                | done, in the places switched on       |
 | Screenshot                                               | done, previewed in Capture Studio     |
 | Circle to Search                                         | partly (see below)                    |
 | Hindi and Hinglish requests                              | done (replies in English)             |
@@ -204,6 +207,14 @@ file, shows it in its folder, opens it with another app (Windows only) or starts
 "Set as wallpaper" sets it (on Linux, GNOME's). "Pin to screen" keeps it on top in its own window that is dragged,
 zoomed with the wheel, made see-through, copied, saved and closed, and can let clicks through to what is behind it (but
 for the lock in its corner).
+
+The everyday tools of Settings > Tools are off until switched on there. **Clipboard history** keeps up to 50 texts for
+a day (five pinned for a week) in memory, or sealed on disk with "Keep it when Beekeeper closes"; never secrets,
+password-manager copies or anything of a private session. **Pasting into a program** asks first and never types into a
+terminal, a remote desktop, a password manager or an elevated window. **Rewriting and summaries** use a model on this
+PC; a cloud model only with "Let a cloud model read what you ask about", after a yes each time. **Workspaces** are kept
+in `workspaces.json` (copied once from the Electron app); starting, replacing and deleting one are asked about first and
+nothing is ever closed. **Search everything** looks only in the places switched on and indexes nothing.
 
 Circle to Search (its shortcut, "circle to search") freezes the screen under the pointer for a circle, scribble, box or
 tap. Windows' own text recognition reads it, on Windows only. It copies, searches or translates (in the browser) the

@@ -2049,6 +2049,13 @@ the Electron app's (`native/PARITY.md`). Its boundary:
 - While a request for the weather is still being said, its forecast may be fetched early, only for the saved city or for
   where this PC was found in the last six hours: a named place may still grow, and finding the PC would tell its address
   to a service before the request was made. Nothing is done, shown or kept early.
+- The everyday tools are off until switched on, and each is checked again (Esc or "stop", read-only mode, its switch)
+  right before it changes something and after it has waited. Pasting asks first, checks the window again at the yes and
+  never types into a terminal, a remote desktop, a launcher, a password manager, an elevated window or Beekeeper's own.
+  The clipboard history never keeps what looks like a secret, a password manager's copy or a private session's. A summary
+  reads only a document that the file search may open (no link out of the folders, no secret or hidden file, bounded
+  archives), masks passwords, cards, keys and ID numbers, and gives the text to a model as data with no tools. A
+  workspace opens programs, files and pages only as opening them directly would, closes nothing and asks first.
 
 ## Dependencies
 
