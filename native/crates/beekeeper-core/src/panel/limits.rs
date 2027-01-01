@@ -439,6 +439,20 @@ pub fn shown<'a>(agents: &'a [Agent], pinned: &str, uses: &[Use], now: i64) -> V
     shown
 }
 
+/// The key of the agent that voice calls `said` ("claude", "gpt"): by its name, else by its models.
+pub fn key_named(agents: &[Agent], said: &str) -> Option<String> {
+    agents
+        .iter()
+        .find(|agent| agent.name.eq_ignore_ascii_case(said))
+        .or_else(|| agents.iter().find(|agent| calls(&agent.key(), said)))
+        .map(Agent::key)
+}
+
+/// Whether the agent of this key is the one that voice calls `said`.
+pub fn calls(key: &str, said: &str) -> bool {
+    key.to_lowercase().contains(&said.to_lowercase())
+}
+
 /// A click on an agent's card pins it in the AI pick; on the pinned one, the pick goes back to those in use. A missing
 /// AI pick is put in, in place of the last one when there are four. Gives the pinned key, "" for none.
 pub fn pin(picks: &mut Vec<Pick>, pinned: &str, key: &str) -> String {

@@ -11,7 +11,7 @@ use crate::clipboard::{AppWindow, CopySource, KeptCopies, Pressed, Shortcut};
 use crate::document::{DocumentBytes, ReadLimits, ReadRefusal};
 use crate::file_search::Files;
 use crate::llm::{self, Provider};
-use crate::panel::{AppSound, Device, Download, Media, Mic, Page, Program, Sensors};
+use crate::panel::{AppSound, Device, Download, Media, Mic, Page, Pick, Program, Sensors};
 use crate::processes::RunningProcess;
 use crate::scroll::engine::Area;
 use crate::scroll::service::{Screen, Shown};
@@ -713,6 +713,15 @@ pub trait Platform {
     }
     /// Turns the panel's lyrics on or off; false where the app has none.
     fn set_lyrics(&self, _on: bool) -> bool {
+        false
+    }
+    /// Puts a pick in the pill or takes it out, saved in the settings; false where that cannot be done or saved.
+    fn set_pick(&self, _pick: Pick, _on: bool) -> bool {
+        false
+    }
+    /// Pins the AI agent called this ("claude") in the AI pick, "" frees it, saved in the settings; false where that
+    /// cannot be done or saved, or no agent on this PC is called so.
+    fn pin_agent(&self, _agent: &str) -> bool {
         false
     }
 }

@@ -143,6 +143,8 @@ pub struct Run<'a> {
     pub new_id: &'a dyn Fn() -> String,
     /// The general settings: units and the place of the weather.
     pub general: &'a Value,
+    /// Settings > Notch: the pill's picks and the AI agent pinned there.
+    pub notch: &'a Value,
     pub weather: &'a Mutex<WeatherCache>,
     pub timers: &'a Mutex<TimerBook>,
     pub notes: &'a Mutex<NoteBook>,
@@ -458,6 +460,7 @@ impl Machine<'_> {
             platform: self.platform,
             new_id: self.new_id,
             general: &settings["general"],
+            notch: &settings["notch"],
             weather: self.weather,
             timers: self.timers,
             notes: self.notes,
@@ -851,6 +854,9 @@ pub fn changes(id: &str, slots: &Value) -> bool {
         | "settings-and-help"
         | "repeat"
         | "task-status"
+        // The pill's own settings, which read-only mode leaves the person to change, as a click on the notch does.
+        | "pill-pick"
+        | "agent-pin"
         | "pc-stats"
         | "show-panel" => false,
         "timer" | "alarm" | "reminder" | "notes" => action != Some("list"),
@@ -958,6 +964,8 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "timer-control" => panel::timer_control(slots, run),
         "download-status" => panel::download_status(slots, run),
         "snip" => panel::snip(run),
+        "pill-pick" => panel::pill_pick(slots, run),
+        "agent-pin" => panel::agent_pin(slots, run),
         // Read by the engine but not run here yet: never taken for something else.
         _ => run.not_in_this_version(),
     };
@@ -980,6 +988,8 @@ fn shows_saved(id: &str) -> bool {
             | "song"
             | "timer-control"
             | "download-status"
+            | "pill-pick"
+            | "agent-pin"
             | "timer"
             | "alarm"
             | "reminder"

@@ -2,6 +2,7 @@
 //! What the pill shows next to the clock (`voci.rs`): the picks as icons and short texts, ready to draw.
 
 use chrono::NaiveDate;
+use serde_json::Value;
 
 use super::cards::{
     Weather, battery_icon, battery_tint, chip, degrees, heat, megabits, memory_load, percent,
@@ -79,6 +80,20 @@ pub fn toggle(picks: &mut Vec<Pick>, pick: Pick) {
         None if picks.len() < MAX_PICKS => picks.push(pick),
         None => {}
     }
+}
+
+/// The picks of the settings' `notch.picks`: the default ones where there are none.
+pub fn saved(names: &Value) -> Vec<Pick> {
+    names.as_array().map_or_else(
+        || DEFAULT_PICKS.to_vec(),
+        |names| {
+            let named: Vec<Pick> = names
+                .iter()
+                .filter_map(|name| name.as_str().and_then(Pick::named))
+                .collect();
+            tidy(&named)
+        },
+    )
 }
 
 /// The picks of the settings without repeats, and no more than `MAX_PICKS` of them.
