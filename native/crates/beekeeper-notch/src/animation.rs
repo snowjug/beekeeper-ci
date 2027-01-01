@@ -703,7 +703,7 @@ pub struct MotionState {
     /// Quelle accanto alla pillola, nell'ordine in cui sono arrivate
     pub bolle: Vec<Bolla>,
     /// L'ultimo avviso rientrato da solo, e quando
-    finito: Option<(TransientHudKind, Instant)>,
+    pub(crate) finito: Option<(TransientHudKind, Instant)>,
     /// Comparsa del pannello, indipendente dalla forma: così non resta mai vuoto.
     pub rivela: Spring,
     /// La pillola si inclina verso il cursore.
@@ -727,9 +727,13 @@ pub struct MotionState {
     pub cursore_dentro: bool,
     /// C'è un gioco a schermo intero: si scende solo per gli avvisi, poi si torna su.
     pub gioco: bool,
+    /// Stepped aside for a window, not a game: every alert still drops down and can be clicked.
+    pub via: bool,
     /// 0 = al suo posto, 1 = tutto sopra il bordo dello schermo
     pub su: Spring,
     pub last_tick: Instant,
+    /// Time of the last frame beyond its step (`step`).
+    indietro: f32,
     // Buoyant under-damped liquid silhouette springs (subtle physical stretch & settle!)
     pub w: Spring,
     pub h: Spring,
@@ -865,8 +869,10 @@ impl MotionState {
             in_attesa: Vec::new(),
             cursore_dentro: false,
             gioco: false,
+            via: false,
             su: Spring::molla(0.0, 0.42, 0.84).fine(),
             last_tick: Instant::now(),
+            indietro: 0.0,
             // Silky Versailles/Dobra fluid springs (ζ ≈ 0.82 -> buoyant yet crisp settle, seamless mid-flight redirects)
             w: Spring::new(COMPACT_IDLE_W, 330.0, 29.5),
             h: Spring::new(COMPACT_IDLE_H, 310.0, 28.5),
@@ -1035,7 +1041,7 @@ impl MotionState {
             }
         }
         // Una alla volta si legge cosa chiede: quella già aperta resta, poi la prima che lo dice. Mai sopra a un gioco
-        let chiede = |a: &Attesa| crate::t3::chiede(d, &a.lavoro).filter(|_| !self.gioco);
+        let chiede = |a: &Attesa| crate::t3::chiede(d, &a.lavoro).filter(|_| !self.in_partita());
         let aperta = self
             .attese
             .iter()
@@ -1159,10 +1165,28 @@ impl MotionState {
     pub fn novita(&self, d: &AppData) -> bool {
         d.notifications.latest_seq != self.last_notif_seq
             || d.eventi_seq != self.ultimo_evento
-            || d.timer.finished_seq != self.last_timer_done_seq && !self.gioco
+            || d.timer.finished_seq != self.last_timer_done_seq && !self.in_partita()
             || d.audio.hud_seq != self.last_audio_hud_seq
             || d.brightness.hud_seq != self.last_bright_hud_seq
             || d.toast_seq != self.last_toast_seq
+            || self.di_t3.as_ref().is_some_and(|x| x.1 <= 0.0)
+    }
+
+    /// Hidden, nothing is drawn, but time passes: the notification held back must still drop down.
+    pub fn passa(&mut self, dt: f32) {
+        if let Some((_, resta)) = &mut self.di_t3 {
+            *resta -= dt;
+        }
+    }
+
+    /// Behind something full screen, not merely stepped aside.
+    fn in_partita(&self) -> bool {
+        self.gioco && !self.via
+    }
+
+    /// A window came where it is: it rises out of the way, after the alert being read.
+    pub fn da_parte(&mut self) {
+        (self.gioco, self.via) = (true, true);
     }
 
     /// Entra o esce da un gioco: nessun avviso resta a metà.
@@ -1255,7 +1279,7 @@ impl MotionState {
                 );
             if expanded
                 || zitto
-                || (self.gioco && !e.tipo.in_gioco())
+                || (self.in_partita() && !e.tipo.in_gioco())
                 || superato(e, data)
                 || e.quando.elapsed().as_secs() >= e.tipo.scade()
             {
@@ -1510,20 +1534,26 @@ impl MotionState {
             }
             if data.audio.hud_seq != self.last_audio_hud_seq {
                 self.last_audio_hud_seq = data.audio.hud_seq;
-                if !expanded && !self.gioco && self.hud_kind != TransientHudKind::Notification {
+                if !expanded
+                    && !self.in_partita()
+                    && self.hud_kind != TransientHudKind::Notification
+                {
                     self.trigger_hud(TransientHudKind::Volume, 1.85);
                 }
             }
             if data.brightness.hud_seq != self.last_bright_hud_seq {
                 self.last_bright_hud_seq = data.brightness.hud_seq;
-                if !expanded && !self.gioco && self.hud_kind != TransientHudKind::Notification {
+                if !expanded
+                    && !self.in_partita()
+                    && self.hud_kind != TransientHudKind::Notification
+                {
                     self.trigger_hud(TransientHudKind::Brightness, 1.85);
                 }
             }
             if data.toast_seq != self.last_toast_seq {
                 self.last_toast_seq = data.toast_seq;
                 if !data.action_toast.is_empty()
-                    && !self.gioco
+                    && !self.in_partita()
                     && !expanded
                     && self.hud_kind != TransientHudKind::Notification
                 {
@@ -1531,7 +1561,7 @@ impl MotionState {
                 }
             }
             // Over a game it waits for the game to end (the sound still says it)
-            if data.timer.finished_seq != self.last_timer_done_seq && !self.gioco {
+            if data.timer.finished_seq != self.last_timer_done_seq && !self.in_partita() {
                 self.last_timer_done_seq = data.timer.finished_seq;
                 // Its icon swings, also when no banner came before
                 self.bell_ring_t = 0.0;
@@ -1917,8 +1947,12 @@ impl MotionState {
 
     pub fn step(&mut self, hovered: Option<HitId>, pause_notif_countdown: bool, data: &AppData) {
         let now = Instant::now();
-        let dt = regolare(now.duration_since(self.last_tick).as_secs_f32()).clamp(0.001, 0.050);
+        let trascorso = now.duration_since(self.last_tick).as_secs_f32();
+        let dt = regolare(trascorso).clamp(0.001, 0.050);
         self.last_tick = now;
+        // Times keep to the clock: on slow frames the springs still take short steps, but a 2 s drop-down stays 2 s
+        // (the original's stretched on a busy PC)
+        self.indietro = (trascorso - dt).clamp(0.0, 1.0);
         self.step_dt(dt, hovered, pause_notif_countdown, data);
     }
 
@@ -1930,6 +1964,9 @@ impl MotionState {
         data: &AppData,
     ) {
         let dt = dt.clamp(0.0005, 0.050);
+        let indietro = std::mem::take(&mut self.indietro);
+        // What just came is not charged for the time before it
+        let tempo = |gia: f32| dt + if gia > 0.0 { indietro } else { 0.0 };
         if let Some((_, resta)) = &mut self.di_t3 {
             *resta -= dt;
         }
@@ -1937,9 +1974,10 @@ impl MotionState {
 
         if self.hud_remaining > 0.0 {
             let freeze = pause_notif_countdown && self.avviso_cliccabile();
-            self.hud_eta += dt;
+            let passati = tempo(self.hud_eta);
+            self.hud_eta += passati;
             if !freeze {
-                self.hud_remaining = (self.hud_remaining - dt).max(0.0);
+                self.hud_remaining = (self.hud_remaining - passati).max(0.0);
                 if self.hud_remaining == 0.0 {
                     self.finito = Some((self.hud_kind, Instant::now()));
                     self.hud_kind = TransientHudKind::None;
@@ -1952,8 +1990,9 @@ impl MotionState {
             b.posto.step(dt);
         }
         for a in &mut self.attese {
-            a.eta += dt;
-            a.pronta += dt;
+            let passati = tempo(a.eta);
+            a.eta += passati;
+            a.pronta += passati;
             a.y.step(dt);
         }
 
@@ -2584,6 +2623,24 @@ mod tests {
         // Finito il gioco è già al suo posto
         m.cambia_gioco(false);
         assert!(m.su.pos == 0.0 && !m.rientrata());
+        // Behind a window instead, it is seen rising, and every alert comes down
+        m.da_parte();
+        assert!(!m.rientrata());
+        passo(&mut m, &d, 120 * 2);
+        assert!(m.rientrata());
+        d.audio.hud_seq += 1;
+        assert!(m.novita(&d));
+        passo(&mut m, &d, 60);
+        assert!(!m.rientrata() && m.hud_kind == TransientHudKind::Volume && m.su.pos < 0.3);
+        passo(&mut m, &d, 120 * 4);
+        assert!(m.rientrata());
+        // A window that arrives while an alert is read does not send it away
+        m.scendi();
+        d.audio.hud_seq += 1;
+        passo(&mut m, &d, 80);
+        m.da_parte();
+        passo(&mut m, &d, 10);
+        assert!(m.hud_remaining > 0.0 && m.su.pos < 0.1);
     }
 
     fn lavoro_di(t: &str, aspetta: bool) -> crate::t3::Lavoro {
@@ -3392,6 +3449,12 @@ mod tests {
         d.media.playing = true;
         corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
         assert_eq!(forma(&m), (392.0, 44.0), "music");
+        // 84 wider while a line of the song shows
+        let words = crate::parole::Parole::nuove(&d.media, vec![(0.0, "la la".into())]);
+        d.parole = Some(std::sync::Arc::new(words));
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        assert_eq!(forma(&m), (476.0, 44.0), "a lyric");
+        d.parole = None;
         d.audio.hud_seq += 1;
         corri(&mut m, &d, false, ActiveTab::Casa, 0.2);
         assert_eq!(forma(&m), (300.0, 42.0), "the volume bar");
@@ -3602,7 +3665,7 @@ mod tests {
             );
         };
         corri(&mut m, &d, false, ActiveTab::Casa, 1.0);
-        vicino(&m, crate::theme::ACCENTO);
+        vicino(&m, ACCENTO);
         (d.media.has_session, d.media.accent_rgb) = (true, [200, 100, 10]);
         corri(&mut m, &d, false, ActiveTab::Casa, 1.0);
         vicino(&m, [200, 100, 10]);
@@ -3688,6 +3751,120 @@ mod tests {
             [("b", 1, 0), ("c", 1, 1)].map(|(t, l, p)| (t.into(), l, p));
         assert_eq!(in_fila(&m), fila);
         assert_eq!(m.bolle.len(), 2, "and \"a\" is gone");
+    }
+
+    #[test]
+    fn le_viste_entrano_con_un_rimbalzo_ed_escono_senza() {
+        let (mut m, d) = (MotionState::new(), AppData::default());
+        // How far past its end each view goes in a second, the way it moves
+        let segui = |m: &mut MotionState, elenco: bool, mixer: bool| {
+            let mut oltre = [0.0f32; 2];
+            for _ in 0..120 {
+                m.sync_targets(
+                    true,
+                    ActiveTab::ControlCenter,
+                    elenco,
+                    mixer,
+                    false,
+                    false,
+                    false,
+                    &d,
+                    None,
+                    None,
+                    None,
+                    None,
+                );
+                m.step_dt(1.0 / 120.0, None, false, &d);
+                for (o, s) in oltre.iter_mut().zip([&m.notif_panel_t, &m.mixer_t]) {
+                    let past = s.pos - s.target;
+                    *o = o.max(if s.target > 0.5 { past } else { -past });
+                }
+            }
+            oltre
+        };
+        segui(&mut m, false, false);
+        let (su, giu) = (segui(&mut m, true, false), segui(&mut m, false, false));
+        assert!(
+            su[0] > 0.005 && giu[0] < 0.002,
+            "notifications: {su:?} {giu:?}"
+        );
+        let (su, giu) = (segui(&mut m, false, true), segui(&mut m, false, false));
+        assert!(su[1] > 0.005 && giu[1] < 0.002, "mixer: {su:?} {giu:?}");
+
+        // The selected tab's pill runs past its place, its page does not
+        let da = m.tab_x.pos;
+        let (mut pill, mut pagina) = (0.0f32, 0.0f32);
+        for _ in 0..120 {
+            corri(&mut m, &d, true, ActiveTab::Media, 1.0 / 120.0);
+            pill = pill.max(m.tab_x.pos - m.tab_x.target);
+            pagina = pagina.max(m.tab_trans_t.pos - 1.0);
+        }
+        assert!(
+            m.tab_x.target > da && pill > 0.02 && pagina < 0.002,
+            "{pill} {pagina}"
+        );
+    }
+
+    #[test]
+    fn le_barre_la_luce_e_il_colore_scivolano() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        (d.media.has_session, d.media.accent_rgb, d.audio.volume) = (true, [200, 100, 10], 0.2);
+        corri(&mut m, &d, true, ActiveTab::ControlCenter, 2.0);
+        (d.media.accent_rgb, d.audio.volume) = ([10, 200, 100], 0.8);
+        m.set_cursor(100.0, 100.0, true);
+        corri(&mut m, &d, true, ActiveTab::ControlCenter, 0.05);
+        let [r, ..] = m.current_accent();
+        assert!(
+            m.vol_bar.pos > 0.2 && m.vol_bar.pos < 0.7,
+            "{}",
+            m.vol_bar.pos
+        );
+        assert!(r < 200 && r > 60, "{r}");
+        assert!(
+            m.cursor_glow.pos > 0.0 && m.cursor_glow.pos < 0.8 && m.cursor_x.pos > 100.0,
+            "{} {}",
+            m.cursor_glow.pos,
+            m.cursor_x.pos
+        );
+        corri(&mut m, &d, true, ActiveTab::ControlCenter, 1.5);
+        let [r, g, _] = m.current_accent();
+        assert!((m.vol_bar.pos - 0.8).abs() < 0.01 && r < 15 && g > 195);
+    }
+
+    #[test]
+    fn a_new_live_picture_crossfades_in_50_ms_only_while_the_panel_is_open() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        let picture = |d: &mut AppData, id: u64| {
+            d.backdrop.frame = Some(crate::state::BackdropFrame {
+                id,
+                origin_x: 0,
+                origin_y: 0,
+                phys_w: 4,
+                phys_h: 4,
+                width: 1,
+                height: 1,
+                bgra_premul: Default::default(),
+                sharp_w: 1,
+                sharp_h: 1,
+                sharp_bgra: Default::default(),
+                avg_luma: 0.5,
+            });
+        };
+        picture(&mut d, 1);
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        picture(&mut d, 2);
+        corri(&mut m, &d, false, ActiveTab::Casa, 1.0 / 120.0);
+        assert_eq!(m.backdrop_fade, 1.0, "closed: at once");
+        corri(&mut m, &d, true, ActiveTab::Casa, 0.5);
+        picture(&mut d, 3);
+        corri(&mut m, &d, true, ActiveTab::Casa, 0.025);
+        assert!(
+            m.backdrop_fade > 0.2 && m.backdrop_fade < 0.8,
+            "{}",
+            m.backdrop_fade
+        );
+        corri(&mut m, &d, true, ActiveTab::Casa, 0.035);
+        assert_eq!(m.backdrop_fade, 1.0);
     }
 
     #[test]

@@ -232,22 +232,50 @@ mod tests {
     }
 
     #[test]
-    fn a_programs_icon_loads_off_the_drawing_thread() {
-        let windows = std::env::var("SystemRoot").unwrap();
-        let explorer = format!(r"exe:{windows}\explorer.exe");
-        assert_eq!(chiedi(&explorer), None, "not ready yet");
-        let end = Instant::now() + Duration::from_secs(30);
-        let icon = loop {
-            if let Some(icon) = chiedi(&explorer) {
-                break icon;
+    fn the_shell_gives_programs_their_icon_and_pictures_a_thumbnail() {
+        let picture =
+            std::env::temp_dir().join(format!("beekeeper-notch-icon-{}.png", std::process::id()));
+        let mut enc = png::Encoder::new(std::fs::File::create(&picture).unwrap(), 128, 64);
+        enc.set_color(png::ColorType::Rgb);
+        enc.write_header()
+            .unwrap()
+            .write_image_data(&[220, 20, 20].repeat(128 * 64))
+            .unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let keys = [
+            format!("exe:{}", exe.display()),
+            format!("file:{}", picture.display()),
+        ];
+        let mut got = [None, None];
+        for (key, icon) in keys.iter().zip(&mut got) {
+            // Asked for, then made on the worker thread (this program's may already be there for another test)
+            let mut answer = chiedi(key);
+            assert!(answer.is_none() || key.starts_with("exe:"), "{key}");
+            for _ in 0..200 {
+                if answer.is_some() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+                answer = chiedi(key);
             }
-            assert!(Instant::now() < end, "no answer from the shell");
-            std::thread::sleep(Duration::from_millis(50));
-        };
-        assert_eq!(
-            icon.map(|pixels| pixels.len()),
-            Some((DIM * DIM * 4) as usize)
+            *icon = answer.flatten();
+        }
+        let _ = std::fs::remove_file(&picture);
+        for (key, icon) in keys.iter().zip(&got) {
+            let icon = icon.as_ref().unwrap_or_else(|| panic!("no icon for {key}"));
+            assert_eq!(icon.len(), (DIM * DIM * 4) as usize, "{key}");
+        }
+        // The picture itself, kept in shape: red in the middle, clear above it
+        let thumbnail = got[1].as_ref().unwrap();
+        let at = |x: u32, y: u32| &thumbnail[((y * DIM + x) * 4) as usize..][..4];
+        assert!(
+            at(32, 32)[2] > 180 && at(32, 32)[0] < 80,
+            "{:?}",
+            at(32, 32)
         );
-        println!("notch seen T133: File Explorer's own icon, 64 px, loaded off the drawing thread");
+        assert_eq!(at(32, 4)[3], 0);
+        println!(
+            "notch seen T133: programs' shell icons and pictures' thumbnails, 64 px, made on a thread of their own"
+        );
     }
 }

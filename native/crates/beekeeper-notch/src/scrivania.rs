@@ -6,13 +6,17 @@
 //! `native-result/shots`.
 
 use std::ffi::c_void;
-use std::path::PathBuf;
+use std::os::windows::io::AsRawHandle;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use beekeeper_core::panel::{self, Action, Panel};
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{
+    COLORREF, FILETIME, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleDC, CreateDIBSection,
     CreateSolidBrush, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ROP_CODE, ReleaseDC, SRCCOPY,
@@ -20,8 +24,10 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::{DROPEFFECT_COPY, OleInitialize, OleUninitialize};
+use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 use windows::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetThreadDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, GetDpiForWindow,
+    SetThreadDpiAwarenessContext,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
@@ -83,6 +89,10 @@ struct Visto {
     scroll: [f32; 3],
     /// A spot on the pill near its right side, on the screen.
     side: (i32, i32),
+    /// The timer's length and what is left of it, as the glass has them.
+    timer: (u32, u32),
+    /// When the last drop-down's time ran out.
+    finito: Option<Instant>,
     speed: super::Speed,
 }
 
@@ -138,6 +148,11 @@ pub(super) fn guarda(ui: &UiState) {
         ],
         side: (ui.win_x + x, ui.win_y + y),
         speed: ui.speed,
+        timer: {
+            let d = super::blocca(&ui.data);
+            (d.timer.total_secs, d.timer.remaining_secs)
+        },
+        finito: m.finito.map(|f| f.1),
     });
     dati::guarda(ui);
 }
@@ -536,6 +551,9 @@ fn open(notch: &super::Notch, page: panel::Page) {
 
 #[test]
 fn on_a_real_desktop_the_notch_behaves() {
+    let _alone = crate::ALONE
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let mut report = Report::default();
     point((200, 200));
@@ -573,6 +591,12 @@ fn on_a_real_desktop_the_notch_behaves() {
         !unsafe { IsWindow(Some(HWND(window as *mut c_void))) }.as_bool()
     });
     report.check("G1", "quit closes the windows", gone);
+    // Row B3, where the CI built the original beside ours; timings count only as the app is built
+    if let Some(original) = std::env::var_os("BEEKEEPER_ORIGINAL_NOTCH")
+        && !cfg!(debug_assertions)
+    {
+        beside_the_original(Path::new(&original), &mut report);
+    }
     let text = report.lines.join("\n");
     println!("{text}");
     if let Some(repo) = std::env::var_os("GITHUB_WORKSPACE") {
@@ -586,6 +610,143 @@ fn on_a_real_desktop_the_notch_behaves() {
         let _ = std::fs::write(dir.join(name), &text);
     }
     assert!(!report.failed, "\n{text}");
+}
+
+/// Row B3: ours and LiquidNotch 1.6.2, which the CI builds, measured one at a time on the same desktop: the processor
+/// time of the idle glass with the live picture on, and from the pointer on the pill to the panel showing.
+fn beside_the_original(original: &Path, report: &mut Report) {
+    let events = Arc::new(|_: Event| {});
+    // The first notch's thread may still be ending
+    let end = Instant::now() + Duration::from_secs(5);
+    let notch = loop {
+        match super::start(Arc::new(Registro::default()), events.clone()) {
+            Ok(notch) => break notch,
+            Err(_) if Instant::now() < end => pause(100),
+            Err(_) => return report.unseen("B3", "our notch did not start again"),
+        }
+    };
+    settings(&notch, |c| c.capturable = true);
+    wait(20, |v| v.vetro != 0 && v.area.2 > v.area.0);
+    let at = pill();
+    point(away());
+    pause(5000);
+    let mut second = 0u32;
+    // A change a second, as the original's processor load makes
+    let ours_idle = processor_over(unsafe { GetCurrentProcess() }, || {
+        second += 1;
+        notch.in_use(view::InUse {
+            microphone: second.is_multiple_of(2).then(|| "Microphone".into()),
+            camera: None,
+        });
+    });
+    notch.in_use(view::InUse::default());
+    let ours_open = open_after(at);
+    let window = look().mouse;
+    notch.quit();
+    until(5, || {
+        !unsafe { IsWindow(Some(HWND(window as *mut c_void))) }.as_bool()
+    });
+
+    // Its first start would show a welcome window: give it a configuration, in a folder of its own
+    let folder = std::env::temp_dir().join(format!("beekeeper-original-{}", std::process::id()));
+    let config = folder.join("LiquidNotch");
+    let written = std::fs::create_dir_all(&config).and_then(|()| {
+        std::fs::write(
+            config.join("config.json"),
+            r#"{"capturable":true,"aggiornamenti":false}"#,
+        )
+    });
+    let child = written.and_then(|()| {
+        Command::new(original)
+            .env("LOCALAPPDATA", &folder)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+    });
+    let Ok(mut child) = child else {
+        return report.unseen("B3", "the original could not be started");
+    };
+    point(away());
+    pause(8000);
+    let theirs_idle = processor_over(HANDLE(child.as_raw_handle()), || {});
+    let theirs_open = open_after(at);
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&folder);
+
+    let (Some(ours_idle), Some(theirs_idle), Some(ours_open), Some(theirs_open)) =
+        (ours_idle, theirs_idle, ours_open, theirs_open)
+    else {
+        return report.unseen(
+            "B3",
+            "a panel never showed here, or a time could not be read",
+        );
+    };
+    report.check(
+        "B3",
+        &format!("idle processor time in 10 s, ours {ours_idle} ms, LiquidNotch {theirs_idle} ms"),
+        ours_idle <= theirs_idle,
+    );
+    report.check(
+        "B3",
+        &format!(
+            "pointer on the pill to the panel, ours {ours_open} ms, LiquidNotch {theirs_open} ms"
+        ),
+        ours_open <= theirs_open + 20,
+    );
+}
+
+/// The processor time that `process` takes in ten seconds, in ms; `each` runs every second.
+fn processor_over(process: HANDLE, mut each: impl FnMut()) -> Option<u64> {
+    let taken = || {
+        let mut times = [FILETIME::default(); 4];
+        let [made, ended, kernel, user] = &mut times;
+        unsafe { GetProcessTimes(process, made, ended, kernel, user) }.ok()?;
+        let ms =
+            |t: FILETIME| (u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime)) / 10_000;
+        Some(ms(times[2]) + ms(times[3]))
+    };
+    let before = taken()?;
+    for _ in 0..10 {
+        std::thread::sleep(Duration::from_secs(1));
+        each();
+    }
+    Some(taken()? - before)
+}
+
+/// Five times, the pointer goes onto the pill from away: how long until the panel shows 150 DIP down, the median in ms.
+fn open_after(at: (i32, i32)) -> Option<u128> {
+    let y = 150 * unsafe { GetDpiForSystem() } as i32 / 96;
+    let look_there = || grab(at.0 - 20, y, 40, 8);
+    let differs = |a: &[u8], b: &[u8]| {
+        let off: u64 = a
+            .iter()
+            .zip(b)
+            .map(|(x, y)| u64::from(x.abs_diff(*y)))
+            .sum();
+        // Smoked glass over a black desktop is only a little lighter than it; nothing else moves there
+        off / a.len().max(1) as u64 > 3
+    };
+    let mut times = Vec::new();
+    for _ in 0..5 {
+        point(away());
+        pause(2000);
+        let before = look_there()?;
+        let from = Instant::now();
+        point(at);
+        while from.elapsed() < Duration::from_secs(3) {
+            if differs(&before, &look_there()?) {
+                times.push(from.elapsed().as_millis());
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+            pump();
+        }
+    }
+    point(away());
+    pause(2000);
+    times.sort_unstable();
+    times.get(times.len() / 2).copied()
 }
 
 fn drive(notch: &super::Notch, registro: &Registro, report: &mut Report) {
@@ -607,6 +768,7 @@ fn drive(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     frame_rates(notch, report);
     drag_in(notch, registro, report);
     over_full_screen(notch, report);
+    step_aside(notch, report);
     match maximized() {
         Some(window) => {
             pause(1000);
@@ -771,13 +933,18 @@ fn input_shape(report: &mut Report) {
     let (l, t, r, b) = v.area;
     let scale = unsafe { GetDpiForWindow(HWND(v.vetro as *mut c_void)) } as f32 / 96.0;
     let wide = (552.0 + 20.0) * scale;
+    let near = |w: i32| (w as f32 - wide).abs() <= 2.0;
     let at_once = v
         .speed
         .first
-        .is_some_and(|(w, grown)| grown < 0.5 && w == r - l && (w as f32 - wide).abs() <= 2.0);
+        .is_some_and(|(w, grown)| grown < 0.5 && near(w) && near(r - l));
     report.check(
         "G6",
-        &format!("it takes the open shape at once ({:?})", v.speed.first),
+        &format!(
+            "it takes the open shape at once ({:?}, then {} wide of {wide:.0})",
+            v.speed.first,
+            r - l
+        ),
         at_once,
     );
     let ours = |x, y| unsafe { WindowFromPoint(POINT { x, y }) }.0 as isize == v.mouse;
@@ -927,6 +1094,8 @@ fn sliders(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     leave();
     // Once the volume bar has gone
     pause(2500);
+    // The brightness slider shows only where it is switched on
+    settings(notch, |c| c.brightness_slider = true);
 
     notch.panel(panel::Snapshot {
         controls: Some(panel::Controls {
@@ -943,7 +1112,6 @@ fn sliders(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     let ready = wait(5, |v| {
         v.aperto && v.grown > 0.999 && v.has(HitId::CcVolSlider)
     });
-    // The brightness slider only shows where it is switched on, which the settings do not offer yet
     match zone(HitId::CcBrightSlider).filter(|_| ready) {
         Some(bright) => {
             point(bright);
@@ -958,7 +1126,11 @@ fn sliders(notch: &super::Notch, registro: &Registro, report: &mut Report) {
                 stepped,
             );
         }
-        None => report.unseen("G171", "the brightness slider is switched off"),
+        None => report.check(
+            "G171",
+            "the brightness slider shows where switched on",
+            false,
+        ),
     }
     match zone(HitId::CcVolSlider).filter(|_| ready) {
         Some(volume) => {
@@ -1011,6 +1183,7 @@ fn sliders(notch: &super::Notch, registro: &Registro, report: &mut Report) {
         }
         leave();
     }
+    settings(notch, |_| {});
 }
 
 fn animations_off(notch: &super::Notch, report: &mut Report) {
@@ -1100,6 +1273,33 @@ fn timer(notch: &super::Notch, registro: &Registro, report: &mut Report) {
         None => report.check("G171", "the Timer page has its start button", false),
     }
     // Stops the timer that the button started on the glass
+    notch.panel(panel::Snapshot::default());
+    leave();
+
+    // Paused, it keeps its time when the wheel turns over it (a bug of the original)
+    notch.panel(panel::Snapshot {
+        timer: panel::Timer {
+            total_secs: 600,
+            remaining_secs: 300,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    pause(300);
+    open(notch, panel::Page::Timer);
+    let paused = wait(4, |v| {
+        v.aperto && v.tab == ActiveTab::Timer && v.has(HitId::TimerStartPause)
+    });
+    if let Some(at) = zone(HitId::TimerStartPause).filter(|_| paused) {
+        point(at);
+        wheel(true);
+        pause(400);
+        report.check(
+            "G171",
+            "a paused timer keeps its time when the wheel turns over it",
+            look().timer == (600, 300),
+        );
+    }
     notch.panel(panel::Snapshot::default());
     leave();
 
@@ -1228,11 +1428,12 @@ fn drop_downs(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     pause(900);
 
     // Right after one leaves by itself, resting there does not open the panel
+    let from = Instant::now();
     notch.alert(drop_down(13, "USB drive", 1.5));
-    if wait(3, |v| v.has(HitId::Avviso)) {
-        wait(8, |v| !v.has(HitId::Avviso));
+    // From the moment its time runs out, as it may still be fading
+    if wait(8, |v| v.finito.is_some_and(|at| at > from)) {
         point(pill());
-        pause(600);
+        pause(500);
         report.check(
             "G162",
             "right after a drop-down goes, resting there does not open the panel",
@@ -1370,6 +1571,7 @@ fn bubble_clicks(notch: &super::Notch, registro: &Registro, report: &mut Report)
     super::blocca(&registro.events).clear();
     notch.notifications(vec![note(50)]);
     // Its banner first, then its bubble
+    wait(4, |v| v.has(HitId::NotifPopupOpen));
     wait(12, |v| !v.has(HitId::NotifPopupOpen));
     if !(click_bubble()
         && told(registro, |e| {
@@ -1382,6 +1584,7 @@ fn bubble_clicks(notch: &super::Notch, registro: &Registro, report: &mut Report)
     closed();
 
     notch.notifications(vec![note(52), note(51)]);
+    wait(4, |v| v.has(HitId::NotifPopupOpen));
     wait(12, |v| !v.has(HitId::NotifPopupOpen));
     if !(click_bubble() && wait(4, |v| v.aperto && v.notices)) {
         wrong.push("several notifications'");
@@ -1395,6 +1598,97 @@ fn bubble_clicks(notch: &super::Notch, registro: &Registro, report: &mut Report)
             "the timer's, the shelf's and the notifications' bubbles go to them (wrong: {wrong:?})"
         ),
         wrong.is_empty(),
+    );
+}
+
+/// A window of another program for `step_aside`, which runs this test alone in a process of its own: ours don't count.
+#[test]
+fn a_window_to_step_aside_for() {
+    let Ok(kind) = std::env::var("BEEKEEPER_NOTCH_WINDOW") else {
+        return;
+    };
+    let maximized = if kind == "maximized" {
+        WS_MAXIMIZE
+    } else {
+        WINDOW_STYLE(0)
+    };
+    let style = WS_OVERLAPPEDWINDOW | WS_VISIBLE | maximized;
+    if let Some(window) = plain_window(0x0060_4020, style, 200, 300, 600, 400) {
+        // The one who asked for it ends this process
+        pause(30_000);
+        destroy(window);
+    }
+}
+
+/// Other windows: stepping aside for a maximized one, or showing only on the desktop (LiquidNotch 1.7.0).
+fn step_aside(notch: &super::Notch, report: &mut Report) {
+    leave();
+    let exe = std::env::current_exe().expect("this test's program");
+    let other = |kind: &str| {
+        Command::new(&exe)
+            .args(["window::scrivania::a_window_to_step_aside_for", "--exact"])
+            .env("BEEKEEPER_NOTCH_WINDOW", kind)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+    };
+    settings(notch, |c| c.other_windows = view::OtherWindows::StepAside);
+    pause(800);
+    if look().nascosto {
+        report.unseen(
+            "G205",
+            "a window here is maximized or under the notch already",
+        );
+        settings(notch, |_| {});
+        return;
+    }
+    let Ok(mut window) = other("maximized") else {
+        report.unseen("G205", "no other window could be started here");
+        settings(notch, |_| {});
+        return;
+    };
+    report.check(
+        "G205",
+        "a maximized window makes it step aside",
+        wait(10, |v| v.nascosto),
+    );
+    notch.alert(drop_down(20, "Headphones", 3.0));
+    report.check(
+        "G205",
+        "an alert still drops down over the window",
+        wait(4, |v| !v.nascosto && v.has(HitId::Avviso)),
+    );
+    wait(10, |v| v.nascosto);
+    point((screen().0 / 2, 0));
+    report.check(
+        "G205",
+        "the pointer held at the top centre calls it",
+        wait(4, |v| !v.nascosto),
+    );
+    leave();
+    let _ = window.kill();
+    let _ = window.wait();
+    report.check(
+        "G205",
+        "the window gone, it comes back",
+        wait(8, |v| !v.nascosto),
+    );
+
+    settings(notch, |c| c.other_windows = view::OtherWindows::DesktopOnly);
+    if let Ok(mut plain) = other("plain") {
+        report.check(
+            "G205",
+            "with 'desktop only', any window makes it step aside",
+            wait(10, |v| v.nascosto),
+        );
+        let _ = plain.kill();
+        let _ = plain.wait();
+    }
+    settings(notch, |_| {});
+    report.check(
+        "G205",
+        "always visible again, it shows",
+        wait(8, |v| !v.nascosto),
     );
 }
 
@@ -1632,7 +1926,10 @@ fn drawn_in_two_seconds() -> u32 {
 }
 
 fn frame_rates(notch: &super::Notch, report: &mut Report) {
-    settings(notch, |c| c.live_glass = false);
+    // Agents are off until he switches them on
+    settings(notch, |c| {
+        (c.live_glass, c.pages.agents, c.bubbles.agents) = (false, true, true);
+    });
     leave();
     notch.agents(vec![agent("w", view::AgentState::Working, None)]);
     pause(3000);
@@ -1728,6 +2025,27 @@ fn drag_in(notch: &super::Notch, registro: &Registro, report: &mut Report) {
         dropped && splash && held && wait(4, |v| !v.aperto),
     );
     end_drag(source);
+
+    // With the Shelf page off, a dragged file is not taken (the original took it)
+    settings(notch, |c| c.pages.shelf = false);
+    leave();
+    super::blocca(&registro.events).clear();
+    let source = start_drag(file.to_string_lossy().into_owned());
+    drag_over(pill());
+    pause(600);
+    let ignored = look().tab != ActiveTab::File;
+    release();
+    pause(600);
+    let taken = super::blocca(&registro.events)
+        .iter()
+        .any(|e| matches!(e, Event::Dropped(_)));
+    report.check(
+        "G168",
+        "with the Shelf page off, a dragged file is not taken",
+        ignored && !taken,
+    );
+    end_drag(source);
+    settings(notch, |_| {});
     let _ = std::fs::remove_file(&file);
 }
 

@@ -23,7 +23,9 @@ use windows::Win32::Graphics::Gdi::{
     MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MONITORINFOEXW, MonitorFromRect, MonitorFromWindow,
     PAINTSTRUCT, SetWindowRgn,
 };
-use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
+use windows::Win32::System::LibraryLoader::{
+    GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+};
 use windows::Win32::System::Ole::{OleUninitialize, RevokeDragDrop};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::Threading::{
@@ -41,15 +43,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
     DispatchMessageW, GWL_STYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetMessagePos,
     GetMessageW, GetWindowLongW, GetWindowRect, HWND_TOPMOST, IDC_ARROW, IsIconic, IsWindow,
-    IsWindowVisible, IsZoomed, LWA_ALPHA, LoadCursorW, MF_CHECKED, MF_SEPARATOR, MF_STRING, MSG,
-    PostMessageW, PostQuitMessage, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetLayeredWindowAttributes,
-    SetTimer, SetWindowPos, ShowWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenu, TranslateMessage, WM_APP, WM_CAPTURECHANGED, WM_CHAR, WM_CLOSE, WM_DESTROY,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_CAPTION,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
-    WS_VISIBLE,
+    IsWindowVisible, IsZoomed, KillTimer, LWA_ALPHA, LoadCursorW, MF_CHECKED, MF_SEPARATOR,
+    MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
+    SetLayeredWindowAttributes, SetTimer, SetWindowPos, ShowWindow, TPM_NONOTIFY, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CAPTURECHANGED, WM_CHAR,
+    WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_KEYDOWN, WM_KILLFOCUS,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_PAINT, WM_RBUTTONUP,
+    WM_TIMER, WNDCLASSW, WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
 };
 use windows::core::{PCWSTR, s, w};
 
@@ -80,6 +82,8 @@ const WM_SCRIVI: u32 = WM_APP + 8;
 const WM_ALTERNA: u32 = WM_APP + 9;
 
 const TIMER_TICK: usize = 2;
+/// Only while the pointer pushes the top edge: a click is shorter than a tick and would not be seen.
+const TIMER_BORDO: usize = 3;
 /// Frames in a row that failed, about five seconds: the app hears that the glass is broken.
 const ROTTO: u32 = 300;
 
@@ -325,6 +329,11 @@ impl Notch {
         self.metti(|d| crate::feed::in_use(d, in_use));
     }
 
+    /// A newer version of the app, when there is one: the panel's gear gets a dot.
+    pub fn update(&self, version: Option<String>) {
+        self.metti(|d| crate::feed::update(d, version));
+    }
+
     /// Opens the panel at `page`, or at its first.
     pub fn open(&self, page: Option<view::Page>) {
         let n = page
@@ -457,6 +466,10 @@ struct UiState {
     user_hidden: bool,
     /// Something full screen is in front: only alerts come down.
     in_gioco: bool,
+    /// Not a game: stepped aside for a window, as the settings ask.
+    via: bool,
+    /// There is a window to step aside for, and for how many looks it has seemed otherwise.
+    ingombro: (bool, u8),
     chiamato: Option<Chiamato>,
     /// Ticks pushing against the top edge; `u8::MAX`: just sent away, it has to leave first.
     spinge: u8,
@@ -582,6 +595,7 @@ fn corri(shared: Arc<Shared>, pronta: SyncSender<std::io::Result<()>>) {
     let eventi = shared.events.clone();
     if let Err(errore) = crea(shared, hwnd, vetro) {
         eprintln!("The notch could not be drawn: {errore}");
+        beekeeper_core::panel::log::why("glass", &format!("it could not be drawn: {errore}"));
         eventi(Event::Broken);
         return;
     }
@@ -659,6 +673,8 @@ fn crea(shared: Arc<Shared>, hwnd: HWND, vetro: HWND) -> windows::core::Result<(
         expanded_hover: false,
         user_hidden: false,
         in_gioco: false,
+        via: false,
+        ingombro: (false, 0),
         chiamato: None,
         spinge: 0,
         fullscreen_hidden: false,
@@ -845,6 +861,16 @@ fn messaggio(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         }
         WM_TIMER if wparam.0 == TIMER_TICK => {
             con_ui(UiState::occhiata);
+        }
+        WM_TIMER if wparam.0 == TIMER_BORDO => {
+            con_ui(|ui| {
+                if (1..u8::MAX).contains(&ui.spinge) && schermi::preme() {
+                    ui.spinge = u8::MAX;
+                }
+                if !(1..u8::MAX).contains(&ui.spinge) {
+                    let _ = unsafe { KillTimer(Some(ui.hwnd), TIMER_BORDO) };
+                }
+            });
         }
         WM_SCRIVI => scrivi(hwnd, wparam.0 == 0),
         WM_KILLFOCUS => {
@@ -1106,7 +1132,8 @@ type Attendi = unsafe extern "system" fn(u32, *const HANDLE, u32) -> u32;
 /// `DCompositionWaitForCompositorClock` is only on Windows 11: looked up by hand, or Windows 10 would not start.
 fn orologio_del_compositore() -> Option<Attendi> {
     unsafe {
-        let dcomp = LoadLibraryW(w!("dcomp.dll")).ok()?;
+        // From System32 only: a DLL beside the app is not ours to run
+        let dcomp = LoadLibraryExW(w!("dcomp.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
         let f = GetProcAddress(dcomp, s!("DCompositionWaitForCompositorClock"))?;
         Some(std::mem::transmute::<
             unsafe extern "system" fn() -> isize,
@@ -1188,8 +1215,14 @@ impl UiState {
     /// Shows or hides the windows as the state asks.
     fn aggiorna_visibilita(&mut self) {
         let visibile = !self.nascosto();
-        // An alert over a game shows, but the clicks stay the game's
-        let clic = !(self.in_gioco && self.gioco());
+        // An alert over a game shows, but the clicks stay the game's; rising out of a window's way they are the window's
+        // at once
+        let clic = !(self.in_gioco
+            && if self.via {
+                self.motion.hud_remaining <= 0.0
+            } else {
+                self.gioco()
+            });
         if visibile == self.visibile {
             if visibile && clic != self.clic {
                 self.clic = clic;
@@ -1372,6 +1405,7 @@ impl UiState {
             #[cfg(test)]
             self.speed.drew(drawing.elapsed(), self.motion.expand_t.pos);
             if self.renderer.guasti == ROTTO {
+                beekeeper_core::panel::log::why("glass", "it stopped drawing, so the bar is used");
                 self.evento(Event::Broken);
             }
             self.last_present = now;
@@ -1396,7 +1430,9 @@ impl UiState {
         self.lento = if pending || self.cursor_inside || svelto {
             0
         } else {
-            self.motion.da_saltare(&snapshot).max(self.in_gioco as u8)
+            self.motion
+                .da_saltare(&snapshot)
+                .max((self.in_gioco && !self.via) as u8)
         };
         if crate::RISPARMIA.load(Ordering::Relaxed) {
             self.lento = self.lento.max(animation::passo_risparmio());
@@ -2883,7 +2919,7 @@ impl UiState {
         if sposta {
             self.riposiziona();
         }
-        ridisegna |= self.schermo_intero(config.hide_in_fullscreen);
+        ridisegna |= self.schermo_intero(config.hide_in_fullscreen, config.finestre);
         // Windows sometimes leaves the excluded window black in captures (after a game): the backdrop asks for a reset
         let (disponibile, reset) = {
             let g = blocca(&self.data);
@@ -2927,11 +2963,12 @@ impl UiState {
         }
     }
 
-    /// Out of the way of something full screen, unless the voice or a push at the top edge calls it. True when the
-    /// full screen state changed.
-    fn schermo_intero(&mut self, nascondi: bool) -> bool {
+    /// Out of the way of something full screen, and of windows if the settings ask, unless the voice or a push at the
+    /// top edge calls it. True when that state changed.
+    fn schermo_intero(&mut self, nascondi: bool, finestre: view::OtherWindows) -> bool {
         let qui = sul_nostro_schermo(self.vetro);
-        let mut davanti = nascondi && is_foreground_fullscreen(self.hwnd) && qui;
+        let intero = is_foreground_fullscreen(self.hwnd) && qui;
+        let mut davanti = nascondi && intero;
         if davanti {
             self.coperto = Some(unsafe { GetForegroundWindow() });
         } else if nascondi && !qui && self.coperto.is_some_and(|w| copre_ancora(w, self.vetro)) {
@@ -2940,41 +2977,52 @@ impl UiState {
         } else {
             self.coperto = None;
         }
-        if self.voce && davanti && self.chiamato.is_none() {
+        // Something full screen is not a window to step aside for: the rule above is for it
+        let quando = if intero || davanti {
+            view::OtherWindows::Visible
+        } else {
+            finestre
+        };
+        let via = self.guarda_finestre(quando) && !davanti;
+        if self.voce && (davanti || via) && self.chiamato.is_none() {
             self.chiamato = Some(Chiamato::default());
         }
         if self.chiamato.is_some() {
-            if !davanti && unsafe { GetForegroundWindow() } != self.hwnd {
+            if !davanti && !via && unsafe { GetForegroundWindow() } != self.hwnd {
                 self.chiamato = None;
             } else if self.finito_di_usare() {
                 self.torna_su();
             }
         }
-        let fs = davanti && self.chiamato.is_none();
-        // A push at the top edge does not call it over a game
+        // For a window there is no hurry: whoever is using it finishes first
+        let libero = self.in_gioco || !self.cursor_inside && !self.is_expanded(false);
+        let fs = self.chiamato.is_none() && (davanti || via && libero);
+        let era_via = std::mem::replace(&mut self.via, via);
+        self.motion.via = via;
+        // A push at the top edge calls it from behind a window; from behind something full screen if the settings
+        // allow it, and never over a game
         let chiamabile = fs
             && self.in_gioco
             && !self.user_hidden
-            && !self.gioco()
-            && blocca(&self.data).config.chiama_dal_bordo;
-        self.spinge = match self.spinge {
+            && (via || !self.gioco() && blocca(&self.data).config.chiama_dal_bordo);
+        let prima = self.spinge;
+        self.spinge = match prima {
             _ if !chiamabile || !schermi::lo_chiama() => 0,
-            u8::MAX => u8::MAX,
+            n if n == u8::MAX || schermi::preme() => u8::MAX,
             n => n + 1,
         };
-        if fs != self.in_gioco {
-            (self.in_gioco, self.fullscreen_hidden) = (fs, fs);
-            self.motion.cambia_gioco(fs);
-            if fs {
-                (self.hover_dwell_since, self.leave_grace_since) = (None, None);
-                (self.cursor_inside, self.expanded_hover, self.hovered_hit) = (false, false, None);
-            }
+        if prima == 0 && self.spinge == 1 {
+            unsafe { SetTimer(Some(self.hwnd), TIMER_BORDO, 25, None) };
+        }
+        if fs != self.in_gioco || fs && via != era_via {
+            self.fs_cambiato(fs, via, era_via);
             return true;
         }
         if (3..u8::MAX).contains(&self.spinge) {
             self.vieni();
         } else if self.in_gioco && self.fullscreen_hidden && !self.user_hidden {
             // Behind it: only an alert brings it down
+            self.motion.passa(0.18);
             let novita = self.motion.novita(&blocca(&self.data));
             if novita {
                 self.motion.reset_clock();
@@ -2987,6 +3035,42 @@ impl UiState {
             self.fullscreen_hidden = true;
         }
         false
+    }
+
+    /// Goes out of the way, comes back, or goes from behind one thing to another.
+    fn fs_cambiato(&mut self, fs: bool, via: bool, era_via: bool) {
+        if fs && via {
+            // Seen rising; the window goes once it is up
+            self.in_gioco = true;
+            self.motion.da_parte();
+        } else if !fs && era_via {
+            (self.in_gioco, self.fullscreen_hidden) = (false, false);
+            self.motion.scendi();
+            self.motion.reset_clock();
+            if !self.user_hidden {
+                // Drawn before it shows, or the last picture of before flashes
+                self.tick_and_present();
+            }
+        } else {
+            (self.in_gioco, self.fullscreen_hidden) = (fs, fs);
+            self.motion.cambia_gioco(fs);
+        }
+        if fs {
+            (self.hover_dwell_since, self.leave_grace_since) = (None, None);
+            (self.cursor_inside, self.expanded_hover, self.hovered_hit) = (false, false, None);
+        }
+        self.ensure_anim_timer();
+    }
+
+    /// Is there a window to step aside for? Two looks alike: while one opens or maximizes the answer comes and goes.
+    fn guarda_finestre(&mut self, quando: view::OtherWindows) -> bool {
+        let (era, conta) = self.ingombro;
+        self.ingombro = match schermi::ingombro(quando) {
+            ora if ora == era => (era, 0),
+            ora if conta >= 1 => (ora, 0),
+            _ => (era, conta + 1),
+        };
+        self.ingombro.0
     }
 
     /// Out of hiding to be used, even over something full screen; it goes back when no one uses it.
@@ -3122,10 +3206,10 @@ impl UiState {
     }
 
     /// No capture while hidden, over something full screen that only an alert came over, or called over a game: the
-    /// glass turns dark and costs no frames there.
+    /// glass turns dark and costs no frames there. Behind a mere window it stays live.
     fn sync_backdrop(&mut self) {
-        let attivo =
-            !self.nascosto() && !self.in_gioco && !(self.chiamato.is_some() && self.gioco());
+        let attivo = !self.nascosto()
+            && (self.via || !self.in_gioco && !(self.chiamato.is_some() && self.gioco()));
         if self.sfondo.is_some() && attivo != self.sfondo_attivo {
             self.sfondo_attivo = attivo;
             self.manda_sfondo(BackdropCommand::Active(attivo));

@@ -7,17 +7,25 @@ use windows::Win32::Devices::Display::{
     DISPLAYCONFIG_TARGET_DEVICE_NAME, DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes,
     QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
 };
-use windows::Win32::Foundation::{LPARAM, POINT, RECT, TRUE};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, TRUE};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute,
+};
 use windows::Win32::Graphics::Gdi::{
     DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplayMonitors, EnumDisplaySettingsW, GetMonitorInfoW,
-    HDC, HMONITOR, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MONITORINFOEXW, MonitorFromPoint,
+    HDC, HMONITOR, MONITOR_DEFAULTTONULL, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MONITORINFOEXW,
+    MonitorFromPoint, MonitorFromWindow,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CURSOR_SHOWING, CURSORINFO, GetClipCursor, GetCursorInfo, GetCursorPos,
+    CURSOR_SHOWING, CURSORINFO, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetClipCursor,
+    GetCursorInfo, GetCursorPos, GetWindowLongW, GetWindowTextLengthW, GetWindowThreadProcessId,
+    IsIconic, IsWindowVisible, IsZoomed, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use windows::core::{BOOL, PCWSTR};
+
+use crate::view::OtherWindows;
 
 /// Nelle impostazioni: vuoto = principale, questo = segue il mouse, altrimenti il nome che Windows dà allo schermo.
 pub const MOUSE: &str = "mouse";
@@ -210,7 +218,7 @@ pub fn lo_cerca() -> bool {
     }
 }
 
-/// Il mouse spinge contro il bordo, dove starebbe il notch, e non sta trascinando niente. Se il puntatore è nascosto non lo sta usando nessuno.
+/// Il mouse spinge contro il bordo, dove starebbe il notch. Se il puntatore è nascosto non lo sta usando nessuno.
 pub fn lo_chiama() -> bool {
     let mut c = CURSORINFO {
         cbSize: std::mem::size_of::<CURSORINFO>() as u32,
@@ -221,16 +229,111 @@ pub fn lo_chiama() -> bool {
         ..Default::default()
     };
     unsafe {
-        let premuto = [VK_LBUTTON, VK_RBUTTON]
-            .iter()
-            .any(|t| GetAsyncKeyState(t.0 as i32) < 0);
-        !premuto
-            && GetCursorInfo(&mut c).is_ok()
+        GetCursorInfo(&mut c).is_ok()
             && c.flags.0 & CURSOR_SHOWING.0 != 0
             && GetMonitorInfoW(attuale(), &mut i).as_bool()
             && c.ptScreenPos.y < i.rcMonitor.top + 3
             && al_posto_del_notch(c.ptScreenPos, i.rcMonitor, dpi_attuale())
     }
+}
+
+/// A mouse button is held: at the edge for a tab or to move a window, not for the notch.
+pub fn preme() -> bool {
+    [VK_LBUTTON, VK_RBUTTON]
+        .iter()
+        .any(|t| unsafe { GetAsyncKeyState(t.0 as i32) } < 0)
+}
+
+fn dal_desktop<T: Default>(h: HWND, cosa: DWMWINDOWATTRIBUTE) -> Option<T> {
+    let mut v = T::default();
+    let size = std::mem::size_of::<T>() as u32;
+    unsafe { DwmGetWindowAttribute(h, cosa, std::ptr::from_mut(&mut v).cast(), size).ok()? };
+    Some(v)
+}
+
+/// Is there a window on the notch's monitor to step aside for? Ours don't count, nor the taskbar and the system's own
+/// surfaces (LiquidNotch 1.7.0, src/schermi.rs).
+pub fn ingombro(quando: OtherWindows) -> bool {
+    struct Cerca {
+        quando: OtherWindows,
+        schermo: HMONITOR,
+        info: MONITORINFO,
+        dpi: u32,
+        trovata: bool,
+    }
+    unsafe extern "system" fn ognuna(h: HWND, l: LPARAM) -> BOOL {
+        // SAFETY: `l` is the search of the call below, which outlives the enumeration.
+        let c = unsafe { &mut *(l.0 as *mut Cerca) };
+        unsafe {
+            // Tool windows, drawings on top of the screen and those that never take the focus are nobody's windows
+            let strana = GetWindowLongW(h, GWL_EXSTYLE) as u32
+                & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE).0
+                != 0;
+            if !IsWindowVisible(h).as_bool()
+                || IsIconic(h).as_bool()
+                || strana
+                || MonitorFromWindow(h, MONITOR_DEFAULTTONULL) != c.schermo
+            {
+                return TRUE;
+            }
+            let mut pid = 0;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            let mut classe = [0u16; 64];
+            let n = GetClassNameW(h, &mut classe).max(0) as usize;
+            let di_windows = matches!(
+                String::from_utf16_lossy(&classe[..n]).as_str(),
+                "Progman" | "WorkerW" | "Shell_TrayWnd" | "XamlExplorerHostIslandWindow"
+            );
+            if pid == std::process::id() || GetWindowTextLengthW(h) == 0 || di_windows {
+                return TRUE;
+            }
+            // Suspended apps and those of another virtual desktop count as open, but are not seen
+            if dal_desktop::<u32>(h, DWMWA_CLOAKED).unwrap_or(0) != 0 {
+                return TRUE;
+            }
+            let Some(q) = dal_desktop::<RECT>(h, DWMWA_EXTENDED_FRAME_BOUNDS) else {
+                return TRUE;
+            };
+            c.trovata = match c.quando {
+                OtherWindows::Visible => false,
+                OtherWindows::StepAside => {
+                    IsZoomed(h).as_bool() || gli_arriva_sotto(q, c.info.rcWork, c.dpi)
+                }
+                OtherWindows::DesktopOnly => q.right - q.left > 60 && q.bottom - q.top > 60,
+            };
+        }
+        BOOL::from(!c.trovata)
+    }
+    if quando == OtherWindows::Visible {
+        return false;
+    }
+    let mut c = Cerca {
+        quando,
+        schermo: attuale(),
+        info: MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        },
+        dpi: dpi_attuale(),
+        trovata: false,
+    };
+    unsafe {
+        if GetMonitorInfoW(c.schermo, &mut c.info).as_bool() {
+            // Stopping early is an error for Windows
+            let _ = EnumWindows(Some(ognuna), LPARAM(std::ptr::from_mut(&mut c) as isize));
+        }
+    }
+    c.trovata
+}
+
+/// Snapped beside or resting at the top: its edge is where the notch is.
+fn gli_arriva_sotto(q: RECT, lavoro: RECT, dpi: u32) -> bool {
+    let k = |v: i32| v * dpi as i32 / 96;
+    let mezzo = (lavoro.left + lavoro.right) / 2;
+    q.top <= lavoro.top + k(4)
+        && q.bottom - q.top > k(200)
+        && q.left < mezzo + k(90)
+        && q.right > mezzo - k(90)
 }
 
 /// Un gioco si tiene il puntatore: nascosto, o chiuso in una zona da cui al notch non si arriva.
@@ -370,6 +473,44 @@ mod tests {
         };
         assert!(z(0, 0, 2560, 1440) && z(-1920, 0, 2560, 1440));
         assert!(!z(1279, 719, 1281, 721) && !z(0, 30, 2560, 1440) && !z(0, 0, 800, 600));
+    }
+
+    #[test]
+    fn si_scansa_solo_se_una_finestra_gli_arriva_sotto() {
+        let lavoro = RECT {
+            left: 0,
+            top: 0,
+            right: 2560,
+            bottom: 1400,
+        };
+        let si = |left, top, right, bottom| {
+            let q = RECT {
+                left,
+                top,
+                right,
+                bottom,
+            };
+            gli_arriva_sotto(q, lavoro, 96)
+        };
+        assert!(
+            si(0, 0, 1280, 1400) && si(1280, 0, 2560, 1400),
+            "snapped halves"
+        );
+        assert!(
+            !si(0, 0, 853, 1400) && !si(1707, 0, 2560, 1400),
+            "thirds leave room"
+        );
+        assert!(!si(600, 40, 1900, 900) && !si(1000, 0, 1500, 40));
+        // With the taskbar at the top, windows start below it
+        let sotto = RECT { top: 48, ..lavoro };
+        let q = RECT {
+            left: 0,
+            top: 48,
+            right: 1280,
+            bottom: 1440,
+        };
+        assert!(gli_arriva_sotto(q, sotto, 96));
+        assert!(!ingombro(OtherWindows::Visible));
     }
 
     #[test]
