@@ -260,6 +260,8 @@ struct Worker<S> {
     by_memory: bool,
     /// The notices shown so far.
     notices: u64,
+    /// Quiet and Stay awake: as the settings last had them, and as the switches were at that look.
+    kept_switches: Option<((bool, bool), (bool, bool))>,
 }
 
 impl<S: Fn(Snapshot)> Worker<S> {
@@ -278,6 +280,7 @@ impl<S: Fn(Snapshot)> Worker<S> {
             changed: true,
             by_memory: false,
             notices: 0,
+            kept_switches: None,
         }
     }
 
@@ -332,6 +335,7 @@ impl<S: Fn(Snapshot)> Worker<S> {
     fn look(&mut self) -> Duration {
         if due(&mut self.looked.settings, SETTINGS_EVERY) {
             self.settings = self.app.state::<Shell>().settings();
+            self.keep_switches();
         }
         let mut wait = IDLE;
         self.media();
@@ -344,6 +348,45 @@ impl<S: Fn(Snapshot)> Worker<S> {
             (self.show)(self.snapshot.clone());
         }
         wait
+    }
+
+    /// Quiet and Stay awake stay across restarts: a change in the settings moves the switch, and a switch moved by a
+    /// click or by voice is saved.
+    fn keep_switches(&mut self) {
+        let notch = &self.settings["notch"];
+        let (Some(quiet), Some(awake)) = (notch["quiet"].as_bool(), notch["stayAwake"].as_bool())
+        else {
+            return;
+        };
+        let switches = quiet::switches();
+        let before = self.kept_switches;
+        if before.is_none_or(|((saved, _), _)| saved != quiet) {
+            switches.set_do_not_disturb(quiet);
+        }
+        if before.is_none_or(|((_, saved), _)| saved != awake) {
+            let _ = switches.set_stay_awake(awake);
+        }
+        let live = (switches.do_not_disturb(), switches.stay_awake());
+        let mut saved = (quiet, awake);
+        if let Some(((was_quiet, was_awake), seen)) = before {
+            // Moved since the last look, by a click or by voice, and not by the settings just now.
+            let mut patch = serde_json::Map::new();
+            if quiet == was_quiet && live.0 != seen.0 {
+                patch.insert("quiet".into(), live.0.into());
+                saved.0 = live.0;
+            }
+            if awake == was_awake && live.1 != seen.1 {
+                patch.insert("stayAwake".into(), live.1.into());
+                saved.1 = live.1;
+            }
+            if !patch.is_empty()
+                && let Err(error) =
+                    shell::change_settings(&self.app, SETTINGS, &json!({ "notch": patch }))
+            {
+                eprintln!("The notch's switches could not be saved: {error}");
+            }
+        }
+        self.kept_switches = Some((saved, live));
     }
 
     fn media(&mut self) {
