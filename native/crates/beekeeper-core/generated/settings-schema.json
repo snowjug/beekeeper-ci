@@ -1255,7 +1255,7 @@
           "type": "boolean"
         },
         "alertBattery": {
-          "default": true,
+          "default": false,
           "type": "boolean"
         },
         "alertKeys": {

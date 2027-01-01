@@ -200,7 +200,6 @@ describe('the settings that stand for a file that cannot be read', () => {
     'notch.alertDownloads',
     'notch.alertPrivacy',
     'notch.alertScreenshots',
-    'notch.alertBattery',
     'notch.playtime',
     'notch.notificationBanners',
     'notch.copyText',

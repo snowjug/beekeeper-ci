@@ -65,7 +65,8 @@ export const NotchSchema = z.object({
   alertDownloads: z.boolean().default(true),
   alertPrivacy: z.boolean().default(true),
   alertScreenshots: z.boolean().default(true),
-  alertBattery: z.boolean().default(true),
+  /** Off by default, as LiquidNotch has it. */
+  alertBattery: z.boolean().default(false),
   /** The microphone's mute and Caps Lock. */
   alertKeys: z.boolean().default(true),
   /** "Welcome back" when the PC is unlocked. */
