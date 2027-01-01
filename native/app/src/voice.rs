@@ -15,6 +15,7 @@ use crate::cloud;
 use crate::desk::Desk;
 use crate::latency;
 use crate::listen::{self, Heard, Mode, Session};
+use crate::notch;
 use crate::shell::{self, ASSISTANT, Shell};
 
 /// The listening under way: its number, what ends its getting ready early, and the feed of one that the page is the
@@ -85,6 +86,9 @@ pub fn listen(app: &AppHandle, mode: &str, audio: &Value) -> Result<Value, Strin
             && !shown_words.swap(true, Ordering::Relaxed)
         {
             latency::reached("words");
+        }
+        if let Heard::Level(level) = &heard {
+            notch::level(*level);
         }
         if let Some(mut said) = payload(heard) {
             said["session"] = session.into();

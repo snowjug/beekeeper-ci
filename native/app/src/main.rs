@@ -18,6 +18,7 @@ mod latency;
 mod listen;
 mod microphone;
 mod models;
+mod notch;
 mod onboarding;
 mod pins;
 mod preferences;
