@@ -23,12 +23,14 @@ const ON_EDGE =
 /** Words that are food, programming and music too: a browser's only with something done to them ("clear cache"). */
 const ALSO_OTHER = String.raw`(?:cache|cookies|javascript|tabs?)`;
 const DONE_TO_THEM = String.raw`(?:clear(?:ing)?|delet(?:e|ing)|enabl(?:e|ing)|disabl(?:e|ing)|block(?:ing)?|allow(?:ing)?|turn(?:ing)?\s+(?:on|off)|manag(?:e|ing)|view(?:ing)?|see|reset(?:ting)?|remov(?:e|ing)|restor(?:e|ing)|reopen(?:ing)?|stored)`;
+/** What is done to tabs, cookies or JavaScript only in a browser ("pin tabs", "export cookies", "inspect javascript"), and how many tabs one takes. */
+const BROWSER_DEEDS = String.raw`(?:un)?pin(?:n(?:ed|ing))?\b.*\btabs?|tabs?\b.*\b(?:un)?pinn(?:ed|ing)|(?:(?:un)?mut(?:e|ed|ing)|(?:group|sync)(?:ed|ing)?)\b.*\btabs?|(?:ex|im)port(?:ed|ing)?\b.*\b(?:cookies|tabs?)|(?:inspect|debug)(?:g?ing)?\b.*\bjavascript|(?:max(?:imum)?|number|limit)\s+(?:(?:number|limit)\s+)?(?:(?:of|on)\s+)?(?:open\s+)?tabs?|tabs?\s+limit|too\s+many\s+(?:open\s+)?tabs?`;
 /**
  * What a browser does or has, which makes it the topic of a search and not where it is made ("how to clear cache in chrome"); hair and file extensions are
  * no browser's.
  */
 const BROWSER_HELP = new RegExp(
-  String.raw`\b(?:(?:browsing|search)\s+history|(?:clear(?:ing)?|delet(?:e|ing))\s+(?:(?:the|my)\s+)?history|(?<!\b(?:hair|lash|eyelash|nail|file|tape[\s-]in|clip[\s-]in)\s)extensions?|add-?ons?|bookmarks?|incognito|private\s+(?:window|mode|browsing)|pop-?ups?|passwords?|default\s+(?:search|browser)|home\s?page|notifications?|settings|(?:new|closed)\s+tabs?|autofill|dev(?:eloper)?\s?tools|view\s+source|keeps?\s+crashing|not\s+(?:working|loading|opening)|${DONE_TO_THEM}\b.*\b${ALSO_OTHER}|${ALSO_OTHER}\b.*\b${DONE_TO_THEM})\b`,
+  String.raw`\b(?:(?:browsing|search)\s+history|(?:clear(?:ing)?|delet(?:e|ing))\s+(?:(?:the|my)\s+)?history|(?<!\b(?:hair|lash|eyelash|nail|file|tape[\s-]in|clip[\s-]in)\s)extensions?|add-?ons?|bookmarks?|incognito|private\s+(?:window|mode|browsing)|pop-?ups?|passwords?|default\s+(?:search|browser)|home\s?page|notifications?|settings|(?:new|closed)\s+tabs?|autofill|dev(?:eloper)?\s?tools|view\s+source|keeps?\s+crashing|not\s+(?:working|loading|opening)|${BROWSER_DEEDS}|${DONE_TO_THEM}\b.*\b${ALSO_OTHER}|${ALSO_OTHER}\b.*\b${DONE_TO_THEM})\b`,
 );
 /** A place that is searched, after which a browser is where it is searched ("… on youtube in chrome"). */
 const AT_A_SITE = /\s(?:on|in)\s+(?:the\s+)?(?:you\s?tube|google|bing|web|internet)$/;

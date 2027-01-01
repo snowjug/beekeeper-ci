@@ -325,6 +325,26 @@ fn a_misheard_brave_browser_is_repaired_only_where_a_browser_is_meant() {
     }
 }
 
+/// A search of what is done in a browser keeps the browser's name, and opens in the default one.
+#[test]
+fn a_search_of_browser_help_keeps_its_browser() {
+    let context = Context {
+        now: 0,
+        zone: &Utc,
+        heard: false,
+        turns: &[],
+    };
+    for query in [
+        "how to pin tabs in chrome",
+        "how to export cookies in firefox",
+        "maximum number of tabs in chrome",
+        "how to inspect javascript in firefox",
+    ] {
+        let intent = commands::parse(&format!("search for {query}"), &context).unwrap();
+        assert_eq!(intent.slots, json!({ "engine": "bing", "query": query }));
+    }
+}
+
 /// "6.15" after "at" is a time, as "6:15" is; on its own it may be any number.
 #[test]
 fn a_dot_makes_a_time_after_a_word_that_says_one() {
