@@ -335,6 +335,7 @@ pub fn ipc(
             }
             if was != on {
                 app.state::<Desk>().forget_shown_memories();
+                app.state::<Desk>().halt_workspaces();
             }
             // The bar's lock and the settings' switch agree.
             let state = json!({ "privateSession": on });

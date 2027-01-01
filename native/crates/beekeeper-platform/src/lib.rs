@@ -68,7 +68,7 @@ use beekeeper_core::actions::{
     Battery, Browser, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform,
     PowerAction, SettingsPage, SystemError, SystemInfo, Ticket, Volume,
 };
-use beekeeper_core::apps::{InstalledApp, merge_apps};
+use beekeeper_core::apps::{AppKind, InstalledApp, Started, builtin_started, merge_apps};
 #[cfg(windows)]
 use beekeeper_core::arrange::{Arranged, Desktop, Move};
 use beekeeper_core::file_search::{Files, Folder};
@@ -609,7 +609,12 @@ impl Platform for SystemPlatform {
 
     #[cfg(windows)]
     fn arrange_windows(&self, moves: &[Move]) -> Result<Arranged, SystemError> {
-        self.holding_the_bar(|| windows_arrange::arrange(moves))
+        self.holding_the_bar(|| windows_arrange::arrange(moves, None))
+    }
+
+    #[cfg(windows)]
+    fn arrange_together(&self, moves: &[Move], group: u64) -> Result<Arranged, SystemError> {
+        self.holding_the_bar(|| windows_arrange::arrange(moves, Some(group)))
     }
 
     #[cfg(windows)]
@@ -853,6 +858,13 @@ impl Platform for SystemPlatform {
 
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
         os::launch(app)
+    }
+
+    fn app_started(&self, app: &InstalledApp) -> Option<Started> {
+        match app.kind {
+            AppKind::Shortcut => shortcut::started(app.lead.as_deref()?),
+            _ => builtin_started(app),
+        }
     }
 }
 

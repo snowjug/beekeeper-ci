@@ -11,35 +11,34 @@ use crate::commands::gallery;
 const MAX_SPOKEN_CHARS: usize = 3000;
 const PREVIEW_CHARS: usize = 100;
 
-/// What help leaves out: commands that are read but not run yet, settings-and-help, whose dashboard is not here, and
-/// task-status, as no task runs here.
-const NOT_LISTED: [&str; 13] = [
+/// What help leaves out: commands that are read but not run yet, and task-status, as no task runs here.
+const NOT_LISTED: [&str; 10] = [
     "clipboard-history",
     "clipboard-writing",
     "find-duplicates",
     "organize-files",
     "paste-into",
     "rename-files",
-    "search-everything",
-    "settings-and-help",
     "suggest-organization",
     "summarize-document",
     "task-status",
     "undo-file-changes",
-    "workspace",
 ];
 
-/// "open settings" opens the app's settings window; the dashboard is not here yet, and help shows what the app does.
+/// "open settings" opens the app's settings window, and so does "open dashboard", as this app has no dashboard page;
+/// help shows what the app does.
 pub(super) fn help(slots: &Value, run: &Run) -> Outcome {
     match slots["action"].as_str() {
         // Stopped, or overtaken by a newer request: nothing opens.
-        Some("settings") if run.ticket.ended() => Outcome::default(),
-        Some("settings") if run.platform.open_app_settings(run.ticket.clone()) => Outcome {
-            cards: vec![run.status("neutral", "settings", "Opening settings", None)],
-            speech: Some("Opening settings.".to_string()),
-            auto_close_ms: Some(1200),
-            ..Outcome::default()
-        },
+        Some("settings" | "dashboard") if run.ticket.ended() => Outcome::default(),
+        Some("settings" | "dashboard") if run.platform.open_app_settings(run.ticket.clone()) => {
+            Outcome {
+                cards: vec![run.status("neutral", "settings", "Opening settings", None)],
+                speech: Some("Opening settings.".to_string()),
+                auto_close_ms: Some(1200),
+                ..Outcome::default()
+            }
+        }
         Some("help") => {
             let groups = gallery(|id| !NOT_LISTED.contains(&id));
             Outcome {

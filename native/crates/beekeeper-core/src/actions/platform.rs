@@ -2,9 +2,10 @@
 //! tests give their own.
 
 use std::path::Path;
+use std::time::Duration;
 
 use crate::actions::Ticket;
-use crate::apps::InstalledApp;
+use crate::apps::{InstalledApp, Started, builtin_started};
 use crate::arrange::{Arranged, Desktop, Move};
 use crate::file_search::Files;
 use crate::llm::{self, Provider};
@@ -299,6 +300,18 @@ pub trait Platform {
             ErrorKind::Unsupported,
             "Windows can't be arranged here yet.",
         ))
+    }
+    /// `arrange_windows`, where one "put my windows back" puts back all that was moved with the same `group`.
+    fn arrange_together(&self, moves: &[Move], _group: u64) -> Result<Arranged, SystemError> {
+        self.arrange_windows(moves)
+    }
+    /// What an app of `installed_apps` starts, by which a workspace finds its windows; none when that cannot be told.
+    fn app_started(&self, app: &InstalledApp) -> Option<Started> {
+        builtin_started(app)
+    }
+    /// Waits, while a program that was opened makes its window.
+    fn pause(&self, duration: Duration) {
+        std::thread::sleep(duration);
     }
     /// Puts back what the last arrangement moved: how many, none when there is nothing to put back.
     fn undo_arrange(&self) -> Result<usize, SystemError> {

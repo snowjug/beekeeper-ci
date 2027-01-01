@@ -50,3 +50,4 @@ pub mod vision;
 pub mod wake;
 pub mod wake_model;
 pub mod workflows;
+pub mod workspaces;

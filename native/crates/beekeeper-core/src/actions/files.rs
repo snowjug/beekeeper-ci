@@ -209,7 +209,7 @@ fn nothing_found(query: &Query, walked: &Walked, places: &[&str], zone: &dyn Zon
 }
 
 /// On one line, with what cannot be seen taken out, and cut when it is long.
-fn shown(text: &str, most: usize) -> String {
+pub(super) fn shown(text: &str, most: usize) -> String {
     let flat = js::single_spaces(&strip_hidden(text));
     let flat = js_trim(&flat);
     if flat.chars().count() <= most {
@@ -220,7 +220,7 @@ fn shown(text: &str, most: usize) -> String {
 }
 
 /// Inline code: shown as it is, never as markdown, whatever a name holds.
-fn code_span(text: &str) -> String {
+pub(super) fn code_span(text: &str) -> String {
     let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     let fence = "`".repeat(longest + 1);
     let padded = text.starts_with('`')
@@ -231,7 +231,7 @@ fn code_span(text: &str) -> String {
 }
 
 /// Numbered as a person says them ("open 2"): the name and where it is, then its path.
-fn rows(found: &[FoundFile], zone: &dyn Zone) -> String {
+pub(super) fn rows(found: &[FoundFile], zone: &dyn Zone) -> String {
     let rows: Vec<String> = found
         .iter()
         .enumerate()

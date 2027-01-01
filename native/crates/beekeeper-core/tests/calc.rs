@@ -101,6 +101,10 @@ fn answered(id: &'static str, slots: &Value, now: i64) -> (Value, Value) {
         routines: &Mutex::default(),
         files_on: false,
         files_denied: false,
+        workspaces: &Mutex::default(),
+        history: &Mutex::default(),
+        private_now: &|| false,
+        switch_on: &|_: &str| true,
     };
     let outcome = answer("", Some(&intent), &run);
     (json!(outcome.cards), json!(outcome.speech))

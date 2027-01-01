@@ -185,6 +185,10 @@ fn ask_about(
         routines: &Mutex::default(),
         files_on: false,
         files_denied: false,
+        workspaces: &Mutex::default(),
+        history: &Mutex::default(),
+        private_now: &|| false,
+        switch_on: &|_: &str| true,
     };
     answer(id, Some(&intent), &run)
 }
@@ -239,6 +243,8 @@ fn with_machine_at(
         focus: &Mutex::default(),
         routines: &Mutex::default(),
         ticket: &stops.confirmed(),
+        workspaces: &Mutex::default(),
+        switch_on: &|_: &str| true,
     });
 }
 

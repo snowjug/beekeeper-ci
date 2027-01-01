@@ -174,8 +174,9 @@ fn placement(window: HWND) -> Option<WINDOWPLACEMENT> {
     told.then_some(placement)
 }
 
-/// Does each move, noting where the window was. An elevated program's window refuses.
-pub(crate) fn arrange(moves: &[Move]) -> Result<Arranged, SystemError> {
+/// Does each move, noting where the window was. An elevated program's window refuses. Moves of one `group` are put
+/// back together.
+pub(crate) fn arrange(moves: &[Move], group: Option<u64>) -> Result<Arranged, SystemError> {
     let began = arranged().begin();
     let mut was: Vec<Was> = Vec::new();
     let mut fit = 0;
@@ -202,7 +203,7 @@ pub(crate) fn arrange(moves: &[Move]) -> Result<Arranged, SystemError> {
         }
     }
     let changed = was.len();
-    arranged().keep(began, was);
+    arranged().keep_in(began, was, group);
     refused.map(|()| Arranged { fit, changed })
 }
 

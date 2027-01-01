@@ -1228,6 +1228,12 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     if settings["tools"]["windows"] != true {
         app.state::<SystemPlatform>().forget_arrangements();
     }
+    // A question about a workspace opens nothing once this came, even when it is switched back meanwhile.
+    if (settings["tools"]["workspaces"] != true || settings["guardian"]["readOnly"] == true)
+        && let Some(desk) = app.try_state::<Desk>()
+    {
+        desk.halt_workspaces();
+    }
     app.state::<Wake>().apply(app, &settings);
     let ai = old["ai"] != settings["ai"];
     if (ai || old["guardian"]["autonomy"] != settings["guardian"]["autonomy"])

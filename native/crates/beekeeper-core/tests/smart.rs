@@ -317,6 +317,8 @@ fn with_machine<T>(
         focus: &Mutex::default(),
         routines: &session.routines,
         ticket: &ticket,
+        workspaces: &Mutex::default(),
+        switch_on: &|_: &str| true,
     })
 }
 

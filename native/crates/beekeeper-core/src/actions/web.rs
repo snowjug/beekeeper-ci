@@ -290,7 +290,7 @@ fn refusal(text: &str, run: &Run) -> Outcome {
     } else {
         (
             "That asks about your own PC",
-            "I did not send it to the web. Searching this PC is not in this version yet.",
+            "I did not send it to the web. Say “search everything for …”.",
         )
     };
     kept_back(title, detail, run)

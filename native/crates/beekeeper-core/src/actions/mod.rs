@@ -21,6 +21,7 @@ mod prepare;
 mod routines;
 mod scheduled;
 mod screenshot;
+mod search;
 mod steps;
 mod stops;
 mod store;
@@ -29,6 +30,7 @@ mod timers;
 mod weather;
 mod web;
 mod workflow;
+mod workspaces;
 
 use confirm::Done;
 pub use confirm::{Confirmations, Pending, confirm, counted_down};
@@ -45,6 +47,7 @@ pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
 pub use weather::WeatherCache;
 pub(crate) use web::encode_component;
+pub use workspaces::{NotKept, WorkspaceBook};
 
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -154,6 +157,14 @@ pub struct Run<'a> {
     pub files_on: bool,
     /// Guardian's permission to read files is taken away.
     pub files_denied: bool,
+    /// The workspaces that are kept.
+    pub workspaces: &'a Mutex<WorkspaceBook>,
+    /// The saved requests.
+    pub history: &'a Mutex<HistoryBook>,
+    /// A private session is on now.
+    pub private_now: &'a dyn Fn() -> bool,
+    /// Whether a switch of Settings > Tools is on now: one may be turned off while a question or a start waits.
+    pub switch_on: &'a dyn Fn(&str) -> bool,
 }
 
 impl Run<'_> {
@@ -389,6 +400,10 @@ pub struct Machine<'a> {
     pub routines: &'a Mutex<Routines>,
     /// The request's ticket (`Stops::request`).
     pub ticket: &'a Ticket,
+    /// The workspaces that are kept.
+    pub workspaces: &'a Mutex<WorkspaceBook>,
+    /// Whether a switch of Settings > Tools is on now: one may be turned off while a question or a start waits.
+    pub switch_on: &'a dyn Fn(&str) -> bool,
 }
 
 /// As many requests as the app keeps for follow-ups.
@@ -433,20 +448,25 @@ impl Machine<'_> {
             routines: self.routines,
             files_on: settings["tools"]["files"] == true,
             files_denied: settings["guardian"]["fileAccess"] == "deny",
+            workspaces: self.workspaces,
+            history: self.history,
+            private_now: self.private_now,
+            switch_on: self.switch_on,
         }
     }
 
     /// One book at a time: meetings hold the notes while they take the timers, and two held at once here would close
     /// the circle.
-    fn revisions(&self) -> (u64, u64) {
+    fn revisions(&self) -> (u64, u64, u64) {
         let timers = lock(self.timers).revision();
         let notes = lock(self.notes).revision();
-        (timers, notes)
+        let workspaces = lock(self.workspaces).revision();
+        (timers, notes, workspaces)
     }
 
     /// A change made since `before` is on the disk before it is said to be done; a lock that just cleared is tried once
     /// more. False when it is not there.
-    fn keep(&self, before: (u64, u64)) -> bool {
+    fn keep(&self, before: (u64, u64, u64)) -> bool {
         self.revisions() == before || (self.save)() || (self.save)()
     }
 }
@@ -722,6 +742,14 @@ fn count(value: u64, noun: &str) -> String {
     format!("{value} {noun}{}", if value == 1 { "" } else { "s" })
 }
 
+/// "A; b; c." of what there is to say; none when there is nothing.
+fn sentence(parts: &[String]) -> Option<String> {
+    let joined = parts.join("; ");
+    let mut letters = joined.chars();
+    let first = letters.next()?;
+    Some(format!("{}{}.", first.to_uppercase(), letters.as_str()))
+}
+
 /// Whether read-only mode refuses a command (`readOnlyRefusal` with the app's `kindOfCommand` table and the risks of the
 /// action catalog): everything but looking something up, stopping and the ways out of a mode.
 pub fn changes(id: &str, slots: &Value) -> bool {
@@ -823,6 +851,8 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "notes" => notes::notes(slots, run),
         "focus" => focus::focus(slots, run),
         "routines" => routines::routines(slots, run),
+        "workspace" => workspaces::workspace(slots, run),
+        "search-everything" => search::search_everything(slots, run),
         // Read by the engine but not run here yet: never taken for something else.
         _ => run.not_in_this_version(),
     };
@@ -842,6 +872,8 @@ fn shows_saved(id: &str) -> bool {
             | "briefing"
             | "routines"
             | "focus"
+            | "workspace"
+            | "search-everything"
             | "repeat"
             | "copy-that"
     )

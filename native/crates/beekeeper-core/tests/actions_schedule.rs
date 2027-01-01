@@ -97,6 +97,10 @@ impl Desk {
             routines: &Mutex::default(),
             files_on: false,
             files_denied: false,
+            workspaces: &Mutex::default(),
+            history: &Mutex::default(),
+            private_now: &|| false,
+            switch_on: &|_: &str| true,
         };
         let outcome = answer(text, intent.as_ref(), &run);
         self.turns.borrow_mut().push(Turn {

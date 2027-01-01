@@ -10,11 +10,12 @@ use serde_json::{Value, json};
 use super::steps::asks;
 use super::{
     MAX_TURNS, Machine, PowerAction, Run, SystemError, Ticket, TimerKind, answer, changes, lock,
-    model, notes, scheduled,
+    model, notes, scheduled, workspaces,
 };
 use crate::commands::normalize::normalize;
 use crate::commands::{Context, Intent, Turn};
 use crate::processes::{RunningProcess, may_end};
+use crate::workspaces::Workspace;
 
 const TTL_MS: i64 = 120_000;
 /// An answer is remembered this long, so that a second click gets the same one.
@@ -38,6 +39,12 @@ pub enum Pending {
     EmptyBin,
     /// Shut down, restart or sleep, after a countdown.
     Power(PowerAction),
+    /// Start the workspace that was shown, in the session that it was shown in.
+    StartWorkspace { workspace: Workspace, session: u64 },
+    /// Keep the windows that are open in the place of the workspace that was shown.
+    ReplaceWorkspace { workspace: Workspace, session: u64 },
+    /// Delete a workspace: the person's own list, which read-only mode does not keep.
+    DeleteWorkspace { id: String },
     /// What a model chose to do, asked about first (Guardian): the request's words, each command with its slots, and the
     /// settings it was asked under, which the steps run with.
     Steps {
@@ -128,6 +135,9 @@ impl Pending {
             Pending::CancelTimers { .. } => "cancel them",
             Pending::EmptyBin => "empty the Recycle Bin",
             Pending::Power(action) => action.words().phrase,
+            Pending::StartWorkspace { .. } => "start that workspace",
+            Pending::ReplaceWorkspace { .. } => "replace that workspace",
+            Pending::DeleteWorkspace { .. } => "delete that workspace",
             Pending::Steps { .. } => "do that",
         }
     }
@@ -135,14 +145,16 @@ impl Pending {
     fn stopped(&self) -> &'static str {
         match self {
             Pending::ForceClose { .. } => "Nothing more was closed.",
+            Pending::StartWorkspace { .. } => "Nothing more was opened.",
             Pending::Steps { .. } => "Nothing more was done.",
             _ => "Nothing was changed.",
         }
     }
 
-    /// False only for a model's steps that all just look something up.
+    /// False only for a model's steps that all just look something up, and for the person's own list.
     fn changes(&self) -> bool {
         match self {
+            Pending::DeleteWorkspace { .. } => false,
             Pending::Steps { steps, .. } => steps.iter().any(|(id, slots)| changes(id, slots)),
             _ => true,
         }
@@ -164,6 +176,13 @@ impl Pending {
             Pending::Power(action) => run
                 .refused_yes()
                 .unwrap_or_else(|| changed(run.platform.power(*action))),
+            Pending::StartWorkspace { workspace, session } => {
+                workspaces::start_asked(workspace, *session, run)
+            }
+            Pending::ReplaceWorkspace { workspace, session } => {
+                workspaces::replace_asked(workspace, *session, run)
+            }
+            Pending::DeleteWorkspace { id } => workspaces::delete_asked(id, run),
             Pending::Steps {
                 words,
                 steps,

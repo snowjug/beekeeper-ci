@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use beekeeper_core::actions::{
     Confirmations, Fired, HistoryBook, NoteBook, Stops, Ticket, TimerBook, TimerKind, WeatherCache,
-    forget,
+    WorkspaceBook, forget,
 };
 use beekeeper_core::commands::Turn;
 use beekeeper_core::context::Recent;
@@ -45,11 +45,14 @@ pub struct Desk {
     pub focus_told: Mutex<Value>,
     /// The meeting under way.
     pub routines: Mutex<Routines>,
+    /// The kept workspaces (`workspaces.json`).
+    pub workspaces: Mutex<WorkspaceBook>,
     /// The user's stops and requests.
     pub stops: Stops,
     timers_file: PathBuf,
     notes_file: PathBuf,
     history_file: PathBuf,
+    workspaces_file: PathBuf,
     /// The Electron app's data folder, whose books are copied once.
     electron: Option<PathBuf>,
     /// Wakes the clock after a change.
@@ -93,6 +96,16 @@ fn load_history(file: &Path, earlier: Option<&Path>) -> HistoryBook {
     )
 }
 
+fn load_workspaces(file: &Path, earlier: Option<&Path>) -> WorkspaceBook {
+    documents::open(
+        file,
+        earlier,
+        now(),
+        WorkspaceBook::load,
+        WorkspaceBook::unreadable,
+    )
+}
+
 fn write(file: &Path, revision: u64, text: &str) -> Option<u64> {
     match documents::write(file, text) {
         Ok(()) => Some(revision),
@@ -106,9 +119,14 @@ fn write(file: &Path, revision: u64, text: &str) -> Option<u64> {
 /// The Electron app's books that `Desk::open` copies.
 pub fn copied(keeps_history: bool) -> &'static [&'static str] {
     if keeps_history {
-        &["timers.json", "notes.json", "history.json"]
+        &[
+            "timers.json",
+            "notes.json",
+            "workspaces.json",
+            "history.json",
+        ]
     } else {
-        &["timers.json", "notes.json"]
+        &["timers.json", "notes.json", "workspaces.json"]
     }
 }
 
@@ -119,6 +137,7 @@ impl Desk {
         let timers_file = data.join("timers.json");
         let notes_file = data.join("notes.json");
         let history_file = data.join("history.json");
+        let workspaces_file = data.join("workspaces.json");
         let earlier = |name: &str| electron.map(|folder| folder.join(name));
         let earlier_history = earlier("history.json").filter(|_| keeps_history);
         let (clock, wake) = channel();
@@ -127,6 +146,10 @@ impl Desk {
             timers: Mutex::new(load_timers(&timers_file, earlier("timers.json").as_deref())),
             notes: Mutex::new(load_notes(&notes_file, earlier("notes.json").as_deref())),
             history: Mutex::new(load_history(&history_file, earlier_history.as_deref())),
+            workspaces: Mutex::new(load_workspaces(
+                &workspaces_file,
+                earlier("workspaces.json").as_deref(),
+            )),
             turns: Mutex::default(),
             last_answer: Mutex::default(),
             recent: Mutex::default(),
@@ -142,6 +165,7 @@ impl Desk {
             timers_file,
             notes_file,
             history_file,
+            workspaces_file,
             electron: electron.map(Path::to_path_buf),
             clock,
             started: now(),
@@ -178,6 +202,17 @@ impl Desk {
             // What was not copied at the start stays in the Electron app.
             *history = load_history(&self.history_file, None);
         }
+        drop(history);
+        let mut workspaces = lock(&self.workspaces);
+        if !workspaces.readable() {
+            *workspaces =
+                load_workspaces(&self.workspaces_file, earlier("workspaces.json").as_deref());
+        }
+    }
+
+    /// Workspaces were switched off, read-only mode was switched on, or a private session began or ended.
+    pub fn halt_workspaces(&self) {
+        lock(&self.workspaces).halt();
     }
 
     /// `privacy:clearNotes`: how many notes were deleted, once that is on the disk.
@@ -215,6 +250,14 @@ impl Desk {
             }
         }
         drop(notes);
+        let mut workspaces = lock(&self.workspaces);
+        if let Some((revision, text)) = workspaces.unsaved() {
+            match write(&self.workspaces_file, revision, &text) {
+                Some(revision) => workspaces.saved(revision),
+                None => saved = false,
+            }
+        }
+        drop(workspaces);
         let mut history = lock(&self.history);
         if let Some((revision, text)) = history.unsaved() {
             match write(&self.history_file, revision, &text) {

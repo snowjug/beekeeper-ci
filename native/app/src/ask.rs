@@ -35,6 +35,7 @@ fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machin
     let read_only_now = || shell.read_only();
     let keeps_history = || shell.keeps_history();
     let private_now = || shell.private();
+    let switch_on = |name: &str| shell.settings()["tools"][name] == true;
     let machine = Machine {
         now: Utc::now().timestamp_millis(),
         zone: &Local,
@@ -57,6 +58,8 @@ fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machin
         focus: &desk.focus,
         routines: &desk.routines,
         ticket,
+        workspaces: &desk.workspaces,
+        switch_on: &switch_on,
     };
     desk.reread();
     let running = ticket.clone();

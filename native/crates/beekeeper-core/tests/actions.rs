@@ -529,6 +529,10 @@ fn ask(
         routines: &Mutex::default(),
         files_on: false,
         files_denied: false,
+        workspaces: &Mutex::default(),
+        history: &Mutex::default(),
+        private_now: &|| false,
+        switch_on: &|_: &str| true,
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -772,6 +776,8 @@ fn with_machine<T>(
         focus: &kept.focus,
         routines: &kept.routines,
         ticket,
+        workspaces: &Mutex::default(),
+        switch_on: &|_: &str| true,
     })
 }
 
