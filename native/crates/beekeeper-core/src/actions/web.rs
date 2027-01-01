@@ -192,8 +192,11 @@ fn search_for(
     if named.browser.is_none() && !same_default(slots, url, run) {
         return unvetted(run);
     }
-    let card = search_card(run, engine, query, url, Some(query), named.browser);
-    if open(run, named.browser, url) {
+    let opened = open(run, named.browser, url);
+    // A browser that did not open is not tried again by the card's "Open in browser".
+    let browser = named.browser.filter(|_| opened);
+    let card = search_card(run, engine, query, url, Some(query), browser);
+    if opened {
         return searched(card, say);
     }
     let failure = not_opened(run, named);

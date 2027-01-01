@@ -61,6 +61,8 @@ struct Fake {
     read_only_while_counting: Option<Arc<AtomicBool>>,
     /// Read-only mode is switched on while the browser or the screen is looked for, which then is not changed.
     read_only_while_looking: Option<Arc<AtomicBool>>,
+    /// The browser that is named is not installed.
+    no_named_browser: bool,
     /// Read-only mode is switched on while a picture is saved or moved to the bin, or copied as a file.
     read_only_while_writing: Option<Arc<AtomicBool>>,
     /// Esc is pressed while an app is started, which then does not start.
@@ -224,7 +226,7 @@ impl Platform for Fake {
             return false;
         }
         self.note(format!("open in {} {url}", browser.title()));
-        true
+        !self.no_named_browser
     }
     fn battery(&self) -> Result<Battery, SystemError> {
         Ok(Battery {
@@ -1372,6 +1374,14 @@ fn a_result_card_keeps_the_browser_that_was_named() {
         "search for cats",
         &json!({}),
     );
+    assert!(answer["cards"][0].get("openIn").is_none(), "{answer}");
+    // A browser that did not open is not tried again by the button.
+    let fake = Fake {
+        no_named_browser: true,
+        ..Fake::default()
+    };
+    let words = "search for cats in firefox";
+    let answer = send(&fake, &Kept::default(), words, &json!({}));
     assert!(answer["cards"][0].get("openIn").is_none(), "{answer}");
 }
 

@@ -195,7 +195,7 @@ export const webSearchCommand = defineCommand<WebSearchSlots>({
       query,
       url,
       openUrl: url,
-      ...(browser === undefined ? {} : { openIn: browser }),
+      ...(browser === undefined || !opened ? {} : { openIn: browser }),
       copyText: query,
     };
     if (!opened) {

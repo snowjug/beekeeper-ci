@@ -102,7 +102,7 @@ export const youtubeCommand = defineCommand<YouTubeSlots>({
       query,
       url,
       openUrl: url,
-      ...(browser === undefined ? {} : { openIn: browser }),
+      ...(browser === undefined || !opened ? {} : { openIn: browser }),
       copyText: query,
     };
     if (!opened) {
