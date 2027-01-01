@@ -305,7 +305,7 @@ fn words(why: &Why) -> (&'static str, &'static str, &str) {
         ),
         Why::Credentials => (
             "warning",
-            "I don't send password lists to the cloud",
+            "I don't send lists of passwords to the cloud",
             "A model on this PC can summarize it.",
         ),
         Why::ModelChanged => ("warning", "The AI model changed", "Ask again."),
