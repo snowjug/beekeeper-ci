@@ -373,6 +373,36 @@ fn set_do_not_disturb(mode: u32) -> bool {
     }
 }
 
+/// Windows' Do Not Disturb switched off while this lives (the CI's machine shows it on), and on again after. `on` says
+/// whether it stayed on.
+struct Audible {
+    was_on: bool,
+    on: bool,
+}
+
+impl Audible {
+    fn new() -> Audible {
+        let was_on = notifications::do_not_disturb() == Some(true);
+        if was_on {
+            let switched = set_do_not_disturb(0);
+            say(&format!(
+                "Do Not Disturb was on; switched off: {switched} (it reads {:?})",
+                notifications::do_not_disturb()
+            ));
+        }
+        let on = notifications::do_not_disturb() == Some(true);
+        Audible { was_on, on }
+    }
+}
+
+impl Drop for Audible {
+    fn drop(&mut self) {
+        if self.was_on {
+            set_do_not_disturb(1);
+        }
+    }
+}
+
 // ── The watcher ──────────────────────────────────────────────────────────────
 
 /// The watcher, and what it has given.
@@ -450,6 +480,7 @@ fn real_toasts_are_read_as_they_arrive_and_leave_no_copy() {
         return;
     }
     let _one = serial();
+    let dnd = Audible::new();
     let mut report = Report::default();
     let pid = std::process::id();
     let hub = format!("Beekeeper.Test.Hub{pid}");
@@ -527,8 +558,9 @@ fn real_toasts_are_read_as_they_arrive_and_leave_no_copy() {
             .cloned();
         report.check(
             "A3",
-            "a later one is new: unread (the bell and bubble count it), first in the list, and to drop down",
-            lists.len() == 1
+            "a later one is new: unread (the bell and bubble count it), first in the list, and to drop down unless \
+             Windows holds it",
+            lists.len() == if toast.silent { 2 } else { 1 }
                 && center.missed() >= 1
                 && item.as_ref().is_some_and(|item| !item.read)
                 && center.items().first().map(|item| item.id) == Some(toast.id),
@@ -592,11 +624,11 @@ fn real_toasts_are_read_as_they_arrive_and_leave_no_copy() {
         );
     }
 
-    let before = notifications::do_not_disturb();
-    if before == Some(false)
-        && set_do_not_disturb(1)
-        && notifications::do_not_disturb() == Some(true)
-    {
+    let dnd_on = dnd.on
+        || (notifications::do_not_disturb() == Some(false)
+            && set_do_not_disturb(1)
+            && notifications::do_not_disturb() == Some(true));
+    if dnd_on {
         show(
             POWERSHELL,
             "dnd",
@@ -613,10 +645,13 @@ fn real_toasts_are_read_as_they_arrive_and_leave_no_copy() {
     } else {
         unseen(
             "A17",
-            &format!("Windows' Do Not Disturb cannot be switched here (it reads {before:?})"),
+            &format!(
+                "Windows' Do Not Disturb cannot be switched on here (it reads {:?})",
+                notifications::do_not_disturb()
+            ),
         );
     }
-    if before == Some(false) {
+    if !dnd.on {
         set_do_not_disturb(0);
     }
 
@@ -657,7 +692,7 @@ fn real_toasts_are_read_as_they_arrive_and_leave_no_copy() {
             }),
         );
     }
-    reading.watcher = None;
+    drop(reading.watcher.take());
     std::thread::sleep(Duration::from_secs(1));
     reading.drain();
     show(POWERSHELL, "off", plain("While off", "Not read"));
@@ -676,9 +711,11 @@ fn real_toasts_are_read_as_they_arrive_and_leave_no_copy() {
 #[test]
 fn a_database_that_cannot_be_read_is_said_not_hidden() {
     let _one = serial();
-    let folder = std::env::temp_dir().join(format!("bk-broken-{}", std::process::id()));
+    // Not in %TEMP%, where A6 looks for copies left behind.
+    let folder =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("bk-broken-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("wpndatabase.db"), vec![0x5a_u8; 4096]).unwrap();
+    std::fs::write(folder.join("wpndatabase.db"), [0x5a_u8; 4096]).unwrap();
     let (say_trouble, trouble) = mpsc::channel();
     let (give, lists) = mpsc::channel();
     let watcher = notifications::watch_folder(
@@ -1220,7 +1257,11 @@ impl Glass {
         // As the app: the list to come after is what may drop down.
         notch.notifications(Vec::new());
         let watcher = notifications::watch(
-            move |toasts| {
+            move |mut toasts| {
+                // Windows' own switches are tested above; here all drop down (the CI's machine has Do Not Disturb on).
+                for toast in &mut toasts {
+                    toast.silent = false;
+                }
                 let rules = Rules {
                     banners: on.load(Ordering::SeqCst),
                     ..FREE
@@ -1404,10 +1445,6 @@ fn the_glass_drops_them_and_its_clicks_come_back() {
     let hub = format!("Beekeeper.Test.Glass{}", std::process::id());
     let _hub = test_app(&hub, "Beekeeper Test Hub");
     clear(POWERSHELL);
-    if notifications::do_not_disturb() == Some(true) {
-        say("Do Not Disturb was on: switched off for the pictures");
-        set_do_not_disturb(0);
-    }
     let mut report = Report::default();
     let Some(glass) = Glass::start() else {
         report.check("A8", "the glass and the watcher start", false);
@@ -1442,14 +1479,17 @@ fn drive(glass: &Glass, hub: &str, report: &mut Report, drops: &mut Sheet, list:
         toasts("show", POWERSHELL, &shown, 3000)
     });
     let dropped = glass.becomes(30, banner);
-    if !report.check(
-        "A8",
-        "a real toast drops from the pill as LiquidNotch's 408×74 banner",
-        dropped,
-    ) {
-        let _ = two.join();
+    let what = "a real toast drops from the pill as LiquidNotch's 408×74 banner";
+    if !dropped {
+        let kept = two.join().ok().flatten();
+        if kept.is_none_or(|kept| kept == 0) {
+            unseen("A8", &format!("Windows keeps no toast here ({kept:?})"));
+        } else {
+            report.check("A8", what, false);
+        }
         return;
     }
+    report.check("A8", what, true);
     for wait in [0, 60, 120, 250] {
         pause(wait);
         drops.shot(glass, 480.0, 130.0);
