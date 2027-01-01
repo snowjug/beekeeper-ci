@@ -945,6 +945,8 @@ fn run(
     };
     let mut watching = Watching::new(window, wanted, tell);
     let _ = ready.send(Ok(window as isize));
+    // Only now may the app be called back: it is no longer waiting for the start.
+    watching.first_look();
     watching.run(&asked);
 }
 
@@ -1008,7 +1010,7 @@ impl Watching {
         unsafe { AddClipboardFormatListener(window) };
         let screenshot_folder = known_folder(&FOLDERID_Screenshots);
         let folders = folders(screenshot_folder.as_deref());
-        let mut watching = Watching {
+        Watching {
             window,
             wanted,
             tell,
@@ -1035,13 +1037,15 @@ impl Watching {
             screenshots: Screenshots::default(),
             pads_due: None,
             arrivals_due: None,
-        };
-        // What is there at the start is no news, except who uses the microphone or camera.
-        watching.look_for_controllers();
-        watching.seen(Seen::Output);
-        watching.seen(Seen::Power);
-        watching.look_for_users();
-        watching
+        }
+    }
+
+    /// What is there at the start is no news, except who uses the microphone or camera.
+    fn first_look(&mut self) {
+        self.look_for_controllers();
+        self.seen(Seen::Output);
+        self.seen(Seen::Power);
+        self.look_for_users();
     }
 
     fn run(&mut self, asked: &mpsc::Receiver<Ask>) {

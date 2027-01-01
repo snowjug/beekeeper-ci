@@ -1,7 +1,8 @@
 //! Whether a program fills the screen and whether it is a game, on one thread: woken when the window in front changes
-//! (`SetWinEventHook`), and once a second for a window that goes full screen where it is (F11, a video). The pointer is
-//! looked at often only while Start is open over a full screen or the notch is called back; over a video, a thin window
-//! at the top centre says when the pointer pushes against it. The decisions are `games::FullScreen`'s.
+//! (`SetWinEventHook`), and once a second for a window that goes full screen where it is (F11, a video). The pointer's
+//! moves are followed (again by a WinEvent hook) only while Start is open over a full screen or the notch is called
+//! back; over a video, a thin window at the top centre says when the pointer pushes against it. The decisions are
+//! `games::FullScreen`'s.
 //!
 //! Ported from LiquidNotch (MIT, Copyright (c) 2026 Heska99)
 
@@ -30,20 +31,23 @@ use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
 use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
 };
-use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows_sys::Win32::UI::Accessibility::{
+    HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent, WINEVENTPROC,
+};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
     TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_LBUTTON, VK_LWIN, VK_RBUTTON, VK_RWIN,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CURSOR_SHOWING, CURSORINFO, DefWindowProcW, DestroyWindow, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE, GWL_STYLE, GetClipCursor,
-    GetCursorInfo, GetCursorPos, GetForegroundWindow, GetWindowLongW, GetWindowRect, HWND_TOPMOST,
-    IsIconic, IsWindow, IsWindowVisible, IsZoomed, LWA_ALPHA, MB_ICONEXCLAMATION, PostMessageW,
-    SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetForegroundWindow, SetLayeredWindowAttributes,
-    SetWindowPos, ShowWindow, WINEVENT_OUTOFCONTEXT, WM_APP, WM_MOUSEMOVE, WS_CAPTION,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    CURSOR_SHOWING, CURSORINFO, DefWindowProcW, DestroyWindow, EVENT_OBJECT_LOCATIONCHANGE,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE,
+    GWL_STYLE, GetClipCursor, GetCursorInfo, GetCursorPos, GetForegroundWindow, GetWindowLongW,
+    GetWindowRect, HWND_TOPMOST, IsIconic, IsWindow, IsWindowVisible, IsZoomed, LWA_ALPHA,
+    MB_ICONEXCLAMATION, OBJID_CURSOR, PostMessageW, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
+    SetForegroundWindow, SetLayeredWindowAttributes, SetWindowPos, ShowWindow,
+    WINEVENT_OUTOFCONTEXT, WM_APP, WM_MOUSEMOVE, WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 
 use super::alerts::{hidden_window, image_path, pump, sleep, subkeys, text_value, until_nul, wide};
@@ -51,9 +55,8 @@ use crate::windows::{app_pid, class_name, owner_pid};
 
 const WM_ASK: u32 = WM_APP + 1;
 const WM_MOUSELEAVE: u32 = 0x02A3;
-/// How often the screen in front is looked at, and the pointer while it matters.
+/// How often the screen in front is looked at, and the pointer while it matters and no event tells of it.
 const SCAN: Duration = Duration::from_secs(1);
-const POINTER: Duration = Duration::from_millis(200);
 
 /// What the watcher tells, on its own thread.
 #[derive(Debug, Clone, PartialEq)]
@@ -163,6 +166,7 @@ impl Drop for Watcher {
 enum Seen {
     Ask,
     Front,
+    Pointer,
     Edge,
     Left,
 }
@@ -217,6 +221,37 @@ unsafe extern "system" fn front_changed(
     note(Seen::Front);
 }
 
+/// The moves of the pointer, which Windows tells as a change of the cursor's place.
+unsafe extern "system" fn moved(
+    _: HWINEVENTHOOK,
+    _: u32,
+    _: HWND,
+    object: i32,
+    _: i32,
+    _: u32,
+    _: u32,
+) {
+    if object == OBJID_CURSOR {
+        note(Seen::Pointer);
+    }
+}
+
+/// A WinEvent hook of `events`, whose callback runs on this thread: no code goes into other programs.
+fn hook(first: u32, last: u32, callback: WINEVENTPROC) -> HWINEVENTHOOK {
+    // SAFETY: an out-of-context hook of all processes.
+    unsafe {
+        SetWinEventHook(
+            first,
+            last,
+            std::ptr::null_mut(),
+            callback,
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT,
+        )
+    }
+}
+
 fn run(
     asked: mpsc::Receiver<Ask>,
     ready: mpsc::Sender<io::Result<isize>>,
@@ -239,28 +274,23 @@ fn run(
         // SAFETY: our window.
         unsafe { SetLayeredWindowAttributes(sensor, 0, 1, LWA_ALPHA) };
     }
-    let hook = |first, last| {
-        // SAFETY: a callback of this thread, out of context: no code goes into other programs.
-        unsafe {
-            SetWinEventHook(
-                first,
-                last,
-                std::ptr::null_mut(),
-                Some(front_changed),
-                0,
-                0,
-                WINEVENT_OUTOFCONTEXT,
-            )
-        }
-    };
     let mut games = Games {
         window,
         sensor,
         sensor_shown: false,
         hooks: [
-            hook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
-            hook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
+            hook(
+                EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_FOREGROUND,
+                Some(front_changed),
+            ),
+            hook(
+                EVENT_SYSTEM_MINIMIZESTART,
+                EVENT_SYSTEM_MINIMIZEEND,
+                Some(front_changed),
+            ),
         ],
+        pointer_hook: std::ptr::null_mut(),
         tell,
         wants_temperatures,
         rules,
@@ -282,6 +312,8 @@ struct Games {
     sensor: HWND,
     sensor_shown: bool,
     hooks: [HWINEVENTHOOK; 2],
+    /// Set only while the pointer's place matters.
+    pointer_hook: HWINEVENTHOOK,
     tell: Box<dyn Fn(Told) + Send>,
     wants_temperatures: Arc<AtomicBool>,
     rules: Rules,
@@ -316,9 +348,7 @@ impl Games {
             let due = [
                 self.screen.due(),
                 self.scans().then_some(self.next_scan),
-                self.screen
-                    .watches_pointer()
-                    .then(|| Instant::now() + POINTER),
+                self.screen.watches_pointer().then(|| Instant::now() + SCAN),
             ];
             if sleep(&handles, due.into_iter().flatten().min()).is_some() {
                 self.game_ended();
@@ -334,6 +364,8 @@ impl Games {
                         }
                     }
                     Seen::Front => self.scan(),
+                    // Looked at below.
+                    Seen::Pointer => {}
                     Seen::Edge => self.pushed(),
                     Seen::Left => self.screen.push(false, Instant::now()),
                 }
@@ -355,6 +387,23 @@ impl Games {
                 self.order(order);
             }
             self.place_sensor();
+            self.follow_pointer();
+        }
+    }
+
+    /// Hears of the pointer's moves only while its place matters.
+    fn follow_pointer(&mut self) {
+        let follow = self.screen.watches_pointer();
+        if follow && self.pointer_hook.is_null() {
+            self.pointer_hook = hook(
+                EVENT_OBJECT_LOCATIONCHANGE,
+                EVENT_OBJECT_LOCATIONCHANGE,
+                Some(moved),
+            );
+        } else if !follow && !self.pointer_hook.is_null() {
+            // SAFETY: set above on this thread.
+            unsafe { UnhookWinEvent(self.pointer_hook) };
+            self.pointer_hook = std::ptr::null_mut();
         }
     }
 
@@ -606,7 +655,7 @@ impl Drop for Games {
         }
         // SAFETY: hooks and windows of this thread.
         unsafe {
-            for hook in self.hooks {
+            for hook in [self.hooks[0], self.hooks[1], self.pointer_hook] {
                 if !hook.is_null() {
                     UnhookWinEvent(hook);
                 }
