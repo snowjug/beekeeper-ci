@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime};
 use beekeeper_core::actions::Platform as _;
 use beekeeper_core::hotkeys::{self, Accelerator};
 use beekeeper_core::notch::agents::request::Kind;
-use beekeeper_core::notch::agents::watch::{Options, Pressed};
+use beekeeper_core::notch::agents::watch::{Confirm, Options, Pressed};
 use beekeeper_core::notch::agents::{Bubble, ChoiceKind, Question, State};
 use beekeeper_core::notch::alerts::{Alert, Length, Open, Queue, Room, Wanted};
 use beekeeper_core::notch::clipboard::{Content, Entry};
@@ -33,8 +33,11 @@ use crate::shell::{self, Shell};
 
 /// A drop-down of an AI agent's news is told from a live alert's by this bit of its id.
 const AGENT: u64 = 1 << 62;
-/// How often the agents are looked at, while they are on.
-const AGENTS_LOOK: Duration = Duration::from_secs(1);
+/// How often the agents are looked at, while they are on (LiquidNotch's).
+const AGENTS_LOOK: Duration = Duration::from_millis(900);
+/// The glass's green and red (`theme.rs`), for how an agent ended.
+const DONE_GREEN: [u8; 3] = [140, 224, 186];
+const FAILED_RED: [u8; 3] = [255, 132, 122];
 /// T3 Code's own toast says what the notch says itself, with its buttons: it waits this long for that (LiquidNotch's).
 const T3_APP: &str = "com.t3tools.t3code";
 const T3_HELD: Duration = Duration::from_millis(1600);
@@ -57,6 +60,8 @@ struct Extras {
     agents: Mutex<Option<mpsc::Sender<AgentAsk>>>,
     /// The bubble that each drop-down of news is about.
     agent_news: Mutex<HashMap<u64, String>>,
+    /// A window asks for an agent's yes: one at a time.
+    confirming: AtomicBool,
     /// What of the agents shows, and how long their drop-downs stay.
     agent_settings: Mutex<(Options, Length)>,
     /// A game fills the screen: toasts wait in the list (LiquidNotch drops them over games).
@@ -80,6 +85,8 @@ struct Extras {
 enum AgentAsk {
     /// A press of a card's choice, by its id.
     Answer(String),
+    /// What the window that asks for a yes said.
+    Confirmed(Confirm, bool),
     Open(String),
     /// The shortcut: to the next one that waits.
     Go,
@@ -121,6 +128,7 @@ pub fn start(app: &AppHandle, notch: &'static Notch) {
         games: Mutex::new(None),
         agents: Mutex::new(None),
         agent_news: Mutex::default(),
+        confirming: AtomicBool::new(false),
         agent_settings: Mutex::default(),
         gaming: AtomicBool::new(false),
         keys: Mutex::default(),
@@ -524,14 +532,14 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
         match asked.recv_timeout(wait) {
             Ok(AgentAsk::Open(bubble)) => watcher.open(&bubble),
             Ok(AgentAsk::Answer(choice)) => press(extras, &mut watcher, &choice),
+            Ok(AgentAsk::Confirmed(confirm, yes)) => {
+                watcher.confirm(confirm, yes, &mut |record| {
+                    crate::guardian_page::write(&app, record)
+                });
+            }
             Ok(AgentAsk::Go) => {
                 if !watcher.go() {
-                    extras.notch.alert(view::Alert {
-                        icon: "sparkle".into(),
-                        title: "No agent is waiting for you".into(),
-                        seconds: 4.0 * length.factor(),
-                        ..view::Alert::default()
-                    });
+                    no_agent_waits(extras, length);
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -547,15 +555,23 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
             .notch
             .agents(look.bubbles.iter().map(agent).collect());
         for item in look.news {
+            *lock(&extras.agent_alerted) = Some(Instant::now());
+            // The glass drops the row of one that waits by itself; an end is news here.
+            let (badge, accent) = match item.state {
+                State::Done => ("check!", DONE_GREEN),
+                State::Failed => ("x!", FAILED_RED),
+                State::Working | State::Waiting => continue,
+            };
             news += 1;
             let id = AGENT | news;
             lock(&extras.agent_news).insert(id, item.bubble);
-            *lock(&extras.agent_alerted) = Some(Instant::now());
             extras.notch.alert(view::Alert {
                 id,
-                app: format!("logo:{}", item.logo),
+                app: logo(item.logo),
+                icon: badge.into(),
                 title: item.title,
                 detail: item.detail,
+                accent,
                 seconds: item.seconds * length.factor(),
                 clickable: true,
                 ..view::Alert::default()
@@ -566,19 +582,39 @@ fn agents_thread(extras: &'static Extras, asked: &mpsc::Receiver<AgentAsk>) {
     extras.notch.agents(Vec::new());
 }
 
-/// A no goes at once; a yes is asked once more in a window of the system, and recorded before it is sent.
-fn press(extras: &Extras, watcher: &mut system::agents::Watcher, choice: &str) {
+/// The glass's name for an agent's logo.
+fn logo(key: &str) -> String {
+    format!("logo:{}", if key == "codex" { "openai" } else { key })
+}
+
+fn no_agent_waits(extras: &Extras, length: Length) {
+    extras.notch.alert(view::Alert {
+        icon: "check!".into(),
+        title: "No agent is waiting for you".into(),
+        accent: DONE_GREEN,
+        seconds: 2.1 * length.factor(),
+        ..view::Alert::default()
+    });
+}
+
+/// A no goes at once; a yes is asked once more in a window of the system, on a thread of its own so that the agents
+/// stay watched, and recorded before it is sent.
+fn press(extras: &'static Extras, watcher: &mut system::agents::Watcher, choice: &str) {
     let app = extras.app.clone();
     match watcher.press(choice) {
         Pressed::Done(Some(record)) => {
             crate::guardian_page::write(&app, record);
         }
         Pressed::Done(None) => {}
+        // While a window is up, another yes does nothing: its card stays.
         Pressed::Confirm(confirm) => {
-            let yes = shell::confirmed_in_a_window(&app, &confirm.text, confirm.button);
-            watcher.confirm(confirm, yes, &mut |record| {
-                crate::guardian_page::write(&app, record)
-            });
+            if !extras.confirming.swap(true, Ordering::SeqCst) {
+                tauri::async_runtime::spawn_blocking(move || {
+                    let yes = shell::confirmed_in_a_window(&app, &confirm.text, confirm.button);
+                    extras.confirming.store(false, Ordering::SeqCst);
+                    ask_agents(extras, AgentAsk::Confirmed(confirm, yes));
+                });
+            }
         }
     }
 }
@@ -594,10 +630,7 @@ fn agent(bubble: &Bubble) -> view::Agent {
             State::Done => view::AgentState::Done,
             State::Failed => view::AgentState::Failed,
         },
-        detail: bubble
-            .question
-            .as_ref()
-            .map_or_else(|| bubble.detail.clone(), |question| question.title.clone()),
+        detail: bubble.title.clone(),
         seconds: bubble.seconds,
         ask: bubble.question.as_ref().map(ask),
     }
@@ -992,7 +1025,9 @@ fn key_pressed(app: &AppHandle, pressed: &Shortcut) {
         Some(Key::CopyText) => crate::circle::copy_from_screen(app),
         Some(Key::Microphone) => toggle_microphone(extras),
         Some(Key::Agents) => {
-            ask_agents(extras, AgentAsk::Go);
+            if !ask_agents(extras, AgentAsk::Go) {
+                no_agent_waits(extras, lock(&extras.agent_settings).1);
+            }
         }
         Some(Key::Call) => {
             if let Some(games) = lock(&extras.games).as_ref() {
