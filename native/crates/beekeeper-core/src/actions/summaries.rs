@@ -185,7 +185,7 @@ fn weight(c: char) -> usize {
 }
 
 /// The start of `text` that is at most `chars` characters and `tokens` tokens: its bytes, characters and tokens.
-fn fits(text: &str, chars: usize, tokens: usize) -> (usize, usize, usize) {
+pub(super) fn fits(text: &str, chars: usize, tokens: usize) -> (usize, usize, usize) {
     let most = tokens.saturating_mul(100);
     let (mut count, mut used) = (0_usize, 0_usize);
     for (index, (at, c)) in text.char_indices().enumerate() {

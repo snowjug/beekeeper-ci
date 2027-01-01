@@ -631,6 +631,20 @@ fn a_model_on_this_pc_writes_without_a_question() {
 }
 
 #[test]
+fn a_model_on_this_pc_is_given_no_more_than_it_can_answer() {
+    let pc = Pc::new(Fake {
+        providers: vec![local()],
+        ..Fake::default()
+    });
+    // About 2,700 tokens: its new wording would not fit the model's 4,096 with it.
+    let long = "word ".repeat(2_000);
+    pc.fake.copied(&long, program("notepad", 500));
+    let answer = pc.say("rewrite my clipboard", &writing(false));
+    assert_eq!(title(&answer), "That is too long", "{answer}");
+    assert!(pc.fake.posts.borrow().is_empty());
+}
+
+#[test]
 fn the_cloud_is_given_a_copy_only_with_the_switch_and_a_yes() {
     let pc = Pc::new(Fake {
         providers: vec![cloud()],

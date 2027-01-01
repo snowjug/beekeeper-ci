@@ -8,7 +8,7 @@ use std::fmt;
 use serde_json::{Value, json};
 
 use super::clipboard::{Unread, book, current_copy, item_copy, told};
-use super::{Done, Machine, Outcome, Pending, Run, lock};
+use super::{Done, Machine, Outcome, Pending, Run, lock, summaries};
 use crate::clipboard::rules::{self, TextRefusal};
 use crate::llm::{self, Provider};
 use crate::smart::Post;
@@ -20,6 +20,11 @@ use crate::vision::{self, Answer};
 /// not rewritten.
 const LOCAL_CHARS: usize = 12_000;
 const CLOUD_CHARS: usize = 48_000;
+/// The tokens that a model on this PC reads and answers in all (the app's own server's 4,096, Ollama's by default),
+/// less the instructions.
+const LOCAL_WINDOW: usize = 3_700;
+/// The most that a summary of what was copied says.
+const SUMMARY_TOKENS: usize = 700;
 const PREVIEW_CHARS: usize = 300;
 const LANGUAGES: [&str; 18] = [
     "en", "hi", "es", "fr", "de", "pt", "it", "ja", "zh", "ko", "ar", "ru", "bn", "ta", "te", "mr",
@@ -91,8 +96,18 @@ impl Task {
     /// Room for a result as long as the text needs, in every script; a summary is short.
     fn answer_tokens(self, chars: usize) -> usize {
         match self {
-            Self::Summarize => 700,
+            Self::Summarize => SUMMARY_TOKENS,
             _ => (chars * 6).div_ceil(5).clamp(512, 16_000),
+        }
+    }
+
+    /// The tokens of text that a model on this PC is given, which leaves room for its answer: a new wording is about as
+    /// long as the text, a translation may be twice as long.
+    fn local_tokens(self) -> usize {
+        match self {
+            Self::Summarize => LOCAL_WINDOW - SUMMARY_TOKENS,
+            Self::Rewrite(_) | Self::Proofread => LOCAL_WINDOW * 5 / 11,
+            Self::Translate(_) => LOCAL_WINDOW / 3,
         }
     }
 
@@ -350,14 +365,19 @@ fn prepare(task: Task, item: Option<u64>, run: &Run) -> Result<Writing, Why> {
     } else {
         CLOUD_CHARS
     };
-    let long = rules::units(&seen) > most;
+    let mut kept = first_units(&seen, most);
+    if model.local {
+        let (end, _, _) = summaries::fits(&kept, usize::MAX, task.local_tokens());
+        kept.truncate(end);
+    }
+    let long = kept.len() < seen.len();
     if long && task != Task::Summarize {
         return Err(Why::TooLong);
     }
     Ok(Writing {
         task,
         item,
-        text: first_units(&seen, most),
+        text: kept,
         cut: long,
         model,
         private,
