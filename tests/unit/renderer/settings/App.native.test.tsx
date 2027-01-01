@@ -50,6 +50,8 @@ const ANSWERED = new Set([
   'memory:forgetAll',
   'memory:startFresh',
   'memory:view',
+  'notch:agents',
+  'notch:switchAgent',
   'os:openMicSettings',
   'privacy:clearNotes',
   'settings:get',

@@ -18,6 +18,7 @@ mod latency;
 mod listen;
 mod microphone;
 mod models;
+mod notch_agents_page;
 mod onboarding;
 mod pins;
 mod preferences;

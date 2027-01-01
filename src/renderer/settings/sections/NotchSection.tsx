@@ -11,6 +11,7 @@ import type { NotchSettings } from '@shared/notch/settings';
 import { useSetter, useView } from '../context';
 import { SliderField } from '../ui/fields';
 import { SectionPage } from '../ui/SectionPage';
+import { AgentRows } from './notch/AgentRows';
 
 /** The settings of the notch that are a switch. */
 type Switch = {
@@ -254,6 +255,7 @@ export function NotchSection() {
           description:
             'Bubbles for terminal agents. Connecting one writes a hook into its settings, asked first.',
         })}
+        {notch.agents ? <AgentRows /> : null}
       </SettingsGroup>
     </SectionPage>
   );

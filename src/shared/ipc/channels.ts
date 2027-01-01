@@ -19,6 +19,7 @@ import { LIVE_EVENTS, LIVE_INVOKE } from './areas/live.channels';
 import { LISTEN_EVENTS, LISTEN_INVOKE } from './areas/listen.channels';
 import { LLM_EVENTS, LLM_INVOKE } from './areas/llm.channels';
 import { MEMORY_EVENTS, MEMORY_INVOKE } from './areas/memory.channels';
+import { NOTCH_INVOKE } from './areas/notch.channels';
 import { PALETTE_EVENTS, PALETTE_INVOKE } from './areas/palette.channels';
 import { PLUGINS_INVOKE } from './areas/plugins.channels';
 import { SPEECH_EVENTS, SPEECH_INVOKE } from './areas/speech.channels';
@@ -69,6 +70,7 @@ export const INVOKE_CHANNELS = {
   ...LISTEN_INVOKE,
   ...LLM_INVOKE,
   ...CONTEXT_INVOKE,
+  ...NOTCH_INVOKE,
 
   // app
   'app:info': ALL,

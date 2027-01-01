@@ -1,10 +1,11 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@renderer/settings/App';
 import { SettingsController } from '@renderer/settings/controller';
 import { NotchSection } from '@renderer/settings/sections/NotchSection';
 import { createSettingsStore } from '@renderer/settings/store';
+import type { NotchAgent, NotchAgentTool } from '@shared/ipc/areas/notch.contract';
 import {
   clearToasts,
   createFakeBridge,
@@ -113,6 +114,66 @@ describe('the Notch page', () => {
       { notch: { hideInFullscreen: false } },
       { notch: { agents: true } },
     ]);
+    h.stop();
+  });
+
+  it('lists the agents only while AI agents are on, and connects and disconnects each', async () => {
+    const user = userEvent.setup();
+    const agent = (tool: NotchAgentTool, name: string): NotchAgent => ({
+      tool,
+      name,
+      status: tool === 'gemini' ? 'missing' : 'off',
+      answers: false,
+      canAnswer: tool !== 'gemini',
+    });
+    let agents = [
+      agent('claude', 'Claude Code'),
+      agent('codex', 'Codex'),
+      agent('gemini', 'Gemini CLI'),
+    ];
+    const h = await startController({
+      handlers: {
+        'notch:agents': () => ({ agents }),
+        'notch:switchAgent': ({ tool, on, answers }) => {
+          if (tool === 'claude') return { ok: false, message: 'Not connected.', agents };
+          agents = agents.map((each) =>
+            each.tool === tool ? { ...each, status: on ? 'on' : 'off', answers } : each,
+          );
+          return { ok: true, agents };
+        },
+      },
+    });
+    renderWithController(<NotchSection />, h.controller);
+    const toggle = (name: string) => screen.getByRole('switch', { name });
+    expect(h.inputsOf('notch:agents')).toEqual([]);
+
+    await user.click(toggle('AI agents'));
+    expect(await screen.findByRole('switch', { name: 'Codex' })).not.toBeChecked();
+    expect(toggle('Gemini CLI')).toBeDisabled();
+    expect(toggle('Answer from the notch')).toBeDisabled();
+
+    await user.click(toggle('Claude Code'));
+    expect(await screen.findByText('Not connected.')).toBeInTheDocument();
+    expect(toggle('Claude Code')).not.toBeChecked();
+
+    await user.click(toggle('Codex'));
+    await waitFor(() => expect(toggle('Answer from the notch')).toBeEnabled());
+    await user.click(toggle('Answer from the notch'));
+    await waitFor(() => expect(toggle('Answer from the notch')).toBeChecked());
+    await user.click(toggle('Codex'));
+    await waitFor(() => expect(toggle('Codex')).not.toBeChecked());
+    expect(screen.queryByText('Not connected.')).toBeNull();
+
+    expect(h.inputsOf('notch:switchAgent')).toEqual([
+      { tool: 'claude', on: true, answers: true },
+      { tool: 'codex', on: true, answers: false },
+      { tool: 'codex', on: true, answers: true },
+      { tool: 'codex', on: false, answers: false },
+    ]);
+
+    await user.click(toggle('AI agents'));
+    expect(screen.queryByRole('switch', { name: 'Codex' })).toBeNull();
+    expect(h.inputsOf('notch:agents')).toHaveLength(1);
     h.stop();
   });
 });
