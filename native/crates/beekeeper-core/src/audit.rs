@@ -2418,7 +2418,8 @@ mod tests {
 
     #[test]
     fn a_changed_a_dropped_and_a_swapped_entry_are_found_and_stay_found() {
-        let changes: [(Problem, fn(&mut Vec<String>)); 3] = [
+        type Change = fn(&mut Vec<String>);
+        let changes: [(Problem, Change); 3] = [
             (Problem::HashMismatch, |lines| {
                 lines[1] = lines[1].replace("two", "2wo");
             }),
