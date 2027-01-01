@@ -675,9 +675,16 @@ impl Renderer {
                 match come {
                     Come::Aspetta => self.numerino(x, y, raggio, "?", c),
                     Come::Finito | Come::Errore => {
+                        // A tick or a cross, so that done and failed are not told apart by colour alone
                         let (bx, by) = (x + raggio * 0.58, y - raggio * 0.54);
-                        self.cerchio(bx, by, 6.5, inchiostro(0.55));
-                        self.cerchio(bx, by, 4.6, col(c, 1.0));
+                        let segno = if *come == Come::Finito {
+                            "check!"
+                        } else {
+                            "x!"
+                        };
+                        self.cerchio(bx, by, 7.4, inchiostro(0.55));
+                        self.cerchio(bx, by, 5.6, col(c, 1.0));
+                        self.icona(segno, bx, by, 8.0, inchiostro(0.95));
                     }
                     Come::Lavora => {}
                 }
@@ -1278,6 +1285,15 @@ impl Renderer {
         self.alfa = base;
     }
 
+    /// The tick, cross or question mark on an agent's logo, popping as `k` grows.
+    fn segno_agente(&self, ix: f32, cy: f32, segno: &str, k: f32, tinta: [u8; 3]) {
+        let (bx, by) = (ix + 13.0, cy + 12.0);
+        self.cerchio(bx, by, 9.0 * k, col(tinta, 1.0));
+        self.attorno(bx, by, k.max(0.01), 0.0, || {
+            self.icona(segno, bx, by, 11.0, inchiostro(0.95))
+        });
+    }
+
     /// Attività dal vivo: ogni icona ha il suo piccolo gesto.
     #[allow(clippy::too_many_arguments)]
     fn evento(
@@ -1440,21 +1456,20 @@ impl Renderer {
             Tipo::UsaCam => tondo(self, "video-camera", 0.0, 0.0, 1.0),
             Tipo::T3Finito | Tipo::T3Errore | Tipo::T3Aspetta => {
                 let l = 36.0;
+                // The app's own drop-down says whose it is
+                let (chiave, disegno) = match &ev.altro {
+                    Some(a) if !a.app.is_empty() => (a.app.clone(), "robot"),
+                    _ => crate::t3::figura(d, &ev.apri),
+                };
                 self.attorno(ix, cy, salto.max(0.01), 0.0, || {
-                    let (chiave, segno) = crate::t3::figura(d, &ev.apri);
-                    self.icona_app(&chiave, r(ix - l * 0.5, cy - l * 0.5, l, l), VIOLA, segno);
+                    self.icona_app(&chiave, r(ix - l * 0.5, cy - l * 0.5, l, l), VIOLA, disegno);
                 });
-                let k = balzo(t - 0.34);
-                let (bx, by) = (ix + 13.0, cy + 12.0);
-                let s = match ev.tipo {
+                let segno = match ev.tipo {
                     Tipo::T3Finito => "check!",
                     Tipo::T3Errore => "x!",
                     _ => "question-mark!",
                 };
-                self.cerchio(bx, by, 9.0 * k, col(tinta, 1.0));
-                self.attorno(bx, by, k.max(0.01), 0.0, || {
-                    self.icona(s, bx, by, 11.0, inchiostro(0.95))
-                });
+                self.segno_agente(ix, cy, segno, balzo(t - 0.34), tinta);
             }
             // Beekeeper: the app's own drop-downs may carry a thumbnail too
             Tipo::Schermata | Tipo::Avviso if ev.mini.is_some() => {
@@ -1511,6 +1526,9 @@ impl Renderer {
                             "sparkle",
                         )
                     });
+                }
+                if a.kind == crate::view::AlertKind::AgentWaiting {
+                    self.segno_agente(ix, cy, "question-mark!", balzo(t - 0.34), tinta);
                 }
                 if let Some(p) = a.progress {
                     self.arco(
@@ -4468,5 +4486,51 @@ impl Renderer {
                 bianco(0.30 * c),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_icone_saltano_fuori_e_le_righe_scivolano_dentro() {
+        assert_eq!((balzo(0.0), entra(0.0)), (0.0, 0.0));
+        let picco = (1..100)
+            .map(|i| balzo(i as f32 / 100.0))
+            .fold(0.0, f32::max);
+        assert!(picco > 1.05 && (balzo(1.0) - 1.0).abs() < 0.01);
+        assert!(entra(0.13) > 0.8 && entra(0.26) == 1.0 && entra(1.0) == 1.0);
+    }
+
+    #[test]
+    fn le_icone_seguono_il_volume_l_uscita_e_il_tempo() {
+        let volume = [0.0, 0.2, 0.5, 0.9].map(|v| altoparlante(v, false));
+        assert_eq!(
+            volume,
+            [
+                "speaker-none",
+                "speaker-none",
+                "speaker-low",
+                "speaker-high"
+            ]
+        );
+        assert_eq!(altoparlante(0.9, true), "speaker-slash");
+        let uscite = [
+            "LG TV",
+            "DualSense Wireless Controller",
+            "Speakers (Realtek(R) Audio)",
+            "WH-1000XM5",
+        ]
+        .map(uscita);
+        assert_eq!(
+            uscite,
+            ["monitor", "game-controller", "speaker-hifi", "headphones"]
+        );
+        let cielo = [(0, true), (0, false), (61, true), (45, false)];
+        assert_eq!(
+            cielo.map(|(codice, giorno)| meteo(codice, giorno).0),
+            ["sun", "moon-stars", "cloud-rain", "cloud-fog"]
+        );
     }
 }
