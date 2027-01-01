@@ -24,6 +24,7 @@ use sha2::{Digest, Sha256};
 
 use crate::actions::{Pending, PowerAction};
 use crate::commands::Zone;
+use crate::file_changes::PlanKind;
 use crate::secret::{holds_secret, holds_value};
 use crate::text::{is_hidden, strip_hidden};
 
@@ -159,10 +160,15 @@ const KINDS: &[(&str, &str)] = &[
     ("note.write", "low"),
     ("note.delete", "medium"),
     ("note.clear", "high"),
+    ("file.read", "observe"),
     ("file.list", "observe"),
     ("file.write", "medium"),
+    ("file.move", "high"),
+    ("clipboard.read", "observe"),
+    ("clipboard.paste", "medium"),
     ("clipboard.write", "medium"),
     ("trash.empty", "critical"),
+    ("file.delete", "high"),
     ("power.lock", "high"),
     ("power.sleep", "critical"),
     ("power.restart", "critical"),
@@ -1742,6 +1748,12 @@ pub fn workflow_ended(stopped: bool, cards: &[Value]) -> Value {
     json!({ "workflow": "ended", "outcome": outcome })
 }
 
+/// A saved workflow that was recorded ("recorded") or changed ("edited") after a yes in a window of the system; none of
+/// its words.
+pub fn workflow_saved(how: &str, steps: usize) -> Value {
+    json!({ "workflow": how, "count": steps })
+}
+
 /// What a value of `Platform::record_model_step` puts on record.
 pub fn step_records(step: &Value, zone: &dyn Zone) -> Vec<Record> {
     match step["workflow"].as_str() {
@@ -1843,6 +1855,19 @@ fn workflow_records(event: &str, step: &Value, zone: &dyn Zone) -> Vec<Record> {
             }),
             ..task("ended")
         }],
+        "recorded" | "edited" => {
+            let what = if event == "recorded" {
+                "Saved a recorded workflow"
+            } else {
+                "Changed a saved workflow"
+            };
+            let count = step["count"].as_u64().unwrap_or_default();
+            vec![Record {
+                summary: Some(format!("{what}: {count} steps")),
+                outcome: Some(Outcome::Approved),
+                ..Record::new(EventType::Settings, "workflow")
+            }]
+        }
         _ => Vec::new(),
     }
 }
@@ -1891,6 +1916,26 @@ fn step_of(
             ("app.open", format!("Open the {page} settings of Windows"))
         }
         "found-file" => ("app.open", "Open a found file".into()),
+        "organize-files" => ("file.move", "Sort the files of a folder".into()),
+        "rename-files" => ("file.move", "Rename files".into()),
+        "undo-file-changes" => ("file.move", "Put files back".into()),
+        "find-duplicates" | "suggest-organization" | "search-everything" => {
+            ("file.list", "Look through files".into())
+        }
+        "summarize-document" => ("file.read", "Summarize a document".into()),
+        "clipboard-writing" => ("clipboard.read", "Rewrite what was copied".into()),
+        "paste-into" => (
+            "clipboard.paste",
+            "Paste what was copied into an app".into(),
+        ),
+        "clipboard-history" if action == "list" => {
+            ("clipboard.read", "Show the clipboard history".into())
+        }
+        "clipboard-history" if matches!(action, "recopy" | "pin" | "unpin") => {
+            ("clipboard.write", "Change the clipboard".into())
+        }
+        "workspace" if action == "start" => ("app.open", "Start a workspace".into()),
+        "workspace" if action == "capture" => ("note.write", "Save a workspace".into()),
         "weather" if text("place").is_empty() => ("info.query", "Look up the weather".into()),
         "weather" => ("info.lookup", "Look up the weather on the internet".into()),
         "define" => (
@@ -2009,6 +2054,34 @@ pub fn confirmation_records(pending: &Pending, event: Confirmation) -> Vec<Recor
             one("timer.set", format!("Cancel {count} {what}{s}"))
         }
         Pending::EmptyBin => one("trash.empty", "Empty the Recycle Bin".into()),
+        Pending::ClearClipboard => one("clipboard.write", "Clear the clipboard history".into()),
+        Pending::Write(_) => one(
+            "clipboard.read",
+            "Give what was copied to a model in the cloud".into(),
+        ),
+        Pending::Paste(_) => one(
+            "clipboard.paste",
+            "Paste what was copied into a window".into(),
+        ),
+        Pending::StartWorkspace { workspace, .. } => one(
+            "app.open",
+            format!("Start the workspace {}", workspace.name),
+        ),
+        Pending::ReplaceWorkspace { workspace, .. } => one(
+            "note.write",
+            format!("Keep the open windows as the workspace {}", workspace.name),
+        ),
+        Pending::DeleteWorkspace { .. } => one("note.delete", "Delete a saved workspace".into()),
+        Pending::ChangeFiles(plan) if plan.kind == PlanKind::Rename => {
+            one("file.move", "Rename files".into())
+        }
+        Pending::ChangeFiles(_) => one("file.move", "Move files into folders".into()),
+        Pending::UndoChange { .. } => one("file.move", "Put files back".into()),
+        Pending::RemoveCopies(_) => one("file.delete", "Move copies to the Recycle Bin".into()),
+        Pending::Summarize(_) => one(
+            "file.read",
+            "Give a document to a model in the cloud to summarize".into(),
+        ),
         Pending::Power(PowerAction::Shutdown) => one("power.shutdown", "Shut down the PC".into()),
         Pending::Power(PowerAction::Restart) => one("power.restart", "Restart the PC".into()),
         Pending::Power(PowerAction::Sleep) => one("power.sleep", "Put the PC to sleep".into()),
@@ -2073,6 +2146,37 @@ pub fn note_confirmation(folder: Option<&Path>, pending: &Pending, event: Confir
         .record(&confirmation_records(pending, event))
         .inspect_err(|error| eprintln!("Guardian's audit log could not be written: {error}"))
         .is_ok()
+}
+
+/// The PC doctor's emptying of the temporary files, which is asked first in a window of the system.
+pub fn temp_cleanup(event: Confirmation) -> Record {
+    let kind = Some("file.delete");
+    let code = Some("always-ask");
+    match event {
+        Confirmation::Asked => Record {
+            kind,
+            code,
+            verdict: Some(Verdict::Ask),
+            summary: Some("Delete old temporary files".into()),
+            ..Record::new(EventType::Decision, "user")
+        },
+        Confirmation::Answered(outcome) => Record {
+            kind,
+            outcome: Some(outcome),
+            ..Record::new(EventType::Result, "user")
+        },
+        answered => Record {
+            kind,
+            code,
+            outcome: Some(match answered {
+                Confirmation::Approved => Outcome::Approved,
+                Confirmation::Declined => Outcome::Declined,
+                Confirmation::Expired => Outcome::Expired,
+                _ => Outcome::Cancelled,
+            }),
+            ..Record::new(EventType::Approval, "user")
+        },
+    }
 }
 
 /// A stop from `source` ("esc", "voice" or "ui") with how much of what it cancelled (`describeStop`); none when nothing
@@ -2367,7 +2471,8 @@ mod tests {
 
     #[test]
     fn a_changed_a_dropped_and_a_swapped_entry_are_found_and_stay_found() {
-        let changes: [(Problem, fn(&mut Vec<String>)); 3] = [
+        type Change = fn(&mut Vec<String>);
+        let changes: [(Problem, Change); 3] = [
             (Problem::HashMismatch, |lines| {
                 lines[1] = lines[1].replace("two", "2wo");
             }),
@@ -2603,6 +2708,23 @@ mod tests {
     }
 
     #[test]
+    fn a_cleanup_of_the_doctor_is_asked_answered_and_recorded_as_a_deletion() {
+        let memory = Memory::default();
+        let log = Arc::new(open_log(&memory));
+        log.record(&[
+            temp_cleanup(Confirmation::Asked),
+            temp_cleanup(Confirmation::Approved),
+            temp_cleanup(Confirmation::Answered(Outcome::Ok)),
+        ])
+        .unwrap();
+        let entries = log.recent(3).unwrap();
+        assert_eq!(entries[0].outcome, Some(Outcome::Ok));
+        assert_eq!(entries[1].outcome, Some(Outcome::Approved));
+        assert_eq!(entries[2].kind.as_deref(), Some("file.delete"));
+        assert_eq!(entries[2].risk.as_deref(), Some("high"));
+    }
+
+    #[test]
     fn a_workflows_steps_are_recorded_by_number_and_command() {
         let steps = [("notes", json!({ "action": "add", "text": "secret plans" }))];
         let records = step_records(&workflow_refused("read-only", 2, &steps), &Utc);
@@ -2617,6 +2739,15 @@ mod tests {
         let records = step_records(&workflow_answered(false, &steps), &Utc);
         assert_eq!(records[0].outcome, Some(Outcome::Declined));
         assert_eq!(records[0].kind, Some("note.write"));
+    }
+
+    #[test]
+    fn a_saved_workflow_is_put_on_record_without_its_words() {
+        let record = &step_records(&workflow_saved("edited", 3), &Utc)[0];
+        let summary = record.summary.as_deref().unwrap();
+        assert_eq!(summary, "Changed a saved workflow: 3 steps");
+        assert_eq!(for_the_record(summary), summary);
+        assert_eq!(record.event, EventType::Settings);
     }
 
     #[test]

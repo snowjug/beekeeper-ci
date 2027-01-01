@@ -584,6 +584,9 @@ pub struct Listening<R> {
     judged: (String, Pace, bool),
     elapsed_ms: u32,
     over: bool,
+    /// For the latency log: how often all of the audio was read again, and whether a soft sound held the end back.
+    rereads: u32,
+    held: bool,
 }
 
 impl<R: Streaming> Listening<R> {
@@ -608,6 +611,8 @@ impl<R: Streaming> Listening<R> {
             judged: (String::new(), Pace::Unfinished, false),
             elapsed_ms: 0,
             over: false,
+            rereads: 0,
+            held: false,
         }
     }
 
@@ -627,6 +632,11 @@ impl<R: Streaming> Listening<R> {
         self.judged.1
     }
 
+    /// For the latency log: how often all of the audio was read again, and whether a soft sound held the end back.
+    pub fn delays(&self) -> (u32, bool) {
+        (self.rereads, self.held)
+    }
+
     /// Takes a chunk of audio, a few tens of milliseconds long.
     pub fn push(&mut self, samples: &[f32], rate: u32, judge: &Judge) -> Vec<Event> {
         let mut events = Vec::new();
@@ -639,10 +649,12 @@ impl<R: Streaming> Listening<R> {
         events.push(Event::Level(level.min(1.0)));
         self.voice.push(level, ms);
         self.audio.extend_from_slice(samples);
-        if let Some(preview) = &mut self.preview {
-            self.quick = preview.accept(samples, rate);
-        }
         if !self.flushed {
+            // The preview is not read while the end is decided: the recogniser has every word by then, and its reading
+            // would only add to the wait.
+            if let Some(preview) = &mut self.preview {
+                self.quick = preview.accept(samples, rate);
+            }
             let words = self.recognizer.accept(samples, rate);
             self.heard(words, ms, &mut events);
         } else if self.voice.candidate_ms >= RESUMED_MS {
@@ -767,6 +779,7 @@ impl<R: Streaming> Listening<R> {
     /// The speech went on after a flush: all of it is read again, without the flush's silence.
     fn reread(&mut self, rate: u32, events: &mut Vec<Event>) {
         self.flushed = false;
+        self.rereads += 1;
         self.recognizer.reset();
         let words = self.recognizer.accept(&self.audio, rate);
         self.heard(words, 0, events);
@@ -860,8 +873,12 @@ impl<R: Streaming> Listening<R> {
                 let unheard = (!self.voice.spoke || self.words.is_empty())
                     && quiet > 0
                     && self.elapsed_ms >= NO_SPEECH_MS;
-                // A soft sound may be a quiet word: the end waits until it stops, and it is read then.
-                let settling = self.flushed && (1..SOFT_MOST_MS).contains(&self.soft_run_ms);
+                // A soft sound may be a quiet word: the end waits until it stops, and it is read then. Words that nothing
+                // more can follow are not held for it, only read again with it.
+                let settling = pace != Pace::Now
+                    && self.flushed
+                    && (1..SOFT_MOST_MS).contains(&self.soft_run_ms);
+                self.held |= said && settling && quiet_enough;
                 if said && !settling && (quiet_enough || self.stands(pace, rate, events)) {
                     if !self.goes_on_softly(rate, events) {
                         self.end(rate, events);

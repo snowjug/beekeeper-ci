@@ -9,8 +9,12 @@ All notable changes to Beekeeper are documented here. The format follows
 ### Added
 
 - **Rust app: Dashboard, Workflows, PC doctor and Guardian's audit log in Settings.** Saved workflows are listed, run,
-  renamed by their phrase, deleted, exported and imported; the PC doctor (off at first) checks this PC and changes
-  nothing; Guardian keeps a tamper-evident log of what models and workflows did and has a Stop button.
+  renamed by their phrase, deleted, exported and imported; Guardian keeps a tamper-evident log of what models and
+  workflows did and has a Stop button.
+- **Rust app: more of what you ask.** Requests in several steps ("find my resume and open it") are carried out one step
+  at a time while "Do what you ask" is on; workflows can be recorded by voice or typing ("record a workflow") and their
+  steps edited; the PC doctor (off at first) also finds network, service, blue screen, drive, crash and graphics driver
+  problems, and offers a Settings page or a clean-up of old temporary files; the memory works on macOS and Linux.
 - **A browser you name is the one that opens.** "Open youtube in brave", "play lofi on youtube in chrome",
   "search for cats in firefox" or "brave mein youtube kholo" go to Brave, Chrome, Edge or Firefox; something that is
   not a known site ("open amazon prime in brave") is searched there.

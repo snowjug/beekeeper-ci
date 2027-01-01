@@ -2,6 +2,7 @@
 //! tests give their own.
 
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use crate::actions::Ticket;
@@ -13,9 +14,11 @@ use crate::file_search::Files;
 use crate::llm::{self, Provider};
 use crate::panel::{AppSound, Device, Download, Media, Mic, Page, Pick, Program, Sensors};
 use crate::processes::RunningProcess;
+use crate::recorder::Recorder;
 use crate::scroll::engine::Area;
 use crate::scroll::service::{Screen, Shown};
 use crate::smart::Post;
+use crate::workflow_page::Question;
 use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -404,6 +407,19 @@ pub trait Platform {
     }
     /// A saved workflow's run (`workflow_page::run_record`), for the history that the Electron app keeps.
     fn record_workflow_run(&self, _run: &Value) {}
+    /// The recording of a workflow by voice or typing, where the app keeps one.
+    fn recorder(&self) -> Option<&Mutex<Recorder>> {
+        None
+    }
+    /// Asks in a window of the system, which no page can press, whether to keep a workflow; false without one.
+    fn ask_to_keep(&self, _question: &Question) -> bool {
+        false
+    }
+    /// Keeps a new workflow in the Electron app's file (`workflow_page::keep`): its id, and whether it was there
+    /// already.
+    fn keep_workflow(&self, _workflow: &Value) -> Result<(String, bool), &'static str> {
+        Err("failed")
+    }
     /// The user's folders that a file search looks in, and the places that it never looks into.
     fn user_files(&self) -> Files {
         Files::default()

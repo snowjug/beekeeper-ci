@@ -2071,6 +2071,16 @@ the Electron app's (`native/PARITY.md`). Its boundary:
   and nothing moves before a yes; each file is checked to be the one planned right before it moves; no file is replaced,
   copied or deleted (a duplicate goes to the Recycle Bin, its content compared again first); and "undo" puts back only
   what the record says.
+- A request in several steps is carried out within the task's step and time limits, each call judged as above. What a
+  call found is data, never instructions: once the model has read more than "done", every change and send needs a yes.
+  A model off this PC is told only whether a step was done and what a few look-ups said (time, battery, system
+  information, volume, brightness, weather, definitions, sums); any other result, of a tool it does not know too, stays on
+  this PC. Stop ends it between any two steps.
+- A workflow is recorded only from commands that Beekeeper runs, never with a secret, and never in a private session.
+  Saving a recorded or edited workflow needs a yes in a window of the system that no page can press, and is written to the
+  audit log without its words.
+- The PC doctor needs no administrator rights and starts no program. Its one deletion (old files of your own temporary
+  folder, never through a link or a junction) needs a yes, is refused in read-only mode and is recorded in the audit log.
 
 ## Dependencies
 

@@ -1,6 +1,12 @@
 /** IPC schemas of the PC doctor's health view. */
 import { z } from 'zod';
-import type { DoctorMemoryView, HealthCheck, LiveAnswer } from '../../hive/doctor/health';
+import {
+  DOCTOR_FIXES,
+  type DoctorMemoryView,
+  type FixAnswer,
+  type HealthCheck,
+  type LiveAnswer,
+} from '../../hive/doctor/health';
 
 const out = <T>() => z.custom<T>();
 
@@ -13,6 +19,10 @@ export const doctorInvokeSchemas = {
   'doctor:forgetMemory': { input: z.void(), output: out<{ ok: boolean }>() },
   'doctor:history': { input: z.void(), output: out<{ left: boolean }>() },
   'doctor:removeHistory': { input: z.void(), output: out<{ ok: boolean }>() },
+  'doctor:fix': {
+    input: z.object({ fix: z.enum(DOCTOR_FIXES) }).strict(),
+    output: out<FixAnswer>(),
+  },
 };
 
 export const doctorEventSchemas = {

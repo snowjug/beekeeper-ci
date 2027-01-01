@@ -1,9 +1,16 @@
 //! The PC doctor's page without an operating system: what was read of this PC is judged into findings and figures in
 //! words, in the shapes that the page reads. The parts of `src/main/hive/doctor` and `src/shared/hive/doctor` that need
-//! no rights and no model, and change nothing.
+//! no rights and no model.
 
+pub mod cleanup;
+pub mod crashes;
+pub mod events;
+pub mod graphics;
 pub mod history;
+pub mod network;
+pub mod services;
 pub mod startup;
+mod stopcodes;
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,6 +48,9 @@ const VALUE_CHARS: usize = 160;
 const NAME_CHARS: usize = 60;
 const TOP_PROGRAMS: usize = 3;
 
+/// A part of this PC that is read only where Windows offers it: none elsewhere, and a gap where it could not be read.
+pub type Probed<T> = Option<Result<T, Gap>>;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Os {
     Windows,
@@ -68,6 +78,94 @@ pub enum Rule {
     StartupOptional,
     HeavyProgram,
     TempLarge,
+    NetOffline,
+    NetNoAddress,
+    NetNoInternet,
+    NetNoDns,
+    NetProxy,
+    NetVerdictDiffers,
+    NetLinkSlow,
+    NetPortal,
+    NetRouterSilent,
+    NetDnsFailing,
+    NetWebFailed,
+    NetSlow,
+    SvCore,
+    SvDependency,
+    SvFailures,
+    SvDisabled,
+    SvStopped,
+    EvUnexpectedShutdown,
+    EvBugcheck,
+    EvDiskFailing,
+    EvDiskRetries,
+    EvHardwareErrors,
+    EvHardwareCorrected,
+    EvDisplayReset,
+    EvLowMemory,
+    EvCpuLimited,
+    EvUpdateFailing,
+    ApCrashes,
+    ApHangs,
+    ApMany,
+    GraphicsOld,
+}
+
+/// What the page offers to do about a finding, only on Windows: one change that is asked first, and pages of Settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Fix {
+    EmptyTemp,
+    Startup,
+    Storage,
+    Network,
+    Proxy,
+    Update,
+}
+
+impl Fix {
+    /// The page of Windows Settings that it opens; none for what changes something.
+    pub fn page(self) -> Option<&'static str> {
+        match self {
+            Fix::EmptyTemp => None,
+            Fix::Startup => Some("ms-settings:startupapps"),
+            Fix::Storage => Some("ms-settings:storagesense"),
+            Fix::Network => Some("ms-settings:network-status"),
+            Fix::Proxy => Some("ms-settings:network-proxy"),
+            Fix::Update => Some("ms-settings:windowsupdate"),
+        }
+    }
+
+    fn of(rule: Rule) -> Option<Self> {
+        match rule {
+            Rule::TempLarge => Some(Fix::EmptyTemp),
+            Rule::StartupMany | Rule::StartupOptional => Some(Fix::Startup),
+            Rule::DiskLow => Some(Fix::Storage),
+            Rule::NetOffline
+            | Rule::NetNoAddress
+            | Rule::NetNoInternet
+            | Rule::NetNoDns
+            | Rule::NetLinkSlow
+            | Rule::NetRouterSilent
+            | Rule::NetDnsFailing
+            | Rule::NetWebFailed
+            | Rule::NetSlow => Some(Fix::Network),
+            Rule::NetProxy => Some(Fix::Proxy),
+            Rule::EvUpdateFailing => Some(Fix::Update),
+            _ => None,
+        }
+    }
+}
+
+/// The fix that the page asks for (`{ fix }`).
+pub fn fix_request(input: &Value) -> Option<Fix> {
+    let fields = input.as_object().filter(|fields| fields.len() == 1)?;
+    Fix::deserialize(fields.get("fix")?).ok()
+}
+
+/// The answer of a fix that was done, with what is said of it.
+pub fn fixed_json(said: Option<String>) -> Value {
+    json!({ "ok": true, "message": said })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -77,6 +175,8 @@ pub struct Finding {
     pub severity: Severity,
     pub title: String,
     pub summary: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<Fix>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -188,9 +288,16 @@ pub struct Reading {
     pub startup: Startup,
     pub battery: Option<Battery>,
     pub temp: Option<Temp>,
+    /// Milliseconds since 1970: what the logs hold is told by its age.
+    pub now: i64,
+    pub network: Probed<network::Network>,
+    pub services: Probed<services::Services>,
+    pub system_log: Probed<events::Log>,
+    pub app_log: Probed<events::Log>,
+    pub graphics: Probed<Vec<graphics::Adapter>>,
 }
 
-/// Why the page gets no figures or no check.
+/// Why the page gets no figures or no check, or a fix was not made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
     Off,
@@ -198,6 +305,8 @@ pub enum Refusal {
     Busy,
     Stopped,
     Failed,
+    ReadOnly,
+    Declined,
 }
 
 impl Refusal {
@@ -208,6 +317,8 @@ impl Refusal {
             Refusal::Busy => "busy",
             Refusal::Stopped => "stopped",
             Refusal::Failed => "failed",
+            Refusal::ReadOnly => "read-only",
+            Refusal::Declined => "declined",
         };
         json!({ "ok": false, "reason": reason })
     }
@@ -397,6 +508,7 @@ impl Check {
             severity,
             title: title.into(),
             summary,
+            fix: None,
         });
     }
 
@@ -485,10 +597,34 @@ fn format_duration(seconds: u64) -> String {
 }
 
 fn processes(count: usize) -> String {
-    format!(
-        "{count} {}",
-        if count == 1 { "process" } else { "processes" }
-    )
+    counted(count, "process", "processes")
+}
+
+fn counted(count: usize, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
+/// "1 time", "5 times"; "at least" while there may be more.
+fn times(count: usize, partial: bool) -> String {
+    let least = if partial { "at least " } else { "" };
+    format!("{least}{}", counted(count, "time", "times"))
+}
+
+/// "a, b and c".
+fn listed(words: &[&str]) -> String {
+    match words {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// "5 hours ago" (`formatAgo`).
+fn ago(now: i64, at: i64) -> String {
+    match u64::try_from(now.saturating_sub(at) / 1000) {
+        Ok(seconds) if seconds >= 60 => format!("{} ago", format_duration(seconds)),
+        _ => "less than a minute ago".to_string(),
+    }
 }
 
 /// A program of the system, which is not one to close.
@@ -819,11 +955,21 @@ pub fn check(reading: &Reading) -> Check {
     battery_figure(&mut check, reading);
     temp_rule(&mut check, reading);
     startup::rules(&mut check, reading.os, &reading.startup);
+    network::rules(&mut check, reading);
+    services::rules(&mut check, reading);
+    events::rules(&mut check, reading);
+    crashes::rules(&mut check, reading);
+    graphics::rules(&mut check, reading);
     heavy_rule(&mut check, reading);
     program_figures(&mut check, reading);
     check
         .findings
         .sort_by_key(|finding| Reverse(finding.severity));
+    if reading.os == Os::Windows {
+        for finding in &mut check.findings {
+            finding.fix = Fix::of(finding.rule);
+        }
+    }
     check
 }
 
@@ -847,7 +993,7 @@ mod tests {
         }
     }
 
-    fn healthy() -> Reading {
+    pub(super) fn healthy() -> Reading {
         Reading {
             os: Os::Windows,
             cpu_percent: Some(10.0),
@@ -865,7 +1011,35 @@ mod tests {
                 bytes: 100 * MIB,
                 complete: true,
             }),
+            now: 0,
+            network: None,
+            services: None,
+            system_log: None,
+            app_log: None,
+            graphics: None,
         }
+    }
+
+    #[test]
+    fn a_finding_offers_what_can_be_done_about_it_on_windows_only() {
+        let mut reading = healthy();
+        reading.temp = Some(Temp {
+            bytes: 3 * GIB,
+            complete: true,
+        });
+        let found = check(&reading);
+        assert_eq!(found.json(0)["findings"][0]["fix"], "empty-temp");
+        reading.os = Os::Linux;
+        assert!(check(&reading).json(0)["findings"][0].get("fix").is_none());
+        assert_eq!(
+            fix_request(&json!({ "fix": "startup" })),
+            Some(Fix::Startup)
+        );
+        assert_eq!(fix_request(&json!({ "fix": "format" })), None);
+        assert_eq!(
+            fix_request(&json!({ "fix": "startup", "force": true })),
+            None
+        );
     }
 
     #[test]

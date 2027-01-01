@@ -12,14 +12,17 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use beekeeper_core::actions::{self, Machine, Outcome, Verdict};
+use beekeeper_core::actions::{self, Machine, Outcome, Platform, Verdict};
+use beekeeper_core::audit;
 use beekeeper_core::commands::Context;
+use beekeeper_core::recorder::Recorder;
 use beekeeper_core::settings;
+use beekeeper_core::workflow_edit::{self, Change};
 use beekeeper_core::workflow_page::{
     self as page, Edit, HistoryWrite, Kept, Loaded, Problem, Question, Unimportable,
     Write as ListWrite,
 };
-use beekeeper_platform::documents;
+use beekeeper_platform::{SystemPlatform, documents};
 use chrono::{Local, Utc};
 use serde_json::{Map, Value, json};
 use tauri::{AppHandle, Manager, Wry};
@@ -118,6 +121,14 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
         }
         "workflows:export" => export(app, id().ok_or_else(invalid)?),
         "workflows:import" => import(app),
+        "workflows:record" => start_recording(app),
+        "workflows:reviewRecording" => keep_recording(app),
+        "workflows:discardRecording" => discard_recording(app),
+        "workflows:editable" => editable(app, id().ok_or_else(invalid)?),
+        "workflows:edit" => {
+            let wanted = workflow_edit::parse(input).ok_or_else(invalid)?;
+            edit_workflow(app, &wanted)
+        }
         _ => return Err(format!("Not in the Rust app yet: {channel}")),
     })
 }
@@ -206,12 +217,17 @@ fn view(app: &AppHandle) -> Value {
         private: shell.private(),
         confirming: BUSY.load(Ordering::SeqCst),
         revision: seen.revision,
+        recording: with_recorder(app, |held| held.status(Utc::now().timestamp_millis())).flatten(),
     };
     page::view(&store, &look_history(data), &phrases, &switches)
 }
 
-/// The page is shown the workflows again, while there is one.
+/// The page is shown the workflows again, while there is one. Workflows switched off, or a private session, throw a
+/// recording away.
 pub fn changed(app: &AppHandle) {
+    if barred(app).is_some() {
+        with_recorder(app, Recorder::discard);
+    }
     if app.get_webview_window(SETTINGS).is_some() {
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || publish(&app));
@@ -636,16 +652,27 @@ fn bring_in(
         return Err("changed");
     }
     let data = data_folder().ok_or("failed")?;
+    let (id, unchanged) = add_to_list(app, &data, workflow, now)?;
+    Ok((id, if unchanged { "unchanged" } else { "saved" }))
+}
+
+/// Adds a workflow to the list as it is, unless it is there already: its id, and whether it was.
+fn add_to_list(
+    app: &AppHandle,
+    data: &Path,
+    workflow: Value,
+    now: i64,
+) -> Result<(String, bool), &'static str> {
     let id = new_id();
     let mut seen = lock();
-    let store = look_list(&mut seen, Some(&data));
+    let store = look_list(&mut seen, Some(data));
     match page::keep(
         &store,
         workflow,
         &id,
         u64::try_from(now).unwrap_or_default(),
     )? {
-        Kept::Unchanged(id) => Ok((id, "unchanged")),
+        Kept::Unchanged(id) => Ok((id, true)),
         Kept::Added(records) => {
             save(
                 app,
@@ -653,9 +680,167 @@ fn bring_in(
                 &data.join(LIST),
                 &page::store_text(&records),
             )?;
-            Ok((id, "saved"))
+            Ok((id, false))
         }
     }
+}
+
+/// Why nothing is recorded or changed now.
+fn barred(app: &AppHandle) -> Option<&'static str> {
+    let shell = app.state::<Shell>();
+    if shell.settings()["workflows"]["enabled"] != true {
+        Some("off")
+    } else {
+        shell.private().then_some("private")
+    }
+}
+
+/// What `read` makes of the recording, once the app keeps one.
+fn with_recorder<T>(app: &AppHandle, read: impl FnOnce(&mut Recorder) -> T) -> Option<T> {
+    let platform = app.try_state::<SystemPlatform>()?;
+    let recorder = platform.recorder()?;
+    let mut recorder = recorder.lock().unwrap_or_else(PoisonError::into_inner);
+    Some(read(&mut recorder))
+}
+
+/// Goes up at each change of the recording that the page shows.
+pub fn recording_changes(app: &AppHandle) -> u64 {
+    with_recorder(app, |held| held.changes()).unwrap_or_default()
+}
+
+/// A press of Stop ends the noting; what was noted waits.
+pub fn stop_recording(app: &AppHandle) {
+    with_recorder(app, Recorder::end);
+    changed(app);
+}
+
+/// `workflows:record`: from here on, the commands that run are noted. Nothing else is watched.
+fn start_recording(app: &AppHandle) -> Value {
+    if let Some(why) = barred(app) {
+        return refused(why);
+    }
+    let now = Utc::now().timestamp_millis();
+    let started = with_recorder(app, |held| held.start(now).is_ok());
+    publish(app);
+    match started {
+        Some(true) => done(),
+        Some(false) => refused("busy"),
+        None => refused("unavailable"),
+    }
+}
+
+/// `workflows:reviewRecording`: what was noted is kept when they say yes to every step of it.
+fn keep_recording(app: &AppHandle) -> Value {
+    let Some(_busy) = Busy::take(app) else {
+        return refused("busy");
+    };
+    let platform = app.state::<SystemPlatform>();
+    let ticket = app.state::<Desk>().stops.confirmed();
+    let barred = || barred(app).or_else(|| ticket.ended().then_some("declined"));
+    match actions::save_recording(platform.inner(), None, &context(), &barred) {
+        Ok(saved) => {
+            let kept = if saved.unchanged {
+                "unchanged"
+            } else {
+                "saved"
+            };
+            json!({ "ok": true, "id": saved.id, "kept": kept })
+        }
+        Err(why) => refused(why),
+    }
+}
+
+/// `Platform::keep_workflow`: a recorded workflow, which the user said yes to, in the Electron app's file.
+pub fn keep_new(app: &AppHandle, workflow: &Value) -> Result<(String, bool), &'static str> {
+    if let Some(why) = barred(app) {
+        return Err(why);
+    }
+    if shell::electron_runs() {
+        return Err("busy");
+    }
+    let data = data_folder().ok_or("failed")?;
+    let kept = add_to_list(app, &data, workflow.clone(), Utc::now().timestamp_millis())?;
+    changed(app);
+    Ok(kept)
+}
+
+fn discard_recording(app: &AppHandle) -> Value {
+    with_recorder(app, Recorder::discard);
+    publish(app);
+    Value::Null
+}
+
+fn context() -> Context<'static> {
+    Context {
+        now: Utc::now().timestamp_millis(),
+        zone: &Local,
+        heard: false,
+        turns: &[],
+    }
+}
+
+/// `workflows:editable`: the steps as the page edits them; nothing is changed.
+fn editable(app: &AppHandle, id: &str) -> Value {
+    if let Some(why) = barred(app) {
+        return refused(why);
+    }
+    let store = look_list(&mut lock(), data_folder().as_deref());
+    let Some(record) = store.ready().and_then(|held| held.get(id)) else {
+        return refused("missing");
+    };
+    json!({ "ok": true, "workflow": workflow_edit::editable(record, &context()) })
+}
+
+/// `workflows:edit`: kept when they say yes to every step of it, while nothing else changed meanwhile.
+fn edit_workflow(app: &AppHandle, wanted: &Change) -> Value {
+    if let Some(why) = barred(app) {
+        return refused(why);
+    }
+    // The Electron app writes its files anew from what it holds: a change made while it runs would be undone.
+    if shell::electron_runs() {
+        return refused("busy");
+    }
+    let Some(_busy) = Busy::take(app) else {
+        return refused("busy");
+    };
+    match save_edit(app, wanted) {
+        Ok(kept) => json!({ "ok": true, "kept": kept }),
+        Err(why) => refused(why),
+    }
+}
+
+fn save_edit(app: &AppHandle, wanted: &Change) -> Result<&'static str, &'static str> {
+    let data = data_folder().ok_or("unreadable")?;
+    let store = look_list(&mut lock(), Some(&data));
+    let record = store
+        .ready()
+        .and_then(|held| held.get(&wanted.id))
+        .ok_or("missing")?;
+    let Some((workflow, questions)) = workflow_edit::edited(record, wanted, &context())? else {
+        return Ok("unchanged");
+    };
+    for question in &questions {
+        asked(app, question)?;
+    }
+    if barred(app).is_some() {
+        return Err("changed");
+    }
+    let now = u64::try_from(Utc::now().timestamp_millis()).unwrap_or_default();
+    let steps = workflow["steps"].as_array().map_or(0, Vec::len);
+    let mut seen = lock();
+    let store = look_list(&mut seen, Some(&data));
+    let Some(records) = page::replace(&store, &wanted.id, workflow, &wanted.digest, now)? else {
+        return Ok("unchanged");
+    };
+    save(
+        app,
+        &mut seen,
+        &data.join(LIST),
+        &page::store_text(&records),
+    )?;
+    app.state::<SystemPlatform>()
+        .record_model_step(&audit::workflow_saved("edited", steps));
+    Ok("saved")
 }
 
 /// Keeps a run in the history, while it is on and no private session is (`WorkflowHistory`); `run` is

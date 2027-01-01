@@ -501,6 +501,43 @@ describe('PC doctor page', () => {
       view.doctor.enabled = true;
     };
 
+    it('offers in the Rust app what a finding can do, and says what came of it', async () => {
+      vi.stubEnv('VITE_NATIVE', '1');
+      try {
+        const { h } = await mount(on, {
+          handlers: {
+            'doctor:check': () => ({
+              ok: true,
+              takenAt: Date.now(),
+              headline: '1 warning or note',
+              findings: [
+                {
+                  severity: 'info',
+                  title: 'Temporary files take up room',
+                  summary: 'The temporary folder holds 3 GB.',
+                  fix: 'empty-temp',
+                },
+              ],
+              figures: [],
+              unread: [],
+            }),
+            'doctor:fix': () => ({ ok: false, reason: 'read-only' }),
+          },
+        });
+        const user = userEvent.setup();
+        await user.click(screen.getByRole('button', { name: 'Check now' }));
+        await user.click(await screen.findByRole('button', { name: 'Empty temporary files' }));
+
+        expect(h.inputsOf('doctor:fix')).toEqual([{ fix: 'empty-temp' }]);
+        expect(
+          await screen.findByText('Read-only mode is on, so nothing was changed.'),
+        ).toBeInTheDocument();
+        h.stop();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
     it('is not there, and nothing is asked, while the doctor is off', async () => {
       const { h } = await mount();
       expect(screen.queryByText('Health now')).toBeNull();

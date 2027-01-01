@@ -51,6 +51,8 @@ mod windows_com;
 #[cfg(windows)]
 mod windows_files;
 #[cfg(windows)]
+mod windows_health;
+#[cfg(windows)]
 mod windows_media;
 #[cfg(windows)]
 mod windows_paste;
@@ -94,11 +96,13 @@ use beekeeper_core::panel::{
     Action, AppSound, Device, Download, Media, Mic, Page, Pick, Program, Sensors,
 };
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::recorder::Recorder;
 use beekeeper_core::scroll::engine::Area;
 use beekeeper_core::scroll::service::{Screen, ScrollSystem, picture_shown};
 use beekeeper_core::scroll::stitch::Frame;
 use beekeeper_core::smart::Post;
 use beekeeper_core::studio::Captures;
+use beekeeper_core::workflow_page::Question;
 use serde_json::Value;
 
 use panel::PanelUi;
@@ -198,12 +202,14 @@ type Circle = Box<dyn Fn() + Send + Sync>;
 type Models = Box<dyn Fn(&Value) -> Vec<Provider> + Send + Sync>;
 /// Why its own model can't be asked yet, when it is chosen.
 type Pending = Box<dyn Fn(&Value) -> Option<String> + Send + Sync>;
-/// The app's question in a window of the system, with its words and the steps.
+/// The app's question in a window of the system, with its words and the steps (or its button).
 type Ask = Box<dyn Fn(&str, &str) -> bool + Send + Sync>;
 /// What the app's glass does when voice asks; false where it cannot.
 type PanelUiHook = Box<dyn Fn(PanelUi) -> bool + Send + Sync>;
 /// The app's history of the runs of the saved workflows.
 type KeepRun = Box<dyn Fn(&Value) + Send + Sync>;
+/// The app's keeping of a new workflow in the Electron app's file.
+type KeepNew = Box<dyn Fn(&Value) -> Result<(String, bool), &'static str> + Send + Sync>;
 
 pub struct SystemPlatform {
     /// The app's own data folder.
@@ -241,6 +247,10 @@ pub struct SystemPlatform {
     panel: panel::probes::Probes,
     panel_ui: OnceLock<PanelUiHook>,
     keep_run: OnceLock<KeepRun>,
+    /// A workflow that is being recorded.
+    recorder: Mutex<Recorder>,
+    ask_keep: OnceLock<Ask>,
+    keep_new: OnceLock<KeepNew>,
 }
 
 /// The most that a file of the saved workflows may weigh.
@@ -298,6 +308,9 @@ impl SystemPlatform {
             panel: panel::probes::Probes::default(),
             panel_ui: OnceLock::new(),
             keep_run: OnceLock::new(),
+            recorder: Mutex::default(),
+            ask_keep: OnceLock::new(),
+            keep_new: OnceLock::new(),
         }
     }
 
@@ -422,6 +435,20 @@ impl SystemPlatform {
     /// Set once, by the app that keeps the history of the runs of the saved workflows.
     pub fn keeps_runs_with(&self, keep: impl Fn(&Value) + Send + Sync + 'static) {
         let _ = self.keep_run.set(Box::new(keep));
+    }
+
+    /// Set once, by the app that can ask in a window of the system whether to keep a workflow, with the window's words
+    /// and the button that keeps it.
+    pub fn asks_to_keep_with(&self, ask: impl Fn(&str, &str) -> bool + Send + Sync + 'static) {
+        let _ = self.ask_keep.set(Box::new(ask));
+    }
+
+    /// Set once, by the app that writes the Electron app's workflows.
+    pub fn keeps_workflows_with(
+        &self,
+        keep: impl Fn(&Value) -> Result<(String, bool), &'static str> + Send + Sync + 'static,
+    ) {
+        let _ = self.keep_new.set(Box::new(keep));
     }
 
     /// Forgets where arranged windows were: a private session ended, or arranging was switched off.
@@ -766,6 +793,23 @@ impl Platform for SystemPlatform {
         if let Some(keep) = self.keep_run.get() {
             keep(run);
         }
+    }
+
+    fn recorder(&self) -> Option<&Mutex<Recorder>> {
+        Some(&self.recorder)
+    }
+
+    fn ask_to_keep(&self, question: &Question) -> bool {
+        let text = format!("{}\n\n{}", question.title, question.detail);
+        self.ask_keep
+            .get()
+            .is_some_and(|ask| ask(&text, question.ok))
+    }
+
+    fn keep_workflow(&self, workflow: &Value) -> Result<(String, bool), &'static str> {
+        self.keep_new
+            .get()
+            .map_or(Err("failed"), |keep| keep(workflow))
     }
 
     fn may_use_files(&self) -> bool {

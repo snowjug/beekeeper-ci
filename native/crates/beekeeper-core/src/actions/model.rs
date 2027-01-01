@@ -5,7 +5,7 @@ use chrono::Datelike;
 use serde_json::{Value, json};
 
 use super::steps::asks;
-use super::{Outcome, Pending, Run, answer, changes, control, lock, open, panel, web};
+use super::{Outcome, Pending, Run, changes, control, lock, open, panel, perform, recording, web};
 use crate::apps::{Decision, decide_launch, rank_apps};
 use crate::commands::Intent;
 use crate::commands::productivity::in_several_steps;
@@ -300,7 +300,8 @@ fn act(
                 // Writing it down took a moment, in which Esc or "stop" came.
                 return;
             } else {
-                let done = answer(text, Some(&intent), run);
+                let done = perform(text, Some(&intent), run);
+                recording::note(&intent, text, &done, true, run);
                 if held { proposed(done) } else { done }
             }
         }

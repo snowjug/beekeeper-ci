@@ -29,7 +29,6 @@ use tauri::{AppHandle, Manager};
 
 pub use beekeeper_core::listening::Mode;
 
-use crate::cloud;
 use crate::desk::Desk;
 use crate::latency;
 use crate::shell::{self, Shell};
@@ -301,15 +300,11 @@ pub fn warm(app: &AppHandle) {
     }
 }
 
-/// Whether the app can listen itself under these settings; where it can't, the page records and Whisper (or Azure
-/// Speech) reads.
+/// Whether the app can listen itself under these settings; where it can't, the page records and Whisper reads.
 pub fn available(app: &AppHandle) -> bool {
     let settings = app.state::<Shell>().settings();
     let voice = &settings["voice"];
-    voice["microphoneAllowed"] != false
-        && voice["language"] != "hi"
-        && !cloud::azure_hears(app, &settings)
-        && app.state::<Ears>().ready()
+    voice["microphoneAllowed"] != false && voice["language"] != "hi" && app.state::<Ears>().ready()
 }
 
 /// Listens, and tells `heard` of it on its own thread, which must not be kept waiting.
@@ -410,6 +405,9 @@ fn run(
     let habits = habits_of(app);
     let judge = |words: &str| judge_now(mode, words, &habits, &apps);
     let mut heard_first = false;
+    // For the latency log: the longest the next chunk of audio was waited for, and the longest one took to read.
+    let mut came: Option<Instant> = None;
+    let (mut longest_gap, mut longest_read) = (Duration::ZERO, Duration::ZERO);
     let mut looked = Instant::now();
     let mut levels = 0u32;
     loop {
@@ -434,8 +432,14 @@ fn run(
                     if !std::mem::replace(&mut heard_first, true) {
                         latency::reached("listening");
                     }
+                    let now = Instant::now();
+                    if let Some(before) = came.replace(now) {
+                        longest_gap = longest_gap.max(now - before);
+                    }
                     said.push(&chunk, rate);
-                    listening.push(&chunk, rate, &judge)
+                    let events = listening.push(&chunk, rate, &judge);
+                    longest_read = longest_read.max(now.elapsed());
+                    events
                 }
                 Ok(Audio::Lost(why)) => return Err(format!("The microphone stopped: {why}")),
                 Err(RecvTimeoutError::Timeout) => Vec::new(),
@@ -489,8 +493,15 @@ fn run(
                     if microphone_off(app) {
                         return Err(MICROPHONE_OFF.to_string());
                     }
-                    // For the latency log: what was waited for, and the lag.
-                    latency::reached(&format!("ended-{:?}{behind}", listening.pace()));
+                    // For the latency log: what was waited for, the lag, and what else held the end back.
+                    let (rereads, held) = listening.delays();
+                    let held = if held { "-soft" } else { "" };
+                    latency::reached(&format!(
+                        "ended-{:?}{behind}-reread{rereads}{held}-gap{}-read{}",
+                        listening.pace(),
+                        longest_gap.as_millis(),
+                        longest_read.as_millis()
+                    ));
                     latency::reached("recognized");
                     heard(Heard::Final { text, lang });
                 }
