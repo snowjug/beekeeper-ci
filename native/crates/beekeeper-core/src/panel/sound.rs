@@ -8,6 +8,36 @@ use crate::panel::AppSound;
 /// The most programs that the mixer lists.
 pub const APPS_SHOWN: usize = 6;
 
+/// A volume that is set above this can be heard, and unmutes.
+pub const AUDIBLE: f32 = 0.005;
+
+/// A step of the volume wheel from `level`: the new level, and whether it unmutes, which only a raise does.
+pub fn step(level: f32, by: f32) -> (f32, bool) {
+    let next = (level + by).clamp(0.0, 1.0);
+    (next, by > 0.0 && next > AUDIBLE)
+}
+
+/// Whether `pid` is `ancestor` or a process that it started, however deep: Beekeeper's web views play its pages'
+/// sounds. `look` gives a process's parent and when it started; a "parent" that started after its child is another
+/// program that took a dead one's id.
+pub fn descends(pid: u32, ancestor: u32, look: impl Fn(u32) -> Option<(Option<u32>, u64)>) -> bool {
+    let mut child = pid;
+    // Deeper than a web view's processes go.
+    for _ in 0..16 {
+        if child == ancestor {
+            return true;
+        }
+        let Some((Some(parent), started)) = look(child) else {
+            return false;
+        };
+        if parent == child || look(parent).is_none_or(|(_, before)| before > started) {
+            return false;
+        }
+        child = parent;
+    }
+    false
+}
+
 /// Five bands, 0..=1, shaped from the output's stereo peaks: they rise fast and fall slowly.
 #[derive(Debug, Clone, Default)]
 pub struct Bands {
@@ -166,8 +196,47 @@ pub fn rows(sessions: impl IntoIterator<Item = AppSound>) -> Vec<AppSound> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bands, app_name, device_name, rows};
+    use super::{Bands, app_name, descends, device_name, rows, step};
     use crate::panel::{AppSound, Level};
+
+    #[test]
+    fn the_wheel_unmutes_only_when_it_raises() {
+        assert_eq!(step(0.5, 0.04), (0.54, true));
+        assert_eq!(step(0.5, -0.04), (0.46, false));
+        assert_eq!(step(0.98, 0.04), (1.0, true));
+        assert_eq!(step(0.02, -0.04), (0.0, false));
+    }
+
+    #[test]
+    fn the_processes_that_beekeeper_started_are_its_own() {
+        // Id, parent and start: a web view (20) and its sound process (30), another program (40), and one (50) whose
+        // parent's id went to a newer program (60).
+        let processes: [(u32, Option<u32>, u64); 6] = [
+            (10, None, 1),
+            (20, Some(10), 2),
+            (30, Some(20), 3),
+            (40, Some(1), 4),
+            (50, Some(60), 5),
+            (60, Some(10), 9),
+        ];
+        let look = |pid: u32| {
+            processes
+                .iter()
+                .find(|(id, ..)| *id == pid)
+                .map(|&(_, parent, started)| (parent, started))
+        };
+        for (pid, own) in [
+            (10, true),
+            (20, true),
+            (30, true),
+            (40, false),
+            (50, false),
+            (60, true),
+            (70, false),
+        ] {
+            assert_eq!(descends(pid, 10, look), own, "{pid}");
+        }
+    }
 
     #[test]
     fn the_bands_rise_with_what_plays_and_fall_to_nothing() {

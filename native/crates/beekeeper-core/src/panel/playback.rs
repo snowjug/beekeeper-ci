@@ -102,11 +102,115 @@ pub fn program_of(id: &str) -> &str {
     }
 }
 
+/// Whether the player is a web browser, whose titles say whatever the page says.
+pub fn is_browser(app: &str) -> bool {
+    let app = app.to_lowercase();
+    app == "edge"
+        || [
+            "chrome",
+            "chromium",
+            "firefox",
+            "brave",
+            "opera",
+            "vivaldi",
+            "librewolf",
+            "waterfox",
+            "floorp",
+            "helium",
+        ]
+        .iter()
+        .any(|browser| app.contains(browser))
+}
+
+/// Whether a window is the player's whose app id is `id`, where the window carries the app id `window_id` and its
+/// program is at `path`: "Spotify.exe", "Helium.DU5NRN…" or "Publisher.App_abc!App".
+pub fn owns_window(id: &str, window_id: &str, path: &str) -> bool {
+    let (id, window_id, path) = (
+        id.to_lowercase(),
+        window_id.to_lowercase(),
+        path.to_lowercase(),
+    );
+    if id.is_empty() {
+        return false;
+    }
+    if id == window_id {
+        return true;
+    }
+    if let Some((package, _)) = id.split_once('!') {
+        let name = package.rsplit_once('_').map_or(package, |(name, _)| name);
+        return path.contains(&format!("\\windowsapps\\{name}_"));
+    }
+    if id.ends_with(".exe") {
+        return id.contains('\\') && path == id
+            || path.rsplit('\\').next() == id.rsplit('\\').next();
+    }
+    // A name that the program made up usually holds its folder's. Its file's is no help: many browsers are chrome.exe.
+    const COMMON: [&str; 6] = [
+        "squirrel",
+        "microsoft",
+        "windows",
+        "google",
+        "music",
+        "desktop",
+    ];
+    id.split('.')
+        .filter(|part| part.len() > 3 && !COMMON.contains(part))
+        .any(|part| path.split('\\').any(|folder| folder == part))
+}
+
+/// Whether a window's or a tab's name holds the song's title: browsers put more around it, "(2) Title - YouTube".
+pub fn names_song(name: &str, title: &str) -> bool {
+    let title = title.trim().to_lowercase();
+    !title.is_empty() && name.to_lowercase().contains(&title)
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
 
-    use super::{Position, player_name, program_of};
+    use super::{Position, is_browser, names_song, owns_window, player_name, program_of};
+
+    #[test]
+    fn the_players_window_is_told_from_others() {
+        let helium = r"C:\Users\x\AppData\Local\imput\Helium\Application\chrome.exe";
+        assert!(owns_window(
+            "Helium.DU5NRNOUCEJ44",
+            "Helium.DU5NRNOUCEJ44",
+            ""
+        ));
+        for (id, path) in [
+            ("Helium.DU5NRNOUCEJ44", helium),
+            (
+                "Spotify.exe",
+                r"C:\Users\x\AppData\Roaming\Spotify\Spotify.exe",
+            ),
+            (
+                "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify",
+                r"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.2_x64__zpdnekdrzrea0\Spotify.exe",
+            ),
+            (
+                "com.squirrel.Discord.Discord",
+                r"C:\Users\x\AppData\Local\Discord\app-1.0\Discord.exe",
+            ),
+        ] {
+            assert!(owns_window(id, "", path), "{id} {path}");
+        }
+        for (id, path) in [
+            ("", helium),
+            ("Chrome", helium),
+            ("Spotify.exe", helium),
+            (
+                "com.squirrel.Slack.Slack",
+                r"C:\Users\x\AppData\Local\Discord\app-1.0\Discord.exe",
+            ),
+            ("A.B_x!C", helium),
+        ] {
+            assert!(!owns_window(id, "", path), "{id} {path}");
+        }
+        assert!(names_song("(2) Song Name - YouTube", "Song name "));
+        assert!(!names_song("YouTube", "Song Name") && !names_song("YouTube", " "));
+        assert!(is_browser("Edge") && is_browser("Vivaldi.1234") && !is_browser("Spotify"));
+    }
 
     #[test]
     fn the_position_neither_jumps_nor_lags() {

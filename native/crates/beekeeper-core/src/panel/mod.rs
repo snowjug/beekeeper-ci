@@ -313,6 +313,8 @@ pub struct Download {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
     Volume(f32),
+    /// The volume wheel: this much up or down on the 0..=1 scale, from the volume as it is; only a raise unmutes.
+    VolumeStep(f32),
     ToggleMute,
     Brightness(f32),
     /// The output device by its id.
@@ -321,6 +323,8 @@ pub enum Action {
     ToggleMic,
     AppVolume(u32, f32),
     ToggleApp(u32),
+    /// Brings forward the window of the program of this `AppSound::pid` (a click on its name in the mixer).
+    OpenApp(u32),
     NightLight(bool),
     DoNotDisturb(bool),
     StayAwake(bool),

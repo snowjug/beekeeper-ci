@@ -1,5 +1,7 @@
 // Ported from LiquidNotch (MIT), Copyright (c) 2026 Heska99.
-//! The cover's main colour, and how a picture is fitted into the cover's square.
+//! The cover's main colour, how a picture is fitted into the cover's square, and when a cover is read again.
+
+use std::time::Duration;
 
 /// Shown where a cover has no colour of its own.
 pub const DEFAULT_ACCENT: [u8; 3] = [56, 189, 248];
@@ -29,10 +31,14 @@ pub fn accent(bgra: &[u8]) -> [u8; 3] {
             *sum += value * weight;
         }
     }
-    let [weight, r, g, b] = bins
-        .into_iter()
-        .max_by(|a, b| a[0].total_cmp(&b[0]))
-        .unwrap_or_default();
+    // The first of the heaviest hues, as LiquidNotch.
+    let [weight, r, g, b] =
+        bins.into_iter().fold(
+            [0.0; 4],
+            |best, bin| {
+                if bin[0] > best[0] { bin } else { best }
+            },
+        );
     if weight < 1.5 {
         return DEFAULT_ACCENT;
     }
@@ -84,11 +90,11 @@ pub struct Fit {
     pub side: u32,
 }
 
-/// A square of at most `limit` from the middle of a `width` by `height` picture; None for an empty one.
-pub fn fit(width: u32, height: u32, limit: u32) -> Option<Fit> {
+/// A square of exactly `side` from the middle of a `width` by `height` picture, scaled to it (up too, as LiquidNotch);
+/// None for an empty one.
+pub fn fit(width: u32, height: u32, side: u32) -> Option<Fit> {
     let short = width.min(height);
-    let side = short.min(limit);
-    if side == 0 {
+    if short == 0 || side == 0 {
         return None;
     }
     // Rounded up, so that the long side covers the square.
@@ -103,9 +109,29 @@ pub fn fit(width: u32, height: u32, limit: u32) -> Option<Fit> {
     })
 }
 
+/// When the cover is read again after `reads` reads found none (or only the song before's): at the poll's pace for the
+/// first four, then ever less often. Players give it late, browsers sometimes seconds later; LiquidNotch gave up
+/// after about a second.
+pub fn retry_after(reads: u32) -> Duration {
+    match reads {
+        // Under the 250 ms between two polls, so that each of them reads.
+        0..4 => Duration::from_millis(200),
+        _ => Duration::from_millis(500) * (1 << (reads - 4).min(5)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{DEFAULT_ACCENT, Fit, accent, fit};
+    use std::time::Duration;
+
+    use super::{DEFAULT_ACCENT, Fit, accent, fit, retry_after};
+
+    #[test]
+    fn a_late_cover_is_still_read() {
+        let waits = [1, 3, 4, 5, 6, 30].map(|reads| retry_after(reads).as_millis());
+        assert_eq!(waits, [200, 200, 500, 1000, 2000, 16000]);
+        assert!(retry_after(u32::MAX) <= Duration::from_secs(16));
+    }
 
     #[test]
     fn the_accent_is_the_vivid_colour_of_the_cover() {
@@ -131,9 +157,9 @@ mod tests {
                 side,
             })
         };
-        assert_eq!(fit(1280, 720, 256), square(456, 256, 100, 0, 256));
-        assert_eq!(fit(100, 80, 256), square(100, 80, 10, 0, 80));
-        assert_eq!(fit(600, 600, 256), square(256, 256, 0, 0, 256));
-        assert_eq!(fit(0, 600, 256), None);
+        assert_eq!(fit(1280, 720, 160), square(285, 160, 62, 0, 160));
+        assert_eq!(fit(100, 80, 160), square(200, 160, 20, 0, 160));
+        assert_eq!(fit(600, 600, 160), square(160, 160, 0, 0, 160));
+        assert_eq!(fit(0, 600, 160), None);
     }
 }
