@@ -141,7 +141,7 @@ fn time_left(record: &TimerRecord, run: &Run) -> f64 {
     record.left_ms(run.context.now)
 }
 
-fn timer_card(run: &Run, record: &TimerRecord, state: &str) -> Value {
+pub(super) fn timer_card(run: &Run, record: &TimerRecord, state: &str) -> Value {
     // A countdown's ring runs over its length, up to an end that is what is left away: so it is right after a pause or
     // "+1 min" too.
     let ends_at = record

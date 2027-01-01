@@ -31,6 +31,11 @@ pub(crate) fn is_filler(word: &str) -> bool {
         .is_some_and(|token| token.sym == "FILLER")
 }
 
+/// What a number word says: "तीस" and "tees" are 30.
+pub(crate) fn number_word(word: &str) -> Option<f64> {
+    numbers::lookup_number_word(word, has_devanagari(word)).map(|number| number.value)
+}
+
 /// The app reads heard words that have no Devanagari with no typo tolerance (`words::exactly`).
 pub use script::has_devanagari;
 

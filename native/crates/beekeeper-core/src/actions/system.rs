@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::{ErrorKind, Outcome, Pending, PowerAction, Run, SettingsPage, Volume};
+use super::{ErrorKind, Outcome, Pending, PowerAction, Run, SettingsPage, Volume, panel};
 
 fn number(slots: &Value, name: &str) -> i16 {
     slots[name]
@@ -175,6 +175,10 @@ pub(super) fn power(slots: &Value, run: &Run) -> Outcome {
 }
 
 pub(super) fn settings_page(slots: &Value, run: &Run) -> Outcome {
+    // "Turn on night light" is read as the Display settings, which have it: it is switched here where it can be.
+    if let Some(state) = slots["nightLight"].as_str() {
+        return panel::night_light(state, run);
+    }
     if let Some(refused) = run.refused_now() {
         return refused;
     }
