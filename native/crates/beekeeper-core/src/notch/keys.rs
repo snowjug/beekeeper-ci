@@ -97,6 +97,14 @@ mod tests {
     }
 
     #[test]
+    fn copy_text_switched_off_takes_its_key_away() {
+        let on = json!({ "notch": { "keyCopyText": "ctrl" } });
+        assert_eq!(shown(&on, false), [(Key::CopyText, "Ctrl+Alt+T".into())]);
+        let off = json!({ "notch": { "keyCopyText": "ctrl", "copyText": false } });
+        assert!(shown(&off, false).is_empty());
+    }
+
+    #[test]
     fn a_combination_is_registered_once_and_not_over_the_apps_own() {
         let settings = json!({
             "hotkeys": { "capture": "Ctrl+Alt+M" },

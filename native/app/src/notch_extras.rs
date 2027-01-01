@@ -99,9 +99,14 @@ pub fn start(app: &AppHandle, notch: &'static Notch) {
     // Nothing of a notification stays on the disk after a crash, on or off.
     system::notifications::forget_copies();
     let data = app.path().app_data_dir().unwrap_or_default();
+    // Copies stay with the app's own data, on this PC only: Windows and the PC doctor clear the temporary folder.
+    let local = app
+        .path()
+        .app_local_data_dir()
+        .unwrap_or_else(|_| data.clone());
     let shelf = Arc::new(Shelf::open(
         data.join("shelf.json"),
-        shelf::copies_folder(),
+        local.join("shelf"),
         std::env::temp_dir(),
     ));
     let extras = Extras {
@@ -390,6 +395,11 @@ pub fn heard(app: &AppHandle, event: view::Event) -> Option<view::Event> {
                 Some(Open::NotificationsBack) => change_notifications(extras, |center| {
                     center.restore();
                 }),
+                Some(Open::ClipboardBack) => {
+                    if let Some(clips) = app.state::<SystemPlatform>().clipboard_history() {
+                        clips.restore(now_ms());
+                    }
+                }
                 None => {}
                 Some(open) => {
                     tauri::async_runtime::spawn_blocking(move || system::alerts::open(&open));
@@ -636,10 +646,18 @@ fn clipboard(app: &AppHandle, id: u64, action: view::ItemAction) {
         view::ItemAction::Remove => {
             clips.remove(id);
         }
+        // As the shelf's: a click brings it back for a while (LiquidNotch has no way back).
         view::ItemAction::Clear => {
-            clips.clear();
+            if clips.set_aside(now_ms()) > 0 {
+                push_alert(Alert::cleared(Open::ClipboardBack, "Clipboard cleared"));
+            }
         }
     }
+}
+
+fn now_ms() -> i64 {
+    let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    since.map_or(0, |since| since.as_millis() as i64)
 }
 
 fn open_notification(app: &AppHandle, id: u64) {

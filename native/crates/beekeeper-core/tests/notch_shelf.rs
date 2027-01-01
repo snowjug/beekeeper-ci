@@ -141,6 +141,28 @@ fn a_folder_that_windows_takes_for_a_program_does_not_open() {
     assert!(may_open(Path::new("a.pdf"), false) && !may_open(Path::new("a.exe"), false));
 }
 
+/// Windows compares names without case, and may give the temporary folder another way (an 8.3 name) than what is
+/// dragged.
+#[test]
+fn a_file_is_one_in_any_case_and_temporary_however_its_folder_is_spelt() {
+    let root = folder("spelt");
+    std::fs::create_dir_all(root.join("temporary")).unwrap();
+    let first = shelf(&root);
+    first.drop_files(&[file(root.join("Notes.txt")), file(root.join("b.txt"))]);
+    first.drop_files(&[root.join("NOTES.TXT")]);
+    assert_eq!(names(&first), ["NOTES.TXT", "b.txt"]);
+    // A folder reached another way, as a short name does.
+    #[cfg(unix)]
+    {
+        let link = root.join("short");
+        std::os::unix::fs::symlink(root.join("temporary"), &link).unwrap();
+        let shelf = Shelf::open(root.join("other.json"), root.join("copies"), link);
+        let extracted = file(root.join("temporary").join("extracted.txt"));
+        shelf.drop_files(std::slice::from_ref(&extracted));
+        assert!(shelf.items()[0].path.starts_with(root.join("copies")));
+    }
+}
+
 #[test]
 fn names_from_other_programs_stay_in_the_folder() {
     assert_eq!(safe_name("..\\..\\Startup\\bad.exe"), "bad.exe");

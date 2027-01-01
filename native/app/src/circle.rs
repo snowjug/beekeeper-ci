@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use beekeeper_core::actions::{Picture, Platform, Ticket, TimerKind};
+use beekeeper_core::actions::{ErrorKind, Picture, Platform, SystemError, Ticket, TimerKind};
 use beekeeper_core::bar::{HideReason, Rect};
 use beekeeper_core::circle::{self, Crop, Gate, Geometry, Line};
 use beekeeper_core::notch::alerts::Alert;
@@ -360,6 +360,9 @@ fn put_on_screen(app: &AppHandle, open: &mut Option<Open>) {
             if current.pending.is_some() {
                 latency::reached("circle-shown");
             }
+            if current.auto == Some("copy") {
+                crate::notch::selecting(app, true);
+            }
         }
         Err(error) => {
             eprintln!("Circle to Search could not be shown: {error}");
@@ -391,6 +394,7 @@ fn show(
 fn discard(app: &AppHandle, open: &mut Option<Open>) {
     *open = None;
     app.state::<Circle>().changed.notify_all();
+    crate::notch::selecting(app, false);
     if let Some(window) = app.get_webview_window(CIRCLE)
         && let Err(error) = window.hide()
     {
@@ -511,10 +515,9 @@ fn read(
     geometry: Geometry,
     scale: f64,
     crop: Crop,
-) -> Result<Vec<Line>, String> {
+) -> Result<Vec<Line>, SystemError> {
     let factor = circle::upscale(crop, scale);
-    let (lines, factor) =
-        ocr::read_text(&picture.png, crop, factor).map_err(|error| error.message)?;
+    let (lines, factor) = ocr::read_text(&picture.png, crop, factor)?;
     Ok(circle::placed(lines, crop, factor, geometry))
 }
 
@@ -673,6 +676,26 @@ pub fn open_id(app: &AppHandle) -> Option<String> {
         .map(|open| open.id.clone())
 }
 
+/// Whether the overlay `about` was raised by "Copy text from screen", which is done once the text is copied.
+fn copies_text(app: &AppHandle, about: Option<&str>) -> bool {
+    app.state::<Circle>()
+        .lock()
+        .as_ref()
+        .is_some_and(|open| about == Some(open.id.as_str()) && open.auto == Some("copy"))
+}
+
+/// A reading that failed, as the page is told it. "Copy text from screen" ends when Windows has no language that it can
+/// read, and the notch says where one is added.
+fn unread(app: &AppHandle, about: Option<&str>, error: SystemError) -> String {
+    if error.kind == ErrorKind::NotFound && copies_text(app, about) {
+        app.state::<SystemPlatform>()
+            .inner()
+            .notch_alert(Alert::cannot_read_text());
+        cancel(app, "api");
+    }
+    error.message
+}
+
 /// The channels that read, write or open something; `about` is the overlay that was open when the request arrived.
 pub fn answer(
     app: &AppHandle,
@@ -687,9 +710,15 @@ pub fn answer(
             latency::start("ocr");
             let (picture, geometry, scale) = session(app, input)?;
             let crop = crop_of(geometry, &input["rect"])?;
-            let lines = read(&picture, geometry, scale, crop)?;
+            let lines =
+                read(&picture, geometry, scale, crop).map_err(|error| unread(app, about, error))?;
             latency::reached("text-read");
             remember(app, input, &lines, Some(&lines));
+            // "Copy text from screen" ends at once with nothing read, as LiquidNotch's selection does.
+            if lines.is_empty() && copies_text(app, about) {
+                platform.inner().notch_alert(Alert::no_text());
+                cancel(app, "api");
+            }
             circle::reading(&lines, millis(started))
         }
         "circle:tap" => {
@@ -700,7 +729,8 @@ pub fn answer(
             let crop = geometry
                 .crop(band)
                 .ok_or("The selection is outside the screen.")?;
-            let lines = read(&picture, geometry, scale, crop)?;
+            let lines =
+                read(&picture, geometry, scale, crop).map_err(|error| unread(app, about, error))?;
             let whole = input["whole"] == "line";
             let picked = circle::tapped(&lines, x, y)
                 .and_then(|hit| circle::picked(&lines, hit, whole, geometry));
@@ -731,10 +761,19 @@ pub fn answer(
                 .as_str()
                 .filter(|text| text.encode_utf16().count() <= 100_000)
                 .ok_or("Invalid input for app:copyText")?;
+            // Windows' line ends, as LiquidNotch copies them.
+            let text = match cfg!(windows) {
+                true => text.replace("\r\n", "\n").replace('\n', "\r\n"),
+                false => text.to_string(),
+            };
+            let copy_only = copies_text(app, about);
             gated(app, about, input, |gate| {
-                circle::copy_text(platform.inner(), gate, text)
+                circle::copy_text(platform.inner(), gate, &text)
             })??;
-            platform.inner().notch_alert(Alert::text_copied(text));
+            platform.inner().notch_alert(Alert::text_copied(&text));
+            if copy_only {
+                cancel(app, "api");
+            }
             Value::Null
         }
         // A link of an answer.

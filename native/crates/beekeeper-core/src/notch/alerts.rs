@@ -212,9 +212,10 @@ pub enum Open {
     },
     /// A page of Windows' Settings.
     Settings(&'static str),
-    /// What the last "clear all" took off the shelf, or off the notifications, comes back.
+    /// What the last "clear all" took off the shelf, the notifications or the clipboard history comes back.
     ShelfBack,
     NotificationsBack,
+    ClipboardBack,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -293,6 +294,18 @@ impl Alert {
 
     pub fn no_text() -> Alert {
         Alert::new(Kind::NoText, "text-aa", "No text found", "Try a wider box")
+    }
+
+    /// Windows has no language that it can read; a click opens where one is added (LiquidNotch's click runs Explorer on
+    /// the address, which opens nothing).
+    pub fn cannot_read_text() -> Alert {
+        let alert = Alert::new(
+            Kind::NoText,
+            "text-aa",
+            "Windows can't read text yet",
+            "A language is missing: click to add it",
+        );
+        alert.opening(Open::Settings("ms-settings:regionlanguage"))
     }
 
     /// A newer version waits; said once per version by whoever knows of it.
@@ -1204,6 +1217,14 @@ mod tests {
         let copied = Alert::text_copied(&format!("one\n\n two {}", "x".repeat(100)));
         assert!(copied.detail.starts_with("one two x") && copied.detail.ends_with('…'));
         assert_eq!(copied.open, Some(Open::Clipboard));
+        let unread = Alert::cannot_read_text();
+        assert_eq!(
+            (unread.open, unread.title.as_str()),
+            (
+                Some(Open::Settings("ms-settings:regionlanguage")),
+                "Windows can't read text yet"
+            )
+        );
     }
 
     #[test]
