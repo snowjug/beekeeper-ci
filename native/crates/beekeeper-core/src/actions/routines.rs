@@ -96,6 +96,10 @@ fn text_card(
 fn start(duration: Option<i64>, run: &Run) -> Outcome {
     let now = run.context.now;
     let mut routines = meetings(run);
+    // Stop may have come while the meetings were waited for: no meeting begins, timed or not.
+    if run.ticket.ended() {
+        return Outcome::default();
+    }
     if let Some(running) = routines.meeting(now) {
         let detail = format!("It began at {}.", clock(run, running.started_at));
         let more = Status {

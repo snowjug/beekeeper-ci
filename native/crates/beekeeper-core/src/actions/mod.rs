@@ -437,8 +437,12 @@ impl Machine<'_> {
         }
     }
 
+    /// One book at a time: meetings hold the notes while they take the timers, and two held at once here would close
+    /// the circle.
     fn revisions(&self) -> (u64, u64) {
-        (lock(self.timers).revision(), lock(self.notes).revision())
+        let timers = lock(self.timers).revision();
+        let notes = lock(self.notes).revision();
+        (timers, notes)
     }
 
     /// A change made since `before` is on the disk before it is said to be done; a lock that just cleared is tried once
@@ -804,7 +808,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
     if run.ticket.ended() && changes(intent.id, slots) {
         return Outcome::default();
     }
-    match intent.id {
+    let mut outcome = match intent.id {
         "datetime" => info::datetime(slots, run),
         "briefing" => briefing::briefing(run),
         "battery" => info::battery(slots, run),
@@ -854,5 +858,24 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "routines" => routines::routines(slots, run),
         // Read by the engine but not run here yet: never taken for something else.
         _ => run.not_in_this_version(),
-    }
+    };
+    outcome.keeps_here |= shows_saved(intent.id);
+    outcome
+}
+
+/// Commands whose answers show what was saved on this PC (notes, reminders, meetings, the day, the programs of focus)
+/// or say an earlier answer again: no model off this PC is given their exchange.
+fn shows_saved(id: &str) -> bool {
+    matches!(
+        id,
+        "notes"
+            | "timer"
+            | "alarm"
+            | "reminder"
+            | "briefing"
+            | "routines"
+            | "focus"
+            | "repeat"
+            | "copy-that"
+    )
 }

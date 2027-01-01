@@ -4079,6 +4079,7 @@ fn a_stop_while_a_meeting_command_waits_writes_nothing() {
     for (words, source) in [
         ("meeting note: the demo", "text"),
         ("start a meeting for 30 minutes", "text"),
+        ("start a meeting", "text"),
         (button, "chip"),
     ] {
         let ticket = kept.stops.request();
@@ -4102,6 +4103,74 @@ fn a_stop_while_a_meeting_command_waits_writes_nothing() {
     // Only the action item of before the stops is in the notes.
     assert_eq!(kept.notes.lock().unwrap().list(None, 10).1, 1);
     assert!(kept.timers.lock().unwrap().list(NOW).is_empty());
+    assert!(kept.routines.lock().unwrap().meeting(NOW).is_none());
+}
+
+#[test]
+fn focus_neither_starts_nor_grows_once_a_stop_or_read_only_mode_came_while_it_waited() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let on = json!({ "tools": { "focus": true } });
+    // True only while focus is held: read-only mode came on while the request waited for it.
+    let held = || kept.focus.try_lock().is_err();
+    let read_only = |text: &str| {
+        let answer = with_machine(&fake, &kept, &kept.stops.request(), &held, |machine| {
+            submit(&json!({ "text": text, "source": "text" }), &on, machine)
+        })
+        .unwrap();
+        assert_eq!(
+            answer["cards"][0]["title"], "Read-only mode is on",
+            "{text}"
+        );
+    };
+    let stopped = |text: &str| {
+        let ticket = kept.stops.request();
+        let (taken, waits) = std::sync::mpsc::channel();
+        let (focus, stops) = (&kept.focus, &kept.stops);
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let _focus = focus.lock().unwrap();
+                taken.send(()).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                stops.stop();
+            });
+            waits.recv().unwrap();
+            with_machine(&fake, &kept, &ticket, &|| false, |machine| {
+                submit(&json!({ "text": text, "source": "text" }), &on, machine)
+            })
+            .unwrap();
+        });
+    };
+    let ends_at = || kept.focus.lock().unwrap().view().map(|view| view.ends_at);
+    read_only("focus for 25 minutes");
+    stopped("focus for 25 minutes");
+    assert_eq!(ends_at(), None);
+    send(&fake, &kept, "focus for 25 minutes", &on);
+    let until = ends_at();
+    read_only("extend focus by 10 minutes");
+    stopped("extend focus by 10 minutes");
+    assert_eq!(ends_at(), until);
+}
+
+#[test]
+fn a_request_holds_no_book_while_it_waits_for_another() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let (taken, waits) = std::sync::mpsc::channel();
+    let (notes, timers) = (&kept.notes, &kept.timers);
+    let free = std::thread::scope(|scope| {
+        // The notes are held, as by a meeting note; the timers must stay free for the other meeting commands.
+        let looked = scope.spawn(move || {
+            let _notes = notes.lock().unwrap();
+            taken.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            timers.try_lock().is_ok()
+        });
+        waits.recv().unwrap();
+        send(&fake, &kept, "what time is it", &json!({}));
+        looked.join().unwrap()
+    });
+    assert!(free);
 }
 
 #[test]
