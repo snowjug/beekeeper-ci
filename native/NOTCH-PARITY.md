@@ -351,7 +351,7 @@ pixel tests and the pictures `notch-*.png`.
 - [ ] G20 · Summon by hotkey (Ctrl+Alt+N by default, only while fullscreen) or Win key then move onto it; a game holding the mouse loses focus until it closes · `src/main.rs:299`
 - [x] G21 · Over a game it is click-through (input window not shown), over a video clickable; in games the live capture is off · `src/main.rs:2621`
 - [x] G22 · Hide/show drops capture exclusion before SW_HIDE and re-applies it after showing (avoids the Windows 11 DWM black-box bug) · `src/main.rs:616`
-- [ ] G23 · Tray icon drawn in code (32x32 glass capsule 26x14.4, cyan rim, dot and 3 bars); left click unhides and toggles Keep open · `src/tray.rs:80`
+- [x] G23 · Tray icon drawn in code (32x32 glass capsule 26x14.4, cyan rim, dot and 3 bars); left click unhides and toggles Keep open · `src/tray.rs:80` · differs: Beekeeper's own tray icon, whose click opens the assistant; Keep open and Hide are on the notch's menu and pin
 - [x] G24 · Right-click on the notch or tray opens the menu (update, settings, hide/show, keep open, restart, quit); launching the app again opens Settings · `src/main.rs:2224` · differs: the notch's menu is Settings, Keep open, Hide, Restart, Quit; the tray is Beekeeper's own (updates there); launching again shows Beekeeper
 - [x] G25 · One fullscreen-triangle pixel shader composites shadow, glows, backdrop, tint, content, rim and stickers into premultiplied BGRA; ps_5_0, compiled at run time · `src/vetro.hlsl:113`
 - [ ] G26 · Shader inputs: t0/t1 soft/sharp backdrop, t2/t3 previous pair, t4 panel, t5 outgoing tab, t6 pill content; linear clamp; cbuffer mirrored in gpu.rs Uniformi · `src/vetro.hlsl:3`
@@ -412,22 +412,22 @@ pixel tests and the pictures `notch-*.png`.
 - [ ] G81 · Up to 4 of 12 items, user order (GPU/CPU temp and load, RAM, VRAM, GPU W, network, weather, date, AI agents, battery); default GPU, CPU, weather · `src/voci.rs:251`
 - [x] G82 · Item type: label 10.15 alpha .62, value 14.5 semibold .97, gap 4; icons in 1.12x box; network arrows .62; small labels .6 lower to share the baseline · `src/voci.rs:123`
 - [ ] G83 · Smart items: no city shows RAM instead of weather; no CPU temp shows load once; a temp+load pair shares one label; empty items leave no gap · `src/voci.rs:251`
-- [ ] G84 · Agent item: 23 DIP double ring (radii .445w/.27w, stroke .105w; session outside, week inside), quota ramp in segments, number tinted from 80% used · `src/voci.rs:200`
+- [x] G84 · Agent item: 23 DIP double ring (radii .445w/.27w, stroke .105w; session outside, week inside), quota ramp in segments, number tinted from 80% used · `src/voci.rs:200`
 - [ ] G85 · Pill width fits its text: trailing non-ring items dropped past 512; re-measured only when the text changes · `src/voci.rs:337`
 - [x] G86 · Music pill: art clamp(h-14,18,34), corner .27 of side, 8 from left; title 12.5 semibold; artist 11, or the lyric line in the accent colour · `src/pannelli.rs:250`
-- [ ] G87 · Music pill right side: clock plus the items that fit in 108 DIP at .76 scale (clock 13 above them, else 14 alone); EQ 18 high at the edge · `src/pannelli.rs:256`
-- [ ] G88 · "My picks" mode keeps the normal pill while music plays and appends a 15 DIP EQ · `src/pannelli.rs:307`
+- [x] G87 · Music pill right side: clock plus the items that fit in 108 DIP at .76 scale (clock 13 above them, else 14 alone); EQ 18 high at the edge · `src/pannelli.rs:256`
+- [x] G88 · "My picks" mode keeps the normal pill while music plays and appends a 15 DIP EQ · `src/pannelli.rs:307`
 - [x] G89 · EQ: 5 bars 2.8 wide, gap 2.4, bands drawn in order 2,0,4,1,3, height max(level*H, 2.8), H 15/18/20/26 by place, lifted accent colour · `src/pannelli.rs:197`
 - [ ] G90 · Privacy dots after the items: mic orange, camera green, r 3.2 with r 5.6 halo (.22), spring pop .34/.6 · `src/pannelli.rs:348`
 - [x] G91 · Pointer over the closed pill: grows +12x+4 and leans toward it (offset*.035, max 5; spring .5/.7); not while bubbles are out · `src/animation.rs:1336`
 - [x] G92 · Rolling digits: only changed chars move min(.95size,13), up if rising, down if falling; old fades 1-2.1p, new 1.7p-.5; spring .42/.78; slot widths glide · `src/pannelli.rs:166`
-- [ ] G93 · Volume/brightness HUD: speaker-level or sun icon 18 at 24; track from 44 to w-56, 8 high, white .18 + white fill; percent 12.5 at right · `src/pannelli.rs:495`
-- [ ] G94 · Toast HUD: green check-circle + 12.5 text. Timer done: timer icon pulsing 1+.06sin(3.2 phase), "`<name>` time's up" in 13 · `src/pannelli.rs:550`
+- [x] G93 · Volume/brightness HUD: speaker-level or sun icon 18 at 24; track from 44 to w-56, 8 high, white .18 + white fill; percent 12.5 at right · `src/pannelli.rs:495`
+- [x] G94 · Toast HUD: green check-circle + 12.5 text. Timer done: timer icon pulsing 1+.06sin(3.2 phase), "`<name>` time's up" in 13 · `src/pannelli.rs:550`
 - [ ] G95 · Banner: app icon 42 pops; title 13.5 then wrapped body 12.5 slide in 14 from the right, 70 ms apart; time 11; x on hover; repeat badge r 8.5 · `src/pannelli.rs:505`
 - [ ] G96 · Live alerts: tinted glass lens r18 (11 one-line) pops, 2 rings for audio/controller/mic/cam, per-type gesture (card flip, shake, slide, ring to check, flash) · `src/pannelli.rs:677`
-- [ ] G97 · Alert text slides in from the right, title then subtitle (13.5/12; one-liners 13); the whole alert up to the screen edge is clickable · `src/pannelli.rs:790`
+- [x] G97 · Alert text slides in from the right, title then subtitle (13.5/12; one-liners 13); the whole alert up to the screen edge is clickable · `src/pannelli.rs:790`
 - [x] G98 · Request card under a waiting row: Consolas 11.5 on a dark (8,10,22) .34 box (questions 13), Deny/Allow 30 high or choices pitch 29; shows as glass grows · `src/pannelli.rs:619`
-- [ ] G99 · Waiting row: hairline, agent icon 21 pops, title 13, amber "wants to run" 12, hover wash and caret; rows spring into place (.34/.9) · `src/pannelli.rs:565`
+- [x] G99 · Waiting row: hairline, agent icon 21 pops, title 13, amber "wants to run" 12, hover wash and caret; rows spring into place (.34/.9) · `src/pannelli.rs:565`
 - [x] G100 · Up to 4 bubbles by the resting pill (6 drawn while some leave), right side first then left, per side floor((free-8)/(min(h,48)+7)) · `src/animation.rs:1033`
 - [x] G101 · Bubble priority: waiting agents, timer, downloads, unread, finished, working, shelf; overflow "+N". Priority picks which show; slots follow arrival order · `src/animation.rs:1777`
 - [x] G102 · Bubble geometry: P=min(h/2,24), radius P(.55+.45t)(1+.07hover); centre goes from P*.55+6 inside the pill edge to 8+P+slot(2P+7) outside · `src/renderer.rs:621`
@@ -435,15 +435,15 @@ pixel tests and the pictures `notch-*.png`.
 - [x] G104 · Bubble springs: out .46/.68 (overshoot), in .32/1.0, slot .40/.82; removed when retracted (t<.02); changing side retracts and re-emerges · `src/animation.rs:493`
 - [x] G105 · Bubbles never reshuffle while the pointer is near; a new one takes the first free slot · `src/animation.rs:1060`
 - [x] G106 · Bubble content fades in from t = .35+.2*slot to .85, so farther ones appear later · `src/renderer.rs:700`
-- [ ] G107 · Timer bubble: 2.2 ring of time left + minutes ("2h" above 99). Download bubble: 28% arc spinning at 1.1x phase, down arrow, count badge · `src/pannelli.rs:367`
-- [ ] G108 · Working agent: spinning 28% arc on a faint track around its logo. Waiting: amber disc+ring breathing (p=.5+.5sin(1.4phase)), dark centre, "?" badge · `src/pannelli.rs:394`
-- [ ] G109 · Finished/error agent: bigger logo (1.12r) and a green/red dot r 4.6 on a dark r 6.5; stays until the chat is opened · `src/pannelli.rs:408`
-- [ ] G110 · "+N", shelf (tray + count) and notification (newest app icon + count, 9+) bubbles; badges r 7.5, 9.5 bold dark ink on colour · `src/pannelli.rs:422`
-- [ ] G111 · Hovering a bubble crossfades the pill into its description (13 title, 12 status: "needs you", minutes, "finished", size and speed) · `src/pannelli.rs:441`
+- [x] G107 · Timer bubble: 2.2 ring of time left + minutes ("2h" above 99). Download bubble: 28% arc spinning at 1.1x phase, down arrow, count badge · `src/pannelli.rs:367`
+- [x] G108 · Working agent: spinning 28% arc on a faint track around its logo. Waiting: amber disc+ring breathing (p=.5+.5sin(1.4phase)), dark centre, "?" badge · `src/pannelli.rs:394`
+- [x] G109 · Finished/error agent: bigger logo (1.12r) and a green/red dot r 4.6 on a dark r 6.5; stays until the chat is opened · `src/pannelli.rs:408` · differs: the dot carries a tick or a cross, so done and failed aren't told by colour alone
+- [x] G110 · "+N", shelf (tray + count) and notification (newest app icon + count, 9+) bubbles; badges r 7.5, 9.5 bold dark ink on colour · `src/pannelli.rs:422`
+- [x] G111 · Hovering a bubble crossfades the pill into its description (13 title, 12 status: "needs you", minutes, "finished", size and speed) · `src/pannelli.rs:441`
 - [x] G112 · Bubble hit zone: half-width P+3.5 from the screen top edge to below it (no precise aim); only once t>.6 and closed · `src/renderer.rs:706`
 - [ ] G113 · Bubble click: answerable waiting agent reopens rows; agent opens chat; timer/shelf their tab; 1 unread activates; several unread, downloads, +N open the list · `src/main.rs:861`
 - [x] G114 · Open panel: content 20 DIP in from each side, header centre 25 below the top, body from 52, about 166 high · `src/pannelli.rs:811`
-- [ ] G115 · Header: clock 13.5 + date 12 (click = notifications); bell circle r15 left of tabs, accent "9+" badge, slashed in Quiet, filled if unread/open, swings on a banner · `src/pannelli.rs:817`
+- [x] G115 · Header: clock 13.5 + date 12 (click = notifications); bell circle r15 left of tabs, accent "9+" badge, slashed in Quiet, filled if unread/open, swings on a banner · `src/pannelli.rs:817`
 - [x] G116 · Tabs Home, Controls, Media, System, Timer, Shelf, Clipboard, Agents; icons house-simple, sliders-horizontal, music-notes, gauge, timer, tray, clipboard-text, robot · `src/pannelli.rs:824`
 - [x] G117 · Tab capsule 30 high (white .07); icons 15.5; only the active tab widens with its 12 semibold name; closed width 29 (25.5 with 7 tabs, 23 with 8) · `src/pannelli.rs:840`
 - [x] G118 · Tabs switched off (and Agents with no data) take no room; bell + capsule stay centred between date and temperatures · `src/pannelli.rs:842`
@@ -451,7 +451,7 @@ pixel tests and the pictures `notch-*.png`.
 - [ ] G120 · Header right: GPU over CPU temperature (12, heat tinted), gear turning .52 rad on hover with accent update dot, pin (accent, filled when on) · `src/pannelli.rs:885`
 - [ ] G121 · Notifications view: bell lit, tabs unlit; tab page fades and lifts 8 while the list fades in rising 14 · `src/pannelli.rs:927`
 - [x] G122 · Glass tile: white .075+.055hover, radius 16, 1 px inset gradient hairline (white .52/.10/.05/.30 at 0/.30/.62/1) slanted (.28,.96), opacity .62+.38hover · `src/renderer.rs:287`
-- [ ] G123 · Thick slider: accent .30 fill inset 4, 3 DIP white handle, icon left, number right that jumps left of the handle when it arrives; grows 1.5 dragged · `src/pannelli.rs:208`
+- [x] G123 · Thick slider: accent .30 fill inset 4, 3 DIP white handle, icon left, number right that jumps left of the handle when it arrives; grows 1.5 dragged · `src/pannelli.rs:208`
 - [x] G124 · Overdrag rubber band: bar stretches up to 9(1-e^(-x/45)) DIP past the end and loses .32 height per DIP; follows at .16/1, bounces back .42/.5 · `src/main.rs:1250`
 - [ ] G125 · Round buttons grow 5.5% on hover and shrink 7% pressed; page-header buttons (back, trash, task manager) are r13 circles, white .08 (+.10 hover) · `src/pannelli.rs:238`
 - [x] G126 · Cascade on open/tab change: item i progress sat((min(reveal,tab)-.07i)/.5), ease-out cubic; tiles scale .88 to 1 and fade in · `src/pannelli.rs:45`
@@ -462,10 +462,10 @@ pixel tests and the pictures `notch-*.png`.
 - [ ] G131 · Sub-pages (mixer, programs, forecast) cross-slide 14 DIP with a fade inside their tab · `src/pannelli.rs:949`
 - [ ] G132 · Toggle tiles fill accent .24 when on, each with a gesture: moon turns, bell wiggles, eye blinks, mic pops, snip shrinks on press · `src/pannelli.rs:1079`
 - [ ] G133 · Media: cover 84 r19 with 5-layer soft shadow, shrinks to .92 paused; play/pause morph by scale and fade; skip icons nudge 4 DIP on press · `src/pannelli.rs:1181`
-- [ ] G134 · Timer: ring eases .45/.86, glowing drop at head, 12 dots when stopped; drum numbers on a cylinder (.52 rad step) fade from centre; bad input shakes 6 DIP · `src/pannelli.rs:1541`
-- [ ] G135 · Clipboard/shelf tiles pop in 55 ms apart, glide (.38/.80, scroll .36/.95), fade at edges, 56x3 scroll bar; "Copied" check overlay for 1.4 s · `src/animation.rs:522`
+- [x] G134 · Timer: ring eases .45/.86, glowing drop at head, 12 dots when stopped; drum numbers on a cylinder (.52 rad step) fade from centre; bad input shakes 6 DIP · `src/pannelli.rs:1541`
+- [x] G135 · Clipboard/shelf tiles pop in 55 ms apart, glide (.38/.80, scroll .36/.95), fade at edges, 56x3 scroll bar; "Copied" check overlay for 1.4 s · `src/animation.rs:522`
 - [ ] G136 · Shelf drop zone r24: dashes 4-4 march while files hover, turning blue; icon bounces; zone grows 2 DIP · `src/pannelli.rs:1947`
-- [ ] G137 · Notification cards: y .42/.84, stacked per app peeking 5, new drop from above, cascade 45 ms; swipe shows a trash, flies .34/1 or returns .38/.68 · `src/pile.rs:105`
+- [x] G137 · Notification cards: y .42/.84, stacked per app peeking 5, new drop from above, cascade 45 ms; swipe shows a trash, flies .34/1 or returns .38/.68 · `src/pile.rs:105`
 - [x] G138 · Graphs: Bezier line 1.6 at .9 over a .16 accent fill, clipped to the tile's corners · `src/pannelli.rs:1504`
 - [x] G139 · Springs: semi-implicit Euler a=-k(x-t)-cv, substeps <=3 ms, dt .5..50 ms; rest at offset <=.035, speed <=.14 (fine .002/.012); all snap to rest at launch · `src/animation.rs:389`
 - [x] G140 · Springs as macOS: w=2pi/response, k=w^2, c=2zw; "verso" picks the up or down response only when the target changes (grow bouncy, shrink flat) · `src/animation.rs:346`
@@ -503,7 +503,7 @@ pixel tests and the pictures `notch-*.png`.
 - [ ] G172 · Hotkeys, off by default, no auto-repeat: panel, notifications, copy text, mic, waiting agent (Ctrl+Alt+N/M/T/V/A or a Win variant) · `src/scorciatoia.rs:9`
 - [x] G173 · Inter 4.001 variable embedded (wght 100..900, opsz 14..32); weights 450/550/650 asked but named instances are 100 steps: compare renders; locale it-IT · `src/caratteri.rs:8` · differs: the same Inter, dates and numbers in English (the app is English)
 - [x] G174 · Commands and paths in Consolas 11.5; all laid-out text uses tabular figures · `src/caratteri.rs:16`
-- [ ] G175 · Text vertically centred, one line with character ellipsis (wraps only where asked), grayscale antialiasing, size quantised to .05 · `src/caratteri.rs:115`
+- [x] G175 · Text vertically centred, one line with character ellipsis (wraps only where asked), grayscale antialiasing, size quantised to .05 · `src/caratteri.rs:115`
 - [x] G176 · Text shadow .8 DIP below in (6,8,20): alpha .30k smoked, .16+.44k crystal, k = sat((luma-.40)/.40) · `src/renderer.rs:602`
 - [x] G177 · Text alphas: primary .97, secondary .76, tertiary .62 · `src/pannelli.rs:22`
 - [x] G178 · UI colours: accent ice (158,192,255), green (140,224,186), orange (255,200,128), yellow (255,226,156), red (255,132,122), violet (198,178,255), ink (24,22,40) · `src/theme.rs:36`
@@ -541,7 +541,7 @@ pixel tests and the pictures `notch-*.png`.
 - [ ] B1 · The glass swells, glows and ripples with his voice, shows the words live, then the answer · owner: tools2
 - [ ] B2 · Every panel action also by voice in English, Hindi and Hinglish · owner: a, tools
 - [ ] B3 · Lower idle CPU and faster to open than the original · owner: tools2 · measure both
-- [ ] B4 · Right on mixed-DPI and several screens · owner: tools2
+- [h] B4 · Right on mixed-DPI and several screens · owner: tools2 · check: with a second screen at another scale, choose it in Settings > Notch: the notch sits at its top centre and clicks land where you see them
 - [ ] B5 · Weak spots found in the original fixed · owner: all · list each in Notes
 
 ## Notes
