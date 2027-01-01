@@ -1,4 +1,5 @@
 //! Contenuti del notch: lastre di vetro, simboli a tratto sottile, una sola tinta d'accento.
+use beekeeper_core::panel::CityProblem;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::ID2D1GeometrySink;
 
@@ -2984,6 +2985,38 @@ impl Renderer {
         }
     }
 
+    /// The city being typed, where the forecast's title and "Change city" are.
+    fn campo_citta(&mut self, ok: bool, q: D2D_RECT_F, testo: &str) {
+        self.pieno(q, 13.0, col(ACCENTO, 0.16));
+        self.zona(ok, q, HitId::Citta);
+        let (x0, x1, cy) = (q.left + 12.0, q.right - 12.0, (q.top + q.bottom) * 0.5);
+        if testo.is_empty() {
+            let riga = D2D_RECT_F {
+                left: x0 + 6.0,
+                ..q
+            };
+            self.testo(tr("La tua città, poi Invio"), riga, 12.5, M, Sx, bianco(T2));
+        }
+        // A long name shows its end, where it is typed
+        let mut da = 0;
+        while self.car.larghezza(&testo[da..], 13.5, S) > x1 - x0 - 4.0 {
+            let Some(c) = testo[da..].chars().next() else {
+                break;
+            };
+            da += c.len_utf8();
+        }
+        let visto = &testo[da..];
+        let mut w = 0.0;
+        if !visto.is_empty() {
+            let riga = D2D_RECT_F { left: x0, ..q };
+            self.testo(visto, riga, 13.5, S, Sx, bianco(T1));
+            // Uno spazio in fondo non si misura: si conta a parte
+            let coda = visto.len() - visto.trim_end().len();
+            w = self.car.larghezza(visto.trim_end(), 13.5, S) + 3.8 * coda as f32;
+        }
+        self.pieno(r(x0 + w + 1.0, cy - 8.0, 1.6, 16.0), 0.8, col(ACCENTO, 1.0));
+    }
+
     /// Il meteo delle prossime ore e dei prossimi giorni.
     fn previsioni(&mut self, ok: bool, sx: f32, dx: f32, y: f32, m: &MotionState, d: &AppData) {
         let (me, cy) = (&d.weather, y + 5.0);
@@ -2991,38 +3024,49 @@ impl Renderer {
         self.cerchio(sx + 11.0, cy, 13.0, bianco(0.08 + 0.10 * h));
         self.icona("caret-left!", sx + 11.0, cy, 14.0, bianco(T2 + 0.35 * h));
         self.zona(ok, r(sx - 4.0, cy - 15.0, 30.0, 30.0), HitId::ProcEsci);
-        let t = tr("Cambia città");
-        let w = self.car.larghezza(t, 11.5, S) + 24.0;
-        let (q, h) = (
-            r(dx - w, cy - 13.0, w, 26.0),
-            m.hover[HitId::Citta as usize],
-        );
-        self.pieno(q, 13.0, bianco(0.08 + 0.10 * h));
-        self.testo(t, q, 11.5, S, Centro, bianco(T2 + 0.35 * h));
-        self.zona(ok, q, HitId::Citta);
-        let titolo = if me.available {
-            format!(
-                "{} · {}°, {}",
-                me.city,
-                gradi(me.temp_c),
-                crate::monitors::wmo_desc(me.wmo_code)
-            )
+        let typing = m.scrive.as_ref().filter(|s| s.citta);
+        if let Some(s) = typing {
+            self.campo_citta(ok, r(sx + 32.0, cy - 13.0, dx - sx - 32.0, 26.0), &s.testo);
         } else {
-            tr("Meteo").into()
-        };
-        self.testo(
-            &titolo,
-            D2D_RECT_F {
-                left: sx + 32.0,
-                top: y - 5.0,
-                right: dx - w - 10.0,
-                bottom: y + 15.0,
-            },
-            14.0,
-            S,
-            Sx,
-            bianco(T1),
-        );
+            let t = tr("Cambia città");
+            let w = self.car.larghezza(t, 11.5, S) + 24.0;
+            let (q, h) = (
+                r(dx - w, cy - 13.0, w, 26.0),
+                m.hover[HitId::Citta as usize],
+            );
+            self.pieno(q, 13.0, bianco(0.08 + 0.10 * h));
+            self.testo(t, q, 11.5, S, Centro, bianco(T2 + 0.35 * h));
+            self.zona(ok, q, HitId::Citta);
+            let titolo = match d.citta_problema {
+                Some(CityProblem::NotFound) => {
+                    tr("Città non trovata: prova il nome completo").into()
+                }
+                Some(CityProblem::Offline) => tr("Non riesco a collegarmi, riprova").into(),
+                None if me.available => format!(
+                    "{} · {}°, {}",
+                    me.city,
+                    gradi(me.temp_c),
+                    crate::monitors::wmo_desc(me.wmo_code)
+                ),
+                None => tr("Meteo").into(),
+            };
+            self.testo(
+                &titolo,
+                D2D_RECT_F {
+                    left: sx + 32.0,
+                    top: y - 5.0,
+                    right: dx - w - 10.0,
+                    bottom: y + 15.0,
+                },
+                14.0,
+                S,
+                Sx,
+                match d.citta_problema {
+                    Some(_) => col(ARANCIO, 1.0),
+                    None => bianco(T1),
+                },
+            );
+        }
         if me.ore.is_empty() && me.giorni.is_empty() {
             self.testo(
                 tr("Previsioni in arrivo…"),

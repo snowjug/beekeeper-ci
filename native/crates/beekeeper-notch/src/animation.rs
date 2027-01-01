@@ -2356,12 +2356,14 @@ fn satelliti(d: &AppData, posti: usize) -> Vec<Satellite> {
     v
 }
 
-/// Il campo del timer mentre ci si scrive.
+/// Il campo del timer, o della città delle previsioni, mentre ci si scrive.
 #[derive(Clone, Default, Debug)]
 pub struct Scrive {
     pub testo: String,
     /// Invio su qualcosa che non si capisce: lo si dice finché non si cambia
     pub no: bool,
+    /// The forecast's city rather than the timer.
+    pub citta: bool,
 }
 
 /// Una riga sotto la pillola: chi aspetta.

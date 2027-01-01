@@ -48,6 +48,7 @@ pub fn panel(d: &mut AppData, s: Snapshot) {
     weather(d, &s.cards, s.forecast);
     d.picks = s.cards;
     d.heat = s.heat;
+    d.citta_problema = s.city_problem;
     d.timer.running = s.timer.running;
     d.timer.remaining_secs = s.timer.remaining_secs;
     d.timer.total_secs = s.timer.total_secs;

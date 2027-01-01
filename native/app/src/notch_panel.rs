@@ -506,6 +506,10 @@ impl Worker {
     fn open(&mut self, page: Option<Page>) {
         self.page = page;
         let _ = self.opened.send(page.is_some());
+        if page.is_none() {
+            // A city that was not found is said until the panel closes.
+            *lock(&self.app.state::<Kept>().city_problem) = None;
+        }
         self.looked = Looked {
             settings: self.looked.settings,
             ..Looked::default()
@@ -1026,6 +1030,8 @@ impl Worker {
 
     /// Saved when Open-Meteo knows it; the weather is read for it at the next look.
     fn set_city(&self, city: String) {
+        // Cleared first, so that the same problem again shows again.
+        *lock(&self.app.state::<Kept>().city_problem) = None;
         let app = self.app.clone();
         std::thread::spawn(move || {
             let platform = app.state::<SystemPlatform>();

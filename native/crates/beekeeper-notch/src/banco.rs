@@ -593,6 +593,7 @@ fn original() -> Vec<Scene> {
             m.scrive = Some(Scrive {
                 testo: "20 pizza".into(),
                 no: false,
+                citta: false,
             });
         }),
         page("timer_corre", ActiveTab::Timer, |d, _| {

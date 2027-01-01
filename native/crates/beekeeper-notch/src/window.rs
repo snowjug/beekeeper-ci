@@ -53,7 +53,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, s, w};
 
-use crate::animation::{self, HitId, MotionState, Satellite, TransientHudKind};
+use crate::animation::{self, HitId, MotionState, Satellite, Scrive, TransientHudKind};
 use crate::backdrop::{BackdropCommand, set_capture_exclusion, spawn_backdrop_worker};
 use crate::eventi::{Dove, Tipo};
 use crate::lingua::tr;
@@ -1156,8 +1156,15 @@ impl UiState {
     fn tick_and_present(&mut self) {
         let now = Instant::now();
         self.scorda_bolla();
-        if self.motion.scrive.is_some()
-            && (self.tab != ActiveTab::Timer
+        // The timer's field lives on its tab, the city's on the forecast page.
+        if let Some(s) = &self.motion.scrive
+            && (self.tab
+                != if s.citta {
+                    ActiveTab::Monitor
+                } else {
+                    ActiveTab::Timer
+                }
+                || s.citta && !(self.motion.dentro && self.motion.previsioni)
                 || self.notif_panel_open
                 || self.voce
                 || self.in_gioco
@@ -1823,7 +1830,15 @@ impl UiState {
             return false;
         };
         self.motion.trigger_press(id, mx, my);
-        if id != HitId::TimerScrivi {
+        // A click on the field being typed into keeps it.
+        let campo = self.motion.scrive.as_ref().map(|s| {
+            if s.citta {
+                HitId::Citta
+            } else {
+                HitId::TimerScrivi
+            }
+        });
+        if Some(id) != campo {
             self.smetti_di_scrivere();
         }
         let cattura = self.premi_pannello(id, mx, my);
@@ -1898,10 +1913,11 @@ impl UiState {
                     self.evento(Event::Clipboard(v, ItemAction::Remove));
                 }
             }
-            HitId::Ingranaggio | HitId::ImpTutte | HitId::Citta => {
+            HitId::Ingranaggio | HitId::ImpTutte => {
                 self.expanded_hover = false;
                 self.evento(Event::Settings);
             }
+            HitId::Citta => self.chiedi_citta(),
             HitId::Silenzio => {
                 let si = !blocca(&self.data).silenzio;
                 self.agisci(Action::DoNotDisturb(si));
@@ -2521,7 +2537,25 @@ impl UiState {
         self.motion.set_cursor(mx, my, true);
     }
 
-    // ── Typing into the timer ────────────────────────────────────────────────
+    // ── Typing into the timer and the city ───────────────────────────────────
+
+    /// The forecast's city is typed in place, as LiquidNotch's "Weather city"; with the System tab off, in Settings.
+    fn chiedi_citta(&mut self) {
+        if !blocca(&self.data).config.mostra(ActiveTab::Monitor) {
+            self.expanded_hover = false;
+            self.evento(Event::Settings);
+            return;
+        }
+        self.tab = ActiveTab::Monitor;
+        (self.motion.dentro, self.motion.previsioni) = (true, true);
+        self.motion.scrive.get_or_insert_with(|| Scrive {
+            citta: true,
+            ..Default::default()
+        });
+        unsafe {
+            let _ = PostMessageW(Some(self.hwnd), WM_SCRIVI, WPARAM(0), LPARAM(0));
+        }
+    }
 
     fn smetti_di_scrivere(&mut self) {
         if self.motion.scrive.take().is_none() {
@@ -2556,6 +2590,10 @@ impl UiState {
                 let testo = s.testo.trim().to_string();
                 if testo.is_empty() {
                     self.smetti_di_scrivere();
+                } else if s.citta {
+                    self.smetti_di_scrivere();
+                    // The app looks it up, saves it, or drops down why not
+                    self.agisci(Action::SetCity(testo));
                 } else if beekeeper_core::panel::timer::typed_here(&testo).is_some() {
                     self.smetti_di_scrivere();
                     *blocca(&self.shared.durata) = None;
