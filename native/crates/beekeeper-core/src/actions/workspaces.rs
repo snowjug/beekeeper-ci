@@ -148,9 +148,9 @@ impl WorkspaceBook {
         {
             return Err(NotKept::Exists);
         }
-        let replaced = match self.list.iter_mut().find(|one| one.id == workspace.id) {
-            Some(kept) => {
-                *kept = workspace;
+        let replaced = match self.list.iter().position(|one| one.id == workspace.id) {
+            Some(at) => {
+                self.list[at] = workspace;
                 true
             }
             None if self.list.len() >= MAX_WORKSPACES => return Err(NotKept::TooMany),
