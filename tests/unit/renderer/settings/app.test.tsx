@@ -161,6 +161,10 @@ describe('Settings window', () => {
     await user.keyboard('{Enter}');
     expect(await heading('Memory')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Memory' })).toHaveAttribute('aria-selected', 'true');
+    // The Privacy page is still on its way out, inert: a browser passes it by, jsdom does not know inert.
+    await waitFor(() =>
+      expect(screen.queryByText('Save conversation history')).not.toBeInTheDocument(),
+    );
 
     // Each row's "More" comes before its switch, as on the screen.
     await user.tab();
