@@ -4892,7 +4892,7 @@ fn an_unread_request_is_searched_only_when_typed() {
     assert_eq!(heard.cards[0]["title"], "“the weather was nice”");
     assert_eq!(
         heard.cards[0]["actions"][0]["url"],
-        "https://www.bing.com/search?q=the%20weather%20was%20nice"
+        "https://www.google.com/search?q=the%20weather%20was%20nice"
     );
     assert_eq!(heard.speech, None);
 

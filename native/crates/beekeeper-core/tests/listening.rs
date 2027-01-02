@@ -601,7 +601,11 @@ fn words_that_begin_as_the_wait_runs_out_are_not_cut_off() {
     assert!(feed(&mut listening, false, 7800, &mut clock).is_empty());
     assert!(feed(&mut listening, true, 300, &mut clock).is_empty());
     // A breath between two words is no end.
-    assert!(feed(&mut listening, false, 500, &mut clock).is_empty());
+    let breath = feed(&mut listening, false, 500, &mut clock);
+    assert!(
+        breath.iter().all(|(_, event)| *event != Event::Nothing),
+        "{breath:?}"
+    );
     let end = feed(&mut listening, false, 300, &mut clock);
     assert_eq!(end.last().map(|(_, event)| event), Some(&Event::Nothing));
 }

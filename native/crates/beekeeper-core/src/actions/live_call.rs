@@ -193,13 +193,14 @@ fn plain(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::normalize::normalize;
 
     fn intent(id: &'static str, slots: Value) -> Intent {
         Intent {
             id,
             score: 1.0,
             slots,
-            input: String::new(),
+            input: normalize(""),
         }
     }
 
