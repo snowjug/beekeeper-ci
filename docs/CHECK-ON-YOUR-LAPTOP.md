@@ -22,6 +22,10 @@ line names its row in `native/NOTCH-PARITY.md`.
 - (T83) Play music: the five small bars move with it.
 - (T116) Let a timer end: you hear it ring until you open the notch.
 
+## Keys
+
+- (G172) In Settings, Notch, choose the panel's shortcut and hold it down: the panel opens once and stays open.
+
 ## Screen
 
 - (T50) In Settings, Notch, choose brightness for the second slider: dragging it dims your screen.
