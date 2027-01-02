@@ -1,8 +1,8 @@
 /**
  * Beekeeper brand asset generator (run with `npm run icons`).
  *
- * Renders every brand asset from the SVG sources below with resvg and writes it under assets/ and
- * docs/. Output is byte-for-byte deterministic and unchanged files are not rewritten, so running
+ * Renders every brand asset from the sources in assets/brand/ with resvg and writes it under assets/
+ * and docs/. Output is byte-for-byte deterministic and unchanged files are not rewritten, so running
  * the script twice leaves the working tree untouched.
  *
  *   assets/icon.svg, icon.png (1024), icon.ico (16-256)  app icon (electron-builder win.icon)
@@ -10,29 +10,73 @@
  *   assets/tray/tray-<state>-<theme>[@2x].png             16 / 32 px tray frames
  *   assets/tray/tray-<state>-<theme>.ico                  16 / 20 / 24 / 32 px tray icons
  *   assets/installer/*.bmp                                NSIS sidebar + header artwork
- *   assets/logo.svg, docs/banner.png                      lockup + README hero
+ *   assets/logo.svg, docs/banner.png                      lockup + hero
+ *   docs/assets/logo.png, brand-card.png, banner.svg      README art (banner.svg from the layout
+ *                                                         in assets/brand/readme-banner.svg)
+ *
+ * beekeeper-mark.svg is drawn above 32 px; beekeeper-mark-small.svg at 16 - 32 px and in the tray,
+ * with its three voice bars moved onto whole pixels. beekeeper-wordmark.svg is "Beekeeper" outlined
+ * from Inter at weight 650 (resvg cannot set the weight of a variable font); other text is set in
+ * Inter Regular.
  *
  * Tray icons are shipped as .ico as well because on Windows Electron's Tray only reads the 1x
  * bitmap of a PNG (the @2x file is ignored) but loads an .ico at the system small-icon size
  * (16 / 20 / 24 / 32 px at 100 / 125 / 150 / 200 % display scaling).
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Resvg } from '@resvg/resvg-js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+/** The Inter that the notch ships, so that text renders the same on every system. */
+const INTER = path.join(ROOT, 'native/crates/beekeeper-notch/assets/Inter.ttf');
 
 /* ------------------------------------------------------------------------------------------ */
-/* Palette: the bee, its stripes and its sound waves are drawn with these colours in beeArt     */
+/* Palette and brand sources                                                                   */
 /* ------------------------------------------------------------------------------------------ */
 
-/* ------------------------------------------------------------------------------------------ */
-/* Geometry helpers                                                                            */
-/* ------------------------------------------------------------------------------------------ */
+const NIGHT = '#0B1426';
+const DEEP_SKY = '#2A74D9';
+const SKY = '#5BB8FF';
+const HONEY = '#FFC94D';
+const PALE_HONEY = '#FFE7A8';
+const FROST = '#EAF2FF';
 
-const SQRT3 = Math.sqrt(3);
+const readBrand = (file) =>
+  readFileSync(path.join(ROOT, 'assets/brand', file), 'utf8').replace(/\r\n/g, '\n');
+
+/** The first capture of `pattern` in a brand source: a source that no longer has it fails the run. */
+function part(file, svg, pattern) {
+  const found = pattern.exec(svg);
+  if (!found) throw new Error(`assets/brand/${file}: ${pattern} not found`);
+  return found[1];
+}
+
+const MARK = readBrand('beekeeper-mark.svg');
+
+const SMALL = (() => {
+  const file = 'beekeeper-mark-small.svg';
+  const svg = readBrand(file);
+  return {
+    svg,
+    gradient: part(file, svg, /(<linearGradient id="b"[\s\S]*?<\/linearGradient>)/),
+    hexagon: part(file, svg, /<path d="([^"]+)"/),
+    rim: part(file, svg, /stroke="(#[\dA-Fa-f]{6})"/),
+    rimWidth: Number(part(file, svg, /stroke-width="(\d+)"/)),
+    bar: part(file, svg, /<g fill="(#[\dA-Fa-f]{6})">/),
+  };
+})();
+
+const WORDMARK = (() => {
+  const file = 'beekeeper-wordmark.svg';
+  const svg = readBrand(file);
+  const [left, , width] = part(file, svg, /viewBox="([^"]+)"/)
+    .split(' ')
+    .map(Number);
+  return { left, width, path: part(file, svg, / d="([^"]+)"/) };
+})();
 
 /** Short, deterministic number formatting for SVG attributes. */
 function n(value) {
@@ -40,447 +84,106 @@ function n(value) {
   return s === '-0' ? '0' : s;
 }
 
-/** Vertices of a pointy-top hexagon from its apothem (centre to flat side), optionally squashed. */
-function hexVertices(cx, cy, apothem, squash = 1) {
-  const radius = apothem / (SQRT3 / 2);
-  return Array.from({ length: 6 }, (_, k) => {
-    const angle = ((-90 + 60 * k) * Math.PI) / 180;
-    return [cx + radius * Math.cos(angle), cy + radius * squash * Math.sin(angle)];
-  });
+/** A mark inside another drawing, `size` px square at (x, y). */
+function placed(svg, x, y, size) {
+  return svg.replace(
+    /<svg [^>]*>/,
+    `<svg x="${n(x)}" y="${n(y)}" width="${n(size)}" height="${n(size)}" viewBox="0 0 1024 1024">`,
+  );
 }
 
-function towards(from, to, distance) {
-  const dx = to[0] - from[0];
-  const dy = to[1] - from[1];
-  const length = Math.hypot(dx, dy);
-  return [from[0] + (dx / length) * distance, from[1] + (dy / length) * distance];
-}
+const wordmarkWidth = (size) => (WORDMARK.width * size) / 1000;
 
-/** Tangent points and arc centre of the circle of `radius` rounding the corner at p. */
-function cornerArc(prev, p, next, radius) {
-  const dx1 = prev[0] - p[0];
-  const dy1 = prev[1] - p[1];
-  const dx2 = next[0] - p[0];
-  const dy2 = next[1] - p[1];
-  const cos = (dx1 * dx2 + dy1 * dy2) / (Math.hypot(dx1, dy1) * Math.hypot(dx2, dy2));
-  const half = Math.acos(cos) / 2;
-  const from = towards(p, prev, radius / Math.tan(half));
-  const to = towards(p, next, radius / Math.tan(half));
-  const mid = [(from[0] + to[0]) / 2 - p[0], (from[1] + to[1]) / 2 - p[1]];
-  const reach = radius / Math.sin(half) / Math.hypot(mid[0], mid[1]);
-  return { from, to, centre: [p[0] + mid[0] * reach, p[1] + mid[1] * reach] };
-}
-
-/** Closed path of a convex polygon whose corners are rounded with circular arcs. */
-function roundedPolygonPath(points, radius) {
-  let d = '';
-  points.forEach((p, k) => {
-    const { from, to } = cornerArc(
-      points[(k + points.length - 1) % points.length],
-      p,
-      points[(k + 1) % points.length],
-      radius,
-    );
-    d += `${k === 0 ? 'M' : 'L'}${n(from[0])} ${n(from[1])}A${n(radius)} ${n(radius)} 0 0 1 ${n(to[0])} ${n(to[1])}`;
-  });
-  return `${d}Z`;
-}
-
-/** Bounding box of the rounded polygon, sampled along every corner arc. */
-function roundedPolygonBounds(points, radius) {
-  const box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
-  points.forEach((p, k) => {
-    const { from, to, centre } = cornerArc(
-      points[(k + points.length - 1) % points.length],
-      p,
-      points[(k + 1) % points.length],
-      radius,
-    );
-    const a1 = Math.atan2(from[1] - centre[1], from[0] - centre[0]);
-    let sweep = Math.atan2(to[1] - centre[1], to[0] - centre[0]) - a1;
-    if (sweep < 0) sweep += 2 * Math.PI;
-    for (let i = 0; i <= 32; i++) {
-      const angle = a1 + (sweep * i) / 32;
-      const x = centre[0] + radius * Math.cos(angle);
-      const y = centre[1] + radius * Math.sin(angle);
-      box.minX = Math.min(box.minX, x);
-      box.maxX = Math.max(box.maxX, x);
-      box.minY = Math.min(box.minY, y);
-      box.maxY = Math.max(box.maxY, y);
-    }
-  });
-  return box;
-}
-
-/** Closed path of a pointy-top hexagon whose six corners are rounded with `radius`. */
-function roundedHexPath(cx, cy, apothem, radius, squash = 1) {
-  return roundedPolygonPath(hexVertices(cx, cy, apothem, squash), radius);
-}
-
-/** Outlines of a pointy-top honeycomb lattice (one cell centred on cx, cy) within `reach`. */
-function latticePath(cx, cy, cellApothem, reach) {
-  const radius = cellApothem / (SQRT3 / 2);
-  const stepX = 2 * cellApothem;
-  const stepY = 1.5 * radius;
-  const rows = Math.ceil(reach / stepY) + 1;
-  const cols = Math.ceil(reach / stepX) + 1;
-  let d = '';
-  for (let j = -rows; j <= rows; j++) {
-    for (let i = -cols; i <= cols; i++) {
-      const x = cx + i * stepX + (j & 1 ? stepX / 2 : 0);
-      const y = cy + j * stepY;
-      if (Math.hypot(x - cx, y - cy) > reach + radius) continue;
-      const v = hexVertices(x, y, cellApothem);
-      d += `M${v.map((p) => `${n(p[0])} ${n(p[1])}`).join('L')}Z`;
-    }
-  }
-  return d;
+/** The wordmark, one solid colour, with its left edge at x and its baseline at y. */
+function wordmark(x, y, size, paint) {
+  const k = size / 1000;
+  return `<path transform="translate(${n(x - WORDMARK.left * k)} ${n(y)}) scale(${n(k)})" ${paint} d="${WORDMARK.path}"/>`;
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/* App icon (512 unit design space)                                                            */
+/* Small mark (16 - 32 px) and tray states                                                     */
 /* ------------------------------------------------------------------------------------------ */
+
+const SMALL_MAX = 32;
 
 /**
- * The bee mascot in its own coordinate space: origin on the thorax, facing right, about 250 units
- * long. `detail` trades fidelity for legibility: 'full' for 128 px and up, 'mid' for 40 - 96 px,
- * 'min' for 24 / 32 px and 'tiny' for 16 / 20 px (no waves or antennae, bolder shapes). Colours
- * follow the brand palette: honey body, deep violet stripes, glassy cyan-to-violet wings and sound
- * waves in cyan, violet and coral.
+ * The small mark's bars on whole pixels at each size: their width, the left edge of the first one
+ * (the third mirrors it) and the heights of the side and middle bars.
  */
-function beeArt(idp, detail = 'full', options = {}) {
-  const full = detail === 'full';
-  const tiny = detail === 'tiny';
-  const min = detail === 'min' || tiny;
-  const ink = '#2A1650';
-  const head = { x: 68, y: -4 };
-  const arc = (radius, from, to) => {
-    const point = (angle) =>
-      `${n(head.x + radius * Math.cos((angle * Math.PI) / 180))} ${n(head.y + radius * Math.sin((angle * Math.PI) / 180))}`;
-    return `M${point(from)}A${radius} ${radius} 0 0 1 ${point(to)}`;
-  };
-  const waveOpacity = options.waveOpacity ?? [1, 0.92, 0.82];
-  const waveColors = options.waveColors ?? ['#5FE3F0', '#A98BFF', '#FF8F92'];
-  const waveRadii = tiny ? [60, 100] : min ? [60, 92] : [56, 82, 108];
-  const waves = !(options.waves ?? !tiny)
-    ? ''
-    : waveRadii
-        .map(
-          (radius, i) =>
-            `<path d="${arc(radius, -40, 40)}" fill="none" stroke="${waveColors[i]}" stroke-width="${tiny ? 24 : min ? 15 : 11}" stroke-linecap="round" opacity="${waveOpacity[i] ?? 1}"/>`,
-        )
-        .join('\n      ');
-
-  const wing = (cx, cy, rx, ry, angle) =>
-    `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" transform="rotate(${angle} ${cx} ${cy})" fill="url(#${idp}-bee-wing)" stroke="#fff" stroke-opacity="${full ? 0.6 : 0.5}" stroke-width="${full ? 2.4 : 3}"/>`;
-  const wings = tiny
-    ? wing(0, -64, 40, 62, -20)
-    : min
-      ? wing(8, -66, 30, 60, -16)
-      : `${wing(-32, -56, 23, 54, -52)}\n      ${wing(8, -66, 29, 62, -14)}`;
-
-  const stripe = (x, width) =>
-    `<path d="M${x} -52Q${x + 10} 8 ${x} 68L${x + width} 68Q${x + width + 10} 8 ${x + width} -52Z" fill="${ink}"/>`;
-  const stripes = tiny
-    ? `${stripe(-102, 26)}${stripe(-52, 26)}`
-    : min
-      ? `${stripe(-96, 20)}${stripe(-60, 20)}`
-      : `${stripe(-100, 15)}${stripe(-74, 17)}${stripe(-45, 15)}`;
-
-  const antennae = min
-    ? ''
-    : `<path d="M70 -30Q78 -66 104 -74" fill="none" stroke="#FFD255" stroke-width="${full ? 5 : 6}" stroke-linecap="round"/>
-      <circle cx="106" cy="-75" r="${full ? 6.5 : 7.5}" fill="#FFD255"/>
-      <path d="M56 -31Q52 -68 68 -86" fill="none" stroke="#FFD255" stroke-width="${full ? 5 : 6}" stroke-linecap="round"/>
-      <circle cx="69" cy="-88" r="${full ? 6.5 : 7.5}" fill="#FFD255"/>`;
-
-  const defs = `
-    <linearGradient id="${idp}-bee-body" x1="0" y1="-48" x2="0" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFECAA"/>
-      <stop offset=".42" stop-color="#FFC929"/>
-      <stop offset="1" stop-color="#E88700"/>
-    </linearGradient>
-    <linearGradient id="${idp}-bee-wing" x1="-20" y1="-140" x2="12" y2="-30" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#A5F3FF" stop-opacity=".95"/>
-      <stop offset=".6" stop-color="#7FB5FF" stop-opacity=".74"/>
-      <stop offset="1" stop-color="#9B72FF" stop-opacity=".58"/>
-    </linearGradient>
-    <clipPath id="${idp}-bee-abd"><ellipse cx="-58" cy="8" rx="64" ry="46"/></clipPath>`;
-
-  const body = `<g>
-      ${wings}
-      <path d="M-116 4L-140 14L-116 26Z" fill="${ink}"/>
-      <ellipse cx="-58" cy="8" rx="64" ry="46" fill="url(#${idp}-bee-body)"/>
-      <g clip-path="url(#${idp}-bee-abd)">
-        ${stripes}
-        ${full ? '<ellipse cx="-62" cy="-20" rx="40" ry="9" fill="#fff" opacity=".3"/>' : ''}
-      </g>
-      <ellipse cx="14" cy="2" rx="38" ry="40" fill="url(#${idp}-bee-body)"/>
-      <circle cx="${head.x}" cy="${head.y}" r="30" fill="url(#${idp}-bee-body)"/>
-      <ellipse cx="78" cy="-10" rx="${min ? 10 : 8.5}" ry="${min ? 12 : 11}" fill="${ink}"/>
-      <circle cx="81" cy="-14.5" r="${min ? 3.6 : 3.2}" fill="#fff"/>
-      ${antennae}
-      ${waves}
-    </g>`;
-  return { defs, body };
-}
-
-/** The icon artwork in a 512 x 512 design space (used for every render of 128 px and above). */
-function appIconArt(idp) {
-  const c = 256;
-  const outer = roundedHexPath(c, c, 204, 50);
-  const inner = roundedHexPath(c, c, 182, 28);
-  const bee = beeArt(idp, 'full');
-  const beeTransform = 'translate(234 296) rotate(-15) scale(.98)';
-  const defs = `
-    <radialGradient id="${idp}-glass" cx="256" cy="212" r="280" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#352A63"/>
-      <stop offset=".5" stop-color="#1C1539"/>
-      <stop offset="1" stop-color="#0C0919"/>
-    </radialGradient>
-    <linearGradient id="${idp}-rim" x1="110" y1="30" x2="400" y2="486" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFF3C4"/>
-      <stop offset=".2" stop-color="#FFD455"/>
-      <stop offset=".52" stop-color="#FFB300"/>
-      <stop offset=".8" stop-color="#FF9A1F"/>
-      <stop offset="1" stop-color="#FF6B4A"/>
-    </linearGradient>
-    <linearGradient id="${idp}-rimhi" x1="140" y1="50" x2="380" y2="470" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#fff" stop-opacity=".8"/>
-      <stop offset=".45" stop-color="#fff" stop-opacity=".06"/>
-      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
-    </linearGradient>
-    <radialGradient id="${idp}-halo" cx="256" cy="256" r="190" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#fff" stop-opacity=".2"/>
-      <stop offset=".45" stop-color="#B9A4FF" stop-opacity=".1"/>
-      <stop offset="1" stop-color="#7C4DFF" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="${idp}-floor" cx="256" cy="500" r="190" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#7C4DFF" stop-opacity=".38"/>
-      <stop offset="1" stop-color="#7C4DFF" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="${idp}-sheen" x1="0" y1="30" x2="0" y2="250" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#fff" stop-opacity=".2"/>
-      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
-    </linearGradient>
-    <radialGradient id="${idp}-cells" cx="256" cy="256" r="236" gradientUnits="userSpaceOnUse">
-      <stop offset=".25" stop-color="#fff" stop-opacity="0"/>
-      <stop offset=".7" stop-color="#FFD455" stop-opacity=".1"/>
-      <stop offset="1" stop-color="#FFD455" stop-opacity=".2"/>
-    </radialGradient>
-    <radialGradient id="${idp}-warm" cx="256" cy="262" r="170" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFB300" stop-opacity=".34"/>
-      <stop offset=".55" stop-color="#FF8A3D" stop-opacity=".1"/>
-      <stop offset="1" stop-color="#FF8A3D" stop-opacity="0"/>
-    </radialGradient>
-    ${bee.defs}
-    <clipPath id="${idp}-clip"><path d="${outer}"/></clipPath>
-    <filter id="${idp}-b8" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="8"/></filter>
-    <filter id="${idp}-b12" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="12"/></filter>
-    <filter id="${idp}-glow" x="-120%" y="-120%" width="340%" height="340%"><feGaussianBlur stdDeviation="26"/></filter>`;
-
-  const ambient = `<path d="${outer}" fill="#000" opacity=".32" filter="url(#${idp}-b8)" transform="translate(0 10)"/>
-    <path d="${outer}" fill="#FFB300" opacity=".3" filter="url(#${idp}-b12)"/>`;
-
-  const texture = `<path d="${latticePath(c, c, 38, 250)}" fill="none" stroke="url(#${idp}-cells)" stroke-width="1.6" stroke-linejoin="round"/>`;
-
-  const body = `
-    ${ambient}
-    <path d="${outer}" fill="url(#${idp}-glass)"/>
-    <g clip-path="url(#${idp}-clip)">
-      ${texture}
-      <circle cx="256" cy="500" r="190" fill="url(#${idp}-floor)"/>
-      <circle cx="256" cy="256" r="190" fill="url(#${idp}-halo)"/>
-      <circle cx="256" cy="262" r="170" fill="url(#${idp}-warm)"/>
-      <g transform="${beeTransform}">
-      ${bee.body}
-      </g>
-      <ellipse cx="256" cy="-30" rx="330" ry="300" fill="url(#${idp}-sheen)"/>
-    </g>
-    <path d="${outer} ${inner}" fill="url(#${idp}-rim)" fill-rule="evenodd"/>
-    <path d="${inner}" fill="none" stroke="url(#${idp}-rimhi)" stroke-width="2.5"/>`;
-
-  return { defs, body };
-}
-
-function fullIconSvg(size) {
-  const art = appIconArt('bk');
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 512 512">
-  <title>Beekeeper</title>
-  <defs>${art.defs}</defs>
-  ${art.body}
-</svg>
-`;
-}
-
-/* ------------------------------------------------------------------------------------------ */
-/* Compact app icon (16 - 64 px): the same hexagon and bee, simplified, with a thicker rim     */
-/* ------------------------------------------------------------------------------------------ */
-
-/** Where the bee (local space, see beeArt) sits so its bounding box is centred. */
-function beePlacement(c, k, local) {
-  const angle = (-15 * Math.PI) / 180;
-  const x = k * local.x;
-  const y = k * local.y;
-  const rotated = [
-    x * Math.cos(angle) - y * Math.sin(angle),
-    x * Math.sin(angle) + y * Math.cos(angle),
-  ];
-  return `translate(${n(c - rotated[0])} ${n(c - rotated[1])}) rotate(-15) scale(${n(k)})`;
-}
-
-/**
- * Windows asks for 16 - 48 px (title bars, lists, Start, the taskbar; 20 / 30 / 36 / 40 px at
- * 125 - 175 % scaling) and stretches another size when one is missing. The apothems keep the
- * upright sides of the hexagon on whole pixels.
- */
-const COMPACT_ICON = {
-  16: { apothem: 7, squash: 0.98, corner: 1.4, rim: 1, detail: 'tiny', fill: 1 },
-  20: { apothem: 9, squash: 0.97, corner: 1.9, rim: 1.25, detail: 'tiny', fill: 0.97 },
-  24: { apothem: 11, squash: 0.96, corner: 2.3, rim: 1.5, detail: 'tiny', fill: 0.96 },
-  30: { apothem: 13, corner: 2.8, rim: 2, detail: 'tiny', fill: 0.95 },
-  32: { apothem: 14, corner: 3, rim: 2, detail: 'tiny', fill: 0.94 },
-  36: { apothem: 16, corner: 3.4, rim: 2.5, detail: 'min', fill: 0.93 },
-  40: { apothem: 17, corner: 3.8, rim: 2.5, detail: 'mid', fill: 0.92 },
-  48: { apothem: 20, corner: 4.5, rim: 3, detail: 'mid', fill: 0.9 },
-  64: { apothem: 26, corner: 6, rim: 4, detail: 'mid', fill: 0.92 },
+const BARS = {
+  16: { width: 2, left: 3, side: 4, middle: 8 },
+  20: { width: 2, left: 4, side: 6, middle: 12 },
+  24: { width: 4, left: 4, side: 6, middle: 14 },
+  30: { width: 4, left: 6, side: 8, middle: 16 },
+  32: { width: 4, left: 7, side: 8, middle: 18 },
 };
 
-/** Local-space bounding box centres and widths of the bee at each detail level. */
-const BEE_LOCAL = {
-  tiny: { x: -11.5, y: -28.5, width: 225 },
-  tinyWaves: { x: 28, y: -18, width: 307 },
-  min: { x: 13.75, y: -36, width: 308 },
-  mid: { x: 16, y: -38, width: 330 },
-};
-
-function compactIconSvg(size) {
-  const m = COMPACT_ICON[size];
-  const c = size / 2;
-  const squash = m.squash ?? 1;
-  const outer = roundedHexPath(c, c, m.apothem, m.corner, squash);
-  const rim = `${outer} ${roundedHexPath(c, c, m.apothem - m.rim, Math.max(m.corner - m.rim, 0.5), squash)}`;
-
-  const bee = beeArt('bk', m.detail);
-  const local = BEE_LOCAL[m.detail];
-  const k = (2 * (m.apothem - m.rim) * m.fill) / local.width;
+/** The small mark at `size` px; the tray states change its rim and bars, and add a badge. */
+function smallMarkSvg(size, options = {}) {
+  const grid = BARS[size];
+  const {
+    rim = SMALL.rim,
+    rimWidth = SMALL.rimWidth,
+    barFill = SMALL.bar,
+    heights = [grid.side, grid.middle, grid.side],
+    badge = '',
+  } = options;
+  const lefts = [grid.left, (size - grid.width) / 2, size - grid.left - grid.width];
+  const bars = heights
+    .map(
+      (height, i) =>
+        `<rect x="${lefts[i]}" y="${(size - height) / 2}" width="${grid.width}" height="${height}" rx="${grid.width / 2}" fill="${barFill}"/>`,
+    )
+    .join('\n  ');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
   <defs>
-    <linearGradient id="bk-fill" x1="0" y1="0" x2="0" y2="${size}" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#271D4B"/>
-      <stop offset="1" stop-color="#110C22"/>
+    ${SMALL.gradient}
+    <linearGradient id="hot" x1="0" y1="0" x2="0" y2="${size}" gradientUnits="userSpaceOnUse">
+      <stop offset="0.15" stop-color="${PALE_HONEY}"/>
+      <stop offset="0.85" stop-color="${HONEY}"/>
     </linearGradient>
-    <linearGradient id="bk-rim" x1="0" y1="0" x2="0" y2="${size}" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFC933"/>
-      <stop offset="1" stop-color="#FFA000"/>
-    </linearGradient>
-    ${bee.defs}
   </defs>
-  <path d="${outer}" fill="url(#bk-fill)"/>
-  <g transform="${beePlacement(c, k, local)}">${bee.body}</g>
-  <path d="${rim}" fill="url(#bk-rim)" fill-rule="evenodd"/>
-</svg>
-`;
-}
-
-/* ------------------------------------------------------------------------------------------ */
-/* Tray glyphs (16 / 20 / 24 / 32 px): outline hexagon + bee, sound waves while listening       */
-/* ------------------------------------------------------------------------------------------ */
-
-const TRAY_THEMES = {
-  light: {
-    outline: '#1C1B22',
-    dots: { honey: '#F5A300', coral: '#F2494F', violet: '#6B3CF0', cyan: '#00A9C0' },
-  },
-  dark: {
-    outline: '#FFFFFF',
-    dots: { honey: '#FFB300', coral: '#FF5A5F', violet: '#8A5CFF', cyan: '#00BCD4' },
-  },
-};
-
-/**
- * Per-size metrics, all in pixels of the target canvas: the hexagon outline plus the bee scaled to
- * `fill` of the free interior.
- */
-const TRAY = {
-  16: {
-    apothem: 6.5,
-    corner: 1.3,
-    stroke: 1,
-    fill: 1,
-    badge: { x: 13, y: 13, r: 2.5, knock: 3.6 },
-  },
-  20: {
-    apothem: 8.5,
-    squash: 0.95,
-    corner: 1.8,
-    stroke: 1,
-    fill: 0.92,
-    badge: { x: 16, y: 16, r: 2.5, knock: 3.7 },
-  },
-  24: {
-    apothem: 10.25,
-    squash: 0.955,
-    corner: 2.2,
-    stroke: 1.5,
-    fill: 0.9,
-    badge: { x: 19, y: 19, r: 3, knock: 4.4 },
-  },
-  32: {
-    apothem: 13,
-    corner: 2.2,
-    stroke: 2,
-    fill: 0.9,
-    badge: { x: 26, y: 26, r: 4, knock: 5.8 },
-  },
-};
-
-/** Opacity of the three sound waves in one frame of the 8-frame loop: a pulse travelling outwards. */
-function waveLevels(frame) {
-  return [0, 1, 2].map((i) => {
-    const wave = 0.5 + 0.5 * Math.sin((2 * Math.PI * frame) / 8 - (i * Math.PI) / 2.2);
-    return Math.round((0.28 + 0.72 * wave) * 100) / 100;
-  });
-}
-
-function trayGlyphSvg(px, { theme, state, frame = 0 }) {
-  const m = TRAY[px];
-  const t = TRAY_THEMES[theme];
-  const c = px / 2;
-  const armed = state === 'armed';
-  const listening = state === 'listening';
-  const b = m.badge;
-
-  const bee = beeArt('bk', 'tiny', {
-    waves: listening,
-    waveOpacity: listening ? waveLevels(frame) : undefined,
-    waveColors: [t.dots.cyan, t.dots.violet, t.dots.coral],
-  });
-  const local = listening ? BEE_LOCAL.tinyWaves : BEE_LOCAL.tiny;
-  const k = (2 * (m.apothem - m.stroke) * m.fill) / local.width;
-  const art = `<g transform="${beePlacement(c, k, local)}">${bee.body}</g>`;
-
-  const outline = `<path d="${roundedHexPath(c, c, m.apothem, m.corner, m.squash)}" fill="none" stroke="${t.outline}" stroke-width="${n(m.stroke)}" stroke-linejoin="round"/>`;
-  let defs = bee.defs;
-  let badge = '';
-  let mask = '';
-  if (armed) {
-    defs += `<mask id="bk-ko" maskUnits="userSpaceOnUse" x="0" y="0" width="${px}" height="${px}">
-      <rect width="${px}" height="${px}" fill="#fff"/>
-      <circle cx="${n(b.x)}" cy="${n(b.y)}" r="${n(b.knock)}" fill="#000"/>
-    </mask>`;
-    mask = ' mask="url(#bk-ko)"';
-    badge = `<circle cx="${n(b.x)}" cy="${n(b.y)}" r="${n(b.r)}" fill="${t.dots.coral}"/>`;
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 ${px} ${px}">
-  <defs>${defs}</defs>
-  <g${mask}>
-    ${outline}
-    ${art}
-  </g>
+  <path d="${SMALL.hexagon}" transform="scale(${size / 1024})" fill="url(#b)" stroke="${rim}" stroke-width="${rimWidth}" stroke-linejoin="round"/>
+  ${bars}
   ${badge}
 </svg>
 `;
+}
+
+/** The tray mark's rim: its own light one on a dark taskbar, deep blue on a light one. */
+const TRAY_RIMS = { light: '#12306C', dark: SMALL.rim };
+
+/**
+ * Bar heights in one frame of the 8-frame listening loop: a voice wave running left to right, in
+ * even steps so that the bars stay centred on whole pixels.
+ */
+function listeningHeights(size, frame) {
+  return [0, 1, 2].map((i) => {
+    const level = 0.5 + 0.5 * Math.sin(2 * Math.PI * (frame / 8 - i / 3));
+    const [low, high] = [size / 4, size * (i === 1 ? 0.75 : 0.55)];
+    return 2 * Math.round((low + (high - low) * level) / 2);
+  });
+}
+
+/**
+ * Idle is the small mark. Armed (the wake word listens) adds a honey badge in the upper right,
+ * clear of the red dot that the app paints in the lower right (src/main/trayDot.ts). While
+ * listening the rim turns honey and the brightened bars move.
+ */
+function trayGlyphSvg(size, { theme, state, frame = 0 }) {
+  if (state === 'listening') {
+    return smallMarkSvg(size, {
+      rim: HONEY,
+      rimWidth: 64,
+      heights: listeningHeights(size, frame),
+      barFill: 'url(#hot)',
+    });
+  }
+  const k = size / 16;
+  const dot = (r, fill) =>
+    `<circle cx="${n(12.75 * k)}" cy="${n(3.25 * k)}" r="${n(r * k)}" fill="${fill}"/>`;
+  const badge = state === 'armed' ? `${dot(3.25, NIGHT)}${dot(2.25, HONEY)}` : '';
+  return smallMarkSvg(size, { rim: TRAY_RIMS[theme], badge });
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -491,7 +194,7 @@ function renderSvg(svg, width, { text = false } = {}) {
   const resvg = new Resvg(svg, {
     fitTo: { mode: 'width', value: width },
     font: text
-      ? { loadSystemFonts: true, defaultFontFamily: 'Segoe UI' }
+      ? { loadSystemFonts: false, fontFiles: [INTER], defaultFontFamily: 'Inter' }
       : { loadSystemFonts: false },
   });
   const image = resvg.render();
@@ -585,140 +288,122 @@ function readBmp(buffer) {
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/* Brand art: banner, installer artwork, logo                                                  */
+/* Brand art: installer artwork, logo, banner, README card                                     */
 /* ------------------------------------------------------------------------------------------ */
 
-const WORDMARK = 'Beekeeper';
 const TAGLINE = 'Voice-first desktop assistant for Windows';
-const FONT_DISPLAY = "'Segoe UI Variable Display','Segoe UI Semibold','Segoe UI',sans-serif";
-const FONT_TEXT = "'Segoe UI Variable Text','Segoe UI',sans-serif";
 
-/** Dark glass gradient with soft colour glows and a faint honeycomb lattice. */
-function backdrop(idp, width, height, { glows, cell, focus }) {
-  const defs = `
-    <linearGradient id="${idp}-base" x1="0" y1="0" x2="${width}" y2="${height}" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#171031"/>
-      <stop offset=".55" stop-color="#1B1236"/>
-      <stop offset="1" stop-color="#0A0716"/>
-    </linearGradient>
-    ${glows
-      .map(
-        (
-          glow,
-          i,
-        ) => `<radialGradient id="${idp}-glow${i}" cx="${n(glow.x)}" cy="${n(glow.y)}" r="${n(glow.r)}" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="${glow.color}" stop-opacity="${glow.opacity}"/>
-      <stop offset="1" stop-color="${glow.color}" stop-opacity="0"/>
+/** Night falling into Deep sky along the vector `to`, with soft lights on top. */
+function backdrop(idp, width, height, { to, glows }) {
+  const lights = glows.map(
+    ({ x, y, r, color, opacity }, i) =>
+      `<radialGradient id="${idp}-light${i}" cx="${n(x)}" cy="${n(y)}" r="${n(r)}" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="${color}" stop-opacity="${opacity}"/>
+      <stop offset="1" stop-color="${color}" stop-opacity="0"/>
     </radialGradient>`,
-      )
-      .join('\n    ')}
-    <radialGradient id="${idp}-cells" cx="${n(focus.x)}" cy="${n(focus.y)}" r="${n(focus.r)}" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#fff" stop-opacity="${focus.opacity}"/>
-      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
-    </radialGradient>`;
-  const body = `<rect width="${width}" height="${height}" fill="url(#${idp}-base)"/>
-  ${glows.map((_, i) => `<rect width="${width}" height="${height}" fill="url(#${idp}-glow${i})" style="mix-blend-mode:screen"/>`).join('\n  ')}
-  <path d="${latticePath(width / 2, height / 2, cell, Math.hypot(width, height) / 2)}" fill="none" stroke="url(#${idp}-cells)" stroke-width="1.4" stroke-linejoin="round"/>`;
+  );
+  const defs = `<linearGradient id="${idp}-sky" x1="0" y1="0" x2="${to[0]}" y2="${to[1]}" gradientUnits="userSpaceOnUse">
+      <stop offset="0.3" stop-color="${NIGHT}"/>
+      <stop offset="1.25" stop-color="${DEEP_SKY}"/>
+    </linearGradient>
+    ${lights.join('\n    ')}`;
+  const body = ['sky', ...glows.map((_, i) => `light${i}`)]
+    .map((id) => `<rect width="${width}" height="${height}" fill="url(#${idp}-${id})"/>`)
+    .join('\n  ');
   return { defs, body };
 }
 
-function bannerSvg() {
-  const width = 1280;
-  const height = 400;
-  const iconSize = 288;
-  const iconX = 156;
-  const iconY = (height - iconSize) / 2;
-  const textX = iconX + iconSize + 40;
-  const art = appIconArt('bk');
-  const backdropArt = backdrop('bn', width, height, {
-    glows: [
-      { x: iconX + iconSize / 2, y: 200, r: 250, color: '#FFB300', opacity: 0.42 },
-      { x: iconX + iconSize / 2, y: 200, r: 460, color: '#FF8A3D', opacity: 0.1 },
-      { x: 1090, y: 30, r: 620, color: '#7C4DFF', opacity: 0.4 },
-      { x: 1280, y: 400, r: 420, color: '#FF5A5F', opacity: 0.16 },
-      { x: 700, y: 430, r: 460, color: '#00BCD4', opacity: 0.12 },
-    ],
-    cell: 46,
-    focus: { x: 1040, y: 60, r: 760, opacity: 0.1 },
-  });
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-  <title>${WORDMARK} — ${TAGLINE}</title>
-  <defs>
-    ${backdropArt.defs}
-    ${art.defs}
-    <linearGradient id="bn-word" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset="1" stop-color="#D9D0FF"/>
-    </linearGradient>
-    <linearGradient id="bn-edge" x1="0" y1="0" x2="0" y2="${height}" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#fff" stop-opacity=".22"/>
-      <stop offset=".3" stop-color="#fff" stop-opacity=".04"/>
-      <stop offset="1" stop-color="#fff" stop-opacity=".1"/>
-    </linearGradient>
-    <filter id="bn-shadow" x="-10%" y="-30%" width="120%" height="180%"><feDropShadow dx="0" dy="6" stdDeviation="9" flood-color="#000" flood-opacity=".45"/></filter>
-  </defs>
-  ${backdropArt.body}
-  <g transform="translate(${iconX} ${n(iconY)}) scale(${n(iconSize / 512)})">${art.body}</g>
-  <text x="${textX}" y="214" font-family="${FONT_DISPLAY}" font-size="132" font-weight="600" letter-spacing="-3" fill="url(#bn-word)" filter="url(#bn-shadow)">${WORDMARK}</text>
-  <text x="${textX + 4}" y="282" font-family="${FONT_TEXT}" font-size="34" letter-spacing=".4" fill="#CBC4E8">${TAGLINE}</text>
-  <rect x=".5" y=".5" width="${width - 1}" height="${height - 1}" fill="none" stroke="url(#bn-edge)"/>
-</svg>
-`;
-}
-
-/** NSIS draws this on the finish page and in the uninstaller: the logo alone, no text to translate. */
+/** NSIS draws this on the finish page and in the uninstaller: the mark and the name, no text to translate. */
 function sidebarSvg() {
-  const width = 164;
-  const height = 314;
-  const art = appIconArt('bk');
-  const backdropArt = backdrop('sb', width, height, {
+  const [width, height, mark, text] = [164, 314, 132, 26];
+  const sky = backdrop('sb', width, height, {
+    to: [0, height * 1.3],
     glows: [
-      { x: 82, y: 140, r: 150, color: '#FFB300', opacity: 0.26 },
-      { x: 164, y: 300, r: 200, color: '#7C4DFF', opacity: 0.3 },
-      { x: 0, y: 314, r: 150, color: '#00BCD4', opacity: 0.12 },
+      { x: width / 2, y: 128, r: 110, color: SKY, opacity: 0.22 },
+      { x: width / 2, y: 190, r: 80, color: HONEY, opacity: 0.32 },
     ],
-    cell: 20,
-    focus: { x: 82, y: 314, r: 220, opacity: 0.1 },
   });
-  const iconSize = 136;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-  <defs>
-    ${backdropArt.defs}
-    ${art.defs}
-  </defs>
-  ${backdropArt.body}
-  <g transform="translate(${n((width - iconSize) / 2)} 72) scale(${n(iconSize / 512)})">${art.body}</g>
+  <defs>${sky.defs}</defs>
+  ${sky.body}
+  ${placed(MARK, (width - mark) / 2, 62, mark)}
+  ${wordmark((width - wordmarkWidth(text)) / 2, 224, text, `fill="${FROST}"`)}
 </svg>
 `;
 }
 
 /**
  * The assisted installer puts this at the right end of a white header strip (MUI_HEADERIMAGE_RIGHT),
- * so it is the icon on white: anything darker behind it shows as a box.
+ * so it fades from white into Frost: anything darker behind the mark would show as a box.
  */
 function headerSvg() {
-  const width = 150;
-  const height = 57;
-  const icon = compactIconSvg(48).replace('<svg ', '<svg x="94" y="4" ');
+  const [width, height, mark] = [150, 57, 51];
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-  <rect width="${width}" height="${height}" fill="#fff"/>
-  ${icon}
+  <defs><linearGradient id="hd-fade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="${FROST}"/></linearGradient></defs>
+  <rect width="${width}" height="${height}" fill="url(#hd-fade)"/>
+  ${placed(MARK, width - mark - 6, (height - mark) / 2, mark)}
 </svg>
 `;
 }
 
-/** Horizontal lockup; the wordmark turns white in dark colour schemes where CSS media apply. */
+/** Horizontal lockup; the wordmark turns Frost in dark colour schemes where CSS media apply. */
 function logoSvg() {
-  const art = appIconArt('bk');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="320" viewBox="0 0 1040 320">
-  <title>${WORDMARK}</title>
+  <title>Beekeeper</title>
   <style>
-    .wordmark { fill: #1E1637; }
-    @media (prefers-color-scheme: dark) { .wordmark { fill: #FFFFFF; } }
+    .wordmark { fill: ${NIGHT}; }
+    @media (prefers-color-scheme: dark) { .wordmark { fill: ${FROST}; } }
   </style>
-  <defs>${art.defs}</defs>
-  <g transform="translate(0 32) scale(.5)">${art.body}</g>
-  <text class="wordmark" x="296" y="214" font-family="${FONT_DISPLAY}" font-size="150" font-weight="600" letter-spacing="-3">${WORDMARK}</text>
+  ${placed(MARK, 12, 20, 280)}
+  ${wordmark(316, 214, 150, 'class="wordmark"')}
+</svg>
+`;
+}
+
+function bannerSvg() {
+  const [width, height, mark, textX] = [1280, 400, 320, 492];
+  const sky = backdrop('bn', width, height, {
+    to: [width, height],
+    glows: [
+      { x: 284, y: 340, r: 320, color: HONEY, opacity: 0.2 },
+      { x: 1100, y: 0, r: 640, color: SKY, opacity: 0.2 },
+    ],
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+  <title>Beekeeper — ${TAGLINE}</title>
+  <defs>${sky.defs}</defs>
+  ${sky.body}
+  ${placed(MARK, 124, (height - mark) / 2, mark)}
+  ${wordmark(textX, 222, 132, `fill="${FROST}"`)}
+  <text x="${textX + 4}" y="290" font-family="Inter" font-size="34" fill="${FROST}" fill-opacity="0.8">${TAGLINE}</text>
+  <rect x=".5" y=".5" width="${width - 1}" height="${height - 1}" fill="none" stroke="${FROST}" stroke-opacity="0.14"/>
+</svg>
+`;
+}
+
+/** The card in the middle of the README. */
+function brandCardSvg() {
+  const [width, height, mark, text] = [1140, 348, 112, 60];
+  const sky = backdrop('bc', width, height, {
+    // Past the bottom edge, so that the small lines stay on a dark blue.
+    to: [0, height * 1.5],
+    glows: [
+      { x: width / 2, y: 70, r: 300, color: SKY, opacity: 0.18 },
+      { x: width / 2, y: 430, r: 420, color: HONEY, opacity: 0.14 },
+    ],
+  });
+  const line = (y, size, opacity, words) =>
+    `<text x="${width / 2}" y="${y}" font-family="Inter" font-size="${size}" fill="${FROST}" fill-opacity="${opacity}" text-anchor="middle">${words}</text>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+  <title>Beekeeper</title>
+  <defs>${sky.defs}<clipPath id="bc-card"><rect width="${width}" height="${height}" rx="32"/></clipPath></defs>
+  <g clip-path="url(#bc-card)">${sky.body}</g>
+  <rect x=".5" y=".5" width="${width - 1}" height="${height - 1}" rx="31.5" fill="none" stroke="${FROST}" stroke-opacity="0.14"/>
+  ${placed(MARK, (width - mark) / 2, 16, mark)}
+  ${wordmark((width - wordmarkWidth(text)) / 2, 180, text, `fill="${FROST}"`)}
+  ${line(230, 28, 1, "Don't just use your computer. Talk to it.")}
+  ${line(272, 22, 0.75, 'See. Understand. Act. Remember. Learn.')}
+  ${line(312, 18, 0.75, 'A Windows-first, model-agnostic, self-learning AI desktop operator.')}
 </svg>
 `;
 }
@@ -743,7 +428,6 @@ const TRAY_STATES = [
 ];
 
 const written = [];
-const warnings = [];
 
 /** OneDrive briefly locks freshly written files, so transient EBUSY / EPERM errors are retried. */
 async function writeWithRetry(target, content) {
@@ -771,8 +455,11 @@ async function writeAsset(rel, data, group, expect) {
   written.push({ rel, group, bytes: content.length, status, expect });
 }
 
-/** Fails when anything painted reaches the outermost pixel ring (a clipped glow or shape). */
-function assertNotClipped(label, { pixels, width, height }, maxAlpha = 3) {
+/**
+ * Fails when anything painted reaches the outermost pixel ring (a clipped glow or shape). The full
+ * mark's soft drop shadow fades out at the bottom edge, just under the allowed alpha.
+ */
+function assertNotClipped(label, { pixels, width, height }, maxAlpha = 8) {
   const check = (x, y) => {
     const alpha = pixels[(y * width + x) * 4 + 3];
     if (alpha > maxAlpha)
@@ -788,35 +475,17 @@ function assertNotClipped(label, { pixels, width, height }, maxAlpha = 3) {
   }
 }
 
-/** The rounded hexagon (plus half its stroke) must lie inside the canvas: nothing is clipped. */
-function assertHexFits(label, size, { apothem, corner, squash = 1 }, stroke = 0) {
-  const c = size / 2;
-  const box = roundedPolygonBounds(hexVertices(c, c, apothem, squash), corner);
-  const half = stroke / 2;
-  const inside =
-    box.minX - half >= -1e-6 &&
-    box.minY - half >= -1e-6 &&
-    box.maxX + half <= size + 1e-6 &&
-    box.maxY + half <= size + 1e-6;
-  if (!inside) throw new Error(`${label}: hexagon does not fit a ${size}px canvas`);
-}
-
-function appIconSvgFor(size) {
-  return size <= 64 ? compactIconSvg(size) : fullIconSvg(size);
-}
-
 async function buildAppIcons() {
   const group = 'App icon';
-  await writeAsset('assets/icon.svg', fullIconSvg(512), group, { svg: true });
+  await writeAsset('assets/icon.svg', MARK, group, { svg: true });
   const renders = new Map();
   for (const size of ICON_SIZES) {
-    const render = renderSvg(appIconSvgFor(size), size);
+    const render = renderSvg(size <= SMALL_MAX ? smallMarkSvg(size) : MARK, size);
     if (size >= 128) assertNotClipped(`icon-${size}.png`, render);
-    else assertHexFits(`icon-${size}.png`, size, COMPACT_ICON[size]);
     renders.set(size, render.png);
     await writeAsset(`assets/icons/icon-${size}.png`, render.png, group, { png: [size, size] });
   }
-  const master = renderSvg(fullIconSvg(1024), 1024);
+  const master = renderSvg(MARK, 1024);
   assertNotClipped('icon.png', master);
   await writeAsset('assets/icon.png', master.png, group, { png: [1024, 1024] });
   const ico = encodeIco(ICO_SIZES.map((size) => ({ size, png: renders.get(size) })));
@@ -829,10 +498,10 @@ async function buildTrayIcons() {
     for (const { id, state, frame } of TRAY_STATES) {
       const label = `tray-${id}-${theme}`;
       const renders = new Map(
-        TRAY_ICO_SIZES.map((px) => {
-          assertHexFits(label, px, TRAY[px], TRAY[px].stroke);
-          return [px, renderSvg(trayGlyphSvg(px, { theme, state, frame }), px).png];
-        }),
+        TRAY_ICO_SIZES.map((px) => [
+          px,
+          renderSvg(trayGlyphSvg(px, { theme, state, frame }), px).png,
+        ]),
       );
       await writeAsset(`assets/tray/${label}.png`, renders.get(16), group, { png: [16, 16] });
       await writeAsset(`assets/tray/${label}@2x.png`, renders.get(32), group, { png: [32, 32] });
@@ -840,12 +509,6 @@ async function buildTrayIcons() {
       await writeAsset(`assets/tray/${label}.ico`, ico, group, { ico: TRAY_ICO_SIZES });
     }
   }
-}
-
-/** The banner's text needs the Windows UI fonts; without them the committed file is left alone. */
-function hasSegoeUi() {
-  const fonts = path.join(process.env.SystemRoot ?? process.env.WINDIR ?? 'C:\\Windows', 'Fonts');
-  return ['segoeui.ttf', 'seguisb.ttf'].every((file) => existsSync(path.join(fonts, file)));
 }
 
 async function buildInstallerArt() {
@@ -863,12 +526,16 @@ async function buildInstallerArt() {
 async function buildBrandArt() {
   const group = 'Brand';
   await writeAsset('assets/logo.svg', logoSvg(), group, { svg: true });
-  if (!hasSegoeUi()) {
-    warnings.push('Segoe UI is not installed: docs/banner.png was not regenerated.');
-    return;
-  }
   const banner = renderSvg(bannerSvg(), 1280, { text: true });
   await writeAsset('docs/banner.png', banner.png, group, { png: [1280, 400] });
+  await writeAsset('docs/assets/logo.png', renderSvg(MARK, 256).png, group, { png: [256, 256] });
+  const card = renderSvg(brandCardSvg(), 1140, { text: true });
+  await writeAsset('docs/assets/brand-card.png', card.png, group, { png: [1140, 348] });
+  const hero = readBrand('readme-banner.svg')
+    .replace('<!-- small mark -->', placed(SMALL.svg, 92, 292, 22))
+    .replace('<!-- mark -->', placed(MARK, 870, 56, 260))
+    .replace('<!-- wordmark -->', wordmark(80, 170, 130, `fill="${FROST}"`));
+  await writeAsset('docs/assets/banner.svg', hero, group, { svg: true });
 }
 
 /** Re-reads every written file and checks container structure and dimensions. */
@@ -879,7 +546,15 @@ async function verifyOutputs() {
     const fail = (message) => {
       throw new Error(`${entry.rel}: ${message}`);
     };
-    if (expect.svg && !data.toString('utf8').trimStart().startsWith('<svg')) fail('not an SVG');
+    if (
+      expect.svg &&
+      !data
+        .toString('utf8')
+        .replace(/^<!--.*?-->\s*/, '')
+        .startsWith('<svg')
+    ) {
+      fail('not an SVG');
+    }
     if (expect.png) {
       const size = readPngSize(data);
       if (size.width !== expect.png[0] || size.height !== expect.png[1]) {
@@ -930,7 +605,6 @@ function printSummary(seconds) {
   console.log(
     `\n${written.length} files, ${formatBytes(total)} - ${count('new')} new, ${count('updated')} updated, ${count('unchanged')} unchanged (${seconds.toFixed(1)}s)`,
   );
-  for (const warning of warnings) console.warn(`warning: ${warning}`);
 }
 
 async function main() {

@@ -546,6 +546,8 @@ describe('About section', () => {
   it('shows version details, the licence excerpt and third-party notices', async () => {
     const { h } = await mount(<AboutSection />);
     expect(screen.getByRole('img', { name: 'Beekeeper logo' })).toBeInTheDocument();
+    // The name is the wordmark, one solid colour, and not the gradient of the brand.
+    expect(screen.getByText('Beekeeper')).not.toHaveClass('bk-brand-text');
     expect(screen.getByText('Your voice assistant.')).toBeInTheDocument();
     expect(screen.getByText('45.2.1')).toBeInTheDocument();
     expect(screen.getByText('140.0.0.0')).toBeInTheDocument();
