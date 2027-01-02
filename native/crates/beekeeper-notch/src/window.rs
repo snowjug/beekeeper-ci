@@ -885,7 +885,21 @@ unsafe extern "system" fn wnd_proc(
         consegna();
         r
     }))
-    .unwrap_or(LRESULT(0))
+    .unwrap_or_else(|panic| {
+        // It may not cross into Windows: the notch goes on, and notch.log says that something failed
+        beekeeper_core::panel::log::why("window", &what_failed(&*panic));
+        LRESULT(0)
+    })
+}
+
+/// A panic's message up to its first colon, after which it may hold what was on the screen.
+fn what_failed(panic: &(dyn std::any::Any + Send)) -> String {
+    let said = panic
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("a panic");
+    said.split(':').next().unwrap_or(said).to_string()
 }
 
 fn messaggio(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -3722,6 +3736,15 @@ fn full_screen(window: RECT, screen: RECT, zoomed: bool, style: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_panic_is_told_without_what_follows_its_colon() {
+        let message: Box<dyn std::any::Any + Send> =
+            Box::new(String::from("no card for: secret.txt"));
+        assert_eq!(what_failed(&*message), "no card for");
+        let message: Box<dyn std::any::Any + Send> = Box::new("index out of bounds");
+        assert_eq!(what_failed(&*message), "index out of bounds");
+    }
 
     #[test]
     fn solo_la_luminosita_cambiata_dal_notch_mostra_la_barra() {
