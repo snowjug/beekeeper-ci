@@ -245,6 +245,9 @@ fn the_other_words_wake_only_when_asked_for() {
     }
     // The second look: what only sounds like them is not them.
     assert!(!wakes(EXTRA_WAKE_PHRASES, "wake up", "make up"));
+    // "Wake up" and "bee" must be what the second look hears first, sounds it cannot make out aside
+    assert!(!wakes(EXTRA_WAKE_PHRASES, "wake up", "the wake up"));
+    assert!(wakes(EXTRA_WAKE_PHRASES, "wake up", "[unk] wake up"));
     assert!(!wakes(EXTRA_WAKE_PHRASES, "hey bee", "a bee"));
     assert!(!wakes(EXTRA_WAKE_PHRASES, "hey jarvis", "hey travis"));
     // Bare "Bee" is a choice of its own.
