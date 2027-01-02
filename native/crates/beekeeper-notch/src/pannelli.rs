@@ -103,6 +103,33 @@ fn giro_scarico(fase: f32) -> f32 {
     fase * 1.1
 }
 
+/// Il gesto del simbolo di una casella mentre cambia: (giro, grandezza). La luna entra ruotando, la campana si scuote,
+/// l'occhio si abbassa, il microfono schiocca e le forbici si stringono premute.
+fn gesto(id: HitId, acceso: f32, sopra: f32, premuta: f32) -> (f32, f32) {
+    let a_meta = 4.0 * acceso * (1.0 - acceso);
+    match id {
+        HitId::ActNightLight => (-0.55 * (1.0 - acceso), 1.0 + 0.10 * a_meta),
+        HitId::Silenzio => (
+            (acceso * std::f32::consts::TAU * 1.5).sin() * 0.30 * (1.0 - acceso),
+            1.0,
+        ),
+        HitId::Sveglio => (0.0, 1.0 - 0.35 * a_meta),
+        HitId::CcMicToggle => (0.0, 1.0 + 0.22 * a_meta),
+        HitId::ActSnip => (0.0, 1.0 + 0.10 * sopra - 0.22 * premuta),
+        _ => (0.0, 1.0 + 0.08 * sopra),
+    }
+}
+
+/// Il sole della luminosità: fioco sotto la metà.
+fn sole(livello: f32) -> &'static str {
+    if livello < 0.5 { "sun-dim" } else { "sun" }
+}
+
+/// La freccia di "azzera" gira premuta.
+fn giro_annulla(premuta: f32) -> f32 {
+    -2.6 * premuta
+}
+
 /// Simbolo di riserva quando la shell non ha l'icona di chi notifica.
 fn simbolo_app(nome: &str) -> &'static str {
     match nome {
@@ -1984,7 +2011,7 @@ impl Renderer {
                 m.tiro[1].pos,
                 m.bright_swell.pos,
                 hov(HitId::CcBrightSlider),
-                if b < 0.5 { "sun-dim" } else { "sun" },
+                sole(b),
                 &scritta,
             );
             self.zona(ok, q, HitId::CcBrightSlider);
@@ -2191,18 +2218,7 @@ impl Renderer {
             self.pieno(q, RAGGIO, col(ACCENTO, 0.24 * acceso));
             let x = q.left + 25.0;
             // Ogni simbolo ha il suo gesto mentre cambia
-            let a_meta = 4.0 * acceso * (1.0 - acceso);
-            let (giro, k) = match id {
-                HitId::ActNightLight => (-0.55 * (1.0 - acceso), 1.0 + 0.10 * a_meta),
-                HitId::Silenzio => (
-                    (acceso * std::f32::consts::TAU * 1.5).sin() * 0.30 * (1.0 - acceso),
-                    1.0,
-                ),
-                HitId::Sveglio => (0.0, 1.0 - 0.35 * a_meta),
-                HitId::CcMicToggle => (0.0, 1.0 + 0.22 * a_meta),
-                HitId::ActSnip => (0.0, 1.0 + 0.10 * h - 0.22 * p),
-                _ => (0.0, 1.0 + 0.08 * h),
-            };
+            let (giro, k) = gesto(id, acceso, h, p);
             self.attorno(x, cy, k, giro, || {
                 self.icona_piena(
                     simbolo,
@@ -3414,7 +3430,7 @@ impl Renderer {
         );
         let x2 = bx + 91.0;
         self.pulsante_tondo(x2, by, 24.0, hr, 0.0, bianco(0.11 + 0.08 * hr), |se| {
-            se.attorno(x2, by, 1.0, -pr * 2.6, || {
+            se.attorno(x2, by, 1.0, giro_annulla(pr), || {
                 se.icona("arrow-counter-clockwise!", x2, by, 20.0, bianco(0.95))
             });
         });
@@ -4705,6 +4721,42 @@ mod tests {
         assert_eq!(pieno_barre([31.0, 6.0].into_iter(), false), 31.0);
         assert_eq!(pieno_barre([900.0, 1200.0].into_iter(), true), 1200.0);
         println!("notch seen T94: program bars against the heaviest, CPU not under 4%");
+    }
+
+    #[test]
+    fn ogni_casella_ha_il_suo_gesto_mentre_cambia() {
+        // Off, the moon is turned away; on, it stands upright
+        assert!(gesto(HitId::ActNightLight, 0.0, 0.0, 0.0).0 < -0.5);
+        assert_eq!(gesto(HitId::ActNightLight, 1.0, 0.0, 0.0), (0.0, 1.0));
+        // The bell shakes on the way, still at both ends
+        assert!(gesto(HitId::Silenzio, 0.5, 0.0, 0.0).0.abs() > 0.1);
+        for fine in [0.0, 1.0] {
+            assert!(gesto(HitId::Silenzio, fine, 0.0, 0.0).0.abs() < 1e-5);
+        }
+        assert!(gesto(HitId::Sveglio, 0.5, 0.0, 0.0).1 < 0.7, "the eye dips");
+        assert!(
+            gesto(HitId::CcMicToggle, 0.5, 0.0, 0.0).1 > 1.2,
+            "the mic pops"
+        );
+        assert!(
+            gesto(HitId::ActSnip, 0.0, 0.0, 1.0).1 < 0.8,
+            "the snip is squeezed"
+        );
+        println!(
+            "notch seen T43: the moon turns in, the bell shakes, the eye dips, the mic pops, the snip squeezes"
+        );
+    }
+
+    #[test]
+    fn il_sole_fioco_e_la_freccia_che_gira() {
+        assert_eq!(
+            [0.0, 0.49, 0.5, 1.0].map(sole),
+            ["sun-dim", "sun-dim", "sun", "sun"]
+        );
+        println!("notch seen T49: the brightness slider's sun is dim under half");
+        assert_eq!(giro_annulla(0.0), 0.0);
+        assert!(giro_annulla(1.0) < -2.0);
+        println!("notch seen T109: the reset arrow spins while pressed");
     }
 
     #[test]

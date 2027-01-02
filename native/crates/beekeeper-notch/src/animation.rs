@@ -3868,6 +3868,66 @@ mod tests {
     }
 
     #[test]
+    fn gli_interruttori_e_la_ruota_rimbalzano_e_il_mouse_accende_quel_che_tocca() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, true, ActiveTab::ControlCenter, 1.0);
+        d.silenzio = true;
+        let mut su = 0.0f32;
+        for _ in 0..120 {
+            corri(&mut m, &d, true, ActiveTab::ControlCenter, 1.0 / 120.0);
+            su = su.max(m.interruttori[1].pos);
+        }
+        d.silenzio = false;
+        let mut giu = 1.0f32;
+        for _ in 0..120 {
+            corri(&mut m, &d, true, ActiveTab::ControlCenter, 1.0 / 120.0);
+            giu = giu.min(m.interruttori[1].pos);
+        }
+        assert!(
+            su > 1.005 && giu > -0.002,
+            "on with a bounce, off without: {su} {giu}"
+        );
+        println!("notch seen T43: a switch turns on with a small bounce, and off without one");
+
+        // From 25 to 30 minutes, the drum springs a little past
+        corri(&mut m, &d, true, ActiveTab::Timer, 1.0);
+        (d.timer.total_secs, d.timer.remaining_secs) = (1800, 1800);
+        let mut oltre = 0.0f32;
+        for _ in 0..120 {
+            corri(&mut m, &d, true, ActiveTab::Timer, 1.0 / 120.0);
+            oltre = oltre.max(m.ruota.pos - m.ruota.target);
+        }
+        assert!(oltre > 0.02, "{oltre}");
+        println!("notch seen T110: the drum springs to the new minutes");
+
+        for _ in 0..60 {
+            m.step_dt(1.0 / 120.0, Some(HitId::Casa0), false, &d);
+        }
+        assert!(m.hover[HitId::Casa0 as usize] > 0.9);
+        assert_eq!(m.hover[HitId::Casa1 as usize], 0.0);
+        for _ in 0..60 {
+            m.step_dt(1.0 / 120.0, None, false, &d);
+        }
+        assert!(m.hover[HitId::Casa0 as usize] < 0.1);
+        println!(
+            "notch seen T26 T81 T107: what the pointer is on lights up and lifts, and lets go"
+        );
+    }
+
+    #[test]
+    fn un_file_arrivato_e_chi_usa_il_microfono_restano_il_loro_tempo() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        for (tipo, secondi) in [(Tipo::Scaricato, 4.5), (Tipo::UsaMic, 2.4)] {
+            avvisa(&mut d, &[(tipo, "x")]);
+            dura(&mut m, &d, secondi);
+        }
+        println!(
+            "notch seen T70 T122: a finished download shows 4.5 s, who uses the microphone 2.4 s"
+        );
+    }
+
+    #[test]
     fn le_spie_di_microfono_e_webcam_saltano_fuori_e_rientrano() {
         let (mut m, mut d) = (MotionState::new(), AppData::default());
         corri(&mut m, &d, false, ActiveTab::Casa, 0.1);

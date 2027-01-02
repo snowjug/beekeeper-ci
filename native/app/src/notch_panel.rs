@@ -184,15 +184,44 @@ fn on_glass(app: &AppHandle, ask: impl FnOnce(&Notch)) -> bool {
     app.state::<Kept>().glass.get().map(ask).is_some()
 }
 
+/// The saved Quiet and Stay awake and what the switches said, at the last look.
+type Switches = ((bool, bool), (bool, bool));
+
+/// Which of Quiet and Stay awake take their setting now: both at the first look, then each whose setting changed.
+fn switches_to_apply(saved: (bool, bool), before: Option<Switches>) -> (bool, bool) {
+    before.map_or((true, true), |((quiet, awake), _)| {
+        (saved.0 != quiet, saved.1 != awake)
+    })
+}
+
+/// What the settings should now keep of each: a switch moved since the last look, by a click or by voice, and not by
+/// the settings just now.
+fn switches_moved(
+    saved: (bool, bool),
+    before: Option<Switches>,
+    live: (bool, bool),
+) -> (Option<bool>, Option<bool>) {
+    let Some(((was_quiet, was_awake), seen)) = before else {
+        return (None, None);
+    };
+    (
+        (saved.0 == was_quiet && live.0 != seen.0).then_some(live.0),
+        (saved.1 == was_awake && live.1 != seen.1).then_some(live.1),
+    )
+}
+
+/// The page that a click on a drop-down of this module opens: an AI limit's alert opens the agents.
+fn alert_page(id: u64) -> Option<Page> {
+    (id & (0xFFFF << 48) == USAGE_ALERTS).then_some(Page::Agents)
+}
+
 /// A click on this module's drop-down; false for another's.
 pub fn clicked(app: &AppHandle, id: u64) -> bool {
-    let usage = id & (0xFFFF << 48) == USAGE_ALERTS;
-    if usage {
-        on_glass(app, |glass| {
-            glass.open(Some(view::Page::Data(Page::Agents)))
-        });
-    }
-    usage
+    let Some(page) = alert_page(id) else {
+        return false;
+    };
+    on_glass(app, |glass| glass.open(Some(view::Page::Data(page))));
+    true
 }
 
 /// A card was answered or closed, as the notch tells: a ringing timer has been heard.
@@ -484,7 +513,7 @@ struct Worker {
     /// The id of the last AI limit that dropped down.
     warned: u64,
     /// Quiet and Stay awake: as the settings last had them, and as the switches were at that look.
-    kept_switches: Option<((bool, bool), (bool, bool))>,
+    kept_switches: Option<Switches>,
 }
 
 impl Worker {
@@ -617,34 +646,33 @@ impl Worker {
         };
         let switches = quiet::switches();
         let before = self.kept_switches;
-        if before.is_none_or(|((saved, _), _)| saved != quiet) {
+        let (apply_quiet, apply_awake) = switches_to_apply((quiet, awake), before);
+        if apply_quiet {
             switches.set_do_not_disturb(quiet);
         }
-        if before.is_none_or(|((_, saved), _)| saved != awake) {
+        if apply_awake {
             let _ = switches.set_stay_awake(awake);
         }
         let live = (switches.do_not_disturb(), switches.stay_awake());
         let mut saved = (quiet, awake);
-        if let Some(((was_quiet, was_awake), seen)) = before {
-            // Moved since the last look, by a click or by voice, and not by the settings just now.
-            let mut patch = serde_json::Map::new();
-            if quiet == was_quiet && live.0 != seen.0 {
-                patch.insert("quiet".into(), live.0.into());
-                saved.0 = live.0;
-            }
-            if awake == was_awake && live.1 != seen.1 {
-                patch.insert("stayAwake".into(), live.1.into());
-                saved.1 = live.1;
-            }
-            if !patch.is_empty()
-                && let Err(error) =
-                    shell::change_settings(&self.app, SETTINGS, &json!({ "notch": patch }))
-            {
-                log::why(
-                    "settings",
-                    &format!("the switches could not be saved: {error}"),
-                );
-            }
+        let (quiet_moved, awake_moved) = switches_moved(saved, before, live);
+        let mut patch = serde_json::Map::new();
+        if let Some(on) = quiet_moved {
+            patch.insert("quiet".into(), on.into());
+            saved.0 = on;
+        }
+        if let Some(on) = awake_moved {
+            patch.insert("stayAwake".into(), on.into());
+            saved.1 = on;
+        }
+        if !patch.is_empty()
+            && let Err(error) =
+                shell::change_settings(&self.app, SETTINGS, &json!({ "notch": patch }))
+        {
+            log::why(
+                "settings",
+                &format!("the switches could not be saved: {error}"),
+            );
         }
         self.kept_switches = Some((saved, live));
     }
@@ -1155,6 +1183,35 @@ mod tests {
         (0..200)
             .filter(|&i| due_at(&mut at, every, start + Duration::from_millis(50 * i)))
             .count()
+    }
+
+    #[test]
+    #[allow(clippy::explicit_write)]
+    fn quiet_and_stay_awake_are_kept_and_a_limit_alert_opens_the_agents() {
+        assert_eq!(switches_to_apply((true, true), None), (true, true));
+        let before = Some(((false, false), (false, false)));
+        assert_eq!(switches_to_apply((true, false), before), (true, false));
+        // Clicked or said: saved; moved by the settings: nothing to save.
+        let quiet = switches_moved((false, false), before, (true, false));
+        assert_eq!(quiet, (Some(true), None));
+        let awake = switches_moved((false, false), before, (false, true));
+        assert_eq!(awake, (None, Some(true)));
+        assert_eq!(
+            switches_moved((true, false), before, (true, false)),
+            (None, None)
+        );
+        assert_eq!(
+            switches_moved((false, false), None, (true, true)),
+            (None, None)
+        );
+        assert_eq!(alert_page(USAGE_ALERTS | 3), Some(Page::Agents));
+        assert_eq!(alert_page(3), None);
+        // Past the test harness, for the Windows CI's report of the checklist rows.
+        use std::io::Write as _;
+        let _ = writeln!(
+            std::io::stdout(),
+            "\nnotch seen T61 T62 T131: Quiet and Stay awake kept across restarts; an AI limit's alert opens the agents"
+        );
     }
 
     #[test]

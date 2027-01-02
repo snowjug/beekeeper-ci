@@ -432,6 +432,7 @@ pub(super) fn drive(notch: &Notch, registro: &Registro, report: &mut Report) {
     typing(notch, registro, report);
     bubbles(notch, registro, report);
     huds(notch, report);
+    alert_pages(notch, report);
     agents(notch, registro, report);
     settings(notch, |_| {});
     notch.usage(Vec::new());
@@ -1903,6 +1904,44 @@ fn huds(notch: &Notch, report: &mut Report) {
     );
     gone();
     notch.panel(Snapshot::default());
+}
+
+/// A clicked alert says what the page that the app then opens should show.
+fn alert_pages(notch: &Notch, report: &mut Report) {
+    notch.panel(with_controls(controls()));
+    for (id, kind, page, shows, rows, what) in [
+        (
+            9_201,
+            view::AlertKind::AudioOutput,
+            panel::Page::Controls,
+            HitId::CcDevice0,
+            "T54",
+            "a clicked output alert opens the mixer",
+        ),
+        (
+            9_202,
+            view::AlertKind::Hot,
+            panel::Page::System,
+            HitId::ProcCpu,
+            "T64",
+            "a clicked temperature alert opens the list of programs",
+        ),
+    ] {
+        leave();
+        wait(12, |v| !v.has(HitId::Avviso));
+        notch.alert(view::Alert {
+            clickable: true,
+            ..alert(id, kind)
+        });
+        let opened = hit(HitId::Avviso) && {
+            // As the app does for this kind of alert
+            notch.open(Some(view::Page::Data(page)));
+            wait(5, |v| v.has(shows))
+        };
+        report.check(rows, what, opened);
+        notch.close();
+    }
+    leave();
 }
 
 fn agents(notch: &Notch, registro: &Registro, report: &mut Report) {
