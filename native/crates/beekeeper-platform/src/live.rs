@@ -53,7 +53,7 @@ impl Socket {
         Ok(Self(socket))
     }
 
-    /// Queues a message and writes what can be written now; the rest goes with the next `next`.
+    /// Queues a message and writes what can be written now; the rest goes with the next `read`.
     pub fn send(&mut self, text: String) -> Result<(), FetchError> {
         match self.0.send(Message::text(text)) {
             Err(error) if !waits(&error) => Err(FetchError::Network),
@@ -62,7 +62,7 @@ impl Socket {
     }
 
     /// The next message of the service, or none when none has come yet.
-    pub fn next(&mut self) -> Result<Option<String>, FetchError> {
+    pub fn read(&mut self) -> Result<Option<String>, FetchError> {
         if let Err(error) = self.0.flush()
             && !waits(&error)
         {
@@ -130,12 +130,12 @@ mod tests {
         });
         let mut socket =
             Socket::open(&url, ("x-goog-api-key", "k1"), Duration::from_secs(5)).unwrap();
-        assert_eq!(socket.next(), Ok(None));
+        assert_eq!(socket.read(), Ok(None));
         socket.send("hello".into()).unwrap();
         let until = Instant::now() + Duration::from_secs(5);
         let mut got = Vec::new();
         while Instant::now() < until {
-            match socket.next() {
+            match socket.read() {
                 Ok(Some(message)) => got.push(message),
                 Ok(None) => thread::sleep(Duration::from_millis(5)),
                 Err(_) => break,
