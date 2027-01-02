@@ -3,8 +3,23 @@
  * they happen: pages push and pop as on iOS, switches and segments squish, the large title shrinks away as a page
  * scrolls, reduced motion leaves only fades, and every page fits the window of a 1280x720 screen.
  */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
-import { expect, launchApp, pageFor, test } from './fixtures';
+import { Resvg } from '@resvg/resvg-js';
+import { expect, launchApp, pageFor, projectRoot, test } from './fixtures';
+
+/** The screenshots side by side, three to a row, at half their size. */
+function sheet(pictures: Buffer[]): Buffer {
+  const [width, height] = [510, 312];
+  const images = pictures.map(
+    (png, at) =>
+      `<image x="${(at % 3) * (width + 6)}" y="${Math.floor(at / 3) * (height + 6)}" width="${width}" height="${height}" href="data:image/png;base64,${png.toString('base64')}"/>`,
+  );
+  const [across, down] = [3 * (width + 6), Math.ceil(pictures.length / 3) * (height + 6)];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${across}" height="${down}">${images.join('')}</svg>`;
+  return new Resvg(svg).render().asPng();
+}
 
 async function openSettings(app: ElectronApplication): Promise<Page> {
   await app.evaluate(() => {
@@ -135,10 +150,12 @@ test('every settings page fits the window of a 1280x720 screen, its preview in v
     // The window that preferences.rs asks for, as a 1280x720 work area with its taskbar leaves it.
     await page.setViewportSize({ width: 1020, height: 624 });
     const tabs = await page.getByRole('tab').allInnerTexts();
+    const pictures: Buffer[] = [];
     for (const tab of tabs) {
       await page.getByRole('tab', { name: tab, exact: true }).click();
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       await page.waitForTimeout(600);
+      pictures.push(await page.screenshot());
       const overflow = await page.evaluate(() => {
         const shown = document.querySelector('#settings-panel > div > div:not([aria-hidden])');
         const root = document.documentElement;
@@ -153,6 +170,9 @@ test('every settings page fits the window of a 1280x720 screen, its preview in v
         await expect(preview, tab).toBeInViewport({ ratio: 1 });
       }
     }
+    // One picture of them all, as he will see them: the CI keeps only so many.
+    mkdirSync(join(projectRoot, 'ci-out', 'shots'), { recursive: true });
+    writeFileSync(join(projectRoot, 'ci-out', 'shots', 'settings-pages.png'), sheet(pictures));
   } finally {
     await launched.close();
   }
