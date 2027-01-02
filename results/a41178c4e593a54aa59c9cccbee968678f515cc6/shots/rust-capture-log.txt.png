@@ -1,0 +1,20 @@
+latency: setup 8590
+latency: ready 9075
+latency: start capture
+latency: screen-read 50
+latency: studio-shown 258
+latency: start circle
+latency: screen-read 43
+latency: circle-shown 116
+latency: start ocr
+latency: text-read 717
+latency: start capture
+latency: screen-read 52
+latency: studio-shown 130
+latency: start circle
+latency: screen-read 45
+latency: circle-shown 119
+Beekeeper Capture Studio 1: window up after 240 ms
+Beekeeper Circle to Search 1: window up after 104 ms
+Beekeeper Capture Studio 2: window up after 116 ms
+Beekeeper Circle to Search 2: window up after 99 ms

@@ -1,0 +1,4 @@
+[2027-01-02 13:57:14.940] [info]  Starting Beekeeper 1.1.1 (electron 45.2.1, packaged)
+[2027-01-02 13:57:15.044] [info]           Tray ready 154 ms after launch
+[2027-01-02 13:57:27.938] [info]  (studio) Scroll capture ended { end: 'end', rows: 4311 }
+[2027-01-02 13:57:31.089] [error] (studio) Capture Studio failed to open StudioError | at StudioController.open (D:\a\beekeeper-ci\beekeeper-ci\release\win-unpacked\resources\app.asar\out\main\index.js:52011:23) | at async StudioController.openLong (D:\a\beekeeper-ci\beekeeper-ci\release\win-unpacked\resources\app.asar\out\main\index.js:51928:4) | at async StudioController.scrollCapture (D:\a\beekeeper-ci\beekeeper-ci\release\win-unpacked\resources\app.asar\out\main\index.js:51918:12)
