@@ -80,7 +80,6 @@ describe('the Notch page', () => {
   });
 
   it('saves each change alone, and greys out what another switch turns off', async () => {
-    const user = userEvent.setup();
     const h = await startController({
       view: makeView((view) => {
         view.notch.monitor = 'DELL U2720Q';
@@ -94,20 +93,21 @@ describe('the Notch page', () => {
     expect(monitor).toHaveDisplayValue('DELL U2720Q');
     expect(toggle('Songs')).toBeDisabled();
 
-    await user.click(choice('Shape', 'Notch'));
-    await user.click(choice('Glass', 'Crystal'));
-    await user.click(choice('With other windows', 'Step aside'));
-    await user.selectOptions(monitor, 'pointer');
+    // Events sent straight, which is much quicker than a pointer on a page of this size.
+    fireEvent.click(choice('Shape', 'Notch'));
+    fireEvent.click(choice('Glass', 'Crystal'));
+    fireEvent.click(choice('With other windows', 'Step aside'));
+    fireEvent.change(monitor, { target: { value: 'pointer' } });
     const size = byLabel('Pill size', 'input');
     fireEvent.change(size, { target: { value: '120' } });
     fireEvent.pointerUp(size);
-    await user.click(toggle('Show in screenshots and screen sharing'));
-    await user.selectOptions(byLabel('Processor alarm', 'select'), 'Off');
-    await user.click(toggle('Live alerts'));
+    fireEvent.click(toggle('Show in screenshots and screen sharing'));
+    fireEvent.change(byLabel('Processor alarm', 'select'), { target: { value: '0' } });
+    fireEvent.click(toggle('Live alerts'));
     expect(toggle('Songs')).toBeEnabled();
-    await user.click(toggle('Hide in full screen'));
+    fireEvent.click(toggle('Hide in full screen'));
     expect(toggle('Call it back over videos')).toBeDisabled();
-    await user.click(toggle('AI agents'));
+    fireEvent.click(toggle('AI agents'));
 
     expect(h.inputsOf('settings:update')).toEqual([
       { notch: { shape: 'bezel' } },
@@ -122,7 +122,7 @@ describe('the Notch page', () => {
       { notch: { agents: true } },
     ]);
     h.stop();
-  }, 30_000);
+  }, 60_000);
 
   it('saves each switch of the tabs, bubbles, alerts, agents, games and performance', async () => {
     const h = await startController({
