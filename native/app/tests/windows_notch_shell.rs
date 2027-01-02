@@ -17,7 +17,14 @@ use beekeeper_core::actions::Platform;
 use beekeeper_core::circle::Crop;
 use beekeeper_platform::{SystemPlatform, ocr};
 use windows_sys::Win32::Foundation::{
-    ERROR_HOTKEY_ALREADY_REGISTERED, GetLastError, HWND, LPARAM, RECT,
+    CloseHandle, ERROR_HOTKEY_ALREADY_REGISTERED, FILETIME, GetLastError, HWND, LPARAM, RECT,
+};
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
+use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
+use windows_sys::Win32::System::Threading::{
+    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
@@ -983,13 +990,102 @@ fn lifecycle(report: &mut Report, app: &mut App, user: &Path, log: &Path, tray: 
             })
     });
     let took = began.elapsed().as_millis();
-    // CI tests the debug build, which starts slower than the one he installs.
-    let limit = if cfg!(debug_assertions) { 4000 } else { 2000 };
+    // The row's 2 s, which the installed release build has room in: CI times the slower debug build.
     report.check(
         "B8",
-        placed && took < limit,
+        placed && took < 2000,
         &format!("a later start has both the notch's windows in place in {took} ms"),
     );
+    // Idle once the windows that are made ahead of their first use are ready
+    away();
+    pause(20_000);
+    let (private, working, processes, busy) = footprint(id);
+    let figures = format!(
+        "{private} MB private ({working} MB working set) in {processes} processes, {busy} ms of processor in 10 s, idle"
+    );
+    report.if_seen("B9", private < 600 && busy < 300, &figures, &figures);
+}
+
+/// What `root` and every process it started (its web views) hold and use: private and working set in MB, how many
+/// processes there are, and the processor time they take in 10 s, in ms.
+fn footprint(root: u32) -> (u64, u64, usize, u64) {
+    let family = family(root);
+    let read = || {
+        family
+            .iter()
+            .filter_map(|&pid| counted(pid))
+            .collect::<Vec<_>>()
+    };
+    let before: u64 = read().iter().map(|c| c.2).sum();
+    pause(10_000);
+    let after = read();
+    let (private, working, busy) = after
+        .iter()
+        .fold((0, 0, 0), |(a, b, c), &(x, y, z)| (a + x, b + y, c + z));
+    (
+        private >> 20,
+        working >> 20,
+        family.len(),
+        u64::saturating_sub(busy, before),
+    )
+}
+
+/// `root` and its descendants.
+fn family(root: u32) -> Vec<u32> {
+    // SAFETY: a snapshot, closed below, and an entry that says its size.
+    let parents = unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        let mut parents = Vec::new();
+        let mut more = Process32FirstW(snapshot, &mut entry);
+        while more != 0 {
+            parents.push((entry.th32ProcessID, entry.th32ParentProcessID));
+            more = Process32NextW(snapshot, &mut entry);
+        }
+        CloseHandle(snapshot);
+        parents
+    };
+    let mut family = vec![root];
+    let mut at = 0;
+    while let Some(&parent) = family.get(at) {
+        let children: Vec<u32> = parents
+            .iter()
+            .filter(|&&(pid, of)| of == parent && !family.contains(&pid))
+            .map(|&(pid, _)| pid)
+            .collect();
+        family.extend(children);
+        at += 1;
+    }
+    family
+}
+
+/// Private bytes, working set and processor time (ms) of a process, where it can be read.
+fn counted(pid: u32) -> Option<(u64, u64, u64)> {
+    // SAFETY: a handle opened to read its figures, closed below, and structs that say their sizes.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let mut memory: PROCESS_MEMORY_COUNTERS_EX = std::mem::zeroed();
+        let size = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+        let sized = GetProcessMemoryInfo(process, (&raw mut memory).cast(), size) != 0;
+        let mut times: [FILETIME; 4] = std::mem::zeroed();
+        let [made, ended, kernel, user] = &mut times;
+        let timed = GetProcessTimes(process, made, ended, kernel, user) != 0;
+        CloseHandle(process);
+        let ms = |t: &FILETIME| {
+            (u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime)) / 10_000
+        };
+        (sized && timed).then(|| {
+            (
+                memory.PrivateUsage as u64,
+                memory.WorkingSetSize as u64,
+                ms(&times[2]) + ms(&times[3]),
+            )
+        })
+    }
 }
 
 #[test]

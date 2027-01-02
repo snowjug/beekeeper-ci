@@ -538,7 +538,7 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 
 ## Beyond LiquidNotch
 
-- [ ] B1 · The glass swells, glows and ripples with his voice, shows the words live, then the answer · owner: tools2
+- [x] B1 · The glass swells, glows and ripples with his voice, shows the words live, then the answer · owner: tools2 · proof: notch check B1 (banco_moto, CI f587b42), notch-lists.png (listening, thinking, answer)
 - [ ] B2 · Every panel action also by voice in English, Hindi and Hinglish · owner: a, tools
 - [x] B3 · Lower idle CPU and faster to open than the original · owner: tools2 · measure both · proof: desktop check B3 beside LiquidNotch on CI (cc71467, release: processor time idle 640 vs 2249 ms in 10 s; pointer to panel 331 vs 363 ms)
 - [h] B4 · Right on mixed-DPI and several screens · owner: tools2 · check: with a second screen at another scale, choose it in Settings > Notch: the notch sits at its top centre and clicks land where you see them
@@ -547,9 +547,9 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 - B7, B17 · replaced by B18: on 2 January the owner asked for no colours along the screen's sides (BRIEF item 14a)
 - [ ] B8 · A second start has the bar and the notch in place in under 2 s, never left 1×1 in a corner · owner: tools2
 - [ ] B9 · Little memory and almost no processor time when idle, the app with its WebView2 processes · owner: tools2
-- [ ] B10 · The resting pill can be seen over a dark maximised window, in screenshots too · owner: tools2
-- [ ] B11 · Settings opens in front of other windows and fits a screen 720 points high · owner: tools2
-- [ ] B12 · Notch settings survive an update (the settings keep their notch section) · owner: tools2
+- [x] B10 · The resting pill can be seen over a dark maximised window, in screenshots too · owner: tools2 · proof: desktop check B10 (a maximised dark editor, CI f587b42)
+- [x] B11 · Settings opens in front of other windows and fits a screen 720 points high · owner: tools2 · proof: windows_notch_shell (seen B11: from the tray, in front and inside the work area), a_window_fits_a_small_screen
+- [x] B12 · Notch settings survive an update (the settings keep their notch section) · owner: tools2 · proof: core the_notch_choices_are_kept
 - [ ] B13 · Hears him right: search terms, names and free questions in an Indian accent, English, Hindi or Hinglish ("search for Taj Mahal" was heard as "dashboard") · owner: a · to be tested on the CI with Indian-accented recordings
 - [ ] B14 · Talks back like a person: after a wake word a spoken conversation that answers aloud within about 1 s, keeps listening for the follow-up, stops when he talks over it and never stays silent; sets up its own model where none is · owner: a
 - [ ] B15 · The app's own model download does not stall: a stuck or trickling connection is left for a new one, progress and why it failed are shown, and it is tried again by itself · owner: a
