@@ -439,9 +439,9 @@ describe('parseStoredSettings', () => {
 });
 
 describe('the accent colour (UX-17)', () => {
-  it('is the honey of the brand until the user chooses another, and the colour that is typed begins as blue', () => {
-    expect(DEFAULT_SETTINGS.general.accent).toBe('honey');
-    expect(DEFAULT_SETTINGS.general.accentCustom).toBe('#3b82f6');
+  it('is the sky of the brand until the user chooses another, and the colour that is typed begins as deep sky', () => {
+    expect(DEFAULT_SETTINGS.general.accent).toBe('sky');
+    expect(DEFAULT_SETTINGS.general.accentCustom).toBe('#2a74d9');
   });
 
   it('is filled in for a file of settings that an earlier version wrote, and the rest of the section stays', () => {
@@ -452,8 +452,8 @@ describe('the accent colour (UX-17)', () => {
       theme: 'dark',
       startWithWindows: true,
       units: 'imperial',
-      accent: 'honey',
-      accentCustom: '#3b82f6',
+      accent: 'sky',
+      accentCustom: '#2a74d9',
     });
   });
 
@@ -462,28 +462,37 @@ describe('the accent colour (UX-17)', () => {
       general: { theme: 'light', accent: 'custom', accentCustom: '#12ab34' },
     });
     expect(restored.general).toMatchObject({ accent: 'custom', accentCustom: '#12ab34' });
-    expect(parseStoredSettings({ general: { accent: 'violet' } }).general.accent).toBe('violet');
+    expect(parseStoredSettings({ general: { accent: 'amber' } }).general.accent).toBe('amber');
   });
 
-  it.each(['purple', '', 'CORAL', 42, null, ['coral'], { id: 'coral' }])(
-    'is the honey of the brand when the file says %j (a colour of another version, or a file that was edited), and nothing else of the section is lost',
+  // Every file of settings written until 2 January 2027 holds the old default, honey.
+  it.each(['honey', 'coral', 'violet', 'cyan', 'blue', 'pink'])(
+    'begins with the sky for %s, which an earlier version offered, and keeps the colour that was typed',
+    (accent) => {
+      const restored = parseStoredSettings({ general: { accent, accentCustom: '#ff00aa' } });
+      expect(restored.general).toMatchObject({ accent: 'sky', accentCustom: '#ff00aa' });
+    },
+  );
+
+  it.each(['purple', '', 'TEAL', 42, null, ['teal'], { id: 'teal' }])(
+    'is the sky of the brand when the file says %j (a colour of another version, or a file that was edited), and nothing else of the section is lost',
     (accent) => {
       const restored = parseStoredSettings({
         general: { theme: 'dark', startWithWindows: true, accent },
       });
-      expect(restored.general.accent).toBe('honey');
+      expect(restored.general.accent).toBe('sky');
       expect(restored.general.theme).toBe('dark');
       expect(restored.general.startWithWindows).toBe(true);
     },
   );
 
   it.each([
-    ['red', '#3b82f6'],
-    ['', '#3b82f6'],
-    ['#12', '#3b82f6'],
-    ['#ggg111', '#3b82f6'],
-    ['#12ab34; background: url(x)', '#3b82f6'],
-    [7, '#3b82f6'],
+    ['red', '#2a74d9'],
+    ['', '#2a74d9'],
+    ['#12', '#2a74d9'],
+    ['#ggg111', '#2a74d9'],
+    ['#12ab34; background: url(x)', '#2a74d9'],
+    [7, '#2a74d9'],
     // What a person wrote by hand is repaired when it can be.
     ['#ABCDEF', '#abcdef'],
     ['12AB34', '#12ab34'],
@@ -501,15 +510,16 @@ describe('the accent colour (UX-17)', () => {
   );
 
   it('is not repaired when a window asks for it: a change that is not a colour of the palette, or not six lower-case digits, is refused', () => {
-    expect(SettingsPatchSchema.safeParse({ general: { accent: 'coral' } }).success).toBe(true);
+    expect(SettingsPatchSchema.safeParse({ general: { accent: 'teal' } }).success).toBe(true);
     expect(SettingsPatchSchema.safeParse({ general: { accent: 'custom' } }).success).toBe(true);
     expect(SettingsPatchSchema.safeParse({ general: { accentCustom: '#12ab34' } }).success).toBe(
       true,
     );
     for (const patch of [
       { accent: 'purple' },
+      { accent: 'honey' },
       { accent: '' },
-      { accent: 'Coral' },
+      { accent: 'Teal' },
       { accentCustom: 'red' },
       { accentCustom: '#ABCDEF' },
       { accentCustom: '12ab34' },

@@ -167,7 +167,7 @@ fn watts_and_battery_are_written_as_the_pill_shows_them() {
 fn the_weather_tints_its_icon_and_the_ram_stands_in_only_once() {
     for (code, is_day, icon, colour) in [
         (0, true, "sun", [255, 226, 156]),
-        (0, false, "moon-stars", [206, 200, 255]),
+        (0, false, "moon-stars", [196, 220, 255]),
         (2, true, "cloud-sun", [235, 240, 255]),
     ] {
         let now = WeatherNow {

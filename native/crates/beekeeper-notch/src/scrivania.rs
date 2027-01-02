@@ -103,6 +103,8 @@ struct Visto {
     /// The picture of the screen that the glass has.
     frame: Option<u64>,
     speed: super::Speed,
+    /// The frames of the screen's glass so far, and when they were counted.
+    rim: (u32, Option<Instant>),
 }
 
 impl Visto {
@@ -160,6 +162,10 @@ pub(super) fn guarda(ui: &UiState) {
         ],
         side: (ui.win_x + x, ui.win_y + y),
         speed: ui.speed,
+        rim: (
+            ui.bordo.as_ref().map_or(0, crate::rim::Rim::frames),
+            Some(Instant::now()),
+        ),
         timer: {
             let d = super::blocca(&ui.data);
             (d.timer.total_secs, d.timer.remaining_secs)
@@ -961,6 +967,19 @@ fn listening_glass(notch: &super::Notch, report: &mut Report) {
              keyboard kept {focus}, left out of captures {hidden})"
         ),
         shown && took < 100 && covers && through && focus && hidden,
+    );
+    let first = look().rim;
+    pause(2000);
+    let then = look().rim;
+    let secs = first
+        .1
+        .zip(then.1)
+        .map_or(0.0, |(a, b)| (b - a).as_secs_f32());
+    let rate = (then.0.saturating_sub(first.0)) as f32 / secs.max(0.001);
+    report.check(
+        "B18",
+        &format!("the glass is drawn {rate:.0} times a second while it listens"),
+        rate >= 45.0,
     );
     if let Some(red) = red {
         destroy(red);
@@ -2096,7 +2115,11 @@ fn agent_card(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     };
     notch.agents(vec![agent("a", view::AgentState::Working, None)]);
     pause(300);
-    notch.agents(vec![agent("a", view::AgentState::Waiting, Some(ask))]);
+    notch.agents(vec![agent(
+        "a",
+        view::AgentState::Waiting,
+        Some(ask.clone()),
+    )]);
     let card = wait(5, |v| v.has(HitId::RispSi));
     report.check(
         "G98 G99",
@@ -2118,6 +2141,26 @@ fn agent_card(notch: &super::Notch, registro: &Registro, report: &mut Report) {
         );
     }
     notch.agents(Vec::new());
+    leave();
+    pause(600);
+
+    // Once its card has gone by itself, an answerable agent's bubble brings it back
+    settings(notch, |c| {
+        (c.pages.agents, c.bubbles.agents) = (true, true);
+    });
+    notch.agents(vec![agent("q", view::AgentState::Working, None)]);
+    pause(300);
+    notch.agents(vec![agent("q", view::AgentState::Waiting, Some(ask))]);
+    let came = wait(5, |v| v.has(HitId::RispSi));
+    let went = came && wait(20, |v| !v.has(HitId::RispSi));
+    let back = went && click_bubble() && wait(4, |v| v.has(HitId::RispSi));
+    report.check(
+        "G113",
+        &format!("a waiting agent's bubble brings its card back (came {came}, left {went})"),
+        back,
+    );
+    notch.agents(Vec::new());
+    settings(notch, |_| {});
     leave();
     pause(600);
 

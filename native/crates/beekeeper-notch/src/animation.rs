@@ -88,8 +88,8 @@ fn regolare(dt: f32) -> f32 {
     }
 }
 
-/// Lilla, come il resto del desktop, quando non c'è una copertina da cui prendere il colore.
-pub const ACCENTO: [u8; 3] = [184, 160, 255];
+/// Il cielo, come il resto del desktop, quando non c'è una copertina da cui prendere il colore.
+pub const ACCENTO: [u8; 3] = crate::theme::ACCENTO;
 
 #[repr(usize)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

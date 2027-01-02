@@ -617,8 +617,8 @@ const KNOWN: [(&str, &str, [u8; 3]); 24] = [
     ("windowsterminal", "Terminal", [76, 194, 255]),
     ("windows.defender", "Windows Security", [59, 130, 246]),
     ("securityhealth", "Windows Security", [59, 130, 246]),
-    ("windows.systemtoast", "System", [167, 139, 250]),
-    ("microsoft.windows.", "System", [167, 139, 250]),
+    ("windows.systemtoast", "System", [91, 184, 255]),
+    ("microsoft.windows.", "System", [91, 184, 255]),
     ("windowsupdate", "Windows Update", [56, 189, 248]),
 ];
 
@@ -655,12 +655,13 @@ fn name_of(app_id: &str) -> String {
     }
 }
 
-/// A colour of its own for each name: the name's FNV hash as a hue.
+/// A colour of its own for each name: the name's FNV hash as a hue. Violet to pink (235..345) is left out: the glass has none.
 fn colour_of(name: &str) -> [u8; 3] {
     let hash = name.bytes().fold(2_166_136_261_u32, |hash, byte| {
         (hash ^ u32::from(byte)).wrapping_mul(16_777_619)
     });
-    let hue = (hash % 360) as f32;
+    let at = (hash % 250) as f32;
+    let hue = if at < 235.0 { at } else { at + 110.0 };
     let (saturation, value) = (0.62_f32, 0.95_f32);
     let c = value * saturation;
     let x = c * (1.0 - (((hue / 60.0) % 2.0) - 1.0).abs());

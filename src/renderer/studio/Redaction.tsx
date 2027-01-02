@@ -75,7 +75,7 @@ export function RedactionLayer({ scale }: { scale: number }) {
             aria-label={`${box.label}: ${box.active ? 'will be blurred' : 'will stay visible'}`}
             className={`absolute inset-0 rounded-md border-2 transition-colors duration-[var(--bk-dur-fast)] ${
               box.active
-                ? 'border-honey bg-violet/25 backdrop-blur-md'
+                ? 'border-accent bg-accent/25 backdrop-blur-md'
                 : 'border-dashed border-white/70 bg-transparent'
             }`}
             onClick={() => controller.toggleRedaction(box.id)}

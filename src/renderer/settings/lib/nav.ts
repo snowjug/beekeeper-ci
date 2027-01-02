@@ -31,6 +31,12 @@ export const SECTIONS: readonly SectionMeta[] = [
   DASHBOARD,
   GENERAL,
   {
+    id: 'appearance',
+    label: 'Appearance',
+    title: 'Appearance',
+    icon: 'sun',
+  },
+  {
     id: 'notch',
     label: 'Notch',
     title: 'Notch',
@@ -75,7 +81,7 @@ export const SECTIONS: readonly SectionMeta[] = [
   {
     id: 'ai',
     label: 'AI',
-    title: 'AI (optional)',
+    title: 'AI',
     icon: 'sparkle',
   },
   {
@@ -134,6 +140,7 @@ export const DEFAULT_SECTION: SettingsPage = 'general';
 const NATIVE_PAGES: ReadonlySet<SettingsPage> = new Set<SettingsPage>([
   'dashboard',
   'general',
+  'appearance',
   'notch',
   'voice',
   'hotkeys',

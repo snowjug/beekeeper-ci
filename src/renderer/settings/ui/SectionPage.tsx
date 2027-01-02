@@ -1,44 +1,59 @@
-import { motion, type Variants } from 'framer-motion';
-import type { ReactNode } from 'react';
-import { spring, tween } from '@renderer/motion/tokens';
+import { motion, useMotionValue, useTransform } from 'framer-motion';
+import { useContext, useEffect, type ReactNode } from 'react';
 import { sectionMeta, type SettingsPage } from '../lib/nav';
-
-/** Fade + 8px slide for the whole page; groups stagger in underneath. */
-const pageVariants: Variants = {
-  hidden: { opacity: 0, y: 8 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    transition: { ...tween.base, staggerChildren: 0.045, delayChildren: 0.03 },
-  },
-  exit: { opacity: 0, y: -8, transition: tween.fast },
-};
-
-const headerVariants: Variants = {
-  hidden: { opacity: 0, y: 6 },
-  visible: { opacity: 1, y: 0, transition: spring.soft },
-};
+import { PageScroll } from './PageStack';
 
 export interface SectionPageProps {
   section: SettingsPage;
+  /** A live preview of what the page changes, above its groups. */
+  preview?: ReactNode;
   children: ReactNode;
 }
 
-/** Page chrome shared by every section: animated entrance and the 22px title. */
-export function SectionPage({ section, children }: SectionPageProps) {
+/**
+ * A page of Settings as iOS draws it: a large title that shrinks away as the page scrolls, and a small one in a bar that
+ * comes in its place. The preview, where there is one, comes first.
+ */
+export function SectionPage({ section, preview, children }: SectionPageProps) {
   const meta = sectionMeta(section);
+  const scroller = useContext(PageScroll);
+  const scrolled = useMotionValue(0);
+  const scale = useTransform(scrolled, [0, 56], [1, 0.82]);
+  const fading = useTransform(scrolled, [12, 52], [1, 0]);
+  const bar = useTransform(scrolled, [32, 60], [0, 1]);
+
+  useEffect(() => {
+    const element = scroller?.current;
+    if (!element) return;
+    const follow = () => scrolled.set(element.scrollTop);
+    element.addEventListener('scroll', follow, { passive: true });
+    follow();
+    return () => element.removeEventListener('scroll', follow);
+  }, [scroller, scrolled]);
+
+  // The dashboard is a grid of cards and takes the room that there is; the other pages are read down a column.
+  const width = section === 'dashboard' ? 'max-w-[1200px]' : 'max-w-[720px]';
   return (
-    <motion.div
-      variants={pageVariants}
-      initial="hidden"
-      animate="visible"
-      exit="exit"
-      className="flex flex-col gap-5"
-    >
-      <motion.header variants={headerVariants} className="px-1">
-        <h1 className="font-display text-[22px] leading-7 font-semibold text-fg">{meta.title}</h1>
-      </motion.header>
-      {children}
-    </motion.div>
+    <div className="pb-10">
+      <motion.div
+        aria-hidden
+        style={{ opacity: bar }}
+        className="bk-page-bar pointer-events-none sticky top-0 z-10 -mb-11 flex h-11 items-center justify-center text-[14px] font-semibold text-fg"
+      >
+        {meta.title}
+      </motion.div>
+      <div className={`mx-auto flex w-full ${width} flex-col gap-5 px-6 pt-3`}>
+        <header className="px-1">
+          <motion.h1
+            style={{ scale, opacity: fading }}
+            className="origin-left font-display text-[28px] leading-9 font-bold tracking-tight text-fg"
+          >
+            {meta.title}
+          </motion.h1>
+        </header>
+        {preview}
+        {children}
+      </div>
+    </div>
   );
 }

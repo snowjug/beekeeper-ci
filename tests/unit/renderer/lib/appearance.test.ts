@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 describe('the look on the page', () => {
-  it('is the scheme on the root, and for an accent that is not honey its colours of that scheme as custom properties of the root', () => {
+  it('is the scheme on the root, and for an accent that is not the sky its colours of that scheme as custom properties of the root', () => {
     paintLook('dark', '#2ea96b');
     expect(root.dataset['theme']).toBe('dark');
     expect(painted()).toEqual(expected('#2ea96b', 'dark'));
@@ -35,9 +35,9 @@ describe('the look on the page', () => {
     expect(painted()).toEqual(expected('#2ea96b', 'light'));
   });
 
-  it('is left to the tokens for the honey of the brand: what another accent had set is taken away', () => {
+  it('is left to the tokens for the sky of the brand: what another accent had set is taken away', () => {
     paintLook('dark', '#ff5a5f');
-    paintLook('dark', '#ffb300');
+    paintLook('dark', '#5bb8ff');
     expect(painted()).toEqual(nothing);
     expect(root.dataset['theme']).toBe('dark');
   });
@@ -63,7 +63,7 @@ describe('the look on the page', () => {
 });
 
 describe('the newest look of those that a window is told', () => {
-  const look = (seq: number, theme: 'light' | 'dark' = 'dark', accent = '#ffb300') => ({
+  const look = (seq: number, theme: 'light' | 'dark' = 'dark', accent = '#5bb8ff') => ({
     theme,
     accent,
     seq,

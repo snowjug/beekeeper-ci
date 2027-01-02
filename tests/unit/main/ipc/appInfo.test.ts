@@ -19,7 +19,7 @@ const { registerCoreHandlers } = await import('@main/ipc/handlers');
 type Handler = (input: unknown, caller: unknown) => unknown;
 
 function world() {
-  const state = { dark: true, accent: '#ffb300' };
+  const state = { dark: true, accent: '#5bb8ff' };
   const appearance = createAppearance({
     accent: () => state.accent,
     dark: () => state.dark,
@@ -63,7 +63,7 @@ describe('what a window is told of the app when it starts', () => {
     expect(info().appearanceSeq).toBe(second.appearanceSeq);
   });
 
-  it('is the honey of the brand in the dark scheme for a fresh install, and says what else it did before', () => {
+  it('is the sky of the brand in the dark scheme for a fresh install, and says what else it did before', () => {
     const { info } = world();
     expect(info()).toEqual({
       name: 'Beekeeper',
@@ -76,7 +76,7 @@ describe('what a window is told of the app when it starts', () => {
       portable: false,
       material: 'mica',
       theme: 'dark',
-      accent: '#ffb300',
+      accent: '#5bb8ff',
       appearanceSeq: 1,
       role: 'pin',
       osBuild: 26100,

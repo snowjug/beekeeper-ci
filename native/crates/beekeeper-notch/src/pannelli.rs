@@ -245,7 +245,7 @@ pub(crate) fn meteo(codice: i32, giorno: bool) -> (&'static str, [u8; 3]) {
     let b = [235, 240, 255];
     match codice {
         0 if giorno => ("sun", GIALLO),
-        0 => ("moon-stars", [206, 200, 255]),
+        0 => ("moon-stars", [196, 220, 255]),
         1 | 2 if giorno => ("cloud-sun", b),
         1 | 2 => ("cloud-moon", b),
         45 | 48 => ("cloud-fog", b),
@@ -1169,7 +1169,7 @@ impl Renderer {
                 self.icona_app(
                     &chiave,
                     r(ix - lato * 0.5, cy - lato * 0.5, lato, lato),
-                    VIOLA,
+                    ACCENTO,
                     segno,
                 );
             });
@@ -1548,7 +1548,12 @@ impl Renderer {
                     _ => crate::t3::figura(d, &ev.apri),
                 };
                 self.attorno(ix, cy, salto.max(0.01), 0.0, || {
-                    self.icona_app(&chiave, r(ix - l * 0.5, cy - l * 0.5, l, l), VIOLA, disegno);
+                    self.icona_app(
+                        &chiave,
+                        r(ix - l * 0.5, cy - l * 0.5, l, l),
+                        ACCENTO,
+                        disegno,
+                    );
                 });
                 let segno = match ev.tipo {
                     Tipo::T3Finito => "check!",
@@ -3747,7 +3752,12 @@ impl Renderer {
                 };
                 let logo = crate::loghi::di(&a.nome);
                 if let Some(l) = logo {
-                    self.icona_app(l, r(q.left + 12.0, q.top + 8.5, 17.0, 17.0), VIOLA, "robot");
+                    self.icona_app(
+                        l,
+                        r(q.left + 12.0, q.top + 8.5, 17.0, 17.0),
+                        ACCENTO,
+                        "robot",
+                    );
                 }
                 let nx = if logo.is_some() { 33.0 } else { 14.0 };
                 self.testo(
@@ -3792,7 +3802,7 @@ impl Renderer {
                 Some(l) => self.icona_app(
                     l,
                     r(q.left + 12.0, q.top + 10.0, 22.0, 22.0),
-                    VIOLA,
+                    ACCENTO,
                     "robot",
                 ),
                 None => self.icona("robot", q.left + 23.0, q.top + 21.0, 17.0, bianco(0.92)),

@@ -8,6 +8,10 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **A new look, and settings that show what they change.** A glass hexagon logo everywhere (app, tray, installer,
+  About). Settings has its pages on a rail and a live preview on top of Notch, Voice, AI and Appearance (the new page
+  for theme and accent); pages push and pop as on iOS, and switches, segments and sliders move with springs.
+
 - **Rust app: "Hey Jarvis", "Hey Bee" and "Wake up" wake it too**, beside "Hey Beekeeper" (Settings > Voice, on by
   default); a bare "Bee" only if you switch it on. "Wake up" and "Bee" count only at the start of what you say.
 - **Rust app on Windows: glass round the screen while it is awake.** The screen's sides turn into a thin liquid glass
@@ -880,6 +884,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Changed
 
+- **New colours: blue glass, with honey for listening.** Dark is Night and light is Frost, the accent is Sky (Deep sky in the light theme), and honey now means "I hear you": the listening ring and glow, the live microphone. Warnings are orange, and the purple and pink are gone from the app and the notch. The accent choices are Sky, Deep sky, Honey, Teal, Green, Graphite or your own; an accent saved as the old default (or a colour that went) begins with Sky, and a colour you typed stays.
 - **Quicker to hear.** The speech models stay loaded while the wake word is on or the PC is on mains power (loaded just after the start), so the first request after a quiet hour is no slower than any other; a spoken request ends after 0.9 s of silence instead of 1.2 s (longer sentences still get 1.2 s), and Whisper starts reading at a short pause instead of after the silence. Unit-tested.
 - **The assistant bar is one compact pill.** An orb, the words you say or type, the microphone, and the other controls under **More**; answers float above it, with no box inside a box. While it listens, a ring of colour turns round the pill and your words appear in it. The suggestion chips and the long hints in the field are gone.
 - **The listening glow is soft and round (it looked like a box).** One continuous light round the screen that follows rounded corners, at any scaling. The glow, the bar and the dictation pill no longer get Windows 11's shadow, rounded corners or accent-colour border, which drew a box round a see-through window. With several screens, it is on the screen of the bar, wherever the pointer is.

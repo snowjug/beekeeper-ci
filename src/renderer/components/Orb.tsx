@@ -38,17 +38,17 @@ interface ParticleSim {
 }
 
 const GLOW: Record<OrbState, { opacity: number; scale: number; color: string }> = {
-  idle: { opacity: 0.12, scale: 0.9, color: 'var(--bk-honey)' },
-  listening: { opacity: 0.6, scale: 1.25, color: 'var(--bk-violet)' },
-  thinking: { opacity: 0.4, scale: 1.1, color: 'var(--bk-cyan)' },
-  speaking: { opacity: 0.5, scale: 1.2, color: 'var(--bk-honey)' },
-  error: { opacity: 0.45, scale: 1.1, color: 'var(--bk-coral)' },
+  idle: { opacity: 0.12, scale: 0.9, color: 'var(--bk-sky)' },
+  listening: { opacity: 0.6, scale: 1.25, color: 'var(--bk-honey)' },
+  thinking: { opacity: 0.4, scale: 1.1, color: 'var(--bk-deep-sky)' },
+  speaking: { opacity: 0.5, scale: 1.2, color: 'var(--bk-sky)' },
+  error: { opacity: 0.45, scale: 1.1, color: 'var(--bk-danger)' },
 };
 
 /**
- * The Beekeeper orb: four coloured dots that breathe (idle), turn into audio-reactive bars
+ * The Beekeeper orb: four dots that breathe (idle), turn into audio-reactive honey bars
  * (listening), orbit and merge into a gooey blob (thinking), pulse with speech (speaking)
- * and shake in coral on errors. Shapes are springs driven from one rAF loop that writes SVG
+ * and shake in red on errors. Shapes are springs driven from one rAF loop that writes SVG
  * attributes directly, so React never re-renders at 60 fps.
  */
 export function Orb({

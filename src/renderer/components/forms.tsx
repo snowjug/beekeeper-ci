@@ -11,8 +11,7 @@ import {
   type MutableRefObject,
   type ReactNode,
 } from 'react';
-import { BRAND_COLORS } from '@shared/constants';
-import { clamp, hexToRgb, rgbToCss, samplePalette, smoothTowards } from '@renderer/motion/math';
+import { clamp, smoothTowards } from '@renderer/motion/math';
 import { spring } from '@renderer/motion/tokens';
 import { useAnimationLoop } from '@renderer/motion/useAnimationLoop';
 import { Icon, type IconName } from './Icon';
@@ -36,7 +35,7 @@ export interface SettingsGroupProps {
   className?: string;
 }
 
-/** A titled glass card whose rows are separated by 1px dividers. Staggers in with its parent. */
+/** A titled group whose rows are separated by 1px dividers. Staggers in with its parent. */
 export function SettingsGroup({
   title,
   footer,
@@ -55,7 +54,7 @@ export function SettingsGroup({
       {title ? (
         <h2
           id={titleId}
-          className="mb-2 px-1 text-[12px] font-semibold tracking-wide text-fg-muted uppercase [overflow-wrap:anywhere]"
+          className="mb-2 px-3 text-[13px] font-semibold text-fg-muted [overflow-wrap:anywhere]"
         >
           {title}
         </h2>
@@ -326,18 +325,6 @@ export function SelectField({
 const METER_SEGMENTS = 28;
 const METER_UNLIT = 0.14;
 
-const METER_COLORS: readonly string[] = (() => {
-  const stops = [
-    BRAND_COLORS.honey,
-    BRAND_COLORS.coral,
-    BRAND_COLORS.violet,
-    BRAND_COLORS.cyan,
-  ].map(hexToRgb);
-  return Array.from({ length: METER_SEGMENTS }, (_, index) =>
-    rgbToCss(samplePalette(stops, (index / (METER_SEGMENTS - 1)) * (stops.length - 1))),
-  );
-})();
-
 export interface LevelMeterProps {
   /** Smoothed microphone level 0..1, written by whoever owns the microphone. */
   levelRef: MutableRefObject<number>;
@@ -347,7 +334,7 @@ export interface LevelMeterProps {
 }
 
 /**
- * Segmented level meter in the brand colours. Segments are updated straight on the DOM from an
+ * Segmented level meter of a live microphone, in honey. Segments are updated straight on the DOM from an
  * animation-frame loop (no React renders at 60 fps) and the loop only runs while `active`.
  */
 export function LevelMeter({ levelRef, active, label, className = '' }: LevelMeterProps) {
@@ -379,14 +366,14 @@ export function LevelMeter({ levelRef, active, label, className = '' }: LevelMet
 
   return (
     <div role="img" aria-label={label} className={`flex h-3 items-stretch gap-[3px] ${className}`}>
-      {METER_COLORS.map((color, index) => (
+      {Array.from({ length: METER_SEGMENTS }, (_, index) => (
         <span
-          key={color}
+          key={index}
           ref={(node) => {
             cells.current[index] = node;
           }}
-          className="flex-1 rounded-[3px]"
-          style={{ background: color, opacity: METER_UNLIT }}
+          className="flex-1 rounded-[3px] bg-honey-strong"
+          style={{ opacity: METER_UNLIT }}
         />
       ))}
     </div>

@@ -1,4 +1,4 @@
-/* A turning ring of colour round a pill while Beekeeper listens. It reaches 2px past the pill. */
+/* A turning ring of honey round a pill while Beekeeper listens. It reaches 2px past the pill. */
 .bk-ring {
   position: absolute;
   inset: -2px;
@@ -14,16 +14,13 @@
   width: 900px;
   height: 900px;
   margin: -450px 0 0 -450px;
-  /* Amber only ever meets pink: with green or cyan it would turn olive. */
+  /* The pale and the faint stretches make the turning seen: honey alone. */
   background: conic-gradient(
-    #ffb300,
-    #ff4f9a,
-    #9b5cff,
-    #4f7cff,
-    #00c2d8,
-    #9b5cff,
-    #ff4f9a,
-    #ffb300
+    var(--bk-honey),
+    var(--bk-honey-pale),
+    var(--bk-honey),
+    color-mix(in srgb, var(--bk-honey) 30%, transparent),
+    var(--bk-honey)
   );
   animation: bk-turn 4s linear infinite;
 }

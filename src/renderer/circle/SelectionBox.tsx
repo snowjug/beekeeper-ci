@@ -117,7 +117,7 @@ export function SelectionBox() {
         width: selection.width,
         height: selection.height,
         boxShadow:
-          '0 0 0 100vmax rgba(4, 4, 10, 0.64), 0 0 34px 6px rgba(255, 179, 0, 0.28), 0 0 70px 14px rgba(124, 77, 255, 0.22)',
+          '0 0 0 100vmax rgba(4, 8, 18, 0.64), 0 0 34px 6px rgba(91, 184, 255, 0.3), 0 0 70px 14px rgba(42, 116, 217, 0.26)',
       }}
       initial={{ opacity: 0, scale: reduceMotion ? 1 : 0.985 }}
       animate={{ opacity: 1, scale: 1 }}
@@ -141,7 +141,9 @@ export function SelectionBox() {
             <span
               aria-hidden
               className="h-3 w-3 rounded-full bg-white"
-              style={{ boxShadow: '0 0 0 2px #ffb300, 0 0 12px 3px rgba(255, 179, 0, 0.75)' }}
+              style={{
+                boxShadow: '0 0 0 2px var(--bk-sky), 0 0 12px 3px rgba(91, 184, 255, 0.75)',
+              }}
             />
           ) : null}
         </div>

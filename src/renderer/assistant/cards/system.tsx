@@ -72,7 +72,7 @@ function Meter({ label, value, detail }: { label: string; value: number; detail:
         aria-valuenow={level}
       >
         <div
-          className={`h-full rounded-full ${level > 90 ? 'bg-danger' : 'bk-brand-gradient'}`}
+          className={`h-full rounded-full ${level > 90 ? 'bg-danger' : 'bg-accent'}`}
           style={{ width: `${level}%`, transition: 'width 500ms var(--bk-ease)' }}
         />
       </div>

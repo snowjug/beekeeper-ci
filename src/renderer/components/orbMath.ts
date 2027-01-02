@@ -21,13 +21,16 @@ const SPACING = 21;
 const BAR_MAX_HEIGHT = 74;
 const BAR_WIDTH = 12.5;
 
+/** Blue while it idles, thinks and speaks; honey while it hears you. */
 const PALETTE: readonly Rgb[] = [
-  hexToRgb(BRAND_COLORS.honey),
-  hexToRgb(BRAND_COLORS.coral),
-  hexToRgb(BRAND_COLORS.violet),
-  hexToRgb(BRAND_COLORS.cyan),
+  hexToRgb(BRAND_COLORS.sky),
+  hexToRgb(BRAND_COLORS.deepSky),
+  hexToRgb(BRAND_COLORS.sky),
+  hexToRgb(BRAND_COLORS.deepSky),
 ];
-const CORAL = PALETTE[1] ?? { r: 255, g: 90, b: 95 };
+const HEARING = hexToRgb(BRAND_COLORS.honey);
+/** The danger red of the dark theme. */
+const ERROR: Rgb = { r: 255, g: 107, b: 94 };
 
 export interface ParticleTarget {
   x: number;
@@ -87,7 +90,7 @@ export function computeOrbFrame(input: OrbFrameInput): OrbFrame {
         const energy = clamp(level * gain * (0.55 + 0.45 * wobble) + 0.05 * wobble, 0, 1);
         const height = Math.max(DOT, DOT + (BAR_MAX_HEIGHT - DOT) * energy);
         particles.push({ x: rowX(i), y: CENTER, width: BAR_WIDTH, height });
-        colors.push(paletteColor(i, 0));
+        colors.push(rgbToCss(HEARING));
         break;
       }
       case 'thinking': {
@@ -118,7 +121,7 @@ export function computeOrbFrame(input: OrbFrameInput): OrbFrame {
       case 'error': {
         const shake = 4 * Math.sin(stateAge * 38) * Math.exp(-stateAge * 5);
         particles.push({ x: rowX(i) + shake, y: CENTER, width: DOT, height: DOT });
-        colors.push(rgbToCss(CORAL));
+        colors.push(rgbToCss(ERROR));
         break;
       }
     }

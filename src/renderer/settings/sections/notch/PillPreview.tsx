@@ -1,9 +1,11 @@
 /**
- * The closed pill as the settings now make it, with example figures: LiquidNotch's settings show a live preview of it
- * above the choice of what it holds.
+ * The closed pill as the settings now make it, on a screen with example figures: LiquidNotch's settings show a live
+ * preview of it.
  */
+import { motion } from 'framer-motion';
 import type { NotchPick, NotchSettings } from '@shared/notch/settings';
 import { useView } from '../../context';
+import { PreviewStage } from '../../ui/PreviewStage';
 
 /** Example figures; °C, turned to °F with imperial units. */
 const TEMPERATURES: Partial<Record<NotchPick, number>> = { gpu: 52, cpu: 48, weather: 21 };
@@ -59,35 +61,64 @@ function clock(now: Date, hour12: boolean): string {
 }
 
 const GLASS: Record<NotchSettings['glass'], string> = {
-  smoked: 'bg-black/85 text-white',
-  crystal: 'bg-white/25 text-white ring-1 ring-white/40 backdrop-blur-md',
+  smoked: 'bg-black/80 text-white ring-1 ring-white/15 backdrop-blur-md',
+  crystal: 'bg-white/20 text-white ring-1 ring-white/45 backdrop-blur-md',
 };
+
+const SPRING = { type: 'spring', stiffness: 380, damping: 30 } as const;
+
+/** Where it stays, in words. */
+function place(monitor: string): string {
+  if (monitor === '') return 'On the main screen';
+  if (monitor === 'pointer') return 'On the screen with the mouse';
+  return `On ${monitor}`;
+}
 
 export function PillPreview() {
   const { notch, general } = useView();
   const now = new Date();
   const words = pillWords(notch.picks, { imperial: general.units === 'imperial', today: now });
   const time = clock(now, notch.hour12);
-  const shape = notch.shape === 'pill' ? 'mt-2.5 rounded-full' : 'rounded-b-2xl';
+  const floating = notch.shape === 'pill';
   return (
-    <div className="px-4 py-3">
+    <PreviewStage
+      label="The notch as set"
+      caption={`${place(notch.monitor)}. Closed, with example figures.`}
+      className="h-40"
+    >
       <div
         role="img"
         aria-label={`The closed pill: ${[time, ...words].join(', ')}`}
-        className="flex h-16 justify-center overflow-hidden rounded-control bg-gradient-to-br from-sky-700 via-indigo-600 to-fuchsia-700"
+        className="flex h-full justify-center"
       >
-        <div
-          style={{ zoom: notch.pillScale / 100 }}
-          className={`flex h-9 items-center gap-3 px-4 text-[13px] font-semibold whitespace-nowrap tabular-nums shadow-soft ${shape} ${GLASS[notch.glass]}`}
+        <motion.div
+          transition={SPRING}
+          initial={false}
+          animate={{ scale: notch.pillScale / 100, y: floating ? 14 : 0 }}
+          style={{ originY: 0 }}
+          data-testid="notch-shape"
+          data-shape={notch.shape}
+          className={`flex h-9 items-center gap-3 self-start px-4 text-[13px] font-semibold whitespace-nowrap tabular-nums shadow-soft ${
+            floating ? 'rounded-full' : 'rounded-b-[18px]'
+          } ${GLASS[notch.glass]}`}
         >
-          <span>{time}</span>
+          <motion.span layout="position">{time}</motion.span>
           {words.length > 0 ? <span aria-hidden className="h-4 w-px bg-white/25" /> : null}
           {words.map((word) => (
-            <span key={word}>{word}</span>
+            <motion.span layout="position" key={word}>
+              {word}
+            </motion.span>
           ))}
-        </div>
+        </motion.div>
       </div>
-      <p className="mt-1.5 text-[12px] text-fg-muted">As it looks closed, with example figures.</p>
-    </div>
+      <div
+        aria-hidden
+        className="absolute inset-x-0 bottom-0 flex h-6 items-center justify-center gap-1.5 bg-black/30 backdrop-blur-sm"
+      >
+        {[0, 1, 2, 3, 4].map((app) => (
+          <span key={app} className="size-3 rounded-[3px] bg-white/35" />
+        ))}
+      </div>
+    </PreviewStage>
   );
 }
