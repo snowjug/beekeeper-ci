@@ -32,7 +32,7 @@ pub fn sizes() -> &'static Sizes {
     &APPEARANCE.assistant
 }
 
-/// The base colour of the accent of the settings: a preset, or the user's own six digits; anything else is the honey.
+/// The base colour of the accent of the settings: a preset, or the user's own six digits; anything else is the sky.
 pub fn accent_hex(choice: &str, custom: &str) -> String {
     let is_hex = |text: &str| {
         text.len() == 7
@@ -47,7 +47,7 @@ pub fn accent_hex(choice: &str, custom: &str) -> String {
     APPEARANCE
         .accents
         .get(choice)
-        .or_else(|| APPEARANCE.accents.get("honey"))
+        .or_else(|| APPEARANCE.accents.get("sky"))
         .cloned()
         .unwrap_or_default()
 }

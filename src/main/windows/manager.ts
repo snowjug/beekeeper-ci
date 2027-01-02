@@ -418,10 +418,10 @@ export class WindowManager {
       titleBarStyle: 'hidden',
       titleBarOverlay: {
         color: '#00000000',
-        symbolColor: dark ? '#f5f5f7' : '#1b1b1f',
+        symbolColor: dark ? '#eaf2ff' : '#0b1426',
         height: 40,
       },
-      backgroundColor: material === 'none' ? (dark ? '#1b1b21' : '#fafafc') : '#00000000',
+      backgroundColor: material === 'none' ? (dark ? '#0b1426' : '#eaf2ff') : '#00000000',
       ...(material === 'none' ? {} : { backgroundMaterial: material }),
     };
   }
@@ -432,7 +432,7 @@ export class WindowManager {
     for (const role of ['settings', 'onboarding'] as const) {
       this.get(role)?.setTitleBarOverlay({
         color: '#00000000',
-        symbolColor: dark ? '#f5f5f7' : '#1b1b1f',
+        symbolColor: dark ? '#eaf2ff' : '#0b1426',
         height: 40,
       });
     }

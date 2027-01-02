@@ -63,7 +63,7 @@ function CountdownRing({ startedAt, endsAt, running, left, color, label }: Count
       value={running ? 1 : 0}
       size={RING_SIZE}
       stroke={RING_STROKE}
-      color={color ?? 'var(--bk-honey)'}
+      color={color ?? 'var(--bk-accent)'}
       label={label}
       className="[&_circle:last-of-type]:!transition-none"
     >
@@ -153,7 +153,7 @@ export function CountdownCardView({ card, index }: { card: CountdownCard; index:
           startedAt={card.startedAt}
           endsAt={card.endsAt}
           running
-          color="var(--bk-coral)"
+          color="var(--bk-warning)"
           label="Seconds until the action runs"
         />
         <div className="min-w-0 flex-1">

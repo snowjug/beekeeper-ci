@@ -117,10 +117,10 @@ describe('the editing screen', () => {
     expect(byName('Rectangle')).toHaveAttribute('aria-pressed', 'true');
     expect(byName('Pen')).toHaveAttribute('aria-pressed', 'false');
 
-    expect(byName('Coral')).toHaveAttribute('aria-pressed', 'true');
-    await studio.user.click(byName('Violet'));
-    expect(byName('Violet')).toHaveAttribute('aria-pressed', 'true');
-    expect(byName('Coral')).toHaveAttribute('aria-pressed', 'false');
+    expect(byName('Red')).toHaveAttribute('aria-pressed', 'true');
+    await studio.user.click(byName('Sky'));
+    expect(byName('Sky')).toHaveAttribute('aria-pressed', 'true');
+    expect(byName('Red')).toHaveAttribute('aria-pressed', 'false');
 
     const width = screen.getByRole('slider', { name: 'Stroke width' });
     fireEvent.change(width, { target: { value: '12' } });
@@ -132,7 +132,7 @@ describe('the editing screen', () => {
     const colours = within(screen.getByRole('group', { name: 'Colour' }));
     expect(
       colours.getAllByRole('button').map((swatch) => swatch.getAttribute('aria-label')),
-    ).toEqual(['Honey', 'Coral', 'Violet', 'Cyan', 'Black', 'White']);
+    ).toEqual(['Honey', 'Red', 'Sky', 'Deep sky', 'Black', 'White']);
   });
 
   it('offers pixelate or blur only with the blur tool', async () => {
@@ -167,15 +167,15 @@ describe('drawing', () => {
   it('draws in the chosen colour and keeps every shape in order', async () => {
     const studio = await openEditor();
     await studio.user.click(byName('Rectangle'));
-    await studio.user.click(byName('Cyan'));
+    await studio.user.click(byName('Sky'));
     drag(RECTANGLE);
     await studio.user.click(byName('Ellipse'));
     await studio.user.click(byName('Honey'));
     drag(RECTANGLE);
     const edit = await applied(studio);
     expect(edit.ops.map((op) => [op.kind, 'color' in op ? op.color : null])).toEqual([
-      ['rect', '#00BCD4'],
-      ['ellipse', '#FFB300'],
+      ['rect', '#5BB8FF'],
+      ['ellipse', '#FFC94D'],
     ]);
     expect(studio.flatten.mock.calls.at(-1)?.[1]).toEqual({ width: 1920, height: 1080 });
   });
@@ -255,7 +255,7 @@ describe('text', () => {
     const [op] = (await applied(studio)).ops;
     if (op?.kind !== 'text') throw new Error('No text was added');
     expect(op.text).toBe('Hello');
-    expect(op.color).toBe('#FF5A5F');
+    expect(op.color).toBe('#FF4D42');
   });
 
   it('keeps the text when the field loses the focus', async () => {

@@ -57,6 +57,51 @@
   {
     "stored": {
       "general": {
+        "theme": "light",
+        "accent": "honey",
+        "accentCustom": "#7C4DFF"
+      }
+    },
+    "read": {
+      "general": {
+        "startWithWindows": false,
+        "theme": "light",
+        "accent": "sky",
+        "accentCustom": "#7c4dff",
+        "language": "en-US",
+        "units": "metric",
+        "weatherLocation": {
+          "mode": "auto",
+          "city": ""
+        }
+      }
+    }
+  },
+  {
+    "stored": {
+      "general": {
+        "accent": "violet",
+        "units": "imperial"
+      }
+    },
+    "read": {
+      "general": {
+        "startWithWindows": false,
+        "theme": "system",
+        "accent": "sky",
+        "accentCustom": "#2a74d9",
+        "language": "en-US",
+        "units": "imperial",
+        "weatherLocation": {
+          "mode": "auto",
+          "city": ""
+        }
+      }
+    }
+  },
+  {
+    "stored": {
+      "general": {
         "weatherLocation": {
           "city": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
         },

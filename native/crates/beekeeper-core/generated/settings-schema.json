@@ -20,22 +20,20 @@
           ]
         },
         "accent": {
-          "default": "honey",
+          "default": "sky",
           "type": "string",
           "enum": [
-            "honey",
-            "coral",
-            "violet",
-            "cyan",
-            "blue",
+            "sky",
+            "deep-sky",
+            "amber",
+            "teal",
             "green",
-            "pink",
             "graphite",
             "custom"
           ]
         },
         "accentCustom": {
-          "default": "#3b82f6",
+          "default": "#2a74d9",
           "type": "string",
           "pattern": "^#[0-9a-f]{6}$"
         },

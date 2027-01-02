@@ -1,12 +1,10 @@
 {
   "accents": {
-    "honey": "#ffb300",
-    "coral": "#ff5a5f",
-    "violet": "#7c4dff",
-    "cyan": "#00bcd4",
-    "blue": "#3b82f6",
+    "sky": "#5bb8ff",
+    "deep-sky": "#2a74d9",
+    "amber": "#ffc94d",
+    "teal": "#14b8a6",
     "green": "#2ea96b",
-    "pink": "#f0509c",
     "graphite": "#8a94a6"
   },
   "assistant": {

@@ -43,7 +43,7 @@ function HeroOrb({ intro }: { intro: boolean }) {
         className="absolute inset-0 rounded-full"
         style={{
           background:
-            'radial-gradient(closest-side, color-mix(in srgb, var(--bk-honey) 50%, transparent), color-mix(in srgb, var(--bk-violet) 26%, transparent) 55%, transparent 76%)',
+            'radial-gradient(closest-side, color-mix(in srgb, var(--bk-sky) 50%, transparent), color-mix(in srgb, var(--bk-deep-sky) 26%, transparent) 55%, transparent 76%)',
         }}
         animate={reduceMotion ? undefined : { scale: [1, 1.12, 1], opacity: [0.55, 0.9, 0.55] }}
         transition={{ duration: 5.5, ease: 'easeInOut', repeat: Infinity }}

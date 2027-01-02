@@ -24,7 +24,7 @@ export function StepIndicator({ index }: { index: number }) {
         >
           <motion.span
             className={`absolute inset-0 origin-left rounded-full ${
-              position === index ? 'bk-brand-gradient' : 'bg-accent'
+              position === index ? 'bg-accent' : 'bg-accent/50'
             }`}
             initial={false}
             animate={{ scaleX: position <= index ? 1 : 0, opacity: position === index ? 1 : 0.9 }}

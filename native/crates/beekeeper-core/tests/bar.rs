@@ -505,8 +505,10 @@ fn a_pointer_between_screens_takes_the_nearest() {
 
 #[test]
 fn the_accent_is_a_preset_or_the_users_colour() {
-    assert_eq!(accent_hex("honey", "#000000"), "#ffb300");
+    assert_eq!(accent_hex("amber", "#000000"), "#ffc94d");
     assert_eq!(accent_hex("custom", "#0a0b0c"), "#0a0b0c");
-    assert_eq!(accent_hex("custom", "red"), "#ffb300");
-    assert_eq!(accent_hex("made-up", "#0a0b0c"), "#ffb300");
+    assert_eq!(accent_hex("custom", "red"), "#5bb8ff");
+    assert_eq!(accent_hex("made-up", "#0a0b0c"), "#5bb8ff");
+    // The default of before 2 January 2027
+    assert_eq!(accent_hex("honey", "#0a0b0c"), "#5bb8ff");
 }

@@ -51,13 +51,13 @@ export const DEFAULT_PHYSICS: Physics = { gravity: 720, drag: 2.4 };
 /** The burst is over after this many seconds (the longest particle life). */
 export const CONFETTI_SECONDS = 2.5;
 
-/** Honey leads the palette; the other three brand colours accompany it. */
+/** Sky leads the palette, deep sky and the two honeys accompany it. */
 export const CONFETTI_COLORS: readonly string[] = [
+  BRAND_COLORS.sky,
+  BRAND_COLORS.sky,
+  BRAND_COLORS.deepSky,
   BRAND_COLORS.honey,
-  BRAND_COLORS.honey,
-  BRAND_COLORS.coral,
-  BRAND_COLORS.violet,
-  BRAND_COLORS.cyan,
+  BRAND_COLORS.paleHoney,
 ];
 
 const FADE_FRACTION = 0.4;
@@ -93,7 +93,7 @@ export function createParticles(rng: Rng, options: BurstOptions): Particle[] {
       flip: rng() * Math.PI * 2,
       flipSpeed: between(rng, 4, 11),
       size: between(rng, 5, 10),
-      color: CONFETTI_COLORS[Math.floor(rng() * CONFETTI_COLORS.length)] ?? BRAND_COLORS.honey,
+      color: CONFETTI_COLORS[Math.floor(rng() * CONFETTI_COLORS.length)] ?? BRAND_COLORS.sky,
       shape: rng() < 0.55 ? 'hexagon' : 'circle',
       age: 0,
       life: between(rng, options.minLife, options.maxLife),

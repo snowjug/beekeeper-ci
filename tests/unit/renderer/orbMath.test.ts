@@ -34,9 +34,11 @@ describe('computeOrbFrame', () => {
     expect(new Set(first.map((w) => w.toFixed(3))).size).toBeGreaterThan(1);
   });
 
-  it('listening turns dots into bars that grow with the audio level', () => {
+  it('listening turns dots into honey bars that grow with the audio level', () => {
     const quiet = frame('listening', { level: 0 }).particles;
     const loud = frame('listening', { level: 1 }).particles;
+    expect(frame('listening').colors.every((c) => c === 'rgb(255 201 77)')).toBe(true);
+    expect(frame('idle').colors).not.toContain('rgb(255 201 77)');
     expect(loud.every((p, i) => p.height > (quiet[i]?.height ?? 0))).toBe(true);
     expect(loud.some((p) => p.height > 40)).toBe(true);
     expect(loud.every((p) => p.height <= 74.0001)).toBe(true);
@@ -59,10 +61,10 @@ describe('computeOrbFrame', () => {
     expect(frame('speaking').goo).toBe(1);
   });
 
-  it('error is coral and shakes only briefly', () => {
+  it('error is red and shakes only briefly', () => {
     const early = frame('error', { stateAge: 0.03 });
     const late = frame('error', { stateAge: 3 });
-    expect(early.colors.every((c) => c === 'rgb(255 90 95)')).toBe(true);
+    expect(early.colors.every((c) => c === 'rgb(255 107 94)')).toBe(true);
     expect(early.goo).toBe(0);
     const rest = frame('idle').particles.map((p) => p.x);
     const shaken = early.particles.map((p, i) => Math.abs(p.x - (rest[i] ?? 0)));

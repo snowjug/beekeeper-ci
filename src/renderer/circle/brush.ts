@@ -4,10 +4,10 @@ import { clamp, hexToRgb, rgbToCss, samplePalette, type Rgb } from '@renderer/mo
 import { smoothPath, type StrokePoint } from './gestures';
 
 const PALETTE: readonly Rgb[] = [
-  hexToRgb(BRAND_COLORS.honey),
-  hexToRgb(BRAND_COLORS.coral),
-  hexToRgb(BRAND_COLORS.violet),
-  hexToRgb(BRAND_COLORS.cyan),
+  hexToRgb(BRAND_COLORS.sky),
+  hexToRgb(BRAND_COLORS.deepSky),
+  hexToRgb(BRAND_COLORS.sky),
+  hexToRgb(BRAND_COLORS.paleHoney),
 ];
 
 const WIDTH_RANGE = { min: 3.2, max: 9 };
@@ -40,7 +40,7 @@ export function widthFor(previousWidth: number, velocityPxPerMs: number, pressur
 }
 
 /**
- * Draws the Circle-to-Search lasso: a glowing four-colour gradient stroke whose width eases with
+ * Draws the Circle-to-Search lasso: a glowing blue stroke (with a glint of pale honey) whose width eases with
  * pointer speed, a sparkle trail, and the morph of the stroke into the selection outline. All
  * state is mutable and drawn from a single requestAnimationFrame loop owned by the caller.
  */
