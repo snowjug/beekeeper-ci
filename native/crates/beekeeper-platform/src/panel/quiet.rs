@@ -165,21 +165,20 @@ mod os {
 
     pub(super) fn set_night_light(on: bool) -> Result<(), SystemError> {
         let value = read().unwrap_or_default();
-        match blob::is_on(&value) {
-            Some(is) if is == on => Ok(()),
-            Some(_) => {
-                let new = blob::switched(&value, on, unix_now())
-                    .ok_or_else(|| failed("Night light could not be switched."))?;
+        match blob::switch(&value, on, unix_now()) {
+            Some(blob::Switch::Done) => Ok(()),
+            Some(blob::Switch::Write(new)) => {
                 check_change()?;
                 write(&new)
             }
-            None => {
+            Some(blob::Switch::Settings) => {
                 open_url("ms-settings:nightlight");
                 Err(SystemError::new(
                     ErrorKind::Unsupported,
                     "Beekeeper cannot read night light here: switch it in Settings.",
                 ))
             }
+            None => Err(failed("Night light could not be switched.")),
         }
     }
 
@@ -400,6 +399,25 @@ mod blob {
         Some(state(value)?.on)
     }
 
+    /// What switching night light takes.
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) enum Switch {
+        /// It is so already.
+        Done,
+        Write(Vec<u8>),
+        /// The value cannot be read, so the person switches it in Settings.
+        Settings,
+    }
+
+    /// None where a value that reads cannot be switched.
+    pub(super) fn switch(value: &[u8], on: bool, now: u64) -> Option<Switch> {
+        match is_on(value) {
+            Some(is) if is == on => Some(Switch::Done),
+            Some(_) => switched(value, on, now).map(Switch::Write),
+            None => Some(Switch::Settings),
+        }
+    }
+
     /// The value with night light switched, written at `now` (Unix seconds); None when there is nothing to switch or
     /// the value cannot be read.
     pub(super) fn switched(value: &[u8], on: bool, now: u64) -> Option<Vec<u8>> {
@@ -431,7 +449,14 @@ mod blob {
 
 #[cfg(test)]
 mod tests {
-    use super::blob::{is_on, switched};
+    use super::blob::{Switch, is_on, switch, switched};
+
+    /// Said past the test harness after the asserts before it, so that the Windows CI's report lists the checklist rows.
+    #[allow(clippy::explicit_write)]
+    fn proven(rows: &str, what: &str) {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), "\nnotch seen {rows}: {what}");
+    }
 
     /// Off, as Windows keeps it after a switch by hand: its cause and the time of the change.
     const OFF: [u8; 14] = [
@@ -508,5 +533,23 @@ mod tests {
             assert_eq!(is_on(value), None, "{value:?}");
             assert_eq!(switched(value, true, 1_800_000_000), None);
         }
+    }
+
+    #[test]
+    fn night_light_that_cannot_be_read_is_switched_in_settings() {
+        let off = written(&OFF);
+        assert_eq!(switch(&off, false, 1_800_000_000), Some(Switch::Done));
+        let on = switch(&off, true, 1_800_000_000);
+        assert!(
+            matches!(&on, Some(Switch::Write(value)) if is_on(value) == Some(true)),
+            "{on:?}"
+        );
+        for value in [&[][..], b"another shape"] {
+            assert_eq!(switch(value, true, 0), Some(Switch::Settings));
+        }
+        proven(
+            "T60",
+            "night light written at once, and the Settings app where its value cannot be read",
+        );
     }
 }

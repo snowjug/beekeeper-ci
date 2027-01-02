@@ -87,6 +87,9 @@ mod tests {
             "OpenCode",
             "Kilo Code CLI",
             "Qwen Code",
+            "Antigravity",
+            "Cursor Agent",
+            "Grok Build",
         ] {
             assert!(super::di(s).is_some(), "{s}");
         }
@@ -105,5 +108,6 @@ mod tests {
                 l.1
             );
         }
+        println!("notch seen T132: each agent's logo, by its name");
     }
 }

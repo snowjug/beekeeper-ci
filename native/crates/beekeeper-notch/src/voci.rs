@@ -364,6 +364,12 @@ thread_local! {
     static ULTIMA: RefCell<(String, f32)> = const { RefCell::new((String::new(), 0.0)) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times the pill was measured, on this thread.
+    static MISURE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// Più di così non si allarga: un pelo meno del pannello aperto.
 const PIENA: f32 = EXPANDED_W - 40.0;
 
@@ -410,6 +416,8 @@ pub fn larga_pillola(d: &AppData) -> f32 {
     ULTIMA.with(|u| {
         let mut u = u.borrow_mut();
         if u.0 != chiave {
+            #[cfg(test)]
+            MISURE.with(|m| m.set(m.get() + 1));
             let w = CAR.with(|c| {
                 let mut c = c.borrow_mut();
                 if c.is_none() {
@@ -489,6 +497,22 @@ mod tests {
             pick(Pick::Network, "12", "Mb/s"),
         ]);
         assert_eq!(scritto(&fila(&d)), "80;W;arrows-down-up;12;Mb/s;");
+    }
+
+    #[test]
+    fn la_pillola_si_rimisura_solo_quando_cambia_quello_che_c_e_scritto() {
+        let misure = || MISURE.with(std::cell::Cell::get);
+        let mut d = dati(vec![pick(Pick::Ram, "44", "%")]);
+        let prima = misure();
+        let larga = larga_pillola(&d);
+        // A colour is nothing to measure again
+        d.picks[0].tint = [1, 2, 3];
+        assert_eq!(larga_pillola(&d), larga);
+        assert_eq!(misure(), prima + 1);
+        d.picks[0].value = "45".into();
+        larga_pillola(&d);
+        assert_eq!(misure(), prima + 2);
+        println!("notch seen T12: the pill is measured again only when what it says changes");
     }
 
     #[test]
@@ -582,5 +606,8 @@ mod tests {
         let car = Caratteri::new().expect("DirectWrite");
         assert!(in_pillola(&car, &d).len() < fila(&d).len());
         assert!(larga_pillola(&d) <= 512.0);
+        println!(
+            "notch seen T12: the pill is as wide as what it shows, at most 512, and drops the last picks"
+        );
     }
 }

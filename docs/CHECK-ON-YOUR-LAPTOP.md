@@ -1,0 +1,28 @@
+# Check on your laptop
+
+The Windows test computer has no sound card, microphone, NVIDIA card, screen that can be dimmed or snipping tool.
+These parts of the notch are built, connected and tested as far as a test computer can go: please try each once. Each
+line names its row in `native/NOTCH-PARITY.md`.
+
+## Graphics card
+
+- (T20) Play a game or a video, open the notch: the GPU temperature and load match NVIDIA's own figures. Left idle on
+  battery for a minute, the GPU reads "off": the card is left asleep to save power.
+
+## Sound and microphone
+
+- (T44) Drag the volume slider, or press the speaker beside it: Windows' volume and mute follow.
+- (T48) Drag the microphone slider: Windows' microphone level follows.
+- (T51) Click the output tile: sound moves to the next device, and the tile shows its short name.
+- (T54) Open the mixer (the round button on that tile): every output is listed; clicking one moves the sound there.
+- (T55) In the mixer, drag the microphone slider and press the icon at its left: level and mute follow.
+- (T56) Play sound in two apps: both are in the mixer; their bars change their volume, their icons mute them.
+- (T58) Plug headphones in: the notch shows them within a few seconds.
+- (T59) Click the Mic tile: the microphone mutes and the pill says "Microphone muted".
+- (T83) Play music: the five small bars move with it.
+- (T116) Let a timer end: you hear it ring until you open the notch.
+
+## Screen
+
+- (T50) In Settings, Notch, choose brightness for the second slider: dragging it dims your screen.
+- (T63) Click Snip: Windows' snipping tool opens.

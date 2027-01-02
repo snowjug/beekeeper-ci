@@ -170,6 +170,13 @@ mod tests {
 
     use super::{Position, is_browser, names_song, owns_window, player_name, program_of};
 
+    /// Said past the test harness after the asserts before it, so that the Windows CI's report lists the checklist rows.
+    #[allow(clippy::explicit_write)]
+    fn proven(rows: &str, what: &str) {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), "\nnotch seen {rows}: {what}");
+    }
+
     #[test]
     fn the_players_window_is_told_from_others() {
         let helium = r"C:\Users\x\AppData\Local\imput\Helium\Application\chrome.exe";
@@ -236,6 +243,10 @@ mod tests {
             position.at(150.0, 0.0, true, false, 200.0, after(62.0)),
             152.0
         );
+        proven(
+            "T80",
+            "the song's position is counted between the player's reports, and follows them when they differ",
+        );
     }
 
     #[test]
@@ -257,5 +268,9 @@ mod tests {
         }
         assert_eq!(program_of("MusicBee.exe"), "MusicBee");
         assert_eq!(program_of("ünï"), "ünï");
+        proven(
+            "T72",
+            "players named as people know them from their app ids",
+        );
     }
 }

@@ -526,6 +526,13 @@ mod tests {
         typed(text, &Utc, NOW).map(|typed| (typed.secs, typed.label))
     }
 
+    /// Said past the test harness after the asserts before it, so that the Windows CI's report lists the checklist rows.
+    #[allow(clippy::explicit_write)]
+    fn proven(rows: &str, what: &str) {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), "\nnotch seen {rows}: {what}");
+    }
+
     #[test]
     fn reads_what_is_typed() {
         for (text, secs, label) in [
@@ -581,6 +588,10 @@ mod tests {
         ] {
             assert_eq!(read(text), Some((secs, label.to_string())), "{text}");
         }
+        proven(
+            "T113",
+            "minutes, lengths and times typed in English, Hindi and Hinglish; \"5 baje\" is a time",
+        );
     }
 
     #[test]
@@ -608,6 +619,10 @@ mod tests {
         }
         let long = format!("5 {}", "a".repeat(90));
         assert_eq!(read(&long).map(|(_, label)| label.len()), Some(MAX_LABEL));
+        proven(
+            "T114",
+            "a line with no time starts nothing; the name is at most 40 characters",
+        );
     }
 
     /// The panel as the app runs it: a book, a dial and ids.
@@ -676,6 +691,10 @@ mod tests {
 
         app.book.start_timer("d".into(), 30_000.0, None, at + 2_000);
         assert_eq!(app.sees(at + 3_000), (true, 29, 30, String::new()));
+        proven(
+            "T115",
+            "several timers run at once, the first to end shows, one that ends shows once",
+        );
     }
 
     #[test]
@@ -711,6 +730,10 @@ mod tests {
         assert_eq!(app.sees(later), (false, 1260, 1260, "pizza".into()));
         assert!(!app.act(Action::TimerReset, later));
         assert!(!app.act(Action::TimerPause, later));
+        proven(
+            "T109",
+            "play, pause and reset; a preset starts beside a paused timer, which is never replaced",
+        );
     }
 
     #[test]
