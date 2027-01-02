@@ -16,7 +16,7 @@ const labelOf = (choice: AccentChoice): string =>
 
 const notAColour = (value: string): string | null =>
   normalizeHex(value) === null
-    ? 'Type a colour as a number sign and six digits, for example #3b82f6.'
+    ? 'Type a colour as a number sign and six digits, for example #2a74d9.'
     : null;
 
 export interface AccentPickerProps {

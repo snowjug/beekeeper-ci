@@ -27,10 +27,10 @@ const TOOLS: ReadonlyArray<{ tool: EditTool; label: string; icon: IconName }> = 
 ];
 
 const SWATCH_NAMES: Record<(typeof SWATCHES)[number], string> = {
-  '#FFB300': 'Honey',
-  '#FF5A5F': 'Coral',
-  '#7C4DFF': 'Violet',
-  '#00BCD4': 'Cyan',
+  '#FFC94D': 'Honey',
+  '#FF4D42': 'Red',
+  '#5BB8FF': 'Sky',
+  '#2A74D9': 'Deep sky',
   '#000000': 'Black',
   '#FFFFFF': 'White',
 };

@@ -3625,16 +3625,16 @@ written. There is nothing for `npm run verify:windows` to check: it is what is o
 
 Set-up: the packaged app on a Windows 11 PC, with the theme **System** at first. Nothing of this was run on Windows when it was written. There is nothing for `npm run verify:windows` to check: it is all what is on the screen.
 
-1. Nothing changes until you choose. A fresh install is honey, as before: Settings, the bar, the switches and the buttons look as they did.
+1. Nothing changes until you choose. A fresh install is blue (Sky in the dark theme, Deep sky in the light one): Settings, the bar, the switches and the buttons.
 2. Choosing. In Settings > General > Appearance, **Accent color**, choose **Green**: the switches, the chosen segment, the links, the ring of the focus (Tab through the page) and the buttons of Settings turn green at once; open the bar: the
-   same green. Choose **Honey** again: everything is as at first. Arrow keys move through the colors, and Narrator says each name and which one is chosen.
+   same green. Choose **Sky** again: everything is as at first. Arrow keys move through the colors, and Narrator says each name and which one is chosen.
 3. Your own color. Choose **Custom**, type `#ff00aa` and press Tab: every window follows. Type `blue`: the field says what to type and nothing changes. Type `#fff`: it is written as `#ffffff`. With Theme **Dark** the switches that are on are
    white with a dark knob and the buttons have dark text; with Theme **Light** the color is darkened to a grey that shows on the white page, with a white knob and dark text. Nothing is lost in white in either.
 4. Both themes. With a color chosen, switch Theme to Light and Dark (and set System and change the scheme of Windows): the shades change and the text stays readable in both (check a selected button, a link, a switch and the battery card).
-5. Warnings stay amber. With Blue chosen, turn on **Read-only mode** in Settings > Guardian and say `snap this window left`: the card that says that read-only mode is on is amber with a lock, not blue.
+5. Warnings stay orange. With Green chosen, turn on **Read-only mode** in Settings > Guardian and say `snap this window left`: the card that says that read-only mode is on is orange with a lock, not green.
 6. The other windows. Capture Studio (Alt+Shift+S), Circle to Search (Alt+Shift+C), the welcome tour (Settings > General > Replay) and a pinned screenshot use the chosen color; change the color with a pin open and
-   with a screenshot under way: the pin follows. In dictation (Alt+Shift+D) the language badge (shown when a language is chosen) and the ring around the microphone use it; the orb and the wave keep Beekeeper's own colors, as in the bar.
-7. Over a restart. Quit and start again: the color is the one that you chose (a window that is made on demand may show honey for a moment before it is told the color: write down if you see it).
+   with a screenshot under way: the pin follows. In dictation (Alt+Shift+D) the language badge (shown when a language is chosen) uses it; the microphone is honey while it listens, and the orb and the wave keep Beekeeper's own colors, as in the bar.
+7. Over a restart. Quit and start again: the color is the one that you chose (a window that is made on demand may show blue for a moment before it is told the color: write down if you see it).
 8. High contrast. Turn on a Windows contrast theme: the names of the colors and the check mark of the chosen one can be seen in Settings.
 
 ## HiveGuardian: action previews and rollback

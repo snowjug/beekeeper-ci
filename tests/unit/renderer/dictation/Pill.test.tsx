@@ -107,9 +107,9 @@ describe('Pill', () => {
     expect(screen.queryByTestId('pill-subtitle')).toBeNull();
     expect(screen.getByTestId('pill-language')).toHaveTextContent('हि');
     expect(screen.getByTestId('pill-language')).toHaveAttribute('title', 'Hindi');
-    // The accent of the person (UX-17) is on the badge and the ring of the microphone: the orb and the wave keep Beekeeper's own colors, as in the bar.
+    // The accent of the person (UX-17) is on the badge. The microphone is honey (I hear you) with the bars in night, and the orb and the wave keep Beekeeper's own colors, as in the bar.
     expect(screen.getByTestId('pill-language')).toHaveClass('bg-accent/15', 'text-accent-text');
-    expect(screen.getByRole('button', { name: 'Finish dictation' })).toHaveClass('border-accent');
+    expect(screen.getByRole('button', { name: 'Finish dictation' })).toHaveClass('bg-honey');
     expect(screen.getByRole('button', { name: 'Finish dictation' })).toHaveAttribute(
       'title',
       'Finish (Alt+Shift+D)',
@@ -309,7 +309,7 @@ describe('the language badge, over whatever is behind the pill (UX-17)', () => {
       ['light', LIGHT],
     ] as const) {
       for (const base of bases) {
-        // The honey of the brand is painted by the tokens themselves, and every other accent over them.
+        // The default accent is painted by the tokens themselves, and every other accent over them.
         const accent = accentTokens(base, theme) ?? {
           accent: colourOf(tokens, '--bk-accent'),
           accentText: colourOf(tokens, '--bk-accent-text'),

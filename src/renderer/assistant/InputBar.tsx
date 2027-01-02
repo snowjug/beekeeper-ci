@@ -274,7 +274,7 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
             label={micOpen ? 'Stop listening' : 'Start listening'}
             active={micOpen}
             onClick={onToggleListening}
-            className={micOpen ? 'bg-accent! text-accent-contrast!' : 'bg-sunken'}
+            className={micOpen ? 'bg-honey! text-honey-ink!' : 'bg-sunken'}
           />
           <IconButton
             ref={moreButton}

@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { shortfalls } from '../../shared/appearance/support';
 import { colourOf, DARK, INDEX, interfaceFiles, LIGHT, overlayOf, ROOT, TOKENS } from './tokens';
 import {
+  ACCENT_PRESETS,
   ACCENT_PROPERTIES,
   DEFAULT_ACCENT_HEX,
+  deriveAccent,
   HARDEST_BACKGROUNDS,
   STRONGEST_TINT,
   SURFACES,
+  type AccentTokens,
   type Theme,
 } from '@shared/appearance/accent';
 
@@ -19,15 +23,24 @@ describe('the accent and the stylesheet of the tokens', () => {
     },
   );
 
-  it('are made for the same raised and sunken backgrounds: white at 10 percent in the dark theme, dark at 6 percent in the light one', () => {
+  it('are made for the same raised and sunken backgrounds: pale blue at 13 percent in the dark theme, Night at 6 percent in the light one', () => {
     expect(HARDEST_BACKGROUNDS.dark).toEqual(overlayOf(DARK, '--bk-surface-raised-hover'));
     expect(HARDEST_BACKGROUNDS.light).toEqual(overlayOf(LIGHT, '--bk-surface-sunken'));
   });
 
-  it('start from the honey of the brand: it is what the fill of the tokens is in both themes, and a window that has no other accent is left with it', () => {
-    expect(colourOf(DARK, '--bk-accent')).toBe(DEFAULT_ACCENT_HEX);
-    expect(colourOf(LIGHT, '--bk-accent')).toBe(DEFAULT_ACCENT_HEX);
-    expect(colourOf(ROOT, '--bk-honey')).toBe(DEFAULT_ACCENT_HEX);
+  it('are written with the default accent, Sky in the dark theme and Deep sky in the light one, as the walk makes them, and hold every contrast of an accent', () => {
+    for (const theme of ['dark', 'light'] as const) {
+      const written = Object.fromEntries(
+        Object.entries(ACCENT_PROPERTIES).map(([part, name]) => [
+          part,
+          colourOf(BLOCKS[theme], name),
+        ]),
+      ) as unknown as AccentTokens;
+      const base = theme === 'dark' ? DEFAULT_ACCENT_HEX : ACCENT_PRESETS['deep-sky'].hex;
+      expect(written).toEqual(deriveAccent(base, theme));
+      expect(shortfalls(base, theme, written)).toEqual([]);
+    }
+    expect(colourOf(ROOT, '--bk-sky')).toBe(DEFAULT_ACCENT_HEX);
   });
 
   it('set, in both themes, each of the four properties that an accent replaces, and the interface is painted with them', () => {

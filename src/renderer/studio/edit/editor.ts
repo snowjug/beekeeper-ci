@@ -11,9 +11,9 @@ import {
   type StrokeStyle,
 } from './types';
 
-/** Colours of the brand palette, plus black and white. */
-export const SWATCHES = ['#FFB300', '#FF5A5F', '#7C4DFF', '#00BCD4', '#000000', '#FFFFFF'] as const;
-export const DEFAULT_STYLE: StrokeStyle = { color: '#FF5A5F', width: 6 };
+/** Colours of the brand palette, a marking red, and black and white. */
+export const SWATCHES = ['#FFC94D', '#FF4D42', '#5BB8FF', '#2A74D9', '#000000', '#FFFFFF'] as const;
+export const DEFAULT_STYLE: StrokeStyle = { color: '#FF4D42', width: 6 };
 export const STROKE_WIDTHS = { min: 2, max: 24 } as const;
 
 export interface EditorState {

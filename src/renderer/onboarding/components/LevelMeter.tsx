@@ -51,7 +51,7 @@ export function LevelMeter({ levelRef, active, threshold }: LevelMeterProps) {
     >
       <div
         ref={fill}
-        className="bk-brand-gradient absolute inset-0 origin-left rounded-full"
+        className="absolute inset-0 origin-left rounded-full bg-honey-strong"
         style={{
           transform: 'scaleX(0)',
           transition: active ? 'none' : 'transform 320ms var(--bk-ease)',

@@ -66,7 +66,7 @@ describe('createParticles', () => {
     expect(particles.every((p) => p.x === 450 && p.y === 200 && p.age === 0)).toBe(true);
   });
 
-  it('uses only the four brand colours and both hexagons and circles', () => {
+  it('uses only the palette of the brand and both hexagons and circles', () => {
     const colours = new Set(particles.map((p) => p.color));
     expect([...colours].every((c) => Object.values(BRAND_COLORS).includes(c as never))).toBe(true);
     expect(colours.size).toBe(4);
@@ -199,7 +199,7 @@ describe('drawParticles', () => {
     const context = fakeContext();
     drawParticles(context as unknown as CanvasRenderingContext2D, [
       one({ shape: 'hexagon' }),
-      one({ shape: 'circle', color: BRAND_COLORS.cyan }),
+      one({ shape: 'circle', color: BRAND_COLORS.sky }),
     ]);
     expect(context.moveTo).toHaveBeenCalledTimes(1);
     expect(context.lineTo).toHaveBeenCalledTimes(5);
@@ -208,7 +208,7 @@ describe('drawParticles', () => {
     expect(context.save).toHaveBeenCalledTimes(2);
     expect(context.restore).toHaveBeenCalledTimes(2);
     expect(context.globalAlpha).toBe(1);
-    expect(context.fillStyle).toBe(BRAND_COLORS.cyan);
+    expect(context.fillStyle).toBe(BRAND_COLORS.sky);
   });
 });
 

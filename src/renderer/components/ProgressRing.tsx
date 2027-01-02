@@ -19,7 +19,7 @@ export interface ProgressRingProps {
  * (used by timers for a perfectly smooth 60 fps countdown).
  */
 export const ProgressRing = forwardRef<SVGCircleElement, ProgressRingProps>(function ProgressRing(
-  { value = 0, size = 72, stroke = 6, color = 'var(--bk-honey)', children, className = '', label },
+  { value = 0, size = 72, stroke = 6, color = 'var(--bk-accent)', children, className = '', label },
   ringRef,
 ) {
   const radius = (size - stroke) / 2;
