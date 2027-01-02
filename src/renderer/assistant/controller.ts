@@ -123,6 +123,31 @@ function joined(before: StreamEvent, next: StreamEvent): StreamEvent {
 }
 
 /**
+ * The words that the Rust app's model has written of its answer while the request that made it is still under way: they are
+ * said sentence by sentence as they come.
+ */
+class AheadOfReply {
+  cardId: string | null = null;
+  text = '';
+  private wake: (() => void) | null = null;
+
+  add(cardId: string, delta: string): void {
+    this.cardId ??= cardId;
+    if (cardId !== this.cardId) return;
+    this.text += delta;
+    this.wake?.();
+  }
+
+  /** Resolves when more words have come, or once `over` settles. */
+  next(over: Promise<unknown>): Promise<unknown> {
+    const more = new Promise<void>((resolve) => {
+      this.wake = resolve;
+    });
+    return Promise.race([more, over]);
+  }
+}
+
+/**
  * A request by voice in a conversation that waits for the answer `cardId` of a model to be whole, or, with `eachWord`, for
  * more of it. `timer` gives the wait up when nothing comes; `begun` says that words of the answer have come, which changes how
  * long it is waited for: see `giveUpLater`.
@@ -223,6 +248,8 @@ export class AssistantController {
   private waiting = 0;
   /** What came for an answer before its card was on the bar, by the number of the card: the answer to its request brings the card. */
   private readonly early = new Map<string, StreamEvent>();
+  /** The words of the answer to the request by voice that is under way, said before it is over. */
+  private ahead: AheadOfReply | null = null;
   /** The requests by voice in a conversation that wait for the answer of a model to be whole, to say it. */
   private readonly wholeWaiters = new Set<Waiter>();
   /** The answers that the user stopped with the button of their card: what was made stays on the bar, and none of it is said. */
@@ -524,8 +551,34 @@ export class AssistantController {
       source === 'voice' ? superseded : () => superseded() || this.voice.capturesBegun() !== begun;
     this.waiting += 1;
 
+    const ahead =
+      source === 'voice' &&
+      inNativeApp() &&
+      state.conversation &&
+      (state.settings?.voice.ttsEnabled ?? true)
+        ? new AheadOfReply()
+        : null;
+    if (ahead !== null) this.ahead = ahead;
+    const answered = this.received(
+      () => this.bridge.invoke('assistant:submit', { text: trimmed, source }),
+      source,
+      epoch,
+      stops,
+      outdated,
+    );
+    return ahead === null ? answered : this.sayAhead(ahead, answered, epoch, outdated);
+  }
+
+  /** What is done with what a request came to, once it is answered. */
+  private async received(
+    send: () => Promise<SubmitResult>,
+    source: 'text' | 'voice' | 'chip' | 'circle',
+    epoch: number,
+    stops: number,
+    outdated: () => boolean,
+  ): Promise<VoiceReply> {
     try {
-      const result = await this.bridge.invoke('assistant:submit', { text: trimmed, source });
+      const result = await send();
       // The bar was closed or stopped while the request was under way (Esc, a click on the backdrop, the hotkey): the answer is
       // not for this bar any more. It is not spoken, shown or acted on: the next showing starts empty, and the request is in
       // the history. (A click away only hides the bar: the answer is still spoken, and is not held back by it.)
@@ -606,6 +659,50 @@ export class AssistantController {
       // What was kept for a card that no request brought is nobody's.
       if (this.waiting === 0) this.early.clear();
     }
+  }
+
+  /**
+   * Says the answer that the model writes while the request is under way: the first whole sentences as soon as they are
+   * there, the rest through `more`, its end from the card of the reply. Else what the request came to.
+   */
+  private async sayAhead(
+    ahead: AheadOfReply,
+    answered: Promise<VoiceReply>,
+    epoch: number,
+    superseded: () => boolean,
+  ): Promise<VoiceReply> {
+    const answer: { reply: VoiceReply | null } = { reply: null };
+    const over = answered.then((reply) => {
+      answer.reply = reply;
+    });
+    const feed = sentenceFeed();
+    const wanted = (): boolean => epoch === this.stopEpoch && !superseded();
+    let first: string | null = null;
+    while (first === null && answer.reply === null) {
+      first = feed(ahead.text, false);
+      if (first === null) await ahead.next(over);
+    }
+    if (first === null || !wanted()) return answered;
+    const more = async (): Promise<string | null> => {
+      for (;;) {
+        if (!wanted()) return null;
+        const card = this.store.getState().cards.find((candidate) => candidate.id === ahead.cardId);
+        if (card !== undefined) {
+          if (card.kind !== 'answer' || card.error || this.stoppedAnswers.has(card.id)) return null;
+          return feed(card.markdown, !card.streaming);
+        }
+        // Answered without that card (the model did something instead): what came of it is said once.
+        if (answer.reply !== null) {
+          const { speech } = answer.reply;
+          answer.reply = { speech: null };
+          return speech;
+        }
+        const words = feed(ahead.text, false);
+        if (words !== null) return words;
+        await ahead.next(over);
+      }
+    };
+    return { speech: first, more };
   }
 
   /**
@@ -1153,6 +1250,7 @@ export class AssistantController {
     // not there yet may be on its way, in the answer to the request that made it.
     if (!state.visible) return;
     if (!state.cards.some((card) => card.kind === 'answer' && card.id === event.cardId)) {
+      if (event.delta) this.ahead?.add(event.cardId, event.delta);
       this.keepEarly(event);
       return;
     }

@@ -214,10 +214,27 @@ fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run, last: bool)
     }
     let mut reply = Reply::default();
     let mut doing = Doing::default();
+    // A spoken request's answer is told as it is written, so that its first sentence is said at once; one that calls
+    // tools says what came of them instead.
+    let card_id = (run.new_id)();
+    let follower = run.ticket.words().filter(|_| run.context.heard);
+    let mut told = String::new();
     let sent = run.platform.post_lines(&post, &mut |line| {
         // A model that was given no tools does nothing, whatever it says it calls.
         for call in reply.line(line).into_iter().filter(|_| may_act) {
             act(call, text, settings, tainted, run, &mut doing);
+        }
+        if let Some(follower) = follower
+            && !reply.calls_begun()
+            && !run.ticket.ended()
+        {
+            let visible = reply.visible();
+            if let Some(more) = visible.strip_prefix(told.as_str())
+                && !more.is_empty()
+            {
+                follower.say(&card_id, more);
+                told = visible;
+            }
         }
         !run.ticket.ended()
     });
@@ -235,9 +252,10 @@ fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run, last: bool)
     let whole = answered && !reply.cut_short();
     let mut result = if doing.done.is_empty() {
         match reply.answer() {
-            _ if !answered => Answered::Failed,
+            // Words already told stand: another model's answer would not be said.
+            _ if !answered && told.is_empty() => Answered::Failed,
             Some(words) => {
-                let mut outcome = said(provider, &words, run);
+                let mut outcome = said(provider, &words, run, &card_id);
                 if !whole {
                     cut_off(&mut outcome, run);
                 }
@@ -611,17 +629,18 @@ fn cut_off(outcome: &mut Outcome, run: &Run) {
     outcome.auto_close_ms = None;
 }
 
-/// An answer in words.
-fn said(provider: &Provider, words: &str, run: &Run) -> Outcome {
+/// An answer in words, on the card `id` that they were told for.
+fn said(provider: &Provider, words: &str, run: &Run, id: &str) -> Outcome {
     let plain: String = words
         .chars()
         .filter(|c| !matches!(c, '*' | '`' | '#'))
         .take(MAX_SPOKEN)
         .collect();
-    let card = run.card(
+    let mut card = run.card(
         "answer",
         json!({ "markdown": words, "streaming": false, "model": provider.model }),
     );
+    card["id"] = json!(id);
     Outcome {
         cards: vec![card],
         speech: Some(plain),

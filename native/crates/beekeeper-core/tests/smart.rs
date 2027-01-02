@@ -3,7 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use beekeeper_core::actions::{
     Battery, Confirmations, FetchError, HistoryBook, Machine, NoteBook, Platform, Stops,
@@ -260,6 +260,8 @@ struct Session {
     routines: Mutex<Routines>,
     recent: Mutex<Recent>,
     memory: Mutex<Memory>,
+    /// What a spoken request is told of the model's answer as it is written: (card, words).
+    told: Option<Arc<Mutex<Vec<(String, String)>>>>,
 }
 
 impl Default for Session {
@@ -273,6 +275,7 @@ impl Default for Session {
             routines: Mutex::default(),
             recent: Mutex::default(),
             memory: Mutex::new(Memory::new(Box::new(Held::default()))),
+            told: None,
         }
     }
 }
@@ -290,11 +293,16 @@ fn with_machine<T>(
         Mutex::new(HistoryBook::default()),
     );
     let last_answer = Mutex::default();
-    let ticket = if yes {
+    let mut ticket = if yes {
         session.stops.confirmed()
     } else {
         session.stops.request()
     };
+    if let Some(told) = session.told.clone() {
+        ticket = ticket.followed(move |card, more| {
+            told.lock().unwrap().push((card.into(), more.into()));
+        });
+    }
     act(&Machine {
         now: NOW,
         zone: &Utc,
@@ -1255,6 +1263,61 @@ fn a_broken_off_answer_says_that_more_may_not_be_done() {
     let answer = say(&fake, "hush and then some", &local());
     assert_eq!(fake.done(), ["muted true"]);
     assert!(titles(&answer).contains(&"Cut off".to_string()), "{answer}");
+}
+
+#[test]
+fn a_spoken_question_is_told_as_the_model_writes_it_on_the_card_that_brings_it() {
+    let settings = json!({ "ai": { "agentEnabled": true, "llmProviders": [
+        { "id": "cloud", "baseUrl": "https://api.example.com/v1", "model": "big", "tools": true },
+        { "id": "next", "baseUrl": "https://api.example.org/v1", "model": "other", "tools": true },
+    ] } });
+    // Whole, and broken off after words were told: those words stay the answer, and no other model is asked.
+    for breaks in [false, true] {
+        let fake = Fake {
+            keyed: true,
+            breaks,
+            ..Fake::default()
+        };
+        fake.answers.borrow_mut().push_back(Ok(vec![
+            event(json!({ "content": "<think>hm</think>\n\nThe Taj Mahal " })),
+            event(json!({ "content": "is in Agra. <" })),
+            finish("stop"),
+        ]));
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let session = Session {
+            told: Some(told.clone()),
+            ..Session::default()
+        };
+        let answer = with_machine(&fake, &session, false, |machine| {
+            submit(
+                &json!({ "text": "why is the taj mahal famous", "source": "voice" }),
+                &settings,
+                machine,
+            )
+        })
+        .unwrap();
+        let card = &answer["cards"][0];
+        let words: String = told
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, more)| more.as_str())
+            .collect();
+        assert_eq!(words, "The Taj Mahal is in Agra. ", "{answer}");
+        assert!(
+            told.lock()
+                .unwrap()
+                .iter()
+                .all(|(id, _)| card["id"] == id.as_str())
+        );
+        assert_eq!(card["markdown"], "The Taj Mahal is in Agra. <", "{answer}");
+        assert_eq!(
+            titles(&answer).contains(&"Cut off".to_string()),
+            breaks,
+            "{answer}"
+        );
+        assert_eq!(fake.posts.borrow().len(), 1);
+    }
 }
 
 #[test]

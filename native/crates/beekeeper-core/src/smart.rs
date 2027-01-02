@@ -289,15 +289,26 @@ impl Reply {
 
     /// What the model answered in words, its thinking left out.
     pub fn answer(&self) -> Option<String> {
-        let mut text = self.content.as_str().to_string();
-        while let Some(start) = text.find("<think>") {
-            let end = text[start..]
-                .find("</think>")
-                .map_or(text.len(), |end| start + end + "</think>".len());
-            text.replace_range(start..end, "");
-        }
+        let text = shown(&self.content);
         let text = text.trim();
         (!text.is_empty()).then(|| text.to_string())
+    }
+
+    /// The words of the answer that are certain so far, to be said while the rest is written: none of its thinking, and no
+    /// tail that may yet turn out to open it.
+    pub fn visible(&self) -> String {
+        let mut text = shown(&self.content);
+        if let Some(at) = text.rfind('<')
+            && "<think>".starts_with(&text[at..])
+        {
+            text.truncate(at);
+        }
+        text.trim_start().to_string()
+    }
+
+    /// Whether it has begun to call a tool.
+    pub fn calls_begun(&self) -> bool {
+        !self.calls.is_empty()
     }
 
     /// The calls handed out, in that order, as the next request says them back to the model; one that came without an id
@@ -360,6 +371,18 @@ impl Reply {
             call.arguments.push_str(&arguments);
         }
     }
+}
+
+/// The text without the model's thinking; one not yet closed runs to the end.
+fn shown(content: &str) -> String {
+    let mut text = content.to_string();
+    while let Some(start) = text.find("<think>") {
+        let end = text[start..]
+            .find("</think>")
+            .map_or(text.len(), |end| start + end + "</think>".len());
+        text.replace_range(start..end, "");
+    }
+    text
 }
 
 /// The call, once its arguments are a whole JSON object (which nothing more can follow).

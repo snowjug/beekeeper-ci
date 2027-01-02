@@ -55,7 +55,7 @@ pub use platform::{
 pub use prepare::{prepare, to_prepare};
 pub use recording::{Saved, save_recording};
 pub use steps::commands_in_turn;
-pub use stops::{Stops, Ticket};
+pub use stops::{Stops, Ticket, Words};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
 pub use weather::WeatherCache;
 pub(crate) use weather::{place_fits, split_place};
