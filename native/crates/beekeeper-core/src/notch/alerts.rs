@@ -11,12 +11,11 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, TimeZone};
 use serde_json::Value;
 
-// LiquidNotch's tints.
-const BLUE: [u8; 3] = [158, 192, 255];
+// LiquidNotch's tints, with the sky of `tokens.css` for its ice and its violet.
+const BLUE: [u8; 3] = [91, 184, 255];
 const GREEN: [u8; 3] = [140, 224, 186];
 const ORANGE: [u8; 3] = [255, 200, 128];
 const RED: [u8; 3] = [255, 132, 122];
-const VIOLET: [u8; 3] = [198, 178, 255];
 const GREY: [u8; 3] = [150, 150, 165];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,6 +168,8 @@ impl Kind {
         match self {
             Kind::Track => [0; 3],
             Kind::AudioOutput
+            | Kind::Controller
+            | Kind::Playtime
             | Kind::Download
             | Kind::Screenshot
             | Kind::OnBattery
@@ -183,7 +184,6 @@ impl Kind {
             | Kind::Updated => GREEN,
             Kind::Microphone | Kind::BatteryLow | Kind::MicOn | Kind::UpdateFailed => ORANGE,
             Kind::GpuHot | Kind::CpuHot | Kind::MicOff => RED,
-            Kind::Controller | Kind::Playtime => VIOLET,
             Kind::ControllerGone | Kind::DriveGone | Kind::CapsOff | Kind::NoText => GREY,
         }
     }

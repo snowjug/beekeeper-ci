@@ -264,7 +264,7 @@ type Hue = (Tipo, &'static str, fn([i32; 3]) -> bool);
 /// A glass lens that pops, tinted by the kind, and text that slides in a line after the other.
 fn alert_looks(s: &mut Studio) {
     let hues: [Hue; 6] = [
-        (Tipo::Controller, "violet", |[r, g, b]| b > r && r > g),
+        (Tipo::Controller, "sky", |[r, g, b]| b > g && g > r),
         (Tipo::Disco, "green", |[r, g, b]| g > r && g > b),
         (Tipo::MicSpento, "red", |[r, g, b]| r > g && r > b),
         (Tipo::MicAcceso, "orange", |[r, g, b]| r > g && g > b),

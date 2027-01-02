@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use crate::lingua::decimale;
 use crate::state::ActiveTab;
-use crate::theme::{ACCENTO, ARANCIO, ROSSO, VERDE, VIOLA};
+use crate::theme::{ACCENTO, ARANCIO, ROSSO, VERDE};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tipo {
@@ -133,14 +133,14 @@ impl Tipo {
             Tipo::Audio | Tipo::Scaricato | Tipo::Schermata | Tipo::Testo | Tipo::Aggiorna => {
                 Some(ACCENTO)
             }
-            Tipo::Controller => Some(VIOLA),
+            Tipo::Controller => Some(ACCENTO),
             Tipo::Disco | Tipo::Sblocco | Tipo::Maiusc | Tipo::UsaCam => Some(VERDE),
             Tipo::MicAcceso | Tipo::UsaMic => Some(ARANCIO),
             Tipo::T3Finito => Some(VERDE),
             Tipo::T3Aspetta | Tipo::Quota | Tipo::Scarica => Some(ARANCIO),
             Tipo::InCarica | Tipo::Aggiornato => Some(VERDE),
             Tipo::Staccata => Some(ACCENTO),
-            Tipo::Partita => Some(VIOLA),
+            Tipo::Partita => Some(ACCENTO),
             Tipo::MicSpento | Tipo::T3Errore | Tipo::Allarme => Some(ROSSO),
             Tipo::ControllerVia | Tipo::DiscoVia | Tipo::MaiuscVia | Tipo::TestoNo => {
                 Some([150, 150, 165])
