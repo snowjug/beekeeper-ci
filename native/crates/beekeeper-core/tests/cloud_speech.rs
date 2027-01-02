@@ -387,6 +387,48 @@ fn only_words_of_his_own_are_worth_hearing_again() {
 }
 
 #[test]
+fn what_the_local_recogniser_made_of_indian_accents_is_all_heard_again() {
+    // The CI's recordings of searches, names and questions in Indian voices (piper VCTK p248, p251, p376), as the
+    // streaming model on this PC heard them (run a1564ad): none of it may be taken as heard.
+    let context = Context {
+        now: 0,
+        zone: &chrono::Utc,
+        heard: true,
+        turns: &[],
+    };
+    for heard in [
+        "Search for Tasmahau.",
+        "Search for the Tartemahail.",
+        "Search for a Vera At Coli",
+        "Search for Aragits in Psalm.",
+        "Search for prayer and I near me.",
+        "Search for Chandra M.",
+        "Search for Narander movie",
+        "Play Erigic thing on YouTube.",
+        "What is the capital of Carolin?",
+        "Search for cheap place to go",
+        "Search for Tashmahal",
+        "search for the codely",
+        "Search for editing songs",
+        "Search for a bio near near me",
+        "Search for Chandrain",
+        "Search for now Andro Mode.",
+        "Player J on YouTube videos",
+        "What is the capital of Kerala?",
+        "Search for cheap flies to go",
+        "Search for VirEx colony",
+        "Search for arrow hittings songs.",
+        "Search for a brainium me",
+        "Search for children",
+        "Search for narrander mode.",
+        "Play our registen on YouTube.",
+        "What is the capital of Kara?",
+    ] {
+        assert!(worth_hearing_again(heard, &context, &[]), "{heard}");
+    }
+}
+
+#[test]
 fn azure_hears_a_wav_and_gives_its_words() {
     let recording = [0.0, 0.5, -1.0, 2.0];
     let file = wav(&recording);
