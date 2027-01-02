@@ -280,10 +280,28 @@ fn announce(app: &AppHandle, version: &str) {
     {
         return;
     }
+    let marker = app
+        .state::<Updates>()
+        .folder
+        .with_file_name("update-said.txt");
+    if said_before(&marker, version) {
+        return;
+    }
     let words = format!("Beekeeper {version} is downloaded. Install it in Settings > Updates.");
     desk::notify(app, "Update ready", &words);
     app.state::<SystemPlatform>()
         .notch_alert(Alert::update_ready(version));
+}
+
+/// Whether the news of this version was said before; remembered, so that it is said once, across restarts too.
+fn said_before(marker: &Path, version: &str) -> bool {
+    if fs::read_to_string(marker).is_ok_and(|said| said == version) {
+        return true;
+    }
+    if let Err(error) = fs::write(marker, version) {
+        eprintln!("The update's news may be said again: {error}");
+    }
+    false
 }
 
 /// "Restart to update": the downloaded installer runs and the app ends for it, once all it holds is on the disk.
@@ -335,4 +353,20 @@ pub fn install(app: &AppHandle) {
     }
     // In a notification: the Updates page may be closed by now.
     desk::notify(app, "Not updated", said);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_news_of_a_version_is_said_once() {
+        let name = format!("bk-update-said-{}.txt", std::process::id());
+        let marker = std::env::temp_dir().join(name);
+        let _ = fs::remove_file(&marker);
+        assert!(!said_before(&marker, "0.2.0"));
+        assert!(said_before(&marker, "0.2.0"));
+        assert!(!said_before(&marker, "0.3.0"));
+        fs::remove_file(&marker).unwrap();
+    }
 }
