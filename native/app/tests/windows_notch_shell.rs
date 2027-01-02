@@ -235,8 +235,11 @@ fn settings_window(pid: u32) -> Option<HWND> {
     })
 }
 
-/// A popup menu on the screen, with its items: the words, whether ticked and the id of each.
-fn menu() -> Option<(HWND, Vec<(String, bool, u32)>)> {
+/// A menu item's words, whether it is ticked, and its id.
+type Item = (String, bool, u32);
+
+/// A popup menu on the screen, with its items.
+fn menu() -> Option<(HWND, Vec<Item>)> {
     let window = windows()
         .into_iter()
         .find(|&window| visible(window) && class_of(window) == "#32768")?;
@@ -259,7 +262,7 @@ fn menu() -> Option<(HWND, Vec<(String, bool, u32)>)> {
     Some((window, items))
 }
 
-fn waits_for_menu() -> Option<(HWND, Vec<(String, bool, u32)>)> {
+fn waits_for_menu() -> Option<(HWND, Vec<Item>)> {
     let mut found = None;
     until(Duration::from_secs(5), || {
         found = menu();
@@ -475,7 +478,7 @@ fn shortcuts(report: &mut Report, notch: &Notch, settings: &Path, trouble: &Path
     );
     pause(1000);
     let ctrl = MOD_CONTROL | MOD_ALT;
-    let all = [b'N', b'M', b'T', b'V'].iter().all(|&key| held(ctrl, key));
+    let all = b"NMTV".iter().all(|&key| held(ctrl, key));
     report.check(
         "A139",
         all,

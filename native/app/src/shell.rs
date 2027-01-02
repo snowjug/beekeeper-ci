@@ -1038,6 +1038,7 @@ pub fn update_offered(app: &AppHandle, state: &Value) {
 }
 
 /// The tray's notch item says what a click would do, as LiquidNotch's menu does.
+#[cfg(windows)]
 pub fn notch_hidden(app: &AppHandle, hidden: bool) {
     on_main(app, move |app| {
         let words = if hidden { "Show notch" } else { "Hide notch" };
