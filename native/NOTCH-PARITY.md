@@ -558,6 +558,9 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 - [ ] B19 · Once the reply has been spoken, the answer panel shrinks back to the notch, still listening with a small sign if the conversation goes on · owner: tools2
 - [ ] B20 · A conversation that stays: after the wake word it listens turn after turn with no wake word until "ok done", "bye" or "that's all" (also in Hindi and Hinglish) or Esc; a short silence does not end it; he can talk over it · owner: a
 - [ ] B21 · His providers: every configured model is tried, each cloud one given a few seconds; Groq's Whisper hears searches, names and questions; a question after the wake word goes on as Gemini's Live conversation, turn by turn where that fails; each listed in Settings and PRIVACY.md, and "Keep questions on this PC" stops them · owner: a
+- [ ] B22 · The new logo everywhere: app, tray, installer and About · owner: tools
+- [ ] B23 · Night, sky and honey colours everywhere; no purple, pink or rainbow · owner: tools
+- [ ] B24 · Settings redesigned: a left rail, live previews, Cupertino push and back, Material 3 Expressive springs on controls; opens in front and fits 1280x720 · owner: tools (in front: tools2, B11)
 
 ## Notes
 
