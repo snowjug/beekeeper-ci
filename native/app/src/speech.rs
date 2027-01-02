@@ -250,8 +250,10 @@ impl Speech {
     /// Loads in the background what the page says it will need.
     pub fn preload(&self, app: &AppHandle, input: &Value, settings: &Value) {
         let (tts, stt) = (input["tts"] == true, input["stt"] == true);
-        // Where Groq hears him first, local Whisper reads again only if that fails: it is loaded then, not ahead.
-        let stt = stt && !app.state::<Models>().hears_in_cloud(settings);
+        // Where the app listens itself and Groq hears him first, local Whisper reads again only if that fails: it is
+        // loaded then, not ahead. Where the bar's page records (Hindi, no live listening), Whisper reads all of it.
+        let stt = stt
+            && !(app.state::<Models>().hears_in_cloud(settings) && crate::listen::available(app));
         let preferred = preferred(settings);
         let engine = Arc::clone(&self.engine);
         let spawned = std::thread::Builder::new()
