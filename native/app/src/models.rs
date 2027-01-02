@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use beekeeper_core::actions::Platform as _;
 use beekeeper_core::cloud_speech;
 use beekeeper_core::download::Failure;
+use beekeeper_core::live;
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::local_model::{LocalModel, PACK, local_model};
 use beekeeper_core::packs::Packs;
@@ -218,6 +219,12 @@ impl Models {
             keys: KeyStore::new(data.to_path_buf()),
             ollama: Mutex::default(),
         }
+    }
+
+    /// Gemini's provider with its key, for a live conversation.
+    pub fn gemini(&self, settings: &Value) -> Option<Provider> {
+        let keys = |name: &str, address: &str| self.keys.get(name, address);
+        live::gemini(&llm::word_providers(settings, keys, None)).cloned()
     }
 
     /// What Groq's Whisper hears in a recording, and its language, where a Groq key is there and the words may leave this

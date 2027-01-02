@@ -50,7 +50,7 @@ describe('the first-run screens of the Rust app', () => {
     await heading(/try your microphone/i);
     expect(
       screen.getByText(
-        'Your audio never leaves this PC unless you enable Azure speech or add a Groq key.',
+        'Your audio never leaves this PC unless you enable Azure speech or add a Groq or Gemini key.',
       ),
     ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Skip for now' }));

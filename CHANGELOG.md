@@ -12,6 +12,10 @@ All notable changes to Beekeeper are documented here. The format follows
   model's answer is said sentence by sentence as it comes, Beekeeper then listens for your follow-up without the wake
   word, talking over it stops it, and what it can't answer it says why. A user of the old app who never chose a model
   gets the app's own, downloaded by itself.
+- **Rust app: a natural conversation with Gemini.** With a Gemini key, a question asked after "Hey Beekeeper" goes on
+  as a live conversation in Gemini's own voice: talk over it, ask follow-ups, have it do things on your PC ("open
+  notepad", "search for Agra hotels"), and say bye to end it. Without one, or when it can't start, the conversation goes
+  on as before.
 - **Rust app: a conversation that stays.** After the wake word Beekeeper keeps listening turn after turn until you say
   "ok done", "bye" or "that's all" (also in Hindi and Hinglish) or press Esc; a silence does not end it (a wake-up that
   asked nothing lets the microphone go after 30 seconds).

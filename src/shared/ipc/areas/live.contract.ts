@@ -12,7 +12,11 @@ const session = z.number().int().positive();
 
 export const liveInvokeSchemas = {
   'live:status': { input: z.void(), output: out<LiveStatus>() },
-  'live:start': { input: z.void(), output: out<LiveStartResult>() },
+  'live:start': {
+    /** What the user asked before the conversation began: its first turn (the Rust app's Gemini). */
+    input: z.object({ first: z.string().min(1).max(2000).optional() }),
+    output: out<LiveStartResult>(),
+  },
   'live:audio': {
     input: z.object({
       session,

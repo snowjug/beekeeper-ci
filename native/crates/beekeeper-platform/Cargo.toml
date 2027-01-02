@@ -21,6 +21,8 @@ serde_json.workspace = true
 sysinfo = { version = "0.38", default-features = false, features = ["disk", "network", "system"] }
 # Deleting a picture moves it to the Recycle Bin or the bin of the desktop.
 trash = "5"
+# The websocket of a live conversation, with the system's TLS as ureq's.
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "native-tls"] }
 # The system's TLS and certificates, with no C to compile.
 ureq = { version = "3.6", default-features = false, features = ["json", "native-tls-no-default"] }
 
@@ -138,6 +140,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_RemoteDesktop",
   "Win32_System_Services",
   "Win32_System_Shutdown",
+  "Win32_System_StationsAndDesktops",
   "Win32_System_Threading",
   "Win32_System_WindowsProgramming",
   "Win32_UI_HiDpi",

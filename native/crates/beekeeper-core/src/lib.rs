@@ -28,6 +28,7 @@ pub mod hotwords;
 pub mod ipc;
 pub mod listener;
 pub mod listening;
+pub mod live;
 pub mod llm;
 pub mod local_model;
 pub mod login;

@@ -17,6 +17,7 @@ mod glow;
 mod guardian_page;
 mod latency;
 mod listen;
+mod live;
 mod microphone;
 mod models;
 mod notch;
@@ -64,6 +65,7 @@ fn main() {
                 .build(),
         )
         .manage(shell::Shell::new())
+        .manage(live::Live::default())
         .invoke_handler(tauri::generate_handler![
             bridge::ipc,
             bridge::ipc_slow,

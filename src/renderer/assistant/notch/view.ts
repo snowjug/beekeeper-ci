@@ -245,7 +245,9 @@ const NOTHING: NotchVoice = {
 export function notchView(state: AssistantState): NotchVoice {
   if (!state.visible) return NOTHING;
   const card = state.cards.at(-1);
-  const listening = state.listening;
+  // A live conversation listens with its own microphone, and its words are the service's.
+  const live = state.live;
+  const listening = state.listening || (live?.state === 'on' && state.orb === 'listening');
   const thinking = state.pending || state.orb === 'thinking';
   const speaking = state.speaking || state.orb === 'speaking';
   const voiceState = listening
@@ -257,9 +259,12 @@ export function notchView(state: AssistantState): NotchVoice {
         : card
           ? 'idle'
           : 'open';
-  const words = listening
-    ? state.transcript.partial
-    : state.transcript.partial || state.transcript.final;
+  const words =
+    live?.state === 'on' && speaking
+      ? live.words
+      : listening
+        ? state.transcript.partial
+        : state.transcript.partial || state.transcript.final;
   const notice = state.notice;
   return {
     state: voiceState,

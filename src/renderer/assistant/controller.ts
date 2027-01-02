@@ -87,6 +87,8 @@ export interface VoiceReply {
   speech: string | null;
   /** The words that follow `speech`, asked for when those are queued to be said; null once there are no more. */
   more?: () => Promise<string | null>;
+  /** Nothing was asked of a model: a live conversation is to take the words. */
+  live?: boolean;
 }
 
 const NO_REPLY: VoiceReply = { speech: null };
@@ -527,6 +529,7 @@ export class AssistantController {
     text: string,
     source: 'text' | 'voice' | 'chip' | 'circle',
     superseded: () => boolean = () => false,
+    live = false,
   ): Promise<VoiceReply> {
     const trimmed = text.trim();
     if (trimmed.length === 0) return NO_REPLY;
@@ -560,7 +563,12 @@ export class AssistantController {
         : null;
     if (ahead !== null) this.ahead = ahead;
     const answered = this.received(
-      () => this.bridge.invoke('assistant:submit', { text: trimmed, source }),
+      () =>
+        this.bridge.invoke('assistant:submit', {
+          text: trimmed,
+          source,
+          ...(live ? { live } : {}),
+        }),
       source,
       epoch,
       stops,
@@ -591,6 +599,11 @@ export class AssistantController {
         older.addCards(result.cards);
         this.replayEarly(result.cards);
         return await this.endOlder(result, stops);
+      }
+      // The words go on to a live conversation: nothing of them was asked yet.
+      if (result.live) {
+        this.store.getState().setPending(false);
+        return { speech: null, live: true };
       }
       const next = this.store.getState();
       next.setPending(false);
@@ -659,6 +672,15 @@ export class AssistantController {
       // What was kept for a card that no request brought is nobody's.
       if (this.waiting === 0) this.early.clear();
     }
+  }
+
+  /** What a live conversation did on this PC goes on the bar, as the answer to a typed request does. */
+  async showLive(result: SubmitResult): Promise<void> {
+    const state = this.store.getState();
+    state.addCards(result.cards);
+    // A question of Guardian that came of it ends the live conversation; the card stays up for the answer.
+    if (result.pin) await this.setPinned(true);
+    if (result.closeNow) await this.close('command');
   }
 
   /**

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VoiceHeard } from '@shared/ipc/areas/listen.contract';
 import type { VoiceReply } from '@renderer/assistant/controller';
+import type { LiveLoop, LiveLoopHandlers } from '@renderer/assistant/live/loop';
 import { useAssistantStore } from '@renderer/assistant/store';
 import { createVoiceSystem, type VoiceSystem } from '@renderer/assistant/voice/system';
 import type { MicSession, OpenMicOptions } from '@renderer/lib/voice/mic';
@@ -51,6 +52,7 @@ let system: VoiceSystem | null = null;
 interface BootOptions {
   settings?: typeof VIEW;
   handlers?: Record<string, Handler>;
+  live?: (handlers: LiveLoopHandlers) => LiveLoop;
 }
 
 /** The voice system on a fake Rust app: its listenings are numbered from 1. */
@@ -70,15 +72,18 @@ async function boot(options: BootOptions = {}) {
     ...options.handlers,
   });
   store().setSettings(options.settings ?? VIEW);
-  const submit = vi.fn<(text: string) => Promise<VoiceReply>>(() =>
-    Promise.resolve({ speech: null }),
-  );
+  const submit = vi.fn<
+    (text: string, superseded: () => boolean, live?: boolean) => Promise<VoiceReply>
+  >(() => Promise.resolve({ speech: null }));
   const dismiss = vi.fn<() => void>();
+  const leave = vi.fn<() => void>();
   system = createVoiceSystem({
     bridge: fake.bridge,
     submit,
     answer: () => Promise.resolve(true),
     dismiss,
+    leave,
+    ...(options.live ? { live: options.live } : {}),
   });
   await settle();
   const hears = async (event: VoiceHeard): Promise<void> => {
@@ -91,7 +96,31 @@ async function boot(options: BootOptions = {}) {
     await settle();
   };
   const sent = (channel: string) => fake.inputsOf(channel);
-  return { system, fake, frames, submit, dismiss, hears, listen, sent };
+  return { system, fake, frames, submit, dismiss, leave, hears, listen, sent };
+}
+
+/** A live conversation that starts, or not, and keeps what the voice system hears from it. */
+function fakeLive(starts: boolean) {
+  let on = false;
+  const heard: { handlers?: LiveLoopHandlers } = {};
+  const loop = {
+    active: () => on,
+    start: vi.fn<LiveLoop['start']>(() => {
+      on = starts;
+      return Promise.resolve(
+        starts ? { ok: true } : { ok: false, reason: 'failed', kind: 'network' },
+      );
+    }),
+    stop: vi.fn(() => {
+      on = false;
+    }),
+    dispose: vi.fn(),
+  };
+  const make = (handlers: LiveLoopHandlers): LiveLoop => {
+    heard.handlers = handlers;
+    return loop;
+  };
+  return { loop, make, heard };
 }
 
 beforeEach(() => {
@@ -147,6 +176,38 @@ describe('listening in the Rust app', () => {
     expect(bed.sent('voice:listen')).toHaveLength(3);
     expect(store().listening).toBe(false);
     expect(store().conversation).toBe(false);
+  });
+
+  it('goes on as a live conversation with a question of the wake word, and closes the bar at its end', async () => {
+    const live = fakeLive(true);
+    const bed = await boot({ live: live.make });
+    bed.submit.mockImplementation((_text, _superseded, offered) =>
+      Promise.resolve(offered ? { speech: null, live: true } : { speech: null }),
+    );
+    await bed.listen('wake');
+    await bed.hears({ session: 1, kind: 'final', text: 'why is the sky blue', lang: 'en' });
+    expect(live.loop.start).toHaveBeenCalledWith('default', 'why is the sky blue');
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+    expect(store().conversation).toBe(false);
+    // The app listens no more: the live conversation's microphone is the page's.
+    expect(bed.sent('voice:listen')).toHaveLength(1);
+    live.heard.handlers?.onEnded('ended', null);
+    expect(bed.leave).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks a question turn by turn where the live conversation cannot start', async () => {
+    const live = fakeLive(false);
+    const bed = await boot({ live: live.make });
+    bed.submit.mockImplementation((_text, _superseded, offered) =>
+      Promise.resolve(offered ? { speech: null, live: true } : { speech: null }),
+    );
+    await bed.listen('wake');
+    await bed.hears({ session: 1, kind: 'final', text: 'why is the sky blue', lang: 'en' });
+    expect(bed.submit.mock.calls.map((call) => call[2])).toEqual([true, undefined]);
+    expect(store().conversation).toBe(true);
+    // The next question is not offered to it again.
+    await bed.hears({ session: 2, kind: 'final', text: 'and why at night is it dark', lang: 'en' });
+    expect(live.loop.start).toHaveBeenCalledTimes(1);
   });
 
   it('closes the bar that the wake word opened for nothing', async () => {

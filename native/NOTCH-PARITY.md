@@ -185,6 +185,7 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 - [x] A172 · Reset everything needs a second press within 3.5 s ("Sure?"); keeps autostart · `src/finestra.rs:1334` · differs: resets Settings > Notch only (units, city and starting with Windows stay) · proof: vitest "resets the notch only on a second press within 3.5 s"
 - [x] A173 · Self-update: daily GitHub check, download checked by size and SHA-256 from the same server, swap exe, relaunch, roll back if not alive in 45 s · `src/aggiorna.rs:390` · differs: Beekeeper uses its own updater (an installer checked against the SHA-256 that GitHub lists, every 6 h or when asked; you choose when to restart; "Update to X…" in the tray) · proof: core a_newer_installer_of_this_app_is_taken_and_nothing_else, an_installer_that_cannot_be_checked_or_comes_from_elsewhere_is_not_taken, the_tray_names_the_version_that_waits, update_news_waits_for_do_not_disturb_and_a_full_screen_to_end
 - [x] A174 · UI in English and Italian (Italian strings are keys); Automatic = Italian if Windows UI language is Italian, else English; decimal comma, app names and dates follow · `src/lingua.rs:19` · Beekeeper adds Hindi (B2) · differs: the UI is English only; voice takes Hindi and Hinglish · proof: vitest general "keeps the display language visible but fixed, and replays the welcome tour", core utterances_are_rewritten_as_the_app_rewrites_them, the_notch_is_asked_in_english_and_hindi
+
 <!-- rows-a -->
 
 ## tools: Home, Controls, Media, System, Programs, Timer, Downloads, weather, AI limits
@@ -322,6 +323,7 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 - [ ] T131 · Alert at 90% used, once per window, silent on first read: "Claude: 10% left", "5 hours · resets in 2 h"; click opens Agents · `src/agenti.rs:366` · also A63
 - [x] T132 · Agent logos (Claude, Antigravity, OpenAI/Codex, Gemini, Copilot, OpenCode, Kilo, Qwen, Cursor, Grok) matched by name · `src/loghi.rs:4` · proof: loghi::ogni_agente_ha_il_suo_logo
 - [ ] T133 · App icons (mixer, programs, top card): the exe's shell icon, 64px, loaded off the UI thread, 256 cached; meanwhile a rounded square (90,90,110) with a white symbol · `src/renderer.rs:499`
+
 <!-- rows-tools -->
 
 ## tools2: window, glass, shader, backdrop, pill, bubbles, panel, motion, screens, voice
@@ -360,11 +362,11 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 - [x] G29 · Liquid merge = IQ polynomial smooth min: h = max(k-abs(a-b),0)/k, min(a,b) - h*h*k/4; bubbles (circles) merge into the body with it · `src/vetro.hlsl:40` · proof: notch-motion.png
 - [x] G30 · Attached style: body extends 60 DIP above the screen and is smooth-min'ed with the line y=0 (k = ear_r*1.7), making the concave ears · `src/vetro.hlsl:82` · proof: notch-pill.png
 - [ ] G31 · Floating drop neck: capsule y=-20 to top+4, radius 20-30t^0.7, k 15; merges with the screen edge only within ~36 DIP and retracts before vanishing · `src/vetro.hlsl:74`
-- [x] G32 · Music bulges the bottom edge: d -= amp*sum(band_i*exp(-((x-(i-2)*.42)*3.1)^2))*sat(y/halfH)^2, x = dx/halfW; amp = onda*1.5*(1-expand) · `src/vetro.hlsl:56` · proof: G32
+- [x] G32 · Music bulges the bottom edge: d -= amp*sum(band_i*exp(-((x-(i-2)*.42)_3.1)^2))*sat(y/halfH)^2, x = dx/halfW; amp = onda*1.5_(1-expand) · `src/vetro.hlsl:56` · proof: G32
 - [x] G33 · Edge antialias: coverage = sat(.5 - d*scale), one physical pixel · `src/vetro.hlsl:135` · proof: notch-glass.png
 - [x] G34 · Shadow: ambient sat(1-d6/24)^3*.42 (d6 = SDF shifted 6 down) + contact sat(1-d/5)^2*.16; strength 1.0 smoked, .85 crystal; colour (0,0,.012) · `src/vetro.hlsl:137` · proof: notch-glass.png
-- [x] G35 · Accent halo outside: exp(-d/6.5)*s*sat(.5+.7(y-cy)/halfH)*(.25+band), gone by 26 DIP, alpha x.75; s = max(onda*(.34-.2expand), 1.1*arrival) · `src/vetro.hlsl:143` · proof: G151, notch-states.png
-- [x] G36 · Amber waiting glow outside: (.62e^(-d/3.2)+.38e^(-d/9))*sat(1-d/26)*.8, only within 26 DIP of pill and bubbles (not along the screen edge) · `src/vetro.hlsl:149` · proof: G159
+- [x] G35 · Accent halo outside: exp(-d/6.5)*s*sat(.5+.7(y-cy)/halfH)_(.25+band), gone by 26 DIP, alpha x.75; s = max(onda_(.34-.2expand), 1.1*arrival) · `src/vetro.hlsl:143` · proof: G151, notch-states.png
+- [x] G36 · Amber waiting glow outside: (.62e^(-d/3.2)+.38e^(-d/9))_sat(1-d/26)_.8, only within 26 DIP of pill and bubbles (not along the screen edge) · `src/vetro.hlsl:149` · proof: G159
 - [x] G37 · Bubble icons and badges are stickers: content within bubble radius+7 is drawn above the glass, unclipped and unrefracted · `src/vetro.hlsl:157` · proof: notch-bubbles.png
 - [x] G38 · Edge normal = SDF central differences (e=.8); lens depth max(min(20, .92halfH), 6); pend = 1-sat(inside/lens); curve = 1-sqrt(1-pend^2) · `src/vetro.hlsl:167` · proof: G38 G39
 - [x] G39 · Edge lens with dispersion: pull = n*curve*26; R,G,B sample at .94/1.04/1.16 pull (+ripple x1.6/1.8/2.0), mixing to the sharp image by .8pend · `src/vetro.hlsl:177` · proof: G38 G39
@@ -381,7 +383,7 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 - [x] G50 · Content blur: 1 sample below radius .35, else centre .16 + 12 golden-angle (2.39996) taps of .07 at sqrt((i+.7)/12)*radius · `src/vetro.hlsl:99` · proof: notch-motion2.png
 - [x] G51 · Rim 1.6 physical px, strength .13 + .62*sat(dot(n,(-.50,-.86)))^1.7 (top-left) + .40*sat(dot(n,(.55,.83)))^2.4 (bottom-right) · `src/vetro.hlsl:246` · proof: notch-glass.png
 - [x] G52 · Rim colour lerp(white, accent, .18+.20*bottom light); soft inner glow exp(-inside/2.8)*(.15 top + .10 bottom) · `src/vetro.hlsl:250` · proof: notch-glass.png
-- [x] G53 · Iridescence 3.4 DIP inside the edge: (.5+.5cos(2pi((0,.33,.67)+dot(n,(.55,.35))+.12)))*exp(-abs(inside-3.4)/1.7)*.05 · `src/vetro.hlsl:253` · proof: G53
+- [x] G53 · Iridescence 3.4 DIP inside the edge: (.5+.5cos(2pi((0,.33,.67)+dot(n,(.55,.35))+.12)))_exp(-abs(inside-3.4)/1.7)_.05 · `src/vetro.hlsl:253` · proof: G53
 - [x] G54 · Cursor rim light: exp(-dist2/6400)*(.55 line + .16exp(-inside/3.2)), colour lerp(white, accent, .35) · `src/vetro.hlsl:255` · proof: G54
 - [x] G55 · Waiting light on the rim: line mixed to amber by .85, plus inner amber exp(-inside/4.5)*.26 · `src/vetro.hlsl:259` · proof: G159, notch-states.png
 - [x] G56 · Dither ±.5/255 with interleaved gradient noise frac(52.9829189*frac(dot(p,(.06711056,.00583715)))) against banding · `src/vetro.hlsl:87` · proof: G56
@@ -534,6 +536,7 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 - [ ] G203 · Original can run a shelf file with one click (block list misses types) and filters notification links by a block list · `src/ripiano.rs:54` · differs: Allow lists for files and links, or ask first
 - [x] G204 · Our CI renders the settings picture with FINESTRA=1 (finestra_2.png = Pill page) and demo-like motion with FILM (scripted cursor, 60 fps) · `src/banco.rs:117` · differs: our CI draws the states and motion as sheets and photographs Beekeeper's own Notch settings page · proof: native-settings-notch.png, notch-motion.png
 - [ ] G205 · "With other windows" (new in 1.7.0): visible (default), step aside for a maximized or snapped window, or desktop only; alerts still drop and take clicks; the pointer held 0.5 s at the top centre calls it, a click there doesn't · `v1.7.0 src/schermi.rs:164`
+
 <!-- rows-tools2 -->
 
 ## Beyond LiquidNotch
@@ -555,6 +558,8 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 - [ ] B15 · The app's own model download does not stall: a stuck or trickling connection is left for a new one, progress and why it failed are shown, and it is tried again by itself · owner: a
 - [ ] B16 · "Hey Jarvis", "Hey Bee" and "Wake up" wake him as "Hey Beekeeper" does, on by default; a bare "Bee" only with its own switch (off by default) · owner: tools2
 - [ ] B17 · The screen-edge glow is wavy like Gemini on a phone: soft blurred waves of colour, mostly blue with red, yellow and green, flowing all the time, reaching a little inwards, swelling with his voice and with the reply, fading out gently · owner: tools2
+- [ ] B20 · A conversation that stays: after the wake word it listens turn after turn with no wake word until "ok done", "bye" or "that's all" (also in Hindi and Hinglish) or Esc; a short silence does not end it; he can talk over it · owner: a
+- [ ] B21 · His providers: every configured model is tried, each cloud one given a few seconds; Groq's Whisper hears searches, names and questions; a question after the wake word goes on as Gemini's Live conversation, turn by turn where that fails; each listed in Settings and PRIVACY.md, and "Keep questions on this PC" stops them · owner: a
 
 ## Notes
 

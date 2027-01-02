@@ -66,7 +66,8 @@ const liveConversation = (handlers: LiveLoopHandlers): LiveLoop =>
   );
 const voice = createVoiceSystem({
   bridge,
-  submit: (text, superseded) => controller.submit(text, 'voice', superseded),
+  submit: (text, superseded, live) => controller.submit(text, 'voice', superseded, live),
+  show: (result) => void controller.showLive(result).catch(() => undefined),
   answer: (taskId, questionId, text) => controller.answerTask(taskId, questionId, text),
   dismiss: () => controller.dismissUnheard(),
   leave: () => void controller.close('command'),

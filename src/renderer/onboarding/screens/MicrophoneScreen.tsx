@@ -72,7 +72,7 @@ export function MicrophoneScreen({ direction, mic, bridge }: MicrophoneScreenPro
       // The Rust app has no live conversations.
       description={
         inNativeApp()
-          ? 'Your audio never leaves this PC unless you enable Azure speech or add a Groq key.'
+          ? 'Your audio never leaves this PC unless you enable Azure speech or add a Groq or Gemini key.'
           : 'Your audio never leaves this PC unless you enable Azure speech or a live conversation.'
       }
       more={{

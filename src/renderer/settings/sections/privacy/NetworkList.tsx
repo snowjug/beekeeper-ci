@@ -252,6 +252,12 @@ const NATIVE_USES: readonly NetworkUse[] = [
       short: 'Sends your voice to Groq, to hear you better.',
       text: 'Only once a Groq key is saved in Settings > AI: what you say to the bar, when it is a search, a name, a question or anything else that no fixed command reads, is also sent as audio to api.groq.com, whose Whisper hears it better than this PC alone. Never dictation, and never with "Keep questions on this PC", a monthly limit or the preference "Off".',
     },
+    {
+      icon: 'mic',
+      title: 'Live conversation with Gemini',
+      short: 'Sends your microphone audio to Google while you talk.',
+      text: 'Only once a Gemini key is saved in Settings > AI: a question that no command reads, asked after "Hey Beekeeper", goes on as a conversation with Gemini at generativelanguage.googleapis.com. While it is on, the sound of your microphone (silence while it speaks, unless you talk over it), the date and what came of what it did for you (never your notes, files, clipboard or anything with a secret) go there, and it may search Google for you; on Google\'s free tier, Google may use it to improve its products. It ends when you say bye or press Esc, or after five minutes with nothing said. Never with "Keep questions on this PC", a monthly limit, the preference "Off" or the microphone off.',
+    },
   );
 
 /** Everything that can touch the network, in plain words. Anything not listed stays on this PC. */

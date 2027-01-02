@@ -113,6 +113,12 @@ pub fn prepare(app: &AppHandle, words: String, ticket: Ticket) {
 }
 
 fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
+    // A wake word's conversation hands a question to Gemini's live conversation, where there can be one.
+    let mut input = input.clone();
+    if input["live"] == true && crate::live::usable(app).is_err() {
+        input["live"] = false.into();
+    }
+    let input = &input;
     // A newer request, Esc or "stop" ends this one.
     let mut ticket = app.state::<Desk>().stops.request();
     // A spoken request's answer reaches the bar as the model writes it, to be said at once.

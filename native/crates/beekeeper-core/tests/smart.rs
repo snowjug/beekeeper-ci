@@ -1321,6 +1321,27 @@ fn a_spoken_question_is_told_as_the_model_writes_it_on_the_card_that_brings_it()
 }
 
 #[test]
+fn a_question_of_a_wake_conversation_is_handed_to_the_live_one_and_a_command_is_not() {
+    let fake = Fake {
+        keyed: true,
+        ..Fake::default()
+    };
+    for (words, handed) in [("why is the taj mahal famous", true), ("mute", false)] {
+        let answer = with_machine(&fake, &Session::default(), false, |machine| {
+            submit(
+                &json!({ "text": words, "source": "voice", "live": true }),
+                &cloud(),
+                machine,
+            )
+        })
+        .unwrap();
+        assert_eq!(answer["live"] == true, handed, "{answer}");
+    }
+    assert!(fake.posts.borrow().is_empty());
+    assert_eq!(fake.done(), ["muted true"]);
+}
+
+#[test]
 fn an_answer_cut_off_at_the_token_limit_says_so_and_runs_no_call_that_was_cut() {
     let cut_off = |answer: &Value| {
         let titles = titles(answer);

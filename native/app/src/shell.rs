@@ -56,6 +56,7 @@ use crate::focus_mode;
 use crate::glow;
 use crate::latency;
 use crate::listen;
+use crate::live;
 use crate::microphone;
 use crate::models::{self, Models};
 use crate::notch;
@@ -515,9 +516,10 @@ pub fn hide(app: &AppHandle, reason: HideReason) {
         "assistant:hide",
         json!({ "reason": reason.name() }),
     );
-    // A glow never outlives the bar that listens, nor does its listening.
+    // A glow never outlives the bar that listens, nor does its listening, nor a live conversation.
     glow::set(app, false);
     voice::stop(app);
+    live::stop(app, &Value::Null);
     // Esc and the hotkey are stops: nothing more of a reply is said.
     if matches!(reason, HideReason::Escape | HideReason::Hotkey) {
         lock(&shell.bar).stop();

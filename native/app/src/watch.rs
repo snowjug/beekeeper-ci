@@ -20,8 +20,20 @@ pub fn run(app: AppHandle, file: PathBuf) {
         .name("settings".into())
         .spawn(move || {
             let mut seen = None;
+            // Locked only once it was seen unlocked: a desktop that this app can never open is not a lock.
+            #[cfg(windows)]
+            let mut unlocked = false;
             loop {
                 std::thread::sleep(LOOK);
+                // A locked screen hides the bar, which ends what listens and what is said, as in the Electron app.
+                #[cfg(windows)]
+                if beekeeper_platform::screen_locked() {
+                    if unlocked && shell::visible(&app) {
+                        shell::on_main(&app, shell::hide_now);
+                    }
+                } else {
+                    unlocked = true;
+                }
                 let now = stamp(&file);
                 if seen == Some(now) {
                     continue;

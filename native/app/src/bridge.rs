@@ -26,6 +26,7 @@ use crate::glow;
 use crate::guardian_page;
 use crate::latency;
 use crate::listen;
+use crate::live;
 use crate::models::Models;
 use crate::notch;
 use crate::notch_agents_page;
@@ -171,6 +172,7 @@ pub async fn ipc_slow(
             "llm:status" => Ok(app.state::<Models>().look(&app.state::<Shell>().settings())),
             "llm:use" => app.state::<Models>().use_choice(&app, &input),
             "llm:act" => app.state::<Models>().act(&app, &input),
+            "live:start" => Ok(live::start(&app, &input)),
             "llm:cancel" => Ok(app
                 .state::<Models>()
                 .cancel(&app.state::<Shell>().settings())),
@@ -492,6 +494,12 @@ pub fn ipc(
             }
             Value::Null
         }
+        "live:status" => live::status(&app),
+        "live:audio" => live::audio(&app, &input)?,
+        "live:speech" => live::speech(&app, &input),
+        // Gemini cuts what it was saying by itself.
+        "live:played" => Value::Null,
+        "live:stop" => live::stop(&app, &input),
         "glow:set" => {
             glow::set(app.app_handle(), input["active"] == true);
             Value::Null
