@@ -75,6 +75,7 @@ fn judge(words: &str) -> (Pace, bool) {
         "volume up" => (Pace::Now, true),
         "open youtube" => (Pace::Soon, true),
         "search for cats" => (Pace::Later, true),
+        "search for banana" | "search for banana bread" => (Pace::Search, true),
         _ => (Pace::Unfinished, false),
     }
 }
@@ -255,6 +256,27 @@ fn the_end_is_waited_for_as_long_as_the_words_call_for() {
             "{words}"
         );
     }
+}
+
+#[test]
+fn a_search_is_not_read_again_for_a_stop_between_its_words() {
+    let resets = Rc::new(Cell::new(0));
+    let script = Script {
+        words: vec![(200, "search for banana"), (500, "search for banana bread")],
+        resets: Rc::clone(&resets),
+        ..Script::default()
+    };
+    let mut listening = Listening::new(Mode::Command, script);
+    let mut clock = 0;
+    feed(&mut listening, true, 300, &mut clock);
+    feed(&mut listening, false, 100, &mut clock);
+    feed(&mut listening, true, 300, &mut clock);
+    let events = feed(&mut listening, false, 1000, &mut clock);
+    assert_eq!(
+        events.last().map(|(_, event)| event.clone()),
+        Some(Event::Final("search for banana bread".into()))
+    );
+    assert_eq!(resets.get(), 0);
 }
 
 #[test]
@@ -592,6 +614,22 @@ fn words_without_speech_are_nothing_after_eight_seconds() {
     let mut clock = 0;
     let events = feed(&mut listening, false, 9000, &mut clock);
     assert_eq!(events.last(), Some(&(8000, Event::Nothing)), "{events:?}");
+}
+
+#[test]
+fn words_that_begin_as_the_wait_runs_out_are_not_cut_off() {
+    let mut listening = listening(Mode::Command, &[]);
+    let mut clock = 0;
+    assert!(feed(&mut listening, false, 7800, &mut clock).is_empty());
+    assert!(feed(&mut listening, true, 300, &mut clock).is_empty());
+    // A breath between two words is no end.
+    let breath = feed(&mut listening, false, 500, &mut clock);
+    assert!(
+        breath.iter().all(|(_, event)| *event != Event::Nothing),
+        "{breath:?}"
+    );
+    let end = feed(&mut listening, false, 300, &mut clock);
+    assert_eq!(end.last().map(|(_, event)| event), Some(&Event::Nothing));
 }
 
 #[test]

@@ -8,12 +8,13 @@ import { ListeningGroup } from './voice/ListeningGroup';
 import { LiveGroup } from './voice/LiveGroup';
 import { MicrophoneGroup } from './voice/MicrophoneGroup';
 import { RecognitionGroup } from './voice/RecognitionGroup';
+import { VoicePreview } from './voice/VoicePreview';
 
 export function VoiceSection() {
   const { voice } = useView();
   const setVoice = useSetter('voice');
   return (
-    <SectionPage section="voice">
+    <SectionPage section="voice" preview={<VoicePreview />}>
       <MicrophoneGroup />
       <LanguageGroup />
       <RecognitionGroup />

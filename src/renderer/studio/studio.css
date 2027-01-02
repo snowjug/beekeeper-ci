@@ -91,12 +91,26 @@
 }
 
 .bk-flow-warm {
-  background: conic-gradient(in oklab from 0deg, #ffb300, #ff5a5f, #7c4dff, #00bcd4, #ffb300);
+  background: conic-gradient(
+    in oklab from 0deg,
+    var(--bk-sky),
+    var(--bk-deep-sky),
+    var(--bk-sky),
+    var(--bk-honey-pale),
+    var(--bk-sky)
+  );
   animation: bk-flow-spin 22s linear infinite;
 }
 
 .bk-flow-cool {
-  background: conic-gradient(in oklab from 140deg, #00bcd4, #7c4dff, #ff5a5f, #ffb300, #00bcd4);
+  background: conic-gradient(
+    in oklab from 140deg,
+    var(--bk-deep-sky),
+    var(--bk-sky),
+    var(--bk-honey-pale),
+    var(--bk-sky),
+    var(--bk-deep-sky)
+  );
   opacity: 0.55;
   animation: bk-flow-spin-back 31s linear infinite;
 }
@@ -166,7 +180,7 @@
       transparent calc(var(--bk-head) - 100%)
     );
   filter: drop-shadow(0 0 7px rgba(255, 255, 255, 0.95))
-    drop-shadow(0 0 22px rgba(255, 190, 90, 0.8));
+    drop-shadow(0 0 22px rgba(91, 184, 255, 0.85));
   animation:
     bk-flow-run 1.7s cubic-bezier(0.42, 0.04, 0.24, 1) both,
     bk-flow-head-fade 1.7s linear both;

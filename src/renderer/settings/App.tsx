@@ -1,15 +1,14 @@
-import { AnimatePresence } from 'framer-motion';
-import { useRef, type ComponentType } from 'react';
+import type { ComponentType } from 'react';
 import { Button } from '@renderer/components/Button';
 import { Icon } from '@renderer/components/Icon';
 import { ToastHost } from '@renderer/components/Toast';
-import { inNativeApp } from '@renderer/lib/nativeApp';
 import { ToolsSection } from '@renderer/tools/ToolsSection';
 import { useController, useSettingsStore } from './context';
 import { useFullScreen } from './hooks/useFullScreen';
-import { PANEL_ID, tabId, type SettingsPage } from './lib/nav';
+import { PANEL_ID, shownSections, tabId, type SettingsPage } from './lib/nav';
 import { AboutSection } from './sections/AboutSection';
 import { AiSection } from './sections/AiSection';
+import { AppearanceSection } from './sections/AppearanceSection';
 import { CaptureSection } from './sections/CaptureSection';
 import { CircleSection } from './sections/CircleSection';
 import { DashboardSection } from './sections/DashboardSection';
@@ -27,11 +26,13 @@ import { VoiceSection } from './sections/VoiceSection';
 import { WorkflowsSection } from './sections/WorkflowsSection';
 import { SideNav } from './SideNav';
 import { TitleStrip } from './TitleStrip';
+import { PageStack } from './ui/PageStack';
 import { SettingsSkeleton } from './ui/Skeleton';
 
 const SECTION_VIEWS: Record<SettingsPage, ComponentType> = {
   dashboard: DashboardSection,
   general: GeneralSection,
+  appearance: AppearanceSection,
   notch: NotchSection,
   voice: VoiceSection,
   hotkeys: HotkeysSection,
@@ -75,7 +76,7 @@ function LoadFailed() {
   );
 }
 
-/** Settings window: draggable title strip, section navigation and the animated page. */
+/** Settings window: draggable title strip, the rail of sections and the pages that push and pop beside it. */
 export function App() {
   const controller = useController();
   const phase = useSettingsStore((state) => state.phase);
@@ -83,41 +84,36 @@ export function App() {
   const material = useSettingsStore((state) => state.info?.material);
   const platform = useSettingsStore((state) => state.info?.platform);
   const { fullScreen, setFullScreen } = useFullScreen();
-  const scroller = useRef<HTMLElement>(null);
   const SectionView = SECTION_VIEWS[section];
-  // The dashboard is a grid of cards and takes the room that there is; the other pages are read down a column.
-  const width = section === 'dashboard' ? 'max-w-[1200px]' : 'max-w-[720px]';
+  const position = shownSections(platform).findIndex((entry) => entry.id === section);
 
   return (
     <div
-      className={`flex h-full flex-col text-fg ${material === 'none' ? 'bg-surface-solid' : ''}`}
+      className={`bk-settings flex h-full flex-col text-fg ${material === 'none' ? 'bg-surface-solid' : ''}`}
     >
       <TitleStrip fullScreen={fullScreen} onFullScreen={setFullScreen} />
-      <div className={`flex min-h-0 flex-1 ${inNativeApp() ? 'pt-3' : ''}`}>
+      <div className="flex min-h-0 flex-1">
         <SideNav
           section={section}
           platform={platform}
           onSelect={(next) => controller.navigate(next)}
         />
-        <main ref={scroller} className="min-w-0 flex-1 overflow-y-auto">
+        <main className="flex min-w-0 flex-1">
           <div
             role="tabpanel"
             id={PANEL_ID}
             aria-labelledby={tabId(section)}
-            className={`mx-auto w-full ${width} px-6 pt-2 pb-10`}
+            className="flex min-w-0 flex-1"
           >
-            {phase === 'loading' ? <SettingsSkeleton /> : null}
-            {phase === 'error' ? <LoadFailed /> : null}
             {phase === 'ready' ? (
-              <AnimatePresence
-                mode="wait"
-                onExitComplete={() => {
-                  if (scroller.current) scroller.current.scrollTop = 0;
-                }}
-              >
-                <SectionView key={section} />
-              </AnimatePresence>
-            ) : null}
+              <PageStack page={section} position={position}>
+                <SectionView />
+              </PageStack>
+            ) : (
+              <div className="min-w-0 flex-1 overflow-y-auto bg-surface-solid px-6 pt-3">
+                {phase === 'loading' ? <SettingsSkeleton /> : <LoadFailed />}
+              </div>
+            )}
           </div>
         </main>
       </div>

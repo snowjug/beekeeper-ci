@@ -84,10 +84,10 @@ test.describe('settings', () => {
     }
   });
 
-  test('[UX-17] the accent color that is chosen paints the settings and the bar, and honey paints nothing over', async () => {
+  test('[UX-17] the accent color that is chosen paints the settings and the bar, and Sky paints nothing over', async () => {
     const launched = await launchApp();
     try {
-      const page = await openSettings(launched.app, 'general');
+      const page = await openSettings(launched.app, 'appearance');
       const choose = (name: string): Promise<void> =>
         page
           .getByRole('radiogroup', { name: 'Accent color' })
@@ -100,7 +100,7 @@ test.describe('settings', () => {
       const green = await painted(page);
       const bar = await openAssistant(launched.app);
       await expect.poll(() => painted(bar)).toBe(green);
-      await choose('Honey');
+      await choose('Sky');
       await expect.poll(() => painted(page)).toBe('');
       await expect.poll(() => painted(bar)).toBe('');
     } finally {
@@ -146,7 +146,9 @@ test.describe('settings', () => {
     const userData = first.userData;
     try {
       const page = await openSettings(first.app);
+      await page.getByRole('tab', { name: 'Appearance', exact: true }).click();
       await page.getByRole('radio', { name: 'Dark' }).click();
+      await page.getByRole('tab', { name: 'General', exact: true }).click();
       await page.getByRole('radio', { name: 'Imperial' }).click();
       await page.getByRole('switch', { name: 'Start with Windows' }).click();
 
@@ -183,8 +185,9 @@ test.describe('settings', () => {
 
     const second = await launchApp({ userData });
     try {
-      const page = await openSettings(second.app);
+      const page = await openSettings(second.app, 'appearance');
       await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked();
+      await page.getByRole('tab', { name: 'General', exact: true }).click();
       await expect(page.getByRole('radio', { name: 'Imperial' })).toBeChecked();
       await expect(page.getByRole('switch', { name: 'Start with Windows' })).toBeChecked();
     } finally {

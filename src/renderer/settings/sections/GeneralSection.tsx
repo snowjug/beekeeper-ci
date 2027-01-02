@@ -9,15 +9,8 @@ import {
 } from '@renderer/components/forms';
 import { useController, useSettingsStore, useSetter, useView } from '../context';
 import { validateCity } from '../lib/validation';
-import { AccentPicker } from '../ui/AccentPicker';
 import { TextField } from '../ui/fields';
 import { SectionPage } from '../ui/SectionPage';
-
-const THEMES: readonly SegmentedOption<'system' | 'light' | 'dark'>[] = [
-  { value: 'system', label: 'System', icon: 'display' },
-  { value: 'light', label: 'Light', icon: 'sun' },
-  { value: 'dark', label: 'Dark', icon: 'moon' },
-];
 
 const UNITS: readonly SegmentedOption<'metric' | 'imperial'>[] = [
   { value: 'metric', label: 'Metric' },
@@ -63,23 +56,7 @@ export function GeneralSection() {
         </SettingRow>
       </SettingsGroup>
 
-      <SettingsGroup title="Appearance">
-        <SettingRow label="Theme">
-          <Segmented
-            label="Theme"
-            value={general.theme}
-            options={THEMES}
-            onChange={(theme) => setGeneral('theme', theme)}
-          />
-        </SettingRow>
-        <SettingRow label="Accent color" stacked>
-          <AccentPicker
-            choice={general.accent}
-            custom={general.accentCustom}
-            onChoose={(accent) => setGeneral('accent', accent)}
-            onType={(accentCustom) => setGeneral('accentCustom', accentCustom)}
-          />
-        </SettingRow>
+      <SettingsGroup title="Language and units">
         <SettingRow label="Display language" description="English only for now.">
           <SelectField
             label="Display language"
@@ -89,9 +66,6 @@ export function GeneralSection() {
             readOnly
           />
         </SettingRow>
-      </SettingsGroup>
-
-      <SettingsGroup title="Weather and units">
         <SettingRow label="Units" description="°C and km/h, or °F and mph.">
           <Segmented
             label="Units"

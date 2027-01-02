@@ -168,10 +168,10 @@ describe('listening in the Rust app', () => {
     expect(bed.sent('voice:listen')).toHaveLength(2);
     expect(store().listening).toBe(true);
 
-    // A silence does not end it; a goodbye does, and is no request.
+    // A silence does not end it; a goodbye does, and is no request, though "bye" alone is taken for noise elsewhere.
     await bed.hears({ session: 2, kind: 'nothing' });
     expect(bed.sent('voice:listen')).toHaveLength(3);
-    await bed.hears({ session: 3, kind: 'final', text: 'Ok done.', lang: 'en' });
+    await bed.hears({ session: 3, kind: 'final', text: 'Bye.', lang: 'en' });
     expect(bed.submit).toHaveBeenCalledTimes(1);
     expect(bed.sent('voice:listen')).toHaveLength(3);
     expect(store().listening).toBe(false);
@@ -210,12 +210,33 @@ describe('listening in the Rust app', () => {
     expect(live.loop.start).toHaveBeenCalledTimes(1);
   });
 
-  it('closes the bar that the wake word opened for nothing', async () => {
+  it('is over when the live conversation is stopped as it starts', async () => {
+    const live = fakeLive(false);
+    live.loop.start.mockImplementation(() =>
+      Promise.resolve({ ok: false, reason: 'stopped', kind: null }),
+    );
+    const bed = await boot({ live: live.make });
+    bed.submit.mockImplementation(() => Promise.resolve({ speech: null, live: true }));
+    await bed.listen('wake');
+    await bed.hears({ session: 1, kind: 'final', text: 'why is the sky blue', lang: 'en' });
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+    expect(store().conversation).toBe(false);
+    expect(bed.sent('voice:listen')).toHaveLength(1);
+  });
+
+  it('listens on after the wake word opened the bar for nothing, and closes it half a minute later', async () => {
     const bed = await boot();
     await bed.listen('wake');
     await bed.hears({ session: 1, kind: 'nothing' });
     expect(bed.submit).not.toHaveBeenCalled();
-    expect(bed.dismiss).toHaveBeenCalledTimes(1);
+    expect(bed.sent('voice:listen')).toHaveLength(2);
+    expect(bed.leave).not.toHaveBeenCalled();
+
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 31_000);
+    await bed.hears({ session: 2, kind: 'nothing' });
+    await settle();
+    clock.mockRestore();
+    expect(bed.leave).toHaveBeenCalledTimes(1);
   });
 
   it('gives a stop to the app, which then sends nothing', async () => {
@@ -328,7 +349,7 @@ describe('listening in the Rust app', () => {
   });
 
   /** A conversation whose answer is said by the natural voice, with a microphone listening over it, which `cut` cuts. */
-  async function bargeBed(second: () => unknown = () => ({ session: 2 })) {
+  async function bargeBed(second: () => unknown = () => ({ session: 2 }), wake = false) {
     const mic = fakeMic();
     hoisted.openMic.mockImplementation(() => Promise.resolve(mic.session));
     let listenings = 0;
@@ -366,7 +387,7 @@ describe('listening in the Rust app', () => {
     store().setSettings(
       settingsWith((view) => {
         view.voice.ttsEngine = 'natural';
-        view.voice.bargeIn = true;
+        view.voice.bargeIn = !wake;
       }),
     );
     const detector = { arm: vi.fn(), reset: vi.fn(), push: vi.fn(() => 'cut' as const) };
@@ -381,7 +402,10 @@ describe('listening in the Rust app', () => {
     });
     system = voice;
     await settle();
-    voice.toggleConversation();
+    if (wake) {
+      fake.emit('assistant:show', { listen: true, source: 'wake' });
+      await voice.hooks.startListening('wake');
+    } else voice.toggleConversation();
     await settle();
     fake.emit('voice:heard', { session: 1, kind: 'final', text: 'what time is it', lang: 'en' });
     await settle();
@@ -420,6 +444,14 @@ describe('listening in the Rust app', () => {
     fake.emit('voice:heard', { session: 2, kind: 'final', text: 'and tomorrow', lang: 'en' });
     await settle();
     expect(mic.stop).toHaveBeenCalled();
+  });
+
+  it('is talked over in a conversation of the wake word although the switch is off', async () => {
+    const { fake, cut } = await bargeBed(undefined, true);
+    cut();
+    await settle();
+    expect(fake.inputsOf('voice:listen')).toHaveLength(2);
+    expect(store().speaking).toBe(false);
   });
 
   it('asks the app for nothing once a barge-in was stopped', async () => {

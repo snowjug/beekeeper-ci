@@ -289,10 +289,31 @@ fn understand_keeping(
             rewritten().or(said)
         }
     } else {
-        // The words as said are read only when the rewriting reads nothing: reading Devanagari takes longer.
-        rewritten().or_else(said_as_is)
+        // The words as said are read only when the rewriting reads nothing: reading Devanagari takes longer. The notch's
+        // own Hindi is read first, as the rewriting knows none of its words ("फ़ाइल खोलो" comes out "open … fail").
+        notch_as_said(text, context)
+            .or_else(rewritten)
+            .or_else(said_as_is)
     };
     (intent, Some(spoken.text))
+}
+
+/// The notch's command that words in Devanagari ask for as they are.
+fn notch_as_said(text: &str, context: &Context) -> Option<Intent> {
+    if !hindi::has_devanagari(text) {
+        return None;
+    }
+    let input = normalize::normalize(text);
+    let (id, found) = notch::MATCHERS
+        .iter()
+        .filter_map(|&(id, matcher)| Some((id, matcher(&input, context)?)))
+        .max_by(|(_, a), (_, b)| a.score.total_cmp(&b.score))?;
+    Some(Intent {
+        id,
+        score: found.score,
+        slots: found.slots,
+        input,
+    })
 }
 
 /// The command of a request, or None (the fallback's).

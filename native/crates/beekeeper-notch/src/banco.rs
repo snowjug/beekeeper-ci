@@ -147,7 +147,7 @@ fn card(pick: Pick, title: &'static str, value: &str, detail: &str, bar: Option<
         graph,
         bar: if weather { Some(0.625) } else { bar },
         // The original's night in Rome: the moon, and today's range with now on it
-        sky: weather.then_some(("moon-stars", [206, 200, 255])),
+        sky: weather.then_some(("moon-stars", [196, 220, 255])),
         range: weather.then(|| ("1°".to_string(), "9°".to_string())),
         ask_city: false,
     }

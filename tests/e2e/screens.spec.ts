@@ -50,7 +50,9 @@ const saved = (name: string): boolean =>
   name.startsWith('first-run-') ||
   [
     'settings-general',
+    'settings-appearance',
     'settings-voice',
+    'settings-ai',
     'settings-ai-on',
     'settings-memory-on',
     'settings-tools-on',

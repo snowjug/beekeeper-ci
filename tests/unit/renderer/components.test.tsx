@@ -151,9 +151,9 @@ describe('Toggle', () => {
         if (!(knob instanceof HTMLElement)) throw new Error('The switch has no knob');
         expect(knob.style.transform).not.toContain('scaleX');
         await user.pointer({ keys: '[MouseLeft>]', target: where === 'knob' ? knob : toggle });
-        await waitFor(() => expect(knob.style.transform).toContain('scaleX(1.12)'));
+        await waitFor(() => expect(knob.style.transform).toContain('scaleX(1.28)'));
         await user.pointer({ keys: '[/MouseLeft]' });
-        await waitFor(() => expect(knob.style.transform).not.toContain('scaleX(1.12)'));
+        await waitFor(() => expect(knob.style.transform).not.toContain('scaleX(1.28)'));
       } finally {
         MotionGlobalConfig.skipAnimations = false;
       }

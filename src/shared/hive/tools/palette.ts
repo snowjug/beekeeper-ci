@@ -66,7 +66,8 @@ export function paletteSlowTakes(text: string): boolean {
 export const PALETTE_PAGES: Readonly<Record<PaletteListedPage, { title: string; words: string }>> =
   {
     dashboard: { title: 'Dashboard', words: 'overview home status' },
-    general: { title: 'General', words: 'startup appearance accent color theme weather location' },
+    general: { title: 'General', words: 'startup weather location units welcome tour' },
+    appearance: { title: 'Appearance', words: 'theme dark light accent color colour look' },
     voice: { title: 'Voice', words: 'language speech recognition microphone wake word speak' },
     hotkeys: { title: 'Hotkeys', words: 'shortcuts keyboard keys' },
     circle: { title: 'Circle to Search', words: 'screen scribble lens' },

@@ -5,17 +5,11 @@
 
 export type Theme = 'light' | 'dark';
 
-/** The colours that are offered, in the order in which they are shown. The first one is the honey of the brand, which the stylesheet holds already. */
-export const ACCENT_PRESET_IDS = [
-  'honey',
-  'coral',
-  'violet',
-  'cyan',
-  'blue',
-  'green',
-  'pink',
-  'graphite',
-] as const;
+/**
+ * The colours that are offered, in the order in which they are shown. The first one is the sky of the brand, which the stylesheet holds already. The honey that can be chosen is `amber`: `honey` was the
+ * default until 2 January 2027 and is in every file of settings of that time, so it is not an id any more and such a file begins with the sky.
+ */
+export const ACCENT_PRESET_IDS = ['sky', 'deep-sky', 'amber', 'teal', 'green', 'graphite'] as const;
 
 export type AccentPresetId = (typeof ACCENT_PRESET_IDS)[number];
 
@@ -27,20 +21,18 @@ export type AccentChoice = (typeof ACCENT_CHOICES)[number];
 export const ACCENT_PRESETS: {
   readonly [Id in AccentPresetId]: { readonly label: string; readonly hex: string };
 } = {
-  honey: { label: 'Honey', hex: '#ffb300' },
-  coral: { label: 'Coral', hex: '#ff5a5f' },
-  violet: { label: 'Violet', hex: '#7c4dff' },
-  cyan: { label: 'Cyan', hex: '#00bcd4' },
-  blue: { label: 'Blue', hex: '#3b82f6' },
+  sky: { label: 'Sky', hex: '#5bb8ff' },
+  'deep-sky': { label: 'Deep sky', hex: '#2a74d9' },
+  amber: { label: 'Honey', hex: '#ffc94d' },
+  teal: { label: 'Teal', hex: '#14b8a6' },
   green: { label: 'Green', hex: '#2ea96b' },
-  pink: { label: 'Pink', hex: '#f0509c' },
   graphite: { label: 'Graphite', hex: '#8a94a6' },
 };
 
-export const DEFAULT_ACCENT: AccentPresetId = 'honey';
-export const DEFAULT_ACCENT_HEX = ACCENT_PRESETS.honey.hex;
+export const DEFAULT_ACCENT: AccentPresetId = 'sky';
+export const DEFAULT_ACCENT_HEX = ACCENT_PRESETS.sky.hex;
 /** Where the colour that the user types begins. */
-export const DEFAULT_CUSTOM_ACCENT = ACCENT_PRESETS.blue.hex;
+export const DEFAULT_CUSTOM_ACCENT = ACCENT_PRESETS['deep-sky'].hex;
 
 /** The form in which a colour is kept: six lower-case hex digits after a number sign. */
 export const HEX_COLOUR = /^#[0-9a-f]{6}$/;
@@ -54,7 +46,7 @@ export function normalizeHex(text: string): string | null {
   return `#${full}`;
 }
 
-/** The base colour of a choice. A custom colour that is not a colour is the honey of the brand: nothing that is kept can be taken for another. */
+/** The base colour of a choice. A custom colour that is not a colour is the sky of the brand: nothing that is kept can be taken for another. */
 export function accentHex(choice: AccentChoice, custom: string): string {
   if (choice !== 'custom') return ACCENT_PRESETS[choice].hex;
   return normalizeHex(custom) ?? DEFAULT_ACCENT_HEX;
@@ -139,23 +131,23 @@ function fromHsl({ hue, saturation, lightness }: Hsl): Rgb {
   return [(r + base) * 255, (g + base) * 255, (b + base) * 255];
 }
 
-/** The solid surfaces that the interface draws text on (`--bk-surface-solid` of the tokens; a test keeps the two in step). */
-export const SURFACES: Readonly<Record<Theme, string>> = { dark: '#1b1b21', light: '#fafafc' };
+/** The solid surfaces that the interface draws text on (`--bk-surface-solid` of the tokens; a test keeps the two in step): Night, and Frost. */
+export const SURFACES: Readonly<Record<Theme, string>> = { dark: '#0b1426', light: '#eaf2ff' };
 
 /**
- * The lightest (dark theme) and the darkest (light theme) background that text of the accent is drawn on besides the surface itself: the hover of a raised control (white at 10 percent) and a sunken
- * one (dark at 6 percent). They are what `--bk-surface-raised-hover` and `--bk-surface-sunken` of the tokens are, on the solid surface; a test keeps them in step.
+ * The lightest (dark theme) and the darkest (light theme) background that text of the accent is drawn on besides the surface itself: the hover of a raised control (pale blue at 13 percent) and a sunken
+ * one (Night at 6 percent). They are what `--bk-surface-raised-hover` and `--bk-surface-sunken` of the tokens are, on the solid surface; a test keeps them in step.
  */
 export const HARDEST_BACKGROUNDS: Readonly<Record<Theme, { colour: string; alpha: number }>> = {
-  dark: { colour: '#ffffff', alpha: 0.1 },
-  light: { colour: '#14141e', alpha: 0.06 },
+  dark: { colour: '#96c3ff', alpha: 0.13 },
+  light: { colour: '#0b1426', alpha: 0.06 },
 };
 
 /** The strongest tint of the accent that text of the accent is drawn on (`bg-accent/15`). */
 export const STRONGEST_TINT = 0.15;
 
-/** The text on a fill of the accent: white or this, whichever holds more. */
-export const ACCENT_INK = '#111114';
+/** The text on a fill of the accent: white or this (Night), whichever holds more. */
+export const ACCENT_INK = '#0b1426';
 
 /** The least contrast of the fill of the accent with the surface that it is drawn on: it is what shows a switch that is on or a bar that is full, which no word says. */
 export const FILL_CONTRAST = 3;
@@ -186,7 +178,7 @@ export const ACCENT_PROPERTIES: Readonly<Record<keyof AccentTokens, string>> = {
   knob: '--bk-accent-knob',
 };
 
-/** The least contrast of the white knob of a switch with the fill of a switch that is on: what white has on the honey of the brand, which is the least that a switch has had. */
+/** The least contrast of the white knob of a switch with the fill of a switch that is on: what white had on the honey (#ffb300) that the brand began with, which is the least that a switch has had. */
 export const KNOB_CONTRAST = 1.75;
 
 const STEP = 0.0025;
@@ -240,8 +232,8 @@ export function deriveAccent(base: string, theme: Theme): AccentTokens {
 }
 
 /**
- * The tokens to put on a window for a base colour and a theme, or null when the stylesheet already holds them: the honey of the brand is what the tokens are written with, and a window that has it is left as it is,
- * so that nobody who never chose a colour sees a change.
+ * The tokens to put on a window for a base colour and a theme, or null when the stylesheet already holds them: the sky of the brand is what the tokens are written with (Sky in the dark theme, Deep sky in
+ * the light one), and a window that has it is left as it is.
  */
 export function accentTokens(hex: string, theme: Theme): AccentTokens | null {
   const base = normalizeHex(hex);

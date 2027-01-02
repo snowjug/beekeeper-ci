@@ -2,6 +2,7 @@
 //! microphone above all, is off here within a second or two.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 use tauri::{AppHandle, Manager};
@@ -9,6 +10,13 @@ use tauri::{AppHandle, Manager};
 use crate::shell;
 
 const LOOK: Duration = Duration::from_secs(1);
+
+static LOCKED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the screen was locked at the last look.
+pub fn locked() -> bool {
+    LOCKED.load(Ordering::Relaxed)
+}
 
 fn stamp(file: &Path) -> Option<(SystemTime, u64)> {
     let meta = std::fs::metadata(file).ok()?;
@@ -25,14 +33,16 @@ pub fn run(app: AppHandle, file: PathBuf) {
             let mut unlocked = false;
             loop {
                 std::thread::sleep(LOOK);
-                // A locked screen hides the bar, which ends what listens and what is said, as in the Electron app.
+                // A locked screen hides the bar, which ends what listens and what is said, as in the Electron app; the
+                // wake word waits for the unlock.
                 #[cfg(windows)]
-                if beekeeper_platform::screen_locked() {
-                    if unlocked && shell::visible(&app) {
+                {
+                    let locked = beekeeper_platform::screen_locked();
+                    unlocked |= !locked;
+                    LOCKED.store(locked && unlocked, Ordering::Relaxed);
+                    if locked && unlocked && shell::visible(&app) {
                         shell::on_main(&app, shell::hide_now);
                     }
-                } else {
-                    unlocked = true;
                 }
                 let now = stamp(&file);
                 if seen == Some(now) {

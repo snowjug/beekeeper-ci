@@ -17,6 +17,9 @@ export const STORED_SETTINGS: unknown[] = [
     extra: 1,
   },
   { general: { theme: 'purple', accent: 'nope', accentCustom: 'red', units: 'imperial' } },
+  // the old default of the accent (and the colours that went with it) begins with the sky; a colour that was typed stays
+  { general: { theme: 'light', accent: 'honey', accentCustom: '#7C4DFF' } },
+  { general: { accent: 'violet', units: 'imperial' } },
   { general: { weatherLocation: { city: 'x'.repeat(81) }, units: 'imperial' } },
   { hotkeys: { assistant: 'not a shortcut', capture: 'Alt+Shift+9' } },
   { hotkeys: { assistant: 'Ctrl+Alt+B', unknown: true } },

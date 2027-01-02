@@ -3,6 +3,7 @@ import { shortfalls } from './support';
 import {
   accentTokens,
   contrastRatio,
+  DEFAULT_ACCENT_HEX,
   deriveAccent,
   HARDEST_BACKGROUNDS,
   inkOn,
@@ -101,7 +102,10 @@ property(
     const typed = random.chance() ? base.toUpperCase() : base.slice(1);
     expectSame(deriveAccent(base, 'dark'), deriveAccent(normalizeHex(typed) ?? '', 'dark'));
     expectSame(deriveAccent(base, 'light'), deriveAccent(normalizeHex(typed) ?? '', 'light'));
-    expectSame(accentTokens(typed, 'dark'), base === '#ffb300' ? null : deriveAccent(base, 'dark'));
+    expectSame(
+      accentTokens(typed, 'dark'),
+      base === DEFAULT_ACCENT_HEX ? null : deriveAccent(base, 'dark'),
+    );
   },
 );
 
@@ -147,7 +151,7 @@ property(
   'the full colour of the text holds on a mark of any accent, in both themes: it is the colour of a marked word of a search (`bg-accent/25`)',
   (random) => {
     const base = hexOf(random);
-    const text = { dark: '#f5f5f7', light: '#1b1b1f' } as const;
+    const text = { dark: '#eaf2ff', light: '#0b1426' } as const;
     for (const theme of THEMES) {
       const mark = paintedOver(deriveAccent(base, theme).accent, 0.25, SURFACES[theme]);
       const ratio = contrastRatio(text[theme], mark);

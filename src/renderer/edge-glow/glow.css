@@ -59,19 +59,17 @@ body {
 }
 
 .aura .spin {
-  /* Amber only ever meets orange and pink: with green or cyan it would turn olive. */
+  /* Honey: Beekeeper hears you. One arc of sky, met through frost so that the two never mix into olive. (The page has no tokens.css.) */
   background: conic-gradient(
-    #ffb300,
-    #ff6f3c,
-    #ff4f9a,
-    #9b5cff,
-    #4f7cff,
-    #00c2d8,
-    #4f7cff,
-    #9b5cff,
-    #ff4f9a,
-    #ff6f3c,
-    #ffb300
+    #ffc94d,
+    #ffe7a8,
+    #ffc94d,
+    #ffe7a8,
+    #eaf2ff,
+    #5bb8ff,
+    #eaf2ff,
+    #ffe7a8,
+    #ffc94d
   );
 }
 

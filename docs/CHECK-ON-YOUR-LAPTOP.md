@@ -17,7 +17,6 @@ line names its row in `native/NOTCH-PARITY.md`.
 - (T54) Open the mixer (the round button on that tile): every output is listed; clicking one moves the sound there.
 - (T55) In the mixer, drag the microphone slider and press the icon at its left: level and mute follow.
 - (T56) Play sound in two apps: both are in the mixer; their bars change their volume, their icons mute them.
-- (T58) Plug headphones in: the notch shows them within a few seconds.
 - (T59) Click the Mic tile: the microphone mutes and the pill says "Microphone muted".
 - (T83) Play music: the five small bars move with it.
 - (T116) Let a timer end: you hear it ring until you open the notch.
@@ -30,9 +29,23 @@ line names its row in `native/NOTCH-PARITY.md`.
 
 ## Screen
 
+- (T49) In Settings, Notch, choose brightness instead of the microphone: dragging or scrolling over it dims your screen.
 - (T50) In Settings, Notch, choose brightness for the second slider: dragging it dims your screen.
 - (T63) Click Snip: Windows' snipping tool opens.
 - (G66) After playing a full screen game, look at the notch: there is no black box around it.
 - (B4) With a second screen at another scale, choose it in Settings, Notch: the notch sits at its top centre and clicks
   land where you see them.
 - (B18) Say "Hey Beekeeper": the glass round the screen appears at once and moves smoothly while you talk.
+
+## Voice
+
+Keys for Groq and Gemini, where you have them, are in Settings, AI.
+
+- (B13) Say "Hey Beekeeper", then "search for the Taj Mahal" and other names and places in your own accent, English,
+  Hindi or Hinglish: Google opens with the words you said.
+- (B14) Say "Hey Beekeeper" and ask a question: it answers aloud within a second or two. Talk over it: it stops and
+  listens.
+- (B20) Go on asking without the wake word, with a pause between questions, and switch to another window by voice: it
+  stays. Say "ok done" or "bye": the bar goes.
+- (B21) With a Gemini key, the question after the wake word is answered in Gemini's voice; ask it to open Notepad and to
+  search for something. With "Keep questions on this PC" on, it answers on this PC instead.

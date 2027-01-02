@@ -95,6 +95,7 @@ export const cardActionSchema = z.discriminatedUnion('type', [
 export const SETTINGS_PAGES = [
   'dashboard',
   'general',
+  'appearance',
   'notch',
   'voice',
   'hotkeys',

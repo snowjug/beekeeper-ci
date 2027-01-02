@@ -285,6 +285,10 @@ pub fn send(app: &AppHandle, label: &str, channel: &str, payload: Value) {
 }
 
 pub fn page_ready(app: &AppHandle, label: &str) {
+    // A bar's page that loaded again knows nothing of a conversation: none goes on unheard.
+    if label == ASSISTANT {
+        live::stop(app, &Value::Null);
+    }
     let shell = app.state::<Shell>();
     let waiting = {
         let mut pages = lock(&shell.pages);

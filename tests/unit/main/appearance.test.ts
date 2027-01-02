@@ -77,9 +77,9 @@ describe('how the interface looks, as the windows are told', () => {
     ['not a colour', 'red'],
     ['empty', ''],
     ['more than a colour', '#ffb300; background: url(x)'],
-  ])('sends the honey of the brand, and never what is not a colour (%s)', (_what, accent) => {
+  ])('sends the sky of the brand, and never what is not a colour (%s)', (_what, accent) => {
     const { appearance } = world({ accent });
-    expect(appearance.current().accent).toBe('#ffb300');
+    expect(appearance.current().accent).toBe('#5bb8ff');
   });
 
   it('writes a colour that was typed in the form that is kept', () => {
@@ -125,9 +125,9 @@ function wired() {
 }
 
 describe('the look as the app wires it', () => {
-  it('is the honey of the brand for a fresh install, and tells nothing until something changes', () => {
+  it('is the sky of the brand for a fresh install, and tells nothing until something changes', () => {
     const { appearance, sent } = wired();
-    expect(appearance.current()).toEqual({ theme: 'dark', accent: '#ffb300', seq: 1 });
+    expect(appearance.current()).toEqual({ theme: 'dark', accent: '#5bb8ff', seq: 1 });
     expect(sent).toEqual([]);
   });
 
@@ -137,13 +137,13 @@ describe('the look as the app wires it', () => {
     change({ accent: 'custom', accentCustom: '#12ab34' });
     change({ accentCustom: '#aa0000' });
     change({ units: 'imperial' });
-    change({ accent: 'honey' });
+    change({ accent: 'amber' });
     expect(sent.map((event) => event.channel)).toEqual(Array(4).fill('theme:changed'));
     expect(sent.map((event) => event.look.accent)).toEqual([
       '#2ea96b',
       '#12ab34',
       '#aa0000',
-      '#ffb300',
+      '#ffc94d',
     ]);
     expect(sent.map((event) => event.look.seq)).toEqual([2, 3, 4, 5]);
   });
@@ -156,9 +156,9 @@ describe('the look as the app wires it', () => {
 
   it('tells the windows of the scheme when the PC changes it, with the accent that was chosen', () => {
     const { sent, change, scheme } = wired();
-    change({ accent: 'violet' });
+    change({ accent: 'deep-sky' });
     scheme(false);
-    expect(sent.at(-1)?.look).toEqual({ theme: 'light', accent: '#7c4dff', seq: 3 });
+    expect(sent.at(-1)?.look).toEqual({ theme: 'light', accent: '#2a74d9', seq: 3 });
     scheme(false);
     expect(sent).toHaveLength(2);
   });

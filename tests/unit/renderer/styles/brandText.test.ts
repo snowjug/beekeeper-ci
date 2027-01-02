@@ -1,70 +1,68 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { colourOf, DARK, INDEX, LIGHT, ROOT } from './tokens';
+import { contrastRatio } from '@shared/appearance/accent';
+import { colourOf, DARK, INDEX, LIGHT } from './tokens';
 
-const channels = (hex: string): [number, number, number] => {
-  const n = Number.parseInt(hex.slice(1), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-};
-
-const luminance = (rgb: readonly number[]): number => {
-  const [r = 0, g = 0, b = 0] = rgb.map((channel) => {
-    const c = channel / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
-
-const contrast = (one: readonly number[], other: readonly number[]): number => {
-  const [high, low] = [luminance(one), luminance(other)].sort((a, b) => b - a);
-  return ((high ?? 0) + 0.05) / ((low ?? 0) + 0.05);
-};
-
-/** The least contrast, with a surface, of any colour along the gradient of the stops: it is drawn from one stop to the next. */
-function leastContrast(stops: readonly string[], surface: string): number {
-  let least = Infinity;
-  for (let at = 0; at < stops.length - 1; at += 1) {
-    const from = channels(stops[at] ?? '#000000');
-    const to = channels(stops[at + 1] ?? '#000000');
-    for (let step = 0; step <= 20; step += 1) {
-      const mixed = from.map(
-        (channel, index) => channel + ((to[index] ?? 0) - channel) * (step / 20),
-      );
-      least = Math.min(least, contrast(mixed.map(Math.round), channels(surface)));
-    }
-  }
-  return least;
-}
-
-const STOPS = [1, 2, 3, 4].map((n) => `--bk-brand-text-${String(n)}`);
-
-// c-ui 092516 F2 (P1): the gradient of the brand was the colour of text in both themes, and its bright stops hold 1.8:1 (honey) and 2.3:1 (cyan) on a light surface: the result of the calculator was 2.16:1 at its worst, below
-// the 3:1 of large text, and the About title and the headings of the tour are written with it too.
-describe('the gradient of the brand as the colour of text', () => {
-  it('holds AA on the solid surface of the light theme along its whole run', () => {
-    const stops = STOPS.map((name) => colourOf(LIGHT, name));
-    const surface = colourOf(LIGHT, '--bk-surface-solid');
-    expect(leastContrast(stops, surface)).toBeGreaterThanOrEqual(4.5);
-  });
-
-  it('holds the 3:1 of large text, which is all that it is written for, on the solid surface of the dark theme', () => {
-    const stops = STOPS.map((name) => colourOf(DARK, name));
-    const surface = colourOf(DARK, '--bk-surface-solid');
-    expect(leastContrast(stops, surface)).toBeGreaterThanOrEqual(3);
-  });
-
-  it('is not the bright stops of the brand on a light surface: they are what the light theme leaves behind', () => {
-    const bright = ['--bk-honey', '--bk-coral', '--bk-violet', '--bk-cyan'].map((name) =>
-      colourOf(ROOT, name),
+// c-ui 092516 F2 (P1): the colour of the brand is the colour of text (the result of the calculator, the About title and the headings of the tour), and a bright colour of it could not be read on a light surface.
+describe('the colour of the brand as the colour of text', () => {
+  it.each([
+    ['dark', DARK],
+    ['light', LIGHT],
+  ])('holds AA on the solid surface of the %s theme', (_name, theme) => {
+    const ratio = contrastRatio(
+      colourOf(theme, '--bk-brand-text'),
+      colourOf(theme, '--bk-surface-solid'),
     );
-    const surface = colourOf(LIGHT, '--bk-surface-solid');
-    expect(leastContrast(bright, surface)).toBeLessThan(3);
-    expect(STOPS.map((name) => colourOf(LIGHT, name))).not.toEqual(bright);
+    expect(ratio).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('is what the text of the brand is painted with, and not the brand colours themselves', () => {
+  it('is one solid colour, never a gradient', () => {
     const start = INDEX.indexOf('.bk-brand-text {');
     const painted = INDEX.slice(start, INDEX.indexOf('}', start));
-    for (const name of STOPS) expect(painted).toContain(`var(${name})`);
-    expect(painted).not.toMatch(/var\(--bk-(honey|coral|violet|cyan)\)/);
+    expect(painted).toContain('color: var(--bk-brand-text);');
+    expect(painted).not.toMatch(/gradient|transparent/);
+  });
+});
+
+/** Violet, purple, magenta and pink: a hue from 245 to 345 degrees of a colour that has one. */
+function isPurpleOrPink([r, g, b]: readonly number[]): boolean {
+  const [x = 0, y = 0, z = 0] = [r, g, b].map((channel) => (channel ?? 0) / 255);
+  const high = Math.max(x, y, z);
+  const spread = high - Math.min(x, y, z);
+  const lightness = high - spread / 2;
+  if (spread === 0 || lightness < 0.08 || lightness > 0.95) return false;
+  if (spread / (1 - Math.abs(2 * lightness - 1)) <= 0.18) return false;
+  const sector =
+    high === x
+      ? ((y - z) / spread + 6) % 6
+      : high === y
+        ? (z - x) / spread + 2
+        : (x - y) / spread + 4;
+  return sector * 60 >= 245 && sector * 60 <= 345;
+}
+
+// The owner's word of 2 January: no purple or pink anywhere.
+describe('the palette of the interface', () => {
+  it('has no purple or pink in a colour that is written out in the sources of the windows', () => {
+    const found: string[] = [];
+    for (const root of ['src/renderer', 'src/shared']) {
+      for (const name of readdirSync(root, { recursive: true }) as string[]) {
+        if (!/\.(css|tsx?)$/.test(name)) continue;
+        const text = readFileSync(join(root, name), 'utf8');
+        for (const [written, hex] of text.matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})(?![0-9a-z_])/gi)) {
+          const digits = (hex ?? '').length === 3 ? [...(hex ?? '')].map((d) => d + d) : null;
+          const full = digits?.join('') ?? hex ?? '';
+          const channels = [0, 2, 4].map((at) => Number.parseInt(full.slice(at, at + 2), 16));
+          if (isPurpleOrPink(channels)) found.push(`${name}: ${written}`);
+        }
+        for (const [written, ...channels] of text.matchAll(
+          /rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)/g,
+        )) {
+          if (isPurpleOrPink(channels.map(Number))) found.push(`${name}: ${written})`);
+        }
+      }
+    }
+    expect(found).toEqual([]);
   });
 });

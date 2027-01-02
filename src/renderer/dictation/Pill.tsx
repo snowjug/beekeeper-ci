@@ -37,7 +37,7 @@ function Lead({ phase, levelRef, hint, onFinish }: LeadProps) {
           aria-label="Finish dictation"
           title={hint}
           onClick={onFinish}
-          className={`${base} border border-accent bg-raised transition-colors duration-[var(--bk-dur-fast)] hover:bg-raised-hover`}
+          className={`${base} bg-honey transition-[filter] duration-[var(--bk-dur-fast)] hover:brightness-105 [&_rect]:fill-honey-ink`}
         >
           <Orb state="listening" size={28} levelRef={levelRef} decorative />
         </button>

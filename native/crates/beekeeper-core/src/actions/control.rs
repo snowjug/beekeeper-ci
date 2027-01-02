@@ -98,6 +98,7 @@ fn switch_to(name: &str, slots: &Value, run: &Run) -> Outcome {
     Outcome {
         cards: vec![run.status("success", "app", &target.name, None)],
         close_now: true,
+        aside: true,
         ..Outcome::default()
     }
 }

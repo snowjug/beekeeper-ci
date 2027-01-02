@@ -63,8 +63,8 @@ function TapPulse() {
       className="pointer-events-none absolute"
       style={{ left: point.x - 28, top: point.y - 28, width: 56, height: 56 }}
     >
-      <div className="bk-tap-pulse absolute inset-0 rounded-full border-2 border-honey" />
-      <div className="absolute inset-[18px] rounded-full bg-honey/80 shadow-[0_0_18px_6px_rgba(255,179,0,0.55)]" />
+      <div className="bk-tap-pulse absolute inset-0 rounded-full border-2 border-accent" />
+      <div className="absolute inset-[18px] rounded-full bg-accent/80 shadow-[0_0_18px_6px_color-mix(in_srgb,var(--bk-accent)_55%,transparent)]" />
     </div>
   );
 }

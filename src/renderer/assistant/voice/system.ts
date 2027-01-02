@@ -729,7 +729,9 @@ export function createVoiceSystem({
     }
     // Noise and the lines of videos are no request; the answer to a question is judged by the recognizer itself.
     const answering = (route !== null && route.epoch === session.epoch) || session.answers.command;
-    const text = !answering && isJunkRequest(heard) ? '' : heard;
+    // A conversation that stays is ended by "bye", which is taken for noise elsewhere.
+    const ends = loop.stays && isGoodbye(heard);
+    const text = !answering && !ends && isJunkRequest(heard) ? '' : heard;
     if (text.trim().length > 0) store.getState().setTranscript({ partial: '', final: text });
     dispatch({ type: 'heard', epoch: session.epoch, text, now: Date.now() });
     // Sending cleared the notice: what the reading said of itself stays with the answer.
@@ -770,7 +772,11 @@ export function createVoiceSystem({
       let got = await (mayGoLive() ? submit(text, superseded, true) : submit(text, superseded));
       // A question of a wake word's conversation goes on as a live conversation; else it is asked as ever.
       if (got.live) {
-        if (superseded() || (await goLive(text))) return;
+        if (superseded()) return;
+        const went = await goLive(text);
+        // Stopped by Esc or by the app, and no capture of its own came: the loop is over.
+        if (went === 'stopped' && !superseded()) dispatch({ type: 'stop' });
+        if (went !== 'refused') return;
         got = await submit(text, superseded);
       }
       ({ speech, more } = got);
@@ -801,9 +807,9 @@ export function createVoiceSystem({
     loop.mode === 'conversation' &&
     loop.stays === true;
 
-  /** The conversation goes on as a live one, `first` its first turn. False when there is none: the words are to be asked. */
-  const goLive = async (first: string): Promise<boolean> => {
-    if (live === undefined) return false;
+  /** The conversation goes on as a live one, `first` its first turn. With none, `refused`: the words are to be asked. */
+  const goLive = async (first: string): Promise<'live' | 'stopped' | 'refused'> => {
+    if (live === undefined) return 'refused';
     wakeLive = true;
     const device = store.getState().settings?.voice.micDeviceId ?? 'default';
     const outcome = await live.start(device, first);
@@ -811,12 +817,13 @@ export function createVoiceSystem({
       // The live one listens from here on; the bar stays up.
       dispatch({ type: 'stop' });
       hold?.(true);
-      return true;
+      return 'live';
     }
     wakeLive = false;
-    liveRefused = true;
     // Stopped (Esc, the hotkey) or the bar gone: there is nothing left to ask.
-    return outcome.reason === 'stopped' || outcome.reason === 'hidden';
+    if (outcome.reason === 'stopped' || outcome.reason === 'hidden') return 'stopped';
+    liveRefused = true;
+    return 'refused';
   };
 
   /** The words go to the question that the capture was for, and the loop is over: there is nothing to say of them. */

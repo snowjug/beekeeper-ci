@@ -2031,8 +2031,8 @@ Open Settings > Hive (between Workflows and Privacy) and keep it open beside the
 8. Ask a task a question that makes it ask you one (`open a file for me`, with a name that it has to ask for): under **Right now** the step says "Asked you a question" and not the question, which the card
    in the bar has. Close Settings and open it again while a task runs: the page shows the task at once. Quit Beekeeper and start it again: the table is empty (it is kept in memory only; there is no file in
    `%APPDATA%\Beekeeper` for it).
-9. (Long words, and the keyboard.) Make a bee of your own with a name of 24 letters and no space (`Abcdefghijklmnopqrstuvwx`), and in light mode (Settings > General > Theme) run a task that hands it a part: under
-   **Right now** its cell shows the whole name broken over two lines, with the mark in front of it, and the cells next to it are not covered. Press Tab through the cells: the ring of the focus is violet, as everywhere in
+9. (Long words, and the keyboard.) Make a bee of your own with a name of 24 letters and no space (`Abcdefghijklmnopqrstuvwx`), and in light mode (Settings > Appearance > Theme) run a task that hands it a part: under
+   **Right now** its cell shows the whole name broken over two lines, with the mark in front of it, and the cells next to it are not covered. Press Tab through the cells: the ring of the focus is blue, as everywhere in
    Beekeeper, and can be seen on the light card (it was amber, which can hardly be seen). Settings > Privacy open in one window of Settings while a task ends in the bar: **Clear history** is on at once (with **Save
    conversation history** off it says "and 1 ended task that Settings > Hive lists"), without leaving the page.
 
@@ -3625,16 +3625,16 @@ written. There is nothing for `npm run verify:windows` to check: it is what is o
 
 Set-up: the packaged app on a Windows 11 PC, with the theme **System** at first. Nothing of this was run on Windows when it was written. There is nothing for `npm run verify:windows` to check: it is all what is on the screen.
 
-1. Nothing changes until you choose. A fresh install is honey, as before: Settings, the bar, the switches and the buttons look as they did.
-2. Choosing. In Settings > General > Appearance, **Accent color**, choose **Green**: the switches, the chosen segment, the links, the ring of the focus (Tab through the page) and the buttons of Settings turn green at once; open the bar: the
-   same green. Choose **Honey** again: everything is as at first. Arrow keys move through the colors, and Narrator says each name and which one is chosen.
+1. Nothing changes until you choose. A fresh install is blue (Sky in the dark theme, Deep sky in the light one): Settings, the bar, the switches and the buttons.
+2. Choosing. In Settings > Appearance, **Accent color**, choose **Green**: the switches, the chosen segment, the links, the ring of the focus (Tab through the page) and the buttons of Settings turn green at once; open the bar: the
+   same green. Choose **Sky** again: everything is as at first. Arrow keys move through the colors, and Narrator says each name and which one is chosen.
 3. Your own color. Choose **Custom**, type `#ff00aa` and press Tab: every window follows. Type `blue`: the field says what to type and nothing changes. Type `#fff`: it is written as `#ffffff`. With Theme **Dark** the switches that are on are
    white with a dark knob and the buttons have dark text; with Theme **Light** the color is darkened to a grey that shows on the white page, with a white knob and dark text. Nothing is lost in white in either.
 4. Both themes. With a color chosen, switch Theme to Light and Dark (and set System and change the scheme of Windows): the shades change and the text stays readable in both (check a selected button, a link, a switch and the battery card).
-5. Warnings stay amber. With Blue chosen, turn on **Read-only mode** in Settings > Guardian and say `snap this window left`: the card that says that read-only mode is on is amber with a lock, not blue.
+5. Warnings stay orange. With Green chosen, turn on **Read-only mode** in Settings > Guardian and say `snap this window left`: the card that says that read-only mode is on is orange with a lock, not green.
 6. The other windows. Capture Studio (Alt+Shift+S), Circle to Search (Alt+Shift+C), the welcome tour (Settings > General > Replay) and a pinned screenshot use the chosen color; change the color with a pin open and
-   with a screenshot under way: the pin follows. In dictation (Alt+Shift+D) the language badge (shown when a language is chosen) and the ring around the microphone use it; the orb and the wave keep Beekeeper's own colors, as in the bar.
-7. Over a restart. Quit and start again: the color is the one that you chose (a window that is made on demand may show honey for a moment before it is told the color: write down if you see it).
+   with a screenshot under way: the pin follows. In dictation (Alt+Shift+D) the language badge (shown when a language is chosen) uses it; the microphone is honey while it listens, and the orb and the wave keep Beekeeper's own colors, as in the bar.
+7. Over a restart. Quit and start again: the color is the one that you chose (a window that is made on demand may show blue for a moment before it is told the color: write down if you see it).
 8. High contrast. Turn on a Windows contrast theme: the names of the colors and the check mark of the chosen one can be seen in Settings.
 
 ## HiveGuardian: action previews and rollback

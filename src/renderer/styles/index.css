@@ -5,10 +5,17 @@
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
 @theme inline {
-  --color-honey: #ffb300;
-  --color-coral: #ff5a5f;
-  --color-violet: #7c4dff;
-  --color-cyan: #00bcd4;
+  --color-night: var(--bk-night);
+  --color-deep-sky: var(--bk-deep-sky);
+  --color-sky: var(--bk-sky);
+  --color-frost: var(--bk-frost);
+  --color-honey: var(--bk-honey);
+  --color-honey-pale: var(--bk-honey-pale);
+  --color-honey-ink: var(--bk-honey-ink);
+  --color-honey-text: var(--bk-honey-text);
+  --color-honey-strong: var(--bk-honey-strong);
+  --color-rail: var(--bk-rail);
+  --color-rail-active: var(--bk-rail-active);
 
   --color-surface: var(--bk-surface);
   --color-surface-solid: var(--bk-surface-solid);
@@ -74,7 +81,7 @@
   }
 
   ::selection {
-    background: color-mix(in srgb, var(--bk-honey) 45%, transparent);
+    background: color-mix(in srgb, var(--bk-accent) 35%, transparent);
     color: var(--bk-text);
   }
 
@@ -133,27 +140,8 @@
     backdrop-filter: blur(18px) saturate(1.3);
   }
 
-  .bk-brand-gradient {
-    background: linear-gradient(
-      100deg,
-      var(--bk-honey) 0%,
-      var(--bk-coral) 36%,
-      var(--bk-violet) 68%,
-      var(--bk-cyan) 100%
-    );
-  }
-
   .bk-brand-text {
-    background: linear-gradient(
-      100deg,
-      var(--bk-brand-text-1) 0%,
-      var(--bk-brand-text-2) 40%,
-      var(--bk-brand-text-3) 75%,
-      var(--bk-brand-text-4) 100%
-    );
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: var(--bk-brand-text);
   }
 }
 

@@ -15,6 +15,7 @@ mod files;
 mod focus;
 mod history;
 mod info;
+mod live_call;
 mod model;
 mod notch;
 mod notch_clipboard;
@@ -46,6 +47,7 @@ use confirm::Done;
 pub use confirm::{Confirmations, Pending, confirm, counted_down};
 pub use files::{files_allowed, tool_allowed};
 pub use history::{HistoryBook, Row, summarize};
+pub use live_call::live_call;
 pub use notes::{Note, NoteBook};
 pub use paste::Pasting;
 pub use platform::{
@@ -88,6 +90,8 @@ pub struct Outcome {
     pub auto_close_ms: Option<u32>,
     pub pin: bool,
     pub close_now: bool,
+    /// With `close_now`: the bar only gets out of the way of what was opened, and a conversation that stays goes on.
+    pub aside: bool,
     /// Remembered with the turn for a follow-up ("what about tomorrow?").
     pub context: Option<Value>,
     /// Worked out from text that keeps to this PC (off the screen, or an earlier answer that does): it goes to no model
@@ -122,6 +126,9 @@ impl Outcome {
         }
         if self.close_now {
             result.insert("closeNow".into(), json!(true));
+            if self.aside {
+                result.insert("aside".into(), json!(true));
+            }
         }
         Value::Object(result)
     }
@@ -647,6 +654,12 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
             (None, None) => answer(read, intent.as_ref(), &run),
         }
     };
+    // The live conversation takes the words: nothing of this request is kept.
+    if taken_live {
+        let mut result = outcome.into_submit_result(&(machine.new_id)());
+        result["live"] = true.into();
+        return Ok(result);
+    }
     if chosen.is_some() {
         intent = chosen;
     }
@@ -713,11 +726,7 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
             history.add(request, row);
         }
     }
-    let mut result = outcome.into_submit_result(&(machine.new_id)());
-    if taken_live {
-        result["live"] = true.into();
-    }
-    Ok(result)
+    Ok(outcome.into_submit_result(&(machine.new_id)()))
 }
 
 /// A saved workflow run from its Settings page with the values given: as its phrase runs it (Guardian for each step,

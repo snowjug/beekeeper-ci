@@ -63,6 +63,8 @@ pub type Judge<'a> = dyn Fn(&str) -> (Pace, bool) + 'a;
 const FLUSH_AFTER_MS: u32 = 60;
 /// A dictation's phrases end at a longer pause.
 const PHRASE_FLUSH_AFTER_MS: u32 = 300;
+/// A search goes on across a stop's short silence ("banana | bread"): a flush there only means reading it all again.
+const SEARCH_FLUSH_AFTER_MS: u32 = 150;
 /// Longer than the recogniser's chunk and its delay: 1.8 s still lost a last word at some places in the first second.
 const FLUSH_MS: u32 = 2000;
 /// Speech this long after a flush is going on: the utterance is read again without the silence, which garbles it.
@@ -82,6 +84,8 @@ const LONG_MS: u32 = 5000;
 const LONG_QUIET_MS: u32 = 1000;
 const PHRASE_QUIET_MS: u32 = 500;
 const NO_SPEECH_MS: u32 = 8000;
+/// With nothing made of what was said by then, the listening still waits for a pause this long.
+const NO_SPEECH_PAUSE_MS: u32 = 700;
 const LONGEST_MS: u32 = 15_000;
 const LONGEST_HELD_MS: u32 = 60_000;
 
@@ -435,6 +439,13 @@ fn compared(words: &[String]) -> Vec<String> {
     words.iter().enumerate().filter_map(word).collect()
 }
 
+/// Words so far that ask for a web search and still wait for what to search for.
+fn searching(words: &str) -> bool {
+    words.split_whitespace().next().is_some_and(|first| {
+        first.eq_ignore_ascii_case("search") || first.eq_ignore_ascii_case("google")
+    })
+}
+
 /// Whether `other` may be `word` heard better: they begin the same.
 fn alike(word: &str, other: &str) -> bool {
     let long = |word: &str| word.chars().count() >= 4;
@@ -681,6 +692,11 @@ impl<R: Streaming> Listening<R> {
 
         let flush_after = match self.mode {
             Mode::Dictation => PHRASE_FLUSH_AFTER_MS,
+            _ if self.judged.1 == Pace::Search
+                || (self.judged.1 == Pace::Unfinished && searching(&self.words)) =>
+            {
+                SEARCH_FLUSH_AFTER_MS
+            }
             _ => FLUSH_AFTER_MS,
         };
         // Push-to-talk is ended by its key, not by a pause.
@@ -877,7 +893,7 @@ impl<R: Streaming> Listening<R> {
                 let quiet_enough = self.flushed && quiet >= needed;
                 // Nobody spoke, or nothing was made of it, for as long as one waits to start.
                 let unheard = (!self.voice.spoke || self.words.is_empty())
-                    && quiet > 0
+                    && quiet >= NO_SPEECH_PAUSE_MS
                     && self.elapsed_ms >= NO_SPEECH_MS;
                 // A soft sound may be a quiet word: the end waits until it stops, and it is read then. Words that nothing
                 // more can follow are not held for it, only read again with it.
