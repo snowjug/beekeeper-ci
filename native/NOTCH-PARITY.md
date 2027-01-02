@@ -543,6 +543,12 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 - [ ] B3 · Lower idle CPU and faster to open than the original · owner: tools2 · measure both
 - [h] B4 · Right on mixed-DPI and several screens · owner: tools2 · check: with a second screen at another scale, choose it in Settings > Notch: the notch sits at its top centre and clicks land where you see them
 - [ ] B5 · Weak spots found in the original fixed · owner: all · list each in Notes
+- [ ] B12b · On "hey Beekeeper" or the shortcut, a soft, heavily blurred haze of colours along the sides of the whole screen, fading inwards without bands or steps: there within 100 ms, drifting slowly, swelling with his voice, fading out gently, 60 fps, click-through, never focused, nothing drawn when idle; replaces the edge glow · owner: tools2
+- [ ] B12c1 · A second start has the bar and the notch in place in under 2 s, never left 1×1 in a corner · owner: tools2
+- [ ] B12c2 · Little memory and almost no processor time when idle, the app with its WebView2 processes · owner: tools2
+- [ ] B12c3 · The resting pill can be seen over a dark maximised window, in screenshots too · owner: tools2
+- [ ] B12c4 · Settings opens in front of other windows and fits a screen 720 points high · owner: tools2
+- [ ] B12c5 · Notch settings survive an update (the settings keep their notch section) · owner: tools2
 
 ## Notes
 
