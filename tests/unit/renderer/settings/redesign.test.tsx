@@ -85,7 +85,9 @@ describe('Voice preview', () => {
   });
 });
 
-function status(over: Partial<Omit<LlmStatus, 'local'>> & { local?: Partial<LlmStatus['local']> }) {
+function status(
+  over: Partial<Omit<LlmStatus, 'local'>> & { local?: Partial<LlmStatus['local']> },
+): LlmStatus {
   const local = { state: 'ready' as const, receivedBytes: 0, totalBytes: 100, ...over.local };
   return {
     chosen: 'local',
