@@ -2082,7 +2082,7 @@ fn lists(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     notch.clipboard(Vec::new());
     leave();
     // The list is put away once the panel has folded, a moment after it counts as closed.
-    pause(900);
+    wait(4, |v| v.grown < 0.02);
     point(pill());
     let again = wait(4, |v| v.aperto);
     let list = look().notices;
