@@ -421,7 +421,8 @@ pub fn ipc(
             Value::Bool(true)
         }
         "speech:preload" => {
-            app.state::<Speech>().preload(&input, &shell.settings());
+            app.state::<Speech>()
+                .preload(&app, &input, &shell.settings());
             Value::Null
         }
         // Asked right before the page picks what hears: a bar that stayed open hears of new packs too.

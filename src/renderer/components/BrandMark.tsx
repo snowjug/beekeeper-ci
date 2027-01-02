@@ -1,7 +1,5 @@
+import smallMark from '../../../assets/brand/beekeeper-mark-small.svg';
 import icon256 from '../../../assets/icons/icon-256.png';
-import icon36 from '../../../assets/icons/icon-36.png';
-import icon48 from '../../../assets/icons/icon-48.png';
-import icon64 from '../../../assets/icons/icon-64.png';
 
 export interface BrandMarkProps {
   size?: number;
@@ -9,16 +7,14 @@ export interface BrandMarkProps {
   title?: string;
 }
 
-// Small marks use the compact drawing, with a file for each display scale up to 350 %.
-const SMALL = `${icon36} 1x, ${icon36} 2x, ${icon48} 2.5x, ${icon64} 3.5x`;
-
-/** The logo, from the same files as the shortcuts and the installer (scripts/gen-icons.mjs). */
+/**
+ * The logo, from the same sources as the shortcuts and the installer (scripts/gen-icons.mjs): up to
+ * 32 px the small mark, a vector that stays sharp at any display scale, and the full mark above.
+ */
 export function BrandMark({ size = 24, title }: BrandMarkProps) {
-  const small = size <= 32;
   return (
     <img
-      src={small ? icon64 : icon256}
-      srcSet={small ? SMALL : undefined}
+      src={size <= 32 ? smallMark : icon256}
       width={size}
       height={size}
       alt={title ?? ''}

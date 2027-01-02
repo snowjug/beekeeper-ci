@@ -529,7 +529,7 @@ Each phase has a "done when" you can check, in the [roadmap](docs/ROADMAP.md#bui
    allow 10-25 seconds - the installed app reaches the tray in about half a second).
 3. Run it. The builds are **not code signed**, so Windows SmartScreen may say "Windows protected your PC":
    click **More info → Run anyway**. You can compare the file with the release page first.
-4. Beekeeper lives in the tray (the bee in the honeycomb). The first-run tour helps you pick your language, allow the
+4. Beekeeper lives in the tray (its hexagon icon). The first-run tour helps you pick your language, allow the
    microphone and download the voice models: **Best** is the natural voice plus accurate recognition (about 500 MB), **Light**
    is the 40 MB offline model. Typing, Capture Studio and Circle to Search work without any of them, and the downloads can
    continue in the background.

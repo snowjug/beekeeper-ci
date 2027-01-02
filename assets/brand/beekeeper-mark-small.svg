@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Beekeeper (16-32 px)</title>
+  <defs>
+    <linearGradient id="b" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#4AA6FF"/>
+      <stop offset="1" stop-color="#12306C"/>
+    </linearGradient>
+  </defs>
+  <path d="M421 63 Q512 10 603 63 L867 215 Q958 268 958 373 L958 651 Q958 756 867 809 L603 961 Q512 1014 421 961 L157 809 Q66 756 66 651 L66 373 Q66 268 157 215 Z"
+        fill="url(#b)" stroke="#CFE9FF" stroke-width="44" stroke-linejoin="round"/>
+  <g fill="#FFCC45">
+    <rect x="216" y="372" width="136" height="280" rx="68"/>
+    <rect x="444" y="232" width="136" height="560" rx="68"/>
+    <rect x="672" y="372" width="136" height="280" rx="68"/>
+  </g>
+</svg>

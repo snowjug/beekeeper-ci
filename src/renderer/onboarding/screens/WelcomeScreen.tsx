@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { IconName } from '@renderer/components/Icon';
 import { Orb } from '@renderer/components/Orb';
 import type { OrbState } from '@renderer/components/orbMath';
+import '@renderer/components/wordmark.css';
 import { inNativeApp } from '@renderer/lib/nativeApp';
 import { spring } from '@renderer/motion/tokens';
 import { useReduceMotion } from '@renderer/motion/useMotionPrefs';
@@ -72,7 +73,7 @@ export function WelcomeScreen({ direction, intro }: WelcomeScreenProps) {
       hero={<HeroOrb intro={intro} />}
       title={
         <>
-          Meet <span className="bk-brand-text">Beekeeper</span>
+          Meet <span className="bk-wordmark">Beekeeper</span>
         </>
       }
       description={

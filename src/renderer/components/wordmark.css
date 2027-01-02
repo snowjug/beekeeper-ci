@@ -1,0 +1,19 @@
+/* The Beekeeper wordmark: Inter at weight 650 in one solid colour, Night on light and Frost on dark.
+   The face has a name of its own, so the rest of the interface keeps its fonts. */
+@font-face {
+  font-family: 'Beekeeper Wordmark';
+  src: url('../assets/fonts/Inter.ttf') format('truetype');
+  font-weight: 100 900;
+  font-display: block;
+}
+
+.bk-wordmark {
+  font-family: 'Beekeeper Wordmark', var(--bk-font-display);
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: #0b1426;
+}
+
+[data-theme='dark'] .bk-wordmark {
+  color: #eaf2ff;
+}

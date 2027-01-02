@@ -139,6 +139,8 @@ mod tests {
         let red = [50_u8, 70, 235, 255].repeat(64 * 64);
         let [r, g, b] = accent(&red);
         assert!(r > 170 && r > g && r > b, "{r} {g} {b}");
+        // Pure red is held to saturation .90 and value .95
+        assert_eq!(accent(&[0_u8, 0, 255, 255].repeat(64 * 64)), [242, 24, 24]);
         assert_eq!(
             accent(&[20_u8, 20, 20, 255].repeat(32 * 32)),
             DEFAULT_ACCENT
