@@ -85,6 +85,9 @@ const WM_SCRIVI: u32 = WM_APP + 8;
 const WM_ALTERNA: u32 = WM_APP + 9;
 /// Hides it (wparam 1) or shows it again.
 const WM_NASCONDI: u32 = WM_APP + 10;
+/// Asked by the app's Windows test what the glass does: frames presented (bits 48-63), wakes for a change (32-47) and
+/// what moves it (`MotionState::perche`, 0-31).
+const WM_CONTA: u32 = WM_APP + 11;
 
 const TIMER_TICK: usize = 2;
 /// Only while the pointer pushes the top edge: a click is shorter than a tick and would not be seen.
@@ -578,6 +581,9 @@ struct UiState {
     bordo_tiene: bool,
     /// What the backdrop worker was last asked to look at for it.
     bordo_chiesto: Option<rim::Spec>,
+    /// Frames presented and wakes for a change, for `WM_CONTA`.
+    presentati: u16,
+    svegliate: u16,
     #[cfg(test)]
     speed: Speed,
 }
@@ -777,6 +783,8 @@ fn crea(shared: Arc<Shared>, hwnd: HWND, vetro: HWND) -> windows::core::Result<(
         bordo: None,
         bordo_tiene: false,
         bordo_chiesto: None,
+        presentati: 0,
+        svegliate: 0,
         #[cfg(test)]
         speed: Speed::default(),
     };
@@ -958,7 +966,19 @@ fn messaggio(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         }
         WM_SVEGLIA => {
             SVEGLIATA.store(false, Ordering::Release);
-            con_ui(UiState::cambiato);
+            con_ui(|ui| {
+                ui.svegliate = ui.svegliate.wrapping_add(1);
+                ui.cambiato();
+            });
+        }
+        WM_CONTA => {
+            let fa = con_ui(|ui| {
+                let moto = ui.motion.perche(&blocca(&ui.data));
+                (u64::from(ui.presentati) << 48)
+                    | (u64::from(ui.svegliate) << 32)
+                    | u64::from(moto)
+            });
+            return LRESULT(fa.unwrap_or(0) as isize);
         }
         WM_APPLICA => {
             con_ui(UiState::applica);
@@ -1628,6 +1648,7 @@ impl UiState {
             );
             #[cfg(test)]
             self.speed.drew(drawing.elapsed(), self.motion.expand_t.pos);
+            self.presentati = self.presentati.wrapping_add(1);
             if self.renderer.guasti == ROTTO {
                 beekeeper_core::panel::log::why("glass", "it stopped drawing, so the bar is used");
                 self.evento(Event::Broken);

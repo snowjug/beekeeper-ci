@@ -57,6 +57,8 @@ const SETTINGS: &str = r#"{"onboarding":{"completed":true},"notch":{"capturable"
 "keyPanel":"ctrl","keyNotifications":"ctrl","keyCopyText":"ctrl","keyMicrophone":"ctrl","keyAgents":"win"}}"#;
 /// What the tray icon's window hears of the mouse on its icon (tray-icon).
 const TRAY_MESSAGE: u32 = 6002;
+/// The glass's window tells its frames, wakes and what moves it (`WM_CONTA` of beekeeper-notch's `window.rs`).
+const WM_CONTA: u32 = 0x8000 + 11;
 /// Asks a menu's window for its menu.
 const MN_GETHMENU: u32 = 0x01E1;
 
@@ -1014,21 +1016,31 @@ fn lifecycle(report: &mut Report, app: &mut App, user: &Path, log: &Path, tray: 
     // Idle once the windows that are made ahead of their first use are ready
     away();
     pause(20_000);
+    let glass = window_of("BeekeeperNotch", id);
+    // SAFETY: a window of the app; the message carries no pointer.
+    let did = || glass.map_or(0, |glass| unsafe { SendMessageW(glass, WM_CONTA, 0, 0) } as u64);
+    let before = did();
     let idle = footprint(id);
+    let after = did();
     let figures = format!(
         "{} MB private ({} MB working set) in {} processes, {} ms of processor in 10 s, idle",
         idle.private, idle.working, idle.processes, idle.busy
     );
-    report.if_seen(
-        "B9",
-        idle.private < 600 && idle.busy < 300,
-        &figures,
-        &figures,
-    );
+    let little = idle.private < 600 && idle.busy < 300;
+    report.if_seen("B9", little, &figures, &figures);
+    if little {
+        return;
+    }
     // The report keeps the lines that begin so, cut at 180 characters
     for line in [
         format!("notch unseen B9 MB/ms in 10 s: {}", idle.by_process),
         format!("notch unseen B9 threads, ms: {}", idle.by_thread),
+        format!(
+            "notch unseen B9 glass in 10 s or more: {} frames, {} wakes, moving {:#x}",
+            ((after >> 48) as u16).wrapping_sub((before >> 48) as u16),
+            ((after >> 32) as u16).wrapping_sub((before >> 32) as u16),
+            after as u32,
+        ),
     ] {
         let _ = writeln!(std::io::stderr(), "\n{line}");
     }

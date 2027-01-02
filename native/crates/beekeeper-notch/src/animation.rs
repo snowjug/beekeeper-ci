@@ -2295,6 +2295,36 @@ impl MotionState {
         self.hud_remaining <= 0.0 && !self.forme_o_effetti()
     }
 
+    /// What moves it, as bits, for the app's Windows test (`WM_CONTA`): 0 a live bubble, 1 breathing, 2 a song, 3 the
+    /// voice, 4 a timer, 5 sound, 6 the microphone, 7 a shape or an effect; of the bubbles up, 8 downloads, 9 an agent at
+    /// work, 10 an agent waiting.
+    pub fn perche(&self, data: &AppData) -> u32 {
+        let up = || self.bolle.iter().filter(|b| b.t.target > 0.5);
+        let come = |c: Come| up().any(|b| b.agente.as_ref().is_some_and(|a| a.1 == c));
+        let voce = matches!(
+            data.voce.state,
+            crate::view::VoiceState::Listening
+                | crate::view::VoiceState::Thinking
+                | crate::view::VoiceState::Speaking
+        );
+        [
+            self.bolla_viva(),
+            self.respira(),
+            data.media.playing,
+            voce,
+            data.timer.running,
+            data.audio.peak > 0.025,
+            data.mic.available && !data.mic.muted && data.mic.peak > 0.03,
+            self.forme_o_effetti(),
+            up().any(|b| b.cosa == Satellite::Scarichi),
+            come(Come::Lavora),
+            come(Come::Aspetta),
+        ]
+        .iter()
+        .enumerate()
+        .fold(0, |bits, (i, &on)| bits | (u32::from(on) << i))
+    }
+
     pub fn is_animating(&self, data: &AppData) -> bool {
         self.bolla_viva() || self.respira() || self.si_muove(data)
     }
