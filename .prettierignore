@@ -5,6 +5,8 @@ release
 coverage
 playwright-report
 test-results
+# The Windows CI's own scripts, which it puts beside the code it tests.
+.ci
 windows-verification-report.md
 package-lock.json
 docs/screenshots
