@@ -215,6 +215,8 @@ pub async fn ipc_slow(
             "pin:action" => pins::act(&app, window.label(), &input, &pressed),
             name if name.starts_with("studio:") => studio::answer(&app, &channel, &input, pressed),
             name if name.starts_with("doctor:") => doctor::answer(&app, &channel, &input),
+            "notch:usage" => Ok(notch::usage()),
+            "notch:status" => Ok(notch::status(&app)),
             name if name.starts_with("notch:") => notch_agents_page::answer(&app, &channel, &input),
             "guardian:audit" | "guardian:verifyAudit" | "guardian:clearAudit" | "guardian:stop" => {
                 guardian_page::answer(&app, &channel, &input)

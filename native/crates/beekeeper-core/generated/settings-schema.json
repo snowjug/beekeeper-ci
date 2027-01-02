@@ -1113,14 +1113,14 @@
         "pillScale": {
           "default": 100,
           "type": "integer",
-          "minimum": 70,
-          "maximum": 160
+          "minimum": 80,
+          "maximum": 150
         },
         "panelScale": {
           "default": 100,
           "type": "integer",
-          "minimum": 70,
-          "maximum": 160
+          "minimum": 80,
+          "maximum": 150
         },
         "monitor": {
           "default": "",
@@ -1208,7 +1208,15 @@
           "default": true,
           "type": "boolean"
         },
+        "bubbleAgents": {
+          "default": true,
+          "type": "boolean"
+        },
         "bubbleFinished": {
+          "default": true,
+          "type": "boolean"
+        },
+        "pageAgents": {
           "default": true,
           "type": "boolean"
         },
@@ -1283,13 +1291,13 @@
           "default": 85,
           "type": "integer",
           "minimum": 0,
-          "maximum": 110
+          "maximum": 100
         },
         "cpuAlarm": {
           "default": 90,
           "type": "integer",
           "minimum": 0,
-          "maximum": 110
+          "maximum": 100
         },
         "agents": {
           "default": false,
@@ -1357,8 +1365,13 @@
           ]
         },
         "keyFullScreen": {
-          "default": true,
-          "type": "boolean"
+          "default": "ctrl",
+          "type": "string",
+          "enum": [
+            "off",
+            "ctrl",
+            "win"
+          ]
         },
         "picks": {
           "default": [

@@ -15,7 +15,7 @@ import { aiAgentShape, TestCommandSchema } from './hive/settings';
 import { DoctorSchema } from './hive/doctor/settings';
 import { recoverDownloadRules } from './hive/tools/downloadRules';
 import { ToolsSchema } from './hive/tools/settings';
-import { NotchSchema } from './notch/settings';
+import { NotchSchema, recoveredNotch } from './notch/settings';
 import { DEFAULT_HOTKEYS } from './constants';
 import { AppRuleSchema, GuardianSchema, MAX_APP_RULES } from './guardian/policy';
 import { parseAccelerator } from './hotkeys';
@@ -340,8 +340,12 @@ export function applySettingsPatch(settings: Settings, patch: SettingsPatch): Se
  */
 export function parseStoredSettings(raw: unknown): Settings {
   if (typeof raw !== 'object' || raw === null) return structuredClone(DEFAULT_SETTINGS);
-  const record = withRecoveredRules(
-    withRecoveredAccent(withRecoveredBees(withoutUnusableEndpoint(raw as Record<string, unknown>))),
+  const record = withRecoveredNotch(
+    withRecoveredRules(
+      withRecoveredAccent(
+        withRecoveredBees(withoutUnusableEndpoint(raw as Record<string, unknown>)),
+      ),
+    ),
   );
   const whole = SettingsSchema.safeParse(record);
   if (whole.success) return whole.data;
@@ -372,12 +376,6 @@ function keptRestrictions(section: keyof Settings, written: unknown): Record<str
   if (section === 'dictation') keep('enabled', false);
   if (section === 'capture') keep('autoSave', false);
   if (section === 'privacy') keep('saveHistory', false);
-  // The notch of the Rust app: what it would read or keep by itself stays off.
-  if (section === 'notch') {
-    keep('enabled', false);
-    keep('notifications', false);
-    keep('clipboard', false);
-  }
   if (section === 'ai') Object.assign(kept, keptLimits(value));
   if (section === 'guardian') {
     keep('readOnly', true);
@@ -429,6 +427,16 @@ function withRecoveredAccent(record: Record<string, unknown>): Record<string, un
   const typed = typeof accentCustom === 'string' ? normalizeHex(accentCustom) : null;
   if (typed !== null) kept['accentCustom'] = typed;
   return { ...record, general: kept };
+}
+
+/**
+ * The notch's values are read one by one (`recoveredNotch`), so that one bad value does not reset the others, what the
+ * notch would read or keep by itself among them.
+ */
+function withRecoveredNotch(record: Record<string, unknown>): Record<string, unknown> {
+  const notch = record['notch'];
+  if (typeof notch !== 'object' || notch === null || Array.isArray(notch)) return record;
+  return { ...record, notch: recoveredNotch(notch) };
 }
 
 /**

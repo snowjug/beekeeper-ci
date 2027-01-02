@@ -233,6 +233,52 @@ fn clearing_removes_only_that_file_of_the_electron_app() {
 }
 
 #[test]
+fn a_damaged_settings_file_is_kept_aside_and_the_last_saved_one_is_read() {
+    let dir = folder("damaged");
+    let file = dir.join("settings.json");
+    let settings = SettingsFile::new(file.clone());
+    settings
+        .change(&json!({ "notch": { "shape": "bezel" } }), 7, |_| {})
+        .unwrap();
+    fs::write(&file, r#"{"notch":{"shape":"pi"#).unwrap();
+    assert_eq!(
+        documents::settings(&file).unwrap()["notch"]["shape"],
+        "bezel"
+    );
+    // The next change keeps the damaged file aside and starts from the backup.
+    settings
+        .change(&json!({ "notch": { "glass": "crystal" } }), 7, |_| {})
+        .unwrap();
+    let written = documents::settings(&file).unwrap();
+    assert_eq!(written["notch"]["shape"], "bezel");
+    assert_eq!(written["notch"]["glass"], "crystal");
+    assert_eq!(
+        fs::read_to_string(dir.join("settings.json.corrupt-7")).unwrap(),
+        r#"{"notch":{"shape":"pi"#
+    );
+    // Deleting the file starts afresh.
+    fs::remove_file(&file).unwrap();
+    assert_eq!(
+        documents::settings(&file).unwrap()["notch"]["shape"],
+        "pill"
+    );
+    // A change that cannot be written leaves the damaged file, and with it the backup's settings.
+    fs::write(&file, "{").unwrap();
+    fs::create_dir(dir.join("settings.tmp")).unwrap();
+    assert!(
+        settings
+            .change(&json!({ "notch": { "glass": "smoked" } }), 8, |_| {})
+            .is_err()
+    );
+    assert_eq!(
+        documents::settings(&file).unwrap()["notch"]["glass"],
+        "crystal"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "{");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn what_a_newer_version_wrote_is_kept() {
     let dir = folder("newer");
     let file = dir.join("settings.json");

@@ -9,6 +9,10 @@ export const NOTCH_INVOKE = {
   'notch:voice': ['assistant'],
   /** The screens that the notch can stay on, by id and model name. None off Windows. */
   'notch:screens': ['settings'],
+  /** What Beekeeper and the programs it runs use now, for the notch's settings. */
+  'notch:usage': ['settings'],
+  /** Which of the notch's shortcuts are taken, and what this PC has (a battery, temperatures). */
+  'notch:status': ['settings'],
   /**
    * The AI agents that the notch of the Rust app can follow, and whether each is on this PC and connected. Nothing of them is read while AI agents are off.
    * The Electron app has no notch, and answers none.

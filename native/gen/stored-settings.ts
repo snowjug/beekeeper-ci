@@ -29,6 +29,22 @@ export const STORED_SETTINGS: unknown[] = [
   { privacy: { saveHistory: false, keepConversation: 'yes' } },
   // the notch: what it would read or keep by itself stays off
   { notch: { enabled: false, notifications: false, clipboard: false, pillScale: 500 } },
+  // its values are read one by one: a size or a temperature out of range is brought into it, what is not known dropped
+  {
+    notch: {
+      shape: 'hexagon',
+      glass: 'crystal',
+      pillScale: 70.4,
+      panelScale: 119.5,
+      gpuAlarm: 20,
+      cpuAlarm: -5,
+      monitor: 7,
+      agents: 'yes',
+      keyFullScreen: true,
+      picks: ['ram', 'nope', 'ram', 'cpu', 'gpu', 'date', 'vram'],
+    },
+  },
+  { notch: 'off' },
   {
     ai: {
       llmProviders: [

@@ -1,8 +1,9 @@
 import { BrandMark } from '@renderer/components/BrandMark';
 import { Button } from '@renderer/components/Button';
 import { SettingRow, SettingsGroup } from '@renderer/components/forms';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { useController, useSettingsStore } from '../context';
-import { ISSUES_URL, REPO_URL } from '../lib/links';
+import { ISSUES_URL, PRIVACY_URL, REPO_URL } from '../lib/links';
 import { SectionPage } from '../ui/SectionPage';
 import { LicenseCard, Licences, ThirdPartyNotices } from './about/Legal';
 
@@ -20,6 +21,8 @@ function Fact({ label, value }: { label: string; value: string }) {
 export function AboutSection() {
   const controller = useController();
   const info = useSettingsStore((state) => state.info);
+  // The lyrics are of the Rust app's notch alone.
+  const lyrics = inNativeApp() && info?.platform === 'win32' ? ', lyrics (lrclib.net)' : '';
 
   return (
     <SectionPage section="about">
@@ -64,6 +67,21 @@ export function AboutSection() {
             onClick={() => info && void controller.copyText(info.userDataPath, 'Path')}
           >
             Copy path
+          </Button>
+        </SettingRow>
+      </SettingsGroup>
+
+      <SettingsGroup title="Privacy">
+        <SettingRow
+          label="Your data stays on this PC"
+          description={`No account and no telemetry. It goes online only for what you use: weather (open-meteo.com; an IP lookup finds your city unless you set one), definitions (dictionaryapi.dev)${lyrics}, downloads and updates (github.com, huggingface.co) and the AI services you set up.`}
+        >
+          <Button
+            size="sm"
+            icon="external"
+            onClick={() => void controller.openExternal(PRIVACY_URL)}
+          >
+            Read more
           </Button>
         </SettingRow>
       </SettingsGroup>
