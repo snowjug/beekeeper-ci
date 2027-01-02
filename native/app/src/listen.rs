@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -16,7 +16,9 @@ use beekeeper_core::commands::Context;
 use beekeeper_core::dictation::reads_again;
 use beekeeper_core::hotwords::{PastNames, hotwords};
 use beekeeper_core::listener::Audio;
-use beekeeper_core::listening::{Event, FEED_RATE, Feed, Listening, Recorded, feed, judge};
+use beekeeper_core::listening::{
+    Event, FEED_RATE, Feed, Listening, Recorded, feed, judge, same_words,
+};
 use beekeeper_core::pace::Pace;
 use beekeeper_core::packs::Packs;
 use beekeeper_core::reflex::Habits;
@@ -44,6 +46,8 @@ const CHUNK_MS: u32 = 20;
 const BEFORE_MS: u32 = 200;
 /// A wake this recent is the start of the listening that follows it.
 const WAKE_WAITS: Duration = Duration::from_secs(3);
+/// The longest that a hearing begun early is still waited for.
+const EARLY_WAIT: Duration = Duration::from_secs(4);
 
 /// What a listening says of itself. It ends with one `Final`, `Nothing` or `Failed`; a dictation gives a `Final` for each
 /// phrase until it is finished or cancelled.
@@ -405,6 +409,8 @@ fn run(
         listening = listening.previewed(preview);
     }
     let mut said = Recorded::default();
+    // Groq hearing a search before its end is certain.
+    let mut early: Option<Early> = None;
     let habits = habits_of(app);
     let judge = |words: &str| judge_now(mode, words, &habits, &apps);
     let mut heard_first = false;
@@ -484,11 +490,23 @@ fn run(
                     heard(Heard::Partial(words));
                 }
                 Event::Preview(words) => heard(Heard::Preview(words)),
-                Event::Likely(words) => heard(Heard::Likely(words)),
+                Event::Likely(words) => {
+                    if mode == Mode::Command
+                        && heard_again(&words, &apps)
+                        && app
+                            .state::<Models>()
+                            .hears_in_cloud(&app.state::<Shell>().settings())
+                        && let Some(audio) = said.so_far(rate)
+                    {
+                        early = Some(Early::start(app, words.clone(), audio));
+                    }
+                    heard(Heard::Likely(words));
+                }
                 Event::Final(words) => {
                     latency::reached("decoded");
                     let dictating = mode == Mode::Dictation;
-                    let (text, lang) = settle(app, dictating, &words, said.take(rate), &apps);
+                    let audio = said.take(rate);
+                    let (text, lang) = settle(app, dictating, &words, audio, &apps, early.take());
                     // Reading it again takes a while: it may be unwanted by now.
                     if control.load(Ordering::Acquire) == CANCEL {
                         return Ok(());
@@ -529,30 +547,60 @@ fn judge_now(mode: Mode, words: &str, habits: &Habits, apps: &[InstalledApp]) ->
     )
 }
 
-/// The words of a request: what was streamed, unless it is worth a better ear. Groq's Whisper hears it again where he has
-/// a key for it (a search, a name, a question: not a fixed command, not dictation); else the Whisper on this PC reads again
-/// what may not be English and is no command (a question, Hindi), when it has all of its audio.
-fn settle(
-    app: &AppHandle,
-    dictating: bool,
-    words: &str,
-    audio: Option<Vec<f32>>,
-    apps: &[InstalledApp],
-) -> (String, String) {
-    let settings = app.state::<Shell>().settings();
+/// Groq hearing the words while their end is still waited for; its answer stands if nothing more was said.
+struct Early {
+    words: String,
+    answer: Receiver<Option<(String, String)>>,
+}
+
+impl Early {
+    fn start(app: &AppHandle, words: String, audio: Vec<f32>) -> Self {
+        let (sender, answer) = mpsc::channel();
+        let app = app.clone();
+        thread::spawn(move || {
+            let settings = app.state::<Shell>().settings();
+            let _ = sender.send(app.state::<Models>().hear(&settings, &audio));
+        });
+        Self { words, answer }
+    }
+}
+
+/// Whether these words are worth a larger recogniser's ears (`cloud_speech::worth_hearing_again`).
+fn heard_again(words: &str, apps: &[InstalledApp]) -> bool {
     let context = Context {
         now: Utc::now().timestamp_millis(),
         zone: &Local,
         heard: true,
         turns: &[],
     };
+    cloud_speech::worth_hearing_again(words, &context, apps)
+}
+
+/// The words of a request: what was streamed, unless it is worth a better ear. Groq's Whisper hears it again where he has
+/// a key for it (a search, a name, a question: not a fixed command, not dictation), as begun `early` where the words are
+/// still the same; else the Whisper on this PC reads again what may not be English and is no command (a question, Hindi),
+/// when it has all of its audio.
+fn settle(
+    app: &AppHandle,
+    dictating: bool,
+    words: &str,
+    audio: Option<Vec<f32>>,
+    apps: &[InstalledApp],
+    early: Option<Early>,
+) -> (String, String) {
+    let settings = app.state::<Shell>().settings();
     if !dictating
         && let Some(audio) = audio.as_deref()
-        && cloud_speech::worth_hearing_again(words, &context, apps)
-        && let Some(again) = app.state::<Models>().hear(&settings, audio)
+        && heard_again(words, apps)
     {
-        latency::reached("reread");
-        return again;
+        let again = match early.filter(|early| same_words(&early.words, words)) {
+            Some(early) => early.answer.recv_timeout(EARLY_WAIT).ok().flatten(),
+            None => app.state::<Models>().hear(&settings, audio),
+        };
+        if let Some(again) = again {
+            latency::reached("reread");
+            return again;
+        }
     }
     if reads_again(&settings, dictating)
         && !judge_now(Mode::Command, words, &Habits::default(), &[]).1
