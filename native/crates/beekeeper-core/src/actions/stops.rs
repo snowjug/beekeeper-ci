@@ -5,9 +5,11 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+type Say = dyn Fn(&str, &str) + Send + Sync;
+
 /// Follows a model's answer as it is written: the id of its card, and the words that came.
 #[derive(Clone)]
-pub struct Words(Arc<dyn Fn(&str, &str) + Send + Sync>);
+pub struct Words(Arc<Say>);
 
 impl Words {
     pub fn say(&self, card: &str, more: &str) {
