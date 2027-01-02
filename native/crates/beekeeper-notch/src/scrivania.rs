@@ -1558,15 +1558,12 @@ fn drop_downs(notch: &super::Notch, registro: &Registro, report: &mut Report) {
         Some(at) => {
             point(at);
             wheel(true);
-            // The pointer leaves: resting on the pill it would open the panel, which drops what was waiting
-            let closed = leave();
             let passed = wait(2, |v| !v.has(HitId::Avviso));
             let back = wait(6, |v| v.has(HitId::Avviso));
             report.check(
                 "G157",
                 &format!(
-                    "a volume bar passes in front of a drop-down, which then comes back (passed {passed}, back \
-                     {back}, closed {closed})"
+                    "a volume bar passes in front of a drop-down, which then comes back (passed {passed}, back {back})"
                 ),
                 passed && back,
             );
