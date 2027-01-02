@@ -172,8 +172,9 @@ impl SettingsFile {
             Document::Text(text) => match serde_json::from_str::<Value>(&text) {
                 Ok(value) => Ok(Some(value)),
                 Err(why) => {
-                    eprintln!("The settings file could not be read and is put aside: {why}");
-                    put_aside(&self.path, now)
+                    eprintln!("The settings file could not be read; a copy is kept aside: {why}");
+                    // A copy, not a move: until a good file takes its place, reads go on with the backup.
+                    copy_aside(&self.path, now)
                         .map(|()| backup(&self.path))
                         .map_err(|error| error.to_string())
                 }
@@ -192,7 +193,9 @@ impl SettingsFile {
                 .map_err(std::io::Error::from)
                 .and_then(|text| {
                     write(&self.path, &text)?;
-                    if let Err(why) = write(&backup_of(&self.path), &text) {
+                    // Not by `write`: its `.tmp` of a `.bak` file is the Electron app's temporary file.
+                    let backup = backup_of(&self.path);
+                    if let Err(why) = replace(&backup, |file| file.write_all(text.as_bytes())) {
                         eprintln!("The settings have no backup: {why}");
                     }
                     Ok(())
@@ -258,9 +261,18 @@ fn merge(kept: &mut Value, next: &Value) {
 
 /// Keeps a file that is not what it should be as `<name>.corrupt-<now>`.
 fn put_aside(path: &Path, now: i64) -> std::io::Result<()> {
+    fs::rename(path, aside(path, now))
+}
+
+/// A copy of one that stays until a good file takes its place.
+fn copy_aside(path: &Path, now: i64) -> std::io::Result<()> {
+    fs::copy(path, aside(path, now)).map(drop)
+}
+
+fn aside(path: &Path, now: i64) -> PathBuf {
     let mut aside = path.as_os_str().to_owned();
     aside.push(format!(".corrupt-{now}"));
-    fs::rename(path, aside)
+    aside.into()
 }
 
 pub fn write(path: &Path, text: &str) -> std::io::Result<()> {

@@ -366,6 +366,10 @@ pub fn settings_changed(settings: &Value) {
     watch_agents(extras, notch["agents"] == true);
     register_keys(extras, settings.clone());
     preview_size(extras, notch);
+    // Kept open, it stays open: Esc goes back to the programs.
+    if notch["pinned"] == true {
+        escape::panel(&extras.app, false);
+    }
 }
 
 /// A game fills the screen, or no longer: nothing of it is captured, also while the notch is called over it.

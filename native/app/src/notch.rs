@@ -417,11 +417,6 @@ pub fn status(app: &AppHandle) -> Value {
 }
 
 #[cfg(windows)]
-pub fn glass_config(settings: &Value) -> beekeeper_notch::view::Config {
-    glass::glass_config(settings)
-}
-
-#[cfg(windows)]
 pub fn shown() -> bool {
     glass::shown()
 }

@@ -1,10 +1,10 @@
-//! What Beekeeper uses now, for the notch's settings, as LiquidNotch shows its own: this program and those it runs (its
+//! What Beekeeper uses now, for the notch's settings, as LiquidNotch shows its own: this program and its helpers (its
 //! web views, the model on this PC), their processor time since the look before and their private memory.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
-use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{Pid, Process, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Usage {
@@ -26,7 +26,10 @@ impl Meter {
         self.system.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
-            ProcessRefreshKind::nothing().with_cpu().with_memory(),
+            ProcessRefreshKind::nothing()
+                .with_cpu()
+                .with_memory()
+                .with_exe(UpdateKind::OnlyIfNotSet),
         );
         let now = Instant::now();
         let ours = family(&self.system, Pid::from_u32(std::process::id()));
@@ -52,20 +55,21 @@ impl Meter {
     }
 }
 
-/// The program `root` and those that it started, and theirs. One older than the program that its parent's id names was
-/// started by another that had that id before.
+/// The program `root` and the helpers it started, and theirs: not the apps it opened, which are the person's. One older
+/// than the program that its parent's id names was started by another that had that id before.
 fn family(system: &System, root: Pid) -> Vec<(Pid, &Process)> {
+    let Some(own) = system.process(root) else {
+        return Vec::new();
+    };
     let mut children: HashMap<Pid, Vec<(Pid, &Process)>> = HashMap::new();
     for (pid, process) in system.processes() {
         if let Some(parent) = process.parent()
             && process.thread_kind().is_none()
+            && helper(process, own)
         {
             children.entry(parent).or_default().push((*pid, process));
         }
     }
-    let Some(own) = system.process(root) else {
-        return Vec::new();
-    };
     let mut seen = HashSet::from([root]);
     let mut all = vec![(root, own)];
     let mut at = 0;
@@ -78,6 +82,14 @@ fn family(system: &System, root: Pid) -> Vec<(Pid, &Process)> {
         at += 1;
     }
     all
+}
+
+/// The web views' processes, the model server on this PC, or a copy of Beekeeper.
+fn helper(process: &Process, own: &Process) -> bool {
+    let name = process.name().to_string_lossy().to_ascii_lowercase();
+    let name = name.strip_suffix(".exe").unwrap_or(&name);
+    matches!(name, "msedgewebview2" | "llama-server")
+        || own.exe().is_some_and(|exe| process.exe() == Some(exe))
 }
 
 /// The memory that is the program's alone: Windows' private bytes, as LiquidNotch shows.

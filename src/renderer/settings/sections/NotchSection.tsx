@@ -545,8 +545,8 @@ export function NotchSection() {
               label="Weather city"
               description={
                 location.mode === 'manual' && location.city !== ''
-                  ? 'Empty it to find it from your IP address again.'
-                  : 'Found from your IP address; type a city to choose one.'
+                  ? 'Emptied, the notch shows no weather; asking for it finds you by your IP address.'
+                  : 'The notch needs a city. Asking for the weather finds you by your IP address.'
               }
             >
               <TextField

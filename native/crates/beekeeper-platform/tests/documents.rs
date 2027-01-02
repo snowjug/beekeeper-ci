@@ -262,6 +262,19 @@ fn a_damaged_settings_file_is_kept_aside_and_the_last_saved_one_is_read() {
         documents::settings(&file).unwrap()["notch"]["shape"],
         "pill"
     );
+    // A change that cannot be written leaves the damaged file, and with it the backup's settings.
+    fs::write(&file, "{").unwrap();
+    fs::create_dir(dir.join("settings.tmp")).unwrap();
+    assert!(
+        settings
+            .change(&json!({ "notch": { "glass": "smoked" } }), 8, |_| {})
+            .is_err()
+    );
+    assert_eq!(
+        documents::settings(&file).unwrap()["notch"]["glass"],
+        "crystal"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "{");
     fs::remove_dir_all(dir).unwrap();
 }
 
