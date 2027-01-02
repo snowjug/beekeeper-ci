@@ -1558,15 +1558,12 @@ fn drop_downs(notch: &super::Notch, registro: &Registro, report: &mut Report) {
         Some(at) => {
             point(at);
             wheel(true);
-            // The pointer leaves: resting on the pill it would open the panel, which drops what was waiting
-            let closed = leave();
             let passed = wait(2, |v| !v.has(HitId::Avviso));
             let back = wait(6, |v| v.has(HitId::Avviso));
             report.check(
                 "G157",
                 &format!(
-                    "a volume bar passes in front of a drop-down, which then comes back (passed {passed}, back \
-                     {back}, closed {closed})"
+                    "a volume bar passes in front of a drop-down, which then comes back (passed {passed}, back {back})"
                 ),
                 passed && back,
             );
@@ -1785,10 +1782,34 @@ fn bubble_clicks(notch: &super::Notch, registro: &Registro, report: &mut Report)
     notch.notifications(Vec::new());
     closed();
 
+    // More than fit beside the pill: the last bubble says how many more, and opens the list
+    settings(notch, |c| {
+        (c.pages.agents, c.bubbles.agents) = (true, true);
+    });
+    notch.agents(
+        ["a", "b", "c", "d", "e", "f"]
+            .map(|id| agent(id, view::AgentState::Working, None))
+            .into(),
+    );
+    let more = wait(8, |v| !v.aperto && v.has(HitId::BOLLE[1]));
+    pause(900);
+    let last = HitId::BOLLE.into_iter().rev().find_map(zone);
+    if let Some(at) = last.filter(|_| more) {
+        point(at);
+        pause(100);
+        click();
+    }
+    if !wait(4, |v| v.aperto && v.notices) {
+        wrong.push("the +N one");
+    }
+    notch.agents(Vec::new());
+    settings(notch, |_| {});
+    closed();
+
     report.check(
         "G113",
         &format!(
-            "the timer's, the shelf's and the notifications' bubbles go to them (wrong: {wrong:?}{then})"
+            "the timer's, the shelf's, the notifications' and the +N bubbles go to them (wrong: {wrong:?}{then})"
         ),
         wrong.is_empty(),
     );

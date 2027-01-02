@@ -971,12 +971,19 @@ fn header(s: &mut Studio) {
     let (all, fewer) = (tabs_with(s, false), tabs_with(s, true));
     let ((closed, casa, middle), (fewer_closed, _, fewer_middle)) = (read(&all), read(&fewer));
     let equal = |w: &[f32]| w.iter().all(|x| (x - w[0]).abs() < 0.1);
+    let used = s.shot(
+        page_of(ActiveTab::Casa),
+        |d| usage(d, &[("Claude", "", 91.0, 97.0)]),
+        |_| {},
+    );
+    let agents = [&all, &used].map(|a| a.zone(HitId::TabAgenti).is_some());
     s.check(
         "G117 G118",
         format!(
-            "closed tabs {closed:?}, the open one {casa}; with Media and Timer off {fewer_closed:?}; the middle at {middle} and {fewer_middle}"
+            "closed tabs {closed:?}, the open one {casa}; with Media and Timer off {fewer_closed:?}; the middle at {middle} and {fewer_middle}; the Agents tab without and with data {agents:?}"
         ),
         all.zone(HitId::TabMedia).is_some()
+            && agents == [false, true]
             && fewer.zone(HitId::TabMedia).is_none()
             && fewer.zone(HitId::TabTimer).is_none()
             && !closed.is_empty()
