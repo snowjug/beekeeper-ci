@@ -488,7 +488,7 @@ unit and pixel tests and the pictures `notch-*.png`.
 - [ ] G157 · Queue of 3 alerts, same topic replaces; a volume HUD may pass in front of a waiting alert, which then returns · `src/animation.rs:975`
 - [x] G158 · Waiting light breathes .72+.28sin(2pi t/3.2) for 30 s (easing off in the last 2), then stays .72 with no frames; a new waiter restarts it · `src/animation.rs:1683`
 - [x] G159 · Amber deepens toward (255,122,0) on bright backdrops and drops to 35% while the panel is open · `src/renderer.rs:643`
-- [x] G160 · Hover opens after the pointer rests 220 ms; moving more than 7 DIP restarts the count · `src/main.rs:109`
+- [x] G160 · Hover opens after the pointer rests 220 ms; moving more than 7 DIP restarts the count · `src/main.rs:109` · differs: 190 ms, so it opens sooner than the original
 - [x] G161 · Rest is 650 ms when heading to bubbles (outer 56 DIP of the pill side) or when waiting rows are out · `src/main.rs:853`
 - [x] G162 · No hover-open over a bubble or clickable alert, within 700 ms of an alert self-closing, or in "open by click" mode · `src/main.rs:846`
 - [x] G163 · After clicking a bubble or alert, hover-open stays off until the pointer is 6+ px from the click point (checked from 1.2 s on) · `src/main.rs:898`

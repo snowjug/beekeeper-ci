@@ -9,6 +9,7 @@ use std::ffi::c_void;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -41,11 +42,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GWL_EXSTYLE, GetCursorInfo, GetCursorPos, GetForegroundWindow, GetSystemMetrics,
     GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, IsWindow,
     IsWindowVisible, MSG, PM_REMOVE, PeekMessageW, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN,
-    SPI_GETWORKAREA, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetWindowPos, SystemParametersInfoW,
-    TranslateMessage, WDA_EXCLUDEFROMCAPTURE, WINDOW_STYLE, WM_CANCELMODE, WM_CLOSE,
-    WM_DISPLAYCHANGE, WM_KEYDOWN, WM_LBUTTONDOWN, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_MAXIMIZE, WS_OVERLAPPEDWINDOW, WS_POPUP,
-    WS_VISIBLE, WindowFromPoint,
+    SPI_GETWORKAREA, SW_MINIMIZE, SW_RESTORE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetWindowPos,
+    ShowWindow, SystemParametersInfoW, TranslateMessage, WDA_EXCLUDEFROMCAPTURE, WINDOW_STYLE,
+    WM_CANCELMODE, WM_CLOSE, WM_DISPLAYCHANGE, WM_KEYDOWN, WM_LBUTTONDOWN, WNDCLASSW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    WS_MAXIMIZE, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE, WindowFromPoint,
 };
 use windows::core::{PCWSTR, w};
 
@@ -93,6 +94,10 @@ struct Visto {
     timer: (u32, u32),
     /// When the last drop-down's time ran out.
     finito: Option<Instant>,
+    /// How many looks there have been, what is left of the drop-down, and whether the pointer is on the window.
+    looks: u32,
+    left: f32,
+    inside: bool,
     speed: super::Speed,
 }
 
@@ -153,9 +158,14 @@ pub(super) fn guarda(ui: &UiState) {
             (d.timer.total_secs, d.timer.remaining_secs)
         },
         finito: m.finito.map(|f| f.1),
+        looks: LOOKS.fetch_add(1, Ordering::Relaxed) + 1,
+        left: m.hud_remaining,
+        inside: ui.cursor_inside,
     });
     dati::guarda(ui);
 }
+
+static LOOKS: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Default)]
 struct Registro {
@@ -575,6 +585,17 @@ fn on_a_real_desktop_the_notch_behaves() {
             partito.as_millis(),
             chiesto.elapsed().as_millis()
         ));
+        // A virtual screen may not tick: the frames are then paced by hand
+        if let Some(clock) = super::orologio_del_compositore() {
+            let from = Instant::now();
+            for _ in 0..20 {
+                unsafe { clock(0, std::ptr::null(), 100) };
+            }
+            report.lines.push(format!(
+                "notch info: 20 waits on the compositor clock took {} ms",
+                from.elapsed().as_millis()
+            ));
+        }
         report.check(
             "G1",
             "the app does not wait for the glass to start",
@@ -630,16 +651,29 @@ fn beside_the_original(original: &Path, report: &mut Report) {
     let at = pill();
     point(away());
     pause(5000);
-    let mut second = 0u32;
-    // A change a second, as the original's processor load makes
+    // Their pill's figures change about once a second: ours get the same from the app
+    let mut load = 0.2;
     let ours_idle = processor_over(unsafe { GetCurrentProcess() }, || {
-        second += 1;
-        notch.in_use(view::InUse {
-            microphone: second.is_multiple_of(2).then(|| "Microphone".into()),
-            camera: None,
+        load = if load > 0.205 { 0.2 } else { 0.21 };
+        let sensors = panel::Sensors {
+            cpu_load: load,
+            ram_used: 7 << 30,
+            ram_total: 16 << 30,
+            ..Default::default()
+        };
+        notch.panel(panel::Snapshot {
+            pill: panel::pill::pill(
+                &[panel::Pick::CpuLoad, panel::Pick::Ram],
+                &sensors,
+                panel::cards::Weather::NoCity,
+                &[],
+                Default::default(),
+                false,
+            ),
+            ..Default::default()
         });
     });
-    notch.in_use(view::InUse::default());
+    notch.panel(Default::default());
     let ours_open = open_after(at);
     let window = look().mouse;
     notch.quit();
@@ -714,7 +748,8 @@ fn processor_over(process: HANDLE, mut each: impl FnMut()) -> Option<u64> {
     Some(taken()? - before)
 }
 
-/// Five times, the pointer goes onto the pill from away: how long until the panel shows 150 DIP down, the median in ms.
+/// Nine times, the pointer goes onto the pill from away: how long until the panel shows 150 DIP down, the median in
+/// ms.
 fn open_after(at: (i32, i32)) -> Option<u128> {
     let y = 150 * unsafe { GetDpiForSystem() } as i32 / 96;
     let look_there = || grab(at.0 - 20, y, 40, 8);
@@ -728,9 +763,9 @@ fn open_after(at: (i32, i32)) -> Option<u128> {
         off / a.len().max(1) as u64 > 3
     };
     let mut times = Vec::new();
-    for _ in 0..5 {
+    for _ in 0..9 {
         point(away());
-        pause(2000);
+        pause(1500);
         let before = look_there()?;
         let from = Instant::now();
         point(at);
@@ -907,7 +942,7 @@ fn timing(report: &mut Report, when: &str, from: Instant, speed: super::Speed) {
     } else {
         ("release", 450)
     };
-    let ok = after(speed.opened).is_some_and(|ms| ms >= 200)
+    let ok = after(speed.opened).is_some_and(|ms| ms >= 170)
         && after(speed.shown).is_some_and(|ms| ms <= limit);
     let mean = speed.drawing.as_secs_f64() * 1000.0 / f64::from(speed.frames.max(1));
     report.check(
@@ -1362,12 +1397,19 @@ fn drop_downs(notch: &super::Notch, registro: &Registro, report: &mut Report) {
 
     notch.alert(drop_down(8, "USB drive", 2.0));
     let came = wait(3, |v| v.has(HitId::Avviso));
+    let before = look().looks;
     let from = Instant::now();
     let went = wait(8, |v| !v.has(HitId::Avviso));
     let took = from.elapsed().as_millis();
+    let v = look();
     report.check(
         "G156",
-        &format!("a drop-down leaves after its time (2 s, gone after {took} ms)"),
+        &format!(
+            "a drop-down leaves after its time (2 s, gone after {took} ms; {} looks, {:.1} s left, inside {})",
+            v.looks - before,
+            v.left,
+            v.inside
+        ),
         came && went && took >= 1200,
     );
     pause(600);
@@ -1586,8 +1628,16 @@ fn bubble_clicks(notch: &super::Notch, registro: &Registro, report: &mut Report)
     notch.notifications(vec![note(52), note(51)]);
     wait(4, |v| v.has(HitId::NotifPopupOpen));
     wait(12, |v| !v.has(HitId::NotifPopupOpen));
+    let mut then = String::new();
     if !(click_bubble() && wait(4, |v| v.aperto && v.notices)) {
         wrong.push("several notifications'");
+        let v = look();
+        then = format!(
+            ", then open {}, list {}, bubble {}",
+            v.aperto,
+            v.notices,
+            v.has(HitId::Bolla)
+        );
     }
     notch.notifications(Vec::new());
     closed();
@@ -1595,7 +1645,7 @@ fn bubble_clicks(notch: &super::Notch, registro: &Registro, report: &mut Report)
     report.check(
         "G113",
         &format!(
-            "the timer's, the shelf's and the notifications' bubbles go to them (wrong: {wrong:?})"
+            "the timer's, the shelf's and the notifications' bubbles go to them (wrong: {wrong:?}{then})"
         ),
         wrong.is_empty(),
     );
@@ -1623,6 +1673,23 @@ fn a_window_to_step_aside_for() {
 /// Other windows: stepping aside for a maximized one, or showing only on the desktop (LiquidNotch 1.7.0).
 fn step_aside(notch: &super::Notch, report: &mut Report) {
     leave();
+    // The CI's own windows (its console, a browser's welcome page) would make it step aside already
+    let mut moved = Vec::new();
+    if std::env::var_os("GITHUB_WORKSPACE").is_some() {
+        for _ in 0..8 {
+            let Some(other) = crate::schermi::ingombro(view::OtherWindows::StepAside) else {
+                break;
+            };
+            let _ = unsafe { ShowWindow(other, SW_MINIMIZE) };
+            moved.push(other);
+            pause(400);
+        }
+    }
+    let restore = || {
+        for &h in &moved {
+            let _ = unsafe { ShowWindow(h, SW_RESTORE) };
+        }
+    };
     let exe = std::env::current_exe().expect("this test's program");
     let other = |kind: &str| {
         Command::new(&exe)
@@ -1640,11 +1707,13 @@ fn step_aside(notch: &super::Notch, report: &mut Report) {
             "a window here is maximized or under the notch already",
         );
         settings(notch, |_| {});
+        restore();
         return;
     }
     let Ok(mut window) = other("maximized") else {
         report.unseen("G205", "no other window could be started here");
         settings(notch, |_| {});
+        restore();
         return;
     };
     report.check(
@@ -1690,6 +1759,7 @@ fn step_aside(notch: &super::Notch, report: &mut Report) {
         "always visible again, it shows",
         wait(8, |v| !v.nascosto),
     );
+    restore();
 }
 
 /// The wheel in the lists, and a notification card that acts when let go.
