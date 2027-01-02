@@ -118,18 +118,22 @@ fn the_other_wake_words_wake_and_what_sounds_like_them_does_not() {
         .filter(|(phrase, (woke, said))| **phrase != "Bee" && woke * 2 < *said)
         .collect();
     let false_wakes: usize = other.iter().map(|(woke, _)| woke).sum();
-    let said: Vec<String> = phrases
-        .iter()
-        .zip(&heard)
-        .map(|(phrase, (woke, said))| format!("{phrase} {woke}/{said}"))
-        .collect();
+    let counted = |phrases: &[&str], heard: &[(usize, usize)]| -> Vec<String> {
+        phrases
+            .iter()
+            .zip(heard)
+            .map(|(phrase, (woke, said))| format!("{phrase} {woke}/{said}"))
+            .collect()
+    };
+    let mut false_ones = counted(OTHER, other);
+    false_ones.retain(|counted| !counted.contains(" 0/"));
     let ok = missed.is_empty() && false_wakes <= 1 && heard.iter().all(|&(_, said)| said >= 3);
     let state = if ok { "seen" } else { "FAILED" };
-    // Straight to the log: the checklist's report collects these lines.
+    // Straight to the log: the checklist's report collects these lines, cut after about 190 characters.
     let _ = writeln!(
         std::io::stderr(),
-        "notch {state} B16: woke {}",
-        said.join(", ")
+        "notch {state} B16: false {false_wakes} {false_ones:?}; woke {}",
+        counted(WAKE, wake).join(", ")
     );
     assert!(ok, "missed {missed:?}, {false_wakes} false wakes");
 }

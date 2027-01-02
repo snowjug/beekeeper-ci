@@ -306,9 +306,17 @@ pub struct Rim {
     level: f32,
     time: f32,
     last: Option<Instant>,
+    /// Frames drawn, which the tests time.
+    #[cfg(test)]
+    frames: u32,
 }
 
 impl Rim {
+    #[cfg(test)]
+    pub fn frames(&self) -> u32 {
+        self.frames
+    }
+
     /// Hidden until `set`.
     pub fn new(device: ID3D11Device, context: ID3D11DeviceContext) -> Result<Self> {
         let dxgi: IDXGIDevice = device.cast()?;
@@ -342,6 +350,8 @@ impl Rim {
             level: 0.0,
             time: 0.0,
             last: None,
+            #[cfg(test)]
+            frames: 0,
         })
     }
 
@@ -526,6 +536,10 @@ impl Rim {
                 .draw(&side.target, side.size, &picture.view, &uniforms);
             // SAFETY: the frame just drawn; shown at the next refresh without waiting for it.
             unsafe { side.swap.Present(0, DXGI_PRESENT(0)).ok()? };
+        }
+        #[cfg(test)]
+        {
+            self.frames += 1;
         }
         Ok(())
     }

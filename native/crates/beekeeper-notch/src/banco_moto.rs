@@ -370,14 +370,15 @@ fn alert_gestures(s: &mut Studio) {
 
     // At 0.362 and 0.466 s the shake leans one way and then the other. The pop still settles a hair, which only scales
     // the glyph, so how far it turned is read rather than how many pixels changed; the area leaves the lens's rim out.
-    let shake = |s: &mut Studio, tipo: Tipo| {
-        let (a, b) = (alert(s, tipo, 0.362), alert(s, tipo, 0.466));
+    let shake = |s: &mut Studio, tipo: Tipo, times: [f32; 2]| {
+        let [a, b] = times.map(|t| alert(s, tipo, t));
         let (x, y) = alert_icon(&b.p, tipo);
         let half = if tipo.breve() { 7.5 } else { 12.0 };
         let glyph = |a: &Shot| ink(&a.p, around((x, y), half));
         turn(&glyph(&a), &glyph(&b), (x, y)).abs()
     };
-    let steady = [Tipo::MicAcceso, Tipo::InCarica, Tipo::Aggiornato].map(|t| shake(s, t));
+    let lean = [0.362, 0.466];
+    let steady = [Tipo::MicAcceso, Tipo::InCarica, Tipo::Aggiornato].map(|t| shake(s, t, lean));
     let shaking = [
         Tipo::MicSpento,
         Tipo::Controller,
@@ -386,12 +387,17 @@ fn alert_gestures(s: &mut Studio) {
         Tipo::Quota,
         Tipo::Scarica,
         Tipo::Partita,
+        Tipo::Allarme,
     ]
-    .map(|t| shake(s, t));
+    .map(|t| shake(s, t, lean));
+    // The padlock shakes while shut, before it opens at 0.42 s
+    let unlock = shake(s, Tipo::Sblocco, [0.152, 0.257]);
     s.check(
         "G96 A47",
-        format!("refusals and warnings shake: turned {shaking:?} rad, the others {steady:?}"),
-        shaking.iter().all(|&a| a >= 0.06) && steady.iter().all(|&a| a <= 0.04),
+        format!(
+            "refusals and warnings shake: turned {shaking:?} rad and the padlock {unlock}, the others {steady:?}"
+        ),
+        shaking.iter().all(|&a| a >= 0.06) && unlock >= 0.06 && steady.iter().all(|&a| a <= 0.04),
     );
 
     let height = |s: &mut Studio, tipo: Tipo, t: f32| {
@@ -1473,10 +1479,8 @@ fn toasts_move(s: &mut Studio) {
     });
     s.check(
         "A10",
-        format!(
-            "a new toast glows under it, strongest where its wave passes (left and right {halo:?})"
-        ),
-        halo[1] > 3000 && halo[1] * 2 > halo[0] * 3,
+        format!("{halo:?} glow under a new toast, left and right: more where its wave passes"),
+        halo[1] > 50_000 && halo[1] * 5 > halo[0] * 6,
     );
 
     let card = || vec![message(1, "Discord", "Alex", "Hello", true)];
@@ -1606,8 +1610,16 @@ fn voice_moves(s: &mut Studio) {
         s.shot(
             Shown::default(),
             move |d| {
-                voice(d, VoiceState::Listening, "", None);
-                d.detta = said.then(String::new);
+                let answer = view::Answer {
+                    id: "a".into(),
+                    icon: "clock".into(),
+                    title: "6:47 AM".into(),
+                    detail: "Monday, 28 December · Tokyo".into(),
+                    buttons: vec![button("copy", "Copy", Tone::Neutral)],
+                    ..Default::default()
+                };
+                voice(d, VoiceState::Listening, "", Some(answer));
+                d.detta = said.then(|| "a".into());
             },
             move |m| {
                 (m.livello, m.onde_voce) = (level, [level; 5]);
@@ -1619,10 +1631,7 @@ fn voice_moves(s: &mut Studio) {
         after(s, 0.0, true),
         after(s, 1.0, true),
     );
-    let wide = |a: &Shot| {
-        let (l, r) = pill_run(&a.p, 12.0);
-        r - l
-    };
+    let deep = |a: &Shot| a.p.bottom(Pixels::at(CX)) as f32 / SCALE;
     let right = pill_run(&waving.p, 12.0).1;
     let wave = differ(
         &pill.p,
@@ -1633,12 +1642,13 @@ fn voice_moves(s: &mut Studio) {
     s.check(
         "B19",
         format!(
-            "once the answer is said the glass is the pill again ({} wide, {} while the panel was open) and shows it \
-             still listens with a small wave ({wave} pixels moving with his voice)",
-            wide(&pill),
-            wide(&panel)
+            "{} deep once said, {} showing, {} idle; {wave} px of a small wave: the answer shrinks to the pill, \
+             still listening",
+            deep(&pill),
+            deep(&panel),
+            deep(&idle)
         ),
-        wide(&pill) < wide(&panel) - 100.0 && wide(&pill) < wide(&idle) + 60.0 && wave > 20,
+        deep(&panel) > deep(&pill) + 40.0 && (deep(&pill) - deep(&idle)).abs() < 6.0 && wave > 20,
     );
 }
 
