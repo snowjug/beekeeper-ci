@@ -74,7 +74,8 @@ export function AboutSection() {
       <SettingsGroup title="Privacy">
         <SettingRow
           label="Your data stays on this PC"
-          description={`No account and no telemetry. It goes online only for what you use: weather (open-meteo.com; an IP lookup finds your city unless you set one), definitions (dictionaryapi.dev)${lyrics}, downloads and updates (github.com, huggingface.co) and the AI services you set up.`}
+          description="No account and no telemetry. It goes online only for what you use."
+          more={`Weather (open-meteo.com; an IP lookup finds your city unless you set one), definitions (dictionaryapi.dev)${lyrics}, downloads and updates (github.com, huggingface.co) and the AI services you set up.`}
         >
           <Button
             size="sm"
