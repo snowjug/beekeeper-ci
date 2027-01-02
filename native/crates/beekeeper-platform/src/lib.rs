@@ -92,6 +92,13 @@ use beekeeper_core::document::{DocumentBytes, ReadLimits, ReadRefusal};
 use beekeeper_core::file_changes::disk::inside;
 use beekeeper_core::file_search::{Files, Folder};
 use beekeeper_core::llm::{self, Provider};
+use beekeeper_core::notch::agents::Bubble;
+use beekeeper_core::notch::alerts::Alert;
+use beekeeper_core::notch::clipboard::Clips;
+#[cfg(windows)]
+use beekeeper_core::notch::clipboard::Content;
+use beekeeper_core::notch::notifications::Center;
+use beekeeper_core::notch::shelf::Shelf;
 use beekeeper_core::panel::{
     Action, AppSound, Device, Download, Media, Mic, Page, Pick, Program, Sensors,
 };
@@ -198,6 +205,12 @@ type Notice = Box<dyn Fn(&str, &str) + Send + Sync>;
 type Dictate = Box<dyn Fn() + Send + Sync>;
 type OpenSettings = Box<dyn Fn(Ticket) + Send + Sync>;
 type Circle = Box<dyn Fn() + Send + Sync>;
+/// The notch's notifications, shelf and agents, as the app keeps them.
+type Notifications = Box<dyn Fn(&mut dyn FnMut(&mut Center)) -> bool + Send + Sync>;
+type ShelfNow = Box<dyn Fn() -> Option<Arc<Shelf>> + Send + Sync>;
+type Agents = Box<dyn Fn() -> Option<Vec<Bubble>> + Send + Sync>;
+type Press = Box<dyn Fn(&str) -> bool + Send + Sync>;
+type AlertSink = Box<dyn Fn(Alert) + Send + Sync>;
 /// The app's models for the smart path, with their keys and its own server.
 type Models = Box<dyn Fn(&Value) -> Vec<Provider> + Send + Sync>;
 /// Why its own model can't be asked yet, when it is chosen.
@@ -227,6 +240,15 @@ pub struct SystemPlatform {
     dictate: OnceLock<Dictate>,
     open_settings: OnceLock<OpenSettings>,
     circle: OnceLock<Circle>,
+    circle_copy: OnceLock<Circle>,
+    /// The notch's clipboard history.
+    clips: OnceLock<Arc<Clips>>,
+    notifications: OnceLock<Notifications>,
+    shelf: OnceLock<ShelfNow>,
+    agents: OnceLock<Agents>,
+    agent_press: OnceLock<Press>,
+    agent_confirming: OnceLock<Box<dyn Fn() -> bool + Send + Sync>>,
+    alerts: OnceLock<AlertSink>,
     models: OnceLock<Models>,
     /// The models that answer in words, also those that cannot call tools.
     word_models: OnceLock<Models>,
@@ -294,6 +316,14 @@ impl SystemPlatform {
             dictate: OnceLock::new(),
             open_settings: OnceLock::new(),
             circle: OnceLock::new(),
+            circle_copy: OnceLock::new(),
+            clips: OnceLock::new(),
+            notifications: OnceLock::new(),
+            shelf: OnceLock::new(),
+            agents: OnceLock::new(),
+            agent_press: OnceLock::new(),
+            agent_confirming: OnceLock::new(),
+            alerts: OnceLock::new(),
             models: OnceLock::new(),
             word_models: OnceLock::new(),
             pending: OnceLock::new(),
@@ -401,6 +431,56 @@ impl SystemPlatform {
     /// Set once, by the app that has Circle to Search.
     pub fn circle_with(&self, circle: impl Fn() + Send + Sync + 'static) {
         let _ = self.circle.set(Box::new(circle));
+    }
+
+    /// Set once, by the app whose Circle to Search can copy what is circled at once.
+    pub fn circle_copies_with(&self, circle: impl Fn() + Send + Sync + 'static) {
+        let _ = self.circle_copy.set(Box::new(circle));
+    }
+
+    /// Set once, by the app that keeps the notch's clipboard history, which `notch::clipboard::watch` fills.
+    pub fn clipboard_with(&self, clips: Arc<Clips>) {
+        let _ = self.clips.set(clips);
+    }
+
+    /// Set once, by the app whose notch reads the notifications.
+    pub fn notifications_with(
+        &self,
+        read: impl Fn(&mut dyn FnMut(&mut Center)) -> bool + Send + Sync + 'static,
+    ) {
+        let _ = self.notifications.set(Box::new(read));
+    }
+
+    /// Set once, by the app whose notch keeps the shelf.
+    pub fn shelf_with(&self, shelf: impl Fn() -> Option<Arc<Shelf>> + Send + Sync + 'static) {
+        let _ = self.shelf.set(Box::new(shelf));
+    }
+
+    /// Set once, by the app whose notch watches the AI agents.
+    pub fn agents_with(&self, agents: impl Fn() -> Option<Vec<Bubble>> + Send + Sync + 'static) {
+        let _ = self.agents.set(Box::new(agents));
+    }
+
+    /// Set once, by that app: presses a button of an agent's card; false while the agents are not watched.
+    pub fn agent_press_with(&self, press: impl Fn(&str) -> bool + Send + Sync + 'static) {
+        let _ = self.agent_press.set(Box::new(press));
+    }
+
+    /// Set once, by that app: whether a window that asks for a yes to an agent is open.
+    pub fn agent_confirming_with(&self, confirming: impl Fn() -> bool + Send + Sync + 'static) {
+        let _ = self.agent_confirming.set(Box::new(confirming));
+    }
+
+    /// Set once, by the app whose notch shows what its other parts say as live alerts.
+    pub fn alerts_with(&self, alert: impl Fn(Alert) + Send + Sync + 'static) {
+        let _ = self.alerts.set(Box::new(alert));
+    }
+
+    /// A live alert of the app's own ("Text copied"), where the notch takes them.
+    pub fn notch_alert(&self, alert: Alert) {
+        if let Some(show) = self.alerts.get() {
+            show(alert);
+        }
     }
 
     /// Set once, by the app that keeps the model keys and runs its own model.
@@ -1043,6 +1123,41 @@ impl Platform for SystemPlatform {
 
     fn open_circle(&self) -> bool {
         self.circle.get().map(|circle| circle()).is_some()
+    }
+
+    fn open_circle_to_copy(&self) -> bool {
+        self.circle_copy.get().map(|circle| circle()).is_some()
+    }
+
+    fn clipboard_history(&self) -> Option<&Clips> {
+        self.clips.get().map(Arc::as_ref)
+    }
+
+    fn notch_notifications(&self, act: &mut dyn FnMut(&mut Center)) -> bool {
+        self.notifications.get().is_some_and(|read| read(act))
+    }
+
+    fn notch_shelf(&self) -> Option<Arc<Shelf>> {
+        self.shelf.get().and_then(|shelf| shelf())
+    }
+
+    fn notch_agents(&self) -> Option<Vec<Bubble>> {
+        self.agents.get().and_then(|agents| agents())
+    }
+
+    fn notch_press(&self, choice: &str) -> bool {
+        self.agent_press.get().is_some_and(|press| press(choice))
+    }
+
+    fn notch_confirming(&self) -> bool {
+        self.agent_confirming
+            .get()
+            .is_some_and(|confirming| confirming())
+    }
+
+    #[cfg(windows)]
+    fn copy_again(&self, content: &Content) -> bool {
+        notch::clipboard::copy_again(content)
     }
 
     fn remove_picture(&self, path: &str) -> Result<(), SystemError> {

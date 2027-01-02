@@ -16,6 +16,8 @@ mod focus;
 mod history;
 mod info;
 mod model;
+mod notch;
+mod notch_clipboard;
 mod notes;
 mod open;
 mod organize;
@@ -865,6 +867,9 @@ pub fn changes(id: &str, slots: &Value) -> bool {
         | "settings-and-help"
         | "repeat"
         | "task-status"
+        | "notch-notifications"
+        | "notch-shelf"
+        | "notch-agents"
         // The notch's own settings, which read-only mode leaves the person to change, as a click on the notch does.
         | "pill-pick"
         | "agent-pin"
@@ -957,7 +962,15 @@ fn perform(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "close-app" => close::close_app(slots, run),
         "media" => control::media(slots, run),
         "screenshot" => screenshot::screenshot(slots, run),
-        "circle-to-search" => screenshot::circle(run),
+        "circle-to-search" => screenshot::circle(slots, run),
+        "notch-notifications" => notch::notifications(slots, run),
+        "notch-clear-notifications" => notch::clear_notifications(run),
+        "notch-restore-notifications" => notch::restore_notifications(run),
+        "notch-shelf" => notch::shelf(run),
+        "notch-clear-shelf" => notch::clear_shelf(run),
+        "notch-restore-shelf" => notch::restore_shelf(run),
+        "notch-agents" => notch::agents(run),
+        "notch-answer-agent" => notch::answer_agent(slots, run),
         "window-control" => control::window_control(slots, run),
         "arrange-windows" => arrange::arrange(slots, run),
         "search-files" => files::search(slots, run),
@@ -1001,41 +1014,42 @@ fn perform(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
     outcome
 }
 
-/// Commands whose answers show what was saved on this PC (notes, reminders, meetings, the day, the programs of focus),
-/// tell of this PC (its figures, programs, sound devices, song, downloads and switches) or say an earlier answer again:
-/// no model off this PC is given their exchange.
+/// Commands whose answers show what was saved on this PC (notes, reminders, meetings, the day, the programs of focus,
+/// what was copied, the notch's notifications, shelf and agents), tell of this PC (its figures, programs, sound devices,
+/// song, downloads and switches) or say an earlier answer again: no model off this PC is given their exchange.
 fn shows_saved(id: &str) -> bool {
-    matches!(
-        id,
-        "notes"
-            | "pc-stats"
-            | "app-volume"
-            | "mic-volume"
-            | "audio-output"
-            | "quiet-toggle"
-            | "song"
-            | "timer-control"
-            | "download-status"
-            | "pill-pick"
-            | "agent-pin"
-            | "timer"
-            | "alarm"
-            | "reminder"
-            | "briefing"
-            | "routines"
-            | "focus"
-            | "workspace"
-            | "search-everything"
-            | "summarize-document"
-            | "clipboard-history"
-            | "clipboard-writing"
-            | "paste-into"
-            | "organize-files"
-            | "rename-files"
-            | "undo-file-changes"
-            | "suggest-organization"
-            | "find-duplicates"
-            | "repeat"
-            | "copy-that"
-    )
+    id.starts_with("notch-")
+        || matches!(
+            id,
+            "notes"
+                | "pc-stats"
+                | "app-volume"
+                | "mic-volume"
+                | "audio-output"
+                | "quiet-toggle"
+                | "song"
+                | "timer-control"
+                | "download-status"
+                | "pill-pick"
+                | "agent-pin"
+                | "timer"
+                | "alarm"
+                | "reminder"
+                | "briefing"
+                | "routines"
+                | "focus"
+                | "workspace"
+                | "search-everything"
+                | "summarize-document"
+                | "clipboard-history"
+                | "clipboard-writing"
+                | "paste-into"
+                | "organize-files"
+                | "rename-files"
+                | "undo-file-changes"
+                | "suggest-organization"
+                | "find-duplicates"
+                | "repeat"
+                | "copy-that"
+        )
 }

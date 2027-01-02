@@ -15,6 +15,7 @@ import { aiAgentShape, TestCommandSchema } from './hive/settings';
 import { DoctorSchema } from './hive/doctor/settings';
 import { recoverDownloadRules } from './hive/tools/downloadRules';
 import { ToolsSchema } from './hive/tools/settings';
+import { NotchSchema } from './notch/settings';
 import { DEFAULT_HOTKEYS } from './constants';
 import { AppRuleSchema, GuardianSchema, MAX_APP_RULES } from './guardian/policy';
 import { parseAccelerator } from './hotkeys';
@@ -241,6 +242,7 @@ export const SettingsSchema = z.object({
   memory: MemorySchema.prefault({}),
   workflows: WorkflowsSchema.prefault({}),
   doctor: DoctorSchema.prefault({}),
+  notch: NotchSchema.prefault({}),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -262,6 +264,7 @@ export const SETTINGS_SECTIONS = [
   'memory',
   'workflows',
   'doctor',
+  'notch',
 ] as const satisfies readonly SettingsSection[];
 
 export const DEFAULT_SETTINGS: Settings = SettingsSchema.parse({});
@@ -304,6 +307,7 @@ export const SettingsPatchSchema = z
     memory: patchOf(MemorySchema).optional(),
     workflows: patchOf(WorkflowsSchema).optional(),
     doctor: patchOf(DoctorSchema).optional(),
+    notch: patchOf(NotchSchema).optional(),
   })
   .strict() as unknown as z.ZodType<SettingsPatch, SettingsPatch>;
 
@@ -368,6 +372,12 @@ function keptRestrictions(section: keyof Settings, written: unknown): Record<str
   if (section === 'dictation') keep('enabled', false);
   if (section === 'capture') keep('autoSave', false);
   if (section === 'privacy') keep('saveHistory', false);
+  // The notch of the Rust app: what it would read or keep by itself stays off.
+  if (section === 'notch') {
+    keep('enabled', false);
+    keep('notifications', false);
+    keep('clipboard', false);
+  }
   if (section === 'ai') Object.assign(kept, keptLimits(value));
   if (section === 'guardian') {
     keep('readOnly', true);

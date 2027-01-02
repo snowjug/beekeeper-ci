@@ -2,6 +2,7 @@
 
 use std::sync::PoisonError;
 
+use beekeeper_core::actions::Platform as _;
 use beekeeper_core::bar::HideReason;
 use beekeeper_core::commands::awaits_answer;
 use beekeeper_core::dictation::controller::Cancel;
@@ -27,6 +28,7 @@ use crate::latency;
 use crate::listen;
 use crate::models::Models;
 use crate::notch;
+use crate::notch_agents_page;
 use crate::onboarding;
 use crate::pins;
 use crate::preferences::{self, SETTINGS};
@@ -213,6 +215,7 @@ pub async fn ipc_slow(
             "pin:action" => pins::act(&app, window.label(), &input, &pressed),
             name if name.starts_with("studio:") => studio::answer(&app, &channel, &input, pressed),
             name if name.starts_with("doctor:") => doctor::answer(&app, &channel, &input),
+            name if name.starts_with("notch:") => notch_agents_page::answer(&app, &channel, &input),
             "guardian:audit" | "guardian:verifyAudit" | "guardian:clearAudit" | "guardian:stop" => {
                 guardian_page::answer(&app, &channel, &input)
             }
@@ -343,6 +346,7 @@ pub fn ipc(
             notch::voice(&input)?;
             Value::Null
         }
+        "notch:screens" => notch::screens(),
         "pin:getInfo" => pins::info(&app, window.label()),
         // Answered here, in the order that they came: see bridge.js. Its copy and save go to `ipc_slow`.
         "pin:action" => pins::act(
@@ -376,6 +380,10 @@ pub fn ipc(
                 doctor::private_changed(&app);
                 guardian_page::private_changed(&app, on);
                 workflows_page::changed(&app);
+                // The notch's clipboard history is not shown while it is not kept.
+                if let Some(clips) = app.state::<SystemPlatform>().clipboard_history() {
+                    clips.refresh();
+                }
             }
             // The bar's lock and the settings' switch agree.
             let state = json!({ "privateSession": on });
@@ -476,6 +484,7 @@ pub fn ipc(
             Value::Null
         }
         "voice:micActive" => {
+            notch::records(notch::Recorder::Page, input["active"] == true);
             if input["active"] == true {
                 latency::reached("listening");
             }

@@ -639,6 +639,8 @@ pub enum Event {
     Broken,
     /// "Restart Beekeeper" in the right-click menu.
     Restart,
+    /// "Update to …" in the right-click menu, which `Notch::update` adds.
+    Update,
     /// "Quit" in the right-click menu.
     Quit,
 }

@@ -113,6 +113,25 @@ fn words_that_the_reader_split_into_columns_are_read_as_their_rows() {
 }
 
 #[test]
+fn chinese_and_japanese_are_read_without_spaces_between_their_characters() {
+    let words = |texts: &[&str]| Line {
+        words: texts
+            .iter()
+            .enumerate()
+            .map(|(at, text)| word(text, 30.0 * at as f64, 0.0, 25.0))
+            .collect(),
+    };
+    let read = reading(
+        &[
+            words(&["日", "本", "語", "。"]),
+            words(&["中", "文", "OCR", "is", "好"]),
+        ],
+        0,
+    );
+    assert_eq!(read["text"], "日本語。\n中文 OCR is 好");
+}
+
+#[test]
 fn what_is_read_is_placed_in_the_overlay() {
     let crop = Crop {
         x: 150,

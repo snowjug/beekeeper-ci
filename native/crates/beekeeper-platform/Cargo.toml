@@ -31,13 +31,26 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # The pins of the model server's archive.
 sha2 = "0.10"
 
-[target.'cfg(windows)'.dev-dependencies]
-# The notch test's own media session, made as a player makes it for a window of its own.
-windows = { version = "0.62", features = ["Media", "Win32_System_WinRT"] }
-
 [target.'cfg(unix)'.dependencies]
 # The rename that replaces nothing, in one call.
 libc = "0.2"
+
+# The notch's tests on the CI's desktop: the glass, which they feed and click (notifications) and drag files onto and off
+# with Windows' drag and drop (tests/notch_live_glass.rs), and their own media session, made as a player makes it for a
+# window of its own.
+[target.'cfg(windows)'.dev-dependencies]
+beekeeper-notch = { path = "../beekeeper-notch" }
+windows = { version = "0.62", features = [
+  "Media",
+  "Win32_Graphics_Gdi",
+  "Win32_System_SystemServices",
+  "Win32_System_WinRT",
+] }
+
+# The agents' hooks run this test's own program, which alone their pipe hears.
+[[test]]
+name = "notch_live_agents"
+harness = false
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 # The X protocol in Rust, for the screenshot.
@@ -74,10 +87,17 @@ windows = { version = "0.62", features = [
   "Win32_System_Variant",
   "Win32_System_Wmi",
   "Win32_UI_Accessibility",
+  # Calling an app's notification activator.
+  "Win32_UI_Notifications",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",
+  # The notch's live alerts: the default audio output and its name.
+  "Win32_Devices_FunctionDiscovery",
+  "Win32_System_Com_StructuredStorage",
   "Win32_UI_Shell_PropertiesSystem",
 ] }
+# The code that `implement` writes for the audio notifications names it.
+windows-core = "0.62"
 windows-sys = { version = "0.61", features = [
   "Wdk_System_SystemInformation",
   # The notch panel's look at whether a laptop's graphics card sleeps.
@@ -93,17 +113,29 @@ windows-sys = { version = "0.61", features = [
   "Win32_NetworkManagement_Ndis",
   "Win32_Networking_WinSock",
   "Win32_Security",
+  # The pipe between the agents' hooks and the notch.
+  "Win32_Security_Authorization",
   "Win32_Security_Credentials",
   "Win32_Security_Cryptography",
+  # The notch's notifications: the folder's changes and Windows' SQLite. Its clipboard history packs pictures with
+  # Windows' compression. The agents' hooks: their input, pipe, processes, console titles.
+  "Win32_Storage_Compression",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Console",
   "Win32_System_DataExchange",
+  "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Diagnostics_Debug",
   "Win32_Storage_FileSystem",
   "Win32_System_EventLog",
+  "Win32_System_IO",
   "Win32_System_JobObjects",
   "Win32_System_LibraryLoader",
   "Win32_System_Memory",
+  "Win32_System_Pipes",
   "Win32_System_Power",
   "Win32_System_Registry",
+  # The notch's greeting on unlock.
+  "Win32_System_RemoteDesktop",
   "Win32_System_Services",
   "Win32_System_Shutdown",
   "Win32_System_Threading",
@@ -112,6 +144,17 @@ windows-sys = { version = "0.61", features = [
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
+  # The notch's live alerts and games mode: devices, drives, folders, the front window and its pointer.
+  "Win32_Devices_HumanInterfaceDevice",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_IO",
+  "Win32_System_LibraryLoader",
+  "Win32_System_SystemInformation",
+  "Win32_System_SystemServices",
+  "Win32_UI_Accessibility",
+  "Win32_UI_Input",
 ] }
 
 [lints]

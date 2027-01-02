@@ -15,9 +15,10 @@ pub fn open(app: &AppHandle) -> tauri::Result<()> {
     // A window closed with its own button leaves its page marked as listening.
     shell::forget_page(app, ONBOARDING);
     let page = WebviewUrl::App("onboarding/index.html".into());
+    let (width, height) = shell::fitted(app, 900.0, 660.0);
     let window = WebviewWindowBuilder::new(app, ONBOARDING, page)
         .title("Welcome to Beekeeper")
-        .inner_size(900.0, 660.0)
+        .inner_size(width, height)
         .resizable(false)
         .maximizable(false)
         .center()

@@ -285,6 +285,21 @@ finished request would not send. A release build named "Beekeeper Rust" also upd
 newest release, downloads a newer installer into its data folder (`updates/`), checked against the SHA-256 that GitHub
 lists, and runs it only when you press "Restart to update".
 
+**The notch** (Rust app on Windows; switch it off in Settings > Notch) shows what it can read on this PC and keeps it in
+memory only, except as said here; none of it is logged or sent. Windows notifications of every app: their database is
+copied to your temporary folder, read and the copy removed at once (also at the next start after a crash); dismissing one
+leaves Windows' own list as it is, and only its id and time are kept (`notifications-dismissed.json` in the data folder)
+so that it stays dismissed. `notch-version.txt`, `notch-updating.txt` and `notch-update.txt` there hold the versions last
+run, being installed and last announced, to say once that the app was updated or that an update did not take.
+The clipboard history keeps the last texts and pictures you copied, never what a password manager marks as
+secret, files, or anything during a private session, and switching it off forgets it (cleared on the notch, it can be
+brought back for two minutes). The shelf saves the paths of the files you drag onto it; what exists only inside another
+program (a browser's picture) or in your temporary folder is copied into Beekeeper's local data folder (`shelf/`),
+marked as from the internet, and removed a day after it leaves the shelf. Live alerts and games mode read new file names
+in Downloads and the screenshot folders, which program uses the microphone or camera, connected devices, the battery and
+which program fills the screen. AI agents are off until you turn them on; connecting one writes a hook into its own
+settings after your yes (with a backup), the hook notes what it asks in `%LOCALAPPDATA%` until the question is over, and
+session logs' sizes, new Codex log lines and T3 Code's database are read.
 Its everyday tools (Settings > Tools) are off until you turn them on, and work as the sections on them say, with these
 differences. The clipboard history is kept in memory, and with "Keep it when Beekeeper closes" also in
 `clipboard-history\history.bin` of its data folder, sealed by Windows for your account (reading the clipboard and

@@ -44,8 +44,10 @@ describe('Settings window', () => {
     renderWithController(<App />, controller);
 
     expect(screen.getByRole('status', { name: 'Loading settings' })).toBeInTheDocument();
-    // One tab for each page that the settings have (the pages are counted in nav.test.ts): a page that is added must not need this line changed.
-    expect(screen.getAllByRole('tab')).toHaveLength(SECTIONS.length);
+    // One tab for each page that the settings have but Notch, which only the Rust app has (the pages are counted in nav.test.ts): a page that is added must not need this line changed.
+    expect(screen.getAllByRole('tab')).toHaveLength(
+      SECTIONS.filter((entry) => entry.id !== 'notch').length,
+    );
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
 
     open();

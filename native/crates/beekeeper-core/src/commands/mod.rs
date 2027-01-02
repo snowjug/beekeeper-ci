@@ -11,6 +11,7 @@ pub mod hindi;
 pub mod info;
 pub mod natural;
 pub mod normalize;
+pub mod notch;
 pub mod panel;
 pub mod productivity;
 pub mod system;
@@ -356,6 +357,24 @@ fn parse_keeping(
                     found,
                     priority: entry.priority,
                     number: entry.number,
+                };
+                if best.as_ref().is_none_or(|other| candidate.beats(other)) {
+                    best = Some(candidate);
+                }
+            }
+            // The Rust app's own, which the registry of the app's commands does not have.
+            for (number, &(id, matcher)) in (1000..).zip(notch::MATCHERS) {
+                if only.is_some_and(|asked| asked != id) {
+                    continue;
+                }
+                let Some(found) = matcher(input, context) else {
+                    continue;
+                };
+                let candidate = Candidate {
+                    id,
+                    found,
+                    priority: 0,
+                    number,
                 };
                 if best.as_ref().is_none_or(|other| candidate.beats(other)) {
                     best = Some(candidate);

@@ -33,6 +33,7 @@ pub mod local_model;
 pub mod login;
 pub mod mask;
 pub mod memory;
+pub mod notch;
 pub mod pace;
 pub mod packs;
 pub mod panel;

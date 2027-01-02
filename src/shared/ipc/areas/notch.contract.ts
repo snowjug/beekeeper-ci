@@ -37,8 +37,57 @@ export type NotchButton = z.infer<typeof button>;
 /** A click on the glass, for the page to act on. */
 export type NotchAction = { type: 'button'; id: string } | { type: 'cancel' } | { type: 'listen' };
 
+/** The agents that can be connected to the notch: the keys of `notch::agents::Tool` in native/crates/beekeeper-core. */
+export const NOTCH_AGENT_TOOLS = [
+  'claude',
+  'codex',
+  'gemini',
+  'copilot',
+  'opencode',
+  'kilo',
+  'qwen',
+] as const;
+
+export type NotchAgentTool = (typeof NOTCH_AGENT_TOOLS)[number];
+
+export interface NotchAgent {
+  tool: NotchAgentTool;
+  name: string;
+  /** `missing`: not on this PC. `unreadable`: its settings file cannot be read, so it is left alone. */
+  status: 'missing' | 'off' | 'on' | 'unreadable';
+  /** Connected, and its hook waits for an answer from the notch. */
+  answers: boolean;
+  /** The notch can answer its questions. */
+  canAnswer: boolean;
+}
+
+export interface NotchAgents {
+  /** None while AI agents are off. */
+  agents: NotchAgent[];
+}
+
+export type NotchAgentSwitched = NotchAgents & ({ ok: true } | { ok: false; message: string });
+
+/** A screen of this PC, the main one first. `notch.monitor` holds its id (or its name). */
+export interface NotchScreen {
+  id: string;
+  name: string;
+}
+
+export interface NotchScreens {
+  screens: NotchScreen[];
+}
+
 export const notchInvokeSchemas = {
   'notch:voice': { input: notchVoiceSchema, output: z.void() },
+  'notch:screens': { input: z.void(), output: out<NotchScreens>() },
+  'notch:agents': { input: z.void(), output: out<NotchAgents>() },
+  'notch:switchAgent': {
+    input: z
+      .object({ tool: z.enum(NOTCH_AGENT_TOOLS), on: z.boolean(), answers: z.boolean() })
+      .strict(),
+    output: out<NotchAgentSwitched>(),
+  },
 };
 
 export const notchEventSchemas = {

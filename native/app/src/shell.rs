@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -18,6 +20,8 @@ use beekeeper_core::hotkeys::{
     self, Accelerator, SHORTCUTS, opens_bar, opens_circle, shortcut_of, takes_screenshot,
 };
 use beekeeper_core::login::{self, LoginItem};
+#[cfg(windows)]
+use beekeeper_core::notch::clipboard::{Clips, Keeping};
 use beekeeper_core::security::own_page;
 use beekeeper_core::studio::capture_folder;
 use beekeeper_core::{commands, ipc, settings};
@@ -411,6 +415,24 @@ fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
         window.set_size(size)?;
     }
     Ok(())
+}
+
+/// `width` × `height` logical pixels, or as much of it as the main screen holds with a title bar: a 1920 × 1080 screen
+/// at 150 % has a work area of only 1280 × 672.
+pub fn fitted(app: &AppHandle, width: f64, height: f64) -> (f64, f64) {
+    let Ok(Some(monitor)) = app.primary_monitor() else {
+        return (width, height);
+    };
+    let work = monitor
+        .work_area()
+        .size
+        .to_logical::<f64>(monitor.scale_factor());
+    fit((width, height), (work.width, work.height))
+}
+
+/// Room for the title bar and the window's frame.
+fn fit((width, height): (f64, f64), (work_width, work_height): (f64, f64)) -> (f64, f64) {
+    (width.min(work_width - 16.0), height.min(work_height - 48.0))
 }
 
 /// Runs on the main thread, where every show and hide runs, so that none comes between another's check and its act.
@@ -1330,6 +1352,12 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     if old["tools"]["windows"] == true && settings["tools"]["windows"] != true {
         app.state::<SystemPlatform>().forget_arrangements();
     }
+    // Switched off, the notch's clipboard history is forgotten at once.
+    if old["notch"] != settings["notch"]
+        && let Some(clips) = app.state::<SystemPlatform>().clipboard_history()
+    {
+        clips.keeping();
+    }
     // A question about a workspace opens nothing once this came, even when it is switched back meanwhile.
     if (settings["tools"]["workspaces"] != true || settings["guardian"]["readOnly"] == true)
         && let Some(desk) = app.try_state::<Desk>()
@@ -1415,6 +1443,21 @@ fn user_folders(app: &AppHandle) -> Vec<Folder> {
     .collect()
 }
 
+/// The notch's clipboard history: what is copied from now on, while it is on and no private session is.
+#[cfg(windows)]
+fn keep_clipboard(app: &AppHandle) {
+    let keeping = app.clone();
+    let clips = Arc::new(Clips::new(move || {
+        let shell = keeping.state::<Shell>();
+        Keeping::of(&shell.settings(), shell.private())
+    }));
+    if beekeeper_platform::notch::clipboard::watch(clips.clone()) {
+        app.state::<SystemPlatform>().clipboard_with(clips);
+    } else {
+        eprintln!("The clipboard history could not be started.");
+    }
+}
+
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let data = app.path().app_data_dir()?;
     // Where the app downloads and unpacks the speech models.
@@ -1495,6 +1538,11 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let circling = app.clone();
     app.state::<SystemPlatform>()
         .circle_with(move || circle::toggle(&circling));
+    let copying = app.clone();
+    app.state::<SystemPlatform>()
+        .circle_copies_with(move || circle::copy_from_screen(&copying));
+    #[cfg(windows)]
+    keep_clipboard(app);
     create_assistant(app)?;
     notch::start(app);
     let windows = app.clone();
@@ -1591,4 +1639,16 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     }
     latency::started("setup");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_window_fits_a_small_screen() {
+        assert_eq!(
+            super::fit((1020.0, 720.0), (1280.0, 672.0)),
+            (1020.0, 624.0)
+        );
+        assert_eq!(super::fit((900.0, 660.0), (1920.0, 1032.0)), (900.0, 660.0));
+    }
 }

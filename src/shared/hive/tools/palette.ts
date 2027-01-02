@@ -6,6 +6,9 @@ import type { SETTINGS_PAGES } from '../../ipc/schemas';
 
 export type PaletteSettingsPage = (typeof SETTINGS_PAGES)[number];
 
+/** The pages that the palette lists: not the Notch page, which only the Rust app on Windows has, and that app has no palette. */
+export type PaletteListedPage = Exclude<PaletteSettingsPage, 'notch'>;
+
 /**
  * The quick rows (commands, pages of Settings, workspaces) and the slow ones (apps, files) are asked for apart, so that nothing waits for a disk. `apps` alone is asked once more when
  * the slow rows came before every app was listed.
@@ -61,7 +64,7 @@ export function paletteSlowTakes(text: string): boolean {
 
 /** The pages of Settings by the name in their navigation, and more words that find them. */
 export const PALETTE_PAGES: Readonly<
-  Record<PaletteSettingsPage, { title: string; words: string }>
+  Record<PaletteListedPage, { title: string; words: string }>
 > = {
   dashboard: { title: 'Dashboard', words: 'overview home status' },
   general: { title: 'General', words: 'startup appearance accent color theme weather location' },

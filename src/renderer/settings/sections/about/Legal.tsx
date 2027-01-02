@@ -5,7 +5,7 @@ import { inNativeApp } from '@renderer/lib/nativeApp';
 import { LICENSE_URL } from '../../lib/links';
 import { useController } from '../../context';
 import { LinkButton } from '../../ui/LinkButton';
-import { MIT_EXCERPT, NATIVE_NOTICES, THIRD_PARTY_NOTICES } from './notices';
+import { LICENCES, MIT_EXCERPT, NATIVE_NOTICES, THIRD_PARTY_NOTICES } from './notices';
 
 export function LicenseCard() {
   const controller = useController();
@@ -29,6 +29,24 @@ export function LicenseCard() {
           </div>
         </More>
       </div>
+    </SettingsGroup>
+  );
+}
+
+export function Licences() {
+  return (
+    <SettingsGroup title="Licences">
+      {LICENCES.map(({ name, about, text }) => (
+        <div key={name} className="px-4 py-2.5">
+          <p className="text-[13.5px] leading-5 font-medium text-fg">{name}</p>
+          <p className="text-[12px] leading-4 text-fg-muted">{about}</p>
+          {text === undefined ? null : (
+            <More about={name}>
+              <div data-selectable="true" className="whitespace-pre-wrap">{text}</div>
+            </More>
+          )}
+        </div>
+      ))}
     </SettingsGroup>
   );
 }

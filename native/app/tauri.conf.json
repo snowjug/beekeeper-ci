@@ -19,6 +19,7 @@
     "icon": ["../../assets/icon.png", "../../assets/icon.ico"],
     "windows": {
       "nsis": {
+        "installerHooks": "windows-installer-hooks.nsh",
         "installerIcon": "../../assets/icon.ico",
         "headerImage": "../../assets/installer/installer-header.bmp",
         "sidebarImage": "../../assets/installer/installer-sidebar.bmp"

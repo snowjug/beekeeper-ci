@@ -20,6 +20,9 @@ mod listen;
 mod microphone;
 mod models;
 mod notch;
+mod notch_agents_page;
+#[cfg(windows)]
+mod notch_extras;
 // The glass panel's sampler, which `notch.rs` starts.
 #[cfg(windows)]
 mod notch_panel;
@@ -41,6 +44,11 @@ use tauri::Manager;
 const LOGIN_NAME: &str = "Beekeeper Rust";
 
 fn main() {
+    // An agent's hook (Settings > Notch) started this run: it has done its work, and no window opens.
+    #[cfg(windows)]
+    if beekeeper_platform::notch::agents::hook_asked() {
+        return;
+    }
     latency::launched();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {

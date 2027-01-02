@@ -330,6 +330,7 @@ impl Ports for AppPorts {
     }
 
     fn mic_active(&self, active: bool) {
+        crate::notch::records(crate::notch::Recorder::Dictation, active);
         self.recording.store(active, Ordering::Release);
     }
 

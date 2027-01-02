@@ -20,6 +20,7 @@ import { GuardianSection } from './sections/GuardianSection';
 import { HiveSection } from './sections/HiveSection';
 import { HotkeysSection } from './sections/HotkeysSection';
 import { MemorySection } from './sections/MemorySection';
+import { NotchSection } from './sections/NotchSection';
 import { PrivacySection } from './sections/PrivacySection';
 import { UpdatesSection } from './sections/UpdatesSection';
 import { VoiceSection } from './sections/VoiceSection';
@@ -31,6 +32,7 @@ import { SettingsSkeleton } from './ui/Skeleton';
 const SECTION_VIEWS: Record<SettingsPage, ComponentType> = {
   dashboard: DashboardSection,
   general: GeneralSection,
+  notch: NotchSection,
   voice: VoiceSection,
   hotkeys: HotkeysSection,
   circle: CircleSection,
@@ -79,6 +81,7 @@ export function App() {
   const phase = useSettingsStore((state) => state.phase);
   const section = useSettingsStore((state) => state.section);
   const material = useSettingsStore((state) => state.info?.material);
+  const platform = useSettingsStore((state) => state.info?.platform);
   const { fullScreen, setFullScreen } = useFullScreen();
   const scroller = useRef<HTMLElement>(null);
   const SectionView = SECTION_VIEWS[section];
@@ -91,7 +94,11 @@ export function App() {
     >
       <TitleStrip fullScreen={fullScreen} onFullScreen={setFullScreen} />
       <div className={`flex min-h-0 flex-1 ${inNativeApp() ? 'pt-3' : ''}`}>
-        <SideNav section={section} onSelect={(next) => controller.navigate(next)} />
+        <SideNav
+          section={section}
+          platform={platform}
+          onSelect={(next) => controller.navigate(next)}
+        />
         <main ref={scroller} className="min-w-0 flex-1 overflow-y-auto">
           <div
             role="tabpanel"

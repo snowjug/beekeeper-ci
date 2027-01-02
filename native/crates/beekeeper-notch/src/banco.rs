@@ -1361,19 +1361,29 @@ pub(crate) fn pictures() -> Option<PathBuf> {
 }
 
 pub(crate) fn save(dir: &Path, name: &str, rgba: &[u8], (w, h): (i32, i32)) {
-    let file = std::fs::File::create(dir.join(format!("notch-{name}.png"))).expect("picture file");
-    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    // CI keeps only pictures under 2 MB.
-    encoder.set_compression(png::Compression::High);
-    encoder
-        .write_header()
-        .and_then(|mut out| out.write_image_data(rgba))
-        .expect("picture");
+    let path = dir.join(format!("notch-{name}.png"));
+    // CI keeps only pictures under 2 MB: coarser colours until it fits, as the glass's dither compresses badly
+    for keep in [0xFF, 0xFC, 0xF8, 0xF0] {
+        let pixels: Vec<u8> = rgba
+            .iter()
+            .enumerate()
+            .map(|(i, &c)| if i % 4 == 3 { c } else { c & keep })
+            .collect();
+        let file = std::fs::File::create(&path).expect("picture file");
+        let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::High);
+        encoder
+            .write_header()
+            .and_then(|mut out| out.write_image_data(&pixels))
+            .expect("picture");
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() < 2_000_000) {
+            return;
+        }
+    }
     // Or the CI would leave it out without a word
-    let size = std::fs::metadata(dir.join(format!("notch-{name}.png"))).map_or(0, |m| m.len());
-    assert!(size < 2_000_000, "notch-{name}.png is {size} bytes");
+    panic!("notch-{name}.png is over 2 MB");
 }
 
 /// The width of the original's pictures.
@@ -1503,6 +1513,10 @@ fn tile_films() -> Vec<Film> {
         ),
         Film {
             hover: Some(HitId::PinToggle),
+            ..film(|_, _, v| v.open = true, |_, _, _| {}, [20, 60, 130, 300])
+        },
+        Film {
+            hover: Some(HitId::Ingranaggio),
             ..film(|_, _, v| v.open = true, |_, _, _| {}, [20, 60, 130, 300])
         },
     ]

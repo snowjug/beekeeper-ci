@@ -53,7 +53,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_TIMER, WNDCLASSW, WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
 };
-use windows::core::{PCWSTR, s, w};
+use windows::core::{HSTRING, PCWSTR, s, w};
 
 use crate::animation::{self, HitId, MotionState, Satellite, Scrive, TransientHudKind};
 use crate::backdrop::{BackdropCommand, set_capture_exclusion, spawn_backdrop_worker};
@@ -80,6 +80,8 @@ const WM_ESCI: u32 = WM_APP + 7;
 const WM_SCRIVI: u32 = WM_APP + 8;
 /// The panel's shortcut, with `WM_APRI`'s wparam.
 const WM_ALTERNA: u32 = WM_APP + 9;
+/// Hides it (wparam 1) or shows it again.
+const WM_NASCONDI: u32 = WM_APP + 10;
 
 const TIMER_TICK: usize = 2;
 /// Only while the pointer pushes the top edge: a click is shorter than a tick and would not be seen.
@@ -105,8 +107,9 @@ static PAGINE: [view::Page; 10] = [
     view::Page::Data(Data::Agents),
 ];
 
-/// Per quanto il mouse deve stare fermo sulla pillola prima che si apra.
-const HOVER_DWELL_MS: u128 = 220;
+/// Per quanto il mouse deve stare fermo sulla pillola prima che si apra. LiquidNotch aspetta 220: un po' meno, so it
+/// opens sooner (NOTCH-PARITY G160, B3).
+const HOVER_DWELL_MS: u128 = 190;
 /// E se accanto c'è qualcosa da cliccare, a cui magari stava andando.
 const DWELL_VICINO_MS: u128 = 650;
 /// Fermo vuol dire entro questa distanza.
@@ -120,6 +123,7 @@ const MENU_FISSA: usize = 2;
 const MENU_NASCONDI: usize = 3;
 const MENU_ESCI: usize = 4;
 const MENU_RIAVVIA: usize = 5;
+const MENU_AGGIORNA: usize = 6;
 
 /// Buttons that throw things away: they act when let go on them, so that a slip can be taken back (the original acts
 /// as soon as they are pressed, with no way back).
@@ -178,6 +182,8 @@ struct Shared {
     ultimo: Mutex<Option<Snapshot>>,
     /// What fills the screen is a game.
     gioco: AtomicBool,
+    /// He hid it ("Hide", or `Notch::hide`).
+    hidden: AtomicBool,
 }
 
 /// Shows the notch. The process has one at a time. Returns as soon as its windows are there, as the app waits for it
@@ -204,6 +210,7 @@ pub fn start(
         durata: Default::default(),
         ultimo: Default::default(),
         gioco: Default::default(),
+        hidden: Default::default(),
     });
     let (pronta, esito) = mpsc::sync_channel(1);
     let filo = shared.clone();
@@ -353,6 +360,20 @@ impl Notch {
             .and_then(|p| PAGINE.iter().position(|x| *x == p))
             .map_or(0, |i| i + 1);
         manda(WM_ALTERNA, n);
+    }
+
+    /// Off the screen until `show`, the panel's shortcut or `open`.
+    pub fn hide(&self) {
+        manda(WM_NASCONDI, 1);
+    }
+
+    pub fn show(&self) {
+        manda(WM_NASCONDI, 0);
+    }
+
+    /// Whether he hid it, for a "Show" or "Hide" entry.
+    pub fn hidden(&self) -> bool {
+        self.shared.hidden.load(Ordering::Relaxed)
     }
 
     /// The glass's window (its monitor is the notch's), 0 once it is gone.
@@ -859,6 +880,13 @@ fn messaggio(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
             let pagina = wparam.0.checked_sub(1).and_then(|i| PAGINE.get(i)).copied();
             con_ui(|ui| ui.alterna(pagina));
         }
+        WM_NASCONDI => {
+            con_ui(|ui| {
+                ui.user_hidden = wparam.0 == 1;
+                ui.aggiorna_visibilita();
+                ui.ensure_anim_timer();
+            });
+        }
         WM_TIMER if wparam.0 == TIMER_TICK => {
             con_ui(UiState::occhiata);
         }
@@ -997,13 +1025,17 @@ fn scrivi(hwnd: HWND, prendi: bool) {
 /// The right-click menu. Windows closes it on a click elsewhere only for the window in front: the notch is that for
 /// the menu's time, then the window that was gets the keyboard back.
 fn menu(hwnd: HWND) {
-    let Some(fissato) = con_ui(|ui| {
+    let Some((fissato, nuova)) = con_ui(|ui| {
         ui.menu_aperto = true;
-        blocca(&ui.data).config.pinned
+        let d = blocca(&ui.data);
+        (
+            d.config.pinned,
+            d.novita.uscita.as_ref().map(|u| u.versione.clone()),
+        )
     }) else {
         return;
     };
-    let scelta = mostra_menu(hwnd, fissato);
+    let scelta = mostra_menu(hwnd, fissato, nuova.as_deref());
     con_ui(|ui| {
         ui.menu_aperto = false;
         match scelta as usize {
@@ -1016,6 +1048,7 @@ fn menu(hwnd: HWND) {
                 ui.user_hidden = true;
                 ui.aggiorna_visibilita();
             }
+            MENU_AGGIORNA => ui.evento(Event::Update),
             MENU_RIAVVIA => ui.evento(Event::Restart),
             MENU_ESCI => ui.evento(Event::Quit),
             _ => {}
@@ -1024,11 +1057,15 @@ fn menu(hwnd: HWND) {
     });
 }
 
-fn mostra_menu(hwnd: HWND, fissato: bool) -> i32 {
+fn mostra_menu(hwnd: HWND, fissato: bool, nuova: Option<&str>) -> i32 {
     unsafe {
         let Ok(m) = CreatePopupMenu() else {
             return 0;
         };
+        if let Some(v) = nuova {
+            let voce = HSTRING::from(format!("Update to {v}…"));
+            let _ = AppendMenuW(m, MF_STRING, MENU_AGGIORNA, &voce);
+        }
         let _ = AppendMenuW(m, MF_STRING, MENU_IMPOSTAZIONI, w!("Settings"));
         let spunta = if fissato {
             MF_STRING | MF_CHECKED
@@ -1082,6 +1119,7 @@ impl Metronomo {
                 let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
             }
             let orologio = orologio_del_compositore();
+            let mut subito = 0u32;
             loop {
                 {
                     let mut g = blocca(&s.0);
@@ -1092,11 +1130,19 @@ impl Metronomo {
                         return;
                     }
                 }
+                let from = Instant::now();
                 let ok = match orologio {
                     Some(attendi) => unsafe { attendi(0, std::ptr::null(), 100) == 0 },
                     None => unsafe { DwmFlush() }.is_ok(),
                 };
-                if !ok {
+                // A clock that answers at once every time (a virtual screen) would spin a core and keep a frame
+                // always queued ahead of the mouse and the timers: then pace by hand
+                subito = if from.elapsed() < Duration::from_millis(1) {
+                    subito.saturating_add(1)
+                } else {
+                    0
+                };
+                if !ok || subito > 8 {
                     thread::sleep(Duration::from_millis(4));
                 }
                 if !IN_CODA.swap(true, Ordering::AcqRel) {
@@ -1214,6 +1260,9 @@ impl UiState {
 
     /// Shows or hides the windows as the state asks.
     fn aggiorna_visibilita(&mut self) {
+        self.shared
+            .hidden
+            .store(self.user_hidden, Ordering::Relaxed);
         let visibile = !self.nascosto();
         // An alert over a game shows, but the clicks stay the game's; rising out of a window's way they are the window's
         // at once
@@ -3065,7 +3114,7 @@ impl UiState {
     /// Is there a window to step aside for? Two looks alike: while one opens or maximizes the answer comes and goes.
     fn guarda_finestre(&mut self, quando: view::OtherWindows) -> bool {
         let (era, conta) = self.ingombro;
-        self.ingombro = match schermi::ingombro(quando) {
+        self.ingombro = match schermi::ingombro(quando).is_some() {
             ora if ora == era => (era, 0),
             ora if conta >= 1 => (ora, 0),
             _ => (era, conta + 1),
