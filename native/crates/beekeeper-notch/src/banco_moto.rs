@@ -1473,10 +1473,8 @@ fn toasts_move(s: &mut Studio) {
     });
     s.check(
         "A10",
-        format!(
-            "a new toast glows under it, strongest where its wave passes (left and right {halo:?})"
-        ),
-        halo[1] > 3000 && halo[1] * 2 > halo[0] * 3,
+        format!("{halo:?} glow under a new toast, left and right: more where its wave passes"),
+        halo[1] > 50_000 && halo[1] * 5 > halo[0] * 6,
     );
 
     let card = || vec![message(1, "Discord", "Alex", "Hello", true)];
@@ -1606,8 +1604,16 @@ fn voice_moves(s: &mut Studio) {
         s.shot(
             Shown::default(),
             move |d| {
-                voice(d, VoiceState::Listening, "", None);
-                d.detta = said.then(String::new);
+                let answer = view::Answer {
+                    id: "a".into(),
+                    icon: "clock".into(),
+                    title: "6:47 AM".into(),
+                    detail: "Monday, 28 December · Tokyo".into(),
+                    buttons: vec![button("copy", "Copy", Tone::Neutral)],
+                    ..Default::default()
+                };
+                voice(d, VoiceState::Listening, "", Some(answer));
+                d.detta = said.then(|| "a".into());
             },
             move |m| {
                 (m.livello, m.onde_voce) = (level, [level; 5]);
@@ -1619,10 +1625,7 @@ fn voice_moves(s: &mut Studio) {
         after(s, 0.0, true),
         after(s, 1.0, true),
     );
-    let wide = |a: &Shot| {
-        let (l, r) = pill_run(&a.p, 12.0);
-        r - l
-    };
+    let deep = |a: &Shot| a.p.bottom(Pixels::at(CX)) as f32 / SCALE;
     let right = pill_run(&waving.p, 12.0).1;
     let wave = differ(
         &pill.p,
@@ -1633,12 +1636,13 @@ fn voice_moves(s: &mut Studio) {
     s.check(
         "B19",
         format!(
-            "once the answer is said the glass is the pill again ({} wide, {} while the panel was open) and shows it \
-             still listens with a small wave ({wave} pixels moving with his voice)",
-            wide(&pill),
-            wide(&panel)
+            "{} deep once said, {} showing, {} idle; {wave} px of a small wave: the answer shrinks to the pill, \
+             still listening",
+            deep(&pill),
+            deep(&panel),
+            deep(&idle)
         ),
-        wide(&pill) < wide(&panel) - 100.0 && wide(&pill) < wide(&idle) + 60.0 && wave > 20,
+        deep(&panel) > deep(&pill) + 40.0 && (deep(&pill) - deep(&idle)).abs() < 6.0 && wave > 20,
     );
 }
 
