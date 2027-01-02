@@ -250,6 +250,9 @@ fn cloud() -> Value {
     ] } })
 }
 
+/// What a spoken request is told of the model's answer as it is written: (card, words).
+type Told = Arc<Mutex<Vec<(String, String)>>>;
+
 /// The questions, tickets, turns, notes, timers, meeting and memory of the app, kept from one request to the next.
 struct Session {
     stops: Stops,
@@ -260,8 +263,7 @@ struct Session {
     routines: Mutex<Routines>,
     recent: Mutex<Recent>,
     memory: Mutex<Memory>,
-    /// What a spoken request is told of the model's answer as it is written: (card, words).
-    told: Option<Arc<Mutex<Vec<(String, String)>>>>,
+    told: Option<Told>,
 }
 
 impl Default for Session {
