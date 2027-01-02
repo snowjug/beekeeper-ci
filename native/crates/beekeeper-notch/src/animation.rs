@@ -3868,6 +3868,23 @@ mod tests {
     }
 
     #[test]
+    fn le_spie_di_microfono_e_webcam_saltano_fuori_e_rientrano() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        d.in_uso = [Some("Discord".into()), None];
+        let mut su = 0.0f32;
+        for _ in 0..120 {
+            corri(&mut m, &d, false, ActiveTab::Casa, 1.0 / 120.0);
+            su = su.max(m.spie[0].pos);
+        }
+        assert!(su > 1.05 && m.spie[1].pos == 0.0, "out with a bounce: {su}");
+        d.in_uso = [None, None];
+        corri(&mut m, &d, false, ActiveTab::Casa, 1.0);
+        assert!(m.spie[0].pos.abs() < 0.01);
+        println!("notch seen T17: the microphone's dot pops out with a bounce and goes back");
+    }
+
+    #[test]
     fn a_risparmio_circa_sessanta_al_secondo() {
         for (hz, salta) in [(60.0, 0), (120.0, 1), (144.0, 1), (240.0, 3), (360.0, 5)] {
             assert_eq!(salti(60.0, 1.0 / hz), salta, "{hz} Hz");
