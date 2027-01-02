@@ -90,7 +90,7 @@ fn inglese(it: &str) -> Option<&'static str> {
         "App" => "Apps",
         "Nessuna app sta suonando" => "No app is playing",
         "Niente in riproduzione" => "Nothing playing",
-        "Avvia un brano e apparirà qui" => "Play a song and it shows here",
+        "Avvia un brano e apparirà qui" => "Play something and it shows up here",
         "Scegli\nla città" => "Choose\na city",
         "Meteo\nassente" => "No\nweather",
         "Un attimo…" => "One moment…",
