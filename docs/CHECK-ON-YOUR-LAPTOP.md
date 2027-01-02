@@ -20,6 +20,8 @@ line names its row in `native/NOTCH-PARITY.md`.
 - (T59) Click the Mic tile: the microphone mutes and the pill says "Microphone muted".
 - (T83) Play music: the five small bars move with it.
 - (T116) Let a timer end: you hear it ring until you open the notch.
+- (B16) Say "Hey Jarvis", "Hey Bee" or, after a pause, "Wake up": Beekeeper wakes. Say "I wake up early every day":
+  nothing happens.
 
 ## Keys
 
