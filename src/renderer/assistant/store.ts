@@ -55,6 +55,8 @@ export interface AssistantState {
   palette: PaletteView | null;
   listening: boolean;
   speaking: boolean;
+  /** A reply is on its way to be heard and has not begun: the voice system keeps this. Its model can take seconds to load. */
+  speechPending: boolean;
   /** The voice loop is a conversation: it listens again after every answer until it is ended. The voice system keeps this in step with it. */
   conversation: boolean;
   /** A live conversation is being connected or is on (the voice system keeps this). `listening` is not used for it. */
@@ -98,6 +100,7 @@ export interface AssistantActions {
   setPalette: (palette: PaletteView | null) => void;
   setListening: (listening: boolean) => void;
   setSpeaking: (speaking: boolean) => void;
+  setSpeechPending: (speechPending: boolean) => void;
   setConversation: (conversation: boolean) => void;
   setLive: (live: LiveView | null) => void;
   setAnswering: (answering: AssistantState['answering']) => void;
@@ -185,6 +188,7 @@ const initial: AssistantState = {
   palette: null,
   listening: false,
   speaking: false,
+  speechPending: false,
   conversation: false,
   live: null,
   answering: null,
@@ -217,6 +221,7 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
   setPalette: (palette) => set({ palette }),
   setListening: (listening) => set({ listening }),
   setSpeaking: (speaking) => set({ speaking }),
+  setSpeechPending: (speechPending) => set({ speechPending }),
   setConversation: (conversation) => set({ conversation }),
   setLive: (live) => set({ live }),
   setAnswering: (answering) => set({ answering }),

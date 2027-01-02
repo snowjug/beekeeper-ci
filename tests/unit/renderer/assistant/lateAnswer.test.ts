@@ -133,6 +133,21 @@ describe('the answer to a request that was under way when the bar was closed', (
     bar.stop();
   });
 
+  it('does not close the bar by itself while its answer is still made ready to be said', async () => {
+    vi.useFakeTimers();
+    const bar = await startBar({ 'assistant:submit': () => answerWith({ autoCloseMs: 1000 }) });
+    // As the voice system does: the voice can take seconds to be heard.
+    bar.speak.mockImplementation(() => useAssistantStore.getState().setSpeechPending(true));
+    await bar.controller.submit('what time is it', 'text');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(bar.inputsOf('assistant:close')).toEqual([]);
+
+    act(() => useAssistantStore.getState().setSpeechPending(false));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(bar.inputsOf('assistant:close')).toEqual([{ reason: 'auto' }]);
+    bar.stop();
+  });
+
   it('does not schedule the closing of a bar that was closed', async () => {
     vi.useFakeTimers();
     const answer = deferred<SubmitResult>();

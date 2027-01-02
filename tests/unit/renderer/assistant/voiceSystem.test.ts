@@ -2380,6 +2380,37 @@ describe('the voice system: the Azure voice', () => {
 });
 
 describe('the voice system: the natural voice', () => {
+  it('says that a reply is on its way until it is heard, or stopped', async () => {
+    const synthesis = deferred<SynthesizeResult>();
+    const bed = await boot({ handlers: { 'speech:synthesize': () => synthesis.promise } });
+    hoisted.enqueue.mockImplementation(() => new Promise<void>(() => undefined));
+    const state = () => [store().speechPending, store().speaking];
+
+    bed.hooks.speak('It is ten o clock.');
+    await settle();
+    expect(state()).toEqual([true, false]);
+    bed.hooks.stopSpeaking();
+    expect(state()).toEqual([false, false]);
+
+    bed.hooks.speak('It is ten o clock.');
+    synthesis.resolve({
+      format: 'f32',
+      sampleRate: 16_000,
+      data: new ArrayBuffer(32),
+      durationMs: 1,
+      engine: 'natural',
+      lang: 'en',
+      elapsedMs: 1,
+    });
+    await settle();
+    expect(state()).toEqual([false, true]);
+
+    // Nothing to say: no reply stays on its way.
+    bed.hooks.speak('👍');
+    await settle();
+    expect(state()).toEqual([false, false]);
+  });
+
   it('gives way to the system voice when its first sentence cannot be made', async () => {
     const bed = await boot();
     bed.hooks.speak('The weather is fine.');

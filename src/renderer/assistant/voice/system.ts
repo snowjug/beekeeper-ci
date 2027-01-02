@@ -476,6 +476,7 @@ export function createVoiceSystem({
     speechWatch = null;
     const ending = saying;
     saying = null;
+    store.getState().setSpeechPending(false);
     speaker.cancel();
     azureSpeaker.cancel();
     naturalSpeaker.cancel();
@@ -1653,9 +1654,11 @@ export function createVoiceSystem({
     let ended = false;
     let waitsForToken = false;
     const { setSpeaking, setOrb, pulseOrb } = store.getState();
+    const notPending = (): void => store.getState().setSpeechPending(false);
     const callbacks = {
       onStart: () => {
         setSpeaking(true);
+        notPending();
         setOrb('speaking');
       },
       onBoundary: () => pulseOrb(),
@@ -1665,6 +1668,7 @@ export function createVoiceSystem({
         ended = true;
         if (saying === reply) saying = null;
         setSpeaking(false);
+        notPending();
         if (!store.getState().listening) setOrb('idle');
         // What was played has no use once the speech is over, whether it was said to its end or cut.
         forgetPlayed();
@@ -1689,6 +1693,7 @@ export function createVoiceSystem({
         (!waitsForToken || azureVoiceWanted()),
     };
     saying = reply;
+    store.getState().setSpeechPending(text.trim() !== '');
     const speakWithSystemVoice = (): void => {
       // The voice can be turned off while the reply waits for the one that failed: it is not said, and it is over.
       if (!store.getState().settings?.voice.ttsEnabled) {
@@ -1718,6 +1723,10 @@ export function createVoiceSystem({
           ...callbacks,
           ...(azureInApp ? { bySentence: true } : {}),
           ...(more ? { more } : {}),
+        })
+        .then(() => {
+          // Text with nothing to say (only signs) ends with no word from the voice.
+          if (epoch === speechEpoch) notPending();
         })
         .catch(() => {
           if (epoch === speechEpoch) speakWithSystemVoice();

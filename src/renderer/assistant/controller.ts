@@ -1410,7 +1410,7 @@ export class AssistantController {
       // Never close while the user is talking, listening or the bar is pinned, and not in the middle of a conversation.
       if (state.pinned || state.listening || state.pending || state.conversation || state.live)
         return;
-      if (state.speaking || state.input.length > 0) {
+      if (state.speaking || state.speechPending || state.input.length > 0) {
         this.autoCloseTimer = window.setTimeout(attempt, AUTO_CLOSE_SETTLE_MS * 4);
         return;
       }
