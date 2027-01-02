@@ -432,6 +432,7 @@ pub(super) fn drive(notch: &Notch, registro: &Registro, report: &mut Report) {
     typing(notch, registro, report);
     bubbles(notch, registro, report);
     huds(notch, report);
+    alert_pages(notch, report);
     agents(notch, registro, report);
     settings(notch, |_| {});
     notch.usage(Vec::new());
@@ -452,7 +453,7 @@ fn wheel_works(registro: &Registro) -> bool {
 }
 
 fn home(notch: &Notch, registro: &Registro, report: &mut Report) {
-    settings(notch, |c| c.pages.agents = true);
+    settings(notch, |c| c.pages.agents = false);
     notch.usage(vec![usage("Claude", 44.0, true)]);
     let picks = [Pick::Ram, Pick::Weather, Pick::Date];
     let mut cards = cards_of(&picks, &sensors(), Weather::Known(&SKY));
@@ -650,6 +651,21 @@ fn home(notch: &Notch, registro: &Registro, report: &mut Report) {
     );
     settings(notch, |_| {});
     notch.usage(Vec::new());
+
+    // Closed and opened again by the pointer, the panel starts from Home, whatever page it was on
+    notch.panel(with_controls(controls()));
+    let elsewhere = show(notch, panel::Page::Controls, ActiveTab::ControlCenter);
+    notch.close();
+    leave();
+    pause(2500);
+    point(pill());
+    report.check(
+        "T24",
+        "closed and opened again, the panel starts from Home",
+        elsewhere && wait(5, |v| v.aperto && v.tab == ActiveTab::Casa),
+    );
+    notch.close();
+    leave();
 }
 
 fn controls_page(notch: &Notch, registro: &Registro, report: &mut Report) {
@@ -1182,18 +1198,11 @@ fn volume_wheel(notch: &Notch, registro: &Registro, report: &mut Report) {
     point(pill());
     turn(1);
     pause(1200);
-    if look().aperto {
-        report.unseen(
-            "T65",
-            "it opened after the wheel: Windows may have moved the pointer as the bar changed",
-        );
-    } else {
-        report.check(
-            "T65",
-            "the wheel on the pill holds the hover-open off",
-            true,
-        );
-    }
+    report.check(
+        "T65",
+        "the wheel on the pill holds the hover-open off until the pointer moves",
+        !look().aperto,
+    );
     leave();
 }
 
@@ -1520,12 +1529,17 @@ fn timer(notch: &Notch, registro: &Registro, report: &mut Report, wheel: bool) {
         (HitId::TimerPreset25, 1500),
     ] {
         set_timer(notch, false, 1500, 1500);
-        presets &= click_asks(registro, id, starts(secs));
+        clear(registro);
+        presets &= hit(id) && {
+            pause(300);
+            nothing_asked(registro) && click_asks(registro, HitId::TimerStartPause, starts(secs))
+        };
     }
     set_timer(notch, true, 1000, 1500);
     let added = click_asks(registro, HitId::TimerAddMin, |a| {
         *a == Action::TimerAddMinute
     });
+    let kept = settled(HitId::TimerAddMin).is_some() && !look().has(HitId::TimerPreset5);
     set_timer(notch, false, 1500, 1500);
     clear(registro);
     let longer = hit(HitId::TimerAddMin) && {
@@ -1534,8 +1548,9 @@ fn timer(notch: &Notch, registro: &Registro, report: &mut Report, wheel: bool) {
     };
     report.check(
         "T109",
-        "the presets start 5, 15 and 25 minutes; +1 min asks for a minute, or makes a timer not started longer",
-        presets && added && longer,
+        "the presets choose 5, 15 and 25 minutes, which play starts, and wait while it counts; +1 min asks for a \
+         minute, or makes a timer not started longer",
+        presets && added && kept && longer,
     );
 
     // The drum
@@ -1612,7 +1627,8 @@ fn timer(notch: &Notch, registro: &Registro, report: &mut Report, wheel: bool) {
             point(ring(to));
         }
         release();
-        asked(registro, starts(secs))
+        pause(300);
+        nothing_asked(registro) && click_asks(registro, HitId::TimerStartPause, starts(secs))
     };
     let quarter = turned(90.0, 90.0, 15 * 60);
     let half = turned(90.0, 180.0, 30 * 60);
@@ -1620,8 +1636,20 @@ fn timer(notch: &Notch, registro: &Registro, report: &mut Report, wheel: bool) {
     let least = turned(30.0, 330.0, 60);
     report.check(
         "T107",
-        "the ring turns the minutes, starts them on release, and stops at 60 and 1",
+        "the ring turns the minutes, which play then starts, and stops at 60 and 1",
         quarter && half && most && least,
+    );
+    // Ended at 0:00, it turns again
+    set_timer(notch, false, 0, 1500);
+    clear(registro);
+    point(ring(90.0));
+    press();
+    release();
+    pause(300);
+    report.check(
+        "T107",
+        "a countdown that ended can be set again",
+        nothing_asked(registro) && click_asks(registro, HitId::TimerStartPause, starts(15 * 60)),
     );
     set_timer(notch, false, 100, 1500);
     clear(registro);
@@ -1878,8 +1906,47 @@ fn huds(notch: &Notch, report: &mut Report) {
     notch.panel(Snapshot::default());
 }
 
+/// A clicked alert says what the page that the app then opens should show.
+fn alert_pages(notch: &Notch, report: &mut Report) {
+    notch.panel(with_controls(controls()));
+    for (id, kind, page, shows, rows, what) in [
+        (
+            9_201,
+            view::AlertKind::AudioOutput,
+            panel::Page::Controls,
+            HitId::CcDevice0,
+            "T54",
+            "a clicked output alert opens the mixer",
+        ),
+        (
+            9_202,
+            view::AlertKind::Hot,
+            panel::Page::System,
+            HitId::ProcCpu,
+            "T64",
+            "a clicked temperature alert opens the list of programs",
+        ),
+    ] {
+        leave();
+        wait(12, |v| !v.has(HitId::Avviso));
+        notch.alert(view::Alert {
+            clickable: true,
+            ..alert(id, kind)
+        });
+        let opened = hit(HitId::Avviso) && {
+            // As the app does for this kind of alert
+            notch.open(Some(view::Page::Data(page)));
+            wait(5, |v| v.has(shows))
+        };
+        report.check(rows, what, opened);
+        notch.close();
+    }
+    leave();
+}
+
 fn agents(notch: &Notch, registro: &Registro, report: &mut Report) {
-    settings(notch, |c| c.pages.agents = true);
+    // Without the terminal agents' hooks, as by default
+    settings(notch, |c| c.pages.agents = false);
     notch.usage(Vec::new());
     // Open, the tab keeps its place even with nothing to show: look from Home
     let shown =

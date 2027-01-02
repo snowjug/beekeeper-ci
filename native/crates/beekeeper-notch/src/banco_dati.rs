@@ -206,6 +206,10 @@ fn pills() -> Vec<Scene> {
             music(d, false);
             d.config.musica_davanti = false;
         }),
+        // T17: the microphone and the camera in use
+        pill("t-pill-privacy", |d, _| {
+            d.in_uso = [Some("Discord".into()), Some("Camera".into())];
+        }),
     ]
 }
 
@@ -308,6 +312,12 @@ fn home() -> Vec<Scene> {
         }),
         // T39 with its lyric
         page("t-home-lyric", ActiveTab::Casa, |d, _| music(d, true)),
+        // T26: a card that opens something lifts under the pointer
+        page("t-home-hover", ActiveTab::Casa, |d, _| {
+            let picks = [Pick::GpuTemp, Pick::CpuTemp, Pick::Ram];
+            d.picks = cards_for(&picks, &sensors(), Weather::NoCity);
+        })
+        .hover(HitId::Casa0),
     ]
 }
 
@@ -339,6 +349,18 @@ fn controls() -> Vec<Scene> {
                 d.brightness.available = false;
             },
         ),
+        // T43: every toggle halfway: the moon turns in, the bell wiggles, the eye dips, the mic pops, the snip is held
+        page("t-controls-switching", ActiveTab::ControlCenter, |d, _| {
+            d.notturna = Some(true);
+            (d.silenzio, d.sveglio) = (true, true);
+        })
+        .each(|m| {
+            for switch in &mut m.interruttori {
+                switch.pos = 0.5;
+            }
+            m.mic_on.pos = 0.5;
+            m.press[HitId::ActSnip as usize] = 1.0;
+        }),
         // T54, T55, T56 (empty)
         page("t-mixer-no-apps", ActiveTab::ControlCenter, |d, _| {
             d.audio.sessions.clear();
@@ -415,6 +437,11 @@ fn media_and_system() -> Vec<Scene> {
             d.weather.stale = true;
             d.citta_problema = Some(panel::CityProblem::Offline);
         }),
+        // T105: the city typed is looked up
+        page("t-forecast-searching", ActiveTab::Monitor, |d, m| {
+            (m.dentro, m.previsioni) = (true, true);
+            d.citta_problema = Some(panel::CityProblem::Searching);
+        }),
     ]
 }
 
@@ -472,5 +499,12 @@ fn timers_and_agents() -> Vec<Scene> {
         }),
         // T126
         page("t-agents-none", ActiveTab::Agenti, |_, _| {}),
+        // T34 with the song strip: the shorter card
+        page("t-home-agent-song", ActiveTab::Casa, |d, _| {
+            music(d, false);
+            usage(d, &[("Claude", "", 44.0, 57.0)]);
+            d.config.in_vista = vec![Voce::Cpu, Voce::Agente];
+            d.picks = cards_for(&[Pick::CpuTemp], &sensors(), Weather::NoCity);
+        }),
     ]
 }

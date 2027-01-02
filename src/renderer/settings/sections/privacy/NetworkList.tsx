@@ -189,7 +189,13 @@ const NATIVE_USES: readonly NetworkUse[] = [
         return {
           ...use,
           title: 'Web search and websites',
-          text: '"search ..." and typed words that no command understands open bing.com in your default browser; spoken ones show a Search button first. "google ..." and "... on youtube" open those sites with your words, and "open github.com" opens that address. Beekeeper sends nothing itself: your browser asks the site.',
+          text: 'Typed "search ..." and typed words that no command understands open bing.com in your default browser; spoken words that no command understands show a Search button first, which opens google.com. "google ..." and "... on youtube" open those sites with your words, and "open github.com" opens that address. Beekeeper sends nothing itself: your browser asks the site.',
+        };
+      }
+      if (title === 'Natural voice download') {
+        return {
+          ...use,
+          text: `Once, from ${packHosts('supertonic-3')}, when you download the natural voice, or on its own when the wake word is on, so that Beekeeper can talk back (cancel or remove it and it stays away). The files are checked against SHA-256 checksums before they are used.`,
         };
       }
       return title === 'Weather'
@@ -198,6 +204,12 @@ const NATIVE_USES: readonly NetworkUse[] = [
     }),
   )
   .concat(
+    {
+      icon: 'search',
+      title: 'Spoken search',
+      short: 'Your browser opens Google with what you said.',
+      text: 'When you say a search ("search for ..."): google.com opens with those words (bing.com when you say "bing"), in Chrome when it is installed, else your default browser. While you are still speaking, Chrome may be started with no window so that the page comes at once; none of your words go anywhere then.',
+    },
     {
       icon: 'speaker',
       title: 'Song lyrics (optional)',
@@ -226,7 +238,7 @@ const NATIVE_USES: readonly NetworkUse[] = [
       icon: 'download',
       title: 'Model download',
       short: 'A one-time download.',
-      text: 'Only when you choose "On this PC": about 1.7 GB, once, from Hugging Face (Qwen3) and GitHub Releases (llama.cpp), checked against SHA-256 checksums. It runs on this PC.',
+      text: 'When you choose "On this PC", or on its own, with a notice, for a user of the old app who never chose a model (Settings > AI stops it): about 1.7 GB, once, from Hugging Face (Qwen3) and GitHub Releases (llama.cpp), checked against SHA-256 checksums. It runs on this PC.',
     },
     {
       icon: 'sparkle',

@@ -12,7 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use beekeeper_core::panel::{Action, Page as Data, Panel, Snapshot};
+use beekeeper_core::panel::{Action, CityProblem, Page as Data, Panel, Snapshot};
 use windows::Win32::Foundation::{
     COLORREF, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
@@ -51,7 +51,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_KEYDOWN, WM_KILLFOCUS,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_PAINT, WM_RBUTTONUP,
     WM_TIMER, WNDCLASSW, WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_THICKFRAME, WS_VISIBLE,
 };
 use windows::core::{HSTRING, PCWSTR, s, w};
 
@@ -267,13 +267,22 @@ impl Notch {
             *ultimo = Some(snapshot.clone());
         }
         let timer = &snapshot.timer;
-        let fermo = !timer.running && timer.remaining_secs >= timer.total_secs;
+        // Not counting, nor paused part way (a countdown that ended is neither): a length chosen here stays shown.
+        let fermo = !timer.running
+            && (timer.remaining_secs == 0 || timer.remaining_secs >= timer.total_secs);
         self.metti(|d| {
+            let label = d.timer.etichetta.clone();
             crate::feed::panel(d, snapshot);
-            // A length set on the timer stays until the app runs it
+            // A length set on the timer stays until the app runs it, without the last one's name
             let mut durata = blocca(&self.shared.durata);
             match *durata {
-                Some(s) if fermo => (d.timer.total_secs, d.timer.remaining_secs) = (s, s),
+                Some(s) if fermo => {
+                    (
+                        d.timer.total_secs,
+                        d.timer.remaining_secs,
+                        d.timer.etichetta,
+                    ) = (s, s, label)
+                }
                 _ => *durata = None,
             }
         });
@@ -413,6 +422,26 @@ struct Tirata {
     al_secondo: f32,
 }
 
+impl Tirata {
+    /// Follows the pointer, smoothing how fast it goes.
+    fn segui(&mut self, x: f32) {
+        let dt = self.quando.elapsed().as_secs_f32();
+        if dt > 0.012 {
+            self.al_secondo += ((x - self.ultimo) / dt - self.al_secondo) * 0.5;
+            (self.ultimo, self.quando) = (x, Instant::now());
+        }
+    }
+
+    /// The flick it is let go with: none once held still for 90 ms.
+    fn lancio(&self) -> f32 {
+        if self.quando.elapsed().as_millis() > 90 {
+            0.0
+        } else {
+            self.al_secondo
+        }
+    }
+}
+
 /// Out over something full screen, called by the voice or the top edge; it goes back when no one uses it.
 #[derive(Clone, Copy, Default)]
 struct Chiamato {
@@ -455,12 +484,19 @@ struct UiState {
     altrove: u8,
     /// Minutes chosen so far on the timer's ring.
     minuti_prima: Option<u32>,
+    /// The city typed last, which comes back in the field when it could not be saved.
+    citta_scritta: String,
+    /// The alert that was clicked, and when: the page that the app then opens shows what it is about.
+    alla_pagina: Option<(Tipo, Instant)>,
     last_mouse_dip: (f32, f32),
     last_present: Instant,
     cursor_inside: bool,
     hover_dwell_since: Option<Instant>,
     /// Where the pointer stopped, since the dwell counts.
     fermo: (f32, f32),
+    /// Where the pointer was when the wheel turned over the closed pill: it opens only once the pointer moves on, as
+    /// the volume bar resizes the window, which sends a move of its own.
+    girato: Option<(f32, f32)>,
     /// After a click on a bubble or an alert the panel stays closed until the pointer leaves.
     dalla_bolla: Option<(POINT, Instant)>,
     leave_grace_since: Option<Instant>,
@@ -664,11 +700,14 @@ fn crea(shared: Arc<Shared>, hwnd: HWND, vetro: HWND) -> windows::core::Result<(
         anteprima: None,
         altrove: 0,
         minuti_prima: None,
+        citta_scritta: String::new(),
+        alla_pagina: None,
         last_mouse_dip: (0.0, 0.0),
         last_present: Instant::now(),
         cursor_inside: false,
         hover_dwell_since: None,
         fermo: (0.0, 0.0),
+        girato: None,
         dalla_bolla: None,
         leave_grace_since: None,
         tenuto_fino: None,
@@ -815,7 +854,8 @@ fn messaggio(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
                 }
             }
         }
-        WM_CAPTURECHANGED => {
+        // Sent too when this window takes the capture it already holds, which is no loss
+        WM_CAPTURECHANGED if lparam.0 != hwnd.0 as isize => {
             con_ui(UiState::interrompi);
         }
         WM_MOUSEWHEEL => {
@@ -1619,6 +1659,18 @@ impl UiState {
         if notifiche {
             self.apri_notifiche();
         }
+        // As LiquidNotch: a clicked output alert shows the mixer, a temperature one the programs
+        if let Some((tipo, quando)) = self.alla_pagina.take()
+            && quando.elapsed() < Duration::from_secs(5)
+        {
+            match (tipo, self.tab) {
+                (Tipo::Audio, ActiveTab::ControlCenter) => self.mixer_open = true,
+                (Tipo::Allarme, ActiveTab::Monitor) => {
+                    (self.motion.dentro, self.motion.previsioni) = (true, false);
+                }
+                _ => {}
+            }
+        }
         (
             self.expanded_hover,
             self.hover_dwell_since,
@@ -1905,7 +1957,13 @@ impl UiState {
         }
         self.hovered_hit = self.colpito(mx, my);
         // It opens once the pointer stops; not on bubbles and alerts, which are there to be clicked
-        if !self.puo_aprire() {
+        let tenuto = self
+            .girato
+            .is_some_and(|(x, y)| (mx - x).hypot(my - y) <= FERMO);
+        if !tenuto {
+            self.girato = None;
+        }
+        if !self.puo_aprire() || tenuto {
             self.hover_dwell_since = None;
         } else if self.hover_dwell_since.is_none()
             || (mx - self.fermo.0).hypot(my - self.fermo.1) > FERMO
@@ -1917,6 +1975,7 @@ impl UiState {
 
     fn uscito(&mut self) {
         self.cursor_inside = false;
+        self.girato = None;
         self.scorda_bolla();
         self.hover_dwell_since = None;
         if self.drag_mode == DragMode::None {
@@ -1984,6 +2043,11 @@ impl UiState {
             self.motion.dismiss_hud();
             self.premuto();
             if let Some(Dove::Chiama(id)) = self.motion.evento.as_ref().map(|e| e.dove()) {
+                self.alla_pagina = self
+                    .motion
+                    .evento
+                    .as_ref()
+                    .map(|e| (e.tipo, Instant::now()));
                 self.evento(Event::Alert(id));
             }
             return self.ridisegna();
@@ -2319,13 +2383,12 @@ impl UiState {
                 *blocca(&self.shared.durata) = None;
                 self.agisci(Action::TimerReset);
             }
-            HitId::TimerPreset5 => self.avvia_timer(300),
-            HitId::TimerPreset15 => self.avvia_timer(900),
-            HitId::TimerPreset25 => self.avvia_timer(1500),
+            // The presets and the ring choose a length, which play starts, as LiquidNotch; a countdown is kept.
+            HitId::TimerPreset5 => self.scegli_durata(300),
+            HitId::TimerPreset15 => self.scegli_durata(900),
+            HitId::TimerPreset25 => self.scegli_durata(1500),
             HitId::TimerAnello => {
-                let t = blocca(&self.data).timer.clone();
-                // A paused timer keeps its time
-                if !t.running && t.remaining_secs < t.total_secs {
+                if blocca(&self.data).timer.in_corso() {
                     return false;
                 }
                 self.minuti_prima = None;
@@ -2508,18 +2571,14 @@ impl UiState {
             }
             DragMode::Notifica => self.tira(x_dip, commit),
             DragMode::Anello => {
-                if commit {
-                    // The ring let go starts that time
-                    if let Some(m) = self.minuti_prima {
-                        self.avvia_timer(m * 60);
-                    }
-                } else if let Some((cx, cy)) = self.renderer.anello {
-                    let (x, y) = self.last_mouse_dip;
-                    let m = animation::giro(self.minuti_prima, (x - cx).atan2(cy - y));
-                    if self.minuti_prima != Some(m) {
-                        self.minuti_prima = Some(m);
-                        self.imposta_durata(m * 60);
-                    }
+                let Some((cx, cy)) = self.renderer.anello.filter(|_| !commit) else {
+                    return;
+                };
+                let (x, y) = self.last_mouse_dip;
+                let m = animation::giro(self.minuti_prima, (x - cx).atan2(cy - y));
+                if self.minuti_prima != Some(m) {
+                    self.minuti_prima = Some(m);
+                    self.scegli_durata(m * 60);
                 }
             }
             DragMode::None => {}
@@ -2534,11 +2593,7 @@ impl UiState {
         let dx = x - t.da;
         t.mossa |= dx.abs() > 6.0;
         if !commit {
-            let dt = t.quando.elapsed().as_secs_f32();
-            if dt > 0.012 {
-                t.al_secondo += ((x - t.ultimo) / dt - t.al_secondo) * 0.5;
-                (t.ultimo, t.quando) = (x, Instant::now());
-            }
+            t.segui(x);
             if t.mossa {
                 self.motion.pile.tira(t.id, dx);
             }
@@ -2547,12 +2602,7 @@ impl UiState {
         let Some(t) = self.tirata.take() else {
             return;
         };
-        // Held still before letting go: the flick no longer counts
-        let v = if t.quando.elapsed().as_millis() > 90 {
-            0.0
-        } else {
-            t.al_secondo
-        };
+        let v = t.lancio();
         if !t.mossa {
             self.premi_notifica(t.id);
         } else if !t3::e_riga(t.id) && pile::si_toglie(dx, v) {
@@ -2592,6 +2642,8 @@ impl UiState {
             return;
         }
         *blocca(&self.shared.ultimo) = None;
+        // Where the wheel turned: the last move seen can be older, as when the pointer has just arrived
+        self.last_mouse_dip = self.mouse_dip();
         let (mx, my) = self.last_mouse_dip;
         let pinned = blocca(&self.data).config.pinned;
         let aperto = self.is_expanded(pinned);
@@ -2676,6 +2728,7 @@ impl UiState {
     fn gira_volume(&mut self, passo: f32) {
         if !self.expanded_hover {
             self.hover_dwell_since = None;
+            self.girato = Some(self.last_mouse_dip);
             self.motion.trigger_hud(TransientHudKind::Volume, 1.85);
         }
         self.agisci(Action::VolumeStep(passo));
@@ -2684,12 +2737,22 @@ impl UiState {
     /// A step of the minute picker; not while it counts or waits paused.
     fn gira_durata(&mut self, passi: i32) {
         let t = blocca(&self.data).timer.clone();
-        if t.running || t.remaining_secs < t.total_secs || passi == 0 {
+        if t.in_corso() || passi == 0 {
             return;
         }
         let i = (animation::posto_durata(t.total_secs) as i32 + passi)
             .clamp(0, animation::DURATE as i32 - 1);
-        self.imposta_durata(animation::minuti(i as usize) * 60);
+        self.scegli_durata(animation::minuti(i as usize) * 60);
+    }
+
+    /// A new length from the presets, the ring or the drum, without the last one's name, as LiquidNotch; a countdown
+    /// that runs or waits paused is kept.
+    fn scegli_durata(&mut self, secs: u32) {
+        if blocca(&self.data).timer.in_corso() {
+            return;
+        }
+        blocca(&self.data).timer.etichetta.clear();
+        self.imposta_durata(secs);
     }
 
     /// The length the next start takes; the app hears of it then.
@@ -2697,14 +2760,6 @@ impl UiState {
         let mut d = blocca(&self.data);
         (d.timer.total_secs, d.timer.remaining_secs) = (secs, secs);
         *blocca(&self.shared.durata) = Some(secs);
-    }
-
-    fn avvia_timer(&mut self, secs: u32) {
-        *blocca(&self.shared.durata) = None;
-        self.agisci(Action::TimerStart {
-            secs,
-            label: String::new(),
-        });
     }
 
     // ── Shelf drag and drop ──────────────────────────────────────────────────
@@ -2804,7 +2859,17 @@ impl UiState {
         }
         self.tab = ActiveTab::Monitor;
         (self.motion.dentro, self.motion.previsioni) = (true, true);
+        // After a city that could not be saved, it is there to be corrected, as LiquidNotch's window keeps it
+        let prima = if matches!(
+            blocca(&self.data).citta_problema,
+            Some(CityProblem::NotFound | CityProblem::Offline)
+        ) {
+            self.citta_scritta.clone()
+        } else {
+            String::new()
+        };
         self.motion.scrive.get_or_insert_with(|| Scrive {
+            testo: prima,
             citta: true,
             ..Default::default()
         });
@@ -2848,6 +2913,7 @@ impl UiState {
                     self.smetti_di_scrivere();
                 } else if s.citta {
                     self.smetti_di_scrivere();
+                    self.citta_scritta.clone_from(&testo);
                     // The app looks it up, saves it, or drops down why not
                     self.agisci(Action::SetCity(testo));
                 } else if beekeeper_core::panel::timer::typed_here(&testo).is_some() {
@@ -3242,7 +3308,12 @@ fn rifletti(d: &mut AppData, a: &Action) {
             d.audio.muted &= *passo <= 0.0;
         }
         Action::ToggleMute => d.audio.muted = !d.audio.muted,
-        Action::Brightness(v) => d.brightness.level = *v,
+        Action::Brightness(v) => {
+            if (d.brightness.level - v).abs() > 0.002 {
+                d.brightness.hud_seq += 1;
+            }
+            d.brightness.level = *v;
+        }
         Action::MicVolume(v) => d.mic.volume = *v,
         Action::ToggleMic => d.mic.muted = !d.mic.muted,
         Action::AppVolume(pid, v) => d
@@ -3479,21 +3550,45 @@ fn copre_lo_schermo(fg: HWND) -> bool {
         if !GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY), &mut mi).as_bool() {
             return false;
         }
-        let mr = mi.rcMonitor;
-        // Without the taskbar a maximised window covers all too, but keeps its title bar
-        if mi.rcWork == mr
-            && IsZoomed(fg).as_bool()
-            && GetWindowLongW(fg, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0
-        {
-            return false;
-        }
-        wr.left <= mr.left && wr.top <= mr.top && wr.right >= mr.right && wr.bottom >= mr.bottom
+        let style = GetWindowLongW(fg, GWL_STYLE) as u32;
+        full_screen(wr, mi.rcMonitor, IsZoomed(fg).as_bool(), style)
     }
+}
+
+/// A maximised window keeps its frame to be restored and resized, also one that draws its own title bar, and with the
+/// taskbar hidden it covers the whole screen; a full screen game or video drops the frame.
+fn full_screen(window: RECT, screen: RECT, zoomed: bool, style: u32) -> bool {
+    let framed = style & WS_CAPTION.0 == WS_CAPTION.0 || style & WS_THICKFRAME.0 != 0;
+    !(zoomed && framed)
+        && window.left <= screen.left
+        && window.top <= screen.top
+        && window.right >= screen.right
+        && window.bottom >= screen.bottom
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn solo_la_luminosita_cambiata_dal_notch_mostra_la_barra() {
+        let level = |brightness: f32| Snapshot {
+            controls: Some(beekeeper_core::panel::Controls {
+                brightness: Some(brightness),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut d = AppData::default();
+        crate::feed::panel(&mut d, level(0.5));
+        let prima = d.brightness.hud_seq;
+        // Changed elsewhere, as by the laptop's keys: no bar of ours
+        crate::feed::panel(&mut d, level(0.8));
+        assert_eq!((d.brightness.level, d.brightness.hud_seq), (0.8, prima));
+        rifletti(&mut d, &Action::Brightness(0.6));
+        assert_eq!((d.brightness.level, d.brightness.hud_seq), (0.6, prima + 1));
+        println!("notch seen T67: the brightness bar only for changes made from the notch");
+    }
 
     #[test]
     fn it_follows_the_pointer_after_three_looks_or_at_once_at_the_top() {
@@ -3508,6 +3603,60 @@ mod tests {
             .collect();
         assert_eq!(moves, [false, false, false, false, false, true]);
         assert_eq!(segui(0, true, true), (0, true));
+    }
+
+    #[test]
+    fn a_maximised_editor_is_not_full_screen() {
+        let screen = RECT {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        // A maximised window's frame reaches past the screen's edges
+        let over = RECT {
+            left: -8,
+            top: -8,
+            right: 1928,
+            bottom: 1088,
+        };
+        // The taskbar hidden, and an editor that draws its own title bar
+        assert!(!full_screen(over, screen, true, WS_THICKFRAME.0));
+        assert!(!full_screen(
+            over,
+            screen,
+            true,
+            WS_CAPTION.0 | WS_THICKFRAME.0
+        ));
+        // A game, or a video full screen
+        assert!(full_screen(screen, screen, false, WS_POPUP.0));
+        assert!(full_screen(screen, screen, true, WS_POPUP.0));
+        assert!(!full_screen(
+            RECT {
+                bottom: 1032,
+                ..screen
+            },
+            screen,
+            false,
+            WS_POPUP.0
+        ));
+    }
+
+    #[test]
+    fn a_flick_is_forgotten_when_held_still() {
+        let mut t = Tirata {
+            id: 1,
+            da: 0.0,
+            mossa: true,
+            ultimo: 0.0,
+            quando: Instant::now() - Duration::from_millis(100),
+            al_secondo: 0.0,
+        };
+        // 100 DIP in about 0.1 s, smoothed by half
+        t.segui(100.0);
+        assert!(t.lancio() > 300.0 && t.lancio() <= 500.0, "{}", t.lancio());
+        t.quando -= Duration::from_millis(100);
+        assert_eq!(t.lancio(), 0.0);
     }
 
     #[test]

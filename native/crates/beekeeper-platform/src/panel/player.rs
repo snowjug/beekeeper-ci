@@ -81,8 +81,13 @@ mod session {
             }
             self.reads += 1;
             self.due = Some(now + art::retry_after(self.reads));
-            let Some(picture) = properties.Thumbnail().ok().and_then(decode) else {
-                return;
+            let picture = properties
+                .Thumbnail()
+                .map_err(|error| format!("none given: {}", error.message()))
+                .and_then(decode);
+            let picture = match picture {
+                Ok(picture) => picture,
+                Err(cause) => return log::why("cover", &cause),
             };
             let cover = match &self.last {
                 Some(last) if last.width == picture.width && last.bgra == picture.bgra => {
@@ -246,11 +251,7 @@ mod session {
 
         /// The session that Windows says is current.
         fn session(&mut self) -> Option<Session> {
-            if self.manager.is_none()
-                && self
-                    .manager_asked
-                    .is_none_or(|at| at.elapsed() >= MANAGER_EVERY)
-            {
+            if self.manager.is_none() && ask_again(self.manager_asked, Instant::now()) {
                 self.manager_asked = Some(Instant::now());
                 self.manager = answer!(Sessions::RequestAsync(), Instant::now() + QUERY)
                     .inspect_err(|error| log::why("player", &error.message))
@@ -298,33 +299,47 @@ mod session {
         }
     }
 
-    /// The thumbnail's middle square, `COVER_SIDE` wide, in premultiplied BGRA; its id is still to be given.
-    fn decode(thumbnail: IRandomAccessStreamReference) -> Option<Art> {
+    /// The thumbnail's middle square, `COVER_SIDE` wide, in premultiplied BGRA; its id is still to be given. An error
+    /// says why there is none, for `notch.log`.
+    fn decode(thumbnail: IRandomAccessStreamReference) -> Result<Art, String> {
+        let told = |what: &str, why: String| format!("{what}: {why}");
         let until = Instant::now() + QUERY;
-        let stream = answer!(thumbnail.OpenReadAsync(), until).ok()?;
-        if !(1..=COVER_BYTES).contains(&stream.Size().ok()?) {
-            return None;
+        let stream = answer!(thumbnail.OpenReadAsync(), until)
+            .map_err(|error| told("not opened", error.message))?;
+        let size = stream
+            .Size()
+            .map_err(|error| told("no size", error.message()))?;
+        if !(1..=COVER_BYTES).contains(&size) {
+            return Err(format!("{size} bytes"));
         }
-        let decoder = answer!(BitmapDecoder::CreateAsync(&stream), until).ok()?;
-        let (width, height) = (decoder.PixelWidth().ok()?, decoder.PixelHeight().ok()?);
+        let decoder = answer!(BitmapDecoder::CreateAsync(&stream), until)
+            .map_err(|error| told("not decoded", error.message))?;
+        let width = decoder
+            .PixelWidth()
+            .map_err(|error| told("no width", error.message()))?;
+        let height = decoder
+            .PixelHeight()
+            .map_err(|error| told("no height", error.message()))?;
         if width.max(height) > COVER_PIXELS {
-            return None;
+            return Err(format!("{width}x{height} pixels"));
         }
-        let fit = art::fit(width, height, COVER_SIDE)?;
-        let transform = BitmapTransform::new().ok()?;
-        transform.SetScaledWidth(fit.scaled_width).ok()?;
-        transform.SetScaledHeight(fit.scaled_height).ok()?;
+        let fit = art::fit(width, height, COVER_SIDE)
+            .ok_or_else(|| format!("{width}x{height} pixels"))?;
+        let transform =
+            BitmapTransform::new().map_err(|error| told("no resize", error.message()))?;
         transform
-            .SetInterpolationMode(BitmapInterpolationMode::Fant)
-            .ok()?;
-        transform
-            .SetBounds(BitmapBounds {
-                X: fit.x,
-                Y: fit.y,
-                Width: fit.side,
-                Height: fit.side,
+            .SetScaledWidth(fit.scaled_width)
+            .and_then(|()| transform.SetScaledHeight(fit.scaled_height))
+            .and_then(|()| transform.SetInterpolationMode(BitmapInterpolationMode::Fant))
+            .and_then(|()| {
+                transform.SetBounds(BitmapBounds {
+                    X: fit.x,
+                    Y: fit.y,
+                    Width: fit.side,
+                    Height: fit.side,
+                })
             })
-            .ok()?;
+            .map_err(|error| told("no resize", error.message()))?;
         let read = answer!(
             decoder.GetPixelDataTransformedAsync(
                 BitmapPixelFormat::Bgra8,
@@ -335,9 +350,14 @@ mod session {
             ),
             until
         )
-        .ok()?;
-        let pixels = read.DetachPixelData().ok()?;
-        (pixels.len() == fit.side as usize * fit.side as usize * 4).then(|| Art {
+        .map_err(|error| told("not read", error.message))?;
+        let pixels = read
+            .DetachPixelData()
+            .map_err(|error| told("not read", error.message()))?;
+        if pixels.len() != fit.side as usize * fit.side as usize * 4 {
+            return Err(format!("{} bytes of pixels", pixels.len()));
+        }
+        Ok(Art {
             id: 0,
             width: fit.side,
             height: fit.side,
@@ -358,8 +378,34 @@ mod session {
         (now - time as f64 / TICKS_PER_SEC) as f32
     }
 
+    /// Whether to ask Windows for its list of sessions again: at once the first time, then `MANAGER_EVERY` after the
+    /// last time it gave none.
+    fn ask_again(asked: Option<Instant>, now: Instant) -> bool {
+        asked.is_none_or(|at| now.saturating_duration_since(at) >= MANAGER_EVERY)
+    }
+
     fn nothing_plays() -> SystemError {
         SystemError::new(ErrorKind::NotFound, "Nothing plays now.")
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        #[allow(clippy::explicit_write)]
+        fn a_missing_list_of_sessions_is_asked_for_again_after_five_seconds() {
+            let now = Instant::now() + Duration::from_secs(60);
+            assert!(ask_again(None, now));
+            assert!(!ask_again(Some(now - Duration::from_millis(4999)), now));
+            assert!(ask_again(Some(now - Duration::from_secs(5)), now));
+            // Past the test harness, for the Windows CI's report of the checklist rows.
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stdout(),
+                "\nnotch seen T71: Windows' list of media sessions asked for again every 5 s while there is none"
+            );
+        }
     }
 }
 

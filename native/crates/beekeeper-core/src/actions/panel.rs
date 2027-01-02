@@ -9,11 +9,16 @@ use serde_json::{Value, json};
 use super::info::format_bytes;
 use super::{ErrorKind, Outcome, Run, SystemError, focus, lock, scheduled, system, vetted};
 use crate::commands::words::{format_number, title_case};
-use crate::panel::{AppSound, Device, Gpu, Level, Media, Page, Pick, Sensors, limits, pill};
+use crate::panel::{
+    AppSound, CityProblem, Device, Gpu, Level, Media, Page, Pick, Sensors, limits, pill, weather,
+};
 use crate::processes::{RunningProcess, match_processes};
 
 /// How long a change stays in view.
 const CLOSE_AFTER_MS: u32 = 2_500;
+
+/// How long the city that voice names is looked up.
+const CITY_TIMEOUT_MS: u64 = 7_000;
 
 fn card(
     run: &Run,
@@ -360,6 +365,16 @@ pub(super) fn show_panel(slots: &Value, run: &Run) -> Outcome {
         Some("close") => (run.platform.close_panel(), "Panel closed"),
         Some("pin") => (run.platform.pin_panel(true), "Panel pinned"),
         Some("unpin") => (run.platform.pin_panel(false), "Panel unpinned"),
+        Some("settings") => {
+            if !run.platform.open_panel_settings() {
+                return no_panel(run);
+            }
+            return Outcome {
+                cards: vec![run.status("success", "dashboard", "Notch settings", None)],
+                close_now: true,
+                ..Outcome::default()
+            };
+        }
         _ => return open_page(page, name, run),
     };
     if did {
@@ -367,6 +382,33 @@ pub(super) fn show_panel(slots: &Value, run: &Run) -> Outcome {
     } else {
         no_panel(run)
     }
+}
+
+/// "Set my weather city to Pune": looked up and saved, as the panel's city field does.
+pub(super) fn weather_city(slots: &Value, run: &Run) -> Outcome {
+    let typed = slots["city"].as_str().unwrap_or_default().trim();
+    if typed.is_empty() || run.ticket.ended() {
+        return Outcome::default();
+    }
+    let get = |url: &str| run.platform.get_json(url, CITY_TIMEOUT_MS).ok();
+    let city = title_case(typed);
+    let (title, why) = match weather::lookup(typed, &get) {
+        Ok(()) if run.ticket.ended() => return Outcome::default(),
+        Ok(()) if run.platform.set_weather_city(&city) => {
+            return done(run, "dashboard", &format!("Weather city: {city}"));
+        }
+        Ok(()) => ("Couldn't save the city", "The setting could not be saved."),
+        Err(CityProblem::Offline) => ("Couldn't look the city up", "Can't connect, try again."),
+        Err(_) => ("City not found", "Try the full name, or City, Country."),
+    };
+    card(
+        run,
+        "warning",
+        "dashboard",
+        title,
+        Some(why),
+        format!("{title}."),
+    )
 }
 
 /// "Spotify.exe" is "Spotify".
