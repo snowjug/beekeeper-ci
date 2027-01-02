@@ -437,6 +437,11 @@ fn media_and_system() -> Vec<Scene> {
             d.weather.stale = true;
             d.citta_problema = Some(panel::CityProblem::Offline);
         }),
+        // T105: the city typed is looked up
+        page("t-forecast-searching", ActiveTab::Monitor, |d, m| {
+            (m.dentro, m.previsioni) = (true, true);
+            d.citta_problema = Some(panel::CityProblem::Searching);
+        }),
     ]
 }
 

@@ -109,15 +109,19 @@ pub fn chiedi(chiave: &str) -> Option<Icona> {
     if let Some(v) = g.get(chiave) {
         return v.clone();
     }
-    if g.len() >= QUANTE {
-        // Quelle in arrivo restano: il thread sta per consegnarle
-        g.retain(|_, v| v.is_none());
-    }
+    sfoltisci(&mut g);
     g.insert(chiave.to_string(), None);
     if let Ok(tx) = a.tx.lock() {
         let _ = tx.send(chiave.to_string());
     }
     None
+}
+
+/// Con l'archivio pieno restano solo le icone in arrivo: il thread sta per consegnarle.
+fn sfoltisci(g: &mut HashMap<String, Option<Icona>>) {
+    if g.len() >= QUANTE {
+        g.retain(|_, v| v.is_none());
+    }
 }
 
 fn percorso(k: &str) -> String {
@@ -229,6 +233,18 @@ mod tests {
             "chi non c'è più non ha un'icona"
         );
         assert_eq!(vera("MSEdge"), "MSEdge");
+    }
+
+    #[test]
+    fn l_archivio_tiene_al_piu_256_icone() {
+        let mut g: HashMap<String, Option<Icona>> =
+            (1..QUANTE).map(|i| (format!("k{i}"), Some(None))).collect();
+        sfoltisci(&mut g);
+        assert_eq!(g.len(), QUANTE - 1, "not full yet");
+        g.insert("on its way".into(), None);
+        sfoltisci(&mut g);
+        assert_eq!(g.keys().collect::<Vec<_>>(), ["on its way"]);
+        println!("notch seen T133: at most 256 icons are kept, and those on their way stay");
     }
 
     #[test]
