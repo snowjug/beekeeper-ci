@@ -662,9 +662,10 @@ impl<R: Streaming> Listening<R> {
         self.sound_ms
     }
 
-    /// Whether he pauses now, after speaking.
-    pub fn paused(&self) -> bool {
-        self.voice.spoke && self.voice.quiet_ms >= FLUSH_AFTER_MS
+    /// While he pauses after speaking, how much he has spoken: once for each stretch of speech, what was recorded by the
+    /// pause holds it all. Soft noise is no speech and does not change it.
+    pub fn paused(&self) -> Option<u32> {
+        (self.voice.spoke && self.voice.quiet_ms >= FLUSH_AFTER_MS).then_some(self.voice.speech_ms)
     }
 
     /// For the latency log: how often all of the audio was read again, and whether a soft sound held the end back.

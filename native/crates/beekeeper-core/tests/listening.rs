@@ -284,15 +284,18 @@ fn a_recording_taken_at_a_pause_holds_all_that_was_said_until_more_sound() {
     let mut listening = listening(Mode::Command, &[(200, "search for banana")]);
     let mut clock = 0;
     feed(&mut listening, true, 300, &mut clock);
-    assert!(!listening.paused());
+    assert_eq!(listening.paused(), None);
     feed(&mut listening, false, 80, &mut clock);
-    assert!(listening.paused());
+    let spoken = listening.paused();
+    assert!(spoken.is_some());
     let heard = listening.sound_ms();
-    // A soft word after the pause counts: what was recorded at the pause lacks it.
+    // A soft sound after the pause counts: what was recorded at the pause lacks it. It asks for no new hearing, as noise
+    // would ask for one after another.
     for _ in 0..4 {
         listening.push(&[0.01; CHUNK], RATE, &judge);
     }
     assert!(listening.sound_ms() > heard);
+    assert_eq!(listening.paused(), spoken);
 }
 
 #[test]
