@@ -6,6 +6,7 @@
 #![cfg(windows)]
 
 use std::collections::HashMap;
+use std::ffi::c_void;
 use std::fs::{self, File};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -18,17 +19,19 @@ use beekeeper_core::actions::Platform;
 use beekeeper_core::circle::Crop;
 use beekeeper_platform::{SystemPlatform, ocr};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_HOTKEY_ALREADY_REGISTERED, FILETIME, GetLastError, HWND, LPARAM, LocalFree,
-    RECT,
+    CloseHandle, ERROR_HOTKEY_ALREADY_REGISTERED, FILETIME, GetLastError, HANDLE, HWND, LPARAM,
+    LocalFree, RECT,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
-    TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    CreateToolhelp32Snapshot, MODULEENTRY32W, Module32FirstW, Module32NextW, PROCESSENTRY32W,
+    Process32FirstW, Process32NextW, TH32CS_SNAPMODULE, TH32CS_SNAPPROCESS, TH32CS_SNAPTHREAD,
+    THREADENTRY32, Thread32First, Thread32Next,
 };
+use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
 use windows_sys::Win32::System::Threading::{
     GetProcessTimes, GetThreadDescription, GetThreadTimes, OpenProcess, OpenThread,
-    PROCESS_QUERY_LIMITED_INFORMATION, THREAD_QUERY_LIMITED_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, THREAD_QUERY_INFORMATION,
 };
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
@@ -1130,8 +1133,57 @@ fn family(root: u32) -> Vec<(u32, String)> {
     family
 }
 
-/// The threads of a process by id, with their names and the processor time they have taken, in ms.
+/// The modules of a process: where each begins and ends, and its name without ".dll".
+fn modules(pid: u32) -> Vec<(usize, usize, String)> {
+    // SAFETY: a snapshot, closed below, and an entry that says its size.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid);
+        let mut entry: MODULEENTRY32W = std::mem::zeroed();
+        entry.dwSize = size_of::<MODULEENTRY32W>() as u32;
+        let mut found = Vec::new();
+        let mut more = Module32FirstW(snapshot, &mut entry);
+        while more != 0 {
+            let base = entry.modBaseAddr as usize;
+            let name = wide_name(&entry.szModule).to_lowercase();
+            found.push((
+                base,
+                base + entry.modBaseSize as usize,
+                name.trim_end_matches(".dll").to_string(),
+            ));
+            more = Module32NextW(snapshot, &mut entry);
+        }
+        CloseHandle(snapshot);
+        found
+    }
+}
+
+/// Where a thread started; 0 when Windows does not tell.
+fn start_address(thread: HANDLE) -> usize {
+    type Query = unsafe extern "system" fn(HANDLE, i32, *mut c_void, u32, *mut u32) -> i32;
+    // SAFETY: ntdll's NtQueryInformationThread has this signature, and ThreadQuerySetWin32StartAddress (9) writes one
+    // pointer.
+    unsafe {
+        let ntdll = GetModuleHandleW(wide("ntdll.dll").as_ptr());
+        let Some(query) = GetProcAddress(ntdll, c"NtQueryInformationThread".as_ptr().cast()) else {
+            return 0;
+        };
+        let query = std::mem::transmute::<unsafe extern "system" fn() -> isize, Query>(query);
+        let mut at = 0_usize;
+        query(
+            thread,
+            9,
+            (&raw mut at).cast(),
+            size_of::<usize>() as u32,
+            std::ptr::null_mut(),
+        );
+        at
+    }
+}
+
+/// The threads of a process by id, with their names (else the module they started in) and the processor time they have
+/// taken, in ms.
 fn threads(pid: u32) -> HashMap<u32, (String, u64)> {
+    let modules = modules(pid);
     let mut found = HashMap::new();
     // SAFETY: a snapshot, closed below, and an entry that says its size; each thread's handle is closed and its name
     // freed.
@@ -1142,7 +1194,7 @@ fn threads(pid: u32) -> HashMap<u32, (String, u64)> {
         let mut more = Thread32First(snapshot, &mut entry);
         while more != 0 {
             if entry.th32OwnerProcessID == pid {
-                let thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, entry.th32ThreadID);
+                let thread = OpenThread(THREAD_QUERY_INFORMATION, 0, entry.th32ThreadID);
                 if !thread.is_null() {
                     let mut times: [FILETIME; 4] = std::mem::zeroed();
                     let [made, ended, kernel, user] = &mut times;
@@ -1155,7 +1207,11 @@ fn threads(pid: u32) -> HashMap<u32, (String, u64)> {
                             LocalFree(named.cast());
                         }
                         if name.is_empty() {
-                            name = "unnamed".to_string();
+                            let at = start_address(thread);
+                            name = modules
+                                .iter()
+                                .find(|(from, to, _)| (*from..*to).contains(&at))
+                                .map_or_else(|| "unnamed".to_string(), |m| m.2.clone());
                         }
                         found.insert(entry.th32ThreadID, (name, ms(&times[2]) + ms(&times[3])));
                     }
