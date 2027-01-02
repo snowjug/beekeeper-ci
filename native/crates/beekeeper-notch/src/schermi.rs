@@ -251,15 +251,15 @@ fn dal_desktop<T: Default>(h: HWND, cosa: DWMWINDOWATTRIBUTE) -> Option<T> {
     Some(v)
 }
 
-/// Is there a window on the notch's monitor to step aside for? Ours don't count, nor the taskbar and the system's own
-/// surfaces (LiquidNotch 1.7.0, src/schermi.rs).
-pub fn ingombro(quando: OtherWindows) -> bool {
+/// The window on the notch's monitor to step aside for, if there is one. Ours don't count, nor the taskbar and the
+/// system's own surfaces (LiquidNotch 1.7.0, src/schermi.rs).
+pub fn ingombro(quando: OtherWindows) -> Option<HWND> {
     struct Cerca {
         quando: OtherWindows,
         schermo: HMONITOR,
         info: MONITORINFO,
         dpi: u32,
-        trovata: bool,
+        trovata: Option<HWND>,
     }
     unsafe extern "system" fn ognuna(h: HWND, l: LPARAM) -> BOOL {
         // SAFETY: `l` is the search of the call below, which outlives the enumeration.
@@ -294,18 +294,19 @@ pub fn ingombro(quando: OtherWindows) -> bool {
             let Some(q) = dal_desktop::<RECT>(h, DWMWA_EXTENDED_FRAME_BOUNDS) else {
                 return TRUE;
             };
-            c.trovata = match c.quando {
+            let there = match c.quando {
                 OtherWindows::Visible => false,
                 OtherWindows::StepAside => {
                     IsZoomed(h).as_bool() || gli_arriva_sotto(q, c.info.rcWork, c.dpi)
                 }
                 OtherWindows::DesktopOnly => q.right - q.left > 60 && q.bottom - q.top > 60,
             };
+            c.trovata = there.then_some(h);
         }
-        BOOL::from(!c.trovata)
+        BOOL::from(c.trovata.is_none())
     }
     if quando == OtherWindows::Visible {
-        return false;
+        return None;
     }
     let mut c = Cerca {
         quando,
@@ -315,7 +316,7 @@ pub fn ingombro(quando: OtherWindows) -> bool {
             ..Default::default()
         },
         dpi: dpi_attuale(),
-        trovata: false,
+        trovata: None,
     };
     unsafe {
         if GetMonitorInfoW(c.schermo, &mut c.info).as_bool() {
@@ -510,7 +511,7 @@ mod tests {
             bottom: 1440,
         };
         assert!(gli_arriva_sotto(q, sotto, 96));
-        assert!(!ingombro(OtherWindows::Visible));
+        assert!(ingombro(OtherWindows::Visible).is_none());
     }
 
     #[test]
