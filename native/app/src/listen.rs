@@ -411,7 +411,7 @@ fn run(
     let mut said = Recorded::default();
     // Groq hearing a search before its end is certain.
     let mut early: Option<Early> = None;
-    // The sound before the last pause of a search that was sent to it, if it would hear it.
+    // The speech before the last pause of a search that was sent to it, if it would hear it.
     let mut paused_at = None;
     let habits = habits_of(app);
     let judge = |words: &str| judge_now(mode, words, &habits, &apps);
@@ -477,9 +477,9 @@ fn run(
         };
         // A search is heard by Groq as soon as he pauses, so that its answer is there by the end (the owner's 0.5 s).
         if mode == Mode::Command
-            && listening.paused()
             && listening.pace() == Pace::Search
-            && paused_at.replace(listening.sound_ms()) != Some(listening.sound_ms())
+            && let Some(spoken) = listening.paused()
+            && paused_at.replace(spoken) != Some(spoken)
             && heard_again(listening.words(), &apps)
             && app
                 .state::<Models>()
