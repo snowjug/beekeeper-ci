@@ -687,9 +687,11 @@ fn beside_the_original(original: &Path, report: &mut Report) {
     point(away());
     pause(8000);
     // Both idle with only the clock on the pill: their figures cannot be fed, so ours are not either
-    let drawn = look().speed.frames;
+    let (drawn, seen) = (look().speed.frames, look().frame);
     let ours_idle = processor_over(unsafe { GetCurrentProcess() });
     let frames = look().speed.frames.saturating_sub(drawn);
+    // New pictures of the screen behind: something moved there
+    let pictures = look().frame.unwrap_or(0).saturating_sub(seen.unwrap_or(0));
     let ours_open = open_after(at);
     let window = look().mouse;
     notch.quit();
@@ -742,8 +744,8 @@ fn beside_the_original(original: &Path, report: &mut Report) {
     report.check(
         "B3",
         &format!(
-            "idle processor time in 10 s, ours {ours_idle} ms ({frames} frames, {alone} with no notch), \
-             LiquidNotch {theirs_idle} ms"
+            "idle processor time in 10 s, ours {ours_idle} ms ({frames} frames, {pictures} new pictures behind, \
+             {alone} with no notch), LiquidNotch {theirs_idle} ms"
         ),
         ours_idle <= theirs_idle,
     );
