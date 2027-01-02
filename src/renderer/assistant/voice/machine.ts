@@ -67,8 +67,8 @@ export interface VoiceState {
    * nothing said.
    */
   readonly stays?: boolean;
-  /** Something was asked in this conversation. */
-  readonly asked?: boolean;
+  /** One that stays: when it ends unless more is asked. Noise does not move it. */
+  readonly idleUntil?: number | null;
 }
 
 export type VoiceEvent =
@@ -156,7 +156,7 @@ export function idleVoice(): VoiceState {
     followUpUntil: null,
     endsAt: null,
     stays: false,
-    asked: false,
+    idleUntil: null,
   };
 }
 
@@ -181,7 +181,7 @@ function ended(state: VoiceState, effects: VoiceEffect[]): VoiceStep {
       followUpUntil: null,
       endsAt: null,
       stays: false,
-      asked: false,
+      idleUntil: null,
     },
     effects,
   };
@@ -222,10 +222,7 @@ function listeningOn(
 ): VoiceStep {
   const next = opening(
     { ...state, capture: 'closed' },
-    {
-      followUpUntil:
-        state.followUpUntil ?? now + (state.asked ? config.staysFollowUpMs : config.staysFirstMs),
-    },
+    { followUpUntil: state.followUpUntil ?? state.idleUntil ?? now + config.staysFirstMs },
   );
   return { state: next.state, effects: [...effects, ...next.effects] };
 }
@@ -238,10 +235,8 @@ function drained(state: VoiceState, now: number, config: VoiceConfig): VoiceStep
   if (state.endsAt === null || now >= state.endsAt) {
     return ended(state, [...closing, { type: 'notice', kind: 'conversation-ended' }]);
   }
-  const next = opening(
-    { ...state, capture: 'closed' },
-    { followUpUntil: Math.min(now + waitOf(state, config), state.endsAt) },
-  );
+  const until = Math.min(now + waitOf(state, config), state.endsAt);
+  const next = opening({ ...state, capture: 'closed' }, { followUpUntil: until, idleUntil: until });
   return { state: next.state, effects: [...closing, ...next.effects] };
 }
 
@@ -261,7 +256,7 @@ export function voiceStep(
         endsAt: event.mode === 'conversation' ? event.now + lasts : null,
         barge: event.mode === 'conversation' && event.barge === true ? 'armed' : 'off',
         stays,
-        asked: false,
+        idleUntil: stays ? event.now + config.staysFirstMs : null,
       };
       if (state.mode !== 'idle') {
         // Asked again while the answer to a request by voice is given or spoken: the user may always talk again, and that
@@ -347,7 +342,7 @@ export function voiceStep(
         return ended(state, [{ type: 'notice', kind: 'nothing-heard' }]);
       }
       return {
-        state: { ...state, turn: 'answering', asked: true },
+        state: { ...state, turn: 'answering' },
         effects: [{ type: 'submit', epoch: state.epoch, text }],
       };
     }
@@ -411,6 +406,7 @@ export function voiceStep(
         ]);
         return { state: { ...over.state, epoch }, effects: over.effects };
       }
+      const until = Math.min(event.now + waitOf(state, config), state.endsAt);
       return {
         state: {
           ...state,
@@ -418,7 +414,8 @@ export function voiceStep(
           capture: 'listening',
           turn: 'none',
           barge: 'cut',
-          followUpUntil: Math.min(event.now + waitOf(state, config), state.endsAt),
+          followUpUntil: until,
+          idleUntil: until,
         },
         effects: [{ type: 'stopSpeaking' }, { type: 'listenOnMonitor', epoch }],
       };

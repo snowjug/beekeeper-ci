@@ -343,6 +343,7 @@ fn open_page(page: Page, name: &str, run: &Run) -> Outcome {
     Outcome {
         cards: vec![run.status("success", "dashboard", name, None)],
         close_now: true,
+        aside: true,
         ..Outcome::default()
     }
 }
@@ -372,6 +373,7 @@ pub(super) fn show_panel(slots: &Value, run: &Run) -> Outcome {
             return Outcome {
                 cards: vec![run.status("success", "dashboard", "Notch settings", None)],
                 close_now: true,
+                aside: true,
                 ..Outcome::default()
             };
         }
@@ -1063,6 +1065,7 @@ pub(super) fn song(slots: &Value, run: &Run) -> Outcome {
                 Ok(()) => Outcome {
                     cards: vec![run.status("success", "youtube", "Player", None)],
                     close_now: true,
+                    aside: true,
                     ..Outcome::default()
                 },
                 Err(error) => run.failure("bring the player forward", &error),
@@ -1115,6 +1118,7 @@ pub(super) fn download_status(slots: &Value, run: &Run) -> Outcome {
         return Outcome {
             cards: vec![run.status("success", "folder", &first.name, None)],
             close_now: true,
+            aside: true,
             ..Outcome::default()
         };
     }

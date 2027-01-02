@@ -16,10 +16,10 @@ import {
 describe('the latency check', () => {
   it('times a spoken search from the last word to the page that the browser shows', () => {
     const log =
-      'latency: start hotkey\nlatency: listening 100\nlatency: acted 1900\nlatency: start hotkey\nlatency: listening 50\n';
+      'latency: start hotkey\nlatency: listening 100\nlatency: heard 1750\nlatency: ended-Search-behind0 1800\nlatency: acted 1900\nlatency: start hotkey\nlatency: listening 50\n';
     expect(searches(requests(log), 1500, [2050, Number.NaN])).toEqual([
-      "search 1: last word to action 300 ms, to Google's page 450 ms (budget 500)",
-      "search 2: last word to action - ms, to Google's page - ms (budget 500)",
+      "search 1: last word to action 300 ms (silence waited 150, recognition -, action -, ended-Search-behind0), to Google's page 450 ms (budget 500)",
+      "search 2: last word to action - ms (silence waited -, recognition -, action -), to Google's page - ms (budget 500)",
     ]);
   });
 

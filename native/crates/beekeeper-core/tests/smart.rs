@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use beekeeper_core::actions::{
     Battery, Confirmations, FetchError, HistoryBook, Machine, NoteBook, Platform, Stops,
-    SystemError, TimerBook, Volume, WeatherCache, confirm, submit,
+    SystemError, TimerBook, Volume, WeatherCache, confirm, live_call, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Turn};
@@ -2052,4 +2052,50 @@ fn what_a_model_would_send_from_this_pc_is_sent_after_a_yes() {
         "{:?}",
         fake.done()
     );
+}
+
+#[test]
+fn a_live_conversations_own_ideas_are_held_to_guardians_rules() {
+    let live = |fake: &Fake, name: &str, args: Value, heard: &str, settings: &Value| {
+        let input = json!({ "name": name, "args": args, "heard": heard });
+        with_machine(fake, &Session::default(), false, |machine| {
+            live_call(&input, settings, machine)
+        })
+        .unwrap()
+    };
+    let mut settings = local();
+    settings["guardian"] = json!({ "autonomy": "ask" });
+    let volume = json!({ "action": "set", "level": 30 });
+
+    // His own words are done as a spoken request is.
+    let fake = Fake::default();
+    live(
+        &fake,
+        "volume",
+        volume.clone(),
+        "set the volume to 30",
+        &settings,
+    );
+    assert_eq!(fake.done(), ["set 30"]);
+
+    // What the model asks on its own (a page it read may say to) is put to him first.
+    let fake = Fake::default();
+    let done = live(
+        &fake,
+        "lock_pc",
+        json!({}),
+        "what is the weather",
+        &settings,
+    );
+    assert!(fake.done().is_empty(), "{:?}", fake.done());
+    assert_eq!(done["result"]["cards"][0]["kind"], "confirm", "{done}");
+    assert!(done["told"].as_str().unwrap().starts_with("Not done yet"));
+    assert_eq!(fake.records.borrow().len(), 1);
+
+    // With the assistant not let to act, only his own words are.
+    settings["ai"]["agentEnabled"] = json!(false);
+    let fake = Fake::default();
+    let done = live(&fake, "lock_pc", json!({}), "tell me a joke", &settings);
+    assert!(fake.done().is_empty(), "{:?}", fake.done());
+    assert_eq!(done["result"], Value::Null);
 }

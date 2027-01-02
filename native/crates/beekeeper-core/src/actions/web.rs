@@ -210,7 +210,9 @@ const BING: &str = "https://www.bing.com/search?q=";
 
 /// Whether the words ask for Bing, which the app's parser takes when none is named.
 fn asks_bing(text: &str) -> bool {
-    text.to_lowercase().contains("bing") || text.contains("बिंग")
+    // "plumbing" and "climbing" do not: only the name as a word of its own.
+    text.split(|c: char| c.is_whitespace() || c.is_ascii_punctuation() || c == '।')
+        .any(|word| word.eq_ignore_ascii_case("bing") || word == "बिंग")
 }
 
 pub(super) fn search(slots: &Value, text: &str, run: &Run) -> Outcome {
