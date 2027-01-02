@@ -30,6 +30,8 @@ use crate::voci::Voce;
 
 #[path = "banco_dati.rs"]
 mod dati;
+#[path = "banco_moto.rs"]
+mod moto;
 
 /// Twice the size at 96 dpi, as the original's pictures are.
 const SCALE: f32 = 2.0;
@@ -1389,9 +1391,9 @@ pub(crate) fn save(dir: &Path, name: &str, rgba: &[u8], (w, h): (i32, i32)) {
 /// The width of the original's pictures.
 const CROP: usize = 1232;
 
-/// States side by side in rows of two, as in the original's `docs/` (one picture each would be over the CI's 60), each
-/// cut from the top middle of the canvas at this height.
-const SHEETS: [(&str, usize, &[&str]); 9] = [
+/// States side by side in rows of two, as in the original's `docs/` (one picture each would be over the 60 the CI keeps,
+/// so states of a kind share one), each cut from the top middle of the canvas at this height.
+const SHEETS: [(&str, usize, &[&str]); 6] = [
     // The first three rows are the original's pill.png
     (
         "pill",
@@ -1413,20 +1415,40 @@ const SHEETS: [(&str, usize, &[&str]); 9] = [
         140,
         &["bolle", "bolle_su", "bolle_musica", "t3_terminale_sbircia"],
     ),
-    ("answer", 440, &["ch_comando", "ch_domanda", "ch_file"]),
-    ("home", 510, &["casa_brano", "aperta_media"]),
-    ("controls", 510, &["centro", "sistema", "centro_mixer"]),
+    (
+        "answer",
+        510,
+        &[
+            "ch_comando",
+            "ch_domanda",
+            "ch_file",
+            "timer_scrive",
+            "timer_corre",
+            "agenti",
+        ],
+    ),
+    (
+        "home",
+        510,
+        &[
+            "casa_brano",
+            "aperta_media",
+            "centro",
+            "sistema",
+            "centro_mixer",
+        ],
+    ),
     (
         "system",
         510,
         &["processi", "previsioni", "citta_scrive", "citta_no"],
     ),
-    ("lists", 510, &["bolle_elenco", "appunti"]),
-    ("timer", 510, &["timer_scrive", "timer_corre", "agenti"]),
     (
-        "voice",
-        340,
+        "lists",
+        510,
         &[
+            "bolle_elenco",
+            "appunti",
             "voice-listening",
             "voice-thinking",
             "voice-answer",
@@ -1804,14 +1826,11 @@ fn the_glass_draws_each_state_and_swells_for_the_voice() {
         covered.insert(scene.name, drawn.solid);
         shots.insert(scene.name, drawn.shot);
     }
-    let mut pages = pages();
-    let more_pages = pages.split_off(pages.len() / 2);
     // Name, height, halved, states
     let groups = [
         ("states", 140, false, states()),
         ("alerts", 180, false, alerts()),
-        ("pages", 510, true, pages),
-        ("pages2", 510, true, more_pages),
+        ("pages", 510, true, pages()),
         ("glass", 510, true, glass()),
     ];
     let dir = pictures();
@@ -1847,8 +1866,10 @@ fn the_glass_draws_each_state_and_swells_for_the_voice() {
             ("motion", films()),
             ("motion2", more_films()),
             ("motion3", tile_films()),
-            ("motion4", gesture_films()),
-            ("motion5", press_films()),
+            (
+                "motion4",
+                gesture_films().into_iter().chain(press_films()).collect(),
+            ),
         ] {
             let (soft, frame) = &walls[0];
             let frames = motion(&mut r, soft, frame, width, &films);

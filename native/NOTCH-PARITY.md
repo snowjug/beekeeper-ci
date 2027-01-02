@@ -466,7 +466,7 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 - [x] G135 · Clipboard/shelf tiles pop in 55 ms apart, glide (.38/.80, scroll .36/.95), fade at edges, 56x3 scroll bar; "Copied" check overlay for 1.4 s · `src/animation.rs:522` · proof: le_tessere_entrano_una_dopo_l_altra_e_copiato_dura_poco
 - [ ] G136 · Shelf drop zone r24: dashes 4-4 march while files hover, turning blue; icon bounces; zone grows 2 DIP · `src/pannelli.rs:1947`
 - [ ] G137 · Notification cards: y .42/.84, stacked per app peeking 5, new drop from above, cascade 45 ms; swipe shows a trash, flies .34/1 or returns .38/.68 · `src/pile.rs:105`
-- [x] G138 · Graphs: Bezier line 1.6 at .9 over a .16 accent fill, clipped to the tile's corners · `src/pannelli.rs:1504` · proof: notch-controls.png
+- [x] G138 · Graphs: Bezier line 1.6 at .9 over a .16 accent fill, clipped to the tile's corners · `src/pannelli.rs:1504` · proof: notch-home.png
 - [x] G139 · Springs: semi-implicit Euler a=-k(x-t)-cv, substeps <=3 ms, dt .5..50 ms; rest at offset <=.035, speed <=.14 (fine .002/.012); all snap to rest at launch · `src/animation.rs:389` · proof: buoyant_spring_overshoots_and_converges, motion_state_settles_at_idle
 - [x] G140 · Springs as macOS: w=2pi/response, k=w^2, c=2zw; "verso" picks the up or down response only when the target changes (grow bouncy, shrink flat) · `src/animation.rs:346` · proof: si_richiude_senza_rimbalzo
 - [x] G141 · Width: grows .38/.74 opening, .36/.72 otherwise; shrinks .36/1 closing the panel, .30/1 otherwise · `src/animation.rs:1354` · proof: la_larghezza_precede_l_altezza_e_chiudendo_non_rimbalza
@@ -527,7 +527,7 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 - [x] G196 · FILM mode: backgrounds on stdin; pointer state + canvas pixels on stdout at 60 fps, scripted cursor (docs/demo.py builds demo.mp4) · `src/banco.rs:438` · differs: no film; motion is drawn as frames (notch-motion.png) · proof: notch-motion.png
 - [x] G197 · NOTCH_VIVO=file: a live run opens and closes itself and records frame intervals and work time (late > 9.2 ms) · `src/banco.rs:1158` · differs: the CI's desktop test times the live glass's frames as it opens (count, mean, longest) · proof: G160
 - [x] G198 · Our CI renders docs pill/bubble states: PILLOLE base, insieme, rete, testo, spia_musica; NOVITA ev_schermata, bolle, bolle_su, bolle_musica, t3_terminale_sbircia · `src/banco.rs:377` · proof: notch-pill.png, notch-bubbles.png
-- [x] G199 · Our CI renders docs panels: PILLOLE casa_brano, aperta_media; NOVITA centro, sistema, processi, bolle_elenco, appunti, timer_scrive, agenti, ch_comando, ch_domanda · `src/banco.rs:739` · proof: notch-home.png, notch-controls.png, notch-lists.png, notch-timer.png, notch-answer.png
+- [x] G199 · Our CI renders docs panels: PILLOLE casa_brano, aperta_media; NOVITA centro, sistema, processi, bolle_elenco, appunti, timer_scrive, agenti, ch_comando, ch_domanda · `src/banco.rs:739` · proof: notch-home.png, notch-system.png, notch-lists.png, notch-answer.png
 - [ ] G200 · Original keeps a plain-text copy of the Windows notification database in %TEMP%, never deletes it, and has no off switch · `src/notifications.rs:372` · differs: Read in place or delete at once: no copy left behind; notifications have an off switch
 - [x] G201 · Original offers Allow for Write/Edit/apply_patch showing only path and line counts, and for commands hides tool name and other arguments · `src/richiesta.rs:66` · differs: Show everything that will run, or offer no Allow · proof: si_dice_di_si_solo_a_quello_che_si_vede_tutto
 - [ ] G202 · Original takes approval answers from a plain file that any process, even the asking agent, can write · `src/attese.rs:813` · differs: Answers go through Guardian with a per-request secret or a protected pipe
@@ -543,12 +543,12 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 - [ ] B3 · Lower idle CPU and faster to open than the original · owner: tools2 · measure both
 - [h] B4 · Right on mixed-DPI and several screens · owner: tools2 · check: with a second screen at another scale, choose it in Settings > Notch: the notch sits at its top centre and clicks land where you see them
 - [ ] B5 · Weak spots found in the original fixed · owner: all · list each in Notes
-- [ ] B12b · On "hey Beekeeper" or the shortcut, a soft, heavily blurred haze of colours along the sides of the whole screen, fading inwards without bands or steps: there within 100 ms, drifting slowly, swelling with his voice, fading out gently, 60 fps, click-through, never focused, nothing drawn when idle; replaces the edge glow · owner: tools2
-- [ ] B12c1 · A second start has the bar and the notch in place in under 2 s, never left 1×1 in a corner · owner: tools2
-- [ ] B12c2 · Little memory and almost no processor time when idle, the app with its WebView2 processes · owner: tools2
-- [ ] B12c3 · The resting pill can be seen over a dark maximised window, in screenshots too · owner: tools2
-- [ ] B12c4 · Settings opens in front of other windows and fits a screen 720 points high · owner: tools2
-- [ ] B12c5 · Notch settings survive an update (the settings keep their notch section) · owner: tools2
+- [ ] B7 · On "hey Beekeeper" or the shortcut, a soft, heavily blurred haze of colours along the sides of the whole screen, fading inwards without bands or steps: there within 100 ms, drifting slowly, swelling with his voice, fading out gently, 60 fps, click-through, never focused, nothing drawn when idle; replaces the edge glow · owner: tools2
+- [ ] B8 · A second start has the bar and the notch in place in under 2 s, never left 1×1 in a corner · owner: tools2
+- [ ] B9 · Little memory and almost no processor time when idle, the app with its WebView2 processes · owner: tools2
+- [ ] B10 · The resting pill can be seen over a dark maximised window, in screenshots too · owner: tools2
+- [ ] B11 · Settings opens in front of other windows and fits a screen 720 points high · owner: tools2
+- [ ] B12 · Notch settings survive an update (the settings keep their notch section) · owner: tools2
 
 ## Notes
 

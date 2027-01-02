@@ -2313,6 +2313,8 @@ impl MotionState {
     /// Tutto quello che si muove, tolto ciò che va avanti da solo per ore.
     fn forme_o_effetti(&self) -> bool {
         if self.hud_remaining > 0.0
+            // Timed out in the step, after that frame's targets were set: without one more frame it stays up
+            || self.hud_t.target > 0.5
             || self.di_t3.is_some()
             || self.backdrop_fade < 0.999
             || self.notif_wave_t < 0.999
@@ -3568,6 +3570,94 @@ mod tests {
     }
 
     #[test]
+    fn dal_bordo_cade_solo_cio_che_si_collega_o_arriva() {
+        use Tipo::*;
+        let scendono = [
+            Audio, Controller, Disco, Scaricato, Sblocco, T3Finito, T3Aspetta, Partita, Allarme,
+        ];
+        let altri = [
+            Brano,
+            ControllerVia,
+            DiscoVia,
+            MicAcceso,
+            MicSpento,
+            Maiusc,
+            Schermata,
+            Testo,
+            InCarica,
+        ];
+        for tipo in scendono.into_iter().chain(altri) {
+            let (mut m, mut d) = (MotionState::new(), AppData::default());
+            corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+            // An agent's wait is only said while it still waits
+            d.t3 = vec![lavoro_di("x", tipo == T3Aspetta)];
+            avvisa(&mut d, &[(tipo, "x")]);
+            guarda(&mut m, &d);
+            let cade = m.drop_neck_t == 0.0
+                && m.notif_wave_t == 0.0
+                && m.top_y.vel >= 70.0
+                && m.ripples.iter().any(|r| r.active && r.forza == 0.6);
+            assert_eq!(cade, scendono.contains(&tipo), "{tipo:?}");
+        }
+        // The volume bar knocks the glass too, less
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        d.audio.hud_seq += 1;
+        guarda(&mut m, &d);
+        assert!(m.w.vel >= 90.0, "{}", m.w.vel);
+    }
+
+    #[test]
+    fn i_puntini_di_microfono_e_camera_saltano_fuori() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        d.in_uso = [Some("Discord".into()), Some("Camera".into())];
+        let mut oltre = [0.0f32; 2];
+        for _ in 0..180 {
+            corri(&mut m, &d, false, ActiveTab::Casa, 1.0 / 120.0);
+            for (o, s) in oltre.iter_mut().zip(&m.spie) {
+                *o = o.max(s.pos);
+            }
+        }
+        let fine = m.spie.each_ref().map(|s| s.pos);
+        assert!(oltre.iter().all(|&o| o > 1.05), "a pop: {oltre:?}");
+        assert_eq!(fine, [1.0, 1.0]);
+    }
+
+    #[test]
+    fn l_anello_del_timer_scivola_al_suo_posto() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        (d.timer.total_secs, d.timer.remaining_secs) = (900, 900);
+        corri(&mut m, &d, true, ActiveTab::Timer, 2.0);
+        assert!((m.anello.pos - 0.25).abs() < 0.001, "{}", m.anello.pos);
+        (d.timer.total_secs, d.timer.remaining_secs) = (1800, 1800);
+        corri(&mut m, &d, true, ActiveTab::Timer, 0.05);
+        assert!(
+            m.anello.pos > 0.25 && m.anello.pos < 0.45,
+            "{}",
+            m.anello.pos
+        );
+        corri(&mut m, &d, true, ActiveTab::Timer, 2.0);
+        assert!((m.anello.pos - 0.5).abs() < 0.001, "{}", m.anello.pos);
+    }
+
+    #[test]
+    fn un_avviso_scaduto_si_ritira_anche_con_tutto_fermo() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        avvisa(&mut d, &[(Tipo::Disco, "E:"), (Tipo::Controller, "")]);
+        // Like the window: a frame at a time, until nothing asks for another
+        for _ in 0..120 * 20 {
+            corri(&mut m, &d, false, ActiveTab::Casa, 1.0 / 120.0);
+            if !m.is_animating(&d) {
+                break;
+            }
+        }
+        assert!(m.coda.is_empty(), "the next one in the queue had its turn");
+        assert!(m.hud_t.pos < 0.01, "still up: {}", m.hud_t.pos);
+    }
+
+    #[test]
     fn in_coda_ne_restano_tre_e_di_un_argomento_l_ultimo() {
         let (mut m, mut d) = (MotionState::new(), AppData::default());
         corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
@@ -3588,6 +3678,59 @@ mod tests {
         assert_eq!(m.evento.as_ref().map(|e| e.tipo), Some(Tipo::Disco));
         let coda: Vec<Tipo> = m.coda.iter().map(|e| e.tipo).collect();
         assert_eq!(coda, [Tipo::Scaricato, Tipo::Sblocco, Tipo::MicSpento]);
+    }
+
+    #[test]
+    fn una_notifica_dura_quanto_scelto_e_a_pannello_aperto_non_scende() {
+        use crate::state::Durata::*;
+        for (durata, secondi) in [(Breve, 3.25), (Normale, 5.0), (Lunga, 9.0)] {
+            let (mut m, mut d) = (MotionState::new(), AppData::default());
+            d.config.durata = durata;
+            corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+            notifica(&mut d, [1, 2, 3]);
+            guarda(&mut m, &d);
+            assert_eq!(m.hud_kind, TransientHudKind::Notification);
+            assert!((m.hud_total - secondi).abs() < 0.01, "{}", m.hud_total);
+            let onda = m
+                .ripples
+                .iter()
+                .any(|r| r.active && r.forza == 0.9 && r.x == CANVAS_W * 0.5 && r.y == 0.0);
+            assert!(onda, "a ripple from the top centre");
+        }
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        // Opening lets the drop go from the edge too
+        corri(&mut m, &d, true, ActiveTab::Casa, 1.0 / 120.0);
+        assert!(m.drop_neck_t < 0.02, "{}", m.drop_neck_t);
+        corri(&mut m, &d, true, ActiveTab::Casa, 1.5);
+        notifica(&mut d, [1, 2, 3]);
+        corri(&mut m, &d, true, ActiveTab::Casa, 1.0 / 120.0);
+        assert!(m.bell_ring_t < 0.05, "the bell rings");
+        assert!(m.hud_kind != TransientHudKind::Notification && m.hud_remaining <= 0.0);
+        // The Snipping Tool's toast says what the screenshot alert already says
+        for (alerts, drops) in [(true, false), (false, true)] {
+            let (mut m, mut d) = (MotionState::new(), AppData::default());
+            (d.config.avvisi, d.config.avvisa.schermate) = (true, alerts);
+            corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+            notifica(&mut d, [1, 2, 3]);
+            d.notifications.items[0].app_id = "Microsoft.ScreenSketch_8wekyb3d8bbwe!App".into();
+            guarda(&mut m, &d);
+            assert_eq!(
+                m.hud_kind == TransientHudKind::Notification,
+                drops,
+                "{alerts}"
+            );
+        }
+        // The timer's end waits out a full screen game
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        m.cambia_gioco(true);
+        d.timer.finished_seq += 1;
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        assert!(m.hud_kind != TransientHudKind::TimerDone);
+        m.cambia_gioco(false);
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        assert_eq!(m.hud_kind, TransientHudKind::TimerDone);
     }
 
     #[test]

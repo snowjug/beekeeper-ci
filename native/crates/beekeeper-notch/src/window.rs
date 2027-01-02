@@ -51,7 +51,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_KEYDOWN, WM_KILLFOCUS,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NULL, WM_PAINT, WM_RBUTTONUP,
     WM_TIMER, WNDCLASSW, WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_THICKFRAME, WS_VISIBLE,
 };
 use windows::core::{HSTRING, PCWSTR, s, w};
 
@@ -411,6 +411,26 @@ struct Tirata {
     ultimo: f32,
     quando: Instant,
     al_secondo: f32,
+}
+
+impl Tirata {
+    /// Follows the pointer, smoothing how fast it goes.
+    fn segui(&mut self, x: f32) {
+        let dt = self.quando.elapsed().as_secs_f32();
+        if dt > 0.012 {
+            self.al_secondo += ((x - self.ultimo) / dt - self.al_secondo) * 0.5;
+            (self.ultimo, self.quando) = (x, Instant::now());
+        }
+    }
+
+    /// The flick it is let go with: none once held still for 90 ms.
+    fn lancio(&self) -> f32 {
+        if self.quando.elapsed().as_millis() > 90 {
+            0.0
+        } else {
+            self.al_secondo
+        }
+    }
 }
 
 /// Out over something full screen, called by the voice or the top edge; it goes back when no one uses it.
@@ -815,7 +835,8 @@ fn messaggio(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
                 }
             }
         }
-        WM_CAPTURECHANGED => {
+        // Sent too when this window takes the capture it already holds, which is no loss
+        WM_CAPTURECHANGED if lparam.0 != hwnd.0 as isize => {
             con_ui(UiState::interrompi);
         }
         WM_MOUSEWHEEL => {
@@ -2534,11 +2555,7 @@ impl UiState {
         let dx = x - t.da;
         t.mossa |= dx.abs() > 6.0;
         if !commit {
-            let dt = t.quando.elapsed().as_secs_f32();
-            if dt > 0.012 {
-                t.al_secondo += ((x - t.ultimo) / dt - t.al_secondo) * 0.5;
-                (t.ultimo, t.quando) = (x, Instant::now());
-            }
+            t.segui(x);
             if t.mossa {
                 self.motion.pile.tira(t.id, dx);
             }
@@ -2547,12 +2564,7 @@ impl UiState {
         let Some(t) = self.tirata.take() else {
             return;
         };
-        // Held still before letting go: the flick no longer counts
-        let v = if t.quando.elapsed().as_millis() > 90 {
-            0.0
-        } else {
-            t.al_secondo
-        };
+        let v = t.lancio();
         if !t.mossa {
             self.premi_notifica(t.id);
         } else if !t3::e_riga(t.id) && pile::si_toglie(dx, v) {
@@ -3479,16 +3491,20 @@ fn copre_lo_schermo(fg: HWND) -> bool {
         if !GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY), &mut mi).as_bool() {
             return false;
         }
-        let mr = mi.rcMonitor;
-        // Without the taskbar a maximised window covers all too, but keeps its title bar
-        if mi.rcWork == mr
-            && IsZoomed(fg).as_bool()
-            && GetWindowLongW(fg, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0
-        {
-            return false;
-        }
-        wr.left <= mr.left && wr.top <= mr.top && wr.right >= mr.right && wr.bottom >= mr.bottom
+        let style = GetWindowLongW(fg, GWL_STYLE) as u32;
+        full_screen(wr, mi.rcMonitor, IsZoomed(fg).as_bool(), style)
     }
+}
+
+/// A maximised window keeps its frame to be restored and resized, also one that draws its own title bar, and with the
+/// taskbar hidden it covers the whole screen; a full screen game or video drops the frame.
+fn full_screen(window: RECT, screen: RECT, zoomed: bool, style: u32) -> bool {
+    let framed = style & WS_CAPTION.0 == WS_CAPTION.0 || style & WS_THICKFRAME.0 != 0;
+    !(zoomed && framed)
+        && window.left <= screen.left
+        && window.top <= screen.top
+        && window.right >= screen.right
+        && window.bottom >= screen.bottom
 }
 
 #[cfg(test)]
@@ -3508,6 +3524,60 @@ mod tests {
             .collect();
         assert_eq!(moves, [false, false, false, false, false, true]);
         assert_eq!(segui(0, true, true), (0, true));
+    }
+
+    #[test]
+    fn a_maximised_editor_is_not_full_screen() {
+        let screen = RECT {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1080,
+        };
+        // A maximised window's frame reaches past the screen's edges
+        let over = RECT {
+            left: -8,
+            top: -8,
+            right: 1928,
+            bottom: 1088,
+        };
+        // The taskbar hidden, and an editor that draws its own title bar
+        assert!(!full_screen(over, screen, true, WS_THICKFRAME.0));
+        assert!(!full_screen(
+            over,
+            screen,
+            true,
+            WS_CAPTION.0 | WS_THICKFRAME.0
+        ));
+        // A game, or a video full screen
+        assert!(full_screen(screen, screen, false, WS_POPUP.0));
+        assert!(full_screen(screen, screen, true, WS_POPUP.0));
+        assert!(!full_screen(
+            RECT {
+                bottom: 1032,
+                ..screen
+            },
+            screen,
+            false,
+            WS_POPUP.0
+        ));
+    }
+
+    #[test]
+    fn a_flick_is_forgotten_when_held_still() {
+        let mut t = Tirata {
+            id: 1,
+            da: 0.0,
+            mossa: true,
+            ultimo: 0.0,
+            quando: Instant::now() - Duration::from_millis(100),
+            al_secondo: 0.0,
+        };
+        // 100 DIP in about 0.1 s, smoothed by half
+        t.segui(100.0);
+        assert!(t.lancio() > 300.0 && t.lancio() <= 500.0, "{}", t.lancio());
+        t.quando -= Duration::from_millis(100);
+        assert_eq!(t.lancio(), 0.0);
     }
 
     #[test]
