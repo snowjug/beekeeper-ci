@@ -996,6 +996,7 @@ struct TraySwitches {
     /// "Keep notch open", while the glass shows.
     keep: Option<CheckMenuItem<Wry>>,
     /// "Show notch" or "Hide notch", while the glass shows.
+    #[cfg_attr(not(windows), allow(dead_code))]
     show: Option<MenuItem<Wry>>,
     updates: MenuItem<Wry>,
 }
