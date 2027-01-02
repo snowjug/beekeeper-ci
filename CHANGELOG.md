@@ -18,7 +18,7 @@ All notable changes to Beekeeper are documented here. The format follows
   rim that bends what is behind it and moves with the voices; once an answer has been said, the panel shrinks back into
   the notch, still listening if the conversation goes on.
 - **Rust app: quicker to appear, lighter when idle.** The notch shows before the bar's page and the speech models are
-  loaded, and hidden screenshot pages keep little memory.
+  loaded, the natural voice is loaded only when the bar first opens, and hidden screenshot pages keep little memory.
 - **Rust app: it talks back after "Hey Beekeeper".** A request that the wake word started is a spoken conversation: the
   model's answer is said sentence by sentence as it comes, Beekeeper then listens for your follow-up without the wake
   word, talking over it stops it, and what it can't answer it says why. A user of the old app who never chose a model
