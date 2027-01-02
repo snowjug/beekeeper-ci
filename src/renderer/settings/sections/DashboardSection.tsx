@@ -332,9 +332,9 @@ function AppearanceCard() {
     general.accent === 'custom' ? general.accentCustom : ACCENT_PRESETS[general.accent].label;
   return (
     <Card title="Appearance" open={{ page: 'appearance', label: 'Open Appearance' }}>
-      <p>
+      <Muted>
         Theme: {THEMES[general.theme]}. Accent color: {accent}.
-      </p>
+      </Muted>
     </Card>
   );
 }

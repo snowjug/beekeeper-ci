@@ -39,7 +39,7 @@ function WakeChips({
   heard: boolean;
 }) {
   return (
-    <div className="flex flex-wrap justify-center gap-2" data-testid="wake-chips">
+    <div className="flex flex-wrap justify-center gap-2.5" data-testid="wake-chips">
       {phrases.map((phrase, at) => {
         // The first is the phrase that the settings name; only that one lights, as the listener does not say which.
         const lit = heard && at === 0;
@@ -49,7 +49,7 @@ function WakeChips({
             data-lit={lit}
             className={`rounded-full px-3 py-1 text-[12.5px] font-semibold transition-[transform,background-color,color] duration-[var(--bk-dur-base)] ${
               lit
-                ? 'scale-110 bg-honey text-night'
+                ? 'scale-105 bg-honey text-night'
                 : armed
                   ? 'bg-white/15 text-white ring-1 ring-honey/70'
                   : 'bg-white/10 text-white/60'
