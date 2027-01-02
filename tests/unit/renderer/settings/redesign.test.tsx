@@ -95,7 +95,7 @@ function status(over: Partial<Omit<LlmStatus, 'local'>> & { local?: Partial<LlmS
     ollama: [],
     ...over,
     local,
-  } as LlmStatus;
+  };
 }
 
 describe('AI preview', () => {
