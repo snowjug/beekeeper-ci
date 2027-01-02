@@ -8,7 +8,6 @@ import { useMicDevices } from '../../hooks/useMicDevices';
 import { shapeMicChoices } from '../../lib/devices';
 import { InlineNotice } from '../../ui/InlineNotice';
 import { LinkButton } from '../../ui/LinkButton';
-import { MicTestRow } from './MicTestRow';
 import { OpenMicSettingsButton } from './OpenMicSettingsButton';
 
 export function MicrophoneGroup() {
@@ -81,13 +80,13 @@ export function MicrophoneGroup() {
     );
   }
 
+  // The Rust app gets the default microphone whatever was chosen: it has only the words about it to show. The test of the
+  // microphone is in the page's preview.
+  if (inNativeApp() && notices.length === 0) return null;
   return (
     <SettingsGroup title="Microphone">
       {inNativeApp() ? (
-        // The Rust app uses the microphone that Windows has as its default.
-        notices.length > 0 ? (
-          <div className="space-y-2.5 px-4 py-3">{notices}</div>
-        ) : null
+        <div className="space-y-2.5 px-4 py-3">{notices}</div>
       ) : (
         <SettingRow
           label="Microphone"
@@ -101,10 +100,6 @@ export function MicrophoneGroup() {
           />
         </SettingRow>
       )}
-      <MicTestRow
-        deviceId={inNativeApp() ? 'default' : voice.micDeviceId}
-        allowed={voice.microphoneAllowed}
-      />
     </SettingsGroup>
   );
 }

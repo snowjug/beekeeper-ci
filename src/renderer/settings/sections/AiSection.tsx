@@ -9,6 +9,7 @@ import { aiGroupsShown } from '../lib/routing';
 import { InlineNotice } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
 import { AgentCard } from './ai/AgentCard';
+import { AiPreview, ElectronAiPreview, nativeAnswerer } from './ai/AiPreview';
 import { AzureOpenAiCard } from './ai/AzureOpenAiCard';
 import { AzureSpeechCard } from './ai/AzureSpeechCard';
 import { CustomBeesCard } from './ai/CustomBeesCard';
@@ -45,7 +46,7 @@ function NativeAiSection() {
   );
   const setup = useSmartSetup(llm);
   return (
-    <SectionPage section="ai">
+    <SectionPage section="ai" preview={<AiPreview {...nativeAnswerer(setup.status)} />}>
       <InlineNotice icon="lock">
         Built-in commands always work. A key is kept on this PC and sent only to its service.
       </InlineNotice>
@@ -77,7 +78,7 @@ function ElectronAiSection() {
   );
   const shown = aiGroupsShown(ai, engineKept, beesFailed);
   return (
-    <SectionPage section="ai">
+    <SectionPage section="ai" preview={<ElectronAiPreview />}>
       <InlineNotice icon="lock">
         Keys are stored encrypted and sent only to their service.
         <More about="keys">

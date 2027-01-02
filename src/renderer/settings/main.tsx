@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { ErrorBoundary } from '@renderer/components/ErrorBoundary';
 import { getBridge } from '@renderer/lib/bridge';
 import '../styles/index.css';
+import './settings.css';
 import { App } from './App';
 import { SettingsProvider } from './context';
 import { applyTheme, SettingsController, type SettingsBridge } from './controller';

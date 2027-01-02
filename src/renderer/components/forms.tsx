@@ -36,7 +36,7 @@ export interface SettingsGroupProps {
   className?: string;
 }
 
-/** A titled glass card whose rows are separated by 1px dividers. Staggers in with its parent. */
+/** A titled group whose rows are separated by 1px dividers. Staggers in with its parent. */
 export function SettingsGroup({
   title,
   footer,
@@ -55,7 +55,7 @@ export function SettingsGroup({
       {title ? (
         <h2
           id={titleId}
-          className="mb-2 px-1 text-[12px] font-semibold tracking-wide text-fg-muted uppercase [overflow-wrap:anywhere]"
+          className="mb-2 px-3 text-[13px] font-semibold text-fg-muted [overflow-wrap:anywhere]"
         >
           {title}
         </h2>
