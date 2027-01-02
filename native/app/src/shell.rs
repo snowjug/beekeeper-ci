@@ -1640,9 +1640,16 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let waiting = app.clone();
     app.state::<SystemPlatform>()
         .pending_with(move |settings| waiting.state::<Models>().pending(settings));
+    if app
+        .state::<Models>()
+        .choose_for_the_old_apps_user(app, electron_data().as_deref())
+    {
+        let words = "I'm downloading a model (1.8 GB) so that I can answer you. Settings > AI can stop it.";
+        desk::notify(app, "Beekeeper", words);
+    }
     let settings = app.state::<Shell>().settings();
     app.state::<Models>().follow(app, &settings);
-    app.state::<Models>().resume(&settings);
+    app.state::<Models>().resume(app, &settings);
     app.manage(listen::Ears::new(app, &models));
     app.manage(dictation::state(app));
     let dictating = app.clone();

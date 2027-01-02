@@ -193,6 +193,31 @@ describe('the answer of a model, to a request by voice', () => {
     bar.stop();
   });
 
+  it('is said sentence by sentence as it comes in the Rust app, so that the answer starts soon', async () => {
+    vi.stubEnv('VITE_NATIVE', '1');
+    const bar = await startBar({
+      conversation: true,
+      handlers: { 'assistant:submit': () => MODEL_ANSWER },
+    });
+
+    const asked = watch(bar.controller.submit('what is up', 'voice'));
+    await settle();
+    bar.stream({ cardId: 'answer-1', delta: 'Not much. I am' });
+    await settle();
+    expect(asked.value?.speech).toBe('Not much.');
+
+    const next = watch(asked.value!.more!());
+    bar.stream({ cardId: 'answer-1', delta: ' here to help.' });
+    await settle();
+    expect(next.done).toBe(false);
+    bar.stream({ cardId: 'answer-1', done: true });
+    await settle();
+    expect(next.value).toBe('I am here to help.');
+    expect(await asked.value!.more!()).toBeNull();
+    bar.stop();
+    vi.unstubAllEnvs();
+  });
+
   it('is not waited for when it was already whole before the bar began to wait (the pin takes a round trip, in which it can end)', async () => {
     const pin = deferred();
     const bar = await startBar({

@@ -9,6 +9,8 @@ export interface NaturalSpeakOptions {
   onEnd: () => void;
   /** One request a sentence, whatever its languages (Azure's voice in the Rust app). */
   bySentence?: boolean;
+  /** Words that follow (an answer still being made): asked for once those given are queued; null when there are no more. */
+  more?: () => Promise<string | null>;
 }
 
 /** How many sentences are synthesised ahead of the one that is playing. */
@@ -58,8 +60,10 @@ export class NaturalSpeaker {
     this.cancel();
     const bySentence = options.bySentence === true;
     // Forcing one language leaves a sentence whole.
-    const chunks = speechChunks(text, bySentence ? { forceLang: 'en' } : {});
-    if (chunks.length === 0) return;
+    const cut = (words: string): LangRun[] =>
+      speechChunks(words, bySentence ? { forceLang: 'en' } : {});
+    const chunks = cut(text);
+    if (chunks.length === 0 && options.more === undefined) return;
 
     const generation = ++this.generation;
     this.onEnd = options.onEnd;
@@ -89,7 +93,15 @@ export class NaturalSpeaker {
       firstFailed = () => resolve(undefined);
     });
     try {
-      for (let index = 0; index < chunks.length; index += 1) {
+      for (let index = 0; ; index += 1) {
+        if (index >= chunks.length) {
+          const words = await Promise.race([options.more?.() ?? null, failure]);
+          if (generation !== this.generation) return;
+          if (words === null || words === undefined) break;
+          chunks.push(...cut(words));
+          index -= 1;
+          continue;
+        }
         const result = await Promise.race([request(index), failure]);
         if (!result) break;
         if (generation !== this.generation) return;

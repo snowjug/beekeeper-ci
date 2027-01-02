@@ -131,6 +131,15 @@ describe('listening in the Rust app', () => {
     expect(bed.sent('glow:set')).toEqual([{ active: true }, { active: false }]);
   });
 
+  it('listens for what follows a request that the wake word began, without the wake word', async () => {
+    const bed = await boot();
+    await bed.listen('wake');
+    await bed.hears({ session: 1, kind: 'final', text: 'what is up', lang: 'en' });
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+    expect(bed.sent('voice:listen')).toHaveLength(2);
+    expect(store().listening).toBe(true);
+  });
+
   it('closes the bar that the wake word opened for nothing', async () => {
     const bed = await boot();
     await bed.listen('wake');

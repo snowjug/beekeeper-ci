@@ -53,7 +53,7 @@ pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, 
         let card = run.status("neutral", "info", "Your model isn't ready yet", Some(&why));
         let outcome = Outcome {
             cards: vec![card],
-            speech: Some("My model isn't ready yet.".into()),
+            speech: Some(format!("My model isn't ready yet. {}", spoken_aloud(&why))),
             ..Outcome::default()
         };
         return (outcome, None);
@@ -68,11 +68,26 @@ pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, 
     {
         match ask(provider, text, settings, run) {
             Answered::Done(done) => return *done,
-            Answered::Nothing => return (web::fallback(text, run), None),
+            Answered::Nothing => {
+                let outcome = not_silent(web::fallback(text, run), run, || {
+                    "Sorry, I didn't get that.".to_string()
+                });
+                return (outcome, None);
+            }
             Answered::Failed => failed = true,
         }
     }
-    let mut outcome = web::fallback(text, run);
+    let mut outcome = not_silent(web::fallback(text, run), run, || {
+        if failed {
+            "My model didn't answer. Check it in Settings.".to_string()
+        } else if !providers.is_empty() {
+            "I can't answer that here.".to_string()
+        } else if let Some(why) = platform.model_pending(settings) {
+            format!("I can't answer that yet. {}", spoken_aloud(&why))
+        } else {
+            "I can't answer that yet. Set up a model in Settings, under AI.".to_string()
+        }
+    });
     let note = if run.ticket.ended() {
         None
     } else if failed {
@@ -90,6 +105,19 @@ pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, 
         outcome.cards.insert(0, card);
     }
     (outcome, None)
+}
+
+/// A request by voice that nothing answers is told why aloud, and is not met with silence (the owner, 2 January).
+fn not_silent(mut outcome: Outcome, run: &Run, why: impl FnOnce() -> String) -> Outcome {
+    if run.context.heard && outcome.speech.is_none() && !run.ticket.ended() {
+        outcome.speech = Some(why());
+    }
+    outcome
+}
+
+/// A notice as it is said: "Settings > AI" is not read as "greater than".
+fn spoken_aloud(notice: &str) -> String {
+    notice.replace(" > ", ", ")
 }
 
 /// Whether only the monthly limit keeps every model in the cloud from being asked.

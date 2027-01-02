@@ -9,6 +9,8 @@ export type SpeechLang = 'en' | 'hi';
 const DEVANAGARI_LETTER = /[\u0900-\u0963\u0966-\u097F]/;
 const LATIN_LETTER = /[A-Za-z\u00C0-\u024F]/;
 const SENTENCE_END = /([.!?\u0964\u0965\u2026]+["')\]\u201D]*)(\s+|$)/;
+/** Where a sentence or a line of Markdown ends, with more to come after it. */
+const SENTENCE_BREAK = /[.!?\u0964\u0965\u2026]+["')\]\u201D*_]*(?=\s)|\n/g;
 
 export function isDevanagari(char: string): boolean {
   return DEVANAGARI_LETTER.test(char);
@@ -235,6 +237,46 @@ export function spokenAnswer(markdown: string, maxChars: number = SPOKEN_ANSWER_
   const head = clean.slice(0, maxChars);
   const space = head.lastIndexOf(' ');
   return (space > 0 ? head.slice(0, space) : head).trim();
+}
+
+/** The end of the last whole sentence or line of `markdown` after `from`, outside its code blocks; `from` when none. */
+function wholeUpTo(markdown: string, from: number): number {
+  // Nothing of a code block that is still open.
+  const fences = [...markdown.matchAll(/^ {0,3}(?:```|~~~)/gm)];
+  const open = fences.length % 2 === 1 ? fences[fences.length - 1]!.index : markdown.length;
+  let end = from;
+  for (const match of markdown.slice(0, open).matchAll(SENTENCE_BREAK)) {
+    const at = match.index + match[0].length;
+    // A list's number ("1.") is no sentence.
+    const line = markdown.slice(markdown.lastIndexOf('\n', match.index - 1) + 1, match.index);
+    if (at > end && !/^\s*\d*$/.test(line)) end = at;
+  }
+  return end;
+}
+
+/**
+ * The words of an answer in Markdown as it comes, to be said sentence by sentence: each call gives those that are whole and
+ * not given yet (`done`: the answer is over, and what is left is given too), or null where there are none. What is said of
+ * one answer ends at `maxChars`.
+ */
+export function sentenceFeed(
+  maxChars: number = SPOKEN_ANSWER_MAX_CHARS,
+): (markdown: string, done: boolean) => string | null {
+  let taken = 0;
+  let said = '';
+  return (markdown, done) => {
+    const end = done ? markdown.length : wholeUpTo(markdown, taken);
+    if (end <= taken) return null;
+    // Cleaned from the start, so that a block of code or a list is known for what it is; the new words follow those said.
+    const all = spokenAnswer(markdown.slice(0, end), maxChars);
+    const words = all.startsWith(said)
+      ? all.slice(said.length).trim()
+      : spokenAnswer(markdown.slice(taken, end), maxChars - said.length);
+    taken = end;
+    if (words === '') return null;
+    said = all;
+    return words;
+  };
 }
 
 /**

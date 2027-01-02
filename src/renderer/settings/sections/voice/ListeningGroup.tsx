@@ -125,7 +125,7 @@ export function ListeningGroup() {
         }
         more={
           bargeInAvailable(voice)
-            ? 'In a voice conversation, start talking while Beekeeper speaks to cut its answer. The microphone stays open while it speaks, so use headphones if you can: speakers can make it hear itself.'
+            ? `In a voice conversation, start talking while Beekeeper speaks to cut its answer. The microphone stays open while it speaks, so use headphones if you can: speakers can make it hear itself.${inNativeApp() ? ' A conversation that the wake word starts can always be interrupted.' : ''}`
             : 'In a voice conversation, start talking while Beekeeper speaks to cut its answer. It works only with the natural voice: choose it under Assistant voice.'
         }
         // With another voice the switch does nothing, so it is shown off, whatever it was set to under the natural voice.
