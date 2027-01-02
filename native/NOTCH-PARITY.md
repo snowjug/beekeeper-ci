@@ -556,6 +556,8 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 - [ ] B16 · "Hey Jarvis", "Hey Bee" and "Wake up" wake him as "Hey Beekeeper" does, on by default; a bare "Bee" only with its own switch (off by default) · owner: tools2
 - [ ] B18 · While it is awake, the screen's sides are the notch's liquid glass, with no colours: a thin glass rim that bends and blurs what is behind it, with highlights, moving softly with the voices; there within 100 ms, click-through, never focused, nothing drawn when idle, 60 fps · owner: tools2
 - [ ] B19 · Once the reply has been spoken, the answer panel shrinks back to the notch, still listening with a small sign if the conversation goes on · owner: tools2
+- [ ] B20 · A conversation that stays: after the wake word it listens turn after turn with no wake word until "ok done", "bye" or "that's all" (also in Hindi and Hinglish) or Esc; a short silence does not end it; he can talk over it · owner: a
+- [ ] B21 · His providers: every configured model is tried, each cloud one given a few seconds; Groq's Whisper hears searches, names and questions; a question after the wake word goes on as Gemini's Live conversation, turn by turn where that fails; each listed in Settings and PRIVACY.md, and "Keep questions on this PC" stops them · owner: a
 
 ## Notes
 

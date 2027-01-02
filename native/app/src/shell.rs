@@ -56,6 +56,7 @@ use crate::focus_mode;
 use crate::glow;
 use crate::latency;
 use crate::listen;
+use crate::live;
 use crate::microphone;
 use crate::models::{self, Models};
 use crate::notch;
@@ -522,9 +523,10 @@ pub fn hide(app: &AppHandle, reason: HideReason) {
         "assistant:hide",
         json!({ "reason": reason.name() }),
     );
-    // A glow never outlives the bar that listens, nor does its listening.
+    // A glow never outlives the bar that listens, nor does its listening, nor a live conversation.
     glow::set(app, false);
     voice::stop(app);
+    live::stop(app, &Value::Null);
     // Esc and the hotkey are stops: nothing more of a reply is said.
     if matches!(reason, HideReason::Escape | HideReason::Hotkey) {
         lock(&shell.bar).stop();
@@ -1651,7 +1653,8 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .state::<Models>()
         .choose_for_the_old_apps_user(app, electron_data().as_deref())
     {
-        let words = "I'm downloading a model (1.8 GB) so that I can answer you. Settings > AI can stop it.";
+        let words =
+            "I'm downloading a model (1.8 GB) so that I can answer you. Settings > AI can stop it.";
         desk::notify(app, "Beekeeper", words);
     }
     let settings = app.state::<Shell>().settings();

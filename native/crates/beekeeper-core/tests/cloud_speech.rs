@@ -3,12 +3,15 @@
 use std::cell::RefCell;
 
 use beekeeper_core::actions::FetchError;
+use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::cloud_speech::{
     CloudRequest, CloudVoice, asked_key, azure_hear, azure_hears, azure_speak, cloud_voice,
-    elevenlabs_speak, escape_xml, key_address, mask, mp3_duration_ms, new_key, ssml, test_azure,
-    test_elevenlabs, wav,
+    elevenlabs_speak, escape_xml, groq_ears, groq_hear, key_address, mask, mp3_duration_ms,
+    new_key, ssml, test_azure, test_elevenlabs, wav, worth_hearing_again,
 };
+use beekeeper_core::commands::Context;
 use beekeeper_core::electron_keys;
+use beekeeper_core::llm::Provider;
 use beekeeper_core::settings::{defaults, patched};
 use serde_json::{Value, json};
 
@@ -290,6 +293,97 @@ fn azure_says_a_reply_as_samples() {
     let body = String::from_utf8(sent[0].body.clone()).unwrap();
     assert!(body.contains("en-GB-SoniaNeural"), "{body}");
     assert!(azure_speak(&offline, &settings, "k", "Hi").is_err());
+}
+
+#[test]
+fn groqs_whisper_hears_the_recording_with_his_key_at_groqs_address_alone() {
+    let groq = Provider {
+        id: "groq".into(),
+        base_url: "https://api.groq.com/openai/v1".into(),
+        model: "qwen/qwen3.8-27b".into(),
+        key: Some("gsk".into()),
+        local: false,
+    };
+    let other = Provider {
+        base_url: "https://api.example.com/v1".into(),
+        ..groq.clone()
+    };
+    assert_eq!(groq_ears(&[other.clone(), groq.clone()]), Some(&groq));
+    assert_eq!(groq_ears(&[other]), None);
+    assert_eq!(
+        groq_ears(&[Provider {
+            key: None,
+            ..groq.clone()
+        }]),
+        None
+    );
+
+    let recording = [0.0, 0.5];
+    let sent = RefCell::new(Vec::new());
+    let heard = groq_hear(
+        &answering(&sent, 200, br#"{"text":" Search for Taj Mahal. "}"#),
+        &groq,
+        &recording,
+        "auto",
+    );
+    assert_eq!(heard.as_deref(), Ok("Search for Taj Mahal."));
+    let sent = sent.take();
+    assert_eq!(
+        sent[0].url,
+        "https://api.groq.com/openai/v1/audio/transcriptions"
+    );
+    assert_eq!(sent[0].header("authorization"), Some("Bearer gsk"));
+    let boundary = sent[0]
+        .header("content-type")
+        .and_then(|kind| kind.strip_prefix("multipart/form-data; boundary="))
+        .unwrap();
+    let body = String::from_utf8_lossy(&sent[0].body).into_owned();
+    assert!(body.contains("name=\"model\"\r\n\r\nwhisper-large-v3-turbo\r\n"));
+    assert!(!body.contains("name=\"language\""), "told by Whisper");
+    assert!(body.ends_with(&format!("\r\n--{boundary}--\r\n")));
+    let file = wav(&recording);
+    assert!(sent[0].body.windows(file.len()).any(|part| part == file));
+    let refused = groq_hear(
+        &answering(&RefCell::new(Vec::new()), 429, b""),
+        &groq,
+        &recording,
+        "hi",
+    );
+    assert!(refused.unwrap_err().contains("429"));
+}
+
+#[test]
+fn only_words_of_his_own_are_worth_hearing_again() {
+    let context = Context {
+        now: 0,
+        zone: &chrono::Utc,
+        heard: true,
+        turns: &[],
+    };
+    let apps = [InstalledApp::new(
+        "Notepad",
+        AppKind::Builtin,
+        "notepad.exe",
+    )];
+    let again = |words: &str| worth_hearing_again(words, &context, &apps);
+    for fixed in [
+        "volume up",
+        "what time is it",
+        "open notepad",
+        "open youtube",
+        "take a screenshot",
+    ] {
+        assert!(!again(fixed), "{fixed}");
+    }
+    for own in [
+        "search for dashboard",
+        "play arijit singh on youtube",
+        "open tashmahal",
+        "what's the weather in Kochi",
+        "what is up",
+    ] {
+        assert!(again(own), "{own}");
+    }
 }
 
 #[test]

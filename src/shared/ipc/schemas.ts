@@ -192,6 +192,8 @@ export const invokeSchemas = {
     input: z.object({
       text: z.string().trim().min(1).max(2000),
       source: z.enum(['text', 'voice', 'chip', 'circle']),
+      /** A wake word's conversation: a question goes to a live conversation instead of a model (the Rust app). */
+      live: z.boolean().optional(),
     }),
     output: out<SubmitResult>(),
   },

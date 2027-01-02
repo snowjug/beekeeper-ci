@@ -133,6 +133,8 @@ export interface SubmitResult {
   autoCloseMs?: number;
   pin?: boolean;
   closeNow?: boolean;
+  /** Nothing was asked of a model: a live conversation is to take the words. */
+  live?: boolean;
 }
 
 export type ConfirmResult =

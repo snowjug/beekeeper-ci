@@ -12,6 +12,7 @@ mod files;
 pub mod health;
 mod http;
 pub mod keys;
+pub mod live;
 pub mod llm_server;
 mod model;
 mod model_log;
@@ -123,7 +124,7 @@ pub use files::ChangeFile;
 pub use http::{Https, KeyCheck, check_key, ollama_models, post_cloud};
 pub use process::{guarded, holding, stopping};
 #[cfg(windows)]
-pub use windows::{ask_ok_cancel, borderless, composed, elevated, packaged_apps};
+pub use windows::{ask_ok_cancel, borderless, composed, elevated, packaged_apps, screen_locked};
 
 #[cfg(all(unix, not(target_os = "macos")))]
 use linux as os;

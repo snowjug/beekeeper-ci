@@ -30,6 +30,8 @@ const TITLE_OF: Readonly<Record<string, string>> = {
   'Model on this PC (Rust app)': 'Model download',
   'Spoken search (Rust app)': 'Spoken search',
   'Smart answers with your key (Rust app)': 'Smart answers with your key',
+  'Hearing with your Groq key (Rust app)': 'Hearing with your Groq key',
+  'Live conversation with Gemini (Rust app)': 'Live conversation with Gemini',
   'Updates (Rust app)': 'Update check',
   'Light voice model': 'Voice model download',
   'Screen engine': 'Screen engine download',

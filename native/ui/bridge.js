@@ -81,6 +81,7 @@
     'llm:use',
     'llm:act',
     'llm:cancel',
+    'live:start',
     'ai:setKey',
     'ai:clearKey',
     'ai:test',
@@ -103,9 +104,22 @@
   const current = tauri.webviewWindow.getCurrentWebviewWindow();
 
   // Audio goes as bytes, not as JSON: a recording as its samples, the voice as a length, its description and its samples.
+  // A live conversation's goes both ways as base64, as its service takes it.
   const bytesOf = (samples) =>
     new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
+  const base64Of = (samples) => btoa(String.fromCharCode(...bytesOf(samples)));
+  const samplesOf = (base64) =>
+    new Int16Array(Uint8Array.from(atob(base64), (byte) => byte.charCodeAt(0)).buffer);
+  const heard = (channel, payload) =>
+    channel === 'live:event' && payload?.type === 'audio'
+      ? { ...payload, samples: samplesOf(payload.samples) }
+      : payload;
   const speech = {
+    'live:audio': ({ session, samples }) =>
+      tauri.core.invoke('ipc', {
+        channel: 'live:audio',
+        input: { session, samples: base64Of(samples) },
+      }),
     'speech:transcribe': ({ samples, language }) =>
       tauri.core.invoke(
         'speech_transcribe',
@@ -150,7 +164,8 @@
   };
   Promise.all(
     events.map(([channel]) =>
-      current.listen(channel, ({ payload }) => {
+      current.listen(channel, ({ payload: sent }) => {
+        const payload = heard(channel, sent);
         if ((listeners.get(channel)?.size ?? 0) > 0) return deliver(channel, payload);
         if (subscribed.has(channel) || !keeps.get(channel)) return undefined;
         early.push({ channel, payload });
