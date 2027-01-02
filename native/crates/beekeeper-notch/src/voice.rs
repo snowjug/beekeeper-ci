@@ -20,9 +20,10 @@ const BODY_LINES: usize = 7;
 const ROWS: usize = 5;
 const BUTTONS: usize = 6;
 
-/// Whether there is something of the voice to show.
-pub fn attiva(v: &Voice) -> bool {
-    v.state != VoiceState::Idle || v.answer.is_some() || v.notice.is_some()
+/// Whether there is something of the voice to show: not an answer that has been said, until something new.
+pub fn attiva(d: &AppData) -> bool {
+    let v = &d.voce;
+    v.notice.is_some() || d.detta.is_none() && (v.state != VoiceState::Idle || v.answer.is_some())
 }
 
 /// The colour that the glass glows with.
@@ -663,8 +664,17 @@ mod tests {
 
     #[test]
     fn the_glass_shows_only_when_there_is_something() {
-        assert!(!attiva(&Voice::default()));
-        assert!(attiva(&listening("")));
+        let with = |voce: Voice| AppData {
+            voce,
+            ..AppData::default()
+        };
+        assert!(!attiva(&with(Voice::default())));
+        assert!(attiva(&with(listening(""))));
+        let said = AppData {
+            detta: Some(String::new()),
+            ..with(listening(""))
+        };
+        assert!(!attiva(&said));
         let hinted = disponi(&listening(""));
         assert!(hinted.suggerimento && hinted.parole == ["Listening…"]);
     }

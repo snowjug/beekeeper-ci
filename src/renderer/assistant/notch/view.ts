@@ -245,9 +245,10 @@ const NOTHING: NotchVoice = {
 export function notchView(state: AssistantState): NotchVoice {
   if (!state.visible) return NOTHING;
   const card = state.cards.at(-1);
-  const listening = state.listening;
   const thinking = state.pending || state.orb === 'thinking';
   const speaking = state.speaking || state.orb === 'speaking';
+  // While a reply is spoken, the microphone that lets it be talked over is open too: listening only once it has words.
+  const listening = state.listening && !(speaking && !state.transcript.partial);
   const voiceState = listening
     ? 'listening'
     : thinking

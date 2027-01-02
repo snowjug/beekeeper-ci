@@ -286,6 +286,24 @@ fn an_emoji_is_two_characters_to_the_typo_budget() {
     assert_eq!(read("print screen 🚀"), None);
 }
 
+/// The words that wake are taken off where they still stand before a request, but not the same words inside one.
+#[test]
+fn the_words_that_woke_are_not_part_of_the_request() {
+    for (said, read) in [
+        ("hey jarvis, open notepad", "open notepad"),
+        ("jarvis what time is it", "what time is it"),
+        ("hey bee, mute", "mute"),
+        ("bee, mute", "mute"),
+        ("wake up, jarvis, mute", "mute"),
+        ("wake up. what time is it", "what time is it"),
+        ("wake up", ""),
+        ("wake up the screen", "wake up the screen"),
+        ("bee movie songs", "bee movie songs"),
+    ] {
+        assert_eq!(normalize::normalize(said).text, read, "{said:?}");
+    }
+}
+
 /// "Bray browser" is Brave only where a browser is opened, closed or named as the place; words to be found stay.
 #[test]
 fn a_misheard_brave_browser_is_repaired_only_where_a_browser_is_meant() {

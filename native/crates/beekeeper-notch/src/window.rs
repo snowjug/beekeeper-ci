@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use beekeeper_core::panel::{Action, CityProblem, Page as Data, Panel, Snapshot};
 use windows::Win32::Foundation::{
-    COLORREF, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+    COLORREF, FILETIME, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::Win32::Graphics::Dwm::DwmFlush;
@@ -28,8 +28,10 @@ use windows::Win32::System::LibraryLoader::{
 };
 use windows::Win32::System::Ole::{OleUninitialize, RevokeDragDrop};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 use windows::Win32::System::Threading::{
-    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
+    GetCurrentProcess, GetCurrentThread, GetProcessTimes, SetThreadPriority,
+    THREAD_PRIORITY_ABOVE_NORMAL,
 };
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
@@ -60,6 +62,7 @@ use crate::backdrop::{BackdropCommand, set_capture_exclusion, spawn_backdrop_wor
 use crate::eventi::{Dove, Tipo};
 use crate::lingua::tr;
 use crate::renderer::Renderer;
+use crate::rim::{self, Rim};
 use crate::state::{ActiveTab, AppConfig, AppData, SharedData};
 use crate::view::{self, Event, ItemAction, VoiceState};
 use crate::{casa, monitors, pile, processi, ripiano, schermi, t3, theme, voice};
@@ -184,6 +187,10 @@ struct Shared {
     gioco: AtomicBool,
     /// He hid it ("Hide", or `Notch::hide`).
     hidden: AtomicBool,
+    /// It is awake: the screen's sides turn to glass.
+    rim: AtomicBool,
+    /// Its first picture is on the screen.
+    drawn: AtomicBool,
 }
 
 /// Shows the notch. The process has one at a time. Returns as soon as its windows are there, as the app waits for it
@@ -211,6 +218,8 @@ pub fn start(
         ultimo: Default::default(),
         gioco: Default::default(),
         hidden: Default::default(),
+        rim: Default::default(),
+        drawn: Default::default(),
     });
     let (pronta, esito) = mpsc::sync_channel(1);
     let filo = shared.clone();
@@ -374,6 +383,17 @@ impl Notch {
     /// Whether he hid it, for a "Show" or "Hide" entry.
     pub fn hidden(&self) -> bool {
         self.shared.hidden.load(Ordering::Relaxed)
+    }
+
+    /// Whether its first picture is on the screen, which the app waits for before it loads what would hold it back.
+    pub fn drawn(&self) -> bool {
+        self.shared.drawn.load(Ordering::Acquire)
+    }
+
+    /// "Hey Beekeeper": the screen's sides turn to glass, which stays until what was said is answered.
+    pub fn rim(&self, on: bool) {
+        self.shared.rim.store(on, Ordering::Relaxed);
+        sveglia();
     }
 
     /// The glass's window (its monitor is the notch's), 0 once it is gone.
@@ -552,6 +572,12 @@ struct UiState {
     resto: f32,
     /// The full screen window on our monitor that hides it, kept while the focus is on another screen.
     coperto: Option<HWND>,
+    /// The glass round the screen's sides, while it can be shown.
+    bordo: Option<Rim>,
+    /// It is on, and stays on while what was said is answered.
+    bordo_tiene: bool,
+    /// What the backdrop worker was last asked to look at for it.
+    bordo_chiesto: Option<rim::Spec>,
     #[cfg(test)]
     speed: Speed,
 }
@@ -654,6 +680,7 @@ fn corri(shared: Arc<Shared>, pronta: SyncSender<std::io::Result<()>>) {
 }
 
 fn crea(shared: Arc<Shared>, hwnd: HWND, vetro: HWND) -> windows::core::Result<()> {
+    let began = Instant::now();
     // Before Direct3D: a driver may set up COM on this thread its own way, and then OLE refuses drag and drop
     ripiano::registra(hwnd, |t| {
         let prende = con_ui(|ui| ui.trascina(t)).unwrap_or(false);
@@ -663,7 +690,9 @@ fn crea(shared: Arc<Shared>, hwnd: HWND, vetro: HWND) -> windows::core::Result<(
     let config = blocca(&shared.data).config.clone();
     let (dove, dpi) = schermi::prendi(&scelta_schermo(&config.schermo));
     aggiorna_periodo();
+    let graphics = Instant::now();
     let mut renderer = Renderer::new(dpi, config.scala_pillola, config.scala)?;
+    let graphics = graphics.elapsed();
     let (pw, ph) = renderer.phys_size();
     let (win_x, win_y) = (in_mezzo(dove, pw), dove.top);
     unsafe {
@@ -745,15 +774,45 @@ fn crea(shared: Arc<Shared>, hwnd: HWND, vetro: HWND) -> windows::core::Result<(
         mostrato: false,
         resto: 0.0,
         coperto: None,
+        bordo: None,
+        bordo_tiene: false,
+        bordo_chiesto: None,
         #[cfg(test)]
         speed: Speed::default(),
     };
     risparmia_a_batteria();
     ui.applica();
     ui.tick_and_present();
+    ui.shared.drawn.store(true, Ordering::Release);
+    // Where a start was slow, this says in which part
+    beekeeper_core::panel::log::why(
+        "glass start",
+        &format!(
+            "drawn {} ms after its windows, {} ms of them for the graphics, {} ms after Beekeeper started",
+            began.elapsed().as_millis(),
+            graphics.as_millis(),
+            da_quando_parte().map_or_else(|| "?".into(), |d| d.as_millis().to_string()),
+        ),
+    );
+    // Made now, so that it is there at once when asked
+    ui.bordo = ui.nuovo_bordo();
     UI.with(|c| *c.borrow_mut() = Some(ui));
     unsafe { SetTimer(Some(hwnd), TIMER_TICK, 180, None) };
     Ok(())
+}
+
+/// How long ago this process started.
+fn da_quando_parte() -> Option<Duration> {
+    let mut times = [FILETIME::default(); 4];
+    let [made, ended, kernel, user] = &mut times;
+    // SAFETY: four places for the times of this process.
+    unsafe { GetProcessTimes(GetCurrentProcess(), made, ended, kernel, user) }.ok()?;
+    // SAFETY: no pointers.
+    let now = unsafe { GetSystemTimeAsFileTime() };
+    let ticks = |t: FILETIME| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime);
+    Some(Duration::from_nanos(
+        ticks(now).saturating_sub(ticks(times[0])) * 100,
+    ))
 }
 
 /// The input window, almost transparent so that it still takes the mouse, and the glass that shows the picture.
@@ -1225,7 +1284,7 @@ impl UiState {
 
     /// The voice comes and goes. Coming, it takes the glass: the panel closes and a hidden glass comes out.
     fn segui_voce(&mut self) {
-        let attiva = voice::attiva(&blocca(&self.data).voce);
+        let attiva = voice::attiva(&blocca(&self.data));
         if attiva == self.voce {
             return;
         }
@@ -1356,10 +1415,91 @@ impl UiState {
     fn cambiato(&mut self) {
         self.segui_voce();
         self.aggiorna_visibilita();
-        if !self.nascosto() {
+        self.aggiorna_bordo();
+        if !self.nascosto() || self.bordo.as_ref().is_some_and(Rim::busy) {
             self.ensure_anim_timer();
             // Drawn at the next refresh, not after the skipped ones
             self.saltati = self.lento;
+        }
+    }
+
+    fn nuovo_bordo(&self) -> Option<Rim> {
+        let (device, context) = self.renderer.gpu.dispositivo();
+        Rim::new(device, context)
+            .inspect_err(|e| {
+                beekeeper_core::panel::log::why(
+                    "screen glass",
+                    &format!("it cannot be shown: {e}"),
+                );
+            })
+            .ok()
+    }
+
+    /// The glass round the notch's screen, from "Hey Beekeeper" or the shortcut until the answer is said, but not over a
+    /// game; its first frame is drawn at once.
+    fn aggiorna_bordo(&mut self) {
+        let (state, heard, behind) = {
+            let d = blocca(&self.data);
+            (d.voce.state, d.livello, d.backdrop.rim.clone())
+        };
+        let lit = self.shared.rim.load(Ordering::Relaxed);
+        self.bordo_tiene = lit
+            || self.bordo_tiene
+                && matches!(
+                    state,
+                    VoiceState::Listening | VoiceState::Thinking | VoiceState::Speaking
+                );
+        let sopra_un_gioco = self.in_gioco || self.chiamato.is_some() && self.gioco();
+        let dove = (self.bordo_tiene && !sopra_un_gioco)
+            .then(schermi::del_notch)
+            .flatten();
+        let Some((schermo, dpi)) = dove else {
+            if let Some(b) = &mut self.bordo {
+                // Nothing to place: it fades where it is
+                let _ = b.set(false, RECT::default(), 0, self.vetro);
+            }
+            self.guarda_bordo(None);
+            return;
+        };
+        if self.bordo.is_none() {
+            self.bordo = self.nuovo_bordo();
+        }
+        self.guarda_bordo(Some(rim::Spec::new(schermo, dpi)));
+        let vetro = self.vetro;
+        if let Some(e) = self
+            .bordo
+            .as_mut()
+            .and_then(|b| b.set(true, schermo, dpi, vetro).err())
+        {
+            beekeeper_core::panel::log::why("screen glass", &format!("it stopped: {e}"));
+            self.bordo = None;
+        }
+        self.disegna_bordo(state, heard, behind.as_ref());
+    }
+
+    /// The next frame of the screen's glass, when one is due: his voice moves it while it listens, a speaking rhythm
+    /// while it answers, as the reply's own loudness is not known here.
+    fn disegna_bordo(&mut self, state: VoiceState, heard: f32, behind: Option<&Arc<rim::Behind>>) {
+        let level = if state == VoiceState::Speaking {
+            0.3 + 0.4 * (self.motion.phase * 2.3).sin().abs()
+        } else {
+            heard
+        };
+        if let Some(e) = self
+            .bordo
+            .as_mut()
+            .and_then(|b| b.draw(level, behind).err())
+        {
+            beekeeper_core::panel::log::why("screen glass", &format!("it stopped: {e}"));
+            self.bordo = None;
+        }
+    }
+
+    /// Asks the backdrop worker for the screen's sides, while the glass there is on.
+    fn guarda_bordo(&mut self, spec: Option<rim::Spec>) {
+        if spec != self.bordo_chiesto {
+            self.bordo_chiesto = spec;
+            self.manda_sfondo(BackdropCommand::Rim(spec));
         }
     }
 
@@ -1483,21 +1623,29 @@ impl UiState {
         }
         self.mostra_pagina(expanded);
 
+        self.disegna_bordo(
+            snapshot.voce.state,
+            snapshot.livello,
+            snapshot.backdrop.rim.as_ref(),
+        );
+        let glassed = self.bordo.as_ref().is_some_and(Rim::busy);
+
         let pending = self.hover_dwell_since.is_some()
             || self.leave_grace_since.is_some()
             || self.drag_mode != DragMode::None;
         let state = snapshot.voce.state;
-        let keep_running = !self.nascosto()
-            && (pending
-                || state != VoiceState::Idle
-                // A frame that failed is tried again, until it is clear that the glass is broken
-                || (1..ROTTO).contains(&self.renderer.guasti)
-                || self.motion.is_animating(&snapshot));
+        let keep_running = glassed
+            || !self.nascosto()
+                && (pending
+                    || state != VoiceState::Idle
+                    // A frame that failed is tried again, until it is clear that the glass is broken
+                    || (1..ROTTO).contains(&self.renderer.guasti)
+                    || self.motion.is_animating(&snapshot));
         let svelto = matches!(
             state,
             VoiceState::Listening | VoiceState::Thinking | VoiceState::Speaking
         );
-        self.lento = if pending || self.cursor_inside || svelto {
+        self.lento = if pending || self.cursor_inside || svelto || glassed {
             0
         } else {
             self.motion
@@ -3156,8 +3304,10 @@ impl UiState {
 
     /// Counts the ticks in which nobody uses the called notch.
     fn finito_di_usare(&mut self) -> bool {
+        // Also while it listens on after an answer, when the panel has shrunk back
         let usato = self.cursor_inside
             || self.voce
+            || blocca(&self.data).voce.state != VoiceState::Idle
             || self.is_expanded(false)
             || self.motion.hud_remaining > 0.0;
         let Some(c) = &mut self.chiamato else {
@@ -3243,11 +3393,14 @@ impl UiState {
             spawn_backdrop_worker(self.data.clone(), rx);
             self.sfondo = Some(tx);
             self.sfondo_attivo = false;
+            // The new thread has not been asked for the screen's sides yet
+            self.bordo_chiesto = None;
             self.manda_regione();
             self.sync_backdrop();
         } else if !vivo && self.sfondo.is_some() {
-            // Inactive first, so that it stops capturing and ends once the channel closes
+            // Inactive first, and the screen's sides let go, so that it stops capturing and ends once the channel closes
             self.manda_sfondo(BackdropCommand::Active(false));
+            self.guarda_bordo(None);
             self.sfondo = None;
         }
     }

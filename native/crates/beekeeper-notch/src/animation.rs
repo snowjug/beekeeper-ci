@@ -1738,7 +1738,7 @@ impl MotionState {
             (crate::voci::larga_pillola(data), COMPACT_IDLE_H)
         };
         // The voice takes the glass for itself: its shape over the HUD and the compact pill, and a splash when it comes.
-        let voce = crate::voice::attiva(&data.voce);
+        let voce = crate::voice::attiva(data);
         if voce && !self.voce_prima {
             self.onda_da(CANVAS_W * 0.5, self.h.pos, 1.0);
         }

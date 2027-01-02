@@ -28,6 +28,7 @@ use crate::latency;
 use crate::models::Models;
 use crate::shell::{self, Shell};
 use crate::studio;
+use crate::webviews;
 
 pub const CIRCLE: &str = "circle";
 
@@ -206,6 +207,8 @@ fn publish(app: &AppHandle, open: Open) -> tauri::Result<()> {
             return Ok(());
         }
         *current = Some(open);
+        // Awake to decode the picture; under the lock, which closing it takes too.
+        webviews::wake(app, CIRCLE);
     }
     // A page that is there listens; a new one asks for the session when it starts.
     if app.get_webview_window(CIRCLE).is_some() {
@@ -355,6 +358,7 @@ fn put_on_screen(app: &AppHandle, open: &mut Option<Open>) {
     let Some(window) = app.get_webview_window(CIRCLE) else {
         return;
     };
+    webviews::wake(app, CIRCLE);
     match show(&window, current.position, current.size) {
         Ok(()) => {
             if current.pending.is_some() {
@@ -395,10 +399,9 @@ fn discard(app: &AppHandle, open: &mut Option<Open>) {
     *open = None;
     app.state::<Circle>().changed.notify_all();
     crate::notch::selecting(app, false);
-    if let Some(window) = app.get_webview_window(CIRCLE)
-        && let Err(error) = window.hide()
-    {
-        eprintln!("Circle to Search could not be closed: {error}");
+    match app.get_webview_window(CIRCLE).map(|window| window.hide()) {
+        Some(Err(error)) => eprintln!("Circle to Search could not be closed: {error}"),
+        _ => webviews::rest(app, CIRCLE),
     }
 }
 

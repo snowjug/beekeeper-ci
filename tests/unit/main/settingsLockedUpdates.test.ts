@@ -178,6 +178,7 @@ describe('the settings that stand for a file that cannot be read', () => {
    */
   const KEPT_ON = [
     'voice.ttsEnabled',
+    'voice.wakeExtras',
     'voice.wakeWordPauseOnBatterySaver',
     'voice.earcons',
     'capture.openStudio',
