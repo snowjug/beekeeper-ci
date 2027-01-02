@@ -1177,6 +1177,7 @@ const SPELLINGS: &[(&str, &str)] = &[
     ("raho", "रहो"), ("rehne", "रहने"), ("sone", "सोने"), ("so", "सो"), ("jaane", "जाने"), ("hone", "होने"),
     ("mat", "मत"), ("na", "ना"), ("ho", "हो"), ("raha", "rahi rahe रहा रही रहे"), ("gaya", "gayi गया गई"),
     ("bacha", "bachi बचा बची"), ("khali", "खाली"), ("bhara", "bhari भरा भरी"), ("watt", "watts वाट"), ("le", "ले"),
+    ("jao", "jaao जाओ"), ("chalo", "चलो"),
     ("thoda", "थोड़ा"), ("aur", "और"), ("zara", "jara ज़रा"), ("ab", "अब"), ("abhi", "अभी"), ("yaar", "yar यार"),
     ("bhai", "भाई"), ("please", "plz प्लीज़"), ("arre", "अरे"),
     ("spotify", "स्पॉटिफ़ाई स्पोटिफाई स्पॉटीफाई"), ("chrome", "क्रोम"), ("discord", "डिस्कॉर्ड डिस्कोर्ड डिसकॉर्ड"),
@@ -1360,6 +1361,7 @@ patterns! {
     KAUN_GAA = r"^(?:ye )?(?:kaun gaa raha(?: hai)?|singer kaun(?: hai)?)$";
     BOL = r"^(?:(?:(?:is|ye) )?gaana ka )?(?:lyrics|bol) (?:(dikhao|on karo|chalu karo)|(band karo|hatao|off karo))$";
     SHURU_SE = r"^(?:ye )?gaana (?:shuru se|dobara|phir se)(?: (?:chalao|bajao|sunao|karo))?$";
+    SEEK_PE = r"^(?:ye )?gaana(?: ko)? (\d{1,2}):([0-5]\d) pe (?:le )?(?:jao|chalo|karo)$";
     PLAYER_DIKHAO = r"^(?:music )?player dikhao$";
     TIMER_PAUSE_KARO = r"^(?:mera )?timer(?: ko)? pause(?: karo)?$";
     TIMER_WAPAS = r"^(?:mera )?timer(?: ko)? (?:resume|continue|wapas chalu|phir chalu|phir se chalu)(?: karo)?$";
@@ -1465,6 +1467,10 @@ fn hindi_downloads(text: &str) -> Option<Read> {
 }
 
 fn hindi_songs(text: &str) -> Option<Read> {
+    if let Some(g) = groups(&SEEK_PE, text) {
+        let (minutes, seconds): (u32, u32) = (g[1].parse().ok()?, g[2].parse().ok()?);
+        return Some(seek("seconds", minutes * 60 + seconds));
+    }
     if let Some(g) = groups(&BOL, text) {
         let action = if g[1].is_empty() {
             "hide-lyrics"

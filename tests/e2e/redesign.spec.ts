@@ -21,6 +21,9 @@ function sheet(pictures: Buffer[]): Buffer {
   return new Resvg(svg).render().asPng();
 }
 
+/** The page that is shown; during a push the one on its way out is still there, hidden from readers. */
+const SHOWN = '#settings-panel > div > div:not([aria-hidden])';
+
 async function openSettings(app: ElectronApplication): Promise<Page> {
   await app.evaluate(() => {
     const hooks = (
@@ -115,7 +118,7 @@ test('switches and segments squish under a press, and the large title shrinks aw
 
     await page.getByRole('tab', { name: 'Privacy', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible();
-    const toggle = page.locator('[role="switch"]:not([disabled])').first();
+    const toggle = page.locator(`${SHOWN} [role="switch"]:not([disabled])`).first();
     const knob = toggle.locator('span');
     const knobWidth = await width(knob);
     await toggle.hover();
@@ -136,7 +139,7 @@ test('switches and segments squish under a press, and the large title shrinks aw
     const opacity = (element: Locator) =>
       element.evaluate((node) => Number(getComputedStyle(node).opacity));
     await expect.poll(() => opacity(title)).toBeLessThan(0.1);
-    await expect.poll(() => opacity(page.locator('.bk-page-bar'))).toBeGreaterThan(0.9);
+    await expect.poll(() => opacity(page.locator(`${SHOWN} .bk-page-bar`))).toBeGreaterThan(0.9);
   } finally {
     await launched.close();
   }
@@ -156,14 +159,14 @@ test('every settings page fits the window of a 1280x720 screen, its preview in v
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       await page.waitForTimeout(600);
       pictures.push(await page.screenshot());
-      const overflow = await page.evaluate(() => {
-        const shown = document.querySelector('#settings-panel > div > div:not([aria-hidden])');
+      const overflow = await page.evaluate((selector) => {
+        const shown = document.querySelector(selector);
         const root = document.documentElement;
         return {
           window: root.scrollWidth - root.clientWidth,
           page: shown ? shown.scrollWidth - shown.clientWidth : -1,
         };
-      });
+      }, SHOWN);
       expect(overflow, tab).toEqual({ window: 0, page: 0 });
       if (['Appearance', 'Voice', 'AI'].includes(tab)) {
         const preview = page.getByRole('figure').first();
