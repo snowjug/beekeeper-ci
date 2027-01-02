@@ -42,7 +42,9 @@ export function Licences() {
           <p className="text-[12px] leading-4 text-fg-muted">{about}</p>
           {text === undefined ? null : (
             <More about={name}>
-              <div data-selectable="true" className="whitespace-pre-wrap">{text}</div>
+              <div data-selectable="true" className="whitespace-pre-wrap">
+                {text}
+              </div>
             </More>
           )}
         </div>
