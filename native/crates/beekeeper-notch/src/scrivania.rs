@@ -2081,7 +2081,7 @@ fn lists(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     notch.shelf(Vec::new());
     notch.clipboard(Vec::new());
     leave();
-    // Back before it has collapsed, it would still be the same list
+    // The list is put away once the panel has folded, a moment after it counts as closed.
     wait(4, |v| v.grown < 0.02);
     point(pill());
     let again = wait(4, |v| v.aperto);

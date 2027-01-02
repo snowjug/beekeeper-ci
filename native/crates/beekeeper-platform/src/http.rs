@@ -1,6 +1,7 @@
 //! https with the system's TLS and certificate store: JSON requests, and the downloads of the models.
 
 use std::io::{self, Read};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use beekeeper_core::actions::FetchError;
@@ -124,6 +125,18 @@ fn verdict(status: u16) -> KeyCheck {
     }
 }
 
+/// The agent of the requests to cloud services, one for all: the connection that heard a request (Groq) is used again by
+/// the model that answers it, with no second handshake. Each request sets its own limits.
+pub(crate) static CLOUD: LazyLock<ureq::Agent> = LazyLock::new(|| {
+    ureq::Agent::config_builder()
+        .tls_config(tls())
+        .max_redirects(0)
+        .max_redirects_will_error(false)
+        .http_status_as_error(false)
+        .build()
+        .into()
+});
+
 /// Posts to a cloud service with the user's key: https only, and no redirect is followed, so that the key goes to that
 /// address and nowhere else. The status, and at most `most` bytes of a successful answer; a refusal's is not read.
 pub fn post_cloud(
@@ -133,20 +146,16 @@ pub fn post_cloud(
     timeout: Duration,
     most: u64,
 ) -> Result<(u16, Vec<u8>), FetchError> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .tls_config(tls())
-        .https_only(true)
-        .max_redirects(0)
-        .max_redirects_will_error(false)
-        .http_status_as_error(false)
-        .timeout_global(Some(timeout))
-        .build()
-        .into();
     let failed = |error: Error| match error {
         Error::Timeout(_) => FetchError::Timeout,
         _ => FetchError::Network,
     };
-    let mut request = agent.post(url);
+    let mut request = CLOUD
+        .post(url)
+        .config()
+        .https_only(true)
+        .timeout_global(Some(timeout))
+        .build();
     for (name, value) in headers {
         request = request.header(*name, value.as_str());
     }
