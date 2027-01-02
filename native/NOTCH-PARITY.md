@@ -540,7 +540,7 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 
 - [ ] B1 · The glass swells, glows and ripples with his voice, shows the words live, then the answer · owner: tools2
 - [ ] B2 · Every panel action also by voice in English, Hindi and Hinglish · owner: a, tools
-- [ ] B3 · Lower idle CPU and faster to open than the original · owner: tools2 · measure both
+- [x] B3 · Lower idle CPU and faster to open than the original · owner: tools2 · measure both · proof: desktop check B3 beside LiquidNotch on CI (cc71467, release: processor time idle 640 vs 2249 ms in 10 s; pointer to panel 331 vs 363 ms)
 - [h] B4 · Right on mixed-DPI and several screens · owner: tools2 · check: with a second screen at another scale, choose it in Settings > Notch: the notch sits at its top centre and clicks land where you see them
 - [ ] B5 · Weak spots found in the original fixed · owner: all · list each in Notes
 - [ ] B7 · On "hey Beekeeper" or the shortcut, a soft, heavily blurred haze of colours along the sides of the whole screen, fading inwards without bands or steps: there within 100 ms, drifting slowly, swelling with his voice, fading out gently, 60 fps, click-through, never focused, nothing drawn when idle; replaces the edge glow · owner: tools2
