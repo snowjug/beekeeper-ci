@@ -182,6 +182,10 @@ pub struct LlmServer {
 
 impl LlmServer {
     pub fn start(server: &Path, model: &Path, device: Option<&str>) -> io::Result<Self> {
+        #[cfg(windows)]
+        if let Some(ours) = model.parent() {
+            job::sweep(server, ours);
+        }
         let key = new_key()?;
         let mut child = hidden(&mut Command::new(server))
             .args(arguments(model, device))
@@ -267,6 +271,7 @@ impl Drop for LlmServer {
 #[cfg(windows)]
 mod job {
     use std::os::windows::io::AsRawHandle as _;
+    use std::path::Path;
     use std::process::Child;
 
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
@@ -275,6 +280,37 @@ mod job {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
         SetInformationJobObject,
     };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, TerminateProcess,
+    };
+
+    use crate::notch::agents::system::{Processes, image};
+
+    /// Ends a server under `ours` whose app is gone (one that the job did not end, or an older version's): it holds the
+    /// model's memory.
+    pub fn sweep(server: &Path, ours: &Path) {
+        let Some(name) = server.file_name().and_then(|name| name.to_str()) else {
+            return;
+        };
+        let ours = ours.to_string_lossy().to_lowercase();
+        let processes = Processes::now();
+        for pid in processes.named(&name.to_lowercase()) {
+            if !processes.ancestors(pid).is_empty() {
+                continue;
+            }
+            // SAFETY: a process asked to name itself and to end, and closed at once.
+            unsafe {
+                let rights = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE;
+                let process = OpenProcess(rights, 0, pid);
+                if !process.is_null() {
+                    if image(process).is_some_and(|image| image.starts_with(&ours)) {
+                        TerminateProcess(process, 1);
+                    }
+                    CloseHandle(process);
+                }
+            }
+        }
+    }
 
     pub struct Job(HANDLE);
 
@@ -319,9 +355,17 @@ mod job {
 
 #[cfg(all(test, windows))]
 mod job_tests {
-    use std::process::{Command, Stdio};
+    use std::io::{BufRead as _, BufReader};
+    use std::path::Path;
+    use std::process::{Child, Command, Stdio};
     use std::thread::sleep;
     use std::time::{Duration, Instant};
+
+    use crate::notch::agents::system::born;
+
+    /// What `holder` does: "job" puts its child in a job, "none" does not.
+    const ROLE: &str = "BK_JOB_ROLE";
+    const PROGRAM: &str = "BK_JOB_PROGRAM";
 
     /// Windows ends what the job holds when it closes, which it does with the app, however the app ends.
     #[test]
@@ -339,5 +383,71 @@ mod job_tests {
             assert!(Instant::now() < until, "still running");
             sleep(Duration::from_millis(50));
         }
+    }
+
+    /// Not a test: a stand-in app (with or without a job round its child) or server, run by the tests below.
+    #[test]
+    fn holder() {
+        let Ok(role) = std::env::var(ROLE) else {
+            return;
+        };
+        if role != "server" {
+            let program = std::env::var_os(PROGRAM).unwrap();
+            let mut child = stand_in(Path::new(&program), "server");
+            let _job = (role == "job").then(|| super::job::Job::holding(&child).unwrap());
+            println!("pid:{}", child.id());
+            sleep(Duration::from_secs(60));
+            let _ = child.wait();
+        } else {
+            sleep(Duration::from_secs(60));
+        }
+    }
+
+    fn stand_in(program: &Path, role: &str) -> Child {
+        Command::new(program)
+            .args(["--exact", "llm_server::job_tests::holder", "--nocapture"])
+            .env(ROLE, role)
+            .env(PROGRAM, program)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
+    /// Runs a stand-in app and force-closes it, as Task Manager does: the id of the server that it had started.
+    fn force_closed(program: &Path, role: &str) -> u32 {
+        let mut app = stand_in(program, role);
+        let pid = BufReader::new(app.stdout.take().unwrap())
+            .lines()
+            .map_while(Result::ok)
+            .find_map(|line| line.split_once("pid:")?.1.trim().parse().ok())
+            .unwrap();
+        assert!(born(pid).is_some(), "the server runs");
+        app.kill().unwrap();
+        app.wait().unwrap();
+        pid
+    }
+
+    fn ends(pid: u32) -> bool {
+        let until = Instant::now() + Duration::from_secs(10);
+        while born(pid).is_some() && Instant::now() < until {
+            sleep(Duration::from_millis(50));
+        }
+        born(pid).is_none()
+    }
+
+    #[test]
+    fn the_server_ends_with_an_app_that_is_force_closed_and_an_orphan_is_swept() {
+        let folder = std::env::temp_dir().join(format!("bk-llm-job-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let program = folder.join("llama-server.exe");
+        std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+
+        assert!(ends(force_closed(&program, "job")), "the job ends it");
+
+        let orphan = force_closed(&program, "none");
+        assert!(born(orphan).is_some(), "without a job it stays");
+        super::job::sweep(&program, &folder);
+        assert!(ends(orphan), "the next start sweeps it away");
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

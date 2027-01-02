@@ -17,6 +17,11 @@ use beekeeper_core::circle::Crop;
 use beekeeper_core::notch::agents::{ASK, DONE, OPTION};
 use beekeeper_platform::notch::alerts::Places;
 use beekeeper_platform::{SystemPlatform, ocr, screen};
+use windows::Media::{MediaPlaybackStatus, MediaPlaybackType, SystemMediaTransportControls};
+use windows::Win32::System::WinRT::{
+    ISystemMediaTransportControlsInterop, RO_INIT_MULTITHREADED, RoInitialize,
+};
+use windows::core::HSTRING;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Gdi::CreateSolidBrush;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -311,14 +316,24 @@ impl Drop for App {
     }
 }
 
-/// Not a test: what the notch test runs of a copy of this program, a red window over the whole screen, until ended.
+/// Not a test: what the notch test runs of a copy of this program, a red window over the whole screen, or a player of
+/// songs, until ended.
 #[test]
 fn stand_in() {
-    if std::env::var_os(ROLE).is_none() {
+    let Some(role) = std::env::var_os(ROLE) else {
+        return;
+    };
+    if role == "player" {
+        play_songs().expect("a player of songs");
         return;
     }
-    let class = wide(CLASS);
     let (width, height) = screen_size();
+    own_window(WS_EX_TOPMOST, 0, 0, width, height);
+    pump(Duration::from_secs(120));
+}
+
+fn own_window(extended: u32, x: i32, y: i32, width: i32, height: i32) -> HWND {
+    let class = wide(CLASS);
     // SAFETY: a plain struct, for which all zeros is a value.
     let mut described: WNDCLASSW = unsafe { std::mem::zeroed() };
     described.lpfnWndProc = Some(DefWindowProcW);
@@ -332,12 +347,12 @@ fn stand_in() {
     // SAFETY: nul terminated strings.
     let window = unsafe {
         CreateWindowExW(
-            WS_EX_TOPMOST,
+            extended,
             class.as_ptr(),
             class.as_ptr(),
             WS_POPUP | WS_VISIBLE,
-            0,
-            0,
+            x,
+            y,
             width,
             height,
             std::ptr::null_mut(),
@@ -347,7 +362,12 @@ fn stand_in() {
         )
     };
     assert!(!window.is_null());
-    let end = Instant::now() + Duration::from_secs(120);
+    window
+}
+
+/// This thread's messages, for that long.
+fn pump(time: Duration) {
+    let end = Instant::now() + time;
     // SAFETY: a plain struct, for which all zeros is a value.
     let mut message: MSG = unsafe { std::mem::zeroed() };
     while Instant::now() < end {
@@ -358,6 +378,61 @@ fn stand_in() {
             }
         }
         pause(10);
+    }
+}
+
+/// A player as Windows lists one: a song, and another a few seconds later.
+fn play_songs() -> windows::core::Result<()> {
+    // SAFETY: WinRT for this thread, for as long as the process runs.
+    unsafe { RoInitialize(RO_INIT_MULTITHREADED) }?;
+    let window = own_window(0, 40, 200, 240, 140);
+    let interop = windows::core::factory::<
+        SystemMediaTransportControls,
+        ISystemMediaTransportControlsInterop,
+    >()?;
+    // SAFETY: a window of this thread.
+    let controls: SystemMediaTransportControls =
+        unsafe { interop.GetForWindow(windows::Win32::Foundation::HWND(window)) }?;
+    controls.SetIsEnabled(true)?;
+    controls.SetIsPlayEnabled(true)?;
+    controls.SetIsPauseEnabled(true)?;
+    let display = controls.DisplayUpdater()?;
+    display.SetType(MediaPlaybackType::Music)?;
+    let say = |title: &str| -> windows::core::Result<()> {
+        let music = display.MusicProperties()?;
+        music.SetTitle(&HSTRING::from(title))?;
+        music.SetArtist(&HSTRING::from("The Testers"))?;
+        display.Update()
+    };
+    say("Blue Monday")?;
+    controls.SetPlaybackStatus(MediaPlaybackStatus::Playing)?;
+    pump(Duration::from_secs(5));
+    say("Neon Skyline")?;
+    pump(Duration::from_secs(60));
+    Ok(())
+}
+
+/// The player of songs, until dropped.
+struct Player(Child);
+
+impl Player {
+    fn start(program: &Path) -> Player {
+        Player(
+            Command::new(program)
+                .args(["--exact", "stand_in", "--nocapture", "--test-threads=1"])
+                .env(ROLE, "player")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("the player starts"),
+        )
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
 }
 
@@ -582,6 +657,47 @@ fn live_alerts_drop_from_the_glass_and_a_click_opens_the_thing() {
         appears(Duration::from_secs(5), || {
             (!open_panel(input)).then_some(())
         });
+    }
+
+    // A song that a player changes: the first it plays is no news, the change drops down and leads to it.
+    {
+        let tall = |input: HWND| {
+            let rect = area(input);
+            rect.bottom - rect.top
+        };
+        pause(2000);
+        let pill = tall(input);
+        let dropped = |within| {
+            appears(Duration::from_secs(within), || {
+                (tall(input) > pill + 12).then_some(())
+            })
+            .is_some()
+        };
+        let player = Player::start(&std::env::current_exe().unwrap());
+        let quiet = !dropped(3);
+        let changed = dropped(12)
+            && seen
+                .reads(&["neonskyline"], Duration::from_secs(3))
+                .is_some();
+        seen.report(
+            "A50",
+            "a change of song drops down with its title; the first song seen does not",
+            quiet && changed,
+        );
+        if changed {
+            let its = appears(Duration::from_secs(5), || window_of(CLASS, player.0.id()));
+            Seen::click_alert(input);
+            let forward = its.is_some_and(|its| {
+                appears(Duration::from_secs(5), || {
+                    // SAFETY: no arguments.
+                    (unsafe { GetForegroundWindow() } == its).then_some(())
+                })
+                .is_some()
+            });
+            seen.report("A50", "a click on it brings the player forward", forward);
+        }
+        drop(player);
+        pause(2000);
     }
 
     // The call's key is not taken while nothing fills the screen.

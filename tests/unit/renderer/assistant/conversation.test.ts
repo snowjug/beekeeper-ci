@@ -193,6 +193,85 @@ describe('the answer of a model, to a request by voice', () => {
     bar.stop();
   });
 
+  it('is said sentence by sentence as it comes in the Rust app, so that the answer starts soon', async () => {
+    vi.stubEnv('VITE_NATIVE', '1');
+    const bar = await startBar({
+      conversation: true,
+      handlers: { 'assistant:submit': () => MODEL_ANSWER },
+    });
+
+    const asked = watch(bar.controller.submit('what is up', 'voice'));
+    await settle();
+    bar.stream({ cardId: 'answer-1', delta: 'Not much. I am' });
+    await settle();
+    expect(asked.value?.speech).toBe('Not much.');
+
+    const next = watch(asked.value!.more!());
+    bar.stream({ cardId: 'answer-1', delta: ' here to help.' });
+    await settle();
+    expect(next.done).toBe(false);
+    bar.stream({ cardId: 'answer-1', done: true });
+    await settle();
+    expect(next.value).toBe('I am here to help.');
+    expect(await asked.value!.more!()).toBeNull();
+    bar.stop();
+    vi.unstubAllEnvs();
+  });
+
+  it('is said from the words that come while the request is under way, and finished from its card (the Rust app)', async () => {
+    vi.stubEnv('VITE_NATIVE', '1');
+    const answer = deferred<SubmitResult>();
+    const bar = await startBar({
+      conversation: true,
+      handlers: { 'assistant:submit': () => answer.promise },
+    });
+
+    const asked = watch(bar.controller.submit('why is the sky blue', 'voice'));
+    await settle();
+    bar.stream({ cardId: 'answer-9', delta: 'Blue light scatters. The air' });
+    await settle();
+    expect(asked.value?.speech).toBe('Blue light scatters.');
+    const next = watch(asked.value!.more!());
+    await settle();
+    expect(next.done).toBe(false);
+    const whole = 'Blue light scatters. The air does it.';
+    answer.resolve({
+      turnId: 't3',
+      cards: [{ ...MODEL, id: 'answer-9', markdown: whole, streaming: false }],
+      speech: whole,
+      pin: true,
+    });
+    await settle();
+    expect(next.value).toBe('The air does it.');
+    expect(await asked.value!.more!()).toBeNull();
+    // A word that comes late is on the card already.
+    bar.stream({ cardId: 'answer-9', delta: 'does it.' });
+    expect(store().cards.find((card) => card.id === 'answer-9')).toMatchObject({ markdown: whole });
+    bar.stop();
+    vi.unstubAllEnvs();
+  });
+
+  it('says what came of a request whose answer turned out to be something done instead (the Rust app)', async () => {
+    vi.stubEnv('VITE_NATIVE', '1');
+    const answer = deferred<SubmitResult>();
+    const bar = await startBar({
+      conversation: true,
+      handlers: { 'assistant:submit': () => answer.promise },
+    });
+
+    const asked = watch(bar.controller.submit('make it quieter', 'voice'));
+    await settle();
+    bar.stream({ cardId: 'answer-9', delta: 'Sure. ' });
+    await settle();
+    expect(asked.value?.speech).toBe('Sure.');
+    answer.resolve({ turnId: 't4', cards: [STATUS], speech: 'Volume is 30 percent.' });
+    await settle();
+    expect(await asked.value!.more!()).toBe('Volume is 30 percent.');
+    expect(await asked.value!.more!()).toBeNull();
+    bar.stop();
+    vi.unstubAllEnvs();
+  });
+
   it('is not waited for when it was already whole before the bar began to wait (the pin takes a round trip, in which it can end)', async () => {
     const pin = deferred();
     const bar = await startBar({

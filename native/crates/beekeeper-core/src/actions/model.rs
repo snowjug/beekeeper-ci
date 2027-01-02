@@ -53,7 +53,7 @@ pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, 
         let card = run.status("neutral", "info", "Your model isn't ready yet", Some(&why));
         let outcome = Outcome {
             cards: vec![card],
-            speech: Some("My model isn't ready yet.".into()),
+            speech: Some(format!("My model isn't ready yet. {}", spoken_aloud(&why))),
             ..Outcome::default()
         };
         return (outcome, None);
@@ -61,18 +61,34 @@ pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, 
     // Words about the user's own things, or with a password or key in them, go to no model off this PC.
     let private = keeps_said(text) || holds_value(text);
     let mut failed = false;
-    for provider in providers
+    // Each in turn until one answers, each but the last given only so long to begin.
+    let tried: Vec<&Provider> = providers
         .iter()
         .filter(|provider| provider.local || !private)
-        .take(2)
-    {
-        match ask(provider, text, settings, run) {
+        .collect();
+    for (number, provider) in tried.iter().enumerate() {
+        match ask(provider, text, settings, run, number + 1 == tried.len()) {
             Answered::Done(done) => return *done,
-            Answered::Nothing => return (web::fallback(text, run), None),
+            Answered::Nothing => {
+                let outcome = not_silent(web::fallback(text, run), run, || {
+                    "Sorry, I didn't get that.".to_string()
+                });
+                return (outcome, None);
+            }
             Answered::Failed => failed = true,
         }
     }
-    let mut outcome = web::fallback(text, run);
+    let mut outcome = not_silent(web::fallback(text, run), run, || {
+        if failed {
+            "My model didn't answer. Check it in Settings.".to_string()
+        } else if !providers.is_empty() {
+            "I can't answer that here.".to_string()
+        } else if let Some(why) = platform.model_pending(settings) {
+            format!("I can't answer that yet. {}", spoken_aloud(&why))
+        } else {
+            "I can't answer that yet. Set up a model in Settings, under AI.".to_string()
+        }
+    });
     let note = if run.ticket.ended() {
         None
     } else if failed {
@@ -90,6 +106,19 @@ pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, 
         outcome.cards.insert(0, card);
     }
     (outcome, None)
+}
+
+/// A request by voice that nothing answers is told why aloud, and is not met with silence (the owner, 2 January).
+fn not_silent(mut outcome: Outcome, run: &Run, why: impl FnOnce() -> String) -> Outcome {
+    if run.context.heard && outcome.speech.is_none() && !run.ticket.ended() {
+        outcome.speech = Some(why());
+    }
+    outcome
+}
+
+/// A notice as it is said: "Settings > AI" is not read as "greater than".
+fn spoken_aloud(notice: &str) -> String {
+    notice.replace(" > ", ", ")
 }
 
 /// Whether only the monthly limit keeps every model in the cloud from being asked.
@@ -160,7 +189,7 @@ impl Doing {
     }
 }
 
-fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run) -> Answered {
+fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run, last: bool) -> Answered {
     let now = run.context.zone.local(run.context.now);
     let now = now.format("%A %Y-%m-%d %H:%M").to_string();
     let front = run.platform.front_app();
@@ -175,17 +204,37 @@ fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run) -> Answered
     let tainted = snapshot.selection.is_some();
     // Read off the screen, or out of an earlier answer that keeps to this PC: what comes of it keeps to it too.
     let keeps_here = smart::reads_kept(provider, &snapshot, may_act);
-    let post = smart::request(provider, text, &now, &snapshot, may_act);
+    let mut post = smart::request(provider, text, &now, &snapshot, may_act);
+    if last {
+        post.patience = None;
+    }
     // Words in several steps: the model is told what came of each and goes on.
     if may_act && in_several_steps(text) {
         return bees::run(provider, text, settings, run, &post, tainted, keeps_here);
     }
     let mut reply = Reply::default();
     let mut doing = Doing::default();
+    // A spoken request's answer is told as it is written, so that its first sentence is said at once; one that calls
+    // tools says what came of them instead.
+    let card_id = (run.new_id)();
+    let follower = run.ticket.words().filter(|_| run.context.heard);
+    let mut told = String::new();
     let sent = run.platform.post_lines(&post, &mut |line| {
         // A model that was given no tools does nothing, whatever it says it calls.
         for call in reply.line(line).into_iter().filter(|_| may_act) {
             act(call, text, settings, tainted, run, &mut doing);
+        }
+        if let Some(follower) = follower
+            && !reply.calls_begun()
+            && !run.ticket.ended()
+        {
+            let visible = reply.visible();
+            if let Some(more) = visible.strip_prefix(told.as_str())
+                && !more.is_empty()
+            {
+                follower.say(&card_id, more);
+                told = visible;
+            }
         }
         !run.ticket.ended()
     });
@@ -203,9 +252,10 @@ fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run) -> Answered
     let whole = answered && !reply.cut_short();
     let mut result = if doing.done.is_empty() {
         match reply.answer() {
-            _ if !answered => Answered::Failed,
+            // Words already told stand: another model's answer would not be said.
+            _ if !answered && told.is_empty() => Answered::Failed,
             Some(words) => {
-                let mut outcome = said(provider, &words, run);
+                let mut outcome = said(provider, &words, run, &card_id);
                 if !whole {
                     cut_off(&mut outcome, run);
                 }
@@ -579,17 +629,18 @@ fn cut_off(outcome: &mut Outcome, run: &Run) {
     outcome.auto_close_ms = None;
 }
 
-/// An answer in words.
-fn said(provider: &Provider, words: &str, run: &Run) -> Outcome {
+/// An answer in words, on the card `id` that they were told for.
+fn said(provider: &Provider, words: &str, run: &Run, id: &str) -> Outcome {
     let plain: String = words
         .chars()
         .filter(|c| !matches!(c, '*' | '`' | '#'))
         .take(MAX_SPOKEN)
         .collect();
-    let card = run.card(
+    let mut card = run.card(
         "answer",
         json!({ "markdown": words, "streaming": false, "model": provider.model }),
     );
+    card["id"] = json!(id);
     Outcome {
         cards: vec![card],
         speech: Some(plain),

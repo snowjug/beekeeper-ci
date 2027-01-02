@@ -1931,7 +1931,7 @@ fn step_of(
         "clipboard-history" if action == "list" => {
             ("clipboard.read", "Show the clipboard history".into())
         }
-        "clipboard-history" if matches!(action, "recopy" | "pin" | "unpin") => {
+        "clipboard-history" if matches!(action, "recopy" | "pin" | "unpin" | "restore") => {
             ("clipboard.write", "Change the clipboard".into())
         }
         "workspace" if action == "start" => ("app.open", "Start a workspace".into()),

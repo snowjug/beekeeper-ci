@@ -189,7 +189,13 @@ const NATIVE_USES: readonly NetworkUse[] = [
         return {
           ...use,
           title: 'Web search and websites',
-          text: '"search ..." and typed words that no command understands open bing.com in your default browser; spoken ones show a Search button first. "google ..." and "... on youtube" open those sites with your words, and "open github.com" opens that address. Beekeeper sends nothing itself: your browser asks the site.',
+          text: 'Typed "search ..." and typed words that no command understands open bing.com in your default browser; spoken words that no command understands show a Search button first, which opens google.com. "google ..." and "... on youtube" open those sites with your words, and "open github.com" opens that address. Beekeeper sends nothing itself: your browser asks the site.',
+        };
+      }
+      if (title === 'Natural voice download') {
+        return {
+          ...use,
+          text: `Once, from ${packHosts('supertonic-3')}, when you download the natural voice, or on its own when the wake word is on, so that Beekeeper can talk back (cancel or remove it and it stays away). The files are checked against SHA-256 checksums before they are used.`,
         };
       }
       return title === 'Weather'
@@ -198,6 +204,12 @@ const NATIVE_USES: readonly NetworkUse[] = [
     }),
   )
   .concat(
+    {
+      icon: 'search',
+      title: 'Spoken search',
+      short: 'Your browser opens Google with what you said.',
+      text: 'When you say a search ("search for ..."): google.com opens with those words (bing.com when you say "bing"), in Chrome when it is installed, else your default browser. While you are still speaking, Chrome may be started with no window so that the page comes at once; none of your words go anywhere then.',
+    },
     {
       icon: 'speaker',
       title: 'Song lyrics (optional)',
@@ -226,13 +238,25 @@ const NATIVE_USES: readonly NetworkUse[] = [
       icon: 'download',
       title: 'Model download',
       short: 'A one-time download.',
-      text: 'Only when you choose "On this PC": about 1.7 GB, once, from Hugging Face (Qwen3) and GitHub Releases (llama.cpp), checked against SHA-256 checksums. It runs on this PC.',
+      text: 'When you choose "On this PC", or on its own, with a notice, for a user of the old app who never chose a model (Settings > AI stops it): about 1.7 GB, once, from Hugging Face (Qwen3) and GitHub Releases (llama.cpp), checked against SHA-256 checksums. It runs on this PC.',
     },
     {
       icon: 'sparkle',
       title: 'Smart answers with your key',
       short: 'Sends your question to your service.',
       text: 'Only with your key or a cloud model that you added: your question, the time, the name of the program in front and your last requests with their answers (not those about your own files or notes) go to that service; never the text you selected. "Ask about this" in Circle to Search also sends the circled picture, and "Translate here" the text of your selection, without what looks like a password, a key or a card number. A model on this PC ("On this PC", or Ollama without its cloud models) and "Keep questions on this PC" keep them here.',
+    },
+    {
+      icon: 'mic',
+      title: 'Hearing with your Groq key',
+      short: 'Sends your voice to Groq, to hear you better.',
+      text: 'Only once a Groq key is saved in Settings > AI: what you say to the bar, when it is a search, a name, a question or anything else that no fixed command reads, is also sent as audio to api.groq.com, whose Whisper hears it better than this PC alone. Never dictation, and never with "Keep questions on this PC", a monthly limit or the preference "Off".',
+    },
+    {
+      icon: 'mic',
+      title: 'Live conversation with Gemini',
+      short: 'Sends your microphone audio to Google while you talk.',
+      text: 'Only once a Gemini key is saved in Settings > AI: a question that no command reads, asked after "Hey Beekeeper", goes on as a conversation with Gemini at generativelanguage.googleapis.com. While it is on, the sound of your microphone (silence while it speaks, unless you talk over it), the date and what came of what it did for you (never your notes, files, clipboard or anything with a secret) go there, and it may search Google for you; on Google\'s free tier, Google may use it to improve its products. It ends when you say bye or press Esc, or after five minutes with nothing said. Never with "Keep questions on this PC", a monthly limit, the preference "Off" or the microphone off.',
     },
   );
 

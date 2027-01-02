@@ -12,6 +12,7 @@ mod files;
 pub mod health;
 mod http;
 pub mod keys;
+pub mod live;
 pub mod llm_server;
 mod model;
 mod model_log;
@@ -80,7 +81,8 @@ use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{
     Battery, Browser, Drive, ErrorKind, FetchError, FileId, MediaAction, MediaOutcome, MoveError,
-    Picture, Platform, PowerAction, SettingsPage, SystemError, SystemInfo, Ticket, Volume,
+    NotchItem, Picture, Platform, PowerAction, SettingsPage, SystemError, SystemInfo, Ticket,
+    Volume,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp, Started, builtin_started, merge_apps};
 #[cfg(windows)]
@@ -122,7 +124,7 @@ pub use files::ChangeFile;
 pub use http::{Https, KeyCheck, check_key, ollama_models, post_cloud};
 pub use process::{guarded, holding, stopping};
 #[cfg(windows)]
-pub use windows::{ask_ok_cancel, borderless, composed, elevated, packaged_apps};
+pub use windows::{ask_ok_cancel, borderless, composed, elevated, packaged_apps, screen_locked};
 
 #[cfg(all(unix, not(target_os = "macos")))]
 use linux as os;
@@ -210,6 +212,7 @@ type Notifications = Box<dyn Fn(&mut dyn FnMut(&mut Center)) -> bool + Send + Sy
 type ShelfNow = Box<dyn Fn() -> Option<Arc<Shelf>> + Send + Sync>;
 type Agents = Box<dyn Fn() -> Option<Vec<Bubble>> + Send + Sync>;
 type Press = Box<dyn Fn(&str) -> bool + Send + Sync>;
+type NotchOpen = Box<dyn Fn(&NotchItem) -> bool + Send + Sync>;
 type AlertSink = Box<dyn Fn(Alert) + Send + Sync>;
 /// The app's models for the smart path, with their keys and its own server.
 type Models = Box<dyn Fn(&Value) -> Vec<Provider> + Send + Sync>;
@@ -248,6 +251,7 @@ pub struct SystemPlatform {
     agents: OnceLock<Agents>,
     agent_press: OnceLock<Press>,
     agent_confirming: OnceLock<Box<dyn Fn() -> bool + Send + Sync>>,
+    notch_open: OnceLock<NotchOpen>,
     alerts: OnceLock<AlertSink>,
     models: OnceLock<Models>,
     /// The models that answer in words, also those that cannot call tools.
@@ -323,6 +327,7 @@ impl SystemPlatform {
             agents: OnceLock::new(),
             agent_press: OnceLock::new(),
             agent_confirming: OnceLock::new(),
+            notch_open: OnceLock::new(),
             alerts: OnceLock::new(),
             models: OnceLock::new(),
             word_models: OnceLock::new(),
@@ -469,6 +474,11 @@ impl SystemPlatform {
     /// Set once, by that app: whether a window that asks for a yes to an agent is open.
     pub fn agent_confirming_with(&self, confirming: impl Fn() -> bool + Send + Sync + 'static) {
         let _ = self.agent_confirming.set(Box::new(confirming));
+    }
+
+    /// Set once, by that app: opens a notification, a shelf file or an agent's window as a click on the glass does.
+    pub fn notch_open_with(&self, open: impl Fn(&NotchItem) -> bool + Send + Sync + 'static) {
+        let _ = self.notch_open.set(Box::new(open));
     }
 
     /// Set once, by the app whose notch shows what its other parts say as live alerts.
@@ -707,6 +717,14 @@ impl Platform for SystemPlatform {
     fn open_with(&self, path: &str) -> bool {
         let path = Path::new(path);
         self.holding(path).is_some() && os::open_with(path)
+    }
+
+    fn has_browser(&self, browser: Browser) -> bool {
+        browsers::installed(browser)
+    }
+
+    fn warm_browser(&self, browser: Browser) {
+        browsers::warm(browser);
     }
 
     fn open_in(&self, browser: Browser, url: &str) -> bool {
@@ -1143,6 +1161,10 @@ impl Platform for SystemPlatform {
 
     fn notch_agents(&self) -> Option<Vec<Bubble>> {
         self.agents.get().and_then(|agents| agents())
+    }
+
+    fn notch_open(&self, item: &NotchItem) -> bool {
+        self.notch_open.get().is_some_and(|open| open(item))
     }
 
     fn notch_press(&self, choice: &str) -> bool {

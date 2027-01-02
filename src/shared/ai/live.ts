@@ -2,6 +2,7 @@
  * What the windows are told of a live conversation (LV-02). The main process holds the session and its rules
  * (main/ai/realtime/live.ts); the bar plays, shows and listens.
  */
+import type { SubmitResult } from '../ipc/types';
 
 /** Why a live conversation cannot start now. */
 export type LiveUnavailable =
@@ -48,6 +49,10 @@ export type LiveEvent = { session: number } & (
   | { type: 'turn'; phase: 'started' | 'ended'; responseId: string }
   /** What the model said, whole. It is data: shown as text and never obeyed. */
   | { type: 'words'; text: string }
+  /** What the user was heard to say, once their turn is over (the Rust app's Gemini). */
+  | { type: 'heard'; text: string }
+  /** What the conversation did on this PC, for the bar to show (the Rust app's Gemini). */
+  | { type: 'cards'; result: SubmitResult }
   | { type: 'error'; kind: LiveErrorKind }
   | { type: 'ended'; reason: LiveEndReason }
 );

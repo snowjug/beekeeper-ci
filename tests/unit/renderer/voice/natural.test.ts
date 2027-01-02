@@ -108,6 +108,32 @@ describe('NaturalSpeaker', () => {
     expect(speaker.speaking).toBe(false);
   });
 
+  it('goes on with the words that follow, and ends only when there are no more', async () => {
+    const bridge = controlledBridge();
+    const speaker = new NaturalSpeaker(bridge as never);
+    const cb = callbacks();
+    let next: (words: string | null) => void = () => undefined;
+    const more = vi.fn(() => new Promise<string | null>((resolve) => (next = resolve)));
+    const done = speaker.speak('It is sunny today.', { ...cb, more });
+
+    await flush();
+    bridge.requests[0]?.resolve(audio('a'));
+    await flush();
+    expect(more).toHaveBeenCalledTimes(1);
+    expect(cb.onEnd).not.toHaveBeenCalled();
+
+    next('Take an umbrella anyway.');
+    await flush();
+    expect(bridge.requests[1]?.input.text).toBe('Take an umbrella anyway.');
+    bridge.requests[1]?.resolve(audio('b'));
+    await flush();
+    next(null);
+    await done;
+    expect(hoisted.enqueue).toHaveBeenCalledTimes(2);
+    expect(cb.onStart).toHaveBeenCalledTimes(1);
+    expect(cb.onEnd).toHaveBeenCalledTimes(1);
+  });
+
   it('only synthesises two sentences ahead', async () => {
     const bridge = controlledBridge();
     const speaker = new NaturalSpeaker(bridge as never);

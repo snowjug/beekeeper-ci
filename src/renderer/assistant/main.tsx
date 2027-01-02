@@ -66,9 +66,12 @@ const liveConversation = (handlers: LiveLoopHandlers): LiveLoop =>
   );
 const voice = createVoiceSystem({
   bridge,
-  submit: (text, superseded) => controller.submit(text, 'voice', superseded),
+  submit: (text, superseded, live) => controller.submit(text, 'voice', superseded, live),
+  show: (result) => void controller.showLive(result).catch(() => undefined),
   answer: (taskId, questionId, text) => controller.answerTask(taskId, questionId, text),
   dismiss: () => controller.dismissUnheard(),
+  leave: () => void controller.close('command'),
+  hold: (on) => void controller.holdOpen(on).catch(() => undefined),
   // What a voice over an answer is told from the answer by (off unless Interrupt by talking is on, and then for a conversation only).
   barge: createBargeSupport(),
   live: liveConversation,

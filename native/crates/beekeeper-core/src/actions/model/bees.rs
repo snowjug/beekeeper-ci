@@ -272,7 +272,7 @@ pub(super) fn run(
         match reply.answer() {
             _ if !answered => Answered::Failed,
             Some(words) => {
-                let mut outcome = said(provider, &words, &now);
+                let mut outcome = said(provider, &words, &now, &(now.new_id)());
                 if broke {
                     cut_off(&mut outcome, &now);
                 }
@@ -286,7 +286,7 @@ pub(super) fn run(
         if let Answered::Done(done) = &mut all {
             // Words after the last steps are the answer; those beside a call are not.
             if let Some(words) = reply.answer().filter(|_| !ran && !waits) {
-                sum_up(&mut done.0, said(provider, &words, &now));
+                sum_up(&mut done.0, said(provider, &words, &now, &(now.new_id)()));
             }
             if broke {
                 cut_off(&mut done.0, &now);

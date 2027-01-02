@@ -205,18 +205,34 @@ fn search_for(
     Outcome { cards, ..failure }
 }
 
-pub(super) fn search(slots: &Value, run: &Run) -> Outcome {
+const GOOGLE: &str = "https://www.google.com/search?q=";
+const BING: &str = "https://www.bing.com/search?q=";
+
+/// Whether the words ask for Bing, which the app's parser takes when none is named.
+fn asks_bing(text: &str) -> bool {
+    text.to_lowercase().contains("bing") || text.contains("बिंग")
+}
+
+pub(super) fn search(slots: &Value, text: &str, run: &Run) -> Outcome {
     let query = slots["query"].as_str().unwrap_or_default();
-    let (engine, label, base) = match slots["engine"].as_str() {
-        Some("google") => ("google", "Google", "https://www.google.com/search?q="),
-        _ => ("bing", "Bing", "https://www.bing.com/search?q="),
+    // A spoken search opens Google, in Chrome where it is installed (the owner, 2 January); a model's step goes where
+    // it was judged to go.
+    let spoken_by_him = run.context.heard && slots.get("vetted").is_none();
+    let google = slots["engine"] == "google" || spoken_by_him && !asks_bing(text);
+    let (engine, label, base) = if google {
+        ("google", "Google", GOOGLE)
+    } else {
+        ("bing", "Bing", BING)
     };
     let url = format!("{base}{}", encode_component(query));
-    let named = match browser_of(slots, run) {
+    let mut named = match browser_of(slots, run) {
         Ok(named) => named,
         Err(unknown) => return unknown,
     };
     let say = format!("Searching {label} for {}{}.", spoken(query), named.said);
+    if spoken_by_him && named.browser.is_none() && run.platform.has_browser(Browser::Chrome) {
+        named.browser = Some(Browser::Chrome);
+    }
     kept_if_mine(
         search_for(run, slots, engine, query, &url, &named, say),
         &named,
@@ -352,7 +368,8 @@ pub(super) fn fallback(query: &str, run: &Run) -> Outcome {
             ..Outcome::default()
         };
     }
-    let url = format!("https://www.bing.com/search?q={}", encode_component(text));
+    let base = if run.context.heard { GOOGLE } else { BING };
+    let url = format!("{base}{}", encode_component(text));
     if run.context.heard {
         let card = run.card(
             "status",

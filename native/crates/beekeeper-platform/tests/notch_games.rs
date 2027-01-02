@@ -500,6 +500,16 @@ fn games_mode_on_a_real_screen() {
     assert!(racer.front());
     assert!(gaming(&mut heard, true), "one that the Game Bar lists");
     seen("A97", "a program that the Game Bar lists is a game");
+
+    // Over a full screen the alarm is heard too.
+    heard.clear();
+    for _ in 0..3 {
+        watcher.temperatures(None, Some(95.0));
+        pause(1100);
+    }
+    let sounded = heard.wait(SOON, |told| (*told == Told::Sound).then_some(()));
+    assert_eq!(sounded, Some(()), "the alarm sounds over a full screen");
+    seen("A64", "over a full screen the alarm also sounds");
     heard.clear();
     drop(racer);
     away();

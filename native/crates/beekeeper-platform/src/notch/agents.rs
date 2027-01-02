@@ -5,7 +5,7 @@
 //! Ported from LiquidNotch (MIT, Copyright (c) 2026 Heska99).
 
 mod pipe;
-mod system;
+pub(crate) mod system;
 
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};

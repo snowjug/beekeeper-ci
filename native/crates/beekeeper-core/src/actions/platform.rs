@@ -241,6 +241,12 @@ pub trait Platform {
     fn open_with(&self, _path: &str) -> bool {
         false
     }
+    /// Whether that browser is installed.
+    fn has_browser(&self, _browser: Browser) -> bool {
+        false
+    }
+    /// Starts that browser with no window, if it is not running, so that its first page comes at once.
+    fn warm_browser(&self, _browser: Browser) {}
     /// Opens an http(s) address in the named browser; false when it is not on this PC or did not start.
     fn open_in(&self, _browser: Browser, _url: &str) -> bool {
         false
@@ -553,6 +559,11 @@ pub trait Platform {
     fn notch_agents(&self) -> Option<Vec<Bubble>> {
         None
     }
+    /// Opens a notification, a shelf file or an agent's window as a click on the glass does; false while the notch
+    /// cannot.
+    fn notch_open(&self, _item: &NotchItem) -> bool {
+        false
+    }
     /// Presses that button of an agent's card as a click does: a no goes at once, a yes is asked again in a window of
     /// the system. False while the agents are not watched.
     fn notch_press(&self, _choice: &str) -> bool {
@@ -812,6 +823,15 @@ pub enum PowerAction {
     Shutdown,
     Restart,
     Sleep,
+}
+
+/// What a click on the notch's panel opens, asked by voice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotchItem {
+    Notification(u64),
+    Shelf(u64),
+    /// An agent's window, by its bubble's id.
+    Agent(String),
 }
 
 /// The system's settings pages that requests name.

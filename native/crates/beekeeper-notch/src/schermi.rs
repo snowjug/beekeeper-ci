@@ -371,6 +371,19 @@ fn al_posto_del_notch(p: POINT, a: RECT, dpi: u32) -> bool {
     (a.top..a.top + k(8)).contains(&p.y) && (p.x - (a.left + a.right) / 2).abs() <= k(180)
 }
 
+/// Where the notch's screen is and how much Windows enlarges it; the screen it stands on stays as it is.
+pub fn del_notch() -> Option<(RECT, u32)> {
+    let h = attuale();
+    let mut i = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: a monitor's handle and a struct that says its size.
+    unsafe { GetMonitorInfoW(h, &mut i) }
+        .as_bool()
+        .then(|| (i.rcMonitor, dpi(h.0 as isize)))
+}
+
 pub fn attuale() -> HMONITOR {
     match ATTUALE.load(Ordering::Relaxed) {
         0 => unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) },

@@ -8,10 +8,12 @@ import type {
   SpeechPackState,
   SpeechState,
   SpeechTokenResult,
+  SubmitResult,
   VoiceModelState,
 } from '@shared/ipc/types';
 import { SPEECH_PACK_IDS, whisperPackFor, type SpeechPackId } from '@shared/speech/packs';
 import { isJunkRequest } from '@shared/speech/junk';
+import { isGoodbye } from '@shared/speech/goodbye';
 import { bargeInAvailable, resolveEngines, type EngineAvailability } from '@shared/voiceEngines';
 import {
   EndpointDetector,
@@ -82,13 +84,20 @@ export interface VoiceSystemDeps {
   bridge: Bridge<'assistant'>;
   /**
    * Sends a request, and answers with the words to say once its answer is whole (see `VoiceReply`). `superseded` says that the
-   * loop has gone on since (a new request, a stop): the answer then acts on nothing.
+   * loop has gone on since (a new request, a stop): the answer then acts on nothing. With `live`, a question that a model would
+   * be asked comes back as `live` instead, for a live conversation to take.
    */
-  submit: (text: string, superseded: () => boolean) => Promise<VoiceReply>;
+  submit: (text: string, superseded: () => boolean, live?: boolean) => Promise<VoiceReply>;
+  /** Shows on the bar what a live conversation did on this PC. */
+  show?: (result: SubmitResult) => void;
   /** Gives the words that the user said to the question of a task, and says whether the task took them. */
   answer: (taskId: string, questionId: number, text: string) => Promise<boolean>;
   /** Closes a bar that the wake word opened and that heard no request; without it, the bar says that it heard nothing. */
   dismiss?: () => void;
+  /** Closes the bar of a conversation that the user ended ("bye"), or that ran out. */
+  leave?: () => void;
+  /** Keeps the bar from hiding while a conversation stays, and gives it back after. */
+  hold?: (on: boolean) => void;
   /** What a voice over the answer that is said is told from the answer by; none: nothing listens over an answer. */
   barge?: BargeSupport;
   /**
@@ -190,6 +199,8 @@ function asAnswer(text: string): string {
 }
 
 const PTT_SILENCE_MS = 2600;
+/** After a goodbye that the live conversation did not end itself, how long its own goodbye is given to play. */
+const LIVE_FAREWELL_MS = 2_500;
 /** The rate that a voice over an answer is judged at. How long a frame of the microphone is, what is assumed of the room and how much of a voice is kept are `BARGE_MONITOR_DEFAULTS`. */
 const BARGE_RATE = 16_000;
 /** The most that is kept of what the microphone hears while the recognizer for a voice over an answer is being chosen (3 s). */
@@ -273,8 +284,11 @@ function endpointOptionsFor(pushToTalk: boolean): EndpointOptions {
 export function createVoiceSystem({
   bridge,
   submit,
+  show,
   answer,
   dismiss,
+  leave,
+  hold,
   barge,
   live: makeLive,
 }: VoiceSystemDeps): VoiceSystem {
@@ -317,8 +331,18 @@ export function createVoiceSystem({
   const openings = new Set<{ epoch: number; abort: AbortController }>();
   /** The words of the answer that the machine is about to ask to be played: it is only ever set while that answer is being told. */
   let said: string | null = null;
+  /** The words that follow them, while the answer is still being made. */
+  let saidMore: VoiceReply['more'];
   /** Ends the speech of an answer that an engine never says to have finished. */
   let speechWatch: ReturnType<typeof setTimeout> | null = null;
+  /** Whether the bar is held open for a conversation that stays. */
+  let holding = false;
+  /** A live conversation that a wake word's conversation went on as: it is closed or taken up turn by turn as it ends. */
+  let wakeLive = false;
+  /** Gemini's live conversation could not be had, or dropped: this conversation goes on turn by turn. */
+  let liveRefused = false;
+  /** Whether the edge glow is on for a live conversation. */
+  let liveGlow = false;
   /** Wakes the machine at the end of the wait for the next request, or of the conversation: a hidden window runs no frame. */
   let tickTimer: ReturnType<typeof setTimeout> | null = null;
   /** Counts what ends or replaces speech: a reply still being prepared is then not spoken. */
@@ -707,7 +731,7 @@ export function createVoiceSystem({
     const answering = (route !== null && route.epoch === session.epoch) || session.answers.command;
     const text = !answering && isJunkRequest(heard) ? '' : heard;
     if (text.trim().length > 0) store.getState().setTranscript({ partial: '', final: text });
-    dispatch({ type: 'heard', epoch: session.epoch, text });
+    dispatch({ type: 'heard', epoch: session.epoch, text, now: Date.now() });
     // Sending cleared the notice: what the reading said of itself stays with the answer.
     if (session.readNotice.text !== null) {
       store.getState().setNotice({ text: session.readNotice.text });
@@ -727,9 +751,12 @@ export function createVoiceSystem({
     session.mic.stop();
     levelRef.current = 0;
     store.getState().setListening(false);
-    void bridge.invoke('glow:set', { active: false }).catch(() => undefined);
+    // A conversation that stays shows it by its glow until it ends: no sounds and no blinking between its turns.
+    if (!loop.stays) {
+      void bridge.invoke('glow:set', { active: false }).catch(() => undefined);
+    }
     void bridge.invoke('voice:micActive', { active: false }).catch(() => undefined);
-    playEarcon('stop');
+    if (!loop.stays) playEarcon('stop');
     if (loop.turn === 'recognizing') void decode(session);
     else drop(session);
   };
@@ -737,8 +764,16 @@ export function createVoiceSystem({
   /** The request goes to the assistant; when it is answered the loop says the answer, or goes on to what comes after it. */
   const send = async (epoch: number, text: string): Promise<void> => {
     let speech: string | null = null;
+    let more: VoiceReply['more'];
+    const superseded = (): boolean => loop.epoch !== epoch;
     try {
-      speech = (await submit(text, () => loop.epoch !== epoch)).speech;
+      let got = await (mayGoLive() ? submit(text, superseded, true) : submit(text, superseded));
+      // A question of a wake word's conversation goes on as a live conversation; else it is asked as ever.
+      if (got.live) {
+        if (superseded() || (await goLive(text))) return;
+        got = await submit(text, superseded);
+      }
+      ({ speech, more } = got);
     } catch {
       // What went wrong is shown in the bar: the request is over.
     }
@@ -746,6 +781,7 @@ export function createVoiceSystem({
     const words = speech?.trim() ? speech : null;
     // The words are for the `speak` that this answer leads to, if the machine still wants them: after a stop it does not.
     said = words;
+    saidMore = more;
     try {
       // Whether the answer is listened over is looked at again for each answer: the switch turned on in the middle of a conversation
       // is for the next answer, and not for the next conversation. (A microphone that failed is not undone by it: see the machine.)
@@ -753,7 +789,34 @@ export function createVoiceSystem({
       dispatch({ type: 'answered', epoch, spoken: words !== null, now: Date.now() });
     } finally {
       said = null;
+      saidMore = undefined;
     }
+  };
+
+  /** Whether a question may be taken by a live conversation: a wake word's conversation in the Rust app. */
+  const mayGoLive = (): boolean =>
+    inNativeApp() &&
+    live !== undefined &&
+    !liveRefused &&
+    loop.mode === 'conversation' &&
+    loop.stays === true;
+
+  /** The conversation goes on as a live one, `first` its first turn. False when there is none: the words are to be asked. */
+  const goLive = async (first: string): Promise<boolean> => {
+    if (live === undefined) return false;
+    wakeLive = true;
+    const device = store.getState().settings?.voice.micDeviceId ?? 'default';
+    const outcome = await live.start(device, first);
+    if (outcome.ok) {
+      // The live one listens from here on; the bar stays up.
+      dispatch({ type: 'stop' });
+      hold?.(true);
+      return true;
+    }
+    wakeLive = false;
+    liveRefused = true;
+    // Stopped (Esc, the hotkey) or the bar gone: there is nothing left to ask.
+    return outcome.reason === 'stopped' || outcome.reason === 'hidden';
   };
 
   /** The words go to the question that the capture was for, and the loop is over: there is nothing to say of them. */
@@ -799,7 +862,7 @@ export function createVoiceSystem({
    * said: whatever cut it (a stop, a newer reply) says what happens next. An engine that never says that it is done is given up
    * after a time, so that the loop is not held for ever.
    */
-  const sayAnswer = (epoch: number, text: string): void => {
+  const sayAnswer = (epoch: number, text: string, more?: VoiceReply['more']): void => {
     let over = false;
     const end = (cut: boolean): void => {
       if (over) return;
@@ -808,18 +871,33 @@ export function createVoiceSystem({
       speechWatch = null;
       if (!cut) dispatch({ type: 'spoken', epoch, now: Date.now() });
     };
+    let length = text.length;
+    const watch = (): void => {
+      speechWatch = setTimeout(
+        () => {
+          speechWatch = null;
+          end(false);
+          cancelSpeech();
+        },
+        SPEECH_BASE_MS + SPEECH_PER_CHAR_MS * length,
+      );
+    };
+    // While the next words of an answer are made, the voice is not the one waited for.
+    const following =
+      more &&
+      (async (): Promise<string | null> => {
+        if (speechWatch !== null) clearTimeout(speechWatch);
+        speechWatch = null;
+        const words = await more();
+        length += words?.length ?? 0;
+        if (!over) watch();
+        return words;
+      });
     // A voice that gives no sound to tell a voice over it from (the Windows voice, Azure) is no voice to listen over: the machine is
     // told, and the answer is said as it always was.
-    speakAloud(text, end, () => dispatch({ type: 'monitorLost', epoch }));
+    speakAloud(text, end, () => dispatch({ type: 'monitorLost', epoch }), following);
     if (over) return;
-    speechWatch = setTimeout(
-      () => {
-        speechWatch = null;
-        end(false);
-        cancelSpeech();
-      },
-      SPEECH_BASE_MS + SPEECH_PER_CHAR_MS * text.length,
-    );
+    watch();
   };
 
   /** What the machine answered. */
@@ -860,6 +938,12 @@ export function createVoiceSystem({
         // moves), as these words are.
         const to = route;
         if (to !== null) setRoute(null);
+        // "Ok done" or "bye" ends a conversation that stays, and the bar goes.
+        if (to === null && loop.stays && isGoodbye(effect.text)) {
+          dispatch({ type: 'stop' });
+          leave?.();
+          return;
+        }
         if (to === null) void send(effect.epoch, effect.text);
         else void routeAnswer(effect.epoch, effect.text, to);
         return;
@@ -869,8 +953,10 @@ export function createVoiceSystem({
         return;
       case 'speak': {
         const words = said;
+        const more = saidMore;
         said = null;
-        sayAnswer(effect.epoch, words ?? '');
+        saidMore = undefined;
+        sayAnswer(effect.epoch, words ?? '', more);
         return;
       }
       case 'notice':
@@ -880,6 +966,11 @@ export function createVoiceSystem({
         // The wake word opened the bar and nothing was asked (a sound that was not it, or a television): the bar goes away again.
         if (effect.kind === 'nothing-heard' && startedBy === 'wake' && dismiss) {
           dismiss();
+          return;
+        }
+        // A wake word's conversation that ran out goes away too.
+        if (effect.kind === 'conversation-ended' && startedBy === 'wake' && leave) {
+          leave();
           return;
         }
         store.getState().setNotice({ text: NOTICES[effect.kind] });
@@ -916,6 +1007,15 @@ export function createVoiceSystem({
     if (route !== null && (route.epoch !== loop.epoch || loop.mode === 'idle')) setRoute(null);
     const conversing = loop.mode === 'conversation';
     if (store.getState().conversation !== conversing) store.getState().setConversation(conversing);
+    const staying = conversing && loop.stays === true;
+    if (staying !== holding) {
+      holding = staying;
+      hold?.(staying);
+      // A conversation that stayed kept the glow between its turns: it goes with it. A live one that took over keeps it.
+      if (!staying && !liveGlow) {
+        void bridge.invoke('glow:set', { active: false }).catch(() => undefined);
+      }
+    }
     for (const effect of step.effects) perform(effect);
     armTick();
   };
@@ -948,6 +1048,7 @@ export function createVoiceSystem({
     dispatch({
       type: 'captureEnded',
       epoch: session.epoch,
+      now: Date.now(),
       hadSpeech:
         session.engine === 'whisper'
           ? session.detector.hasSpeech
@@ -1250,7 +1351,8 @@ export function createVoiceSystem({
     next.setOrb('listening');
     next.setTranscript({ partial: '', final: '' });
     if (fallbackNotice) next.setNotice({ text: fallbackNotice });
-    if (heard === null) playEarcon('start');
+    // The wake word's conversation tells its start once; its later turns begin quietly.
+    if (heard === null && !(loop.stays && loop.followUpUntil !== null)) playEarcon('start');
     void bridge.invoke('glow:set', { active: true }).catch(() => undefined);
     void bridge.invoke('voice:micActive', { active: true }).catch(() => undefined);
 
@@ -1424,7 +1526,15 @@ export function createVoiceSystem({
   };
 
   /**
-   * Whether a voice over the answer that is said cuts it: the user turned it on, and the voice that is chosen is the natural one.
+   * Whether the wake word starts a spoken conversation (the Rust app's): the answers are said, the follow-up is listened for
+   * without the wake word, and a voice over an answer cuts it.
+   */
+  const talksBack = (): boolean =>
+    inNativeApp() && store.getState().settings?.voice.ttsEnabled !== false;
+
+  /**
+   * Whether a voice over the answer that is said cuts it: the user turned it on (or the conversation was started by the wake
+   * word), and the voice that is chosen is the natural one.
    * Asked before the microphone is opened for each answer, and whenever the settings change: the switch can be turned off, or
    * the voice changed, in the middle of a conversation (an open microphone is let go of at once, and the next answers are not
    * listened over). A natural voice that is not ready and is stood in for by the voice of Windows gives no sound to tell a voice
@@ -1433,10 +1543,12 @@ export function createVoiceSystem({
    */
   const bargeWanted = (): boolean => {
     const voice = store.getState().settings?.voice;
+    // A conversation that the wake word started is talked over whatever the switch says.
+    const always = startedBy === 'wake' && loop.mode === 'conversation' && talksBack();
     return (
       listening !== undefined &&
       voice?.microphoneAllowed === true &&
-      voice.bargeIn === true &&
+      (voice.bargeIn === true || always) &&
       bargeInAvailable(voice)
     );
   };
@@ -1492,6 +1604,8 @@ export function createVoiceSystem({
       mode,
       now: Date.now(),
       ...(mode === 'conversation' && listening !== undefined ? { barge: true } : {}),
+      // The wake word's conversation stays until he ends it.
+      ...(mode === 'conversation' && source === 'wake' ? { stays: true } : {}),
     });
     if (loop.epoch !== before) capturesBegun += 1;
     // Only a capture that begins is for the question: a press that the loop did not take (it is busy, or a question of Guardian
@@ -1517,6 +1631,7 @@ export function createVoiceSystem({
     text: string,
     onDone: (cut: boolean) => void,
     onNoReference?: () => void,
+    more?: VoiceReply['more'],
   ): void => {
     const settings = store.getState().settings;
     const voice = settings?.voice;
@@ -1579,6 +1694,7 @@ export function createVoiceSystem({
         voiceUri: voice.ttsVoiceUri,
         rate: voice.ttsRate,
         ...callbacks,
+        ...(more ? { more } : {}),
       });
     };
 
@@ -1591,7 +1707,11 @@ export function createVoiceSystem({
       // Any problem with the natural voice (model missing, engine busy) falls back to Windows, if the reply is still the one to say: a
       // stop, or a newer reply, can come between the failure and this.
       naturalSpeaker
-        .speak(text, azureInApp ? { ...callbacks, bySentence: true } : callbacks)
+        .speak(text, {
+          ...callbacks,
+          ...(azureInApp ? { bySentence: true } : {}),
+          ...(more ? { more } : {}),
+        })
         .catch(() => {
           if (epoch === speechEpoch) speakWithSystemVoice();
         });
@@ -1635,7 +1755,6 @@ export function createVoiceSystem({
 
   // A live conversation (LV-02): its own microphone and player, and the store shows it. `listening` is not set for it: the
   // hotkey let go would end it.
-  let liveGlow = false;
   const glowForLive = (active: boolean): void => {
     if (liveGlow === active) return;
     liveGlow = active;
@@ -1645,6 +1764,7 @@ export function createVoiceSystem({
     onState(state, host) {
       glowForLive(state === 'on');
       if (state === 'off') {
+        if (wakeLive) hold?.(false);
         store.getState().setLive(null);
         if (!store.getState().listening) store.getState().setOrb('idle');
         return;
@@ -1656,6 +1776,20 @@ export function createVoiceSystem({
       const shown = store.getState().live;
       if (shown !== null) store.getState().setLive({ ...shown, words });
     },
+    onHeard(text) {
+      // "Bye" ends it even where the model does not, once its goodbye has had time to be heard.
+      if (!wakeLive || !isGoodbye(text)) return;
+      setTimeout(() => {
+        if (!wakeLive || !liveActive()) return;
+        wakeLive = false;
+        live?.stop();
+        hold?.(false);
+        leave?.();
+      }, LIVE_FAREWELL_MS);
+    },
+    onResult(result) {
+      show?.(result);
+    },
     onSpeaking(speaking) {
       if (store.getState().live !== null)
         store.getState().setOrb(speaking ? 'speaking' : 'listening');
@@ -1664,7 +1798,19 @@ export function createVoiceSystem({
       levelRef.current = level;
     },
     onEnded(reason, error) {
+      const wasWake = wakeLive;
+      wakeLive = false;
+      // A goodbye, or nothing said for long: the bar goes, as after any conversation of the wake word.
+      if (wasWake && (reason === 'ended' || reason === 'idle' || reason === 'deadline')) {
+        leave?.();
+        return;
+      }
       const text = liveEndedText(reason, error);
+      // The service dropped: the conversation goes on turn by turn.
+      if (wasWake && (reason === 'error' || reason === 'network' || reason === 'provider-closed')) {
+        liveRefused = true;
+        void startListening('wake', 'conversation');
+      }
       if (text !== null) {
         store.getState().setNotice({ text, tone: reason === 'error' ? 'error' : 'info' });
       }
@@ -1690,6 +1836,7 @@ export function createVoiceSystem({
     dispatch({ type: 'stop' });
     store.getState().setNotice(null);
     const epoch = loop.epoch;
+    wakeLive = false;
     const outcome = await live.start(voice.micDeviceId);
     // What took the loop on meanwhile (the hotkey, a typed request) has the floor. A bar that is gone, or a locked
     // screen, opens no microphone either: not the ordinary one in place of this one.
@@ -1735,7 +1882,8 @@ export function createVoiceSystem({
         if (source === 'wake') return Promise.resolve();
         live?.stop();
       }
-      return startListening(source);
+      if (source === 'wake') liveRefused = false;
+      return startListening(source, source === 'wake' && talksBack() ? 'conversation' : 'one-shot');
     },
     stopListening(submitText) {
       // In the Rust app, the hotkey let go is told by the app. Before the app listens, it only stops a held listening from

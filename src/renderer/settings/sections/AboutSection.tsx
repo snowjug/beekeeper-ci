@@ -6,6 +6,7 @@ import { useController, useSettingsStore } from '../context';
 import { ISSUES_URL, PRIVACY_URL, REPO_URL } from '../lib/links';
 import { SectionPage } from '../ui/SectionPage';
 import { LicenseCard, Licences, ThirdPartyNotices } from './about/Legal';
+import '@renderer/components/wordmark.css';
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
@@ -29,9 +30,7 @@ export function AboutSection() {
       <div className="bk-glass-card flex items-center gap-5 rounded-card px-6 py-5">
         <BrandMark size={72} title="Beekeeper logo" />
         <div className="min-w-0">
-          <p className="bk-brand-text w-fit font-display text-[28px] leading-9 font-semibold">
-            Beekeeper
-          </p>
+          <p className="bk-wordmark w-fit text-[28px] leading-9">Beekeeper</p>
           <p className="text-[13px] leading-5 font-medium text-fg-muted">
             Version {info?.version ?? '...'}
           </p>

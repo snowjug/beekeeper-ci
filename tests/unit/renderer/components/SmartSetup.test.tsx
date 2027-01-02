@@ -97,6 +97,19 @@ describe('the setup of the smart answers', () => {
     ]);
   });
 
+  it('says why a download is taken up again while it still runs', async () => {
+    await shown({
+      chosen: 'local',
+      local: {
+        ...STATUS.local,
+        state: 'downloading',
+        receivedBytes: 4_900_000,
+        message: 'The download stalled. Retrying…',
+      },
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('The download stalled. Retrying…');
+  });
+
   it('follows a choice made in the other window over a card clicked here, which can then be clicked again', async () => {
     const use = vi.fn(() => Promise.resolve({ ...STATUS, chosen: 'off' }));
     const { user, emit } = await shown({ chosen: 'openai' }, { use });

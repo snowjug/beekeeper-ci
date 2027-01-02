@@ -7,7 +7,7 @@
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -36,6 +36,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::Interface;
 
+use crate::rim::{Behind, Spec};
 use crate::state::{BackdropFrame, SharedData};
 use crate::theme::CANVAS_W;
 
@@ -149,9 +150,16 @@ const WDA_NONE: u32 = 0;
 
 #[derive(Clone, Copy, Debug)]
 pub enum BackdropCommand {
-    Region { x: i32, y: i32, w: u32, h: u32 },
+    Region {
+        x: i32,
+        y: i32,
+        w: u32,
+        h: u32,
+    },
     Active(bool),
     Refresh,
+    /// Look at the screen's sides for the glass round it, or no more.
+    Rim(Option<Spec>),
 }
 
 /// Hide/show the notch from screen capture (screenshots, OBS, desktop duplication).
@@ -477,6 +485,8 @@ struct Session {
     impronta: Option<u64>,
     /// L'ultimo vetro, intero: da chiusi se ne rifà solo la parte in vista
     ultimo: Option<Processed>,
+    /// Where the screen's sides are copied to for the glass round it
+    strip_stage: Option<ID3D11Texture2D>,
 }
 
 enum Acquire {
@@ -485,6 +495,8 @@ enum Acquire {
     Frame {
         touches_region: bool,
         touches_visible: bool,
+        /// The screen showed something new anywhere on it.
+        changed: bool,
     },
 }
 
@@ -567,6 +579,7 @@ fn create_session(region: (i32, i32, u32, u32)) -> Option<Session> {
             arretrato: false,
             ultimo: None,
             impronta: None,
+            strip_stage: None,
         })
     }
 }
@@ -797,9 +810,90 @@ impl Session {
                 Acquire::Frame {
                     touches_region: touches,
                     touches_visible: visibile,
+                    changed: info.LastPresentTime != 0,
                 },
                 res,
             )
+        }
+    }
+
+    /// The four sides of the screen of `spec` from the picture in hand, one after another, when this screen is it.
+    fn read_strips(&mut self, res: &IDXGIResource, spec: &Spec) -> Option<Vec<u8>> {
+        let (ox, oy) = (spec.left - self.out_left, spec.top - self.out_top);
+        if ox < 0
+            || oy < 0
+            || ox as u32 + spec.width > self.out_w
+            || oy as u32 + spec.height > self.out_h
+        {
+            return None;
+        }
+        let (ox, oy) = (ox as u32, oy as u32);
+        let tex: ID3D11Texture2D = res.cast().ok()?;
+        // SAFETY: the duplication's texture and a staging texture of the same size; the boxes lie inside both, and the
+        // mapped rows are read within their pitch.
+        unsafe {
+            let mut td = D3D11_TEXTURE2D_DESC::default();
+            tex.GetDesc(&mut td);
+            if td.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
+                return None; // HDR: the plain copy is used
+            }
+            if self.strip_stage.is_none() {
+                let sd = D3D11_TEXTURE2D_DESC {
+                    Width: self.out_w,
+                    Height: self.out_h,
+                    MipLevels: 1,
+                    ArraySize: 1,
+                    Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    SampleDesc: DXGI_SAMPLE_DESC {
+                        Count: 1,
+                        Quality: 0,
+                    },
+                    Usage: D3D11_USAGE_STAGING,
+                    BindFlags: 0,
+                    CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                    MiscFlags: 0,
+                };
+                self.dev
+                    .CreateTexture2D(&sd, None, Some(&mut self.strip_stage))
+                    .ok()?;
+            }
+            let stage = self.strip_stage.clone()?;
+            for [x, y, w, h] in spec.strips() {
+                if w > 0 && h > 0 {
+                    let bx = D3D11_BOX {
+                        left: ox + x,
+                        top: oy + y,
+                        front: 0,
+                        right: ox + x + w,
+                        bottom: oy + y + h,
+                        back: 1,
+                    };
+                    self.ctx.CopySubresourceRegion(
+                        &stage,
+                        0,
+                        bx.left,
+                        bx.top,
+                        0,
+                        &tex,
+                        0,
+                        Some(&bx),
+                    );
+                }
+            }
+            let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+            self.ctx
+                .Map(&stage, 0, D3D11_MAP_READ, 0, Some(&mut m))
+                .ok()?;
+            let mut pixels = Vec::with_capacity(spec.bytes());
+            for [x, y, w, h] in spec.strips() {
+                for row in 0..h {
+                    let at = (oy + y + row) as usize * m.RowPitch as usize + (ox + x) as usize * 4;
+                    let from = (m.pData as *const u8).add(at);
+                    pixels.extend_from_slice(std::slice::from_raw_parts(from, w as usize * 4));
+                }
+            }
+            self.ctx.Unmap(&stage, 0);
+            Some(pixels)
         }
     }
 
@@ -993,6 +1087,86 @@ fn impronta(px: &[u8], pitch: usize, riga: usize) -> u64 {
     })
 }
 
+/// The four sides of the screen of `spec` by a plain copy: for a first look at a still screen, of which the
+/// duplication says nothing, or where it can't be watched.
+fn gdi_strips(spec: &Spec) -> Option<Vec<u8>> {
+    // SAFETY: a DC and bitmaps of this function; each bitmap's bits hold the strip's size.
+    unsafe {
+        let screen = GetDC(None);
+        if screen.is_invalid() {
+            return None;
+        }
+        let memory = CreateCompatibleDC(Some(screen));
+        let mut pixels = Vec::with_capacity(spec.bytes());
+        let mut ok = !memory.is_invalid();
+        for [x, y, w, h] in spec.strips() {
+            if !ok || w == 0 || h == 0 {
+                continue;
+            }
+            let bi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w as i32,
+                    biHeight: -(h as i32), // top-down
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let mut bits: *mut c_void = std::ptr::null_mut();
+            let Ok(bitmap) =
+                CreateDIBSection(Some(memory), &bi, DIB_RGB_COLORS, &mut bits, None, 0)
+            else {
+                ok = false;
+                continue;
+            };
+            let old = SelectObject(memory, bitmap.into());
+            let (left, top) = (spec.left + x as i32, spec.top + y as i32);
+            ok = !bits.is_null()
+                && BitBlt(
+                    memory,
+                    0,
+                    0,
+                    w as i32,
+                    h as i32,
+                    Some(screen),
+                    left,
+                    top,
+                    SRCCOPY,
+                )
+                .is_ok();
+            if ok {
+                let size = w as usize * h as usize * 4;
+                pixels.extend_from_slice(std::slice::from_raw_parts(bits as *const u8, size));
+            }
+            SelectObject(memory, old);
+            let _ = DeleteObject(bitmap.into());
+        }
+        let _ = DeleteDC(memory);
+        ReleaseDC(None, screen);
+        ok.then_some(pixels)
+    }
+}
+
+/// Gives the glass round the screen its look, when it differs from the last one (`look`: its number and hash).
+fn publish_rim(data: &SharedData, spec: Spec, pixels: Vec<u8>, look: &mut (u64, u64)) {
+    let hash = impronta(&pixels, pixels.len().max(1), pixels.len()) | 1;
+    if look.1 == hash {
+        return;
+    }
+    *look = (look.0 + 1, hash);
+    if let Ok(mut g) = data.lock() {
+        g.backdrop.rim = Some(Arc::new(Behind {
+            seq: look.0,
+            spec,
+            pixels,
+        }));
+    }
+    crate::sveglia();
+}
+
 fn publish(data: &SharedData, frame: Option<BackdropFrame>) {
     if let Ok(mut g) = data.lock() {
         // Stessi pixel di prima: niente da ridisegnare.
@@ -1031,6 +1205,10 @@ pub fn spawn_backdrop_worker(data: SharedData, rx: Receiver<BackdropCommand>) {
         let mut published = false;
         let mut timeout_streak: u32 = 0;
         let mut gdi_fallback_done = false;
+        // The glass round the screen: what it looks at, its last look (number, hash) and when to copy plainly next
+        let mut rim: Option<Spec> = None;
+        let mut rim_look = (0u64, 0u64);
+        let mut rim_copy = Instant::now();
 
         let publish_processed =
             |p: Processed, reg: (i32, i32, u32, u32), fid: &mut u64, pub_flag: &mut bool| {
@@ -1056,10 +1234,14 @@ pub fn spawn_backdrop_worker(data: SharedData, rx: Receiver<BackdropCommand>) {
             };
 
         loop {
-            let live = active && region.is_some();
-            // Block while idle (zero CPU), otherwise just drain pending commands.
+            let live = active && region.is_some() || rim.is_some();
+            // Block while idle (zero CPU), otherwise just drain pending commands. The notch gone, it ends.
             let first = if live {
-                rx.try_recv().ok()
+                match rx.try_recv() {
+                    Ok(c) => Some(c),
+                    Err(TryRecvError::Empty) => None,
+                    Err(TryRecvError::Disconnected) => return,
+                }
             } else {
                 match rx.recv_timeout(Duration::from_millis(400)) {
                     Ok(c) => Some(c),
@@ -1103,18 +1285,54 @@ pub fn spawn_backdrop_worker(data: SharedData, rx: Receiver<BackdropCommand>) {
                         timeout_streak = 0;
                         gdi_fallback_done = false;
                     }
+                    BackdropCommand::Rim(spec) => {
+                        if rim != spec {
+                            rim = spec;
+                            rim_look.1 = 0;
+                            rim_copy = Instant::now();
+                            if rim.is_none()
+                                && let Ok(mut g) = data.lock()
+                            {
+                                g.backdrop.rim = None;
+                            }
+                        }
+                    }
                 }
             }
 
-            if !(active && region.is_some()) {
+            let glass = active && region.is_some();
+            if !glass {
                 if published {
                     publish(&data, None);
                     published = false;
                 }
-                session = None;
-                continue;
+                if rim.is_none() {
+                    session = None;
+                    continue;
+                }
             }
-            let reg = region.unwrap();
+            // A first look at the screen's sides at once, even on a still screen, and now and then while the screen
+            // can't be watched
+            if let Some(spec) = rim
+                && (rim_look.1 == 0 || session.is_none())
+                && Instant::now() >= rim_copy
+            {
+                rim_copy = Instant::now() + Duration::from_millis(250);
+                if let Some(pixels) = gdi_strips(&spec) {
+                    publish_rim(&data, spec, pixels, &mut rim_look);
+                }
+            }
+            // The glass's region, else one in the middle of the screen whose sides are looked at
+            let reg = match (region, rim) {
+                (Some(r), _) if glass => r,
+                (_, Some(s)) => (
+                    s.left + s.width as i32 / 2 - 8,
+                    s.top + s.height as i32 / 2 - 8,
+                    16,
+                    16,
+                ),
+                _ => continue,
+            };
 
             if session.is_none() {
                 if Instant::now() < next_try {
@@ -1124,27 +1342,29 @@ pub fn spawn_backdrop_worker(data: SharedData, rx: Receiver<BackdropCommand>) {
                 session = create_session(reg);
                 if session.is_none() {
                     // DXGI temporarily unavailable (e.g. mode switch or HDR): try GDI snapshot once.
-                    match capture_region_gdi(reg) {
-                        ReadResult::Ok(p) => {
-                            publish_processed(p, reg, &mut frame_id, &mut published);
-                        }
-                        ReadResult::BlackBoxed => {
-                            published = false;
-                            if last_affinity_req.elapsed() >= Duration::from_millis(1200) {
-                                last_affinity_req = Instant::now();
-                                request_affinity_reset(&data);
-                            } else {
-                                publish(&data, None);
+                    if glass {
+                        match capture_region_gdi(reg) {
+                            ReadResult::Ok(p) => {
+                                publish_processed(p, reg, &mut frame_id, &mut published);
                             }
-                        }
-                        ReadResult::Unavailable | ReadResult::Rimandato => {
-                            beekeeper_core::panel::log::why(
-                                "live glass",
-                                "the screen cannot be copied: the glass is tinted, not live",
-                            );
-                            if published {
-                                publish(&data, None);
+                            ReadResult::BlackBoxed => {
                                 published = false;
+                                if last_affinity_req.elapsed() >= Duration::from_millis(1200) {
+                                    last_affinity_req = Instant::now();
+                                    request_affinity_reset(&data);
+                                } else {
+                                    publish(&data, None);
+                                }
+                            }
+                            ReadResult::Unavailable | ReadResult::Rimandato => {
+                                beekeeper_core::panel::log::why(
+                                    "live glass",
+                                    "the screen cannot be copied: the glass is tinted, not live",
+                                );
+                                if published {
+                                    publish(&data, None);
+                                    published = false;
+                                }
                             }
                         }
                     }
@@ -1157,14 +1377,18 @@ pub fn spawn_backdrop_worker(data: SharedData, rx: Receiver<BackdropCommand>) {
             // which would otherwise wake this at every refresh.
             let since = last_look.elapsed();
             let aperto = ALTEZZA_UTILE.load(Ordering::Relaxed) == 0;
-            let passo = cadenza(aperto, crate::RISPARMIA.load(Ordering::Relaxed));
+            let passo = cadenza(
+                aperto || rim.is_some(),
+                crate::RISPARMIA.load(Ordering::Relaxed),
+            );
             if since < passo {
                 thread::sleep(passo - since);
             }
 
             let sess = session.as_mut().unwrap();
             // Appena si apre: la copia tenuta da parte è già lo schermo giusto.
-            if aperto
+            if glass
+                && aperto
                 && sess.arretrato
                 && let ReadResult::Ok(p) = sess.read_region(None, reg, true)
             {
@@ -1178,7 +1402,7 @@ pub fn spawn_backdrop_worker(data: SharedData, rx: Receiver<BackdropCommand>) {
                     // On a completely static desktop right after returning from a game or refresh,
                     // DXGI may not emit a `LastPresentTime != 0` frame until another window repaints.
                     // Take a single fast GDI snapshot so live glass appears immediately (~200ms).
-                    if sess.first && !gdi_fallback_done && timeout_streak >= 2 {
+                    if glass && sess.first && !gdi_fallback_done && timeout_streak >= 2 {
                         gdi_fallback_done = true;
                         match capture_region_gdi(reg) {
                             ReadResult::Ok(p) => {
@@ -1208,9 +1432,17 @@ pub fn spawn_backdrop_worker(data: SharedData, rx: Receiver<BackdropCommand>) {
                 Acquire::Frame {
                     touches_region,
                     touches_visible,
+                    changed,
                 } => {
+                    // The glass round the screen looks at its sides
+                    if changed && let (Some(spec), Some(r)) = (rim, res.as_ref()) {
+                        match sess.read_strips(r, &spec) {
+                            Some(pixels) => publish_rim(&data, spec, pixels, &mut rim_look),
+                            None => rim_look.1 = 0, // copied plainly instead, above
+                        }
+                    }
                     let mut blackboxed = false;
-                    if touches_region {
+                    if glass && touches_region {
                         timeout_streak = 0;
                         if let Some(r) = res.as_ref() {
                             match sess.read_region(Some(r), reg, touches_visible) {
@@ -1240,7 +1472,7 @@ pub fn spawn_backdrop_worker(data: SharedData, rx: Receiver<BackdropCommand>) {
                                 }
                             }
                         }
-                    } else if sess.first && !gdi_fallback_done {
+                    } else if glass && sess.first && !gdi_fallback_done {
                         // Cursor-only DXGI packet (LastPresentTime == 0) on a static desktop after refresh
                         timeout_streak = timeout_streak.saturating_add(1);
                         if timeout_streak >= 2 {

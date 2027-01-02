@@ -13,6 +13,23 @@ pub const DEFAULT_WAKE_PHRASE: &str = "hey beekeeper";
 pub const DEFAULT_WAKE_PHRASE_SHOWN: &str = "Hey Beekeeper";
 /// The other way that a recognizer writes the default phrase.
 pub const DEFAULT_WAKE_ALIASES: &[&str] = &["hey bee keeper"];
+/// Also wake, beside the chosen phrase, unless `voice.wakeExtras` is off.
+pub const EXTRA_WAKE_PHRASES: &[&str] = &["hey jarvis", "hey bee", "wake up"];
+/// Also wakes when `voice.wakeBee` is on: one short word is said by chance more often.
+pub const BARE_BEE: &str = "bee";
+
+/// The words that wake beside the chosen phrase under these settings.
+pub fn also(settings: &Value) -> Vec<&'static str> {
+    let voice = &settings["voice"];
+    let mut also = Vec::new();
+    if voice["wakeExtras"] != false {
+        also.extend_from_slice(EXTRA_WAKE_PHRASES);
+    }
+    if voice["wakeBee"] == true {
+        also.push(BARE_BEE);
+    }
+    also
+}
 
 /// The phrase to listen for under these settings, or None when they allow no listening (GU-01): it takes the wake word on
 /// and the microphone allowed.
@@ -223,6 +240,9 @@ fn grammar_of(entries: impl IntoIterator<Item = String>) -> String {
 /// words are not held to it: a phrase that is said is often heard with less sureness at its end.
 pub const FIRST_WORD_CONFIDENCE: f32 = 0.9;
 
+/// Said to other people all day: they wake only as the first words of what is said.
+const FIRST_ONLY: &[&str] = &["wake up", BARE_BEE];
+
 /// Where the phrase stands in the words of a final result (from and to, in seconds), when its first word was heard
 /// clearly.
 pub fn find_phrase(words: &[Word], phrase: &str, aliases: &[&str]) -> Option<(f32, f32)> {
@@ -234,8 +254,10 @@ pub fn find_phrase(words: &[Word], phrase: &str, aliases: &[&str]) -> Option<(f3
             if wanted.is_empty() || wanted.iter().any(|w| w == UNKNOWN) {
                 return None;
             }
+            let first_only = FIRST_ONLY.contains(&candidate);
             said.windows(wanted.len())
                 .enumerate()
+                .take(if first_only { 1 } else { usize::MAX })
                 .find(|(at, run)| *run == wanted && words[*at].conf >= FIRST_WORD_CONFIDENCE)
                 .map(|(at, _)| (words[at].start, words[at + wanted.len() - 1].end))
         })
@@ -249,6 +271,16 @@ const DECOYS: &[&str] = &[
     "people", "bigger", "sleeper", "he keeps", "a", "the", "be", "he",
 ];
 
+/// The same for the other words that wake (`EXTRA_WAKE_PHRASES`, `BARE_BEE`).
+#[rustfmt::skip]
+const EXTRA_DECOYS: &[&str] = &[
+    "hey jar", "service", "travis", "nervous", "wake", "up", "woke up", "make up", "week up",
+    "break up", "me", "we", "b",
+];
+
+/// Said together or not at all: their one word that is not said all day is too short to stand alone.
+const WHOLE: &[&str] = &["hey bee"];
+
 /// The grammar of the second look at the audio of a phrase: the phrase and its aliases, words that sound like parts of
 /// them and their words after the first, so that what only sounded like the phrase comes out as something else.
 pub fn check_grammar_for(phrase: &str, aliases: &[&str]) -> String {
@@ -256,10 +288,14 @@ pub fn check_grammar_for(phrase: &str, aliases: &[&str]) -> String {
         .chain(aliases.iter().copied())
         .map(words_of)
         .collect();
+    let extra = aliases
+        .iter()
+        .any(|alias| EXTRA_WAKE_PHRASES.contains(alias) || *alias == BARE_BEE);
     let entries = spoken
         .iter()
         .map(|words| words.join(" "))
         .chain(DECOYS.iter().map(|d| d.to_string()))
+        .chain(EXTRA_DECOYS.iter().filter(|_| extra).map(|d| d.to_string()))
         .chain(
             spoken
                 .iter()
@@ -270,23 +306,28 @@ pub fn check_grammar_for(phrase: &str, aliases: &[&str]) -> String {
 }
 
 /// Whether the second look heard the phrase too: the words of it (or of an alias) that are not said all day, in their
-/// order. For the built-in phrase that is "beekeeper" or "bee keeper".
+/// order; the whole of one that has none ("wake up") or is short ("hey bee"). For the built-in phrase that is
+/// "beekeeper" or "bee keeper".
 pub fn confirms_phrase(heard: &str, phrase: &str, aliases: &[&str]) -> bool {
     let said = words_of(heard);
     std::iter::once(phrase)
         .chain(aliases.iter().copied())
         .any(|candidate| {
-            let distinctive: Vec<String> = words_of(candidate)
-                .into_iter()
+            let all = words_of(candidate);
+            let distinctive: Vec<&String> = all
+                .iter()
                 .filter(|word| !COMMON_WORDS.contains(&word.as_str()))
                 .collect();
+            if distinctive.is_empty() || WHOLE.contains(&candidate) {
+                return follows_in_order(&said, &all);
+            }
             let mut found = 0;
             for word in &said {
-                if distinctive.get(found) == Some(word) {
+                if distinctive.get(found) == Some(&word) {
                     found += 1;
                 }
             }
-            !distinctive.is_empty() && found == distinctive.len()
+            found == distinctive.len()
         })
 }
 
@@ -299,14 +340,16 @@ pub fn says_more(heard: &str, phrase: &str, aliases: &[&str]) -> bool {
     let said = words_of(heard);
     std::iter::once(phrase)
         .chain(aliases.iter().copied())
-        .any(|candidate| {
+        .filter_map(|candidate| {
             let wanted = words_of(candidate);
-            !wanted.is_empty()
-                && said
-                    .windows(wanted.len())
-                    .position(|run| run == wanted)
-                    .is_some_and(|at| at + wanted.len() < said.len())
+            let at = (!wanted.is_empty())
+                .then(|| said.windows(wanted.len()).position(|run| run == wanted))
+                .flatten();
+            at.map(|at| at + wanted.len())
         })
+        // Where the longest of them ends: "hey bee" also begins "hey bee keeper".
+        .max()
+        .is_some_and(|end| end < said.len())
 }
 
 /// Whether what was heard is the phrase (or an alias): only a final result, and only its whole words one after another.

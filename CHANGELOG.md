@@ -8,6 +8,30 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **Rust app: "Hey Jarvis", "Hey Bee" and "Wake up" wake it too**, beside "Hey Beekeeper" (Settings > Voice, on by
+  default); a bare "Bee" only if you switch it on. "Wake up" and "Bee" count only at the start of what you say.
+- **Rust app on Windows: glass round the screen while it is awake.** The screen's sides turn into a thin liquid glass
+  rim that bends what is behind it and moves with the voices; once an answer has been said, the panel shrinks back into
+  the notch, still listening if the conversation goes on.
+- **Rust app: quicker to appear, lighter when idle.** The notch shows before the bar's page and the speech models are
+  loaded, and hidden screenshot pages keep little memory.
+- **Rust app: it talks back after "Hey Beekeeper".** A request that the wake word started is a spoken conversation: the
+  model's answer is said sentence by sentence as it comes, Beekeeper then listens for your follow-up without the wake
+  word, talking over it stops it, and what it can't answer it says why. A user of the old app who never chose a model
+  gets the app's own, downloaded by itself.
+- **Rust app: a natural conversation with Gemini.** With a Gemini key, a question asked after "Hey Beekeeper" goes on
+  as a live conversation in Gemini's own voice: talk over it, ask follow-ups, have it do things on your PC ("open
+  notepad", "search for Agra hotels"), and say bye to end it. Without one, or when it can't start, the conversation goes
+  on as before.
+- **Rust app: a conversation that stays.** After the wake word Beekeeper keeps listening turn after turn until you say
+  "ok done", "bye" or "that's all" (also in Hindi and Hinglish) or press Esc; a silence does not end it (a wake-up that
+  asked nothing lets the microphone go after 30 seconds).
+- **Rust app: your Groq and Gemini models.** Every model you added is tried in turn, each given a few seconds to begin;
+  with a Groq key, a search, a name or a question you say is heard again by Groq's Whisper, which gets names like "Taj
+  Mahal" right.
+- **Rust app: a spoken search opens at once.** "Search for banana bread" (or in Hindi or Hinglish) opens Google, in
+  Chrome when it is installed, without asking a model first; Chrome is started while you are still speaking. Say
+  "on bing", or name a browser, for those instead.
 - **Rust app: Dashboard, Workflows, PC doctor and Guardian's audit log in Settings.** Saved workflows are listed, run,
   renamed by their phrase, deleted, exported and imported; Guardian keeps a tamper-evident log of what models and
   workflows did and has a Stop button.
@@ -918,6 +942,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **The model's download no longer hangs (Rust app).** A connection that stops sending or only trickles is left for a
+  new one that goes on from where it got to, Settings says why while it retries, and a download that still fails is
+  tried again by itself.
 - **"Meri budget wali file dhundo" finds the file.** Hindi and Hinglish requests to find files ("downloads mein pdf files
   dhundho", "kal ki photos dhundo") search this PC with the right words instead of the web or a search for "wali", and
   "pehli wali kholo", "doosri file kholo" or "number do kholo" open one of what was found.

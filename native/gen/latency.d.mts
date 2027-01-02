@@ -13,4 +13,5 @@ export function coldStart(log: string): string;
 export function overLimits(log: string, speechEndMs: number): string[];
 export function measures(request: Request, speechEndMs: number): Measures;
 export function tables(all: Request[], speechEndMs: number): string[];
+export function searches(all: Request[], speechEndMs: number, pages: number[]): string[];
 export function padded(said: Buffer): { wav: Buffer; speechEndMs: number };

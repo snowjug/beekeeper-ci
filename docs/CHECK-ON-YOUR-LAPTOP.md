@@ -22,7 +22,14 @@ line names its row in `native/NOTCH-PARITY.md`.
 - (T83) Play music: the five small bars move with it.
 - (T116) Let a timer end: you hear it ring until you open the notch.
 
+## Keys
+
+- (G172) In Settings, Notch, choose the panel's shortcut and hold it down: the panel opens once and stays open.
+
 ## Screen
 
 - (T50) In Settings, Notch, choose brightness for the second slider: dragging it dims your screen.
 - (T63) Click Snip: Windows' snipping tool opens.
+- (G66) After playing a full screen game, look at the notch: there is no black box around it.
+- (B4) With a second screen at another scale, choose it in Settings, Notch: the notch sits at its top centre and clicks
+  land where you see them.

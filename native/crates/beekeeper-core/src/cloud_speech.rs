@@ -7,6 +7,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::actions::FetchError;
+use crate::apps::{InstalledApp, site_names};
+use crate::commands::{self, Context};
+use crate::llm::Provider;
 use crate::speech::WHISPER_SAMPLE_RATE;
 use crate::text::js_trim;
 
@@ -38,6 +41,106 @@ const TOKEN_TIMEOUT: Duration = Duration::from_secs(10);
 /// The most that is read of an answer with audio, far more than the longest reply's, and of one with words.
 const MOST_AUDIO: u64 = 32 * 1024 * 1024;
 const MOST_WORDS: u64 = 64 * 1024;
+
+/// Groq's address: its key also hears (Whisper large v3 turbo), far better than the streaming model on this PC.
+const GROQ: &str = "https://api.groq.com/";
+const GROQ_EARS: &str = "whisper-large-v3-turbo";
+/// A later answer than this is no better than this PC's words.
+const GROQ_TIMEOUT: Duration = Duration::from_secs(3);
+/// What Whisper is told it hears, so that it keeps to these languages and their scripts.
+const GROQ_PROMPT: &str =
+    "A request to Beekeeper, a voice assistant, in English, Hindi or Hinglish.";
+const BOUNDARY: &str = "beekeeper-voice-7d1f4c90a2b85e36";
+/// The slots that carry words of his own: a search, a name, a note.
+const OWN_WORDS: [&str; 8] = [
+    "query", "text", "word", "place", "name", "body", "label", "request",
+];
+
+/// Whether words that were streamed are worth a larger recogniser's ears: no command, or one that carries words of his
+/// own, which the streaming model mishears ("search for Taj Mahal" was heard as "dashboard"). An app or site whose name
+/// the hot words know is taken as heard.
+pub fn worth_hearing_again(words: &str, context: &Context, apps: &[InstalledApp]) -> bool {
+    let Some(intent) = commands::parse(words, context) else {
+        return true;
+    };
+    let known = |name: &str| {
+        apps.iter().any(|app| app.name.eq_ignore_ascii_case(name))
+            || site_names().any(|site| site.eq_ignore_ascii_case(name))
+    };
+    OWN_WORDS
+        .iter()
+        .filter_map(|slot| intent.slots[*slot].as_str())
+        .any(|value| {
+            !(value.is_empty() || matches!(intent.id, "open-app" | "close-app") && known(value))
+        })
+}
+
+/// The provider that hears: Groq's among these (the models for words, which "Keep questions on this PC" and the
+/// preference "off" leave out).
+pub fn groq_ears(providers: &[Provider]) -> Option<&Provider> {
+    providers
+        .iter()
+        .find(|provider| provider.base_url.starts_with(GROQ) && provider.key.is_some())
+}
+
+/// What Groq's Whisper makes of a recording at 16 kHz, in the language of the settings ("en", "hi" or any other, for it
+/// to tell).
+pub fn groq_hear(
+    send: Sends,
+    provider: &Provider,
+    samples: &[f32],
+    language: &str,
+) -> Result<String, String> {
+    let mut body = Vec::new();
+    let mut fields = vec![
+        ("model", GROQ_EARS),
+        ("response_format", "json"),
+        ("temperature", "0"),
+        ("prompt", GROQ_PROMPT),
+    ];
+    if matches!(language, "en" | "hi") {
+        fields.push(("language", language));
+    }
+    for (name, value) in fields {
+        body.extend(
+            format!(
+                "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+            )
+            .into_bytes(),
+        );
+    }
+    body.extend(
+        format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"said.wav\"\r\n\
+             Content-Type: audio/wav\r\n\r\n"
+        )
+        .into_bytes(),
+    );
+    body.extend(wav(samples));
+    body.extend(format!("\r\n--{BOUNDARY}--\r\n").into_bytes());
+    let key = provider.key.as_deref().unwrap_or_default();
+    let request = CloudRequest {
+        url: format!("{}/audio/transcriptions", provider.base_url),
+        headers: vec![
+            ("authorization", format!("Bearer {key}")),
+            (
+                "content-type",
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            ),
+        ],
+        body,
+        timeout: GROQ_TIMEOUT,
+        most: MOST_WORDS,
+    };
+    match send(&request) {
+        Ok((200..=299, answer)) => serde_json::from_slice::<Value>(&answer)
+            .ok()
+            .and_then(|answer| Some(answer["text"].as_str()?.trim().to_string()))
+            .ok_or_else(|| "Groq's answer could not be read.".to_string()),
+        Ok((status, _)) => Err(format!("Groq answered with HTTP {status}.")),
+        Err(error) => Err(format!("Groq could not be reached: {error:?}.")),
+    }
+}
 
 /// A request to a cloud service. Not `Debug`: its headers hold the user's key.
 pub struct CloudRequest {

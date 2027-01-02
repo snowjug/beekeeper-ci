@@ -33,9 +33,27 @@ pub(super) fn history(slots: &Value, run: &Run) -> Option<Outcome> {
         "recopy" => Some(recopy(clips, number, run)),
         "delete" => Some(delete(clips, number, run)),
         "clear" => Some(clear(clips, run)),
+        "restore" => Some(restore(clips, run)),
         // Nothing is pinned: the notch's history lasts no longer than Beekeeper runs.
         _ => None,
     }
+}
+
+/// Undoes the panel's "clear all" for as long as its drop-down does.
+fn restore(clips: &Clips, run: &Run) -> Outcome {
+    let back = clips.restore(run.context.now);
+    if back == 0 {
+        return nothing_to_restore(run);
+    }
+    let title = format!("Brought back {}", count(back as u64, "copied item"));
+    let card = run.status("success", "copy", &title, None);
+    run.reply(card, format!("{title}."), 4000)
+}
+
+pub(super) fn nothing_to_restore(run: &Run) -> Outcome {
+    let title = "Nothing to bring back to the clipboard history";
+    let card = run.status("neutral", "info", title, None);
+    run.reply(card, format!("{title}."), 5000)
 }
 
 fn paused(run: &Run) -> Outcome {

@@ -107,6 +107,25 @@ export function ListeningGroup() {
           onCommit={(phrase) => setVoice('wakePhrase', phrase)}
         />
       </SettingRow>
+      {inNativeApp() ? (
+        <>
+          <ToggleRow
+            label={
+              'Also wake on \u201cHey Jarvis\u201d, \u201cHey Bee\u201d and \u201cWake up\u201d'
+            }
+            checked={voice.wakeExtras}
+            disabled={!voice.wakeWord}
+            onChange={(on) => setVoice('wakeExtras', on)}
+          />
+          <ToggleRow
+            label={'Also wake on just \u201cBee\u201d'}
+            description="It may wake by mistake more often."
+            checked={voice.wakeBee}
+            disabled={!voice.wakeWord}
+            onChange={(on) => setVoice('wakeBee', on)}
+          />
+        </>
+      ) : null}
       {/* The Rust app does not watch the battery. */}
       {inNativeApp() ? null : (
         <ToggleRow
@@ -125,7 +144,7 @@ export function ListeningGroup() {
         }
         more={
           bargeInAvailable(voice)
-            ? 'In a voice conversation, start talking while Beekeeper speaks to cut its answer. The microphone stays open while it speaks, so use headphones if you can: speakers can make it hear itself.'
+            ? `In a voice conversation, start talking while Beekeeper speaks to cut its answer. The microphone stays open while it speaks, so use headphones if you can: speakers can make it hear itself.${inNativeApp() ? ' A conversation that the wake word starts can always be interrupted.' : ''}`
             : 'In a voice conversation, start talking while Beekeeper speaks to cut its answer. It works only with the natural voice: choose it under Assistant voice.'
         }
         // With another voice the switch does nothing, so it is shown off, whatever it was set to under the natural voice.

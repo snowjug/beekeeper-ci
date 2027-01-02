@@ -11,8 +11,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::download::{
-    self, ATTEMPTS, BACKOFF, Failure, Meter, Progress, Run, Transport, Wanted, due, length, lock,
-    part_of, remove_file, remove_folder,
+    self, ATTEMPTS, BACKOFF, Failure, Meter, Progress, Run, STALL, Transport, Wanted, due, length,
+    lock, part_of, remove_file, remove_folder,
 };
 
 #[derive(Debug, Clone, Deserialize)]
@@ -59,6 +59,8 @@ pub struct ModelDownload {
     rejected: Mutex<Vec<PathBuf>>,
     /// The wait before a retry.
     pub backoff: Duration,
+    /// A try ends when hardly anything comes for this long.
+    pub stall: Duration,
 }
 
 /// The latest download.
@@ -92,6 +94,7 @@ impl ModelDownload {
             state: Mutex::default(),
             rejected: Mutex::default(),
             backoff: BACKOFF,
+            stall: STALL,
         }
     }
 
@@ -233,6 +236,7 @@ impl ModelDownload {
             sha256: &self.model.sha256,
             patient: true,
             backoff: self.backoff,
+            stall: self.stall,
         };
         download::fetch(
             self.transport.as_ref(),

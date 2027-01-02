@@ -48,7 +48,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WDA_EXCLUDEFROMCAPTURE, WINDOW_STYLE, WM_CANCELMODE, WM_CLOSE, WM_DISPLAYCHANGE, WM_KEYDOWN,
     WM_LBUTTONDOWN, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_MAXIMIZE, WS_OVERLAPPEDWINDOW, WS_POPUP,
-    WS_VISIBLE, WindowFromPoint,
+    WS_THICKFRAME, WS_VISIBLE, WindowFromPoint,
 };
 use windows::core::{PCWSTR, w};
 
@@ -660,6 +660,8 @@ fn beside_the_original(original: &Path, report: &mut Report) {
     settings(&notch, |c| c.capturable = true);
     wait(20, |v| v.vetro != 0 && v.area.2 > v.area.0);
     let at = pill();
+    // Behind both, a black window that never changes: the live glass redraws whenever what is behind it does
+    let behind = plain_window(0, WS_POPUP | WS_VISIBLE, at.0 - 500, 0, 1000, 300);
     point(away());
     pause(8000);
     // Both idle with only the clock on the pill: their figures cannot be fed, so ours are not either
@@ -690,6 +692,9 @@ fn beside_the_original(original: &Path, report: &mut Report) {
             .spawn()
     });
     let Ok(mut child) = child else {
+        if let Some(window) = behind {
+            destroy(window);
+        }
         return report.unseen("B3", "the original could not be started");
     };
     point(away());
@@ -699,6 +704,9 @@ fn beside_the_original(original: &Path, report: &mut Report) {
     let _ = child.kill();
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&folder);
+    if let Some(window) = behind {
+        destroy(window);
+    }
 
     let (Some(ours_idle), Some(theirs_idle), Some(ours_open), Some(theirs_open)) =
         (ours_idle, theirs_idle, ours_open, theirs_open)
@@ -809,6 +817,8 @@ fn drive(notch: &super::Notch, registro: &Registro, report: &mut Report) {
         }
         None => report.unseen("G17", "no maximized window could be made here"),
     }
+    over_a_dark_editor(notch, report);
+    listening_glass(notch, report);
     live_glass(notch, report);
     menu(report);
     display_change(report);
@@ -859,6 +869,129 @@ fn drive(notch: &super::Notch, registro: &Registro, report: &mut Report) {
         opened,
     );
     leave();
+    settings(notch, |_| {});
+}
+
+/// An editor that draws its own title bar, maximised over the whole screen (as with the taskbar hidden) and dark: the
+/// notch stays, and a screenshot shows it.
+fn over_a_dark_editor(notch: &super::Notch, report: &mut Report) {
+    let style = WS_POPUP | WS_THICKFRAME | WS_MAXIMIZE | WS_VISIBLE;
+    let Some(editor) = plain_window(0x001e_1e1e, style, 0, 0, 800, 600).and_then(in_front) else {
+        return report.unseen("B10", "no window could be put in front here");
+    };
+    settings(notch, |c| c.capturable = true);
+    leave();
+    pause(1500);
+    let v = look();
+    let (l, t, r, b) = v.area;
+    // Its clock and readings stand out of the dark
+    let bright = grab(l, t, r - l, b - t).map_or(0, |p| {
+        p.as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[..3].iter().all(|&c| c > 150))
+            .count()
+    });
+    report.check(
+        "B10",
+        &format!(
+            "over a dark editor maximised over the whole screen the resting pill shows in a screenshot \
+             ({bright} bright pixels, hidden {})",
+            v.nascosto
+        ),
+        !v.nascosto && !v.aperto && bright > 40,
+    );
+    destroy(editor);
+    settings(notch, |_| {});
+    leave();
+}
+
+/// "Hey Beekeeper": the screen's sides turn to glass that shows what is behind them, live. It is there at once, takes
+/// no clicks and no keyboard, is left out of captures, stays while the answer is said and then fades away.
+fn listening_glass(notch: &super::Notch, report: &mut Report) {
+    let find = || unsafe { FindWindowW(w!("BeekeeperRim"), PCWSTR::null()) }.ok();
+    let shows = || find().filter(|&h| unsafe { IsWindowVisible(h) }.as_bool());
+    let speaking = |state| {
+        notch.voice(crate::view::Voice {
+            state,
+            ..Default::default()
+        });
+    };
+    let (w, h) = screen();
+    // What the glass sees against the middle of the left side, as red, green and blue
+    let left = || {
+        let behind = super::blocca(&notch.shared.data).backdrop.rim.clone()?;
+        let [top, bottom, sides, _] = behind.spec.strips();
+        let from = (top[2] * top[3] + bottom[2] * bottom[3]) as usize * 4;
+        let at = from + ((h as u32 / 2 - sides[1]) * sides[2] + 10) as usize * 4;
+        let p = behind.pixels.get(at..at + 3)?;
+        Some([p[2], p[1], p[0]])
+    };
+    let block = |colour| {
+        let window = plain_window(colour, WS_POPUP | WS_VISIBLE, 0, h / 4, 40, h / 2);
+        if let Some(window) = window {
+            raise(window);
+        }
+        window
+    };
+    settings(notch, |c| c.live_glass = true);
+    let red = block(0x0000_00FF);
+    let front = unsafe { GetForegroundWindow() };
+    speaking(crate::view::VoiceState::Listening);
+    let began = Instant::now();
+    notch.rim(true);
+    let shown = until(3, || shows().is_some());
+    let took = began.elapsed().as_millis();
+    let seen_red = until(3, || {
+        left().is_some_and(|[r, g, b]| r > 200 && g < 60 && b < 60)
+    });
+    let mut area = RECT::default();
+    let covers = shows().is_some_and(|glass| {
+        unsafe { GetWindowRect(glass, &mut area) }.is_ok()
+            && (area.left, area.top, area.right, area.bottom) == (0, 0, w, h)
+    });
+    let through =
+        unsafe { WindowFromPoint(POINT { x: 2, y: h / 2 }) } != find().unwrap_or_default();
+    let focus = unsafe { GetForegroundWindow() } == front;
+    let hidden = find().is_some_and(|glass| excluded(glass.0 as isize));
+    report.check(
+        "B18",
+        &format!(
+            "the screen's sides turn to glass {took} ms after it is asked (covers {covers}, clicks pass {through}, \
+             keyboard kept {focus}, left out of captures {hidden})"
+        ),
+        shown && took < 100 && covers && through && focus && hidden,
+    );
+    if let Some(red) = red {
+        destroy(red);
+    }
+    let green = block(0x0000_FF00);
+    let seen_green = until(3, || {
+        left().is_some_and(|[r, g, b]| g > 200 && r < 60 && b < 60)
+    });
+    report.check(
+        "B18",
+        &format!("the glass there shows what is behind it, live (red {seen_red}, then green {seen_green})"),
+        seen_red && seen_green,
+    );
+    // The answer is spoken: the glass stays while it is said, though the listening is over
+    speaking(crate::view::VoiceState::Speaking);
+    notch.rim(false);
+    pause(1200);
+    let held = shows().is_some();
+    speaking(crate::view::VoiceState::Idle);
+    let gone = until(3, || shows().is_none());
+    pause(800);
+    report.check(
+        "B18",
+        &format!(
+            "it stays while the answer is spoken ({held}) and fades away once it is said ({gone})"
+        ),
+        held && gone,
+    );
+    if let Some(green) = green {
+        destroy(green);
+    }
     settings(notch, |_| {});
 }
 
@@ -1437,7 +1570,9 @@ fn drop_downs(notch: &super::Notch, registro: &Registro, report: &mut Report) {
             let back = wait(6, |v| v.has(HitId::Avviso));
             report.check(
                 "G157",
-                "a volume bar passes in front of a drop-down, which then comes back",
+                &format!(
+                    "a volume bar passes in front of a drop-down, which then comes back (passed {passed}, back {back})"
+                ),
                 passed && back,
             );
         }
@@ -1655,10 +1790,34 @@ fn bubble_clicks(notch: &super::Notch, registro: &Registro, report: &mut Report)
     notch.notifications(Vec::new());
     closed();
 
+    // More than fit beside the pill: the last bubble says how many more, and opens the list
+    settings(notch, |c| {
+        (c.pages.agents, c.bubbles.agents) = (true, true);
+    });
+    notch.agents(
+        ["a", "b", "c", "d", "e", "f"]
+            .map(|id| agent(id, view::AgentState::Working, None))
+            .into(),
+    );
+    let more = wait(8, |v| !v.aperto && v.has(HitId::BOLLE[1]));
+    pause(900);
+    let last = HitId::BOLLE.into_iter().rev().find_map(zone);
+    if let Some(at) = last.filter(|_| more) {
+        point(at);
+        pause(100);
+        click();
+    }
+    if !wait(4, |v| v.aperto && v.notices) {
+        wrong.push("the +N one");
+    }
+    notch.agents(Vec::new());
+    settings(notch, |_| {});
+    closed();
+
     report.check(
         "G113",
         &format!(
-            "the timer's, the shelf's and the notifications' bubbles go to them (wrong: {wrong:?}{then})"
+            "the timer's, the shelf's, the notifications' and the +N bubbles go to them (wrong: {wrong:?}{then})"
         ),
         wrong.is_empty(),
     );
@@ -1741,6 +1900,13 @@ fn step_aside(notch: &super::Notch, report: &mut Report) {
         wait(4, |v| !v.nascosto && v.has(HitId::Avviso)),
     );
     wait(10, |v| v.nascosto);
+    point((screen().0 / 2, 0));
+    pause(300);
+    click();
+    pause(1200);
+    report.check("G205", "a click there does not call it", look().nascosto);
+    leave();
+    pause(400);
     point((screen().0 / 2, 0));
     report.check(
         "G205",
@@ -1876,10 +2042,13 @@ fn lists(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     leave();
     point(pill());
     let again = wait(4, |v| v.aperto);
+    let list = look().notices;
     report.check(
         "A24",
-        "collapsing closes the list: opened again, the panel shows its tabs",
-        again && !look().notices,
+        &format!(
+            "collapsing closes the list: opened again, the panel shows its tabs (opened {again}, list {list})"
+        ),
+        again && !list,
     );
     leave();
 }

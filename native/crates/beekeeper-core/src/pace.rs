@@ -9,6 +9,8 @@ use crate::apps::{InstalledApp, known_site, query_variants};
 pub enum Pace {
     /// Complete, harmless and nothing more to say: the moment the speaker stops.
     Now,
+    /// A web search: its page is to load within half a second of the last word (the owner, 2 January).
+    Search,
     /// Complete, but more may follow.
     Soon,
     /// Open text, or an action that can't be taken back.
@@ -22,6 +24,7 @@ impl Pace {
     pub fn quiet_ms(self) -> u32 {
         match self {
             Pace::Now => 100,
+            Pace::Search => 250,
             Pace::Soon => 300,
             Pace::Later => 700,
             Pace::Unfinished => 1200,
@@ -32,12 +35,18 @@ impl Pace {
     pub fn standing_ms(self) -> u32 {
         match self {
             Pace::Now => 700,
+            Pace::Search => 1000,
             Pace::Soon => 1200,
             Pace::Later => 2000,
             Pace::Unfinished => 3000,
         }
     }
 }
+
+/// Words after which a search goes on: "the best … laptop", "the nearest … pharmacy".
+const SEARCH_GOES_ON: &[&str] = &[
+    "best", "cheapest", "how", "latest", "nearest", "top", "what", "which",
+];
 
 /// Words after which a request goes on.
 #[rustfmt::skip]
@@ -94,6 +103,7 @@ pub fn pace(text: &str, id: Option<&str>, slots: &serde_json::Value) -> Pace {
         // "on youtube", "in brave": where a search goes is said last.
         "youtube" if ends_with_place(&words) => Pace::Soon,
         "youtube" => Pace::Later,
+        "web-search" if !SEARCH_GOES_ON.contains(last) => Pace::Search,
         id if LATER.contains(&id) => Pace::Later,
         _ => Pace::Soon,
     }

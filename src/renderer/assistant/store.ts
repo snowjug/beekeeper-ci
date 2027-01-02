@@ -280,7 +280,7 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
   appendAnswer: (cardId, delta) =>
     set((state) => ({
       cards: state.cards.map((card) =>
-        card.id === cardId && card.kind === 'answer'
+        card.id === cardId && card.kind === 'answer' && card.streaming
           ? { ...card, markdown: card.markdown + delta }
           : card,
       ),

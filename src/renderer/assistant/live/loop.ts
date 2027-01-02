@@ -8,6 +8,7 @@
 import type { LiveEndReason, LiveErrorKind, LiveEvent, LiveUnavailable } from '@shared/ai/live';
 import { LIVE_SAMPLE_RATE } from '@shared/ai/live';
 import type { Bridge } from '@shared/ipc/bridge';
+import type { SubmitResult } from '@shared/ipc/types';
 import { EndpointDetector } from '@renderer/lib/voice/vad';
 import type { MicSession, OpenMicOptions } from '@renderer/lib/voice/mic';
 import {
@@ -42,6 +43,10 @@ export interface LiveLoopHandlers {
   onState: (state: 'connecting' | 'on' | 'off', host: string | null) => void;
   /** The words of an answer, whole: data, shown as text. */
   onWords: (text: string) => void;
+  /** What the user was heard to say, once their turn is over. */
+  onHeard?: (text: string) => void;
+  /** What the conversation did on this PC. */
+  onResult?: (result: SubmitResult) => void;
   /** An answer is heard now, or no more. */
   onSpeaking: (speaking: boolean) => void;
   /** The loudness of the microphone, 0..1. */
@@ -67,7 +72,8 @@ export interface LiveLoopDeps {
 
 export interface LiveLoop {
   active(): boolean;
-  start(deviceId: string): Promise<LiveStartOutcome>;
+  /** `first`: what the user asked before it began, which is its first turn. */
+  start(deviceId: string, first?: string): Promise<LiveStartOutcome>;
   stop(): void;
   dispose(): void;
 }
@@ -239,6 +245,12 @@ export function createLiveLoop(deps: LiveLoopDeps, handlers: LiveLoopHandlers): 
       case 'words':
         handlers.onWords(event.text);
         return;
+      case 'heard':
+        handlers.onHeard?.(event.text);
+        return;
+      case 'cards':
+        handlers.onResult?.(event.result);
+        return;
       case 'error':
         lastError = event.kind;
         return;
@@ -266,7 +278,7 @@ export function createLiveLoop(deps: LiveLoopDeps, handlers: LiveLoopHandlers): 
   return {
     active: () => state !== 'off',
 
-    async start(deviceId) {
+    async start(deviceId, first) {
       if (state !== 'off') return { ok: false, reason: 'stopped', kind: null };
       epoch += 1;
       const mine = epoch;
@@ -275,7 +287,7 @@ export function createLiveLoop(deps: LiveLoopDeps, handlers: LiveLoopHandlers): 
       early = [];
       handlers.onState('connecting', null);
       const result = await bridge
-        .invoke('live:start')
+        .invoke('live:start', first === undefined ? {} : { first })
         .catch(() => ({ ok: false, reason: 'failed', kind: 'network' }) as const);
       if (epoch !== mine) {
         if (result.ok) quietly(bridge.invoke('live:stop', { session: result.session }));

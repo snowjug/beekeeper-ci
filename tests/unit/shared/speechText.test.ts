@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   cleanForSpeech,
   detectLanguage,
+  sentenceFeed,
   speechChunks,
   splitScriptRuns,
   splitSentences,
@@ -196,6 +197,40 @@ describe('spokenAnswer', () => {
     );
     expect(spokenAnswer('Use this.\n\n    rm -rf x\n\nThen wait.')).toBe('Use this. Then wait.');
     expect(spokenAnswer('Use this.\n```sh\nrm -rf x')).toBe('Use this.');
+  });
+});
+
+describe('sentenceFeed', () => {
+  it('gives each sentence once it is whole, and the rest when the answer ends', () => {
+    const feed = sentenceFeed();
+    expect(feed('Kerala', false)).toBeNull();
+    expect(feed('Kerala is in the south. Its capit', false)).toBe('Kerala is in the south.');
+    expect(feed('Kerala is in the south. Its capital is Thiruvananthapuram.', false)).toBeNull();
+    expect(feed('Kerala is in the south. Its capital is Thiruvananthapuram. It has', false)).toBe(
+      'Its capital is Thiruvananthapuram.',
+    );
+    expect(
+      feed('Kerala is in the south. Its capital is Thiruvananthapuram. It has hills', true),
+    ).toBe('It has hills');
+    expect(
+      feed('Kerala is in the south. Its capital is Thiruvananthapuram. It has hills', true),
+    ).toBeNull();
+  });
+
+  it('takes the lines of a list one by one, but not a number alone, and waits out code', () => {
+    const feed = sentenceFeed();
+    expect(feed('Steps:\n1. Open it', false)).toBe('Steps:');
+    expect(feed('Steps:\n1. Open it\n2. ', false)).toBe('Open it.');
+    expect(feed('Steps:\n1. Open it\n2. Run this:\n```sh\nrm x\n', false)).toBe('Run this:');
+    expect(feed('Steps:\n1. Open it\n2. Run this:\n```sh\nrm x\n```\nDone.', true)).toBe('Done.');
+  });
+
+  it('says no more than the limit of one answer', () => {
+    const feed = sentenceFeed(30);
+    expect(feed('A first sentence here. A second sentence here. ', false)).toBe(
+      'A first sentence here.',
+    );
+    expect(feed('A first sentence here. A second sentence here. A third. ', false)).toBeNull();
   });
 });
 

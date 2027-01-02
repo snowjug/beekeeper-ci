@@ -281,6 +281,11 @@ impl Recorded {
         let taken = std::mem::take(self);
         (!taken.clipped).then(|| to_16k(&taken.samples, rate))
     }
+
+    /// The audio so far at 16 kHz, the utterance going on.
+    pub fn so_far(&self, rate: u32) -> Option<Vec<f32>> {
+        (!self.clipped).then(|| to_16k(&self.samples, rate))
+    }
 }
 
 fn rms(samples: &[f32]) -> f32 {
@@ -289,7 +294,7 @@ fn rms(samples: &[f32]) -> f32 {
 }
 
 /// Whether two readings have the same words, whatever their case and punctuation.
-fn same_words(a: &str, b: &str) -> bool {
+pub fn same_words(a: &str, b: &str) -> bool {
     words_of(a) == words_of(b)
 }
 
@@ -757,7 +762,8 @@ impl<R: Streaming> Listening<R> {
         let flushed = soft.then(|| self.words.clone());
         // A command that cannot be taken back, or takes open text, only ever goes on.
         let (judged, pace, command) = &self.judged;
-        let only_goes_on = *command && *pace == Pace::Later && *judged == self.words;
+        let only_goes_on =
+            *command && matches!(pace, Pace::Later | Pace::Search) && *judged == self.words;
         if soft {
             self.reread(rate, events);
         }
