@@ -57,7 +57,7 @@ fn a_spoken_search_acts_almost_as_soon_as_the_speaker_stops() {
     for text in [
         "search for cats",
         "google banana bread recipe",
-        "look up the weather in pune",
+        "look up electron docs",
     ] {
         assert_eq!(paced(text), Pace::Search, "{text}");
     }

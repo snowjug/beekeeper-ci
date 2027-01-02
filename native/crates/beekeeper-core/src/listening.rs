@@ -82,6 +82,8 @@ const LONG_MS: u32 = 5000;
 const LONG_QUIET_MS: u32 = 1000;
 const PHRASE_QUIET_MS: u32 = 500;
 const NO_SPEECH_MS: u32 = 8000;
+/// With nothing made of what was said by then, the listening still waits for a pause this long.
+const NO_SPEECH_PAUSE_MS: u32 = 700;
 const LONGEST_MS: u32 = 15_000;
 const LONGEST_HELD_MS: u32 = 60_000;
 
@@ -877,7 +879,7 @@ impl<R: Streaming> Listening<R> {
                 let quiet_enough = self.flushed && quiet >= needed;
                 // Nobody spoke, or nothing was made of it, for as long as one waits to start.
                 let unheard = (!self.voice.spoke || self.words.is_empty())
-                    && quiet > 0
+                    && quiet >= NO_SPEECH_PAUSE_MS
                     && self.elapsed_ms >= NO_SPEECH_MS;
                 // A soft sound may be a quiet word: the end waits until it stops, and it is read then. Words that nothing
                 // more can follow are not held for it, only read again with it.

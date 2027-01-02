@@ -96,6 +96,15 @@ pub(crate) fn with_machine<T>(
     result
 }
 
+/// A live conversation's call (`actions::live_call`), which ends the request before it.
+pub(crate) fn live_call(app: &AppHandle, input: &Value) -> Result<Value, String> {
+    let _running = guardian_page::running(app);
+    let ticket = app.state::<Desk>().stops.request();
+    with_machine(app, &ticket, |machine| {
+        actions::live_call(input, &app.state::<Shell>().settings(), machine)
+    })
+}
+
 /// Gets what words still being said will need (`actions::prepare`), on a thread of its own: the listening goes on. Its
 /// ticket ends with Esc, "stop" or the listening, and nothing that runs is ended for it.
 pub fn prepare(app: &AppHandle, words: String, ticket: Ticket) {

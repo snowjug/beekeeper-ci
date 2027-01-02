@@ -133,6 +133,8 @@ export interface SubmitResult {
   autoCloseMs?: number;
   pin?: boolean;
   closeNow?: boolean;
+  /** With `closeNow`: the bar only gets out of the way of what was opened, and a conversation that stays goes on. */
+  aside?: boolean;
   /** Nothing was asked of a model: a live conversation is to take the words. */
   live?: boolean;
 }

@@ -236,6 +236,7 @@ pub(super) fn one_by_one(
         all.keeps_here |= done.keeps_here;
         all.auto_close_ms = done.auto_close_ms;
         all.close_now = done.close_now;
+        all.aside = done.aside;
         if question.is_none() && asks(done.context.as_ref()) {
             question = Some((at, done.context.clone()));
         }
@@ -422,6 +423,7 @@ pub(super) fn search_then_step(text: &str, compound: &Compound, run: &Run) -> Ou
         pin: found.pin || done.pin,
         auto_close_ms: done.auto_close_ms,
         close_now: done.close_now,
+        aside: done.aside,
         context: done.context,
         keeps_here: found.keeps_here || done.keeps_here,
     }

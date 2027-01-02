@@ -5,7 +5,7 @@ use beekeeper_core::llm::Provider;
 use serde_json::{Value, json};
 
 #[test]
-fn the_setup_names_the_model_his_accent_and_both_tools() {
+fn the_setup_names_the_model_his_accent_and_the_tools() {
     let setup: Value =
         serde_json::from_str(&live::setup("hi", "Friday 10:00", Some("h1"))).unwrap();
     let setup = &setup["setup"];
@@ -15,11 +15,17 @@ fn the_setup_names_the_model_his_accent_and_both_tools() {
         "hi-IN"
     );
     assert_eq!(setup["sessionResumption"]["handle"], "h1");
-    let tools = &setup["tools"][0]["functionDeclarations"];
-    assert_eq!(
-        [&tools[0]["name"], &tools[1]["name"]],
-        [live::DO, live::END]
-    );
+    let tools = setup["tools"][0]["functionDeclarations"]
+        .as_array()
+        .unwrap();
+    let named = |name: &str| tools.iter().find(|tool| tool["name"] == name).unwrap();
+    // Gemini takes types in capitals and no object without properties.
+    let volume = &named("volume")["parameters"];
+    assert_eq!(volume["type"], "OBJECT");
+    assert_eq!(volume["properties"]["level"]["type"], "NUMBER");
+    assert!(named("lock_pc").get("parameters").is_none());
+    assert_eq!(tools.last().unwrap()["name"], live::END);
+    assert_eq!(setup["tools"][1], json!({ "googleSearch": {} }));
     let first: Value = serde_json::from_str(&live::setup("auto", "x", None)).unwrap();
     assert_eq!(first["setup"]["sessionResumption"], json!({}));
     assert_eq!(
@@ -45,17 +51,21 @@ fn each_part_of_a_message_is_read_in_order() {
             Said::TurnDone,
         ]
     );
-    let calls = json!({ "toolCall": { "functionCalls": [{ "id": "1", "name": "do_on_pc", "args": { "request": "open notepad" } }] } });
+    let calls = json!({ "toolCall": { "functionCalls": [{ "id": "1", "name": "open_app", "args": { "name": "notepad" } }] } });
     assert_eq!(
         live::read(&calls.to_string()),
         [Said::Call {
             id: "1".into(),
-            name: live::DO.into(),
-            args: json!({ "request": "open notepad" }),
+            name: "open_app".into(),
+            args: json!({ "name": "notepad" }),
         }]
     );
     for (message, said) in [
         (json!({ "setupComplete": {} }), Said::Ready),
+        (
+            json!({ "serverContent": { "groundingMetadata": { "webSearchQueries": ["x"] } } }),
+            Said::Grounded,
+        ),
         (
             json!({ "serverContent": { "interrupted": true } }),
             Said::Interrupted,

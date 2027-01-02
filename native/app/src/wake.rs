@@ -23,6 +23,7 @@ use crate::listen;
 use crate::onboarding::ONBOARDING;
 use crate::preferences::SETTINGS;
 use crate::shell::{self, Shell};
+use crate::watch;
 
 /// How long after the microphone failed it is asked for again.
 const RETRY: Duration = Duration::from_secs(10);
@@ -284,8 +285,9 @@ pub fn load_for_preview(app: &AppHandle) {
 
 fn listen(app: &AppHandle, phrase: &str, also: &[&'static str], stop: &Arc<AtomicBool>) {
     // While the bar is open its page has the microphone (and a dictation has it too), and what is said there is not a
-    // wake word.
-    let paused = || shell::visible(app) || app.state::<dictation::State>().paused();
+    // wake word; nor is anything said to a locked PC.
+    let paused =
+        || shell::visible(app) || app.state::<dictation::State>().paused() || watch::locked();
     keep_listening(
         || model_of(app),
         WakeWords { phrase, also },

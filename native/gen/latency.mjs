@@ -170,12 +170,15 @@ const PAGE_BUDGET = 500;
  */
 export function searches(all, speechEndMs, pages) {
   return barRequests(all).map((request, i) => {
-    const { speechToAction } = measures(request, speechEndMs);
+    const { speechToAction, endOfSpeech, recognition, action } = measures(request, speechEndMs);
     const page =
       Number.isFinite(pages[i]) && request.listening !== undefined
         ? pages[i] - request.listening - speechEndMs
         : null;
-    return `search ${i + 1}: last word to action ${cell(speechToAction)} ms, to Google's page ${cell(page)} ms (budget ${PAGE_BUDGET})`;
+    // What the time to the action was spent on, and how the listener ended the request.
+    const ended = Object.keys(request).find((stage) => stage.startsWith('ended-'));
+    const spent = `silence waited ${cell(endOfSpeech)}, recognition ${cell(recognition)}, action ${cell(action)}`;
+    return `search ${i + 1}: last word to action ${cell(speechToAction)} ms (${spent}${ended ? `, ${ended}` : ''}), to Google's page ${cell(page)} ms (budget ${PAGE_BUDGET})`;
   });
 }
 

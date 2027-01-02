@@ -595,6 +595,22 @@ fn words_without_speech_are_nothing_after_eight_seconds() {
 }
 
 #[test]
+fn words_that_begin_as_the_wait_runs_out_are_not_cut_off() {
+    let mut listening = listening(Mode::Command, &[]);
+    let mut clock = 0;
+    assert!(feed(&mut listening, false, 7800, &mut clock).is_empty());
+    assert!(feed(&mut listening, true, 300, &mut clock).is_empty());
+    // A breath between two words is no end.
+    let breath = feed(&mut listening, false, 500, &mut clock);
+    assert!(
+        breath.iter().all(|(_, event)| *event != Event::Nothing),
+        "{breath:?}"
+    );
+    let end = feed(&mut listening, false, 300, &mut clock);
+    assert_eq!(end.last().map(|(_, event)| event), Some(&Event::Nothing));
+}
+
+#[test]
 fn a_room_that_never_goes_quiet_still_ends_the_listening() {
     let mut listening = listening(Mode::Command, &[]);
     let mut events = Vec::new();
