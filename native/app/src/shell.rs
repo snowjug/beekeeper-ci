@@ -1406,7 +1406,9 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         show: notch_items.as_ref().map(|(show, ..)| show.clone()),
         updates: newer,
     });
-    let mut tray = TrayIconBuilder::new()
+    // Not the default window icon: Tauri takes the largest frame of icon.ico for it, whose detail is lost at tray size.
+    let tray = TrayIconBuilder::new()
+        .icon(tauri::include_image!("../../assets/icons/icon-32.png"))
         .tooltip("Beekeeper")
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -1445,9 +1447,6 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
                 toggle(tray.app_handle(), "tray");
             }
         });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
     tray.build(app)?;
     Ok(())
 }

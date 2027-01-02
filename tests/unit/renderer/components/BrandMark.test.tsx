@@ -4,20 +4,25 @@ import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { BrandMark } from '@renderer/components/BrandMark';
 
+const sourceAt = (size: number): string => {
+  const { container } = render(<BrandMark size={size} />);
+  return decodeURIComponent(container.querySelector('img')?.getAttribute('src') ?? '');
+};
+
 const widthOf = (url: string): number =>
   readFileSync(join(process.cwd(), url.replace(/^\//, ''))).readUInt32BE(16);
 
-describe('the logo in a title bar', () => {
-  it.each([1, 1.25, 1.5, 2, 2.5, 3, 3.5])(
-    'has as many pixels as a display at %sx shows (c-adv 145301 F3)',
-    (scale) => {
-      const { container } = render(<BrandMark size={18} />);
-      const candidates = (container.querySelector('img')?.getAttribute('srcset') ?? '')
-        .split(', ')
-        .map((candidate) => candidate.split(' '))
-        .map(([url = '', x = '']) => ({ url, density: Number.parseFloat(x) }));
-      const chosen = candidates.find((candidate) => candidate.density >= scale);
-      expect(widthOf(chosen?.url ?? '')).toBeGreaterThanOrEqual(18 * scale);
-    },
-  );
+// The small mark is inlined as a data URL; its title tells it apart.
+const SMALL_MARK = 'Beekeeper (16-32 px)';
+
+describe('the logo', () => {
+  it.each([18, 32])('is the small mark at %s px, a vector that is sharp at any scale', (size) => {
+    expect(sourceAt(size)).toContain(SMALL_MARK);
+  });
+
+  it('is the full mark where it is shown large, with pixels enough for a 350 % display', () => {
+    const source = sourceAt(72);
+    expect(source).not.toContain(SMALL_MARK);
+    expect(widthOf(source)).toBeGreaterThanOrEqual(72 * 3.5);
+  });
 });
