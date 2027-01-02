@@ -254,7 +254,11 @@ fn every_button_and_page_of_the_panel_has_words_in_english_hindi_and_hinglish() 
             action("previous"),
         ),
         (
-            ["skip to 1:30", "गाना 1:30 पर ले जाओ", "gaana 1:30 pe le jao"],
+            [
+                "skip to 1:30",
+                "गाना 1:30 पर ले जाओ",
+                "gaane ko 1:30 pe le jao",
+            ],
             "song",
             action("seek"),
         ),
@@ -268,7 +272,11 @@ fn every_button_and_page_of_the_panel_has_words_in_english_hindi_and_hinglish() 
             action("seek"),
         ),
         (
-            ["restart the song", "गाना शुरू से चलाओ", "gaana shuru se bajao"],
+            [
+                "play this song again",
+                "गाना शुरू से चलाओ",
+                "gaana shuru se bajao",
+            ],
             "song",
             action("restart"),
         ),

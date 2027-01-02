@@ -646,9 +646,7 @@ fn home(notch: &Notch, registro: &Registro, report: &mut Report) {
         "with System off, the stats and weather cards are no buttons",
         shown
             && look().has(HitId::Casa1)
-            && [HitId::Casa0, HitId::Casa2]
-                .iter()
-                .all(|c| !look().has(*c)),
+            && [HitId::Casa0, HitId::Casa2].iter().all(|c| !look().has(*c)),
     );
     settings(notch, |_| {});
     notch.usage(Vec::new());

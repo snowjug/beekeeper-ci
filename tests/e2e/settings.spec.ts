@@ -146,7 +146,9 @@ test.describe('settings', () => {
     const userData = first.userData;
     try {
       const page = await openSettings(first.app);
+      await page.getByRole('tab', { name: 'Appearance', exact: true }).click();
       await page.getByRole('radio', { name: 'Dark' }).click();
+      await page.getByRole('tab', { name: 'General', exact: true }).click();
       await page.getByRole('radio', { name: 'Imperial' }).click();
       await page.getByRole('switch', { name: 'Start with Windows' }).click();
 
@@ -183,8 +185,9 @@ test.describe('settings', () => {
 
     const second = await launchApp({ userData });
     try {
-      const page = await openSettings(second.app);
+      const page = await openSettings(second.app, 'appearance');
       await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked();
+      await page.getByRole('tab', { name: 'General', exact: true }).click();
       await expect(page.getByRole('radio', { name: 'Imperial' })).toBeChecked();
       await expect(page.getByRole('switch', { name: 'Start with Windows' })).toBeChecked();
     } finally {

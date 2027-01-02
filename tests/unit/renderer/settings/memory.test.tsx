@@ -205,11 +205,13 @@ const field = () => screen.getByRole('textbox', { name: FIELD });
 const saveButton = () => screen.getByRole('button', { name: /^Save/ });
 const cancelButton = () => screen.getByRole('button', { name: 'Cancel' });
 const switchNamed = (name: string) => screen.getByRole('switch', { name });
-/** The switches and alerts of the page in the order of the page, to tell what is next to what. */
+/** The switches and alerts of the page in the order of the page, to tell what is next to what. Not those of a page on its way out, which is hidden from readers. */
+const roleOf = (found: NodeListOf<Element>): Array<string | null> =>
+  Array.from(found)
+    .filter((element) => element.closest('[aria-hidden="true"]') === null)
+    .map((element) => element.getAttribute('role'));
 const switchesAndAlerts = (): Array<string | null> =>
-  Array.from(document.querySelectorAll('[role="switch"], [role="alert"]')).map((element) =>
-    element.getAttribute('role'),
-  );
+  roleOf(document.querySelectorAll('[role="switch"], [role="alert"]'));
 
 describe('Memory page: the switch that turns the memory on', () => {
   it('is off by default, and sends one minimal patch each time that it is turned on or off', async () => {
@@ -550,9 +552,7 @@ describe('Memory page: a switch that could not be saved while the user was on an
   const onThePage = () => within(screen.getByRole('tabpanel'));
   const notifications = () => within(screen.getByRole('region', { name: 'Notifications' }));
   const inThePage = (): Array<string | null> =>
-    Array.from(
-      screen.getByRole('tabpanel').querySelectorAll('[role="switch"], [role="alert"]'),
-    ).map((element) => element.getAttribute('role'));
+    roleOf(screen.getByRole('tabpanel').querySelectorAll('[role="switch"], [role="alert"]'));
 
   it('says it in a notification that stays while another page is open, and next to the switch when the user is back, which shows what the app has', async () => {
     const user = userEvent.setup();
