@@ -8,7 +8,7 @@ use beekeeper_core::actions::{
     Battery, Browser, Confirmations, ErrorKind, FetchError, HistoryBook, Machine, MediaAction,
     MediaOutcome, NotchItem, NoteBook, Outcome, Pending, Picture, Platform, PowerAction, Run,
     SettingsPage, Stops, SystemError, SystemInfo, Ticket, TimerBook, Volume, WeatherCache, answer,
-    confirm, counted_down, forget, submit,
+    confirm, counted_down, forget, prepare, submit, to_prepare,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::arrange::{Arranged, Desktop, Monitor, Move, Window};
@@ -112,6 +112,8 @@ struct Fake {
     agent_window: bool,
     notices: Option<RefCell<Center>>,
     shelf: Option<Arc<Shelf>>,
+    /// Google Chrome is installed.
+    chrome: bool,
 }
 
 impl Fake {
@@ -250,6 +252,12 @@ impl Platform for Fake {
         }
         self.note(format!("brightness {percent}"));
         Err(SystemError::new(ErrorKind::Unsupported, "no"))
+    }
+    fn has_browser(&self, browser: Browser) -> bool {
+        self.chrome && browser == Browser::Chrome
+    }
+    fn warm_browser(&self, browser: Browser) {
+        self.note(format!("warm {}", browser.title()));
     }
     fn open_in(&self, browser: Browser, url: &str) -> bool {
         if let Some(read_only) = &self.read_only_while_looking {
@@ -1125,10 +1133,11 @@ fn what_the_notch_shows_is_opened_or_removed_by_voice() {
     );
 
     title("open the second file on my shelf");
+    // Newest first, and the later of one drop is newer: the first is b.txt.
     title("remove the first file from the shelf");
     assert_eq!(opened(), [format!("open Shelf({})", ids[1])]);
     let names: Vec<String> = shelf.items().into_iter().map(|item| item.name).collect();
-    assert_eq!(names, ["b.txt"]);
+    assert_eq!(names, ["a.txt"]);
     assert_eq!(
         title("open file 3 on the shelf"),
         "That file is not on the shelf"
@@ -1140,6 +1149,55 @@ fn what_the_notch_shows_is_opened_or_removed_by_voice() {
         opened(),
         ["open Agent(\"cli:claude\")", "open Agent(\"cli:codex\")"]
     );
+}
+
+#[test]
+fn a_spoken_search_opens_google_in_chrome_when_it_is_installed() {
+    let spoken = |chrome: bool, said: &str| {
+        let fake = Fake {
+            chrome,
+            ..Fake::default()
+        };
+        send_from(&fake, &Kept::default(), "voice", said, &json!({}));
+        fake.log.take()
+    };
+    assert_eq!(
+        spoken(true, "search for banana bread"),
+        ["open in Chrome https://www.google.com/search?q=banana%20bread"]
+    );
+    assert_eq!(
+        spoken(false, "search for banana bread"),
+        ["open https://www.google.com/search?q=banana%20bread"]
+    );
+    // Hinglish, and Bing and another browser when he names them.
+    assert_eq!(
+        spoken(true, "banana bread search karo"),
+        ["open in Chrome https://www.google.com/search?q=banana%20bread"]
+    );
+    assert_eq!(
+        spoken(true, "search bing for cats"),
+        ["open in Chrome https://www.bing.com/search?q=cats"]
+    );
+    assert_eq!(
+        spoken(true, "search for cats in brave"),
+        ["open in Brave https://www.google.com/search?q=cats"]
+    );
+
+    // The browser is started as soon as the words read as a search.
+    let fake = Fake {
+        chrome: true,
+        ..Fake::default()
+    };
+    let words = to_prepare("search for banana", NOW, &Utc);
+    assert_eq!(words.map(|intent| intent.id), Some("web-search"));
+    with_machine(
+        &fake,
+        &Kept::default(),
+        &Stops::default().confirmed(),
+        &|| false,
+        |machine| prepare("search for banana", &json!({}), machine),
+    );
+    assert_eq!(*fake.log.borrow(), ["warm Chrome"]);
 }
 
 #[test]

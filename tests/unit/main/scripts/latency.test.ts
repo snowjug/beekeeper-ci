@@ -9,10 +9,20 @@ import {
   measures,
   overLimits,
   requests,
+  searches,
   tables,
 } from '../../../../native/gen/latency.mjs';
 
 describe('the latency check', () => {
+  it('times a spoken search from the last word to the page that the browser shows', () => {
+    const log =
+      'latency: start hotkey\nlatency: listening 100\nlatency: acted 1900\nlatency: start hotkey\nlatency: listening 50\n';
+    expect(searches(requests(log), 1500, [2050, Number.NaN])).toEqual([
+      "search 1: last word to action 300 ms, to Google's page 450 ms (budget 500)",
+      "search 2: last word to action - ms, to Google's page - ms (budget 500)",
+    ]);
+  });
+
   it('fails a cold start over its budget, or one that never came', () => {
     expect(overLimits('latency: ready 576\n', 1000)).toEqual([]);
     expect(overLimits('latency: ready 1200\n', 1000)).toEqual([

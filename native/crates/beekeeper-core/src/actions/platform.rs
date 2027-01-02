@@ -241,6 +241,12 @@ pub trait Platform {
     fn open_with(&self, _path: &str) -> bool {
         false
     }
+    /// Whether that browser is installed.
+    fn has_browser(&self, _browser: Browser) -> bool {
+        false
+    }
+    /// Starts that browser with no window, if it is not running, so that its first page comes at once.
+    fn warm_browser(&self, _browser: Browser) {}
     /// Opens an http(s) address in the named browser; false when it is not on this PC or did not start.
     fn open_in(&self, _browser: Browser, _url: &str) -> bool {
         false

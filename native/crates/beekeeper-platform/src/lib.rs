@@ -718,6 +718,14 @@ impl Platform for SystemPlatform {
         self.holding(path).is_some() && os::open_with(path)
     }
 
+    fn has_browser(&self, browser: Browser) -> bool {
+        browsers::installed(browser)
+    }
+
+    fn warm_browser(&self, browser: Browser) {
+        browsers::warm(browser);
+    }
+
     fn open_in(&self, browser: Browser, url: &str) -> bool {
         is_web(url) && browsers::open(browser, url)
     }

@@ -355,6 +355,7 @@ static OPEN_NOTIFICATION: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         r"notification\s+(?:number\s+)?{num}\s+(?:kholo|khol do|kholdo|open karo|open kar do)",
         r"{app}\s+(?:ka|ki|ke|wala|wali)\s+notification\s+(?:kholo|khol do|kholdo|open karo|open kar do)",
         r"{nth}\s+{notification}\s+(?:खोलो|खोल दो|ओपन करो)",
+        r"{notification}\s+(?:नंबर\s+)?{num}\s+(?:खोलो|खोल दो|ओपन करो)",
         r"{app}\s+(?:का|की|वाला|वाली)\s+{notification}\s+(?:खोलो|खोल दो|ओपन करो)",
     ])
 });
@@ -366,8 +367,10 @@ static DISMISS_NOTIFICATION: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         r"(?:dismiss|clear|delete|remove)\s+(?:the\s+|my\s+)?(?:(?:latest|last|newest)\s+)?notification\s+from\s+{app}",
         r"(?:dismiss|clear|delete|remove)\s+(?:all\s+)?(?:the\s+|my\s+)?{app}(?:'s)?\s+notifications?",
         r"{nth}\s+notification\s+(?:ko\s+)?(?:hatao|hata do|hatado|delete karo|delete kar do|dismiss karo|mitao|mita do)",
+        r"notification\s+(?:number\s+)?{num}\s+(?:ko\s+)?(?:hatao|hata do|hatado|delete karo|delete kar do|dismiss karo|mitao|mita do)",
         r"{app}\s+(?:ka|ki|ke|wala|wali|wale)\s+notifications?\s+(?:hatao|hata do|hatado|delete karo|delete kar do|dismiss karo|mitao|mita do|saaf karo|clear karo)",
         r"{nth}\s+{notification}\s+(?:को\s+)?(?:हटाओ|हटा दो|मिटाओ|मिटा दो|साफ\u{093c}? करो)",
+        r"{notification}\s+(?:नंबर\s+)?{num}\s+(?:को\s+)?(?:हटाओ|हटा दो|मिटाओ|मिटा दो)",
         r"{app}\s+(?:का|की|के|वाला|वाली|वाले)\s+{notification}\s+(?:हटाओ|हटा दो|मिटाओ|मिटा दो|साफ\u{093c}? करो)",
     ])
 });

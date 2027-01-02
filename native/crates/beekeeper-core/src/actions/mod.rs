@@ -956,7 +956,7 @@ fn perform(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
             }
             system::stop()
         }
-        "web-search" => web::search(slots, run),
+        "web-search" => web::search(slots, text, run),
         "open-app" => open::open_app(slots, run),
         "close-app" => close::close_app(slots, run),
         "media" => control::media(slots, run),
