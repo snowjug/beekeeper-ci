@@ -88,6 +88,8 @@ pub enum Told {
     Game(bool),
     /// The end of a game, or a temperature alarm, for the queue.
     Alert(Alert),
+    /// The alarm sounded, as a full screen may hide the notch.
+    Sound,
 }
 
 enum Ask {
@@ -630,6 +632,7 @@ impl Games {
                 // Over a full screen the notch may be away: at least it is heard.
                 // SAFETY: a sound of the system.
                 unsafe { MessageBeep(MB_ICONEXCLAMATION) };
+                (self.tell)(Told::Sound);
             }
             (self.tell)(Told::Alert(alert));
         }

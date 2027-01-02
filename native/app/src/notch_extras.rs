@@ -222,15 +222,17 @@ fn answer_commands(platform: &SystemPlatform) {
             .get()
             .is_some_and(|extras| extras.confirming.load(Ordering::SeqCst))
     });
-    let clicked = app.clone();
-    platform.notch_open_with(move |item| {
+    platform.notch_open_with(|item| {
+        let Some(extras) = EXTRAS.get() else {
+            return false;
+        };
         // As a click on the glass, with its asking first.
         let event = match item {
             NotchItem::Notification(id) => view::Event::Notification(*id, view::ItemAction::Open),
             NotchItem::Shelf(id) => view::Event::Shelf(*id, view::ItemAction::Open),
             NotchItem::Agent(id) => view::Event::Agent(id.clone()),
         };
-        heard(&clicked, event).is_none()
+        heard(&extras.app, event).is_none()
     });
     platform.alerts_with(|alert| {
         let Some(extras) = EXTRAS.get() else { return };
@@ -365,6 +367,8 @@ pub fn settings_changed(settings: &Value) {
                 // The glass hides and comes back by itself; only what may drop changes.
                 system::games::Told::Order(order) => set_full_screen(order),
                 system::games::Told::Game(game) => set_game(game),
+                // Already heard.
+                system::games::Told::Sound => {}
             })
             .inspect_err(|error| eprintln!("Games mode could not be started: {error}"))
             .ok()
