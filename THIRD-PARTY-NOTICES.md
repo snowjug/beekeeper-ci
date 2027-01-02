@@ -160,7 +160,7 @@ SOFTWARE.
 
 ## Lobe Icons
 
-The logos of AI agents in the notch. The names and logos of AI agents belong to their owners.
+Agent logos in the notch. The names and logos of AI agents belong to their owners.
 
 ```text
 MIT License
