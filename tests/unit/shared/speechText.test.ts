@@ -209,10 +209,12 @@ describe('sentenceFeed', () => {
     expect(feed('Kerala is in the south. Its capital is Thiruvananthapuram. It has', false)).toBe(
       'Its capital is Thiruvananthapuram.',
     );
-    expect(feed('Kerala is in the south. Its capital is Thiruvananthapuram. It has hills', true)).toBe(
-      'It has hills',
-    );
-    expect(feed('Kerala is in the south. Its capital is Thiruvananthapuram. It has hills', true)).toBeNull();
+    expect(
+      feed('Kerala is in the south. Its capital is Thiruvananthapuram. It has hills', true),
+    ).toBe('It has hills');
+    expect(
+      feed('Kerala is in the south. Its capital is Thiruvananthapuram. It has hills', true),
+    ).toBeNull();
   });
 
   it('takes the lines of a list one by one, but not a number alone, and waits out code', () => {
