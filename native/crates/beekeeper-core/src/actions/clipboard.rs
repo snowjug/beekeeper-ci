@@ -130,6 +130,8 @@ pub(super) fn history(slots: &Value, run: &Run) -> Outcome {
     // to forget; where both keep something, the yes forgets both.
     let notch = match action {
         "clear" => !something_to_forget(run),
+        // Only the notch keeps what it cleared, for a while.
+        "restore" => true,
         _ => run.tools["clipboardHistory"] != true,
     };
     if notch && let Some(outcome) = super::notch_clipboard::history(slots, run) {
@@ -137,6 +139,9 @@ pub(super) fn history(slots: &Value, run: &Run) -> Outcome {
     }
     if action == "clear" {
         return clear(run);
+    }
+    if action == "restore" {
+        return super::notch_clipboard::nothing_to_restore(run);
     }
     if run.tools["clipboardHistory"] != true {
         return off(run);

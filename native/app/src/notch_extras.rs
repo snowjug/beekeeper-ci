@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use beekeeper_core::actions::Platform as _;
+use beekeeper_core::actions::{NotchItem, Platform as _};
 use beekeeper_core::hotkeys::{self, Accelerator};
 use beekeeper_core::notch::agents::request::Kind;
 use beekeeper_core::notch::agents::watch::{Confirm, Options, Pressed};
@@ -221,6 +221,16 @@ fn answer_commands(platform: &SystemPlatform) {
         EXTRAS
             .get()
             .is_some_and(|extras| extras.confirming.load(Ordering::SeqCst))
+    });
+    let clicked = app.clone();
+    platform.notch_open_with(move |item| {
+        // As a click on the glass, with its asking first.
+        let event = match item {
+            NotchItem::Notification(id) => view::Event::Notification(*id, view::ItemAction::Open),
+            NotchItem::Shelf(id) => view::Event::Shelf(*id, view::ItemAction::Open),
+            NotchItem::Agent(id) => view::Event::Agent(id.clone()),
+        };
+        heard(&clicked, event).is_none()
     });
     platform.alerts_with(|alert| {
         let Some(extras) = EXTRAS.get() else { return };
