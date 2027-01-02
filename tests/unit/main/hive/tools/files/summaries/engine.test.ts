@@ -275,7 +275,8 @@ describe('what is given to which model', () => {
       [`${DOWNLOADS}\\my passwords.txt`]: 'bank: x',
       [`${DOWNLOADS}\\export.csv`]: 'name,url,username,password\nbank,u,me,x',
       // Bitwarden's export names its columns "login_password".
-      [`${DOWNLOADS}\\vault.csv`]: 'type,name,login_uri,login_username,login_password\n,bank,u,me,x',
+      [`${DOWNLOADS}\\vault.csv`]:
+        'type,name,login_uri,login_username,login_password\n,bank,u,me,x',
     });
     w.state.models = [CLOUD];
     expect(await w.summaries.prepare(`${DOWNLOADS}\\notes.txt`, signal)).toEqual({

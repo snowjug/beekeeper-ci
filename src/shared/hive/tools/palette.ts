@@ -63,27 +63,27 @@ export function paletteSlowTakes(text: string): boolean {
 }
 
 /** The pages of Settings by the name in their navigation, and more words that find them. */
-export const PALETTE_PAGES: Readonly<
-  Record<PaletteListedPage, { title: string; words: string }>
-> = {
-  dashboard: { title: 'Dashboard', words: 'overview home status' },
-  general: { title: 'General', words: 'startup appearance accent color theme weather location' },
-  voice: { title: 'Voice', words: 'language speech recognition microphone wake word speak' },
-  hotkeys: { title: 'Hotkeys', words: 'shortcuts keyboard keys' },
-  circle: { title: 'Circle to Search', words: 'screen scribble lens' },
-  capture: { title: 'Capture Studio', words: 'screenshot markup annotate pin share' },
-  dictation: { title: 'Dictation', words: 'dictate typing voice type' },
-  tools: {
-    title: 'Tools',
-    words: 'files search clipboard windows focus workspaces organize duplicates summarize palette',
-  },
-  ai: { title: 'AI', words: 'models providers ollama openai azure api keys cloud' },
-  memory: { title: 'Memory', words: 'remember forget facts learn suggestions' },
-  workflows: { title: 'Workflows', words: 'steps automation routines' },
-  hive: { title: 'Hive', words: 'bees tasks agents' },
-  privacy: { title: 'Privacy', words: 'history private data network delete' },
-  doctor: { title: 'Doctor', words: 'pc slow diagnose fix performance health' },
-  guardian: { title: 'Guardian', words: 'permissions autonomy allow deny read only audit apps' },
-  updates: { title: 'Updates', words: 'update version' },
-  about: { title: 'About', words: 'version licenses links' },
-};
+export const PALETTE_PAGES: Readonly<Record<PaletteListedPage, { title: string; words: string }>> =
+  {
+    dashboard: { title: 'Dashboard', words: 'overview home status' },
+    general: { title: 'General', words: 'startup appearance accent color theme weather location' },
+    voice: { title: 'Voice', words: 'language speech recognition microphone wake word speak' },
+    hotkeys: { title: 'Hotkeys', words: 'shortcuts keyboard keys' },
+    circle: { title: 'Circle to Search', words: 'screen scribble lens' },
+    capture: { title: 'Capture Studio', words: 'screenshot markup annotate pin share' },
+    dictation: { title: 'Dictation', words: 'dictate typing voice type' },
+    tools: {
+      title: 'Tools',
+      words:
+        'files search clipboard windows focus workspaces organize duplicates summarize palette',
+    },
+    ai: { title: 'AI', words: 'models providers ollama openai azure api keys cloud' },
+    memory: { title: 'Memory', words: 'remember forget facts learn suggestions' },
+    workflows: { title: 'Workflows', words: 'steps automation routines' },
+    hive: { title: 'Hive', words: 'bees tasks agents' },
+    privacy: { title: 'Privacy', words: 'history private data network delete' },
+    doctor: { title: 'Doctor', words: 'pc slow diagnose fix performance health' },
+    guardian: { title: 'Guardian', words: 'permissions autonomy allow deny read only audit apps' },
+    updates: { title: 'Updates', words: 'update version' },
+    about: { title: 'About', words: 'version licenses links' },
+  };

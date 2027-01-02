@@ -15,3 +15,5 @@ native/crates/beekeeper-core/generated
 native/ui/dist
 native/app/gen
 native/benchmark/requests.json
+# Its formulas use * for multiplication, which Prettier would turn into emphasis and corrupt.
+native/NOTCH-PARITY.md
