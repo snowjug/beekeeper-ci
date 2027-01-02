@@ -251,11 +251,7 @@ mod session {
 
         /// The session that Windows says is current.
         fn session(&mut self) -> Option<Session> {
-            if self.manager.is_none()
-                && self
-                    .manager_asked
-                    .is_none_or(|at| at.elapsed() >= MANAGER_EVERY)
-            {
+            if self.manager.is_none() && ask_again(self.manager_asked, Instant::now()) {
                 self.manager_asked = Some(Instant::now());
                 self.manager = answer!(Sessions::RequestAsync(), Instant::now() + QUERY)
                     .inspect_err(|error| log::why("player", &error.message))
@@ -382,8 +378,34 @@ mod session {
         (now - time as f64 / TICKS_PER_SEC) as f32
     }
 
+    /// Whether to ask Windows for its list of sessions again: at once the first time, then `MANAGER_EVERY` after the
+    /// last time it gave none.
+    fn ask_again(asked: Option<Instant>, now: Instant) -> bool {
+        asked.is_none_or(|at| now.saturating_duration_since(at) >= MANAGER_EVERY)
+    }
+
     fn nothing_plays() -> SystemError {
         SystemError::new(ErrorKind::NotFound, "Nothing plays now.")
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        #[allow(clippy::explicit_write)]
+        fn a_missing_list_of_sessions_is_asked_for_again_after_five_seconds() {
+            let now = Instant::now() + Duration::from_secs(60);
+            assert!(ask_again(None, now));
+            assert!(!ask_again(Some(now - Duration::from_millis(4999)), now));
+            assert!(ask_again(Some(now - Duration::from_secs(5)), now));
+            // Past the test harness, for the Windows CI's report of the checklist rows.
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stdout(),
+                "\nnotch seen T71: Windows' list of media sessions asked for again every 5 s while there is none"
+            );
+        }
     }
 }
 

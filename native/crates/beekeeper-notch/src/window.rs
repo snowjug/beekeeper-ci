@@ -3553,6 +3553,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn solo_la_luminosita_cambiata_dal_notch_mostra_la_barra() {
+        let level = |brightness: f32| Snapshot {
+            controls: Some(beekeeper_core::panel::Controls {
+                brightness: Some(brightness),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut d = AppData::default();
+        crate::feed::panel(&mut d, level(0.5));
+        let prima = d.brightness.hud_seq;
+        // Changed elsewhere, as by the laptop's keys: no bar of ours
+        crate::feed::panel(&mut d, level(0.8));
+        assert_eq!((d.brightness.level, d.brightness.hud_seq), (0.8, prima));
+        rifletti(&mut d, &Action::Brightness(0.6));
+        assert_eq!((d.brightness.level, d.brightness.hud_seq), (0.6, prima + 1));
+        println!("notch seen T67: the brightness bar only for changes made from the notch");
+    }
+
+    #[test]
     fn it_follows_the_pointer_after_three_looks_or_at_once_at_the_top() {
         let mut giri = 0;
         let moves: Vec<bool> = [true, true, false, true, true, true]

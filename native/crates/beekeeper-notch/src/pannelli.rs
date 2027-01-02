@@ -56,6 +56,80 @@ pub(crate) fn cascata(m: &MotionState, i: usize) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
 
+/// Chi entra con la cascata sale di 6 mentre compare.
+pub(crate) fn salita(t: f32) -> f32 {
+    6.0 * (1.0 - t)
+}
+
+/// Una casella entra un po' più piccola; col mouse sopra cresce un filo, premuta si stringe.
+fn scala_tessera(entrata: f32, sopra: f32, premuta: f32) -> f32 {
+    (0.88 + 0.12 * entrata) * (1.0 + 0.012 * sopra - 0.035 * premuta)
+}
+
+/// In pausa la copertina si ritira un po'; `suona` va da 0 (ferma) a 1.
+fn scala_copertina(suona: f32) -> f32 {
+    0.92 + 0.08 * suona
+}
+
+/// La freccia premuta fa un saltino dalla sua parte.
+fn spinta_salto(id: HitId, premuta: f32) -> f32 {
+    match id {
+        HitId::MediaPrev => -4.0 * premuta,
+        HitId::MediaNext => 4.0 * premuta,
+        _ => 0.0,
+    }
+}
+
+/// Il triangolo lascia il posto alle due stanghette: (grandezza, alfa) di ognuno, con `p` da 0 (fermo) a 1.
+fn forme_riproduzione(p: f32) -> [(f32, f32); 2] {
+    [
+        (1.0 - 0.45 * p, (1.0 - p * 1.6).max(0.0)),
+        (0.55 + 0.45 * p, (p * 1.6 - 0.6).max(0.0)),
+    ]
+}
+
+/// Quale disco mostrare: si danno il cambio ogni 4 secondi.
+fn disco_di_turno(quanti: usize, secondi: u64) -> usize {
+    (secondi / 4) as usize % quanti.max(1)
+}
+
+/// Il pieno delle barre dei programmi: il più pesante, ma per la CPU non meno del 4%.
+fn pieno_barre(valori: impl Iterator<Item = f32>, ram: bool) -> f32 {
+    valori.fold(if ram { 1.0 } else { 4.0 }, f32::max)
+}
+
+/// Quanto è girato l'arco di chi scarica, dalla fase dell'animazione.
+fn giro_scarico(fase: f32) -> f32 {
+    fase * 1.1
+}
+
+/// Il gesto del simbolo di una casella mentre cambia: (giro, grandezza). La luna entra ruotando, la campana si scuote,
+/// l'occhio si abbassa, il microfono schiocca e le forbici si stringono premute.
+fn gesto(id: HitId, acceso: f32, sopra: f32, premuta: f32) -> (f32, f32) {
+    let a_meta = 4.0 * acceso * (1.0 - acceso);
+    match id {
+        HitId::ActNightLight => (-0.55 * (1.0 - acceso), 1.0 + 0.10 * a_meta),
+        HitId::Silenzio => (
+            (acceso * std::f32::consts::TAU * 1.5).sin() * 0.30 * (1.0 - acceso),
+            1.0,
+        ),
+        HitId::Sveglio => (0.0, 1.0 - 0.35 * a_meta),
+        HitId::CcMicToggle => (0.0, 1.0 + 0.22 * a_meta),
+        HitId::ActSnip => (0.0, 1.0 + 0.10 * sopra - 0.22 * premuta),
+        _ => (0.0, 1.0 + 0.08 * sopra),
+    }
+}
+
+/// Il sole della luminosità: fioco sotto la metà.
+fn sole(livello: f32) -> &'static str {
+    if livello < 0.5 { "sun-dim" } else { "sun" }
+}
+
+/// La freccia di "azzera" gira premuta.
+fn giro_annulla(premuta: f32) -> f32 {
+    -2.6 * premuta
+}
+
 /// Simbolo di riserva quando la shell non ha l'icona di chi notifica.
 fn simbolo_app(nome: &str) -> &'static str {
     match nome {
@@ -633,7 +707,7 @@ impl Renderer {
             }
             Satellite::Scarichi => {
                 self.arco(x, y, raggio - 4.0, 1.0, 2.4, col(ACCENTO, 0.22));
-                self.attorno(x, y, 1.0, m.phase * 1.1, || {
+                self.attorno(x, y, 1.0, giro_scarico(m.phase), || {
                     self.arco(x, y, raggio - 4.0, 0.28, 2.4, col(ACCENTO, 1.0))
                 });
                 self.icona("arrow-down!", x, y, raggio * 0.92, bianco(T1));
@@ -1937,7 +2011,7 @@ impl Renderer {
                 m.tiro[1].pos,
                 m.bright_swell.pos,
                 hov(HitId::CcBrightSlider),
-                if b < 0.5 { "sun-dim" } else { "sun" },
+                sole(b),
                 &scritta,
             );
             self.zona(ok, q, HitId::CcBrightSlider);
@@ -2139,55 +2213,38 @@ impl Renderer {
         let (cx, cy) = ((q.left + q.right) * 0.5, (q.top + q.bottom) * 0.5);
         let (base, e) = (self.alfa, cascata(m, i));
         self.alfa = base * e;
-        self.attorno(
-            cx,
-            cy,
-            (0.88 + 0.12 * e) * (1.0 + 0.012 * h - 0.035 * p),
-            0.0,
-            || {
-                self.tessera(q, RAGGIO, h.max(acceso));
-                self.pieno(q, RAGGIO, col(ACCENTO, 0.24 * acceso));
-                let x = q.left + 25.0;
-                // Ogni simbolo ha il suo gesto mentre cambia
-                let a_meta = 4.0 * acceso * (1.0 - acceso);
-                let (giro, k) = match id {
-                    HitId::ActNightLight => (-0.55 * (1.0 - acceso), 1.0 + 0.10 * a_meta),
-                    HitId::Silenzio => (
-                        (acceso * std::f32::consts::TAU * 1.5).sin() * 0.30 * (1.0 - acceso),
-                        1.0,
-                    ),
-                    HitId::Sveglio => (0.0, 1.0 - 0.35 * a_meta),
-                    HitId::CcMicToggle => (0.0, 1.0 + 0.22 * a_meta),
-                    HitId::ActSnip => (0.0, 1.0 + 0.10 * h - 0.22 * p),
-                    _ => (0.0, 1.0 + 0.08 * h),
-                };
-                self.attorno(x, cy, k, giro, || {
-                    self.icona_piena(
-                        simbolo,
-                        x,
-                        cy,
-                        21.0,
-                        bianco(0.82 + 0.18 * acceso.max(h)),
-                        acceso,
-                    )
-                });
-                let riga = |a: f32, b: f32| D2D_RECT_F {
-                    left: q.left + 45.0,
-                    top: cy + a,
-                    right: q.right - fine,
-                    bottom: cy + b,
-                };
-                self.testo(nome, riga(-16.5, 0.5), 12.0, S, Sx, bianco(T1));
-                self.testo(
-                    stato,
-                    riga(0.0, 15.5),
-                    10.5,
-                    M,
-                    Sx,
-                    bianco(T2 + 0.16 * acceso),
-                );
-            },
-        );
+        self.attorno(cx, cy, scala_tessera(e, h, p), 0.0, || {
+            self.tessera(q, RAGGIO, h.max(acceso));
+            self.pieno(q, RAGGIO, col(ACCENTO, 0.24 * acceso));
+            let x = q.left + 25.0;
+            // Ogni simbolo ha il suo gesto mentre cambia
+            let (giro, k) = gesto(id, acceso, h, p);
+            self.attorno(x, cy, k, giro, || {
+                self.icona_piena(
+                    simbolo,
+                    x,
+                    cy,
+                    21.0,
+                    bianco(0.82 + 0.18 * acceso.max(h)),
+                    acceso,
+                )
+            });
+            let riga = |a: f32, b: f32| D2D_RECT_F {
+                left: q.left + 45.0,
+                top: cy + a,
+                right: q.right - fine,
+                bottom: cy + b,
+            };
+            self.testo(nome, riga(-16.5, 0.5), 12.0, S, Sx, bianco(T1));
+            self.testo(
+                stato,
+                riga(0.0, 15.5),
+                10.5,
+                M,
+                Sx,
+                bianco(T2 + 0.16 * acceso),
+            );
+        });
         self.alfa = base;
     }
 
@@ -2406,7 +2463,7 @@ impl Renderer {
         let ha = m.hover[HitId::MediaApri as usize];
         let (ax, ay) = (sx + lato * 0.5, y + lato * 0.5);
         let q = r(sx, y, lato, lato);
-        self.attorno(ax, ay, 0.92 + 0.08 * p, 0.0, || {
+        self.attorno(ax, ay, scala_copertina(p), 0.0, || {
             for i in 0..5 {
                 let e = i as f32 * 2.2;
                 self.pieno(
@@ -2616,25 +2673,16 @@ impl Renderer {
         ] {
             let (h, pr) = (m.hover[id as usize], m.press[id as usize]);
             self.cerchio(x, cy, 23.0 * k * (0.8 + 0.2 * h), bianco(0.10 * h));
-            let spinta = match id {
-                HitId::MediaPrev => -4.0 * pr,
-                HitId::MediaNext => 4.0 * pr,
-                _ => 0.0,
-            };
+            let spinta = spinta_salto(id, pr);
             self.attorno(x, cy, 1.0 + 0.05 * h - 0.14 * pr, 0.0, || match id {
                 HitId::MediaPlayPause => {
-                    let p = p.clamp(0.0, 1.0);
-                    self.attorno(x, cy, 1.0 - 0.45 * p, 0.0, || {
-                        self.icona(
-                            "play+",
-                            x + 1.5 * k,
-                            cy,
-                            corpo,
-                            bianco((1.0 - p * 1.6).max(0.0)),
-                        )
+                    let [(play, play_alfa), (pausa, pausa_alfa)] =
+                        forme_riproduzione(p.clamp(0.0, 1.0));
+                    self.attorno(x, cy, play, 0.0, || {
+                        self.icona("play+", x + 1.5 * k, cy, corpo, bianco(play_alfa))
                     });
-                    self.attorno(x, cy, 0.55 + 0.45 * p, 0.0, || {
-                        self.icona("pause+", x, cy, corpo, bianco((p * 1.6 - 0.6).max(0.0)))
+                    self.attorno(x, cy, pausa, 0.0, || {
+                        self.icona("pause+", x, cy, corpo, bianco(pausa_alfa))
                     });
                 }
                 HitId::MediaPrev => self.icona("skip-back+", x + spinta, cy, corpo, bianco(0.95)),
@@ -2764,8 +2812,8 @@ impl Renderer {
             sotto.push(format!("{} W", g.power_w));
         }
         // Con più dischi si danno il cambio
-        let giro = crate::t3::adesso() as usize / 4;
-        if let Some(k) = d.disks.get(giro % d.disks.len().max(1)) {
+        let giro = disco_di_turno(d.disks.len(), crate::t3::adesso() as u64);
+        if let Some(k) = d.disks.get(giro) {
             sotto.push(format!("{} {:.0} GB", k.mount, k.free_gb));
         }
         self.testo(
@@ -2943,11 +2991,10 @@ impl Renderer {
             );
         }
         let ram = sel > 0.5;
-        let max = d
-            .processi
-            .iter()
-            .map(|p| if ram { p.mb } else { p.cpu })
-            .fold(if ram { 1.0 } else { 4.0 }, f32::max);
+        let max = pieno_barre(
+            d.processi.iter().map(|p| if ram { p.mb } else { p.cpu }),
+            ram,
+        );
         for (i, p) in d.processi.iter().enumerate() {
             let (id, ry) = (HitId::PROC_VIA[i], y + 26.0 + 35.5 * i as f32);
             let cy = ry + 16.0;
@@ -3383,7 +3430,7 @@ impl Renderer {
         );
         let x2 = bx + 91.0;
         self.pulsante_tondo(x2, by, 24.0, hr, 0.0, bianco(0.11 + 0.08 * hr), |se| {
-            se.attorno(x2, by, 1.0, -pr * 2.6, || {
+            se.attorno(x2, by, 1.0, giro_annulla(pr), || {
                 se.icona("arrow-counter-clockwise!", x2, by, 20.0, bianco(0.95))
             });
         });
@@ -3664,7 +3711,7 @@ impl Renderer {
             let h = if basse { 78.0 } else { 166.0 };
             let q = r(
                 sx + (w + 10.0) * (i % colonne) as f32,
-                y + 88.0 * (i / colonne) as f32 + 6.0 * (1.0 - t),
+                y + 88.0 * (i / colonne) as f32 + salita(t),
                 w,
                 h,
             );
@@ -4615,6 +4662,114 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn le_caselle_entrano_rispondono_al_mouse_e_si_premono() {
+        let vicino = |a: f32, b: f32| assert!((a - b).abs() < 1e-5, "{a}, not {b}");
+        vicino(scala_tessera(0.0, 0.0, 0.0), 0.88);
+        vicino(scala_tessera(1.0, 1.0, 0.0), 1.012);
+        vicino(scala_tessera(1.0, 0.0, 1.0), 0.965);
+        println!(
+            "notch seen T42: a tile enters from 88%, grows 1.2% under the pointer and shrinks 3.5% pressed"
+        );
+    }
+
+    #[test]
+    fn le_carte_entrano_una_dopo_l_altra_salendo() {
+        let mut m = MotionState::new();
+        m.rivela.snap(0.3);
+        m.tab_trans_t.snap(1.0);
+        let t: Vec<f32> = (0..4).map(|i| cascata(&m, i)).collect();
+        assert!(t.windows(2).all(|w| w[0] > w[1]), "{t:?}");
+        assert_eq!((salita(0.0), salita(1.0)), (6.0, 0.0));
+        m.rivela.snap(1.0);
+        assert!((0..5).all(|i| cascata(&m, i) == 1.0));
+        println!("notch seen T24 T102: cards come in one after another, each rising 6 px");
+    }
+
+    #[test]
+    fn la_copertina_in_pausa_si_ritira_e_i_tasti_si_trasformano() {
+        let vicino = |a: f32, b: f32| assert!((a - b).abs() < 1e-5, "{a}, not {b}");
+        vicino(scala_copertina(0.0), 0.92);
+        vicino(scala_copertina(1.0), 1.0);
+        println!("notch seen T76: the cover draws back to 92% while paused");
+
+        let [play, pausa] = forme_riproduzione(0.0);
+        assert_eq!((play.1, pausa.1), (1.0, 0.0), "stopped: the triangle");
+        let [play, pausa] = forme_riproduzione(1.0);
+        vicino(play.1, 0.0);
+        vicino(pausa.1, 1.0);
+        let [play, pausa] = forme_riproduzione(0.5);
+        assert!(play.0 < 1.0 && pausa.0 < 1.0 && play.1 < 1.0 && pausa.1 < 1.0);
+        let spinte = [HitId::MediaPrev, HitId::MediaPlayPause, HitId::MediaNext]
+            .map(|id| spinta_salto(id, 1.0));
+        assert_eq!(spinte, [-4.0, 0.0, 4.0]);
+        println!(
+            "notch seen T81: play and pause morph by size and fade, the skip arrows nudge 4 px when pressed"
+        );
+    }
+
+    #[test]
+    fn i_dischi_si_danno_il_cambio_e_le_barre_hanno_un_pieno() {
+        assert_eq!(
+            [0, 3, 4, 7, 8, 12].map(|s| disco_di_turno(2, s)),
+            [0, 0, 1, 1, 0, 1]
+        );
+        assert_eq!(disco_di_turno(0, 5), 0);
+        println!("notch seen T89: fixed disks take turns every 4 s");
+        assert_eq!(pieno_barre([2.0, 1.0].into_iter(), false), 4.0);
+        assert_eq!(pieno_barre([31.0, 6.0].into_iter(), false), 31.0);
+        assert_eq!(pieno_barre([900.0, 1200.0].into_iter(), true), 1200.0);
+        println!("notch seen T94: program bars against the heaviest, CPU not under 4%");
+    }
+
+    #[test]
+    fn ogni_casella_ha_il_suo_gesto_mentre_cambia() {
+        // Off, the moon is turned away; on, it stands upright
+        assert!(gesto(HitId::ActNightLight, 0.0, 0.0, 0.0).0 < -0.5);
+        assert_eq!(gesto(HitId::ActNightLight, 1.0, 0.0, 0.0), (0.0, 1.0));
+        // The bell shakes on the way, still at both ends
+        assert!(gesto(HitId::Silenzio, 0.5, 0.0, 0.0).0.abs() > 0.1);
+        for fine in [0.0, 1.0] {
+            assert!(gesto(HitId::Silenzio, fine, 0.0, 0.0).0.abs() < 1e-5);
+        }
+        assert!(gesto(HitId::Sveglio, 0.5, 0.0, 0.0).1 < 0.7, "the eye dips");
+        assert!(
+            gesto(HitId::CcMicToggle, 0.5, 0.0, 0.0).1 > 1.2,
+            "the mic pops"
+        );
+        assert!(
+            gesto(HitId::ActSnip, 0.0, 0.0, 1.0).1 < 0.8,
+            "the snip is squeezed"
+        );
+        println!(
+            "notch seen T43: the moon turns in, the bell shakes, the eye dips, the mic pops, the snip squeezes"
+        );
+    }
+
+    #[test]
+    fn il_sole_fioco_e_la_freccia_che_gira() {
+        assert_eq!(
+            [0.0, 0.49, 0.5, 1.0].map(sole),
+            ["sun-dim", "sun-dim", "sun", "sun"]
+        );
+        println!("notch seen T49: the brightness slider's sun is dim under half");
+        assert_eq!(giro_annulla(0.0), 0.0);
+        assert!(giro_annulla(1.0) < -2.0);
+        println!("notch seen T109: the reset arrow spins while pressed");
+    }
+
+    #[test]
+    fn chi_scarica_gira_di_continuo() {
+        let (mut m, d) = (MotionState::new(), AppData::default());
+        let prima = giro_scarico(m.phase);
+        for _ in 0..120 {
+            m.step_dt(1.0 / 120.0, None, false, &d);
+        }
+        let giro = giro_scarico(m.phase) - prima;
+        assert!((giro - 2.86).abs() < 0.02, "{giro} rad in a second");
+        println!("notch seen T119: the download bubble's arc turns 2.9 rad a second");
+    }
 
     #[test]
     fn le_icone_saltano_fuori_e_le_righe_scivolano_dentro() {

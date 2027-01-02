@@ -164,6 +164,45 @@ fn watts_and_battery_are_written_as_the_pill_shows_them() {
 }
 
 #[test]
+fn the_weather_tints_its_icon_and_the_ram_stands_in_only_once() {
+    for (code, is_day, icon, colour) in [
+        (0, true, "sun", [255, 226, 156]),
+        (0, false, "moon-stars", [206, 200, 255]),
+        (2, true, "cloud-sun", [235, 240, 255]),
+    ] {
+        let now = WeatherNow {
+            temp_c: 8.0,
+            low_c: 4.0,
+            high_c: 12.0,
+            code,
+            is_day,
+            stale: false,
+        };
+        let groups = pill(
+            &[Pick::Weather],
+            &sensors(),
+            Some(&now),
+            &[],
+            sunday(),
+            false,
+        );
+        assert_eq!(written(&groups), format!("{icon};8°;"));
+        assert_eq!(groups[0][0].tint, colour, "{icon}");
+    }
+    assert_eq!(shown(&[Pick::Ram, Pick::Weather], &sensors()), "RAM;44%;");
+    let mut bare = sensors();
+    bare.gpu = None;
+    assert_eq!(
+        shown(&[Pick::Vram, Pick::GpuWatts, Pick::Date], &bare),
+        "Sun 27 Dec;"
+    );
+    proven(
+        "T8 T11",
+        "sun, moon and cloud tinted; without a city the RAM once; no VRAM or watts without NVIDIA",
+    );
+}
+
+#[test]
 fn old_weather_is_greyed() {
     let old = WeatherNow {
         temp_c: 8.0,
