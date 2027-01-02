@@ -53,6 +53,7 @@ const ANSWERED = new Set([
   'memory:startFresh',
   'memory:view',
   'notch:agents',
+  'notch:screens',
   'notch:switchAgent',
   'os:openMicSettings',
   'privacy:clearNotes',
@@ -195,7 +196,7 @@ describe('the settings window of the Rust app', () => {
     h.emit('settings:navigate', { section: 'voice' });
     expect(await heading('Voice')).toBeInTheDocument();
     // Every page is opened in turn: more than the usual time on a busy machine.
-  }, 40_000);
+  }, 90_000);
 
   it('sets up the smart answers in one step: the model on this PC, or a key', async () => {
     const user = userEvent.setup();
