@@ -411,6 +411,8 @@ fn run(
     let mut said = Recorded::default();
     // Groq hearing a search before its end is certain.
     let mut early: Option<Early> = None;
+    // The sound before the last pause of a search that was sent to it, if it would hear it.
+    let mut paused_at = None;
     let habits = habits_of(app);
     let judge = |words: &str| judge_now(mode, words, &habits, &apps);
     let mut heard_first = false;
@@ -473,6 +475,24 @@ fn run(
         } else {
             String::new()
         };
+        // A search is heard by Groq as soon as he pauses, so that its answer is there by the end (the owner's 0.5 s).
+        if mode == Mode::Command
+            && listening.paused()
+            && listening.pace() == Pace::Search
+            && paused_at.replace(listening.sound_ms()) != Some(listening.sound_ms())
+            && heard_again(listening.words(), &apps)
+            && app
+                .state::<Models>()
+                .hears_in_cloud(&app.state::<Shell>().settings())
+            && let Some(audio) = said.so_far(rate)
+        {
+            early = Some(Early::start(
+                app,
+                listening.words().to_string(),
+                listening.sound_ms(),
+                audio,
+            ));
+        }
         for event in events {
             if control.load(Ordering::Acquire) == CANCEL {
                 return Ok(());
@@ -492,13 +512,21 @@ fn run(
                 Event::Preview(words) => heard(Heard::Preview(words)),
                 Event::Likely(words) => {
                     if mode == Mode::Command
+                        && early
+                            .as_ref()
+                            .is_none_or(|early| early.sound != listening.sound_ms())
                         && heard_again(&words, &apps)
                         && app
                             .state::<Models>()
                             .hears_in_cloud(&app.state::<Shell>().settings())
                         && let Some(audio) = said.so_far(rate)
                     {
-                        early = Some(Early::start(app, words.clone(), audio));
+                        early = Some(Early::start(
+                            app,
+                            words.clone(),
+                            listening.sound_ms(),
+                            audio,
+                        ));
                     }
                     heard(Heard::Likely(words));
                 }
@@ -506,7 +534,9 @@ fn run(
                     latency::reached("decoded");
                     let dictating = mode == Mode::Dictation;
                     let audio = said.take(rate);
-                    let (text, lang) = settle(app, dictating, &words, audio, &apps, early.take());
+                    let sound = listening.sound_ms();
+                    let (text, lang) =
+                        settle(app, dictating, &words, sound, audio, &apps, early.take());
                     // Reading it again takes a while: it may be unwanted by now.
                     if control.load(Ordering::Acquire) == CANCEL {
                         return Ok(());
@@ -550,18 +580,24 @@ fn judge_now(mode: Mode, words: &str, habits: &Habits, apps: &[InstalledApp]) ->
 /// Groq hearing the words while their end is still waited for; its answer stands if nothing more was said.
 struct Early {
     words: String,
+    /// `Listening::sound_ms` when the recording was taken.
+    sound: u32,
     answer: Receiver<Option<(String, String)>>,
 }
 
 impl Early {
-    fn start(app: &AppHandle, words: String, audio: Vec<f32>) -> Self {
+    fn start(app: &AppHandle, words: String, sound: u32, audio: Vec<f32>) -> Self {
         let (sender, answer) = mpsc::channel();
         let app = app.clone();
         thread::spawn(move || {
             let settings = app.state::<Shell>().settings();
             let _ = sender.send(app.state::<Models>().hear(&settings, &audio));
         });
-        Self { words, answer }
+        Self {
+            words,
+            sound,
+            answer,
+        }
     }
 }
 
@@ -577,13 +613,14 @@ fn heard_again(words: &str, apps: &[InstalledApp]) -> bool {
 }
 
 /// The words of a request: what was streamed, unless it is worth a better ear. Groq's Whisper hears it again where he has
-/// a key for it (a search, a name, a question: not a fixed command, not dictation), as begun `early` where the words are
-/// still the same, and not waited for long; else the Whisper on this PC reads again what may not be English and is no
-/// command (a question, Hindi), when it has all of its audio.
+/// a key for it (a search, a name, a question: not a fixed command, not dictation), as begun `early` where nothing was
+/// said since, or the words are still the same, and not waited for long; else the Whisper on this PC reads again what
+/// may not be English and is no command (a question, Hindi), when it has all of its audio.
 fn settle(
     app: &AppHandle,
     dictating: bool,
     words: &str,
+    sound: u32,
     audio: Option<Vec<f32>>,
     apps: &[InstalledApp],
     early: Option<Early>,
@@ -595,8 +632,8 @@ fn settle(
         && app.state::<Models>().hears_in_cloud(&settings)
     {
         let early = early
-            .filter(|early| same_words(&early.words, words))
-            .unwrap_or_else(|| Early::start(app, words.to_string(), audio.to_vec()));
+            .filter(|early| early.sound == sound || same_words(&early.words, words))
+            .unwrap_or_else(|| Early::start(app, words.to_string(), sound, audio.to_vec()));
         match early.answer.recv_timeout(CLOUD_WAIT) {
             Ok(Some(again)) => {
                 latency::reached("reread");
