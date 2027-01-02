@@ -1271,8 +1271,9 @@ fn media(notch: &Notch, registro: &Registro, report: &mut Report) {
         "the output's name there asks for the next device",
         output,
     );
-    let title = click_asks(registro, HitId::MediaApri, |a| *a == Action::OpenPlayer)
-        && wait(3, |v| !v.aperto);
+    let title = click_asks(registro, HitId::MediaApri, |a| *a == Action::OpenPlayer);
+    // All the way shut: reopened while it still shrinks, the cover would be clicked on a moving panel
+    let closed = wait(3, |v| !v.aperto && v.grown < 0.02);
     let shown = show(notch, panel::Page::Media, ActiveTab::Media);
     let mut cover = false;
     if let Some(at) = settled(HitId::MediaApri).filter(|_| shown) {
@@ -1281,10 +1282,18 @@ fn media(notch: &Notch, registro: &Registro, report: &mut Report) {
         click();
         cover = asked(registro, |a| *a == Action::OpenPlayer);
     }
+    let ok = title && closed && cover;
+    let why = if ok {
+        String::new()
+    } else {
+        format!(" (title {title}, closed {closed}, reopened {shown}, cover {cover})")
+    };
     report.check(
         "T78",
-        "a click on the title or the cover asks for the player, and the panel closes",
-        title && cover,
+        &format!(
+            "a click on the title or the cover asks for the player, and the panel closes{why}"
+        ),
+        ok,
     );
     let mut locked = song(false);
     locked.can_seek = false;
