@@ -278,9 +278,10 @@ fn the_header_shows_both_temperatures_or_what_stands_in_for_them() {
     );
     // Processors run hotter than graphics cards.
     assert_eq!(tint::cpu(92), tint::gpu(84));
+    // Pale blue to coral, lifted to read on the glass as the original draws them (`vivo` of `colore_temperatura`).
     assert_eq!(
         [tint::gpu(36), tint::gpu(84)],
-        [[196, 220, 240], [246, 128, 114]]
+        [[203, 224, 241], [247, 143, 130]]
     );
     proven(
         "T3 T18",

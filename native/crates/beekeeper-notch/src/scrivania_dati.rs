@@ -633,7 +633,7 @@ fn home(notch: &Notch, registro: &Registro, report: &mut Report) {
         settings_asked && wait(3, |v| !v.aperto),
     );
 
-    // A card only opens a page that is on
+    // A card only opens a page that is on; the AI limits' tab always is, while there are limits to show
     settings(notch, |c| c.pages.system = false);
     notch.panel(Snapshot {
         cards,
@@ -643,9 +643,10 @@ fn home(notch: &Notch, registro: &Registro, report: &mut Report) {
         show(notch, panel::Page::Home, ActiveTab::Casa) && settled(HitId::TabCasa).is_some();
     report.check(
         "T37",
-        "with System and Agents off, their cards are no buttons",
+        "with System off, the stats and weather cards are no buttons",
         shown
-            && [HitId::Casa0, HitId::Casa1, HitId::Casa2]
+            && look().has(HitId::Casa1)
+            && [HitId::Casa0, HitId::Casa2]
                 .iter()
                 .all(|c| !look().has(*c)),
     );
