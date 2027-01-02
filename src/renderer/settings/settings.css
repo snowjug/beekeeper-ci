@@ -16,12 +16,12 @@
   backdrop-filter: blur(24px) saturate(1.4);
 }
 
-/* The wallpaper that previews are drawn on: night to deep sky, a glow of honey below. */
+/* The wallpaper that previews are drawn on: deep sky to night, lit by the sky from below. Honey is kept for "I hear you". */
 .bk-stage {
   background:
-    radial-gradient(60% 90% at 50% 118%, rgb(255 201 77 / 50%), transparent 70%),
-    radial-gradient(70% 80% at 12% -10%, rgb(91 184 255 / 55%), transparent 65%),
-    linear-gradient(160deg, #0b1426 0%, #143366 55%, #2a74d9 100%);
+    radial-gradient(60% 90% at 50% 118%, rgb(91 184 255 / 45%), transparent 70%),
+    radial-gradient(70% 80% at 12% -10%, rgb(234 242 255 / 20%), transparent 65%),
+    var(--bk-preview-bg);
 }
 
 /* The small title that replaces the large one as a page scrolls. */

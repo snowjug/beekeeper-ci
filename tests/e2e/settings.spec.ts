@@ -87,7 +87,7 @@ test.describe('settings', () => {
   test('[UX-17] the accent color that is chosen paints the settings and the bar, and Sky paints nothing over', async () => {
     const launched = await launchApp();
     try {
-      const page = await openSettings(launched.app, 'general');
+      const page = await openSettings(launched.app, 'appearance');
       const choose = (name: string): Promise<void> =>
         page
           .getByRole('radiogroup', { name: 'Accent color' })

@@ -49,7 +49,7 @@ function WakeChips({
             data-lit={lit}
             className={`rounded-full px-3 py-1 text-[12.5px] font-semibold transition-[transform,background-color,color] duration-[var(--bk-dur-base)] ${
               lit
-                ? 'scale-110 bg-honey text-[#0b1426]'
+                ? 'scale-110 bg-honey text-night'
                 : armed
                   ? 'bg-white/15 text-white ring-1 ring-honey/70'
                   : 'bg-white/10 text-white/60'
@@ -91,7 +91,7 @@ function Sample() {
         {BARS.map((bar) => (
           <span
             key={bar}
-            className={`w-[3px] rounded-full bg-[#5bb8ff] ${playing ? 'bk-wave' : ''}`}
+            className={`w-[3px] rounded-full bg-sky ${playing ? 'bk-wave' : ''}`}
             style={{ height: 8 + ((bar * 5) % 13), animationDelay: `${bar * 90}ms` }}
           />
         ))}
@@ -111,10 +111,12 @@ function Sample() {
 export function VoicePreview() {
   const { voice } = useView();
   const wake = useSettingsStore((state) => state.wake);
-  const heard = useJustHeard((wake as { heardAt?: number } | null)?.heardAt);
+  const heard = useJustHeard(wake?.heardAt);
   const armed = voice.wakeWord && wake?.state === 'armed';
-  const extras = (voice as { wakeExtras?: boolean }).wakeExtras === true && inNativeApp();
-  const phrases = [shownWakePhrase(voice.wakePhrase), ...(extras ? EXTRA_WAKE_WORDS : [])];
+  const more = inNativeApp()
+    ? [...(voice.wakeExtras ? EXTRA_WAKE_WORDS : []), ...(voice.wakeBee ? ['Bee'] : [])]
+    : [];
+  const phrases = [shownWakePhrase(voice.wakePhrase), ...more];
   return (
     <PreviewStage
       label="Your voice settings, live"

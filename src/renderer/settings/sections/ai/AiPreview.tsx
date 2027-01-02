@@ -92,7 +92,7 @@ export function AiPreview({ answer, where, action }: Answerer & { action?: React
         <p className="ml-auto w-fit max-w-[80%] rounded-[18px] bg-white/15 px-3.5 py-2">
           What can I cook tonight?
         </p>
-        <p className="w-fit max-w-[80%] rounded-[18px] bg-[#2a74d9]/80 px-3.5 py-2 font-medium">
+        <p className="w-fit max-w-[80%] rounded-[18px] bg-deep-sky/80 px-3.5 py-2 font-medium">
           {answer}
         </p>
         <div className="flex flex-wrap items-center justify-between gap-2">
