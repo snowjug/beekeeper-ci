@@ -1162,7 +1162,7 @@ const SPELLINGS: &[(&str, &str)] = &[
     ("sound", "साउंड"), ("mute", "म्यूट"), ("unmute", "अनम्यूट"), ("an", "अन"), ("chup", "चुप"),
     ("dikhao", "dikhaiye दिखाओ दिखाइए"), ("dikha", "दिखा"), ("kholo", "kholiye खोलो खोलिए"), ("khol", "खोल"),
     ("batao", "bataiye बताओ बताइए"), ("bata", "बता"), ("lagao", "लगाओ"), ("laga", "लगा"), ("chalao", "चलाओ"),
-    ("chala", "चला"), ("bhejo", "भेजो"), ("switch", "स्विच"), ("use", "यूज़"), ("istemal", "istemaal इस्तेमाल"),
+    ("chala", "चला"), ("jao", "जाओ"), ("beech", "bich बीच"), ("bhejo", "भेजो"), ("switch", "स्विच"), ("use", "यूज़"), ("istemal", "istemaal इस्तेमाल"),
     ("gpu", "जीपीयू"), ("cpu", "सीपीयू"), ("ji", "जी"), ("pi", "पी"), ("yu", "यू"), ("si", "सी"), ("vi", "वी"),
     ("ram", "रैम रेम"), ("vram", "वीरैम वीरेम"), ("temperature", "temp taapman tapman तापमान टेम्परेचर टेंपरेचर टेम्प"),
     ("usage", "यूसेज"), ("load", "लोड"), ("network", "नेटवर्क"), ("internet", "इंटरनेट"), ("speed", "स्पीड"),
@@ -1360,6 +1360,8 @@ patterns! {
     KAUN_GAA = r"^(?:ye )?(?:kaun gaa raha(?: hai)?|singer kaun(?: hai)?)$";
     BOL = r"^(?:(?:(?:is|ye) )?gaana ka )?(?:lyrics|bol) (?:(dikhao|on karo|chalu karo)|(band karo|hatao|off karo))$";
     SHURU_SE = r"^(?:ye )?gaana (?:shuru se|dobara|phir se)(?: (?:chalao|bajao|sunao|karo))?$";
+    SEEK_PE = r"^(?:ye )?gaana(?: ko)? (\d{1,2}):([0-5]\d) pe (?:le jao|le chalo|karo|kar do|chalao|bajao)$";
+    BEECH_SE = r"^(?:ye )?gaana (?:beech|half) (?:se|mein se) (?:chalao|bajao|sunao|karo)$";
     PLAYER_DIKHAO = r"^(?:music )?player dikhao$";
     TIMER_PAUSE_KARO = r"^(?:mera )?timer(?: ko)? pause(?: karo)?$";
     TIMER_WAPAS = r"^(?:mera )?timer(?: ko)? (?:resume|continue|wapas chalu|phir chalu|phir se chalu)(?: karo)?$";
@@ -1472,6 +1474,13 @@ fn hindi_songs(text: &str) -> Option<Read> {
             "lyrics"
         };
         return Some(song(action));
+    }
+    if let Some(g) = groups(&SEEK_PE, text) {
+        let (minutes, seconds): (u32, u32) = (g[1].parse().ok()?, g[2].parse().ok()?);
+        return Some(seek("seconds", minutes * 60 + seconds));
+    }
+    if js::test(&BEECH_SE, text) {
+        return Some(seek("percent", 50));
     }
     [
         (&KAUNSA_GAANA, "name"),

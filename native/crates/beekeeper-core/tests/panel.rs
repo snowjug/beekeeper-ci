@@ -254,9 +254,23 @@ fn every_button_and_page_of_the_panel_has_words_in_english_hindi_and_hinglish() 
             action("previous"),
         ),
         (
-            ["skip to 1:30", "गाना शुरू से चलाओ", "gaana shuru se bajao"],
+            ["skip to 1:30", "गाना 1:30 पर ले जाओ", "gaana 1:30 pe le jao"],
             "song",
             action("seek"),
+        ),
+        (
+            [
+                "go to the middle of the song",
+                "गाना बीच से चलाओ",
+                "gaana beech se bajao",
+            ],
+            "song",
+            action("seek"),
+        ),
+        (
+            ["restart the song", "गाना शुरू से चलाओ", "gaana shuru se bajao"],
+            "song",
+            action("restart"),
         ),
         (
             ["show the player", "प्लेयर दिखाओ", "music player dikhao"],
