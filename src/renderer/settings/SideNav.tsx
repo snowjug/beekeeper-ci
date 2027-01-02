@@ -26,6 +26,8 @@ export function SideNav({ section, platform, onSelect }: SideNavProps) {
 
   useEffect(() => {
     setFocusIndex(current);
+    // A page opened from elsewhere keeps its rail item in view.
+    tabs.current[current]?.scrollIntoView?.({ block: 'nearest' });
   }, [current]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
@@ -41,7 +43,7 @@ export function SideNav({ section, platform, onSelect }: SideNavProps) {
       role="tablist"
       aria-orientation="vertical"
       aria-label="Settings sections"
-      className="bk-rail flex w-[216px] shrink-0 flex-col gap-px overflow-y-auto px-2.5 py-3 [scrollbar-width:thin]"
+      className="bk-rail flex w-[216px] shrink-0 flex-col gap-px overflow-y-auto px-2.5 py-2 [scrollbar-width:thin]"
     >
       {sections.map((item, index) => {
         const selected = item.id === section;
@@ -60,14 +62,14 @@ export function SideNav({ section, platform, onSelect }: SideNavProps) {
             onClick={() => onSelect(item.id)}
             onFocus={() => setFocusIndex(index)}
             onKeyDown={(event) => onKeyDown(event, index)}
-            className="relative flex h-9 shrink-0 items-center gap-3 rounded-[11px] px-3 text-left text-[13.5px] transition-colors duration-[var(--bk-dur-fast)] hover:bg-raised"
+            className="relative flex h-8 shrink-0 items-center gap-3 rounded-[10px] px-3 text-left text-[13.5px] transition-colors duration-[var(--bk-dur-fast)] hover:bg-raised"
           >
             {selected ? (
               <motion.span
                 aria-hidden
                 layoutId="settings-nav-indicator"
                 transition={spring.snappy}
-                className="absolute inset-0 rounded-[11px] bg-accent/16"
+                className="absolute inset-0 rounded-[10px] bg-accent/16"
               />
             ) : null}
             <span className={`relative ${selected ? 'text-accent-text' : 'text-fg-muted'}`}>
