@@ -264,6 +264,15 @@ fn every_button_and_page_of_the_panel_has_words_in_english_hindi_and_hinglish() 
         ),
         (
             [
+                "go to the middle of the song",
+                "गाना बीच से चलाओ",
+                "gaana beech se bajao",
+            ],
+            "song",
+            action("seek"),
+        ),
+        (
+            [
                 "play this song again",
                 "गाना शुरू से चलाओ",
                 "gaana shuru se bajao",

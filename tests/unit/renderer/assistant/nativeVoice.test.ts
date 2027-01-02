@@ -349,7 +349,7 @@ describe('listening in the Rust app', () => {
   });
 
   /** A conversation whose answer is said by the natural voice, with a microphone listening over it, which `cut` cuts. */
-  async function bargeBed(second: () => unknown = () => ({ session: 2 })) {
+  async function bargeBed(second: () => unknown = () => ({ session: 2 }), wake = false) {
     const mic = fakeMic();
     hoisted.openMic.mockImplementation(() => Promise.resolve(mic.session));
     let listenings = 0;
@@ -387,7 +387,7 @@ describe('listening in the Rust app', () => {
     store().setSettings(
       settingsWith((view) => {
         view.voice.ttsEngine = 'natural';
-        view.voice.bargeIn = true;
+        view.voice.bargeIn = !wake;
       }),
     );
     const detector = { arm: vi.fn(), reset: vi.fn(), push: vi.fn(() => 'cut' as const) };
@@ -402,7 +402,10 @@ describe('listening in the Rust app', () => {
     });
     system = voice;
     await settle();
-    voice.toggleConversation();
+    if (wake) {
+      fake.emit('assistant:show', { listen: true, source: 'wake' });
+      await voice.hooks.startListening('wake');
+    } else voice.toggleConversation();
     await settle();
     fake.emit('voice:heard', { session: 1, kind: 'final', text: 'what time is it', lang: 'en' });
     await settle();
@@ -441,6 +444,14 @@ describe('listening in the Rust app', () => {
     fake.emit('voice:heard', { session: 2, kind: 'final', text: 'and tomorrow', lang: 'en' });
     await settle();
     expect(mic.stop).toHaveBeenCalled();
+  });
+
+  it('is talked over in a conversation of the wake word although the switch is off', async () => {
+    const { fake, cut } = await bargeBed(undefined, true);
+    cut();
+    await settle();
+    expect(fake.inputsOf('voice:listen')).toHaveLength(2);
+    expect(store().speaking).toBe(false);
   });
 
   it('asks the app for nothing once a barge-in was stopped', async () => {
