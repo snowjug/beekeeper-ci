@@ -1015,17 +1015,12 @@ fn lifecycle(report: &mut Report, app: &mut App, user: &Path, log: &Path, tray: 
         &figures,
         &figures,
     );
+    // The report keeps the lines that begin so, cut at 180 characters
     for line in [
-        format!(
-            "notch info: B9 by process, private MB / ms in 10 s: {}",
-            idle.by_process
-        ),
-        format!(
-            "notch info: B9 the app's threads, ms in 10 s: {}",
-            idle.by_thread
-        ),
+        format!("notch unseen B9 MB/ms in 10 s: {}", idle.by_process),
+        format!("notch unseen B9 threads, ms: {}", idle.by_thread),
     ] {
-        let _ = writeln!(std::io::stderr(), "{line}");
+        let _ = writeln!(std::io::stderr(), "\n{line}");
     }
 }
 
@@ -1087,6 +1082,7 @@ fn footprint(root: u32) -> Footprint {
             .join(", "),
         by_thread: threads
             .iter()
+            .take(7)
             .map(|(used, name)| format!("{name} {used}"))
             .collect::<Vec<_>>()
             .join(", "),
