@@ -280,6 +280,32 @@ fn a_search_is_not_read_again_for_a_stop_between_its_words() {
 }
 
 #[test]
+fn a_search_that_the_preview_hears_first_is_not_flushed_before_its_words_are_read() {
+    let resets = Rc::new(Cell::new(0));
+    let script = Script {
+        words: vec![(200, "search for banana"), (500, "search for banana bread")],
+        lag_ms: 1200,
+        resets: Rc::clone(&resets),
+        ..Script::default()
+    };
+    let preview = Script {
+        words: vec![(100, "search for")],
+        ..Script::default()
+    };
+    let mut listening = Listening::new(Mode::Command, script).previewed(preview);
+    let mut clock = 0;
+    feed(&mut listening, true, 300, &mut clock);
+    feed(&mut listening, false, 100, &mut clock);
+    feed(&mut listening, true, 300, &mut clock);
+    let events = feed(&mut listening, false, 1000, &mut clock);
+    assert_eq!(
+        events.last().map(|(_, event)| event.clone()),
+        Some(Event::Final("search for banana bread".into()))
+    );
+    assert_eq!(resets.get(), 0);
+}
+
+#[test]
 fn a_recording_taken_at_a_pause_holds_all_that_was_said_until_more_sound() {
     let mut listening = listening(Mode::Command, &[(200, "search for banana")]);
     let mut clock = 0;

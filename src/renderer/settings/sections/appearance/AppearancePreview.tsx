@@ -14,9 +14,7 @@ export function accentStyle(hex: string, theme: Theme): CSSProperties {
   const tokens = accentTokens(hex, theme);
   if (!tokens) return {};
   const names = Object.keys(ACCENT_PROPERTIES) as (keyof AccentTokens)[];
-  return Object.fromEntries(
-    names.map((name) => [ACCENT_PROPERTIES[name], tokens[name]]),
-  ) as CSSProperties;
+  return Object.fromEntries(names.map((name) => [ACCENT_PROPERTIES[name], tokens[name]]));
 }
 
 function Look({ theme, chosen, accent }: { theme: Theme; chosen: boolean; accent: string }) {
