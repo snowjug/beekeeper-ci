@@ -499,5 +499,12 @@ fn timers_and_agents() -> Vec<Scene> {
         }),
         // T126
         page("t-agents-none", ActiveTab::Agenti, |_, _| {}),
+        // T34 with the song strip: the shorter card
+        page("t-home-agent-song", ActiveTab::Casa, |d, _| {
+            music(d, false);
+            usage(d, &[("Claude", "", 44.0, 57.0)]);
+            d.config.in_vista = vec![Voce::Cpu, Voce::Agente];
+            d.picks = cards_for(&[Pick::CpuTemp], &sensors(), Weather::NoCity);
+        }),
     ]
 }

@@ -2630,6 +2630,8 @@ impl UiState {
             return;
         }
         *blocca(&self.shared.ultimo) = None;
+        // Where the wheel turned: the last move seen can be older, as when the pointer has just arrived
+        self.last_mouse_dip = self.mouse_dip();
         let (mx, my) = self.last_mouse_dip;
         let pinned = blocca(&self.data).config.pinned;
         let aperto = self.is_expanded(pinned);

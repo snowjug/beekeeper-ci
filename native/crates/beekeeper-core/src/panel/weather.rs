@@ -340,6 +340,8 @@ mod tests {
             .filter(|url| url.contains("geocoding"))
             .count();
         assert_eq!(geocodes, 1);
+        // Another city is read at once, however fresh the last one.
+        assert!(weather.refresh(Some("paris"), REFRESH_MS + RETRY_MS + 1, &get));
         // Taken away, it is forgotten.
         assert!(weather.refresh(None, REFRESH_MS + RETRY_MS, &get));
         assert!(weather.now_weather().is_none());

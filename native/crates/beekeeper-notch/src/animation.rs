@@ -4012,6 +4012,8 @@ mod tests {
             pollice > 1.005,
             "the switch's thumb bounces a little: {pollice}"
         );
+        corri(&mut m, &d, false, ActiveTab::Monitor, 1.0 / 120.0);
+        assert!(!m.dentro, "closing the panel leaves Programs");
         println!(
             "notch seen T93: Programs slides in without a bounce, the CPU/RAM thumb with a small one"
         );
