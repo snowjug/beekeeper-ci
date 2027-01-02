@@ -716,7 +716,8 @@ impl<R: Streaming> Listening<R> {
         let flush_after = match self.mode {
             Mode::Dictation => PHRASE_FLUSH_AFTER_MS,
             _ if self.judged.1 == Pace::Search
-                || (self.judged.1 == Pace::Unfinished && searching(&self.words)) =>
+                || (self.judged.1 == Pace::Unfinished
+                    && (searching(&self.words) || searching(&self.quick))) =>
             {
                 SEARCH_FLUSH_AFTER_MS
             }
