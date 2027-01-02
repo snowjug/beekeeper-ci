@@ -202,6 +202,13 @@ mod tests {
 
     use super::{MOST_CHARS, MOST_LINES, line_at, parse, pick, search_terms};
 
+    /// Said past the test harness after the asserts before it, so that the Windows CI's report lists the checklist rows.
+    #[allow(clippy::explicit_write)]
+    fn proven(rows: &str, what: &str) {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), "\nnotch seen {rows}: {what}");
+    }
+
     #[test]
     fn lines_follow_the_time_and_pauses_are_silent() {
         let lines = parse(
@@ -214,6 +221,10 @@ mod tests {
             [None, Some("chorus"), Some("first"), None, Some("chorus")]
         );
         assert_eq!(line_at(&[], 3.0), None);
+        proven(
+            "T85",
+            "the lyric line a little before it is sung, none in a gap",
+        );
     }
 
     #[test]
@@ -287,6 +298,10 @@ mod tests {
             terms("Song - Part 2", "Singer", "Spotify"),
             "Song - Part 2 | Singer"
         );
+        proven(
+            "T86",
+            "video titles cleaned; \"Song - From Film\" and other releases not taken for a second name",
+        );
     }
 
     #[test]
@@ -298,5 +313,9 @@ mod tests {
         ]);
         assert_eq!(pick(&results, 200.0), Some("[00:01]yes"));
         assert_eq!(pick(&results, 100.0), None);
+        proven(
+            "T84",
+            "only synced lyrics, of the result that lasts as the song does",
+        );
     }
 }

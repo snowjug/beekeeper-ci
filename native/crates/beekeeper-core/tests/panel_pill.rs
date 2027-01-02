@@ -1,8 +1,15 @@
 use beekeeper_core::panel::cards::WeatherNow;
 use beekeeper_core::panel::limits::{AgentUsage, UsageWindow};
-use beekeeper_core::panel::pill::{Glyph, MAX_PICKS, Piece, pill, tidy, toggle};
+use beekeeper_core::panel::pill::{Glyph, MAX_PICKS, Piece, pill, saved, tidy, toggle};
 use beekeeper_core::panel::{Gpu, Pick, Sensors, tint};
 use chrono::NaiveDate;
+
+/// Said past the test harness after the asserts before it, so that the Windows CI's report lists the checklist rows.
+#[allow(clippy::explicit_write)]
+fn proven(rows: &str, what: &str) {
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stdout(), "\nnotch seen {rows}: {what}");
+}
 
 /// What the pieces say, as `voci.rs` writes them out in its tests.
 fn written(groups: &[Vec<Piece>]) -> String {
@@ -82,6 +89,10 @@ fn the_ai_pick_names_its_agents_when_there_are_two_and_tints_a_spent_one() {
     let pieces = pill(&picks, &sensors(), None, &two, sunday(), false);
     assert_eq!(pieces[1][2].tint, tint::WHITE);
     assert_eq!(pieces[2][2].tint, tint::quota(90));
+    proven(
+        "T13",
+        "the AI pick: each shown agent's ring and session %, names with two, a spent one tinted",
+    );
 }
 
 #[test]
@@ -93,6 +104,10 @@ fn the_picks_keep_their_order_and_name_a_chip_once() {
     assert_eq!(
         shown(&[Pick::GpuLoad, Pick::Ram, Pick::GpuTemp], &sensors()),
         "GPU;34%;RAM;44%;GPU;52°;"
+    );
+    proven(
+        "T5",
+        "a chip's two picks side by side are named once, in the person's order",
     );
 }
 
@@ -106,6 +121,10 @@ fn what_is_missing_leaves_no_gap() {
     bare.cpu_temp_c = None;
     assert_eq!(shown(&picks, &bare), "CPU;12%;RAM;44%;");
     assert_eq!(shown(&[Pick::CpuTemp, Pick::CpuLoad], &bare), "CPU;12%;");
+    proven(
+        "T8 T10 T11",
+        "without a city RAM stands for the weather, nothing missing leaves a gap, CPU temp shows the load once",
+    );
 }
 
 #[test]
@@ -113,6 +132,73 @@ fn the_network_and_date_are_written_short() {
     assert_eq!(
         shown(&[Pick::Network, Pick::Date], &sensors()),
         "arrow-down!;12;arrow-up!;1;Sun 27 Dec;"
+    );
+    proven(
+        "T6 T9",
+        "network: arrows and whole Mb/s without a unit; date \"Sun 27 Dec\"",
+    );
+}
+
+#[test]
+fn watts_and_battery_are_written_as_the_pill_shows_them() {
+    let mut sensors = sensors();
+    sensors.gpu.as_mut().unwrap().watts = 118.4;
+    assert_eq!(shown(&[Pick::GpuWatts], &sensors), "118;W;");
+    proven("T7", "GPU watts as \"118\" with a small \"W\"");
+    for (battery, text, colour) in [
+        ((15, false), "battery-low;15%;", tint::ORANGE),
+        ((50, false), "battery-medium;50%;", tint::WHITE),
+        ((88, false), "battery-high;88%;", tint::WHITE),
+        ((97, false), "battery-full;97%;", tint::WHITE),
+        ((40, true), "battery-charging;40%;", tint::GREEN),
+    ] {
+        sensors.battery = Some(battery);
+        let groups = pill(&[Pick::Battery], &sensors, None, &[], sunday(), false);
+        assert_eq!(written(&groups), text);
+        assert_eq!(groups[0][0].tint, colour, "{text}");
+    }
+    proven(
+        "T15",
+        "the battery's icon by level, orange at 20% or less, green with a bolt while it charges",
+    );
+}
+
+#[test]
+fn the_weather_tints_its_icon_and_the_ram_stands_in_only_once() {
+    for (code, is_day, icon, colour) in [
+        (0, true, "sun", [255, 226, 156]),
+        (0, false, "moon-stars", [206, 200, 255]),
+        (2, true, "cloud-sun", [235, 240, 255]),
+    ] {
+        let now = WeatherNow {
+            temp_c: 8.0,
+            low_c: 4.0,
+            high_c: 12.0,
+            code,
+            is_day,
+            stale: false,
+        };
+        let groups = pill(
+            &[Pick::Weather],
+            &sensors(),
+            Some(&now),
+            &[],
+            sunday(),
+            false,
+        );
+        assert_eq!(written(&groups), format!("{icon};8°;"));
+        assert_eq!(groups[0][0].tint, colour, "{icon}");
+    }
+    assert_eq!(shown(&[Pick::Ram, Pick::Weather], &sensors()), "RAM;44%;");
+    let mut bare = sensors();
+    bare.gpu = None;
+    assert_eq!(
+        shown(&[Pick::Vram, Pick::GpuWatts, Pick::Date], &bare),
+        "Sun 27 Dec;"
+    );
+    proven(
+        "T8 T11",
+        "sun, moon and cloud tinted; without a city the RAM once; no VRAM or watts without NVIDIA",
     );
 }
 
@@ -162,5 +248,13 @@ fn no_more_than_four_picks_are_kept_and_a_new_one_goes_last() {
     assert_eq!(
         tidy(&[Pick::Ram, Pick::Ram, Pick::Date]),
         [Pick::Ram, Pick::Date]
+    );
+    assert_eq!(
+        saved(&serde_json::Value::Null),
+        [Pick::GpuTemp, Pick::CpuTemp, Pick::Weather]
+    );
+    proven(
+        "T1",
+        "four picks at most in the person's order, a new one last; by default GPU temp, CPU temp, weather",
     );
 }

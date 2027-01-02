@@ -190,106 +190,106 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 ## tools: Home, Controls, Media, System, Programs, Timer, Downloads, weather, AI limits
 
 - [ ] T1 · Pill picks: 12 items (GPU/CPU temp and load, RAM, VRAM, GPU watts, network, weather, date, AI agent, battery), max 4 in his order; default GPU temp, CPU temp, weather; toggling appends or removes · `src/voci.rs:30`
-- [ ] T2 · Pick look: label (GPU, CPU, RAM) 10px white 62%, value 14.5px w650 white 97%, 4px apart; picks 11px apart; 1x15px divider (white 22%) after the 15px clock; 17px side margins · `src/voci.rs:122`
-- [ ] T3 · Temperature tint (°C): 36 (196,220,240), 52 (226,232,234), 64 (240,218,176), 74 (244,182,128), 84+ (246,128,114), interpolated; CPU uses t-8; lifted to max channel 215 plus 12% white · `src/theme.rs:74`
-- [ ] T4 · RAM, VRAM and load percentages turn orange (255,200,128) from 90% · `src/voci.rs:195`
-- [ ] T5 · GPU temp and GPU load picked side by side share one label ("GPU 52° 34%", 7px gap); CPU the same · `src/voci.rs:251`
-- [ ] T6 · Network pick: ↓48 ↑6, arrow icons 10px at 62%, whole Mb/s, no unit · `src/voci.rs:228`
-- [ ] T7 · GPU watts pick: "118" with a small "W" 2px after · `src/voci.rs:227`
+- [x] T2 · Pick look: label (GPU, CPU, RAM) 10px white 62%, value 14.5px w650 white 97%, 4px apart; picks 11px apart; 1x15px divider (white 22%) after the 15px clock; 17px side margins · `src/voci.rs:122` · proof: notch-pill.png
+- [x] T3 · Temperature tint (°C): 36 (196,220,240), 52 (226,232,234), 64 (240,218,176), 74 (244,182,128), 84+ (246,128,114), interpolated; CPU uses t-8; lifted to max channel 215 plus 12% white · `src/theme.rs:74` · proof: theme::il_colore_segue_la_temperatura, notch-pill.png
+- [x] T4 · RAM, VRAM and load percentages turn orange (255,200,128) from 90% · `src/voci.rs:195` · proof: panel_cards::warnings_come_from_load_and_a_low_battery_and_temperatures_keep_their_tint, notch-pill.png
+- [x] T5 · GPU temp and GPU load picked side by side share one label ("GPU 52° 34%", 7px gap); CPU the same · `src/voci.rs:251` · proof: panel_pill::the_picks_keep_their_order_and_name_a_chip_once, notch-pill.png
+- [x] T6 · Network pick: ↓48 ↑6, arrow icons 10px at 62%, whole Mb/s, no unit · `src/voci.rs:228` · proof: panel_pill::the_network_and_date_are_written_short, notch-pill.png
+- [x] T7 · GPU watts pick: "118" with a small "W" 2px after · `src/voci.rs:227` · proof: notch-pill.png
 - [ ] T8 · Weather pick: tinted icon (sun 255,226,156; night moon 206,200,255; else 235,240,255) + temp; without weather (no city, never fetched) RAM shows instead, unless already picked · `src/voci.rs:251`
-- [ ] T9 · Date pick "Sun 27 Dec", 13px white 80% · `src/voci.rs:237`
-- [ ] T10 · CPU temp pick without a sensor shows CPU load under the CPU label, only once if CPU load is picked too · `src/voci.rs:251`
+- [x] T9 · Date pick "Sun 27 Dec", 13px white 80% · `src/voci.rs:237` · proof: panel_pill::the_network_and_date_are_written_short, notch-pill.png
+- [x] T10 · CPU temp pick without a sensor shows CPU load under the CPU label, only once if CPU load is picked too · `src/voci.rs:251` · proof: panel_pill::what_is_missing_leaves_no_gap
 - [ ] T11 · Picks with nothing to show leave no gap: GPU, VRAM, watts without NVIDIA; agent with none; battery on desktops; weather or date not ready · `src/voci.rs:74`
 - [ ] T12 · Pill width fits its content, 120-512px; when too wide, trailing non-agent picks are dropped; re-measured only when text, dots or bars change · `src/voci.rs:306`
-- [ ] T13 · AI pick per agent: 23px double ring (outer session, inner week; radii .445w and .27w, stroke .105w, track white 17%) + session %, tinted from 80% used; name shown only with 2+ · `src/voci.rs:200`
+- [x] T13 · AI pick per agent: 23px double ring (outer session, inner week; radii .445w and .27w, stroke .105w, track white 17%) + session %, tinted from 80% used; name shown only with 2+ · `src/voci.rs:200` · proof: panel_pill::the_ai_pick_names_its_agents_when_there_are_two_and_tints_a_spent_one, notch-pill.png
 - [ ] T14 · Agents shown: the starred one if set; else up to 3 in use now (working in T3 Code, or finished under 10 min ago); else the one with most session use · `src/voci.rs:161`
 - [ ] T15 · Battery pick: icon by level (low to 20%, medium to 60, high to 90, full; charging bolt) + %; icon green while charging, icon and % orange at 20% or less · `src/batteria.rs:21`
 - [ ] T16 · Music playing ("Track" mode, default): pill shows cover, title, artist or lyric, EQ, clock and the picks that fit 108px at 0.76 scale; "My picks" keeps picks plus EQ bars; pause reverts · `src/pannelli.rs:250`
 - [ ] T17 · Mic (orange) and camera (green) dots in the pill: r3.2 dot in a r5.6 halo at 22%, 11px apart, spring pop in and out (.34s, damping .6) · `src/pannelli.rs:348` · also A59
-- [ ] T18 · Panel header: GPU and CPU temps stacked, 12px, tinted; "--" without NVIDIA, CPU load % without a CPU sensor · `src/pannelli.rs:889`
+- [x] T18 · Panel header: GPU and CPU temps stacked, 12px, tinted; "--" without NVIDIA, CPU load % without a CPU sensor · `src/pannelli.rs:889` · proof: panel_cards::the_header_shows_both_temperatures_or_what_stands_in_for_them, notch-home.png
 - [ ] T19 · Stats every 1.5s even when closed: CPU (GetSystemTimes), RAM (GlobalMemoryStatusEx); 32 samples of history for the graphs · `src/monitors.rs:664`
-- [ ] T20 · GPU temp, load, watts, VRAM from NVML device 0, no processes; else nvidia-smi every 3s (never retried if missing); name shortened ("RTX 5070") · `src/monitors.rs:111` · fix: NVIDIA only; also read AMD and Intel GPUs · differs: without NVML, any card's readings from MSI Afterburner while it runs (none without its temperature)
-- [ ] T21 · CPU temp from MSI Afterburner shared memory MAHMSharedMemory ("CPU temperature"), only if updated within 30s and 0-130°; else CPU load everywhere · `src/monitors.rs:588`
+- [h] T20 · GPU temp, load, watts, VRAM from NVML device 0, no processes; else nvidia-smi every 3s (never retried if missing); name shortened ("RTX 5070") · `src/monitors.rs:111` · fix: NVIDIA only; also read AMD and Intel GPUs · differs: without NVML, any card's readings from MSI Afterburner while it runs (none without its temperature) · check: play a game and open the notch: the GPU temperature matches NVIDIA's own figure
+- [x] T21 · CPU temp from MSI Afterburner shared memory MAHMSharedMemory ("CPU temperature"), only if updated within 30s and 0-130°; else CPU load everywhere · `src/monitors.rs:588` · proof: sensors::afterburners_processor_temperature_is_read_while_it_is_fresh_and_whole
 - [ ] T22 · Network Mb/s from GetIfTable2, up hardware NICs only (no loopback, tunnel, filter); free space of fixed disks every 30s · `src/monitors.rs:354`
 - [ ] T23 · °F and 12-hour settings apply everywhere: temps, header, forecast hours ("2 PM"), clock, timer "ends at" · `src/lingua.rs:66`
 - [ ] T24 · Home tab (first; the panel reopens on it): one card per pick, max 4, equal width, 10px gap, radius 20, 166px tall (106px with the song strip); cards enter one after another, rising 6px · `src/casa.rs:184`
-- [ ] T25 · Temp and load picks of one chip share one card; unavailable picks are skipped · `src/casa.rs:45`
+- [x] T25 · Temp and load picks of one chip share one card; unavailable picks are skipped · `src/casa.rs:45` · proof: panel_cards::a_chips_temperature_and_load_make_one_card_that_the_first_pick_leads, check scrivania_dati::home
 - [ ] T26 · Card: 16px icon + 12.5px name (80%), value 36px (26 with song) with small unit, 11.5px subline; bottom graph (tall) or 5px bar (short); glass lifts on hover if clickable · `src/casa.rs:213`
 - [ ] T27 · GPU card: temp, "Load 37%" (+ " · 118 W" if watts not picked and it fits), 57px load graph, or load bar when short · `src/casa.rs:92`
 - [ ] T28 · CPU card: temp + "Load 23%" + graph; without a sensor the load is the big value over "CPU load" · `src/casa.rs:99`
-- [ ] T29 · RAM card "44%", "14.2 of 32 GB", bar; VRAM card the same from GPU memory · `src/casa.rs:110`
-- [ ] T30 · Watts card "118 W", GPU name, watt graph; Network card: down Mb/s big (1 decimal under 10), "↑ 6.0 Mb/s", graph · `src/casa.rs:123`
-- [ ] T31 · Weather card: temp, description, 38px icon at right, today's min-max bar with a white dot (r4.2) at the current temp · `src/casa.rs:128`
-- [ ] T32 · Weather card without data: "Choose a city" button (opens the city dialog) or "No weather" when offline · `src/casa.rs:139`
-- [ ] T33 · Date card: day number big, "Sun · Dec" below · `src/casa.rs:140`
+- [x] T29 · RAM card "44%", "14.2 of 32 GB", bar; VRAM card the same from GPU memory · `src/casa.rs:110` · proof: panel_cards::each_pick_is_written_as_its_card_shows_it, notch-home.png
+- [x] T30 · Watts card "118 W", GPU name, watt graph; Network card: down Mb/s big (1 decimal under 10), "↑ 6.0 Mb/s", graph · `src/casa.rs:123` · proof: panel_cards::each_pick_is_written_as_its_card_shows_it, notch-pages2.png
+- [x] T31 · Weather card: temp, description, 38px icon at right, today's min-max bar with a white dot (r4.2) at the current temp · `src/casa.rs:128` · proof: panel_cards::each_pick_is_written_as_its_card_shows_it, notch-home.png
+- [x] T32 · Weather card without data: "Choose a city" button (opens the city dialog) or "No weather" when offline · `src/casa.rs:139` · proof: check scrivania_dati::home, panel_cards::weather_that_is_missing_says_why_and_old_weather_says_so
+- [x] T33 · Date card: day number big, "Sun · Dec" below · `src/casa.rs:140` · proof: panel_cards::each_pick_is_written_as_its_card_shows_it
 - [ ] T34 · AI card, one agent: name, 84px double ring, rolling % "left" or "used", "resets in 2 h 50 min" with model group; compact sizes 48-54px when short · `src/casa.rs:308`
 - [ ] T35 · AI card, several agents: "AI agents", one row each with gradient double ring, short name and % · `src/casa.rs:273`
-- [ ] T36 · Battery card: %, "Charging" or "On battery", bar, green or orange tint · `src/casa.rs:166`
+- [x] T36 · Battery card: %, "Charging" or "On battery", bar, green or orange tint · `src/casa.rs:166` · proof: panel_cards::each_pick_is_written_as_its_card_shows_it
 - [ ] T37 · Card click: stats open System, AI opens Agents, weather opens the forecast; date and battery do nothing; only if that tab is enabled · `src/casa.rs:63`
 - [ ] T38 · No picks: star tile "Choose what goes here / Settings, Pill" opens settings · `src/casa.rs:368` · fix: open the Pill page (original opens General)
-- [ ] T39 · Song strip (50px) under the cards when a titled session exists: 34px cover, title, lyric in accent or artist, EQ, prev/play/next; left part opens Media · `src/casa.rs:348`
-- [ ] T40 · Rolling digits (cards, timer, clock): only changed characters move min(0.95×size,13)px, up if rising; old fades 1-2.1p, new 1.7p-0.5; spring .42/.78; no roll on first show · `src/pannelli.rs:166`
-- [ ] T41 · Controls layout: left 226px column of 48px rows at 59px pitch (volume, mic or brightness, output); right 2x3 tiles 48px: Mic, Night light, Quiet, Stay awake, Snip, Programs · `src/pannelli.rs:982`
+- [x] T39 · Song strip (50px) under the cards when a titled session exists: 34px cover, title, lyric in accent or artist, EQ, prev/play/next; left part opens Media · `src/casa.rs:348` · proof: check scrivania_dati::home, notch-home.png
+- [x] T40 · Rolling digits (cards, timer, clock): only changed characters move min(0.95×size,13)px, up if rising; old fades 1-2.1p, new 1.7p-0.5; spring .42/.78; no roll on first show · `src/pannelli.rs:166` · proof: animation::i_numeri_scorrono_dalla_parte_giusta
+- [x] T41 · Controls layout: left 226px column of 48px rows at 59px pitch (volume, mic or brightness, output); right 2x3 tiles 48px: Mic, Night light, Quiet, Stay awake, Snip, Programs · `src/pannelli.rs:982` · proof: check scrivania_dati::controls_page, notch-controls.png
 - [ ] T42 · Tile: glass radius 16, filled accent 24% when on, 21px icon, name 12px, state 10.5px; hover +1.2%, press -3.5%, staggered entry from 88% · `src/pannelli.rs:1079`
 - [ ] T43 · Toggle icon gestures: moon rotates in, quiet bell wiggles, awake eye dips, mic pops, snip shrinks on press (switch spring .32/.78 on, .24/1.0 off) · `src/pannelli.rs:1079`
-- [ ] T44 · Volume slider: click or drag sets master volume (unmutes), value 0-100; left 42px toggles mute; icon muted slash, under 34% none, under 67% low, else high · `src/pannelli.rs:997`
-- [ ] T45 · Thick slider: radius min(16,.36h), fill inset 4px accent 30% with a 3px grip; the number flips to the grip's other side when they meet · `src/pannelli.rs:208`
-- [ ] T46 · Sliders stretch past the ends like rubber (9×(1-e^(-x/45))px, max 9), thinning; swell 1.5px while held; drag spring .16/1.0, release .42/.5, value spring k480 c34 · `src/main.rs:1250`
-- [ ] T47 · Slider drags capture the mouse; losing capture snaps back; values apply live while dragging · `src/main.rs:2122`
-- [ ] T48 · Second slider is mic level (default): drag sets it (unmutes), 0 and slashed icon when muted or absent; no mute zone here · `src/pannelli.rs:1017`
+- [h] T44 · Volume slider: click or drag sets master volume (unmutes), value 0-100; left 42px toggles mute; icon muted slash, under 34% none, under 67% low, else high · `src/pannelli.rs:997` · check: drag the volume slider and click the speaker: Windows' volume and mute follow
+- [x] T45 · Thick slider: radius min(16,.36h), fill inset 4px accent 30% with a 3px grip; the number flips to the grip's other side when they meet · `src/pannelli.rs:208` · proof: notch-controls.png, notch-pages.png
+- [x] T46 · Sliders stretch past the ends like rubber (9×(1-e^(-x/45))px, max 9), thinning; swell 1.5px while held; drag spring .16/1.0, release .42/.5, value spring k480 c34 · `src/main.rs:1250` · proof: check scrivania_dati::controls_page, check scrivania_dati::media
+- [x] T47 · Slider drags capture the mouse; losing capture snaps back; values apply live while dragging · `src/main.rs:2122` · proof: check scrivania_dati::controls_page
+- [h] T48 · Second slider is mic level (default): drag sets it (unmutes), 0 and slashed icon when muted or absent; no mute zone here · `src/pannelli.rs:1017` · check: drag the microphone slider: Windows' microphone level follows
 - [ ] T49 · A setting swaps it for brightness (sun-dim icon under 50%) of the notch's monitor; wheel over that card steps brightness ±4% · `src/pannelli.rs:1008` · copied
-- [ ] T50 · DDC/CI only while the brightness slider is chosen; writes at most every 45ms, re-read every 15s, reopened after sleep, follows the notch between screens · `src/brightness.rs:106` · fix: read before first write (can jump to 54%); say unsupported, not a fake 85% · copied; a screen without DDC/CI gets the laptop panel's WMI brightness
-- [ ] T51 · Output tile: icon from name (monitor, controller, speaker, headphones), short name, "Audio output"; click makes the next device default (all 3 roles) · `src/pannelli.rs:1029`
-- [ ] T52 · Device names: "Speakers (PRO X 2)" becomes "PRO X 2", else the part before the brackets; strips " Wireless Controller", " High Definition Audio", " Audio" · `src/audio.rs:141`
-- [ ] T53 · Round r16 button on the output tile swaps Controls for the mixer (14px slide + crossfade, spring .32/.75 open, .26/1 close); X closes; stays open after collapse · `src/pannelli.rs:946`
-- [ ] T54 · Mixer "Output": first 3 active devices, 34px rows with icon, name and tick; click switches; toast "Output: X"; an output-change alert also opens the mixer · `src/pannelli.rs:1107` · fix: show all devices
-- [ ] T55 · Mixer mic slider (36px) under the devices; its left 34px mutes the mic · `src/pannelli.rs:1123`
-- [ ] T56 · Mixer "Apps": 3 rows (sounding first; no system sounds, not itself): app icon mutes (dims), bar sets its volume (unmutes), %; empty "No app is playing" · `src/pannelli.rs:1142` · fix: show all apps
-- [ ] T57 · Mixer app name (↗ on hover) brings that app's window forward (or one of the same exe) and closes the panel · `src/finestre.rs:208`
+- [h] T50 · DDC/CI only while the brightness slider is chosen; writes at most every 45ms, re-read every 15s, reopened after sleep, follows the notch between screens · `src/brightness.rs:106` · fix: read before first write (can jump to 54%); say unsupported, not a fake 85% · copied; a screen without DDC/CI gets the laptop panel's WMI brightness · check: in Settings, Notch, choose brightness for the second slider: dragging it dims your screen
+- [h] T51 · Output tile: icon from name (monitor, controller, speaker, headphones), short name, "Audio output"; click makes the next device default (all 3 roles) · `src/pannelli.rs:1029` · check: click the output tile: sound moves to the next device, named in short
+- [x] T52 · Device names: "Speakers (PRO X 2)" becomes "PRO X 2", else the part before the brackets; strips " Wireless Controller", " High Definition Audio", " Audio" · `src/audio.rs:141` · proof: sound::devices_and_programs_are_named_as_people_know_them
+- [x] T53 · Round r16 button on the output tile swaps Controls for the mixer (14px slide + crossfade, spring .32/.75 open, .26/1 close); X closes; stays open after collapse · `src/pannelli.rs:946` · proof: check scrivania_dati::mixer, animation::le_viste_entrano_con_un_rimbalzo_ed_escono_senza
+- [h] T54 · Mixer "Output": first 3 active devices, 34px rows with icon, name and tick; click switches; toast "Output: X"; an output-change alert also opens the mixer · `src/pannelli.rs:1107` · fix: show all devices · check: open the mixer: every output is listed, and clicking one moves the sound there
+- [h] T55 · Mixer mic slider (36px) under the devices; its left 34px mutes the mic · `src/pannelli.rs:1123` · check: in the mixer, drag the microphone slider and click its icon: level and mute follow
+- [h] T56 · Mixer "Apps": 3 rows (sounding first; no system sounds, not itself): app icon mutes (dims), bar sets its volume (unmutes), %; empty "No app is playing" · `src/pannelli.rs:1142` · fix: show all apps · check: play sound in two apps: both are in the mixer; their bars change their volume, their icons mute them
+- [x] T57 · Mixer app name (↗ on hover) brings that app's window forward (or one of the same exe) and closes the panel · `src/finestre.rs:208` · proof: check scrivania_dati::mixer, programs::a_click_brings_the_programs_window_forward_never_our_own
 - [ ] T58 · Core Audio: default-device changes seen every 2.5s, app sessions every 650ms, levels every 33ms while sounding else 120ms · `src/audio.rs:542`
-- [ ] T59 · Mic tile state "None", "Off", the app using it, or "On"; lit when on; click (or hotkey, off by default) toggles mute, toast "Microphone muted" or "Microphone on" · `src/pannelli.rs:1046`
+- [h] T59 · Mic tile state "None", "Off", the app using it, or "On"; lit when on; click (or hotkey, off by default) toggles mute, toast "Microphone muted" or "Microphone on" · `src/pannelli.rs:1046` · check: click the Mic tile: the microphone mutes and the pill says "Microphone muted"
 - [ ] T60 · Night light tile: state read every 1.5s from the CloudStore blob (On, Off, Open); click rewrites it (instant); unknown format opens ms-settings:nightlight · `src/notturna.rs:49`
 - [ ] T61 · Quiet tile "No alerts" or "Alerts on": mutes banners, waiting glow and alerts except temperature, mic and Caps Lock; also in Notifications; forgotten on restart · `src/animation.rs:978` · fix: persist; consider Windows Do Not Disturb; also A41
 - [ ] T62 · Stay awake tile "Always" or "Off": SetThreadExecutionState(0x80000003) keeps screen and PC awake while the app runs · `src/monitors.rs:921` · fix: persist across restarts
-- [ ] T63 · Snip tile: closes the panel, opens ms-screenclip:, toast "Screen capture"; its round "Aa" button is copy text (area a) · `src/main.rs:2050`
+- [h] T63 · Snip tile: closes the panel, opens ms-screenclip:, toast "Screen capture"; its round "Aa" button is copy text (area a) · `src/main.rs:2050` · check: click Snip: the panel closes and Windows' Snipping Tool opens
 - [ ] T64 · Programs tile opens the process list (temperature alerts too); the list's top-right button opens Task Manager, toast "Task Manager" · `src/main.rs:2059`
 - [ ] T65 · Wheel anywhere on the notch, closed too, steps volume ±4% (fractional touchpad steps, up unmutes), cancels hover-open; Timer, Shelf, lists scroll instead · `src/main.rs:2146`
-- [ ] T66 · Closed-notch volume HUD 300x42 for 1.85s: speaker icon, 8px white bar, "62%"; also for changes made outside the notch · `src/pannelli.rs:539` · also A67
+- [x] T66 · Closed-notch volume HUD 300x42 for 1.85s: speaker icon, 8px white bar, "62%"; also for changes made outside the notch · `src/pannelli.rs:539` · also A67 · proof: check scrivania_dati::huds, notch-states.png
 - [ ] T67 · Brightness HUD: same bar with sun icon, 1.85s, only for changes made from the notch · `src/pannelli.rs:545` · also A67
-- [ ] T68 · Action toast when closed, 2.1s: green check and text ("Output: X", "Microphone muted", "Timer started", "+1 min added") · `src/pannelli.rs:550` · also A68
+- [x] T68 · Action toast when closed, 2.1s: green check and text ("Output: X", "Microphone muted", "Timer started", "+1 min added") · `src/pannelli.rs:550` · also A68 · proof: check scrivania_dati::huds, notch-bubbles.png
 - [ ] T69 · Mic and camera in use from the registry ConsentStore every 2s; entries older than boot and itself ignored; shows the app's name · `src/eventi.rs:578` · also A58
 - [ ] T70 · "Is using the microphone/camera" alert (2.4s, orange/green): click brings that app forward; no window: ms-settings:privacy-microphone or -webcam · `src/finestre.rs:214` · also A58
 - [ ] T71 · Media from the current Windows media session (SMTC), polled every 250ms, commands applied at once; manager retried every 5s · `src/media.rs:290`
-- [ ] T72 · Player names normalised (Spotify, Brave, Chrome, Edge, Firefox, Apple Music, TIDAL, VLC, foobar2000, Discord), else the exe stem · `src/media.rs:35`
+- [x] T72 · Player names normalised (Spotify, Brave, Chrome, Edge, Firefox, Apple Music, TIDAL, VLC, foobar2000, Discord), else the exe stem · `src/media.rs:35` · proof: playback::players_are_named_from_their_app_ids
 - [ ] T73 · Cover: thumbnail up to 8MB, 4 tries after a track change, centre-cropped square 160px; none: accent 35% square with a music note · `src/media.rs:102` · fix: keep retrying slow thumbnails (gives up after 1s)
-- [ ] T74 · Cover colour: 24 hue bins of vivid pixels (sat 22%+), weight sat² and mid brightness; clamp sat .55-.90, value .68-.95; fallback (56,189,248) · `src/media.rs:201`
-- [ ] T75 · Accent (cover colour) tints EQ, lyrics, player label and glass, spring-blended, lifted to max channel 215 · `src/animation.rs:1445`
+- [x] T74 · Cover colour: 24 hue bins of vivid pixels (sat 22%+), weight sat² and mid brightness; clamp sat .55-.90, value .68-.95; fallback (56,189,248) · `src/media.rs:201` · proof: art::the_accent_is_the_vivid_colour_of_the_cover
+- [x] T75 · Accent (cover colour) tints EQ, lyrics, player label and glass, spring-blended, lifted to max channel 215 · `src/animation.rs:1445` · proof: animation::le_barre_la_luce_e_il_colore_scivolano, animation::il_vetro_prende_il_colore_di_chi_parla, notch-home.png
 - [ ] T76 · Media tab: 84px cover r19, 5-layer soft shadow, shrinks to 92% paused (spring .32/.72); title 19px, artist 13.5px, lyric or player name, EQ 26px at right · `src/pannelli.rs:1177`
 - [ ] T77 · Nothing playing: "Nothing playing / Play something and it shows up here" · `src/pannelli.rs:1201`
 - [ ] T78 · Cover/title click (dims, ↗) closes the panel and shows the player: window titled with the track, else that browser tab (UI Automation, 900ms), else app window, else relaunch · `src/finestre.rs:194`
-- [ ] T79 · Seek bar 6px (10 on hover) with "m:ss" and "-m:ss"; drag previews, seeks on release; clickable only if the session can seek · `src/pannelli.rs:1212`
+- [x] T79 · Seek bar 6px (10 on hover) with "m:ss" and "-m:ss"; drag previews, seeks on release; clickable only if the session can seek · `src/pannelli.rs:1212` · proof: check scrivania_dati::media, notch-home.png
 - [ ] T80 · Position counted between player reports (report age added), resync if off by >0.45s; bar eases 25% a frame, jumps if off by >18% · `src/media.rs:266`
 - [ ] T81 · Prev/play/next 27/34/27px, 62px apart, hover disc; play-pause morphs by scale and fade; skip icons nudge 4px on press · `src/pannelli.rs:1261`
-- [ ] T82 · Media bottom row: mute icon + 92px volume slider (rubber band) left; output icon + name right, click cycles output · `src/pannelli.rs:1234`
-- [ ] T83 · EQ: 5 bars 2.8px, 2.4 gap, band order 2,0,4,1,3; driven by live stereo peaks (attack 26/s, decay 8.5-12.5/s) with a gentle wave while playing · `src/audio.rs:468`
+- [x] T82 · Media bottom row: mute icon + 92px volume slider (rubber band) left; output icon + name right, click cycles output · `src/pannelli.rs:1234` · proof: check scrivania_dati::media
+- [h] T83 · EQ: 5 bars 2.8px, 2.4 gap, band order 2,0,4,1,3; driven by live stereo peaks (attack 26/s, decay 8.5-12.5/s) with a gentle wave while playing · `src/audio.rs:468` · check: play music: the five bars move with it
 - [ ] T84 · Lyrics, off by default: lrclib.net by title+artist once stable (2 reads, 700ms apart), synced only, duration ±4s; 10s timeout, retry in 20s; memory only · `src/parole.rs:101`
 - [ ] T85 · Lyric line in accent, 0.30s early, hidden in gaps; shown under title in pill, Media and Home; the music pill widens by 84px · `src/parole.rs:39`
-- [ ] T86 · Lyric search cleans titles: (Official Video), [HD], remaster tags, " - Topic", VEVO; "Artist - Song" split · `src/parole.rs:48` · fix: Song - From Film gets swapped; try both orders
+- [x] T86 · Lyric search cleans titles: (Official Video), [HD], remaster tags, " - Topic", VEVO; "Artist - Song" split · `src/parole.rs:48` · fix: Song - From Film gets swapped; try both orders · proof: lyrics::a_video_title_is_searched_by_the_song_and_artist, lyrics::a_release_after_the_song_is_not_taken_for_its_name
 - [ ] T87 · System: four rings r25 3px around icons: CPU %, GPU %, RAM "14 GB", VRAM "4.8 GB"; orange above 90% except GPU · `src/pannelli.rs:1281`
-- [ ] T88 · Network card 138x68: "↓ 48.0 Mb ↑ 6.0 Mb" over a filled history graph (no decimals from 100) · `src/pannelli.rs:1305`
+- [x] T88 · Network card 138x68: "↓ 48.0 Mb ↑ 6.0 Mb" over a filled history graph (no decimals from 100) · `src/pannelli.rs:1305` · proof: panel_cards::the_system_page_writes_shares_memory_speed_and_free_space, notch-controls.png
 - [ ] T89 · Temps card 122px: GPU and CPU temps; "118 W · C: 412 GB" free, fixed disks taking turns every 4s · `src/pannelli.rs:1323`
-- [ ] T90 · Top-CPU card 138px: app icon, name, "6.4% CPU", caret, never a protected process; click opens Programs · `src/pannelli.rs:1341`
-- [ ] T91 · Small weather card: icon, temp, "1° / 9°"; click opens forecast; without data "Choose a city" or "No weather" · `src/pannelli.rs:1361`
-- [ ] T92 · Graphs: smooth bezier, 1.6px line at 90%, 16% accent fill, auto-scale with a minimum ceiling, clipped to the card corners · `src/pannelli.rs:1504`
+- [x] T90 · Top-CPU card 138px: app icon, name, "6.4% CPU", caret, never a protected process; click opens Programs · `src/pannelli.rs:1341` · proof: check scrivania_dati::weather
+- [x] T91 · Small weather card: icon, temp, "1° / 9°"; click opens forecast; without data "Choose a city" or "No weather" · `src/pannelli.rs:1361` · proof: check scrivania_dati::weather
+- [x] T92 · Graphs: smooth bezier, 1.6px line at 90%, 16% accent fill, auto-scale with a minimum ceiling, clipped to the card corners · `src/pannelli.rs:1504` · proof: panel_cards::graphs_keep_the_last_samples_and_grow_their_top_with_them, notch-controls.png
 - [ ] T93 · Programs page slides 14px over System (spring .36/.95): back, CPU/RAM switch (thumb spring .30/.8), Task Manager button; resets on collapse · `src/pannelli.rs:1384`
 - [ ] T94 · 4 rows 32px (pitch 35.5): icon, name, 130px bar relative to the top (floor 4% CPU), "31%", "6.4%" or "1.3 GB"; "One moment…" while sampling · `src/pannelli.rs:1409`
 - [ ] T95 · Friendly names: msedgewebview2 Edge WebView, msmpeng Antivirus, dwm Windows graphics, explorer File Explorer, else app name or capitalised exe · `src/pannelli.rs:74`
-- [ ] T96 · Click a row's name, if it has a window (↗ on hover): bring it forward and close the panel; failing, toast "X has no open windows" · `src/main.rs:1853`
+- [x] T96 · Click a row's name, if it has a window (↗ on hover): bring it forward and close the panel; failing, toast "X has no open windows" · `src/main.rs:1853` · proof: check scrivania_dati::programs, programs::a_click_brings_the_programs_window_forward_never_our_own
 - [ ] T97 · Close: WM_CLOSE to its top windows, "Closing…" 3s, then red "Force" (TerminateProcess, exe re-checked); no window: Force at once; forgotten after 25s · `src/processi.rs:217` · fix: no Force while a save prompt is up; confirm
 - [ ] T98 · Never closable: Windows core processes, explorer, dwm, antivirus, audio, itself; button reads "Windows" or "that's me" · `src/processi.rs:48`
 - [ ] T99 · NtQuerySystemInformation, grouped by exe name, CPU over all cores smoothed .55, every 1.4s (first 350ms), only while System is visible · `src/processi.rs:120` · fix: closing one python must not close every python
 - [ ] T100 · Forecast page: back, "City · 6°, Clear", "Change city" pill; "Forecast on its way…" until data · `src/pannelli.rs:1458`
-- [ ] T101 · Next hours in one 70px card: 8 entries 2h apart from the next hour (time, icon, temp) · `src/pannelli.rs:1477`
+- [x] T101 · Next hours in one 70px card: 8 entries 2h apart from the next hour (time, icon, temp) · `src/pannelli.rs:1477` · proof: weather::the_saved_city_is_read_every_quarter_hour_and_retried_after_a_minute
 - [ ] T102 · Next 5 days from tomorrow: 62px cards, weekday, icon, "min° / max°", entering one by one · `src/pannelli.rs:1489`
 - [ ] T103 · WMO code to 14 descriptions (Clear, Fog, Drizzle, Rain, Snow, Showers, Thunderstorm...) and sun, moon, cloud icons · `src/monitors.rs:436`
 - [ ] T104 · Open-Meteo current, hourly, daily (6 days, timezone auto), 7s timeout; refresh 15 min, retry 60s, at once on city change; old data kept offline · `src/monitors.rs:459` · fix: mark stale data; show feels-like and humidity
@@ -299,17 +299,17 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 - [ ] T108 · Ring centre "19:47" or "1:25:00" rolling (31px, 25 over an hour); under it the label, "running", "paused" or "ready" · `src/pannelli.rs:1565`
 - [ ] T109 · Play/pause (r24, accent) and reset (icon spins on press); 5/15/25 min presets (current one lit); +1 min adds a minute, max 24h · `src/pannelli.rs:1569` · fix: a preset must not silently kill a running timer
 - [ ] T110 · Duration drum 1-30 then 5-min steps to 180: 3D wheel with ruler ticks and accent line; top/bottom halves step (spring .34/.80); dimmed and locked while running · `src/pannelli.rs:1604`
-- [ ] T111 · Wheel anywhere on the Timer tab turns the duration, not the volume · `src/main.rs:2186`
-- [ ] T112 · Click field "Type: 20 pizza, or 18:30 call": takes keyboard focus, returns it after; live preview "20:00 · ends at 22:07", caret, end of long text shown; panel stays open, closes 900ms after if pointer is away · `src/pannelli.rs:1650`
-- [ ] T113 · Parser: bare number is minutes; 1h30, 1,5 ore, 90s; 18:30, 18.30, 6pm, "at/alle 18" (past is tomorrow); drops in/for/per/tra; label 40 chars · `src/timer.rs:151` · fix: Hindi and Hinglish (5 baje, 1 ghanta, number words)
-- [ ] T114 · Enter starts with its label; unreadable text shakes ±6px "Minutes or a time first"; Esc, outside click or leaving the tab cancels; Ctrl+Backspace word; 60 chars · `src/main.rs:748`
-- [ ] T115 · Countdown keeps fractions (no drift), catches up after sleep and finishes once; one timer, not persisted · `src/timer.rs:190` · fix: survive restarts; allow several timers
-- [ ] T116 · Time up: one MessageBeep; closed notch shows a pulsing timer icon "Timer finished" or "pizza · time's up", 3.5s (7s with label) · `src/pannelli.rs:554` · fix: ring until dismissed, show with panel open; also A66 (no swing without a banner)
-- [ ] T117 · Running timer bubble beside the pill: draining ring + minutes left ("2h" past 99 min); hover: label and clock; click opens Timer · `src/pannelli.rs:369`
+- [x] T111 · Wheel anywhere on the Timer tab turns the duration, not the volume · `src/main.rs:2186` · proof: check scrivania_dati::timer
+- [x] T112 · Click field "Type: 20 pizza, or 18:30 call": takes keyboard focus, returns it after; live preview "20:00 · ends at 22:07", caret, end of long text shown; panel stays open, closes 900ms after if pointer is away · `src/pannelli.rs:1650` · proof: check scrivania_dati::typing, notch-timer.png
+- [x] T113 · Parser: bare number is minutes; 1h30, 1,5 ore, 90s; 18:30, 18.30, 6pm, "at/alle 18" (past is tomorrow); drops in/for/per/tra; label 40 chars · `src/timer.rs:151` · fix: Hindi and Hinglish (5 baje, 1 ghanta, number words) · proof: timer::reads_what_is_typed, check scrivania_dati::typing
+- [x] T114 · Enter starts with its label; unreadable text shakes ±6px "Minutes or a time first"; Esc, outside click or leaving the tab cancels; Ctrl+Backspace word; 60 chars · `src/main.rs:748` · proof: check scrivania_dati::typing
+- [x] T115 · Countdown keeps fractions (no drift), catches up after sleep and finishes once; one timer, not persisted · `src/timer.rs:190` · fix: survive restarts; allow several timers · proof: timer::shows_the_one_that_ends_first_and_the_one_that_just_ended, actions_schedule::due_records_fire_and_those_due_while_unwatched_are_missed
+- [h] T116 · Time up: one MessageBeep; closed notch shows a pulsing timer icon "Timer finished" or "pizza · time's up", 3.5s (7s with label) · `src/pannelli.rs:554` · fix: ring until dismissed, show with panel open; also A66 (no swing without a banner) · differs: Beekeeper's own timer card shows too · check: let a timer end: you hear it ring until you open the notch
+- [x] T117 · Running timer bubble beside the pill: draining ring + minutes left ("2h" past 99 min); hover: label and clock; click opens Timer · `src/pannelli.rs:369` · proof: check scrivania_dati::bubbles, notch-bubbles.png
 - [ ] T118 · Downloads: .crdownload .part .partial .download .opdownload .aria2 .!ut files in Downloads, read each 1s; shown once growing 1.9s, gone after 8s idle · `src/eventi.rs:382`
 - [ ] T119 · Download bubble: accent ring with a 28% arc spinning (about 2.9 rad/s), down arrow, count badge when 2+ · `src/pannelli.rs:377`
 - [ ] T120 · Hover: final file name (from the browser's temp name, else "Downloading") with "420 MB · 3 MB/s"; several: "2 downloads in progress" · `src/pannelli.rs:455`
-- [ ] T121 · Bubble click: original opens the notification list, although its README says it finds the file · `src/main.rs:890` · fix: show the file in Explorer
+- [x] T121 · Bubble click: original opens the notification list, although its README says it finds the file · `src/main.rs:890` · fix: show the file in Explorer · proof: check scrivania_dati::bubbles
 - [ ] T122 · Finished (new non-empty file with Mark-of-the-Web): "name, Downloaded · 420 MB", ring closes to a green check, 4.5s; click selects it in Explorer, never runs it · `src/eventi.rs:459` · also A56
 - [ ] T123 · Agents tab (only with data): up to 3 cards across, 166px: logo, name, model group, star, session and week rings r27 "56% left", "5 hours"/"Week", reset "2 h 50 min" or "unused" · `src/pannelli.rs:1697`
 - [ ] T124 · More than 3 agents (max 6): 78px cards in two rows with a thin bar per window · `src/pannelli.rs:1726`
@@ -317,10 +317,10 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 - [ ] T126 · Agents empty state: "Nothing yet / Limits show up once you use an agent in T3 Code" · `src/pannelli.rs:1699`
 - [ ] T127 · Ring colour by use: green (140,224,186) 0, (206,228,170) 45, yellow 65, (255,184,122) 82, coral 96, as a gradient along the arc; shows "left" (default) or "used" · `src/voci.rs:177`
 - [ ] T128 · Limits from T3 Code ~/.t3/caches/*.json: windows and reset times, Antigravity "Gemini" and "Claude + GPT" groups, 2 windows each; checked every 5s · `src/agenti.rs:166`
-- [ ] T129 · Without T3 or if 10 min stale: ~/.claude.json cachedUsageUtilization and the last 512KB of recent Codex logs; older than 7 days ignored; no tokens, no network · `src/agenti.rs:315`
-- [ ] T130 · Past its reset a window reads 0% used; a spent week (99.5%+) replaces the session number · `src/agenti.rs:93`
+- [x] T129 · Without T3 or if 10 min stale: ~/.claude.json cachedUsageUtilization and the last 512KB of recent Codex logs; older than 7 days ignored; no tokens, no network · `src/agenti.rs:315` · proof: limits::t3_code_is_the_source_unless_its_reading_is_old, limits::claude_code_and_codex_note_their_own_limits
+- [x] T130 · Past its reset a window reads 0% used; a spent week (99.5%+) replaces the session number · `src/agenti.rs:93` · proof: limits::numbers_say_what_is_left_or_used_and_a_spent_week_takes_the_sessions_place
 - [ ] T131 · Alert at 90% used, once per window, silent on first read: "Claude: 10% left", "5 hours · resets in 2 h"; click opens Agents · `src/agenti.rs:366` · also A63
-- [ ] T132 · Agent logos (Claude, Antigravity, OpenAI/Codex, Gemini, Copilot, OpenCode, Kilo, Qwen, Cursor, Grok) matched by name · `src/loghi.rs:4`
+- [x] T132 · Agent logos (Claude, Antigravity, OpenAI/Codex, Gemini, Copilot, OpenCode, Kilo, Qwen, Cursor, Grok) matched by name · `src/loghi.rs:4` · proof: loghi::ogni_agente_ha_il_suo_logo
 - [ ] T133 · App icons (mixer, programs, top card): the exe's shell icon, 64px, loaded off the UI thread, 256 cached; meanwhile a rounded square (90,90,110) with a white symbol · `src/renderer.rs:499`
 <!-- rows-tools -->
 
@@ -564,6 +564,14 @@ Weak spots of the original (found while reading it) that are fixed here. Each ow
   them, so a slip can be taken back; drop-downs and bubbles count by the clock, so a busy PC no longer stretches them;
   `dcomp.dll` is loaded from System32 only, never from beside the app; an alert, volume bar or toast no longer stays on
   screen past its time while nothing else moves (the frame on which its time ran out asked for no other).
+- Panel data and actions (tools): brightness reads the screen before the first write and says "unsupported" instead of a
+  made-up 85% (a laptop's own screen is set through WMI); the mixer lists every program, leaving out only Beekeeper's own
+  processes; a slow song cover is asked for again; "Song - From Film" titles are not swapped in the lyrics search; Force
+  close is offered only when a program stays open, asks first, and closing one Python leaves the others; a running or
+  paused countdown is never replaced by a preset, the ring or the drum; a finished timer rings until dismissed and shows
+  with the panel open; timers are kept across restarts and run side by side; quiet and stay awake are remembered;
+  "City, Country" tells cities of one name apart and old weather is marked; a finished download is shown in Explorer; the
+  timer reads Hindi and Hinglish; without NVIDIA's library any card that MSI Afterburner reads is shown.
 - Lead (a): a waiting agent's card shows the tool's name and every argument, and offers Allow only when all of it
   shows; a yes is asked once more in a window of Windows, recorded by Guardian and sent over a protected pipe
   (`core/src/notch/agents/request.rs`). The copy of Windows' notification database is removed after each read, and at

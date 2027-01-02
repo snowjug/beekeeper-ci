@@ -1386,6 +1386,14 @@ impl Platform for SystemPlatform {
     fn pin_agent(&self, agent: &str) -> bool {
         self.ask_ui(PanelUi::PinAgent(agent.to_string()))
     }
+
+    fn open_panel_settings(&self) -> bool {
+        self.ask_ui(PanelUi::Settings)
+    }
+
+    fn set_weather_city(&self, city: &str) -> bool {
+        self.ask_ui(PanelUi::City(city.to_string()))
+    }
 }
 
 #[cfg(test)]

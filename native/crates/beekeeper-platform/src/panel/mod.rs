@@ -27,4 +27,8 @@ pub enum PanelUi {
     Pick(Pick, bool),
     /// The AI agent to pin in the AI pick, "" none.
     PinAgent(String),
+    /// Open Settings > Notch.
+    Settings,
+    /// The city that the weather is for, already looked up.
+    City(String),
 }

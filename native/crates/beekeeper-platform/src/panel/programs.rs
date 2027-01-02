@@ -7,6 +7,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{Platform, SystemError};
+use beekeeper_core::panel::sound::own_process;
 use beekeeper_core::panel::{Closing, Program};
 use beekeeper_core::processes::{RunningProcess, is_protected};
 #[cfg(not(windows))]
@@ -77,6 +78,12 @@ struct Seen {
 }
 
 impl Seen {
+    /// Forgets the asks of programs that are gone, and those older than `ASKED_KEPT`.
+    fn forget_old(&mut self, groups: &HashMap<String, Group>, now: Instant) {
+        self.asks
+            .retain(|ask| groups.contains_key(&ask.program) && now - ask.at < ASKED_KEPT);
+    }
+
     /// Notes that the row `program` was asked to close, through the processes `asked`.
     fn ask(&mut self, program: &str, asked: Vec<u32>) {
         self.forget(program);
@@ -206,8 +213,7 @@ impl Programs {
         let windows = with_window();
         let mut rows = {
             let mut seen = seen();
-            seen.asks
-                .retain(|ask| groups.contains_key(&ask.program) && now - ask.at < ASKED_KEPT);
+            seen.forget_old(&groups, now);
             rows(&mut self.smoothed, &groups, &seen.asks, &windows, now)
         };
         for row in rows.iter_mut().filter(|row| row.closing == Closing::Stuck) {
@@ -528,6 +534,11 @@ fn group(
         .map(|process| (process.pid, process))
         .collect();
     let own_name = by_pid.get(&own).map(|process| without_exe(&process.name));
+    let look = |pid: u32| {
+        by_pid
+            .get(&pid)
+            .map(|process| (Some(process.parent), process.started, process.name.clone()))
+    };
     let mut groups: HashMap<String, Group> = HashMap::new();
     for process in processes {
         let stem = without_exe(&process.name);
@@ -537,7 +548,11 @@ fn group(
         let used = before
             .get(&process.pid)
             .map_or(0, |&time| process.time.saturating_sub(time));
-        let name = if INTERPRETERS.contains(&stem.to_ascii_lowercase().as_str()) {
+        // Beekeeper's web views and model server are part of Beekeeper, not one of "Edge WebView"'s.
+        let helper = own_name.filter(|_| own_process(process.pid, own, look));
+        let name = if let Some(own_name) = helper {
+            shown_name(own_name)
+        } else if INTERPRETERS.contains(&stem.to_ascii_lowercase().as_str()) {
             format!("{} · {}", shown_name(stem), first_of(process, &by_pid).pid)
         } else {
             shown_name(stem)
@@ -548,7 +563,7 @@ fn group(
         if process.memory >= group.biggest.0 {
             group.biggest = (process.memory, process.pid);
         }
-        group.own |= own_name.is_some_and(|own| own.eq_ignore_ascii_case(stem));
+        group.own |= helper.is_some() || own_name.is_some_and(|own| own.eq_ignore_ascii_case(stem));
         group.protected |= group.own || is_system(stem);
         group.processes.push((process.pid, stem.to_string()));
     }
@@ -792,6 +807,9 @@ mod tests {
             process(13, 12, "beekeeper-dev.exe", 5, 1),
             // Started since the last reading.
             process(15, 12, "code.exe", 900, 5),
+            // Beekeeper's own web view, and another program's.
+            process(16, 13, "msedgewebview2.exe", 0, 7),
+            process(17, 12, "msedgewebview2.exe", 0, 3),
         ];
         let groups = group(&processes, &before, 10_000_000.0, 13);
         let chrome = &groups["Chrome"];
@@ -808,6 +826,8 @@ mod tests {
         assert!(explorer.protected && !explorer.own);
         let own = &groups["Beekeeper-dev"];
         assert!(own.protected && own.own);
+        let web = &groups["Edge WebView"];
+        assert_eq!((own.memory, web.memory, web.protected), (8, 3, false));
         assert_eq!(groups["VS Code"].cpu, 0.0);
     }
 
@@ -936,5 +956,59 @@ mod tests {
             .expect("this process");
         assert!(own.name.to_lowercase().ends_with(".exe"), "{}", own.name);
         assert!(own.memory > 0 && own.parent > 0 && own.started > 0 && all.len() > 10);
+    }
+
+    #[test]
+    fn an_ask_to_close_is_forgotten_after_25_seconds() {
+        let now = Instant::now();
+        let groups = HashMap::from([("A".to_string(), Group::default())]);
+        let mut seen = Seen::default();
+        seen.asks.push(Ask {
+            program: "A".into(),
+            at: now,
+            asked: vec![1],
+        });
+        seen.forget_old(&groups, now + Duration::from_secs(24));
+        assert_eq!(seen.asks.len(), 1);
+        seen.forget_old(&groups, now + Duration::from_secs(25));
+        assert!(seen.asks.is_empty());
+        proven("T97", "what was asked to close is forgotten after 25 s");
+    }
+
+    #[test]
+    fn programs_are_named_as_people_know_them() {
+        for (process, name) in [
+            ("msedgewebview2", "Edge WebView"),
+            ("MsMpEng", "Antivirus"),
+            ("dwm", "Windows graphics"),
+            ("explorer", "File Explorer"),
+            ("spotify", "Spotify"),
+            ("notepad", "Notepad"),
+        ] {
+            assert_eq!(shown_name(process), name, "{process}");
+        }
+        proven(
+            "T95",
+            "programs named as people know them, else capitalised",
+        );
+    }
+
+    #[test]
+    fn the_first_reading_waits_a_moment_to_tell_the_load() {
+        let mut programs = Programs::new();
+        let start = Instant::now();
+        programs.busiest(4);
+        assert!(start.elapsed() >= PRIME);
+        proven(
+            "T99",
+            "the first reading takes 350 ms, to tell the processors' load",
+        );
+    }
+
+    /// Said past the test harness after the asserts before it, so that the Windows CI's report lists the checklist rows.
+    #[allow(clippy::explicit_write)]
+    fn proven(rows: &str, what: &str) {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), "\nnotch seen {rows}: {what}");
     }
 }
