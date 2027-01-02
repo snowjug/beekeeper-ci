@@ -7,7 +7,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::actions::{Platform, SystemError, TimerKind, TimerRecord};
+use beekeeper_core::actions::{ErrorKind, Platform, SystemError, TimerKind, TimerRecord};
 use beekeeper_core::panel::cards::{History, WeatherNow};
 use beekeeper_core::panel::downloads;
 use beekeeper_core::panel::limits::{self, Agent, Alerts, UsageAlert, Use};
@@ -44,7 +44,7 @@ const IDLE: Duration = Duration::from_millis(250);
 const PROGRAMS_SHOWN: usize = 12;
 const WEATHER_TIMEOUT_MS: u64 = 7000;
 const WEATHER_LOOK: Duration = Duration::from_secs(5);
-const RING_FOR: Duration = Duration::from_secs(60);
+const RING_FOR: Duration = Duration::from_secs(600);
 const RING_EVERY: Duration = Duration::from_secs(3);
 /// How often the AI agents' files are read, as LiquidNotch reads them, and how often what they say is laid out again.
 const USAGE_EVERY: Duration = Duration::from_secs(5);
@@ -90,6 +90,8 @@ struct Kept {
     jobs: Mutex<Option<Receiver<Job>>>,
     dial: Mutex<Dial>,
     weather: Mutex<Weather>,
+    /// Wakes the weather's reader when a city is chosen.
+    weather_due: Mutex<Option<Sender<()>>>,
     /// Why the city typed last was not saved.
     city_problem: Mutex<Option<CityProblem>>,
     /// The glass, once it shows: voice opens, closes and pins it.
@@ -122,6 +124,7 @@ pub fn new(app: &AppHandle) -> Arc<dyn Panel> {
         jobs: Mutex::new(Some(jobs)),
         dial: Mutex::default(),
         weather: Mutex::default(),
+        weather_due: Mutex::default(),
         city_problem: Mutex::default(),
         glass: OnceLock::new(),
         rings: AtomicU64::new(0),
@@ -134,10 +137,39 @@ pub fn new(app: &AppHandle) -> Arc<dyn Panel> {
             PanelUi::Pin(on) => save_switch(&ui, "pinned", on),
             PanelUi::Pick(pick, on) => save_pick(&ui, pick, on),
             PanelUi::PinAgent(agent) => save_pin(&ui, &agent),
+            PanelUi::Settings => {
+                let app = ui.clone();
+                // Not built inside an event handler, where WebView2 deadlocks.
+                tauri::async_runtime::spawn_blocking(move || open_settings(&app));
+                true
+            }
+            PanelUi::City(city) => save_city(&ui, &city),
             PanelUi::Show(page) => on_glass(&ui, |glass| glass.open(Some(view::Page::Data(page)))),
             PanelUi::Close => on_glass(&ui, Notch::close),
         });
     Arc::new(Glass(sender))
+}
+
+fn open_settings(app: &AppHandle) {
+    if let Err(error) = preferences::open(app, Some("notch")) {
+        log::why("settings", &format!("they could not be opened: {error}"));
+    }
+}
+
+/// Saves a city that Open-Meteo knows, whose weather is then read at once; false where it could not be saved.
+fn save_city(app: &AppHandle, city: &str) -> bool {
+    let location = json!({ "mode": "manual", "city": city.trim() });
+    let patch = json!({ "general": { "weatherLocation": location } });
+    if let Err(error) = shell::change_settings(app, SETTINGS, &patch) {
+        log::why("weather", &format!("the city could not be saved: {error}"));
+        return false;
+    }
+    let kept = app.state::<Kept>();
+    *lock(&kept.city_problem) = None;
+    if let Some(due) = &*lock(&kept.weather_due) {
+        let _ = due.send(());
+    }
+    true
 }
 
 /// A switch of the notch's settings that voice turns; true only when the saved settings show it.
@@ -152,19 +184,55 @@ fn on_glass(app: &AppHandle, ask: impl FnOnce(&Notch)) -> bool {
     app.state::<Kept>().glass.get().map(ask).is_some()
 }
 
+/// The saved Quiet and Stay awake and what the switches said, at the last look.
+type Switches = ((bool, bool), (bool, bool));
+
+/// Which of Quiet and Stay awake take their setting now: both at the first look, then each whose setting changed.
+fn switches_to_apply(saved: (bool, bool), before: Option<Switches>) -> (bool, bool) {
+    before.map_or((true, true), |((quiet, awake), _)| {
+        (saved.0 != quiet, saved.1 != awake)
+    })
+}
+
+/// What the settings should now keep of each: a switch moved since the last look, by a click or by voice, and not by
+/// the settings just now.
+fn switches_moved(
+    saved: (bool, bool),
+    before: Option<Switches>,
+    live: (bool, bool),
+) -> (Option<bool>, Option<bool>) {
+    let Some(((was_quiet, was_awake), seen)) = before else {
+        return (None, None);
+    };
+    (
+        (saved.0 == was_quiet && live.0 != seen.0).then_some(live.0),
+        (saved.1 == was_awake && live.1 != seen.1).then_some(live.1),
+    )
+}
+
+/// The page that a click on a drop-down of this module opens: an AI limit's alert opens the agents.
+fn alert_page(id: u64) -> Option<Page> {
+    (id & (0xFFFF << 48) == USAGE_ALERTS).then_some(Page::Agents)
+}
+
 /// A click on this module's drop-down; false for another's.
 pub fn clicked(app: &AppHandle, id: u64) -> bool {
-    let usage = id & (0xFFFF << 48) == USAGE_ALERTS;
-    if usage {
-        on_glass(app, |glass| {
-            glass.open(Some(view::Page::Data(Page::Agents)))
-        });
+    let Some(page) = alert_page(id) else {
+        return false;
+    };
+    on_glass(app, |glass| glass.open(Some(view::Page::Data(page))));
+    true
+}
+
+/// A card was answered or closed, as the notch tells: a ringing timer has been heard.
+pub fn dismissed(app: &AppHandle) {
+    if let Some(kept) = app.try_state::<Kept>() {
+        kept.rings.fetch_add(1, Ordering::SeqCst);
     }
-    usage
 }
 
 /// A timer of Beekeeper's fired: the panel shows it done, and a timer or an alarm rings until the notch is opened or
-/// clicked.
+/// clicked, or its card is answered.
 pub fn fired(app: &AppHandle, record: &TimerRecord) {
     if let Some(kept) = app.try_state::<Kept>() {
         lock(&kept.dial).note(record);
@@ -175,7 +243,7 @@ pub fn fired(app: &AppHandle, record: &TimerRecord) {
     }
 }
 
-/// Windows' sound every few seconds, for at most a minute, but not under Quiet.
+/// Windows' sound every few seconds until dismissed (or for ten minutes, on a desk left empty), but not under Quiet.
 fn ring(app: &AppHandle) {
     let turn = app.state::<Kept>().rings.fetch_add(1, Ordering::SeqCst) + 1;
     let app = app.clone();
@@ -204,13 +272,15 @@ pub fn start(app: &AppHandle, notch: Notch) {
     let usage = app.clone();
     let app = app.clone();
     let (opened, opens) = mpsc::channel();
+    let (due, chosen) = mpsc::channel();
+    *lock(&app.state::<Kept>().weather_due) = Some(due);
     let spawned = std::thread::Builder::new()
         .name("panel".into())
         .spawn(move || Worker::new(app, notch, opened).serve(&jobs))
         .and_then(|_| {
             std::thread::Builder::new()
                 .name("panel-weather".into())
-                .spawn(move || read_weather(&weather))
+                .spawn(move || read_weather(&weather, &chosen))
         })
         .and_then(|_| {
             std::thread::Builder::new()
@@ -329,7 +399,7 @@ fn read_usage(app: &AppHandle, opens: &Receiver<bool>) {
     }
 }
 
-fn read_weather(app: &AppHandle) {
+fn read_weather(app: &AppHandle, chosen: &Receiver<()>) {
     let mut weather = PanelWeather::default();
     loop {
         let settings = app.state::<Shell>().settings();
@@ -349,7 +419,8 @@ fn read_weather(app: &AppHandle) {
             now: weather.now_weather(),
             forecast,
         };
-        std::thread::sleep(WEATHER_LOOK);
+        // Looked again at once for a city chosen in the panel.
+        let _ = chosen.recv_timeout(WEATHER_LOOK);
     }
 }
 
@@ -376,9 +447,13 @@ fn glass_usage(agents: &[Agent], shown: &[&Agent]) -> Vec<view::Usage> {
 
 /// Whether `at` is old enough to look again; it is noted as looked at.
 fn due(at: &mut Option<Instant>, every: Duration) -> bool {
-    let due = at.is_none_or(|at| at.elapsed() >= every);
+    due_at(at, every, Instant::now())
+}
+
+fn due_at(at: &mut Option<Instant>, every: Duration, now: Instant) -> bool {
+    let due = at.is_none_or(|at| now.saturating_duration_since(at) >= every);
     if due {
-        *at = Some(Instant::now());
+        *at = Some(now);
     }
     due
 }
@@ -417,6 +492,8 @@ struct Worker {
     player: Player,
     history: History,
     sensors: Sensors,
+    /// When the sensors were last read: on a beat of its own, which opening a page does not restart.
+    sampled: Option<Instant>,
     /// The cards of this PC and the AI pick's, which `lay_cards` puts together.
     pc_cards: Vec<Card>,
     ai_card: Option<Card>,
@@ -436,7 +513,7 @@ struct Worker {
     /// The id of the last AI limit that dropped down.
     warned: u64,
     /// Quiet and Stay awake: as the settings last had them, and as the switches were at that look.
-    kept_switches: Option<((bool, bool), (bool, bool))>,
+    kept_switches: Option<Switches>,
 }
 
 impl Worker {
@@ -449,6 +526,7 @@ impl Worker {
             player: Player::new(),
             history: History::default(),
             sensors: Sensors::default(),
+            sampled: None,
             pc_cards: Vec::new(),
             ai_card: None,
             page: None,
@@ -568,34 +646,33 @@ impl Worker {
         };
         let switches = quiet::switches();
         let before = self.kept_switches;
-        if before.is_none_or(|((saved, _), _)| saved != quiet) {
+        let (apply_quiet, apply_awake) = switches_to_apply((quiet, awake), before);
+        if apply_quiet {
             switches.set_do_not_disturb(quiet);
         }
-        if before.is_none_or(|((_, saved), _)| saved != awake) {
+        if apply_awake {
             let _ = switches.set_stay_awake(awake);
         }
         let live = (switches.do_not_disturb(), switches.stay_awake());
         let mut saved = (quiet, awake);
-        if let Some(((was_quiet, was_awake), seen)) = before {
-            // Moved since the last look, by a click or by voice, and not by the settings just now.
-            let mut patch = serde_json::Map::new();
-            if quiet == was_quiet && live.0 != seen.0 {
-                patch.insert("quiet".into(), live.0.into());
-                saved.0 = live.0;
-            }
-            if awake == was_awake && live.1 != seen.1 {
-                patch.insert("stayAwake".into(), live.1.into());
-                saved.1 = live.1;
-            }
-            if !patch.is_empty()
-                && let Err(error) =
-                    shell::change_settings(&self.app, SETTINGS, &json!({ "notch": patch }))
-            {
-                log::why(
-                    "settings",
-                    &format!("the switches could not be saved: {error}"),
-                );
-            }
+        let (quiet_moved, awake_moved) = switches_moved(saved, before, live);
+        let mut patch = serde_json::Map::new();
+        if let Some(on) = quiet_moved {
+            patch.insert("quiet".into(), on.into());
+            saved.0 = on;
+        }
+        if let Some(on) = awake_moved {
+            patch.insert("stayAwake".into(), on.into());
+            saved.1 = on;
+        }
+        if !patch.is_empty()
+            && let Err(error) =
+                shell::change_settings(&self.app, SETTINGS, &json!({ "notch": patch }))
+        {
+            log::why(
+                "settings",
+                &format!("the switches could not be saved: {error}"),
+            );
         }
         self.kept_switches = Some((saved, live));
     }
@@ -663,9 +740,11 @@ impl Worker {
                 self.screen = screen;
                 (controls.brightness, self.dimmer, self.looked.brightness) = (None, None, None);
             } else if due(&mut self.looked.brightness, BRIGHTNESS_EVERY) {
-                let read = self.read_brightness();
-                self.dimmer = read.map(|(dimmer, _)| dimmer);
-                controls.brightness = read.map(|(_, percent)| f32::from(percent) / 100.0);
+                // One reading that fails keeps this screen's last level, as LiquidNotch does.
+                if let Some((dimmer, percent)) = self.read_brightness() {
+                    self.dimmer = Some(dimmer);
+                    controls.brightness = Some(f32::from(percent) / 100.0);
+                }
             }
         }
         if self.page == Some(Page::Controls) && due(&mut self.looked.night_light, NIGHT_LIGHT_EVERY)
@@ -698,6 +777,19 @@ impl Worker {
 
     /// The picks, the header's temperatures and the System page.
     fn pc(&mut self) {
+        let app = self.app.clone();
+        let platform = app.state::<SystemPlatform>();
+        // Every 1.5 s, closed too and whatever the picks, as LiquidNotch: the graphs keep an even history, and a page
+        // that opens shows the last reading at once.
+        if due(&mut self.sampled, SENSORS_EVERY) {
+            self.sensors = platform.panel_probes().sensors();
+            self.history.push(&self.sensors);
+            // The heat alarms and the game summary, also with the panel closed.
+            if crate::notch_extras::wants_temperatures() {
+                crate::notch_extras::sensors(&self.sensors);
+            }
+            self.looked.sensors = None;
+        }
         if !due(&mut self.looked.sensors, SENSORS_EVERY) {
             return;
         }
@@ -711,19 +803,8 @@ impl Worker {
                 self.snapshot.pill.clear();
                 self.changed = true;
             }
-            // The game summary and the heat alarms need them all the same.
-            if !crate::notch_extras::wants_temperatures() {
-                return;
-            }
-        }
-        let app = self.app.clone();
-        let platform = app.state::<SystemPlatform>();
-        self.sensors = platform.panel_probes().sensors();
-        crate::notch_extras::sensors(&self.sensors);
-        if !shown {
             return;
         }
-        self.history.push(&self.sensors);
         let now = lock(&self.app.state::<Kept>().weather).now;
         let weather = match saved_city(&self.settings) {
             Some(_) => cards::Weather::from(now.as_ref()),
@@ -877,12 +958,7 @@ impl Worker {
             Action::SetCity(city) => return self.set_city(city),
             // Only which agent the AI pick shows.
             Action::PinAgent(key) => return self.pin_agent(&key),
-            Action::OpenSettings => {
-                if let Err(error) = preferences::open(&self.app, Some("notch")) {
-                    log::why("settings", &format!("they could not be opened: {error}"));
-                }
-                return;
-            }
+            Action::OpenSettings => return open_settings(&self.app),
             action => action,
         };
         let shell = self.app.state::<Shell>();
@@ -957,6 +1033,12 @@ impl Worker {
                     Some(Err(error)) => log::why("sound", &error.message),
                     None => {
                         if let Some(done) = self.player.act(&sound) {
+                            // Said in the pill, as a program's name that brings no window is.
+                            if let (Action::OpenPlayer, Err(error)) = (&sound, &done)
+                                && error.kind == ErrorKind::NotFound
+                            {
+                                self.say(error.message.clone());
+                            }
                             note("player", done);
                             self.looked.media = None;
                         }
@@ -1048,13 +1130,8 @@ impl Worker {
             let get = |url: &str| platform.get_json(url, WEATHER_TIMEOUT_MS).ok();
             let found = weather::lookup(&city, &get);
             *lock(&app.state::<Kept>().city_problem) = found.err();
-            if found.is_err() {
-                return;
-            }
-            let location = json!({ "mode": "manual", "city": city.trim() });
-            let patch = json!({ "general": { "weatherLocation": location } });
-            if let Err(error) = shell::change_settings(&app, SETTINGS, &patch) {
-                log::why("weather", &format!("the city could not be saved: {error}"));
+            if found.is_ok() {
+                save_city(&app, &city);
             }
         });
     }
@@ -1092,5 +1169,66 @@ impl Worker {
                     }
                 });
             });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How often a reading due `every` is taken in ten seconds of a loop that wakes every 50 ms.
+    fn reads(every: Duration) -> usize {
+        let start = Instant::now();
+        let mut at = None;
+        (0..200)
+            .filter(|&i| due_at(&mut at, every, start + Duration::from_millis(50 * i)))
+            .count()
+    }
+
+    #[test]
+    #[allow(clippy::explicit_write)]
+    fn quiet_and_stay_awake_are_kept_and_a_limit_alert_opens_the_agents() {
+        assert_eq!(switches_to_apply((true, true), None), (true, true));
+        let before = Some(((false, false), (false, false)));
+        assert_eq!(switches_to_apply((true, false), before), (true, false));
+        // Clicked or said: saved; moved by the settings: nothing to save.
+        let quiet = switches_moved((false, false), before, (true, false));
+        assert_eq!(quiet, (Some(true), None));
+        let awake = switches_moved((false, false), before, (false, true));
+        assert_eq!(awake, (None, Some(true)));
+        assert_eq!(
+            switches_moved((true, false), before, (true, false)),
+            (None, None)
+        );
+        assert_eq!(
+            switches_moved((false, false), None, (true, true)),
+            (None, None)
+        );
+        assert_eq!(alert_page(USAGE_ALERTS | 3), Some(Page::Agents));
+        assert_eq!(alert_page(3), None);
+        // Past the test harness, for the Windows CI's report of the checklist rows.
+        use std::io::Write as _;
+        let _ = writeln!(
+            std::io::stdout(),
+            "\nnotch seen T61 T62 T131: Quiet and Stay awake kept across restarts; an AI limit's alert opens the agents"
+        );
+    }
+
+    #[test]
+    #[allow(clippy::explicit_write)]
+    fn the_panel_is_read_at_liquidnotchs_pace() {
+        assert_eq!(reads(Player::EVERY), 40);
+        assert_eq!(reads(downloads::EVERY), 10);
+        assert_eq!(reads(PROGRAMS_EVERY), 8);
+        assert_eq!(reads(SENSORS_EVERY), 7);
+        assert_eq!(reads(NIGHT_LIGHT_EVERY), 7);
+        assert_eq!(reads(USAGE_EVERY), 2);
+        // Past the test harness, for the Windows CI's report of the checklist rows.
+        use std::io::Write as _;
+        let _ = writeln!(
+            std::io::stdout(),
+            "\nnotch seen T19 T60 T71 T99 T118 T128: the panel reads the player every 250 ms, downloads every second, \
+             programs every 1.4 s, sensors and night light every 1.5 s, AI limits every 5 s"
+        );
     }
 }

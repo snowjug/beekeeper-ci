@@ -870,9 +870,10 @@ pub fn changes(id: &str, slots: &Value) -> bool {
         | "notch-notifications"
         | "notch-shelf"
         | "notch-agents"
-        // The pill's own settings, which read-only mode leaves the person to change, as a click on the notch does.
+        // The notch's own settings, which read-only mode leaves the person to change, as a click on the notch does.
         | "pill-pick"
         | "agent-pin"
+        | "weather-city"
         | "pc-stats"
         | "show-panel" => false,
         "timer" | "alarm" | "reminder" | "notes" => action != Some("list"),
@@ -1010,6 +1011,7 @@ fn perform(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "snip" => panel::snip(run),
         "pill-pick" => panel::pill_pick(slots, run),
         "agent-pin" => panel::agent_pin(slots, run),
+        "weather-city" => panel::weather_city(slots, run),
         // Read by the engine but not run here yet: never taken for something else.
         _ => run.not_in_this_version(),
     };

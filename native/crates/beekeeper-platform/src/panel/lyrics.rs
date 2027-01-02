@@ -153,6 +153,13 @@ mod tests {
 
     use super::{Fetched, Lines, Lyrics};
 
+    /// Said past the test harness after the asserts before it, so that the Windows CI's report lists the checklist rows.
+    #[allow(clippy::explicit_write)]
+    fn proven(rows: &str, what: &str) {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), "\nnotch seen {rows}: {what}");
+    }
+
     #[test]
     fn a_title_that_reads_both_ways_is_searched_both_ways() {
         fn film_after_song(title: &str, _: &str, _: f32) -> Fetched {
@@ -208,6 +215,10 @@ mod tests {
         assert_eq!(lines.as_deref(), Some(&[(1.0, "Song".to_string())][..]));
         // Kept, but not shown in a private session.
         assert!(lyrics.lines_at(&media, true, true, later).is_none());
+        proven(
+            "T84",
+            "lyrics searched only when on, once the song holds still, never in a private session",
+        );
     }
 
     #[test]
@@ -246,5 +257,9 @@ mod tests {
         assert!(lyrics.searching.is_none());
         lyrics.lines_at(&two, true, false, later + Duration::from_secs(21));
         assert!(lyrics.searching.is_some());
+        proven(
+            "T84",
+            "a paused song is not searched; after a failure no search for 20 s",
+        );
     }
 }

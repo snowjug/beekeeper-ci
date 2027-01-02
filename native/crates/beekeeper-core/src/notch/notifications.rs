@@ -870,6 +870,22 @@ mod tests {
     }
 
     #[test]
+    fn a_known_app_takes_its_brand_colour_and_any_other_a_hue_of_its_name() {
+        let discord = identity("com.squirrel.Discord.Discord", None, None);
+        assert_eq!(discord.1, [88, 101, 242]);
+        // Saturation .62 and value .95 of the hue
+        for name in ["Contoso", "Weird", "Backup"] {
+            let [r, g, b] = colour_of(name);
+            assert_eq!(
+                (r.max(g).max(b), r.min(g).min(b)),
+                (242, 92),
+                "{name}: {r} {g} {b}"
+            );
+        }
+        assert_ne!(colour_of("Contoso"), colour_of("Backup"));
+    }
+
+    #[test]
     fn only_what_arrives_after_the_start_drops_down() {
         let mut center = Center::new(UNIX_EPOCH + Duration::from_secs(1_000));
         let drops = center.update(&[toast(2, "a", 1_100), toast(1, "a", 900)]);

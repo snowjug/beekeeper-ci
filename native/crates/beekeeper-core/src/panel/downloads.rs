@@ -1,5 +1,5 @@
 // Ported from LiquidNotch (MIT), Copyright (c) 2026 Heska99.
-//! The files still coming into Downloads: a browser's partial files and files that keep growing, with their size, speed
+//! The files still coming into Downloads: a browser's partial files, as LiquidNotch follows them, with their size, speed
 //! and the name that they will have; and those that have just arrived from the internet. A finished one drops out;
 //! hidden and system files are never listed. Nothing watches the folder: `sample` looks at it when called, every
 //! `EVERY`, and lists it again only when the folder has changed.
@@ -26,13 +26,9 @@ const PARTIAL: [&str; 7] = [
     ".!ut",
 ];
 /// A partial file is listed once it has grown for this long: what ends at once needs no bubble.
-const PARTIAL_AFTER: Duration = Duration::from_millis(1900);
-/// A file without such an ending must be seen to grow for this long, as a copy or a save may grow it once.
-const PLAIN_AFTER: Duration = Duration::from_secs(3);
+const GROWN_FOR: Duration = Duration::from_millis(1900);
 /// One that has not grown for this long is paused, abandoned or done.
 const STALLED: Duration = Duration::from_secs(8);
-/// A stalled plain file that had grown is still watched this long, in case it goes on.
-const FORGET: Duration = Duration::from_secs(600);
 /// How long a new file may take to get its mark of the internet.
 const MARKED_WITHIN: Duration = Duration::from_secs(20);
 /// A change in the same tick as a listing may leave the folder's time as it was: one that fresh is listed again.
@@ -73,7 +69,7 @@ pub struct Downloads {
     listed: Option<Listing>,
     /// The folder's time of change at that listing, and whether it was too fresh to trust.
     modified: (Option<SystemTime>, bool),
-    /// The files that may be coming: partial ones, and new or changed ones.
+    /// The partial files.
     watched: HashMap<OsString, Growth>,
     /// New files that wait for their mark of the internet, since when.
     arriving: HashMap<OsString, Instant>,
@@ -107,9 +103,8 @@ impl Downloads {
                 continue;
             };
             let text = name.to_string_lossy();
-            let partial = stem_of_partial(&text).is_some();
-            growth.step(bytes, now, partial);
-            if growth.coming(now, partial) {
+            growth.step(bytes, now);
+            if growth.coming(now) {
                 coming.push(Download {
                     name: final_name(&text, |other| listing.contains_key(OsStr::new(other))),
                     bytes,
@@ -118,11 +113,6 @@ impl Downloads {
                 });
             }
         }
-        self.watched.retain(|name, growth| {
-            stem_of_partial(&name.to_string_lossy()).is_some()
-                || !growth.stalled(now)
-                || (growth.since.is_some() && now.saturating_duration_since(growth.active) < FORGET)
-        });
         self.announce(now);
         self.listed = Some(listing);
         coming.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.path.cmp(&b.path)));
@@ -156,7 +146,7 @@ impl Downloads {
             if !partial && old == Some(None) {
                 self.arriving.insert(name.clone(), now);
             }
-            if partial || old.is_some_and(|old| old != Some(stamp)) {
+            if partial {
                 self.watched
                     .entry(name.clone())
                     .or_insert_with(|| Growth::new(stamp.0, now));
@@ -233,7 +223,7 @@ impl Growth {
         }
     }
 
-    fn step(&mut self, bytes: u64, now: Instant, partial: bool) {
+    fn step(&mut self, bytes: u64, now: Instant) {
         let seconds = now.saturating_duration_since(self.looked).as_secs_f64();
         let rate = bytes.saturating_sub(self.bytes) as f64 / seconds.max(0.05);
         self.speed = if self.since.is_none() {
@@ -242,9 +232,7 @@ impl Growth {
             self.speed + (rate - self.speed) * 0.3
         };
         if bytes > self.bytes {
-            // A partial file has grown since the last look; a plain one must be seen to grow again.
-            let from = if partial { self.looked } else { now };
-            self.since = self.since.or(Some(from));
+            self.since = self.since.or(Some(self.looked));
             self.active = now;
         }
         self.bytes = bytes;
@@ -252,10 +240,9 @@ impl Growth {
     }
 
     /// Whether it has grown for long enough and has not stalled.
-    fn coming(&self, now: Instant, partial: bool) -> bool {
-        let enough = if partial { PARTIAL_AFTER } else { PLAIN_AFTER };
+    fn coming(&self, now: Instant) -> bool {
         self.since
-            .is_some_and(|since| self.active.saturating_duration_since(since) >= enough)
+            .is_some_and(|since| self.active.saturating_duration_since(since) >= GROWN_FOR)
             && !self.stalled(now)
     }
 
@@ -344,6 +331,13 @@ fn final_name(name: &str, exists: impl Fn(&str) -> bool) -> String {
 mod tests {
     use super::*;
 
+    /// Said past the test harness after the asserts before it, so that the Windows CI's report lists the checklist rows.
+    #[allow(clippy::explicit_write)]
+    fn proven(rows: &str, what: &str) {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), "\nnotch seen {rows}: {what}");
+    }
+
     fn folder(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("bk-coming-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -382,34 +376,26 @@ mod tests {
         std::fs::rename(&part, dir.join("game.zip")).unwrap();
         assert!(at(12).is_empty());
         let _ = std::fs::remove_dir_all(dir);
+        proven(
+            "T118",
+            "a partial file shown once it grows, gone after 8 s without growing, and once done",
+        );
     }
 
     #[test]
-    fn a_plain_file_is_listed_once_it_keeps_growing() {
+    fn a_plain_file_that_grows_is_no_download() {
         let dir = folder("plain");
-        write(&dir.join("old.iso"), 10);
         write(&dir.join("abandoned.iso.part"), 50);
         let mut downloads = Downloads::new(&dir);
         let t0 = Instant::now();
         let mut at = |second| downloads.sample(t0 + Duration::from_secs(second));
         assert!(at(0).is_empty());
-        // Whole at once, as a copy may be.
-        write(&dir.join("copied.pdf"), 5_000);
-        assert!(at(1).is_empty());
+        // A copy or a save that goes on for a while, as LiquidNotch leaves out.
         let stream = dir.join("stream.mp4");
-        for second in 2..6 {
+        for second in 1..8 {
             write(&stream, second as usize * 1_000);
             assert!(at(second).is_empty(), "{second}");
         }
-        write(&stream, 6_000);
-        let expected = Download {
-            name: "stream.mp4".into(),
-            bytes: 6_000,
-            speed: 1_000,
-            path: stream.clone(),
-        };
-        assert_eq!(at(6), [expected]);
-        assert!(at(14).is_empty(), "done");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -471,6 +457,10 @@ mod tests {
         let names: Vec<String> = at(31).into_iter().map(|file| file.name).collect();
         assert_eq!(names, ["photo.zip"]);
         let _ = std::fs::remove_dir_all(dir);
+        proven(
+            "T122",
+            "a finished file of the internet announced once with its size; a copy is not",
+        );
     }
 
     #[test]
@@ -488,5 +478,9 @@ mod tests {
         ] {
             assert_eq!(final_name(partial, exists), name, "{partial}");
         }
+        proven(
+            "T120",
+            "the finished file's name from a browser's temporary one, none for an unconfirmed one",
+        );
     }
 }

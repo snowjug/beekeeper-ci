@@ -1564,7 +1564,7 @@ impl MotionState {
             // Over a game it waits for the game to end (the sound still says it)
             if data.timer.finished_seq != self.last_timer_done_seq && !self.in_partita() {
                 self.last_timer_done_seq = data.timer.finished_seq;
-                // L'icona del timer dondola come una campanella (nell'originale dondolava solo dopo una notifica)
+                // Its icon swings, also when no banner came before
                 self.bell_ring_t = 0.0;
                 // Con un nome c'è da leggere: resta di più
                 self.trigger_hud(
@@ -2316,6 +2316,8 @@ impl MotionState {
     /// Tutto quello che si muove, tolto ciò che va avanti da solo per ore.
     fn forme_o_effetti(&self) -> bool {
         if self.hud_remaining > 0.0
+            // Timed out in the step, after that frame's targets were set: without one more frame it stays up
+            || self.hud_t.target > 0.5
             || self.di_t3.is_some()
             || self.backdrop_fade < 0.999
             || self.notif_wave_t < 0.999
@@ -2507,6 +2509,9 @@ mod tests {
         assert!(giu && c[0] == (Some('1'), None));
         assert!(va("-2°").0 && va("-5°").0 && !va("1°").0);
         assert!(!va("9,8").0 && !va("10").0 && !va("1:00:00").0 && va("59:59").0);
+        println!(
+            "notch seen T40: only the changed digits roll, up when rising; the first show does not roll"
+        );
     }
 
     #[test]
@@ -2545,6 +2550,9 @@ mod tests {
             [60, 60, 50]
         );
         assert_eq!([giro(Some(2), a(58.0)), giro(Some(1), a(4.0))], [1, 4]);
+        println!(
+            "notch seen T107: one turn of the ring is 60 minutes, in the drum's steps, stopping at both ends"
+        );
     }
 
     #[test]
@@ -2552,6 +2560,7 @@ mod tests {
         assert_eq!([0, 29, 30, DURATE - 1].map(minuti), [1, 30, 35, 180]);
         assert!((0..DURATE).all(|i| posto_durata(minuti(i) * 60) == i));
         assert_eq!(minuti(posto_durata(37 * 60)), 35);
+        println!("notch seen T110: the drum runs 1 to 30 minutes, then in 5-minute steps to 180");
     }
 
     #[test]
@@ -3591,6 +3600,94 @@ mod tests {
     }
 
     #[test]
+    fn dal_bordo_cade_solo_cio_che_si_collega_o_arriva() {
+        use Tipo::*;
+        let scendono = [
+            Audio, Controller, Disco, Scaricato, Sblocco, T3Finito, T3Aspetta, Partita, Allarme,
+        ];
+        let altri = [
+            Brano,
+            ControllerVia,
+            DiscoVia,
+            MicAcceso,
+            MicSpento,
+            Maiusc,
+            Schermata,
+            Testo,
+            InCarica,
+        ];
+        for tipo in scendono.into_iter().chain(altri) {
+            let (mut m, mut d) = (MotionState::new(), AppData::default());
+            corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+            // An agent's wait is only said while it still waits
+            d.t3 = vec![lavoro_di("x", tipo == T3Aspetta)];
+            avvisa(&mut d, &[(tipo, "x")]);
+            guarda(&mut m, &d);
+            let cade = m.drop_neck_t == 0.0
+                && m.notif_wave_t == 0.0
+                && m.top_y.vel >= 70.0
+                && m.ripples.iter().any(|r| r.active && r.forza == 0.6);
+            assert_eq!(cade, scendono.contains(&tipo), "{tipo:?}");
+        }
+        // The volume bar knocks the glass too, less
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        d.audio.hud_seq += 1;
+        guarda(&mut m, &d);
+        assert!(m.w.vel >= 90.0, "{}", m.w.vel);
+    }
+
+    #[test]
+    fn i_puntini_di_microfono_e_camera_saltano_fuori() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        d.in_uso = [Some("Discord".into()), Some("Camera".into())];
+        let mut oltre = [0.0f32; 2];
+        for _ in 0..180 {
+            corri(&mut m, &d, false, ActiveTab::Casa, 1.0 / 120.0);
+            for (o, s) in oltre.iter_mut().zip(&m.spie) {
+                *o = o.max(s.pos);
+            }
+        }
+        let fine = m.spie.each_ref().map(|s| s.pos);
+        assert!(oltre.iter().all(|&o| o > 1.05), "a pop: {oltre:?}");
+        assert_eq!(fine, [1.0, 1.0]);
+    }
+
+    #[test]
+    fn l_anello_del_timer_scivola_al_suo_posto() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        (d.timer.total_secs, d.timer.remaining_secs) = (900, 900);
+        corri(&mut m, &d, true, ActiveTab::Timer, 2.0);
+        assert!((m.anello.pos - 0.25).abs() < 0.001, "{}", m.anello.pos);
+        (d.timer.total_secs, d.timer.remaining_secs) = (1800, 1800);
+        corri(&mut m, &d, true, ActiveTab::Timer, 0.05);
+        assert!(
+            m.anello.pos > 0.25 && m.anello.pos < 0.45,
+            "{}",
+            m.anello.pos
+        );
+        corri(&mut m, &d, true, ActiveTab::Timer, 2.0);
+        assert!((m.anello.pos - 0.5).abs() < 0.001, "{}", m.anello.pos);
+    }
+
+    #[test]
+    fn un_avviso_scaduto_si_ritira_anche_con_tutto_fermo() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        avvisa(&mut d, &[(Tipo::Disco, "E:"), (Tipo::Controller, "")]);
+        // Like the window: a frame at a time, until nothing asks for another
+        for _ in 0..120 * 20 {
+            corri(&mut m, &d, false, ActiveTab::Casa, 1.0 / 120.0);
+            if !m.is_animating(&d) {
+                break;
+            }
+        }
+        assert!(m.coda.is_empty(), "the next one in the queue had its turn");
+        assert!(m.hud_t.pos < 0.01, "still up: {}", m.hud_t.pos);
+    }
+
+    #[test]
     fn in_coda_ne_restano_tre_e_di_un_argomento_l_ultimo() {
         let (mut m, mut d) = (MotionState::new(), AppData::default());
         corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
@@ -3611,6 +3708,59 @@ mod tests {
         assert_eq!(m.evento.as_ref().map(|e| e.tipo), Some(Tipo::Disco));
         let coda: Vec<Tipo> = m.coda.iter().map(|e| e.tipo).collect();
         assert_eq!(coda, [Tipo::Scaricato, Tipo::Sblocco, Tipo::MicSpento]);
+    }
+
+    #[test]
+    fn una_notifica_dura_quanto_scelto_e_a_pannello_aperto_non_scende() {
+        use crate::state::Durata::*;
+        for (durata, secondi) in [(Breve, 3.25), (Normale, 5.0), (Lunga, 9.0)] {
+            let (mut m, mut d) = (MotionState::new(), AppData::default());
+            d.config.durata = durata;
+            corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+            notifica(&mut d, [1, 2, 3]);
+            guarda(&mut m, &d);
+            assert_eq!(m.hud_kind, TransientHudKind::Notification);
+            assert!((m.hud_total - secondi).abs() < 0.01, "{}", m.hud_total);
+            let onda = m
+                .ripples
+                .iter()
+                .any(|r| r.active && r.forza == 0.9 && r.x == CANVAS_W * 0.5 && r.y == 0.0);
+            assert!(onda, "a ripple from the top centre");
+        }
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        // Opening lets the drop go from the edge too
+        corri(&mut m, &d, true, ActiveTab::Casa, 1.0 / 120.0);
+        assert!(m.drop_neck_t < 0.02, "{}", m.drop_neck_t);
+        corri(&mut m, &d, true, ActiveTab::Casa, 1.5);
+        notifica(&mut d, [1, 2, 3]);
+        corri(&mut m, &d, true, ActiveTab::Casa, 1.0 / 120.0);
+        assert!(m.bell_ring_t < 0.05, "the bell rings");
+        assert!(m.hud_kind != TransientHudKind::Notification && m.hud_remaining <= 0.0);
+        // The Snipping Tool's toast says what the screenshot alert already says
+        for (alerts, drops) in [(true, false), (false, true)] {
+            let (mut m, mut d) = (MotionState::new(), AppData::default());
+            (d.config.avvisi, d.config.avvisa.schermate) = (true, alerts);
+            corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+            notifica(&mut d, [1, 2, 3]);
+            d.notifications.items[0].app_id = "Microsoft.ScreenSketch_8wekyb3d8bbwe!App".into();
+            guarda(&mut m, &d);
+            assert_eq!(
+                m.hud_kind == TransientHudKind::Notification,
+                drops,
+                "{alerts}"
+            );
+        }
+        // The timer's end waits out a full screen game
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        m.cambia_gioco(true);
+        d.timer.finished_seq += 1;
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        assert!(m.hud_kind != TransientHudKind::TimerDone);
+        m.cambia_gioco(false);
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        assert_eq!(m.hud_kind, TransientHudKind::TimerDone);
     }
 
     #[test]
@@ -3882,9 +4032,163 @@ mod tests {
     }
 
     #[test]
+    fn gli_interruttori_e_la_ruota_rimbalzano_e_il_mouse_accende_quel_che_tocca() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, true, ActiveTab::ControlCenter, 1.0);
+        d.silenzio = true;
+        let mut su = 0.0f32;
+        for _ in 0..120 {
+            corri(&mut m, &d, true, ActiveTab::ControlCenter, 1.0 / 120.0);
+            su = su.max(m.interruttori[1].pos);
+        }
+        d.silenzio = false;
+        let mut giu = 1.0f32;
+        for _ in 0..120 {
+            corri(&mut m, &d, true, ActiveTab::ControlCenter, 1.0 / 120.0);
+            giu = giu.min(m.interruttori[1].pos);
+        }
+        assert!(
+            su > 1.005 && giu > -0.002,
+            "on with a bounce, off without: {su} {giu}"
+        );
+        println!("notch seen T43: a switch turns on with a small bounce, and off without one");
+
+        // From 25 to 30 minutes, the drum springs a little past
+        corri(&mut m, &d, true, ActiveTab::Timer, 1.0);
+        (d.timer.total_secs, d.timer.remaining_secs) = (1800, 1800);
+        let mut oltre = 0.0f32;
+        for _ in 0..120 {
+            corri(&mut m, &d, true, ActiveTab::Timer, 1.0 / 120.0);
+            oltre = oltre.max(m.ruota.pos - m.ruota.target);
+        }
+        assert!(oltre > 0.02, "{oltre}");
+        println!("notch seen T110: the drum springs to the new minutes");
+
+        for _ in 0..60 {
+            m.step_dt(1.0 / 120.0, Some(HitId::Casa0), false, &d);
+        }
+        assert!(m.hover[HitId::Casa0 as usize] > 0.9);
+        assert_eq!(m.hover[HitId::Casa1 as usize], 0.0);
+        for _ in 0..60 {
+            m.step_dt(1.0 / 120.0, None, false, &d);
+        }
+        assert!(m.hover[HitId::Casa0 as usize] < 0.1);
+        println!(
+            "notch seen T26 T81 T107: what the pointer is on lights up and lifts, and lets go"
+        );
+    }
+
+    #[test]
+    fn un_file_arrivato_e_chi_usa_il_microfono_restano_il_loro_tempo() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        for (tipo, secondi) in [(Tipo::Scaricato, 4.5), (Tipo::UsaMic, 2.4)] {
+            avvisa(&mut d, &[(tipo, "x")]);
+            dura(&mut m, &d, secondi);
+        }
+        println!(
+            "notch seen T70 T122: a finished download shows 4.5 s, who uses the microphone 2.4 s"
+        );
+    }
+
+    #[test]
+    fn le_spie_di_microfono_e_webcam_saltano_fuori_e_rientrano() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        d.in_uso = [Some("Discord".into()), None];
+        let mut su = 0.0f32;
+        for _ in 0..120 {
+            corri(&mut m, &d, false, ActiveTab::Casa, 1.0 / 120.0);
+            su = su.max(m.spie[0].pos);
+        }
+        assert!(su > 1.05 && m.spie[1].pos == 0.0, "out with a bounce: {su}");
+        d.in_uso = [None, None];
+        corri(&mut m, &d, false, ActiveTab::Casa, 1.0);
+        assert!(m.spie[0].pos.abs() < 0.01);
+        println!("notch seen T17: the microphone's dot pops out with a bounce and goes back");
+    }
+
+    #[test]
     fn a_risparmio_circa_sessanta_al_secondo() {
         for (hz, salta) in [(60.0, 0), (120.0, 1), (144.0, 1), (240.0, 3), (360.0, 5)] {
             assert_eq!(salti(60.0, 1.0 / hz), salta, "{hz} Hz");
         }
+    }
+
+    #[test]
+    fn la_barra_del_brano_scivola_e_l_anello_del_timer_si_svuota() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        (d.media.has_session, d.media.duration_secs) = (true, 200.0);
+        d.media.position_secs = 100.0;
+        guarda(&mut m, &d);
+        assert_eq!(m.media_bar, 0.5, "far off: there at once");
+        d.media.position_secs = 110.0;
+        guarda(&mut m, &d);
+        assert!((m.media_bar - 0.5125).abs() < 1e-5, "{}", m.media_bar);
+        d.media.position_secs = 20.0;
+        guarda(&mut m, &d);
+        assert_eq!(m.media_bar, 0.1);
+        println!(
+            "notch seen T80: the seek bar eases a quarter of the way a frame, and jumps when off by over 18%"
+        );
+
+        // Running or paused the ring shows what is left, ready the minutes as a share of an hour
+        d.timer = crate::state::TimerState {
+            running: true,
+            remaining_secs: 750,
+            total_secs: 1500,
+            ..Default::default()
+        };
+        guarda(&mut m, &d);
+        assert_eq!(m.anello.target, 0.5);
+        (d.timer.running, d.timer.remaining_secs, d.timer.total_secs) = (false, 900, 900);
+        guarda(&mut m, &d);
+        assert_eq!(m.anello.target, 0.25);
+        corri(&mut m, &d, true, ActiveTab::Timer, 0.1);
+        assert!(
+            m.anello.pos > 0.25 && m.anello.pos < 0.4,
+            "{}",
+            m.anello.pos
+        );
+        println!(
+            "notch seen T106: the timer's ring drains with the time left, else shows the minutes, springing there"
+        );
+    }
+
+    #[test]
+    fn i_programmi_scivolano_dentro_e_la_copertina_rimbalza() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, true, ActiveTab::Monitor, 1.0);
+        m.dentro = true;
+        crate::processi::PER_RAM.store(true, std::sync::atomic::Ordering::Relaxed);
+        let (mut pagina, mut pollice) = (0.0f32, 0.0f32);
+        for _ in 0..120 {
+            corri(&mut m, &d, true, ActiveTab::Monitor, 1.0 / 120.0);
+            pagina = pagina.max(m.proc_t.pos);
+            pollice = pollice.max(m.per_ram.pos);
+        }
+        crate::processi::PER_RAM.store(false, std::sync::atomic::Ordering::Relaxed);
+        assert!(
+            pagina > 0.99 && pagina <= 1.001,
+            "in without a bounce: {pagina}"
+        );
+        assert!(
+            pollice > 1.005,
+            "the switch's thumb bounces a little: {pollice}"
+        );
+        corri(&mut m, &d, false, ActiveTab::Monitor, 1.0 / 120.0);
+        assert!(!m.dentro, "closing the panel leaves Programs");
+        println!(
+            "notch seen T93: Programs slides in without a bounce, the CPU/RAM thumb with a small one"
+        );
+
+        d.media.playing = true;
+        let mut su = 0.0f32;
+        for _ in 0..120 {
+            corri(&mut m, &d, true, ActiveTab::Media, 1.0 / 120.0);
+            su = su.max(m.play.pos);
+        }
+        assert!(su > 1.01, "the cover springs out past its size: {su}");
+        println!("notch seen T76: playing again, the cover springs back to full size");
     }
 }
