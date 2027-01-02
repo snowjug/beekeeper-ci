@@ -225,7 +225,7 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 - [x] T34 · AI card, one agent: name, 84px double ring, rolling % "left" or "used", "resets in 2 h 50 min" with model group; compact sizes 48-54px when short · `src/casa.rs:308` · proof: limits::the_card_shows_one_agent_or_several, notch-tools-1.png, notch-tools-4.png
 - [x] T35 · AI card, several agents: "AI agents", one row each with gradient double ring, short name and % · `src/casa.rs:273` · proof: limits::the_card_shows_one_agent_or_several, notch-tools-1.png
 - [x] T36 · Battery card: %, "Charging" or "On battery", bar, green or orange tint · `src/casa.rs:166` · proof: panel_cards::each_pick_is_written_as_its_card_shows_it
-- [ ] T37 · Card click: stats open System, AI opens Agents, weather opens the forecast; date and battery do nothing; only if that tab is enabled · `src/casa.rs:63`
+- [x] T37 · Card click: stats open System, AI opens Agents, weather opens the forecast; date and battery do nothing; only if that tab is enabled · `src/casa.rs:63` · differs: the AI limits' tab, which the AI card opens, is always on · proof: check scrivania_dati::home
 - [x] T38 · No picks: star tile "Choose what goes here / Settings, Pill" opens settings · `src/casa.rs:368` · fix: open the Pill page (original opens General) · differs: it says "Settings, Notch" and opens Settings > Notch · proof: check scrivania_dati::home, notch-tools-1.png
 - [x] T39 · Song strip (50px) under the cards when a titled session exists: 34px cover, title, lyric in accent or artist, EQ, prev/play/next; left part opens Media · `src/casa.rs:348` · proof: check scrivania_dati::home, notch-home.png
 - [x] T40 · Rolling digits (cards, timer, clock): only changed characters move min(0.95×size,13)px, up if rising; old fades 1-2.1p, new 1.7p-0.5; spring .42/.78; no roll on first show · `src/pannelli.rs:166` · proof: animation::i_numeri_scorrono_dalla_parte_giusta
@@ -558,8 +558,8 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 - [x] B19 · Once the reply has been spoken, the answer panel shrinks back to the notch, still listening with a small sign if the conversation goes on · owner: tools2 · proof: notch check B19 (banco_moto, CI eb81d98)
 - [ ] B20 · A conversation that stays: after the wake word it listens turn after turn with no wake word until "ok done", "bye" or "that's all" (also in Hindi and Hinglish) or Esc; a short silence does not end it; he can talk over it · owner: a
 - [ ] B21 · His providers: every configured model is tried, each cloud one given a few seconds; Groq's Whisper hears searches, names and questions; a question after the wake word goes on as Gemini's Live conversation, turn by turn where that fails; each listed in Settings and PRIVACY.md, and "Keep questions on this PC" stops them · owner: a
-- [ ] B22 · The new logo everywhere: app, tray, installer and About · owner: tools
-- [ ] B23 · Night, sky and honey colours everywhere; no purple, pink or rainbow · owner: tools
+- [x] B22 · The new logo everywhere: app, tray, installer and About · owner: tools · proof: trayIcons.test.ts (tray states, and the app and installer icons drawn from the marks), installer-page-1.png, installer-icons-installed.png, native-settings-notch.png, settings-pages.png
+- [x] B23 · Night, sky and honey colours everywhere; no purple, pink or rainbow · owner: tools · proof: noPurple.test.ts, first-run-1-welcome.png, bar-dark-more.png, listening-dark-words.png, glow-150.png, settings-pages.png
 - [ ] B24 · Settings redesigned: a left rail, live previews, Cupertino push and back, Material 3 Expressive springs on controls; opens in front and fits 1280x720 · owner: tools (in front: tools2, B11)
 
 ## Notes
