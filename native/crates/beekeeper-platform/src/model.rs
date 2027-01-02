@@ -57,7 +57,18 @@ fn send(
     post: Post,
     gate: Gate,
 ) -> Result<ureq::http::Response<ureq::Body>, Error> {
-    let mut request = agent.post(&post.url);
+    let whole = if post.body.len() > LONG_BODY {
+        LONG_ANSWER
+    } else {
+        WHOLE_ANSWER
+    };
+    let mut request = agent
+        .post(&post.url)
+        .config()
+        .timeout_connect(Some(Duration::from_secs(3)))
+        .timeout_recv_response(Some(FIRST_ANSWER))
+        .timeout_global(Some(whole))
+        .build();
     for (name, value) in post.headers {
         request = request.header(name, value);
     }
@@ -80,23 +91,19 @@ pub(crate) fn post_lines(
     if stopped() {
         return Err(FetchError::Network);
     }
-    let mut config = ureq::Agent::config_builder()
-        .tls_config(crate::http::tls())
-        .max_redirects(0)
-        .max_redirects_will_error(false)
-        .http_status_as_error(false)
-        .timeout_connect(Some(Duration::from_secs(3)))
-        .timeout_recv_response(Some(FIRST_ANSWER))
-        .timeout_global(Some(if post.body.len() > LONG_BODY {
-            LONG_ANSWER
-        } else {
-            WHOLE_ANSWER
-        }));
-    // A server on this PC is asked directly, whatever proxy the environment names.
-    if post.url.starts_with("http://") {
-        config = config.proxy(None);
-    }
-    let agent: ureq::Agent = config.build().into();
+    // A server on this PC is asked directly, whatever proxy the environment names; a cloud service over the shared agent.
+    let agent = if post.url.starts_with("http://") {
+        ureq::Agent::new_with_config(
+            ureq::Agent::config_builder()
+                .max_redirects(0)
+                .max_redirects_will_error(false)
+                .http_status_as_error(false)
+                .proxy(None)
+                .build(),
+        )
+    } else {
+        crate::http::CLOUD.clone()
+    };
     let patience = post.patience;
     let post = post.clone();
     let gate = Gate::current();

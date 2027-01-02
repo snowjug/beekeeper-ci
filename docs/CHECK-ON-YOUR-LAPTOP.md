@@ -35,11 +35,14 @@ line names its row in `native/NOTCH-PARITY.md`.
 - (G66) After playing a full screen game, look at the notch: there is no black box around it.
 - (B4) With a second screen at another scale, choose it in Settings, Notch: the notch sits at its top centre and clicks
   land where you see them.
+- (B18) Say "Hey Beekeeper": the glass round the screen appears at once and moves smoothly while you talk.
 
 ## Voice
 
 Keys for Groq and Gemini, where you have them, are in Settings, AI.
 
+- (B6) Say "search for banana bread recipes": Google starts loading, in Chrome if you have it, about half a second
+  after your last word.
 - (B13) Say "Hey Beekeeper", then "search for the Taj Mahal" and other names and places in your own accent, English,
   Hindi or Hinglish: Google opens with the words you said.
 - (B14) Say "Hey Beekeeper" and ask a question: it answers aloud within a second or two. Talk over it: it stops and

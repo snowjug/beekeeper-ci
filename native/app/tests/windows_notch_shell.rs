@@ -5,6 +5,7 @@
 //! `notch FAILED A<n>: …` and fails the test at its end.
 #![cfg(windows)]
 
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -17,14 +18,17 @@ use beekeeper_core::actions::Platform;
 use beekeeper_core::circle::Crop;
 use beekeeper_platform::{SystemPlatform, ocr};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_HOTKEY_ALREADY_REGISTERED, FILETIME, GetLastError, HWND, LPARAM, RECT,
+    CloseHandle, ERROR_HOTKEY_ALREADY_REGISTERED, FILETIME, GetLastError, HWND, LPARAM, LocalFree,
+    RECT,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
 use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX};
 use windows_sys::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetProcessTimes, GetThreadDescription, GetThreadTimes, OpenProcess, OpenThread,
+    PROCESS_QUERY_LIMITED_INFORMATION, THREAD_QUERY_LIMITED_INFORMATION,
 };
 use windows_sys::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
@@ -910,7 +914,7 @@ fn lifecycle(report: &mut Report, app: &mut App, user: &Path, log: &Path, tray: 
         "Restart Beekeeper ends this run and starts another, with its notch",
     );
     let Some(new) = new else { return };
-    let _restarted = Restarted(new);
+    let restarted = Restarted(new);
     let Some(notch) = started(new) else { return };
     pause(5000);
 
@@ -970,10 +974,11 @@ fn lifecycle(report: &mut Report, app: &mut App, user: &Path, log: &Path, tray: 
     report.check(
         "A146",
         open && gone,
-        "Quit ends the app, its notch and its settings window",
+        &format!("Quit ends the app, its notch and its settings window (open {open}, gone {gone})"),
     );
     if !gone {
-        return;
+        // Ended here, so that the later start is measured all the same
+        drop(restarted);
     }
     pause(2000);
     let began = Instant::now();
@@ -999,65 +1004,178 @@ fn lifecycle(report: &mut Report, app: &mut App, user: &Path, log: &Path, tray: 
     // Idle once the windows that are made ahead of their first use are ready
     away();
     pause(20_000);
-    let (private, working, processes, busy) = footprint(id);
+    let idle = footprint(id);
     let figures = format!(
-        "{private} MB private ({working} MB working set) in {processes} processes, {busy} ms of processor in 10 s, idle"
+        "{} MB private ({} MB working set) in {} processes, {} ms of processor in 10 s, idle",
+        idle.private, idle.working, idle.processes, idle.busy
     );
-    report.if_seen("B9", private < 600 && busy < 300, &figures, &figures);
+    report.if_seen(
+        "B9",
+        idle.private < 600 && idle.busy < 300,
+        &figures,
+        &figures,
+    );
+    for line in [
+        format!(
+            "notch info: B9 by process, private MB / ms in 10 s: {}",
+            idle.by_process
+        ),
+        format!(
+            "notch info: B9 the app's threads, ms in 10 s: {}",
+            idle.by_thread
+        ),
+    ] {
+        let _ = writeln!(std::io::stderr(), "{line}");
+    }
 }
 
-/// What `root` and every process it started (its web views) hold and use: private and working set in MB, how many
-/// processes there are, and the processor time they take in 10 s, in ms.
-fn footprint(root: u32) -> (u64, u64, usize, u64) {
+/// What `root` and every process it started (its web views) hold and use when idle.
+struct Footprint {
+    private: u64,
+    working: u64,
+    processes: usize,
+    busy: u64,
+    /// "app 300/120, view 210/400": MB private and ms of processor in 10 s, the largest first.
+    by_process: String,
+    /// "agents 90, notch-data 50": ms of processor in 10 s, the busiest of `root`'s threads first.
+    by_thread: String,
+}
+
+/// Private and working set in MB, and processor time in ms taken in 10 s.
+fn footprint(root: u32) -> Footprint {
     let family = family(root);
     let read = || {
         family
             .iter()
-            .filter_map(|&pid| counted(pid))
+            .map(|(pid, _)| counted(*pid))
             .collect::<Vec<_>>()
     };
-    let before: u64 = read().iter().map(|c| c.2).sum();
+    let (before, threads_before) = (read(), threads(root));
     pause(10_000);
-    let after = read();
-    let (private, working, busy) = after
+    let (after, threads_after) = (read(), threads(root));
+    let (mut private, mut working, mut busy) = (0, 0, 0);
+    let mut processes = Vec::new();
+    for ((_, name), (before, after)) in family.iter().zip(before.iter().zip(&after)) {
+        let Some((own, set, time)) = *after else {
+            continue;
+        };
+        let used = time.saturating_sub(before.map_or(0, |b| b.2));
+        private += own;
+        working += set;
+        busy += used;
+        processes.push((own >> 20, used, name.as_str()));
+    }
+    processes.sort_by_key(|&(own, ..)| std::cmp::Reverse(own));
+    let mut threads: Vec<(u64, &str)> = threads_after
         .iter()
-        .fold((0, 0, 0), |(a, b, c), &(x, y, z)| (a + x, b + y, c + z));
-    (
-        private >> 20,
-        working >> 20,
-        family.len(),
-        u64::saturating_sub(busy, before),
-    )
+        .map(|(tid, (name, time))| {
+            let before = threads_before.get(tid).map_or(0, |b| b.1);
+            (time.saturating_sub(before), name.as_str())
+        })
+        .filter(|&(used, _)| used >= 10)
+        .collect();
+    threads.sort_by_key(|&(used, _)| std::cmp::Reverse(used));
+    Footprint {
+        private: private >> 20,
+        working: working >> 20,
+        processes: family.len(),
+        busy,
+        by_process: processes
+            .iter()
+            .map(|(own, used, name)| format!("{name} {own}/{used}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        by_thread: threads
+            .iter()
+            .map(|(used, name)| format!("{name} {used}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+    }
 }
 
-/// `root` and its descendants.
-fn family(root: u32) -> Vec<u32> {
+/// A nul-terminated UTF-16 name.
+fn wide_name(name: &[u16]) -> String {
+    let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+    String::from_utf16_lossy(&name[..end])
+}
+
+/// `root` and its descendants, each with its program's name ("app" for `root`, "view" for a web view's).
+fn family(root: u32) -> Vec<(u32, String)> {
     // SAFETY: a snapshot, closed below, and an entry that says its size.
-    let parents = unsafe {
+    let all = unsafe {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         let mut entry: PROCESSENTRY32W = std::mem::zeroed();
         entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
-        let mut parents = Vec::new();
+        let mut all = Vec::new();
         let mut more = Process32FirstW(snapshot, &mut entry);
         while more != 0 {
-            parents.push((entry.th32ProcessID, entry.th32ParentProcessID));
+            let name = wide_name(&entry.szExeFile);
+            let name = match name.trim_end_matches(".exe") {
+                "msedgewebview2" => "view".to_string(),
+                other => other.to_string(),
+            };
+            all.push((entry.th32ProcessID, entry.th32ParentProcessID, name));
             more = Process32NextW(snapshot, &mut entry);
         }
         CloseHandle(snapshot);
-        parents
+        all
     };
-    let mut family = vec![root];
+    let mut family = vec![(root, "app".to_string())];
     let mut at = 0;
-    while let Some(&parent) = family.get(at) {
-        let children: Vec<u32> = parents
+    while let Some(&(parent, _)) = family.get(at) {
+        let children: Vec<(u32, String)> = all
             .iter()
-            .filter(|&&(pid, of)| of == parent && !family.contains(&pid))
-            .map(|&(pid, _)| pid)
+            .filter(|(pid, of, _)| *of == parent && !family.iter().any(|(had, _)| had == pid))
+            .map(|(pid, _, name)| (*pid, name.clone()))
             .collect();
         family.extend(children);
         at += 1;
     }
     family
+}
+
+/// The threads of a process by id, with their names and the processor time they have taken, in ms.
+fn threads(pid: u32) -> HashMap<u32, (String, u64)> {
+    let mut found = HashMap::new();
+    // SAFETY: a snapshot, closed below, and an entry that says its size; each thread's handle is closed and its name
+    // freed.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        let mut entry: THREADENTRY32 = std::mem::zeroed();
+        entry.dwSize = size_of::<THREADENTRY32>() as u32;
+        let mut more = Thread32First(snapshot, &mut entry);
+        while more != 0 {
+            if entry.th32OwnerProcessID == pid {
+                let thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, entry.th32ThreadID);
+                if !thread.is_null() {
+                    let mut times: [FILETIME; 4] = std::mem::zeroed();
+                    let [made, ended, kernel, user] = &mut times;
+                    if GetThreadTimes(thread, made, ended, kernel, user) != 0 {
+                        let mut named = std::ptr::null_mut();
+                        let mut name = String::new();
+                        if GetThreadDescription(thread, &mut named) >= 0 && !named.is_null() {
+                            let len = (0..).take_while(|&i| *named.add(i) != 0).count();
+                            name = String::from_utf16_lossy(std::slice::from_raw_parts(named, len));
+                            LocalFree(named.cast());
+                        }
+                        if name.is_empty() {
+                            name = "unnamed".to_string();
+                        }
+                        found.insert(entry.th32ThreadID, (name, ms(&times[2]) + ms(&times[3])));
+                    }
+                    CloseHandle(thread);
+                }
+            }
+            more = Thread32Next(snapshot, &mut entry);
+        }
+        CloseHandle(snapshot);
+    }
+    found
+}
+
+/// A FILETIME duration in ms.
+fn ms(t: &FILETIME) -> u64 {
+    (u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime)) / 10_000
 }
 
 /// Private bytes, working set and processor time (ms) of a process, where it can be read.
@@ -1075,9 +1193,6 @@ fn counted(pid: u32) -> Option<(u64, u64, u64)> {
         let [made, ended, kernel, user] = &mut times;
         let timed = GetProcessTimes(process, made, ended, kernel, user) != 0;
         CloseHandle(process);
-        let ms = |t: &FILETIME| {
-            (u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime)) / 10_000
-        };
         (sized && timed).then(|| {
             (
                 memory.PrivateUsage as u64,

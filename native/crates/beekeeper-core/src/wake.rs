@@ -282,8 +282,8 @@ const DECOYS: &[&str] = &[
 const EXTRA_DECOYS: &[&str] = &[
     "hey jar", "service", "travis", "nervous", "wake", "up", "woke up", "make up", "week up",
     "break up", "me", "we", "b",
-    // "Hey, be careful" is not "Hey Bee"
-    "be careful", "be there", "be good", "be quiet", "be nice", "be back",
+    // Measured to wake: "Hey, be careful" and "hey baby" as "Hey Bee", "wait up" as "Wake up", "hey Chavez" as "Hey Jarvis"
+    "be careful", "be there", "be good", "be quiet", "be nice", "be back", "baby", "wait", "wait up", "chavez",
 ];
 
 /// Said together or not at all: their one word that is not said all day is too short to stand alone.
@@ -341,6 +341,19 @@ pub fn confirms_phrase(heard: &str, phrase: &str, aliases: &[&str]) -> bool {
 
 fn follows_in_order(said: &[String], wanted: &[String]) -> bool {
     !wanted.is_empty() && said.windows(wanted.len()).any(|run| run == wanted)
+}
+
+/// Whether what the second look heard begins with one of the words that wake only as the first (`FIRST_ONLY`), unknown
+/// sounds aside: "the wake-up call" does not.
+pub fn begins_with(heard: &str, aliases: &[&str]) -> bool {
+    let said: Vec<String> = words_of(heard)
+        .into_iter()
+        .filter(|word| word != UNKNOWN)
+        .collect();
+    aliases
+        .iter()
+        .filter(|alias| FIRST_ONLY.contains(alias))
+        .any(|alias| said.starts_with(&words_of(alias)))
 }
 
 /// Whether words follow the phrase (or an alias) in what was heard: the speaker is done with it.

@@ -63,6 +63,8 @@ pub type Judge<'a> = dyn Fn(&str) -> (Pace, bool) + 'a;
 const FLUSH_AFTER_MS: u32 = 60;
 /// A dictation's phrases end at a longer pause.
 const PHRASE_FLUSH_AFTER_MS: u32 = 300;
+/// A search goes on across a stop's short silence ("banana | bread"): a flush there only means reading it all again.
+const SEARCH_FLUSH_AFTER_MS: u32 = 150;
 /// Longer than the recogniser's chunk and its delay: 1.8 s still lost a last word at some places in the first second.
 const FLUSH_MS: u32 = 2000;
 /// Speech this long after a flush is going on: the utterance is read again without the silence, which garbles it.
@@ -437,6 +439,13 @@ fn compared(words: &[String]) -> Vec<String> {
     words.iter().enumerate().filter_map(word).collect()
 }
 
+/// Words so far that ask for a web search and still wait for what to search for.
+fn searching(words: &str) -> bool {
+    words.split_whitespace().next().is_some_and(|first| {
+        first.eq_ignore_ascii_case("search") || first.eq_ignore_ascii_case("google")
+    })
+}
+
 /// Whether `other` may be `word` heard better: they begin the same.
 fn alike(word: &str, other: &str) -> bool {
     let long = |word: &str| word.chars().count() >= 4;
@@ -576,6 +585,8 @@ pub struct Listening<R> {
     shown: String,
     /// The audio of the utterance, or of a phrase of a dictation.
     audio: Vec<f32>,
+    /// How much of it was loud enough to be a word, soft ones too.
+    sound_ms: u32,
     /// The recogniser was given silence: it takes no more audio unless the speech goes on.
     flushed: bool,
     /// Sound that came after the flush, too soft or short to count as speech, which the recogniser has not read.
@@ -608,6 +619,7 @@ impl<R: Streaming> Listening<R> {
             told: String::new(),
             shown: String::new(),
             audio: Vec::new(),
+            sound_ms: 0,
             flushed: false,
             soft_ms: 0,
             soft_run_ms: 0,
@@ -639,6 +651,23 @@ impl<R: Streaming> Listening<R> {
         self.judged.1
     }
 
+    /// The words so far, as the recogniser reads them.
+    pub fn words(&self) -> &str {
+        &self.words
+    }
+
+    /// How much sound there was that may be words: while it is unchanged, a recording taken before holds all that was
+    /// said.
+    pub fn sound_ms(&self) -> u32 {
+        self.sound_ms
+    }
+
+    /// While he pauses after speaking, how much he has spoken: once for each stretch of speech, what was recorded by the
+    /// pause holds it all. Soft noise is no speech and does not change it.
+    pub fn paused(&self) -> Option<u32> {
+        (self.voice.spoke && self.voice.quiet_ms >= FLUSH_AFTER_MS).then_some(self.voice.speech_ms)
+    }
+
     /// For the latency log: how often all of the audio was read again, and whether a soft sound held the end back.
     pub fn delays(&self) -> (u32, bool) {
         (self.rereads, self.held)
@@ -655,6 +684,9 @@ impl<R: Streaming> Listening<R> {
         let level = rms(samples);
         events.push(Event::Level(level.min(1.0)));
         self.voice.push(level, ms);
+        if level > SOFT_RMS.max(self.voice.floor * 2.0) {
+            self.sound_ms = self.sound_ms.saturating_add(ms);
+        }
         self.audio.extend_from_slice(samples);
         if !self.flushed {
             // The preview is not read while the end is decided: the recogniser has every word by then, and its reading
@@ -683,6 +715,11 @@ impl<R: Streaming> Listening<R> {
 
         let flush_after = match self.mode {
             Mode::Dictation => PHRASE_FLUSH_AFTER_MS,
+            _ if self.judged.1 == Pace::Search
+                || (self.judged.1 == Pace::Unfinished && searching(&self.words)) =>
+            {
+                SEARCH_FLUSH_AFTER_MS
+            }
             _ => FLUSH_AFTER_MS,
         };
         // Push-to-talk is ended by its key, not by a pause.

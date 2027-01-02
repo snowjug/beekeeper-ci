@@ -18,6 +18,7 @@ use beekeeper_core::panel::{self, Action, Panel};
 use windows::Win32::Foundation::{
     COLORREF, FILETIME, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
+use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleDC, CreateDIBSection,
     CreateSolidBrush, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ROP_CODE, ReleaseDC, SRCCOPY,
@@ -50,7 +51,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_MAXIMIZE, WS_OVERLAPPEDWINDOW, WS_POPUP,
     WS_THICKFRAME, WS_VISIBLE, WindowFromPoint,
 };
-use windows::core::{PCWSTR, w};
+use windows::core::{Interface as _, PCWSTR, w};
 
 use super::UiState;
 use crate::animation::HitId;
@@ -105,6 +106,8 @@ struct Visto {
     speed: super::Speed,
     /// The frames of the screen's glass so far, and when they were counted.
     rim: (u32, Option<Instant>),
+    /// Whether the processor draws the glass (WARP, as on the CI), not a graphics card.
+    software: bool,
 }
 
 impl Visto {
@@ -166,6 +169,16 @@ pub(super) fn guarda(ui: &UiState) {
             ui.bordo.as_ref().map_or(0, crate::rim::Rim::frames),
             Some(Instant::now()),
         ),
+        software: ui
+            .renderer
+            .gpu
+            .dispositivo()
+            .0
+            .cast::<IDXGIDevice>()
+            // SAFETY: the glass's own device.
+            .and_then(|d| unsafe { d.GetAdapter()?.GetDesc() })
+            // Microsoft's software adapter
+            .is_ok_and(|a| a.VendorId == 0x1414 && a.DeviceId == 0x8c),
         timer: {
             let d = super::blocca(&ui.data);
             (d.timer.total_secs, d.timer.remaining_secs)
@@ -968,18 +981,27 @@ fn listening_glass(notch: &super::Notch, report: &mut Report) {
         ),
         shown && took < 100 && covers && through && focus && hidden,
     );
-    let first = look().rim;
+    let first = look();
     pause(2000);
-    let then = look().rim;
+    let then = look();
     let secs = first
+        .rim
         .1
-        .zip(then.1)
+        .zip(then.rim.1)
         .map_or(0.0, |(a, b)| (b - a).as_secs_f32());
-    let rate = (then.0.saturating_sub(first.0)) as f32 / secs.max(0.001);
+    let drawn = then.rim.0.saturating_sub(first.rim.0);
+    let frames = then.speed.frames.saturating_sub(first.speed.frames);
+    let rate = drawn as f32 / secs.max(0.001);
+    // A graphics card draws it at the screen's pace; the processor (the CI's) as fast as it can, with every frame
+    let least = if then.software { 10.0 } else { 45.0 };
     report.check(
         "B18",
-        &format!("the glass is drawn {rate:.0} times a second while it listens"),
-        rate >= 45.0,
+        &format!(
+            "the glass is drawn {rate:.0} times a second while it listens, {drawn} times in {frames} frames \
+             (by the processor: {})",
+            then.software
+        ),
+        rate >= least && drawn * 10 >= frames * 9,
     );
     if let Some(red) = red {
         destroy(red);
@@ -2059,6 +2081,8 @@ fn lists(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     notch.shelf(Vec::new());
     notch.clipboard(Vec::new());
     leave();
+    // The list is put away once the panel has folded, a moment after it counts as closed.
+    wait(4, |v| v.grown < 0.02);
     point(pill());
     let again = wait(4, |v| v.aperto);
     let list = look().notices;

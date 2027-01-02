@@ -132,7 +132,7 @@ fn the_other_wake_words_wake_and_what_sounds_like_them_does_not() {
     // Straight to the log: the checklist's report collects these lines, cut after about 190 characters.
     let _ = writeln!(
         std::io::stderr(),
-        "notch {state} B16: false {false_wakes} {false_ones:?}; woke {}",
+        "\nnotch {state} B16: false {false_wakes} {false_ones:?}; woke {}",
         counted(WAKE, wake).join(", ")
     );
     assert!(ok, "missed {missed:?}, {false_wakes} false wakes");

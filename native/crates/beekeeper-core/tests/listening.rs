@@ -75,6 +75,7 @@ fn judge(words: &str) -> (Pace, bool) {
         "volume up" => (Pace::Now, true),
         "open youtube" => (Pace::Soon, true),
         "search for cats" => (Pace::Later, true),
+        "search for banana" | "search for banana bread" => (Pace::Search, true),
         _ => (Pace::Unfinished, false),
     }
 }
@@ -255,6 +256,46 @@ fn the_end_is_waited_for_as_long_as_the_words_call_for() {
             "{words}"
         );
     }
+}
+
+#[test]
+fn a_search_is_not_read_again_for_a_stop_between_its_words() {
+    let resets = Rc::new(Cell::new(0));
+    let script = Script {
+        words: vec![(200, "search for banana"), (500, "search for banana bread")],
+        resets: Rc::clone(&resets),
+        ..Script::default()
+    };
+    let mut listening = Listening::new(Mode::Command, script);
+    let mut clock = 0;
+    feed(&mut listening, true, 300, &mut clock);
+    feed(&mut listening, false, 100, &mut clock);
+    feed(&mut listening, true, 300, &mut clock);
+    let events = feed(&mut listening, false, 1000, &mut clock);
+    assert_eq!(
+        events.last().map(|(_, event)| event.clone()),
+        Some(Event::Final("search for banana bread".into()))
+    );
+    assert_eq!(resets.get(), 0);
+}
+
+#[test]
+fn a_recording_taken_at_a_pause_holds_all_that_was_said_until_more_sound() {
+    let mut listening = listening(Mode::Command, &[(200, "search for banana")]);
+    let mut clock = 0;
+    feed(&mut listening, true, 300, &mut clock);
+    assert_eq!(listening.paused(), None);
+    feed(&mut listening, false, 80, &mut clock);
+    let spoken = listening.paused();
+    assert!(spoken.is_some());
+    let heard = listening.sound_ms();
+    // A soft sound after the pause counts: what was recorded at the pause lacks it. It asks for no new hearing, as noise
+    // would ask for one after another.
+    for _ in 0..4 {
+        listening.push(&[0.01; CHUNK], RATE, &judge);
+    }
+    assert!(listening.sound_ms() > heard);
+    assert_eq!(listening.paused(), spoken);
 }
 
 #[test]

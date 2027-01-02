@@ -15,7 +15,7 @@ use serde::Deserialize;
 
 use crate::gate::SpeechGate;
 use crate::wake::{
-    DEFAULT_WAKE_PHRASE, check_grammar_for, confirms_phrase, find_phrase, grammar_for,
+    DEFAULT_WAKE_PHRASE, begins_with, check_grammar_for, confirms_phrase, find_phrase, grammar_for,
     normalize_phrase, phrase_matches, says_more, wake_aliases_of,
 };
 
@@ -486,7 +486,9 @@ impl<E: Engine> WakeListener<E> {
         let mut second = self.engine.recognizer(session.rate, &self.check)?;
         let first = second.accept(&audio).unwrap_or_default().text;
         let text = format!("{first} {}", second.flush().text);
-        if !confirms_phrase(&text, &self.phrase, &self.aliases) {
+        if !confirms_phrase(&text, &self.phrase, &self.aliases)
+            || first_only && !begins_with(&text, &self.aliases)
+        {
             return Ok(false);
         }
         self.quiet_until = now + COOLDOWN_MS;
