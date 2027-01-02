@@ -8,6 +8,10 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **A new look, and settings that show what they change.** A glass hexagon logo everywhere (app, tray, installer,
+  About). Settings has its pages on a rail and a live preview on top of Notch, Voice, AI and Appearance (the new page
+  for theme and accent); pages push and pop as on iOS, and switches, segments and sliders move with springs.
+
 - **Rust app: "Hey Jarvis", "Hey Bee" and "Wake up" wake it too**, beside "Hey Beekeeper" (Settings > Voice, on by
   default); a bare "Bee" only if you switch it on. "Wake up" and "Bee" count only at the start of what you say.
 - **Rust app on Windows: glass round the screen while it is awake.** The screen's sides turn into a thin liquid glass

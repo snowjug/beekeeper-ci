@@ -2031,8 +2031,8 @@ Open Settings > Hive (between Workflows and Privacy) and keep it open beside the
 8. Ask a task a question that makes it ask you one (`open a file for me`, with a name that it has to ask for): under **Right now** the step says "Asked you a question" and not the question, which the card
    in the bar has. Close Settings and open it again while a task runs: the page shows the task at once. Quit Beekeeper and start it again: the table is empty (it is kept in memory only; there is no file in
    `%APPDATA%\Beekeeper` for it).
-9. (Long words, and the keyboard.) Make a bee of your own with a name of 24 letters and no space (`Abcdefghijklmnopqrstuvwx`), and in light mode (Settings > General > Theme) run a task that hands it a part: under
-   **Right now** its cell shows the whole name broken over two lines, with the mark in front of it, and the cells next to it are not covered. Press Tab through the cells: the ring of the focus is violet, as everywhere in
+9. (Long words, and the keyboard.) Make a bee of your own with a name of 24 letters and no space (`Abcdefghijklmnopqrstuvwx`), and in light mode (Settings > Appearance > Theme) run a task that hands it a part: under
+   **Right now** its cell shows the whole name broken over two lines, with the mark in front of it, and the cells next to it are not covered. Press Tab through the cells: the ring of the focus is blue, as everywhere in
    Beekeeper, and can be seen on the light card (it was amber, which can hardly be seen). Settings > Privacy open in one window of Settings while a task ends in the bar: **Clear history** is on at once (with **Save
    conversation history** off it says "and 1 ended task that Settings > Hive lists"), without leaving the page.
 
@@ -3626,7 +3626,7 @@ written. There is nothing for `npm run verify:windows` to check: it is what is o
 Set-up: the packaged app on a Windows 11 PC, with the theme **System** at first. Nothing of this was run on Windows when it was written. There is nothing for `npm run verify:windows` to check: it is all what is on the screen.
 
 1. Nothing changes until you choose. A fresh install is blue (Sky in the dark theme, Deep sky in the light one): Settings, the bar, the switches and the buttons.
-2. Choosing. In Settings > General > Appearance, **Accent color**, choose **Green**: the switches, the chosen segment, the links, the ring of the focus (Tab through the page) and the buttons of Settings turn green at once; open the bar: the
+2. Choosing. In Settings > Appearance, **Accent color**, choose **Green**: the switches, the chosen segment, the links, the ring of the focus (Tab through the page) and the buttons of Settings turn green at once; open the bar: the
    same green. Choose **Sky** again: everything is as at first. Arrow keys move through the colors, and Narrator says each name and which one is chosen.
 3. Your own color. Choose **Custom**, type `#ff00aa` and press Tab: every window follows. Type `blue`: the field says what to type and nothing changes. Type `#fff`: it is written as `#ffffff`. With Theme **Dark** the switches that are on are
    white with a dark knob and the buttons have dark text; with Theme **Light** the color is darkened to a grey that shows on the white page, with a white knob and dark text. Nothing is lost in white in either.

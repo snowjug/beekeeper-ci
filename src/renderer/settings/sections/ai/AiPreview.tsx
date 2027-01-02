@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '@renderer/components/Button';
 import type { LlmStatus } from '@shared/ipc/areas/llm.contract';
-import type { SettingsView } from '@shared/ipc/types';
+import type { SettingsView } from '@shared/settings';
 import { useController, useView } from '../../context';
 import { formatLatency } from '../../lib/format';
 import { PreviewStage } from '../../ui/PreviewStage';

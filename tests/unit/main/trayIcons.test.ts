@@ -29,6 +29,43 @@ function differing(a: Buffer, b: Buffer): number {
 
 const FRAMES = Array.from({ length: 8 }, (_, frame) => `listening-${String(frame)}`);
 
+/** The pixels of a drawing at `size` px square: a committed PNG, or a brand source. */
+function drawn(file: string, size: number): Buffer {
+  const bytes = readFileSync(join(process.cwd(), file));
+  const svg = file.endsWith('.png')
+    ? `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><image width="${size}" height="${size}" href="data:image/png;base64,${bytes.toString('base64')}"/></svg>`
+    : bytes.toString('utf8');
+  return new Resvg(svg, {
+    fitTo: { mode: 'width', value: size },
+    font: { loadSystemFonts: false },
+  }).render().pixels;
+}
+
+describe('the app and installer icons', () => {
+  it.each([
+    ['assets/icons/icon-256.png', 'assets/brand/beekeeper-mark.svg', 256],
+    ['assets/icons/icon-32.png', 'assets/brand/beekeeper-mark-small.svg', 32],
+  ])('%s is drawn from %s', (png, mark, size) => {
+    expect(differing(drawn(png, size), drawn(mark, size))).toBeLessThan(size * size * 0.05);
+  });
+
+  it('are the frames of icon.ico, which the installer and the window take', () => {
+    const ico = readFileSync(join(process.cwd(), 'assets', 'icon.ico'));
+    const frames = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => {
+      const at = 6 + i * 16;
+      const size = ico[at] || 256;
+      const start = ico.readUInt32LE(at + 12);
+      return [size, ico.subarray(start, start + ico.readUInt32LE(at + 8))] as const;
+    });
+    for (const [size, png] of frames.filter(([size]) => size === 256 || size === 32)) {
+      expect(
+        png.equals(readFileSync(join(process.cwd(), 'assets/icons', `icon-${size}.png`))),
+      ).toBe(true);
+    }
+    expect(frames.map(([size]) => size)).toEqual(expect.arrayContaining([32, 256]));
+  });
+});
+
 describe.each(['light', 'dark'])('the tray icons on a %s taskbar', (theme) => {
   it('tell idle, armed and every listening frame apart at 16 px', () => {
     for (const state of ['idle', 'armed']) {

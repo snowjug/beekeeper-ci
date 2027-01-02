@@ -17,7 +17,7 @@ import { clearToasts, makeView, renderWithController, startController } from './
 afterEach(clearToasts);
 
 describe('PageStack', () => {
-  it('keeps the page on its way out from readers and presses', () => {
+  it('keeps the page on its way out from readers and presses, and then lets it go', async () => {
     const stack = (page: string, position: number, words: string) => (
       <MotionConfig reducedMotion="never">
         <PageStack page={page} position={position}>
@@ -33,6 +33,7 @@ describe('PageStack', () => {
     const shown = screen.getByText('Second').parentElement;
     expect(shown).not.toHaveAttribute('aria-hidden');
     expect(shown).not.toHaveAttribute('inert');
+    await waitFor(() => expect(screen.queryByText('First')).not.toBeInTheDocument());
   });
 });
 

@@ -127,7 +127,8 @@ describe('Settings window', () => {
       expect(await heading(title)).toBeInTheDocument();
     }
     h.stop();
-  }, 20_000);
+    // Every page is opened in turn, previews and all: far more than the usual time on a busy machine.
+  }, 60_000);
 
   it('reaches the Memory page, and its switches, with the keyboard alone', async () => {
     const user = userEvent.setup();
