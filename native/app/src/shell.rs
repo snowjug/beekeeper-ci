@@ -68,6 +68,7 @@ use crate::updates;
 use crate::voice;
 use crate::wake::Wake;
 use crate::watch;
+use crate::webviews;
 use crate::workflows_page;
 
 pub const ASSISTANT: &str = "assistant";
@@ -76,6 +77,8 @@ const RENEW_LOOK: Duration = Duration::from_millis(500);
 
 /// How long after the start the windows that are made ahead of their first use are made.
 const PREPARE_AFTER: Duration = Duration::from_secs(2);
+/// How long the loading of what would hold the notch back waits for its first picture at most.
+const DRAWN_WITHIN: Duration = Duration::from_secs(5);
 
 /// A page that has said it listens gets events at once; until then they wait for it.
 #[derive(Default)]
@@ -294,6 +297,10 @@ pub fn page_ready(app: &AppHandle, label: &str) {
     // A screen that is opened again learns how the wake word is, which it was not there to hear.
     if label == ONBOARDING || label == SETTINGS {
         app.state::<Wake>().tell(app, label);
+    }
+    // A capture overlay made ahead of its first use rests until then.
+    if matches!(label, CIRCLE | STUDIO) {
+        webviews::follow(app, label);
     }
 }
 
@@ -1659,8 +1666,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .circle_copies_with(move || circle::copy_from_screen(&copying));
     #[cfg(windows)]
     keep_clipboard(app);
-    create_assistant(app)?;
+    // The notch before the bar's web view, which can take seconds to start.
     notch::start(app);
+    create_assistant(app)?;
     let windows = app.clone();
     app.state::<SystemPlatform>()
         .step_aside_for_pictures(move || step_aside(&windows));
@@ -1711,6 +1719,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let warm_up = std::thread::Builder::new()
         .name("warm-up".into())
         .spawn(move || {
+            notch::wait_drawn(DRAWN_WITHIN);
             commands::warm_up();
             // The first look at the time zone loads the system's calendar, which the first request would wait for.
             let _ = iana_time_zone::get_timezone();
@@ -1738,11 +1747,21 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     }
     app.state::<SystemPlatform>()
         .set_capture_folder(capture_folder(&app.state::<Shell>().settings()));
-    app.state::<Wake>()
-        .apply(app, &app.state::<Shell>().settings());
-    // Hot at sign-in: the recogniser and what reads again are loaded before they are asked for.
-    listen::warm(app);
-    app.state::<Speech>().warm(app);
+    // Hot at sign-in: the wake word, the recogniser and what reads again are loaded before they are asked for, once the
+    // notch is drawn, as reading and starting them would hold it back.
+    let loading = app.clone();
+    let loaded = std::thread::Builder::new()
+        .name("load-models".into())
+        .spawn(move || {
+            notch::wait_drawn(DRAWN_WITHIN);
+            let settings = loading.state::<Shell>().settings();
+            loading.state::<Wake>().apply(&loading, &settings);
+            listen::warm(&loading);
+            loading.state::<Speech>().warm(&loading);
+        });
+    if let Err(error) = loaded {
+        eprintln!("The wake word and speech are not loaded yet: {error}");
+    }
     if app.state::<Shell>().settings()["onboarding"]["completed"] != true
         && let Err(error) = onboarding::open(app)
     {

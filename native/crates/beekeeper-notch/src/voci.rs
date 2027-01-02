@@ -359,6 +359,12 @@ pub fn con_barre(d: &AppData) -> bool {
     d.media.playing && !d.config.musica_davanti
 }
 
+/// The answer has been said and it listens for what comes next: the pill shows that with a small wave (not over music,
+/// which has its own).
+pub fn ascolta_ancora(d: &AppData) -> bool {
+    d.detta.is_some() && d.voce.state == crate::view::VoiceState::Listening && !d.media.playing
+}
+
 thread_local! {
     static CAR: RefCell<Option<Caratteri>> = const { RefCell::new(None) };
     static ULTIMA: RefCell<(String, f32)> = const { RefCell::new((String::new(), 0.0)) };
@@ -399,14 +405,24 @@ fn intorno(car: &Caratteri, d: &AppData) -> f32 {
         + car.larghezza(&d.clock_hhmm, 15.0, PESO)
         + spie as f32 * 11.0
         + if spie > 0 { 4.0 } else { 0.0 }
-        + if con_barre(d) { BARRE + 6.0 } else { 0.0 }
+        + if con_barre(d) || ascolta_ancora(d) {
+            BARRE + 6.0
+        } else {
+            0.0
+        }
 }
 
 /// Quanto è larga la pillola a riposo. Si rimisura solo quando cambia quello che c'è scritto.
 pub fn larga_pillola(d: &AppData) -> f32 {
     let mut f = fila(d);
     let spie = d.in_uso.iter().flatten().count();
-    let chiave = format!("{}|{}|{}|{}", d.clock_hhmm, spie, con_barre(d), scritto(&f));
+    let chiave = format!(
+        "{}|{}|{}|{}",
+        d.clock_hhmm,
+        spie,
+        con_barre(d) || ascolta_ancora(d),
+        scritto(&f)
+    );
     ULTIMA.with(|u| {
         let mut u = u.borrow_mut();
         if u.0 != chiave {

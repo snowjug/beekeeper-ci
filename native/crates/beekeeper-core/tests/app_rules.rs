@@ -207,6 +207,19 @@ fn a_stored_file_is_read_as_the_app_reads_it() {
     }
 }
 
+/// A build whose schema had no notch section read every one of his notch choices as the default.
+#[test]
+fn the_notch_choices_are_kept() {
+    let chosen = json!({
+        "enabled": false, "shape": "bezel", "glass": "crystal", "pillScale": 90,
+        "capturable": true, "quiet": true, "otherWindows": "desktopOnly"
+    });
+    let read = settings::read_stored(Some(&json!({ "notch": chosen.clone() })));
+    for (key, value) in chosen.as_object().unwrap() {
+        assert_eq!(&read["notch"][key], value, "{key}");
+    }
+}
+
 #[test]
 fn every_pattern_of_the_settings_schema_is_read_by_the_engine() {
     fn walk(node: &serde_json::Value, seen: &mut usize) {

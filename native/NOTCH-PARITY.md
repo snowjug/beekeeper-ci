@@ -543,14 +543,15 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 - [x] B3 · Lower idle CPU and faster to open than the original · owner: tools2 · measure both · proof: desktop check B3 beside LiquidNotch on CI (cc71467, release: processor time idle 640 vs 2249 ms in 10 s; pointer to panel 331 vs 363 ms)
 - [h] B4 · Right on mixed-DPI and several screens · owner: tools2 · check: with a second screen at another scale, choose it in Settings > Notch: the notch sits at its top centre and clicks land where you see them
 - [ ] B5 · Weak spots found in the original fixed · owner: all · list each in Notes
-- [ ] B7 · On "hey Beekeeper" or the shortcut, a soft, heavily blurred haze of colours along the sides of the whole screen, fading inwards without bands or steps: there within 100 ms, drifting slowly, swelling with his voice, fading out gently, 60 fps, click-through, never focused, nothing drawn when idle; replaces the edge glow · owner: tools2
+- B7, B17 · replaced by B18: on 2 January the owner asked for no colours along the screen's sides (BRIEF item 14a)
 - [ ] B8 · A second start has the bar and the notch in place in under 2 s, never left 1×1 in a corner · owner: tools2
 - [ ] B9 · Little memory and almost no processor time when idle, the app with its WebView2 processes · owner: tools2
 - [ ] B10 · The resting pill can be seen over a dark maximised window, in screenshots too · owner: tools2
 - [ ] B11 · Settings opens in front of other windows and fits a screen 720 points high · owner: tools2
 - [ ] B12 · Notch settings survive an update (the settings keep their notch section) · owner: tools2
 - [ ] B16 · "Hey Jarvis", "Hey Bee" and "Wake up" wake him as "Hey Beekeeper" does, on by default; a bare "Bee" only with its own switch (off by default) · owner: tools2
-- [ ] B17 · The screen-edge glow is wavy like Gemini on a phone: soft blurred waves of colour, mostly blue with red, yellow and green, flowing all the time, reaching a little inwards, swelling with his voice and with the reply, fading out gently · owner: tools2
+- [ ] B18 · While it is awake, the screen's sides are the notch's liquid glass, with no colours: a thin glass rim that bends and blurs what is behind it, with highlights, moving softly with the voices; there within 100 ms, click-through, never focused, nothing drawn when idle, 60 fps · owner: tools2
+- [ ] B19 · Once the reply has been spoken, the answer panel shrinks back to the notch, still listening with a small sign if the conversation goes on · owner: tools2
 
 ## Notes
 

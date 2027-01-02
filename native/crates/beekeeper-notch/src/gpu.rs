@@ -4,6 +4,8 @@
 //! può limitare a 30 fps le app in secondo piano, e il notch lo è sempre: il limite blocca sia le swap
 //! chain sia il Commit di DirectComposition (misurato: 33 ms per fotogramma), ma non questa via.
 use std::ffi::c_void;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::Path;
 
 use windows::Win32::Foundation::{COLORREF, HMODULE, HWND, POINT, RECT, SIZE};
 use windows::Win32::Graphics::Direct2D::Common::{
@@ -95,13 +97,53 @@ pub struct Gpu {
     h: u32,
 }
 
-fn compila(nome: PCSTR, modello: PCSTR) -> Result<Vec<u8>> {
+/// A shader made from its bytecode, which is compiled once and kept beside notch.log under the source's hash, so that a
+/// later start need not compile it again.
+pub(crate) fn shader(
+    source: &str,
+    entry: PCSTR,
+    model: PCSTR,
+    make: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<()> {
+    let folder = beekeeper_core::panel::log::folder();
+    kept_shader(folder.as_deref(), source, entry, model, make)
+}
+
+fn kept_shader(
+    folder: Option<&Path>,
+    source: &str,
+    entry: PCSTR,
+    model: PCSTR,
+    mut make: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<()> {
+    let kept = folder.map(|folder| {
+        let mut hash = DefaultHasher::new();
+        // SAFETY: names that end with a zero.
+        let names = unsafe { (entry.as_bytes(), model.as_bytes()) };
+        (source, names).hash(&mut hash);
+        folder.join(format!("notch-shader-{:016x}.cso", hash.finish()))
+    });
+    if let Some(file) = &kept
+        && let Ok(bytes) = std::fs::read(file)
+        && make(&bytes).is_ok()
+    {
+        return Ok(());
+    }
+    let bytes = compila(source, entry, model)?;
+    make(&bytes)?;
+    if let Some(file) = &kept {
+        let _ = std::fs::write(file, &bytes);
+    }
+    Ok(())
+}
+
+fn compila(source: &str, nome: PCSTR, modello: PCSTR) -> Result<Vec<u8>> {
     unsafe {
         let (mut codice, mut errori) = (None, None);
         let r = D3DCompile(
-            HLSL.as_ptr() as *const c_void,
-            HLSL.len(),
-            s!("vetro.hlsl"),
+            source.as_ptr() as *const c_void,
+            source.len(),
+            s!("notch.hlsl"),
             None,
             None,
             nome,
@@ -212,8 +254,12 @@ impl Gpu {
             dev.CreateRenderTargetView(&finale, None, Some(&mut finale_rtv))?;
 
             let (mut vs, mut ps, mut cb, mut lin) = (None, None, None, None);
-            dev.CreateVertexShader(&compila(s!("vs"), s!("vs_5_0"))?, None, Some(&mut vs))?;
-            dev.CreatePixelShader(&compila(s!("ps"), s!("ps_5_0"))?, None, Some(&mut ps))?;
+            shader(HLSL, s!("vs"), s!("vs_5_0"), |b| {
+                dev.CreateVertexShader(b, None, Some(&mut vs))
+            })?;
+            shader(HLSL, s!("ps"), s!("ps_5_0"), |b| {
+                dev.CreatePixelShader(b, None, Some(&mut ps))
+            })?;
             dev.CreateBuffer(
                 &D3D11_BUFFER_DESC {
                     ByteWidth: std::mem::size_of::<Uniformi>() as u32,
@@ -268,6 +314,11 @@ impl Gpu {
 
     pub fn dimensioni(&self) -> (i32, i32) {
         (self.w as i32, self.h as i32)
+    }
+
+    /// The device and its context, for the glass round the screen's sides.
+    pub fn dispositivo(&self) -> (ID3D11Device, ID3D11DeviceContext) {
+        (self.dev.clone(), self.ctx.clone())
     }
 
     fn di_lettura(&self) -> Result<ID3D11Texture2D> {
@@ -521,6 +572,38 @@ impl Gpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_compiled_shader_is_kept_for_the_next_start() {
+        let folder = std::env::temp_dir().join(format!("bk-shader-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut made: Vec<Vec<u8>> = Vec::new();
+        let mut first = || {
+            kept_shader(Some(&folder), HLSL, s!("vs"), s!("vs_5_0"), |b| {
+                if b == b"no shader" {
+                    return Err(windows::core::Error::empty());
+                }
+                made.push(b.to_vec());
+                Ok(())
+            })
+            .unwrap();
+            let file = std::fs::read_dir(&folder).unwrap().next().unwrap();
+            let file = file.unwrap().path();
+            let kept = std::fs::read(&file).unwrap();
+            (file, kept)
+        };
+        let (file, compiled) = first();
+        // The next start takes the kept bytes as they are
+        std::fs::write(&file, b"kept").unwrap();
+        let (_, reused) = first();
+        // Bytes that make no shader are compiled afresh and kept again
+        std::fs::write(&file, b"no shader").unwrap();
+        let (_, again) = first();
+        std::fs::remove_dir_all(&folder).ok();
+        assert_eq!(reused, b"kept");
+        assert_eq!(again, compiled);
+        assert_eq!(made, [compiled.clone(), b"kept".to_vec(), compiled]);
+    }
 
     /// Rimpicciolendo, la coppia più vecchia resta grande: riscriverla farebbe leggere oltre la fine dei pixel.
     #[test]

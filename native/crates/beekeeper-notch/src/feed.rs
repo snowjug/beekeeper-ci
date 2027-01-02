@@ -37,7 +37,31 @@ pub fn voice(d: &mut AppData, voice: view::Voice) {
     if voice.state != view::VoiceState::Listening {
         d.livello = 0.0;
     }
+    d.detta = detta(d.voce.state, d.detta.take(), &voice);
     d.voce = voice;
+}
+
+/// The answer that has been said aloud, by its id, while nothing new has come: the glass is the pill again, even while it
+/// still listens for what comes next. A question that waits for a yes or a no stays up.
+fn detta(prima: view::VoiceState, detta: Option<String>, v: &view::Voice) -> Option<String> {
+    use view::VoiceState::{Idle, Listening, Open, Speaking, Thinking};
+    let answer = v.answer.as_ref();
+    if matches!(v.state, Thinking | Speaking)
+        || v.state == Listening && !v.words.is_empty()
+        || !v.input.is_empty()
+        || matches!(v.state, Idle | Open) && answer.is_none()
+        || answer.is_some_and(|a| {
+            a.buttons
+                .iter()
+                .any(|b| b.id == "confirm" || b.id == "deny")
+        })
+    {
+        return None;
+    }
+    if prima == Speaking {
+        return Some(answer.map(|a| a.id.clone()).unwrap_or_default());
+    }
+    detta.filter(|said| answer.is_none_or(|a| a.id == *said))
 }
 
 pub fn level(d: &mut AppData, level: f32) {
@@ -831,6 +855,49 @@ mod tests {
         };
         agents(&mut d, vec![quiet]);
         assert!(kinds(&d).is_empty());
+    }
+
+    #[test]
+    fn once_the_answer_is_said_the_glass_is_the_pill_until_something_new() {
+        use view::VoiceState::{Idle, Listening, Open, Speaking, Thinking};
+        let card = |id: &str, button: &str| view::Answer {
+            id: id.into(),
+            buttons: vec![view::Button {
+                id: button.into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut d = AppData::default();
+        let mut say = |state, words: &str, answer: Option<view::Answer>| {
+            let said = view::Voice {
+                state,
+                words: words.into(),
+                answer,
+                ..Default::default()
+            };
+            voice(&mut d, said);
+            d.detta.is_some()
+        };
+        let one = || Some(card("1", "copy"));
+        assert!(!say(Listening, "what time is it", None));
+        assert!(!say(Thinking, "what time is it", None));
+        assert!(!say(Speaking, "what time is it", one()));
+        // Said: the pill, also while it listens for what comes next
+        assert!(say(Idle, "", one()));
+        assert!(say(Listening, "", one()));
+        assert!(say(Listening, "", None));
+        // New words, a new answer or the bar opened to type bring the glass back
+        assert!(!say(Listening, "and in London", one()));
+        assert!(!say(Speaking, "", one()));
+        assert!(say(Idle, "", one()));
+        assert!(!say(Idle, "", Some(card("2", "copy"))));
+        assert!(!say(Speaking, "", Some(card("2", "copy"))));
+        assert!(say(Open, "", Some(card("2", "copy"))));
+        assert!(!say(Open, "", None));
+        // A question waiting for a yes or a no stays up after it is said
+        assert!(!say(Speaking, "", Some(card("3", "confirm"))));
+        assert!(!say(Idle, "", Some(card("3", "confirm"))));
     }
 
     #[test]

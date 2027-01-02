@@ -477,7 +477,12 @@ impl Renderer {
             return;
         }
         use crate::voci::{MARGINE, STACCO, larga};
-        if voci.is_empty() && !crate::voci::con_barre(d) && d.in_uso.iter().all(|u| u.is_none()) {
+        let listening = crate::voci::ascolta_ancora(d);
+        if voci.is_empty()
+            && !crate::voci::con_barre(d)
+            && !listening
+            && d.in_uso.iter().all(|u| u.is_none())
+        {
             return self.rullo(
                 &m.orologio,
                 r(sx, alto, dx - sx, basso - alto),
@@ -508,6 +513,13 @@ impl Renderer {
         self.spie(x + 11.0, cy, m);
         if crate::voci::con_barre(d) {
             self.barre(dx - 15.0, cy, 15.0, m, vivo(m.current_accent()));
+        }
+        if listening {
+            // Still listening for what comes next: a small wave that moves with his voice
+            for (i, x) in [dx - 22.0, dx - 16.0, dx - 10.0].into_iter().enumerate() {
+                let h = 4.0 + 10.0 * m.onde_voce[i + 1].clamp(0.0, 1.0);
+                self.pieno(r(x - 1.5, cy - h * 0.5, 3.0, h), 1.5, bianco(0.92));
+            }
         }
     }
 

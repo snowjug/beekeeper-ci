@@ -69,6 +69,15 @@ describe('what the glass shows', () => {
     });
   });
 
+  it('is speaking, not listening, while the microphone that can interrupt the reply has no words', () => {
+    store().setVisible(true);
+    store().setOrb('speaking');
+    store().setListening(true);
+    expect(notchView(store()).state).toBe('speaking');
+    store().setTranscript({ partial: 'stop' });
+    expect(notchView(store())).toMatchObject({ state: 'listening', words: 'stop' });
+  });
+
   it('asks before what cannot be undone, and reads Markdown as words', () => {
     expect(notchAnswer(confirm).buttons).toEqual([
       { id: 'confirm', label: 'Shut down', tone: 'danger' },

@@ -30,6 +30,10 @@ impl Glow {
 /// Makes the window, hidden, once, after the start. Off the event that asked, where WebView2 would deadlock, and on the
 /// main thread, where GTK and AppKit want it.
 pub fn create_once(app: &AppHandle) {
+    // The notch turns the screen's sides to glass, so the page would only hold memory.
+    if crate::notch::shown() {
+        return;
+    }
     static ONCE: Once = Once::new();
     let app = app.clone();
     ONCE.call_once(|| {
@@ -73,8 +77,12 @@ fn create(app: &AppHandle) -> tauri::Result<()> {
     system::prepare(&window)
 }
 
-/// Turns the glow on over the bar's screen (the pointer's while the bar is away), or off.
+/// Turns the glow on over the bar's screen (the pointer's while the bar is away), or off. Where the notch shows, the
+/// screen's sides turn to its liquid glass instead.
 pub fn set(app: &AppHandle, active: bool) {
+    if crate::notch::rim(active) {
+        return;
+    }
     let Some(window) = app.get_webview_window(GLOW) else {
         return;
     };

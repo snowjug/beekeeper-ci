@@ -3,6 +3,7 @@
 //! the microphone's level, and its clicks go back to the page (`notch:action`). Elsewhere the bar is as before.
 
 use std::sync::{LazyLock, Mutex, PoisonError};
+use std::time::Duration;
 
 use beekeeper_core::actions::Platform as _;
 use beekeeper_platform::SystemPlatform;
@@ -14,6 +15,7 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 mod glass {
     use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
     use std::sync::{Arc, OnceLock};
+    use std::time::{Duration, Instant};
 
     use beekeeper_core::panel::{Action, Panel};
     use beekeeper_notch::{Notch, view};
@@ -122,6 +124,27 @@ mod glass {
     /// Whether the glass shows the bar.
     pub fn shown() -> bool {
         GLASS.get().is_some()
+    }
+
+    /// Waits, at most `most`, until the glass's first picture is on the screen.
+    pub fn wait_drawn(most: Duration) {
+        let until = Instant::now() + most;
+        while GLASS.get().is_some_and(|notch| !notch.drawn())
+            && !BROKEN.load(Ordering::Acquire)
+            && Instant::now() < until
+        {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Liquid glass along the screen's sides while it is awake, which is the notch's; false where there is no notch to
+    /// draw it.
+    pub fn rim(on: bool) -> bool {
+        let Some(notch) = GLASS.get() else {
+            return false;
+        };
+        notch.rim(on);
+        true
     }
 
     /// The tray's one "Show notch" or "Hide notch" entry, as LiquidNotch's.
@@ -327,6 +350,15 @@ pub fn settings_changed(settings: &Value) {
 #[cfg(not(windows))]
 pub fn settings_changed(_: &Value) {}
 
+/// Returns once the glass's first picture is on the screen, or at once without a notch; at most after `most`.
+#[cfg(windows)]
+pub fn wait_drawn(most: Duration) {
+    glass::wait_drawn(most);
+}
+
+#[cfg(not(windows))]
+pub fn wait_drawn(_: Duration) {}
+
 /// While "Copy text from screen" selects, a panel kept open gets out of the way and comes back after, as in
 /// LiquidNotch; the glass alone only hides over it while "hide in full screen" is on.
 #[cfg(windows)]
@@ -442,6 +474,16 @@ pub fn shown() -> bool {
 
 #[cfg(not(windows))]
 pub fn shown() -> bool {
+    false
+}
+
+#[cfg(windows)]
+pub fn rim(on: bool) -> bool {
+    glass::rim(on)
+}
+
+#[cfg(not(windows))]
+pub fn rim(_: bool) -> bool {
     false
 }
 
