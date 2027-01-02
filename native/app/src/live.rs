@@ -216,7 +216,7 @@ fn connect(app: &AppHandle, key: &str, resume: Option<&str>) -> Result<Socket, F
     socket.send(live::setup(language, &now, resume))?;
     let until = Instant::now() + CONNECT;
     while Instant::now() < until {
-        match socket.next()? {
+        match socket.read()? {
             Some(message) if live::read(&message).contains(&Said::Ready) => return Ok(socket),
             Some(_) => {}
             None => thread::sleep(POLL),
@@ -375,7 +375,7 @@ impl Conversation {
                 };
                 self.reconnect |= sent.is_err();
             }
-            match socket.next() {
+            match socket.read() {
                 Ok(Some(message)) => {
                     for said in live::read(&message) {
                         self.heed(&mut socket, said);
