@@ -585,6 +585,8 @@ pub struct Listening<R> {
     shown: String,
     /// The audio of the utterance, or of a phrase of a dictation.
     audio: Vec<f32>,
+    /// How much of it was loud enough to be a word, soft ones too.
+    sound_ms: u32,
     /// The recogniser was given silence: it takes no more audio unless the speech goes on.
     flushed: bool,
     /// Sound that came after the flush, too soft or short to count as speech, which the recogniser has not read.
@@ -617,6 +619,7 @@ impl<R: Streaming> Listening<R> {
             told: String::new(),
             shown: String::new(),
             audio: Vec::new(),
+            sound_ms: 0,
             flushed: false,
             soft_ms: 0,
             soft_run_ms: 0,
@@ -648,6 +651,22 @@ impl<R: Streaming> Listening<R> {
         self.judged.1
     }
 
+    /// The words so far, as the recogniser reads them.
+    pub fn words(&self) -> &str {
+        &self.words
+    }
+
+    /// How much sound there was that may be words: while it is unchanged, a recording taken before holds all that was
+    /// said.
+    pub fn sound_ms(&self) -> u32 {
+        self.sound_ms
+    }
+
+    /// Whether he pauses now, after speaking.
+    pub fn paused(&self) -> bool {
+        self.voice.spoke && self.voice.quiet_ms >= FLUSH_AFTER_MS
+    }
+
     /// For the latency log: how often all of the audio was read again, and whether a soft sound held the end back.
     pub fn delays(&self) -> (u32, bool) {
         (self.rereads, self.held)
@@ -664,6 +683,9 @@ impl<R: Streaming> Listening<R> {
         let level = rms(samples);
         events.push(Event::Level(level.min(1.0)));
         self.voice.push(level, ms);
+        if level > SOFT_RMS.max(self.voice.floor * 2.0) {
+            self.sound_ms = self.sound_ms.saturating_add(ms);
+        }
         self.audio.extend_from_slice(samples);
         if !self.flushed {
             // The preview is not read while the end is decided: the recogniser has every word by then, and its reading

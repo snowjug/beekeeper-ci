@@ -280,6 +280,22 @@ fn a_search_is_not_read_again_for_a_stop_between_its_words() {
 }
 
 #[test]
+fn a_recording_taken_at_a_pause_holds_all_that_was_said_until_more_sound() {
+    let mut listening = listening(Mode::Command, &[(200, "search for banana")]);
+    let mut clock = 0;
+    feed(&mut listening, true, 300, &mut clock);
+    assert!(!listening.paused());
+    feed(&mut listening, false, 80, &mut clock);
+    assert!(listening.paused());
+    let heard = listening.sound_ms();
+    // A soft word after the pause counts: what was recorded at the pause lacks it.
+    for _ in 0..4 {
+        listening.push(&[0.01; CHUNK], RATE, &judge);
+    }
+    assert!(listening.sound_ms() > heard);
+}
+
+#[test]
 fn a_command_is_got_ready_before_it_ends() {
     let mut listening = listening(Mode::Command, &[(200, "open youtube")]);
     let mut clock = 0;
