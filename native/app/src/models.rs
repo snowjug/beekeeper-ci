@@ -227,17 +227,26 @@ impl Models {
         live::gemini(&llm::word_providers(settings, keys, None)).cloned()
     }
 
-    /// What Groq's Whisper hears in a recording, and its language, where a Groq key is there and the words may leave this
-    /// PC (not while questions stay on it, nor under the monthly limit).
-    pub fn hear(&self, settings: &Value, samples: &[f32]) -> Option<(String, String)> {
+    /// Groq's provider, where its Whisper hears him first: a Groq key is there, and the words may leave this PC (not
+    /// while questions stay on it, nor under the monthly limit).
+    fn cloud_ears(&self, settings: &Value) -> Option<Provider> {
         if llm::monthly_limit(settings).is_some() {
             return None;
         }
         let keys = |name: &str, address: &str| self.keys.get(name, address);
-        let providers = llm::word_providers(settings, keys, None);
-        let groq = cloud_speech::groq_ears(&providers)?;
+        cloud_speech::groq_ears(&llm::word_providers(settings, keys, None)).cloned()
+    }
+
+    /// Whether a request with words of his own is heard by Groq first (not dictation, which stays on this PC).
+    pub fn hears_in_cloud(&self, settings: &Value) -> bool {
+        self.cloud_ears(settings).is_some()
+    }
+
+    /// What Groq's Whisper hears in a recording, and its language, where `hears_in_cloud`.
+    pub fn hear(&self, settings: &Value, samples: &[f32]) -> Option<(String, String)> {
+        let groq = self.cloud_ears(settings)?;
         let language = settings["voice"]["language"].as_str().unwrap_or("auto");
-        let text = cloud_speech::groq_hear(&cloud::send, groq, samples, language)
+        let text = cloud_speech::groq_hear(&cloud::send, &groq, samples, language)
             .inspect_err(|why| eprintln!("{why}"))
             .ok()
             .filter(|text| !text.is_empty())?;

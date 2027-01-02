@@ -11,13 +11,15 @@
 //! missed one fails the run; requests without it are timed in a run without them, as after the hotkey.
 //! BEEKEEPER_LATENCY_BUDGET_MS: fail when the median from the last word to the decision is more, over the requests that
 //! are commands. BEEKEEPER_BENCH_THREADS: the recogniser's threads, BEEKEEPER_BENCH_HOTWORDS: more hot words, to
-//! compare.
+//! compare. BEEKEEPER_BENCH_OWN_WORDS: every recording is a search, a name or a question, and a run in which one would
+//! be taken as heard, with no second hearing by a larger recogniser, fails.
 
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use beekeeper_core::apps::{AppKind, InstalledApp, site_names, windows_builtins};
+use beekeeper_core::cloud_speech::worth_hearing_again;
 use beekeeper_core::commands::{self, Context};
 use beekeeper_core::hotwords::hotwords;
 use beekeeper_core::listener::WakeListener;
@@ -67,6 +69,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut waits = Vec::new();
     let mut decodes = Vec::new();
     let mut missed = 0;
+    let own_words = std::env::var_os("BEEKEEPER_BENCH_OWN_WORDS").is_some();
+    let mut taken = Vec::new();
     println!("wake_ms\tpartial_ms\tlikely_ms\tend_ms\twait_ms\tdecode_ms\tcommand\twords\tfile");
     for line in std::io::stdin().lock().lines() {
         let file = PathBuf::from(line?);
@@ -75,6 +79,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let slept = wake.is_some() && timed.wake.is_none();
         missed += usize::from(slept);
         let id = command(&timed.words);
+        if own_words && !worth_hearing_again(&timed.words, &context(), &apps) {
+            taken.push(format!("{}: {}", file.display(), timed.words));
+        }
         if let (Some(_), Some(end), Some(wait)) = (id, timed.end, timed.wait) {
             ends.push(end);
             waits.push(wait);
@@ -123,6 +130,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("the wake word was missed {missed} times");
         std::process::exit(1);
     }
+    if !taken.is_empty() {
+        eprintln!("taken as heard, with no second hearing: {taken:?}");
+        std::process::exit(1);
+    }
     if let Some(budget) = std::env::var("BEEKEEPER_LATENCY_BUDGET_MS")
         .ok()
         .and_then(|b| b.parse::<i64>().ok())
@@ -134,14 +145,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn command(words: &str) -> Option<&'static str> {
-    let context = Context {
+fn context() -> Context<'static> {
+    Context {
         now: Utc::now().timestamp_millis(),
         zone: &Local,
         heard: true,
         turns: &[],
-    };
-    commands::parse(words, &context).map(|intent| intent.id)
+    }
+}
+
+fn command(words: &str) -> Option<&'static str> {
+    commands::parse(words, &context()).map(|intent| intent.id)
 }
 
 fn read(file: &Path) -> Result<(Vec<f32>, u32), Box<dyn std::error::Error>> {
