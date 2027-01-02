@@ -107,6 +107,25 @@ export function ListeningGroup() {
           onCommit={(phrase) => setVoice('wakePhrase', phrase)}
         />
       </SettingRow>
+      {inNativeApp() ? (
+        <>
+          <ToggleRow
+            label={
+              'Also wake on \u201cHey Jarvis\u201d, \u201cHey Bee\u201d and \u201cWake up\u201d'
+            }
+            checked={voice.wakeExtras}
+            disabled={!voice.wakeWord}
+            onChange={(on) => setVoice('wakeExtras', on)}
+          />
+          <ToggleRow
+            label={'Also wake on just \u201cBee\u201d'}
+            description="It may wake by mistake more often."
+            checked={voice.wakeBee}
+            disabled={!voice.wakeWord}
+            onChange={(on) => setVoice('wakeBee', on)}
+          />
+        </>
+      ) : null}
       {/* The Rust app does not watch the battery. */}
       {inNativeApp() ? null : (
         <ToggleRow

@@ -119,6 +119,14 @@
           "maxLength": 80,
           "x-trim": true
         },
+        "wakeExtras": {
+          "default": true,
+          "type": "boolean"
+        },
+        "wakeBee": {
+          "default": false,
+          "type": "boolean"
+        },
         "wakeWordPauseOnBatterySaver": {
           "default": true,
           "type": "boolean"

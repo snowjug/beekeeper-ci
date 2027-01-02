@@ -20,6 +20,8 @@
     "pushToTalk": false,
     "wakeWord": false,
     "wakePhrase": "",
+    "wakeExtras": true,
+    "wakeBee": false,
     "wakeWordPauseOnBatterySaver": true,
     "bargeIn": false,
     "earcons": true,

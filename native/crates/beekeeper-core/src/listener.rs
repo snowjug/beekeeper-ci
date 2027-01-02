@@ -188,10 +188,17 @@ pub enum WakeReport {
     Trouble(String),
 }
 
+/// What wakes: the chosen phrase (empty for the built-in one) and the words that wake beside it (`wake::also`).
+#[derive(Debug, Clone, Copy)]
+pub struct WakeWords<'a> {
+    pub phrase: &'a str,
+    pub also: &'a [&'static str],
+}
+
 /// The wake word from its start: the engine that `load` gives, and then `listen_until`.
 pub fn keep_listening<E: Engine, M>(
     load: impl FnOnce() -> Result<E, (WakeProblem, String)>,
-    phrase: &str,
+    words: WakeWords,
     mut open: impl FnMut() -> Result<(Receiver<Audio>, u32, M), String>,
     stop: &AtomicBool,
     paused: &dyn Fn() -> bool,
@@ -209,7 +216,9 @@ pub fn keep_listening<E: Engine, M>(
     };
     let (problem, why) = match load() {
         Err(failed) => failed,
-        Ok(engine) => match WakeListener::new(engine, phrase) {
+        Ok(engine) => match WakeListener::new(engine, words.phrase)
+            .map(|listener| listener.also(words.also))
+        {
             None => (
                 WakeProblem::Phrase,
                 "The wake phrase is not valid".to_string(),
@@ -254,7 +263,7 @@ const GLANCE: Duration = Duration::from_millis(100);
 pub struct WakeListener<E: Engine> {
     engine: E,
     phrase: String,
-    aliases: &'static [&'static str],
+    aliases: Vec<&'static str>,
     grammar: String,
     check: String,
     gate: SpeechGate,
@@ -278,10 +287,10 @@ impl<E: Engine> WakeListener<E> {
             asked
         };
         let phrase = normalize_phrase(asked).ok()?.phrase;
-        let aliases = wake_aliases_of(&phrase);
+        let aliases = wake_aliases_of(&phrase).to_vec();
         Some(WakeListener {
-            grammar: grammar_for(&phrase, aliases),
-            check: check_grammar_for(&phrase, aliases),
+            grammar: grammar_for(&phrase, &aliases),
+            check: check_grammar_for(&phrase, &aliases),
             engine,
             phrase,
             aliases,
@@ -292,6 +301,19 @@ impl<E: Engine> WakeListener<E> {
             read_early: false,
             ago_ms: 0,
         })
+    }
+
+    /// These wake too, beside the phrase (`wake::also`).
+    #[must_use]
+    pub fn also(mut self, words: &[&'static str]) -> Self {
+        for &word in words {
+            if word != self.phrase && !self.aliases.contains(&word) {
+                self.aliases.push(word);
+            }
+        }
+        self.grammar = grammar_for(&self.phrase, &self.aliases);
+        self.check = check_grammar_for(&self.phrase, &self.aliases);
+        self
     }
 
     pub fn phrase(&self) -> &str {
@@ -409,22 +431,22 @@ impl<E: Engine> WakeListener<E> {
             return false;
         };
         let partial = session.recognizer.partial();
-        if !phrase_matches(&partial, true, &self.phrase, self.aliases) {
+        if !phrase_matches(&partial, true, &self.phrase, &self.aliases) {
             self.heard_since = None;
             return false;
         }
         let standing = now.saturating_sub(*self.heard_since.get_or_insert(now));
         self.gate.quiet_ms() >= EARLY_QUIET_MS
             || standing >= EARLY_STANDING_MS
-            || (standing >= EARLY_MORE_MS && says_more(&partial, &self.phrase, self.aliases))
+            || (standing >= EARLY_MORE_MS && says_more(&partial, &self.phrase, &self.aliases))
     }
 
     fn wakes(&mut self, heard: &Heard, now: u64) -> Result<bool, E::Error> {
-        if now < self.quiet_until || !phrase_matches(&heard.text, true, &self.phrase, self.aliases)
+        if now < self.quiet_until || !phrase_matches(&heard.text, true, &self.phrase, &self.aliases)
         {
             return Ok(false);
         }
-        let Some((start, end)) = find_phrase(&heard.words, &self.phrase, self.aliases) else {
+        let Some((start, end)) = find_phrase(&heard.words, &self.phrase, &self.aliases) else {
             return Ok(false);
         };
         let Some(session) = self.session.as_ref() else {
@@ -437,7 +459,7 @@ impl<E: Engine> WakeListener<E> {
         let mut second = self.engine.recognizer(session.rate, &self.check)?;
         let first = second.accept(&audio).unwrap_or_default().text;
         let text = format!("{first} {}", second.flush().text);
-        if !confirms_phrase(&text, &self.phrase, self.aliases) {
+        if !confirms_phrase(&text, &self.phrase, &self.aliases) {
             return Ok(false);
         }
         self.quiet_until = now + COOLDOWN_MS;
