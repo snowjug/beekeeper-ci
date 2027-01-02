@@ -27,7 +27,7 @@ function Sun({
     <g transform={`translate(${cx} ${cy}) scale(${scale}) translate(-32 -32)`}>
       <g
         className={animated ? 'bk-spin-slow' : undefined}
-        stroke="#FFB300"
+        stroke="#FFC94D"
         strokeWidth="3"
         strokeLinecap="round"
       >
@@ -35,7 +35,7 @@ function Sun({
           <line key={angle} x1="32" y1="9" x2="32" y2="14" transform={`rotate(${angle} 32 32)`} />
         ))}
       </g>
-      <circle cx="32" cy="32" r="10.500" fill="#FFB300" />
+      <circle cx="32" cy="32" r="10.500" fill="#FFC94D" />
       <circle cx="32" cy="32" r="10.500" fill="url(#bk-sun-shine)" />
     </g>
   );
@@ -92,7 +92,7 @@ export function WeatherIcon({
         </linearGradient>
         <radialGradient id="bk-sun-shine" cx="0.35" cy="0.3" r="0.8">
           <stop offset="0" stopColor="#fff2c2" stopOpacity="0.9" />
-          <stop offset="1" stopColor="#ffb300" stopOpacity="0" />
+          <stop offset="1" stopColor="#ffc94d" stopOpacity="0" />
         </radialGradient>
       </defs>
 
@@ -201,8 +201,8 @@ export function WeatherIcon({
           <Cloud animated={animated} tone="dark" dy={-8} />
           <path
             d="m33 38-8 12h6l-3 10 11-14h-6l4-8z"
-            fill="#ffd54a"
-            stroke="#ffb300"
+            fill="#ffe7a8"
+            stroke="#ffc94d"
             strokeWidth="1"
             strokeLinejoin="round"
             className={animated ? 'bk-flash' : undefined}

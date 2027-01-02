@@ -164,7 +164,7 @@ pub fn elenco(d: &AppData) -> Vec<NotificationItem> {
         id: riga(&l.thread),
         app_id: figura_di(&l.chi, &l.thread).0,
         app_name: tr("Agente IA").into(),
-        app_accent_rgb: crate::theme::VIOLA,
+        app_accent_rgb: crate::theme::ACCENTO,
         title: l.titolo.to_string(),
         body,
         time_hhmm: durata(quanto),

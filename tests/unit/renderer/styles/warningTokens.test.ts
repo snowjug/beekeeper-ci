@@ -1,21 +1,36 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { colourOf, DARK, INDEX, interfaceFiles, LIGHT } from './tokens';
+import { colourOf, DARK, INDEX, interfaceFiles, LIGHT, ROOT } from './tokens';
 import { contrastRatio, SURFACES } from '@shared/appearance/accent';
 
 const SOURCES = join(process.cwd(), 'src/renderer');
 
+/** The hue of a colour in degrees. */
+function hueOf(hex: string): number {
+  const [r = 0, g = 0, b = 0] = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+  const high = Math.max(r, g, b);
+  const spread = high - Math.min(r, g, b);
+  const sector =
+    high === r
+      ? ((g - b) / spread + 6) % 6
+      : high === g
+        ? (b - r) / spread + 2
+        : (r - g) / spread + 4;
+  return sector * 60;
+}
+
 describe('the colour of a warning, which an accent of the user never changes', () => {
-  it('is amber in both themes, the very colours that the accent has until another is chosen, and is not made of the accent', () => {
-    expect(colourOf(DARK, '--bk-warning')).toBe('#ffb300');
-    expect(colourOf(DARK, '--bk-warning-text')).toBe('#ffc640');
-    expect(colourOf(LIGHT, '--bk-warning')).toBe('#ffb300');
-    expect(colourOf(LIGHT, '--bk-warning-text')).toBe('#8a5a00');
+  it('is orange in both themes, well apart from the honey, and is not made of the accent', () => {
     for (const theme of [DARK, LIGHT]) {
-      expect(theme.get('--bk-warning')).not.toMatch(/var\(/);
-      expect(theme.get('--bk-warning-text')).not.toMatch(/var\(/);
+      for (const name of ['--bk-warning', '--bk-warning-text']) {
+        const hue = hueOf(colourOf(theme, name));
+        expect(hue, name).toBeGreaterThanOrEqual(15);
+        expect(hue, name).toBeLessThanOrEqual(30);
+        expect(theme.get(name)).not.toMatch(/var\(/);
+      }
     }
+    expect(hueOf(colourOf(ROOT, '--bk-honey'))).toBeGreaterThan(40);
   });
 
   it('holds the contrast of text on the solid surface of each theme, and is a colour of the classes of the interface', () => {

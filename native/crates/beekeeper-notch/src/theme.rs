@@ -32,18 +32,19 @@ pub fn rgba(r: u8, g: u8, b: u8, a: f32) -> D2D1_COLOR_F {
     }
 }
 
-/// Una sola tinta, ghiaccio; le altre sono tenui e compaiono solo quando vogliono dire qualcosa.
-pub const ACCENTO: [u8; 3] = [158, 192, 255];
+/// Una sola tinta, il cielo (Sky in `tokens.css`); le altre sono tenui e compaiono solo quando vogliono dire qualcosa.
+pub const ACCENTO: [u8; 3] = [91, 184, 255];
+/// Il miele vuol dire «ti sento»: solo mentre si ascolta.
+pub const MIELE: [u8; 3] = [255, 201, 77];
 pub const VERDE: [u8; 3] = [140, 224, 186];
 pub const ARANCIO: [u8; 3] = [255, 200, 128];
 pub const GIALLO: [u8; 3] = [255, 226, 156];
 pub const ROSSO: [u8; 3] = [255, 132, 122];
 const CORALLO: [u8; 3] = [246, 128, 114];
-pub const VIOLA: [u8; 3] = [198, 178, 255];
 
 /// Per scrivere sopra una tinta piena.
 pub fn inchiostro(a: f32) -> D2D1_COLOR_F {
-    rgba(24, 22, 40, a)
+    rgba(11, 20, 38, a)
 }
 
 #[inline]

@@ -47,17 +47,17 @@ describe('SideNav keyboard navigation', () => {
     await user.tab();
     expect(tabs()[1]).toHaveFocus();
 
-    await user.keyboard('{ArrowDown}{ArrowDown}');
-    expect(tabs()[3]).toHaveFocus();
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
+    expect(tabs()[4]).toHaveFocus();
     expect(selected().map((tab) => tab.textContent)).toEqual(['General']);
-    expect(tabs()[3]?.tabIndex).toBe(0);
+    expect(tabs()[4]?.tabIndex).toBe(0);
     expect(tabs()[1]?.tabIndex).toBe(-1);
 
     await user.keyboard('{Enter}');
     expect(selected().map((tab) => tab.textContent)).toEqual(['Hotkeys']);
 
     await user.keyboard('{ArrowUp}');
-    expect(tabs()[2]).toHaveFocus();
+    expect(tabs()[3]).toHaveFocus();
     await user.keyboard(' ');
     expect(selected().map((tab) => tab.textContent)).toEqual(['Voice']);
   });

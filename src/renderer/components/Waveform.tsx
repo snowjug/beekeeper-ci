@@ -33,8 +33,8 @@ export function waveformTargets(level: number, time: number, count: number): num
 }
 
 /**
- * Audio-reactive waveform on a canvas (60 fps, smoothed RMS). One gradient across the
- * brand palette, rounded bars, mirrored around the centre line, soft bloom via CSS.
+ * Audio-reactive waveform on a canvas (60 fps, smoothed RMS): honey bars (a live microphone),
+ * rounded, mirrored around the centre line, soft bloom via CSS.
  */
 export function Waveform({ levelRef, active, height = 48, bars = 36, className }: WaveformProps) {
   const reduceMotion = useReduceMotion();
@@ -79,12 +79,9 @@ export function Waveform({ levelRef, active, height = 48, bars = 36, className }
     const total = bars * step - BAR_GAP;
     const startX = (cssWidth - total) / 2;
 
-    const gradient = context.createLinearGradient(startX, 0, startX + total, 0);
-    gradient.addColorStop(0, BRAND_COLORS.honey);
-    gradient.addColorStop(0.36, BRAND_COLORS.coral);
-    gradient.addColorStop(0.68, BRAND_COLORS.violet);
-    gradient.addColorStop(1, BRAND_COLORS.cyan);
-    context.fillStyle = gradient;
+    // Darker in the light theme, where pale honey would not show on white.
+    context.fillStyle =
+      getComputedStyle(element).getPropertyValue('--bk-honey-strong').trim() || BRAND_COLORS.honey;
 
     for (let i = 0; i < bars; i += 1) {
       const target = targets[i] ?? 0;
@@ -109,7 +106,7 @@ export function Waveform({ levelRef, active, height = 48, bars = 36, className }
         width: '100%',
         height,
         display: 'block',
-        filter: 'drop-shadow(0 0 10px color-mix(in srgb, var(--bk-violet) 55%, transparent))',
+        filter: 'drop-shadow(0 0 10px color-mix(in srgb, var(--bk-honey) 55%, transparent))',
         opacity: reduceMotion ? 0 : 1,
       }}
     />

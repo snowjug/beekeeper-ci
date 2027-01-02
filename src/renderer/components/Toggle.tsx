@@ -10,12 +10,13 @@ export interface ToggleProps {
   id?: string;
 }
 
-const TRACK_WIDTH = 44;
-const KNOB = 20;
+/** Material 3 Expressive: the knob is small when off, grows when on, and squishes while pressed. */
+const TRACK_WIDTH = 48;
+const KNOB = 22;
 const PADDING = 2;
 
 /** How the knob follows a press on the switch. */
-const KNOB_VARIANTS = { pressed: { scaleX: 1.12 } };
+const KNOB_VARIANTS = { pressed: { scaleX: 1.28, scaleY: 1.08 } };
 
 /** Accessible switch with a spring-loaded knob. */
 export function Toggle({ checked, onChange, label, disabled = false, id }: ToggleProps) {
@@ -31,7 +32,7 @@ export function Toggle({ checked, onChange, label, disabled = false, id }: Toggl
       // The press is the switch's, and not the knob's: Motion makes an element that has the gesture a stop for Tab, and the
       // knob is only there to be seen.
       whileTap="pressed"
-      className={`relative inline-flex h-6 shrink-0 cursor-pointer items-center rounded-full border border-line transition-colors duration-[var(--bk-dur-base)] disabled:cursor-not-allowed disabled:opacity-50 ${
+      className={`relative inline-flex h-7 shrink-0 cursor-pointer items-center rounded-full border border-line transition-colors duration-[var(--bk-dur-base)] disabled:cursor-not-allowed disabled:opacity-50 ${
         checked ? 'border-transparent bg-accent' : 'bg-sunken'
       }`}
       style={{ width: TRACK_WIDTH }}
@@ -42,7 +43,10 @@ export function Toggle({ checked, onChange, label, disabled = false, id }: Toggl
         className={`absolute rounded-full shadow-soft ${checked ? 'bg-accent-knob' : 'bg-white'}`}
         style={{ width: KNOB, height: KNOB, left: PADDING }}
         initial={false}
-        animate={{ x: checked ? TRACK_WIDTH - KNOB - PADDING * 2 - 2 : 0 }}
+        animate={{
+          x: checked ? TRACK_WIDTH - KNOB - PADDING * 2 - 2 : 0,
+          scale: checked ? 1 : 0.76,
+        }}
         variants={KNOB_VARIANTS}
         transition={spring.bouncy}
       />

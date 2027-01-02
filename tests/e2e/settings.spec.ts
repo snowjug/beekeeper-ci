@@ -84,10 +84,10 @@ test.describe('settings', () => {
     }
   });
 
-  test('[UX-17] the accent color that is chosen paints the settings and the bar, and honey paints nothing over', async () => {
+  test('[UX-17] the accent color that is chosen paints the settings and the bar, and Sky paints nothing over', async () => {
     const launched = await launchApp();
     try {
-      const page = await openSettings(launched.app, 'general');
+      const page = await openSettings(launched.app, 'appearance');
       const choose = (name: string): Promise<void> =>
         page
           .getByRole('radiogroup', { name: 'Accent color' })
@@ -100,7 +100,7 @@ test.describe('settings', () => {
       const green = await painted(page);
       const bar = await openAssistant(launched.app);
       await expect.poll(() => painted(bar)).toBe(green);
-      await choose('Honey');
+      await choose('Sky');
       await expect.poll(() => painted(page)).toBe('');
       await expect.poll(() => painted(bar)).toBe('');
     } finally {

@@ -71,7 +71,7 @@ pub fn sky_icon(code: u8, is_day: bool) -> (&'static str, [u8; 3]) {
     let pale = [235, 240, 255];
     match code {
         0 if is_day => ("sun", tint::YELLOW),
-        0 => ("moon-stars", [206, 200, 255]),
+        0 => ("moon-stars", [196, 220, 255]),
         1 | 2 if is_day => ("cloud-sun", pale),
         1 | 2 => ("cloud-moon", pale),
         45 | 48 => ("cloud-fog", pale),

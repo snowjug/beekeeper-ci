@@ -1,14 +1,17 @@
-/* Design tokens. Surfaces are semi-transparent "glass"; text colours are AA-contrast tested in both themes. */
+/* Design tokens. Surfaces are semi-transparent "glass" (Night tinted blue in the dark theme, Frost and white in the light one); text colours are AA-contrast tested in both themes.
+   Sky is the working accent. Honey means "I hear you / it is on" (listening, heard, a live microphone) and little else. A warning is orange, never honey. */
 :root {
-  --bk-honey: #ffb300;
-  --bk-coral: #ff5a5f;
-  --bk-violet: #7c4dff;
-  --bk-cyan: #00bcd4;
-  /* The gradient of the brand when it is the colour of text: on a dark surface it is the brand colours, and on a light one (below) it is the same hues darkened (c-ui 092516 F2). */
-  --bk-brand-text-1: var(--bk-honey);
-  --bk-brand-text-2: var(--bk-coral);
-  --bk-brand-text-3: var(--bk-violet);
-  --bk-brand-text-4: var(--bk-cyan);
+  /* The palette of the brand. */
+  --bk-night: #0b1426;
+  --bk-deep-sky: #2a74d9;
+  --bk-sky: #5bb8ff;
+  --bk-honey: #ffc94d;
+  --bk-honey-pale: #ffe7a8;
+  --bk-frost: #eaf2ff;
+  /* Text and marks on a fill of honey. */
+  --bk-honey-ink: var(--bk-night);
+  /* The backdrop behind a preview of glass. */
+  --bk-preview-bg: linear-gradient(135deg, var(--bk-deep-sky), var(--bk-night));
 
   /* Nirmala UI is the Windows font with Devanagari glyphs (Hindi); Segoe UI has none. */
   --bk-font:
@@ -32,62 +35,73 @@
 :root,
 [data-theme='dark'] {
   color-scheme: dark;
-  --bk-surface: rgba(27, 27, 33, 0.84);
-  --bk-surface-solid: #1b1b21;
-  --bk-surface-raised: rgba(255, 255, 255, 0.06);
-  --bk-surface-raised-hover: rgba(255, 255, 255, 0.1);
-  --bk-surface-sunken: rgba(0, 0, 0, 0.28);
-  --bk-border: rgba(255, 255, 255, 0.1);
-  --bk-highlight: rgba(255, 255, 255, 0.14);
-  --bk-text: #f5f5f7;
-  --bk-text-muted: rgba(245, 245, 247, 0.7);
-  --bk-text-faint: rgba(245, 245, 247, 0.58);
-  --bk-accent: #ffb300;
-  --bk-accent-text: #ffc640;
-  --bk-accent-contrast: #231a00;
+  --bk-surface: rgba(14, 26, 49, 0.84);
+  --bk-surface-solid: #0b1426;
+  --bk-surface-raised: rgba(150, 195, 255, 0.08);
+  --bk-surface-raised-hover: rgba(150, 195, 255, 0.13);
+  --bk-surface-sunken: rgba(0, 5, 16, 0.36);
+  --bk-border: rgba(150, 195, 255, 0.14);
+  --bk-highlight: rgba(205, 228, 255, 0.14);
+  --bk-text: #eaf2ff;
+  --bk-text-muted: rgba(234, 242, 255, 0.72);
+  --bk-text-faint: rgba(234, 242, 255, 0.6);
+  --bk-accent: #5bb8ff;
+  --bk-accent-text: #5bb8ff;
+  --bk-accent-contrast: #0b1426;
   /* The knob of a switch that is on: white, unless an accent is so light that white would not show on it. */
   --bk-accent-knob: #ffffff;
-  /* The colour of a warning is amber in every accent: it says "careful", which no other colour of the interface says. The accent of the user never paints it. */
-  --bk-warning: #ffb300;
-  --bk-warning-text: #ffc640;
-  --bk-danger: #ff7a7e;
-  --bk-danger-contrast: #2a0507;
-  --bk-success: #5ee0a0;
-  --bk-focus: #ffc640;
-  --bk-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 12px rgba(0, 0, 0, 0.22);
+  /* The colour of a warning is orange in every accent: it says "careful", which no other colour of the interface says, and it is not the honey. The accent of the user never paints it. */
+  --bk-warning: #ff8a3d;
+  --bk-warning-text: #ffa45c;
+  --bk-danger: #ff6b5e;
+  --bk-danger-contrast: #2a0503;
+  --bk-success: #4fd89a;
+  --bk-focus: #5bb8ff;
+  /* Honey as text, and as a thin mark (a live waveform, a level meter) that must show on the surface. */
+  --bk-honey-text: #ffc94d;
+  --bk-honey-strong: #ffc94d;
+  /* A heading word or a figure that stands out: one solid colour, never a gradient. */
+  --bk-brand-text: #5bb8ff;
+  /* The navigation rail of the settings, and its chosen item. */
+  --bk-rail: rgba(150, 195, 255, 0.05);
+  --bk-rail-active: rgba(150, 195, 255, 0.14);
+  --bk-shadow-1: 0 1px 2px rgba(0, 4, 14, 0.4), 0 4px 12px rgba(0, 4, 14, 0.28);
   --bk-shadow-2:
-    0 2px 4px rgba(0, 0, 0, 0.28), 0 12px 28px rgba(0, 0, 0, 0.34), 0 32px 64px rgba(0, 0, 0, 0.3);
+    0 2px 4px rgba(0, 4, 14, 0.32), 0 12px 28px rgba(0, 4, 14, 0.38),
+    0 32px 64px rgba(0, 4, 14, 0.34);
 }
 
 [data-theme='light'] {
   color-scheme: light;
-  --bk-surface: rgba(250, 250, 252, 0.88);
-  --bk-surface-solid: #fafafc;
+  --bk-surface: rgba(234, 242, 255, 0.86);
+  --bk-surface-solid: #eaf2ff;
   --bk-surface-raised: rgba(255, 255, 255, 0.72);
-  --bk-surface-raised-hover: rgba(255, 255, 255, 0.95);
-  --bk-surface-sunken: rgba(20, 20, 30, 0.06);
-  --bk-border: rgba(20, 20, 30, 0.1);
+  --bk-surface-raised-hover: rgba(255, 255, 255, 0.96);
+  --bk-surface-sunken: rgba(11, 20, 38, 0.06);
+  --bk-border: rgba(30, 80, 160, 0.14);
   --bk-highlight: rgba(255, 255, 255, 0.9);
-  --bk-text: #1b1b1f;
-  --bk-text-muted: rgba(27, 27, 31, 0.72);
-  --bk-text-faint: rgba(27, 27, 31, 0.62);
-  --bk-accent: #ffb300;
-  --bk-accent-text: #8a5a00;
-  --bk-accent-contrast: #231a00;
+  --bk-text: #0b1426;
+  --bk-text-muted: rgba(11, 20, 38, 0.74);
+  --bk-text-faint: rgba(11, 20, 38, 0.64);
+  /* The default accent in the light theme is Deep sky, darkened as far as it takes (`deriveAccent`). */
+  --bk-accent: #256dd0;
+  --bk-accent-text: #2060b6;
+  --bk-accent-contrast: #ffffff;
   --bk-accent-knob: #ffffff;
-  --bk-warning: #ffb300;
-  --bk-warning-text: #8a5a00;
-  --bk-danger: #c4262e;
+  --bk-warning: #d9650c;
+  --bk-warning-text: #9c4100;
+  --bk-danger: #b42318;
   --bk-danger-contrast: #ffffff;
-  --bk-success: #0d6e3f;
-  --bk-focus: #6a3df0;
-  /* The bright stops of the gradient hold 1.8:1 (honey) and 2.3:1 (cyan) on a light surface, and the calculator's result and the headings that are written with it could not be read: the same hues, darkened until the whole run of the gradient holds 4.5:1 on the solid surface. */
-  --bk-brand-text-1: #946200;
-  --bk-brand-text-2: #c4262e;
-  --bk-brand-text-3: #6a3df0;
-  --bk-brand-text-4: #007382;
-  --bk-shadow-1: 0 1px 2px rgba(20, 20, 40, 0.12), 0 4px 12px rgba(20, 20, 40, 0.08);
+  --bk-success: #0a6a3b;
+  --bk-focus: #2060b6;
+  /* Honey on a light surface is too pale for words and thin marks: they are darkened. */
+  --bk-honey-text: #7a5500;
+  --bk-honey-strong: #b07800;
+  --bk-brand-text: #2060b6;
+  --bk-rail: rgba(255, 255, 255, 0.55);
+  --bk-rail-active: rgba(255, 255, 255, 0.94);
+  --bk-shadow-1: 0 1px 2px rgba(11, 30, 70, 0.12), 0 4px 12px rgba(11, 30, 70, 0.08);
   --bk-shadow-2:
-    0 2px 4px rgba(20, 20, 40, 0.1), 0 12px 28px rgba(20, 20, 40, 0.14),
-    0 32px 64px rgba(20, 20, 40, 0.12);
+    0 2px 4px rgba(11, 30, 70, 0.1), 0 12px 28px rgba(11, 30, 70, 0.14),
+    0 32px 64px rgba(11, 30, 70, 0.12);
 }

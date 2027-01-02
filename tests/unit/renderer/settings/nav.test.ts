@@ -13,7 +13,7 @@ import { friendlyError } from '@renderer/settings/lib/errors';
 describe('sections', () => {
   it('cover exactly the pages the main process knows about, in order', () => {
     expect(SECTIONS.map((section) => section.id)).toEqual([...SETTINGS_PAGES]);
-    expect(sectionMeta('ai').title).toBe('AI (optional)');
+    expect(sectionMeta('ai').title).toBe('AI');
   });
 
   it('has the Memory page between AI and Privacy, with the heading and the icon that it is given', () => {

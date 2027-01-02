@@ -430,7 +430,7 @@ export function NotchSection() {
   }, [query]);
 
   return (
-    <SectionPage section="notch">
+    <SectionPage section="notch" preview={<PillPreview />}>
       <SearchBox query={query} onQuery={setQuery} />
       <Search.Provider value={query}>
         <div ref={list} className="flex flex-col gap-5">
@@ -562,9 +562,6 @@ export function NotchSection() {
           </Group>
 
           <Group title="Pill">
-            <Found find="Preview of the closed pill">
-              <PillPreview />
-            </Found>
             <Found find={`${PICK_WORDS} Up to four, in the order you turn them on`}>
               <PickRows />
             </Found>

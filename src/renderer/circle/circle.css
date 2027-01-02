@@ -23,7 +23,14 @@
   width: 300vmax;
   height: 300vmax;
   margin: -150vmax 0 0 -150vmax;
-  background: conic-gradient(from 0deg, #ffb300, #ff5a5f, #7c4dff, #00bcd4, #ffb300);
+  background: conic-gradient(
+    from 0deg,
+    var(--bk-sky),
+    var(--bk-deep-sky),
+    var(--bk-sky),
+    var(--bk-honey-pale),
+    var(--bk-sky)
+  );
   animation: bk-ring-flow 7s linear infinite;
   will-change: transform;
 }
@@ -33,8 +40,8 @@
   inset: 0;
   pointer-events: none;
   box-shadow:
-    inset 0 0 90px 10px rgba(124, 77, 255, 0.28),
-    inset 0 0 40px 4px rgba(255, 179, 0, 0.16);
+    inset 0 0 90px 10px rgba(42, 116, 217, 0.32),
+    inset 0 0 40px 4px rgba(91, 184, 255, 0.18);
 }
 
 .bk-selection-ring {
@@ -61,7 +68,14 @@
   width: 240vmax;
   height: 240vmax;
   margin: -120vmax 0 0 -120vmax;
-  background: conic-gradient(from 0deg, #ffb300, #ff5a5f, #7c4dff, #00bcd4, #ffb300);
+  background: conic-gradient(
+    from 0deg,
+    var(--bk-sky),
+    var(--bk-deep-sky),
+    var(--bk-sky),
+    var(--bk-honey-pale),
+    var(--bk-sky)
+  );
   animation: bk-ring-flow 5s linear infinite;
   will-change: transform;
 }

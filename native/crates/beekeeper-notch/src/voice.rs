@@ -10,8 +10,13 @@ use crate::state::AppData;
 use crate::theme::*;
 use crate::view::{Answer, Button, Tone, Voice, VoiceState};
 
-/// Beekeeper's colours (`src/renderer/styles/tokens.css`): honey, coral, violet, cyan.
-const PALETTE: [[u8; 3]; 4] = [[255, 179, 0], [255, 90, 95], [124, 77, 255], [0, 188, 212]];
+/// The four dots of the orb in Beekeeper's colours (`src/renderer/styles/tokens.css`): sky and deep sky. While it listens they are honey.
+const PALETTE: [[u8; 3]; 4] = [
+    [91, 184, 255],
+    [42, 116, 217],
+    [91, 184, 255],
+    [42, 116, 217],
+];
 
 const PADDING: f32 = 18.0;
 /// The tallest that the canvas holds (`CANVAS_H`, less the shadow and the gap above a floating pill).
@@ -32,10 +37,9 @@ pub fn tinta(v: &Voice) -> [u8; 3] {
         || v.notice.as_ref().is_some_and(|n| n.tone == Tone::Error);
     match v.state {
         _ if failed => ROSSO,
-        VoiceState::Listening => [150, 120, 255],
-        VoiceState::Thinking => [70, 200, 225],
-        VoiceState::Speaking => [255, 190, 80],
-        VoiceState::Idle | VoiceState::Open => [158, 192, 255],
+        VoiceState::Listening => MIELE,
+        VoiceState::Thinking => [42, 116, 217],
+        VoiceState::Speaking | VoiceState::Idle | VoiceState::Open => ACCENTO,
     }
 }
 
@@ -321,7 +325,7 @@ fn icona_di(name: &str) -> &'static str {
 fn tono(tone: Tone, accent: [u8; 3]) -> [u8; 3] {
     match tone {
         Tone::Success => VERDE,
-        Tone::Warning => GIALLO,
+        Tone::Warning => ARANCIO,
         Tone::Error | Tone::Danger => ROSSO,
         Tone::Primary => accent,
         Tone::Neutral => [255, 255, 255],
@@ -393,7 +397,7 @@ impl Renderer {
     ) {
         let (top, bottom) = (alto, basso.min(alto + shape.base).max(alto + 48.0));
         let cy = (top + bottom) * 0.5;
-        self.orbe(m, left + 40.0, cy, 44.0);
+        self.orbe(m, left + 40.0, cy, 44.0, v.state == VoiceState::Listening);
         let x = left + 72.0;
         let w = right - 56.0 - x;
         let n = shape.parole.len() as f32;
@@ -424,7 +428,7 @@ impl Renderer {
             self.pieno(
                 r(x + last.min(w) + 1.0, y - 19.0, 1.6, 17.0),
                 0.8,
-                col(PALETTE[2], 0.95),
+                col(ACCENTO, 0.95),
             );
             self.bottone_tondo("microphone", right - 58.0, cy, HitId::Microfono, m);
         }
@@ -444,7 +448,7 @@ impl Renderer {
         let x = left + PADDING;
         let w = shape.w - 2.0 * PADDING;
         let mut y = alto + PADDING;
-        self.orbe(m, x + 16.0, y + 16.0, 32.0);
+        self.orbe(m, x + 16.0, y + 16.0, 32.0, false);
         if !a.icon.is_empty() && a.tone != Tone::Neutral {
             self.cerchio(x + 27.0, y + 27.0, 8.0, col(tono(a.tone, accent), 0.95));
             self.icona(
@@ -570,13 +574,13 @@ impl Renderer {
     }
 
     /// The orb, `size` across, around (x, y).
-    fn orbe(&mut self, m: &MotionState, x: f32, y: f32, size: f32) {
+    fn orbe(&mut self, m: &MotionState, x: f32, y: f32, size: f32, ascolta: bool) {
         let k = size / 100.0;
         for (i, dot) in m.orbe.punti.iter().enumerate() {
             let [dx, dy, w, h] = dot.map(|s| s.pos);
             let (w, h) = ((w * k).max(2.0), (h * k).max(2.0));
             let (px, py) = (x + dx * k * 1.15, y + dy * k * 1.15);
-            let c = PALETTE[i];
+            let c = if ascolta { MIELE } else { PALETTE[i] };
             // A soft light around each dot, then the dot.
             let e = D2D_RECT_F {
                 left: px - w * 0.9,

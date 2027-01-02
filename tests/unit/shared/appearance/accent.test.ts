@@ -24,20 +24,11 @@ import {
 const THEMES: readonly Theme[] = ['dark', 'light'];
 
 describe('the colours that are offered', () => {
-  it('are the eight of the palette and the one that the user types, with the honey of the brand first', () => {
-    expect(ACCENT_PRESET_IDS).toEqual([
-      'honey',
-      'coral',
-      'violet',
-      'cyan',
-      'blue',
-      'green',
-      'pink',
-      'graphite',
-    ]);
+  it('are the six of the palette and the one that the user types, with the sky of the brand first', () => {
+    expect(ACCENT_PRESET_IDS).toEqual(['sky', 'deep-sky', 'amber', 'teal', 'green', 'graphite']);
     expect(ACCENT_CHOICES).toEqual([...ACCENT_PRESET_IDS, 'custom']);
-    expect(ACCENT_PRESETS.honey.hex).toBe(DEFAULT_ACCENT_HEX);
-    expect(DEFAULT_ACCENT_HEX).toBe('#ffb300');
+    expect(ACCENT_PRESETS.sky.hex).toBe(DEFAULT_ACCENT_HEX);
+    expect(DEFAULT_ACCENT_HEX).toBe('#5bb8ff');
   });
 
   it('each have a name that a person reads and a colour in the form that is kept, and no two are alike', () => {
@@ -98,12 +89,12 @@ describe('a colour that a person types', () => {
     expect(normalizeHex(typed)).toBeNull();
   });
 
-  it('is the base of a custom choice, and the honey of the brand when it is not a colour', () => {
+  it('is the base of a custom choice, and the sky of the brand when it is not a colour', () => {
     expect(accentHex('custom', '#1A2B3C')).toBe('#1a2b3c');
     expect(accentHex('custom', 'abc')).toBe('#aabbcc');
     expect(accentHex('custom', 'nonsense')).toBe(DEFAULT_ACCENT_HEX);
     expect(accentHex('custom', '')).toBe(DEFAULT_ACCENT_HEX);
-    expect(accentHex('coral', '#000000')).toBe(ACCENT_PRESETS.coral.hex);
+    expect(accentHex('amber', '#000000')).toBe(ACCENT_PRESETS.amber.hex);
   });
 });
 
@@ -153,7 +144,7 @@ describe('the colours that an accent gives a theme', () => {
   });
 
   it('leave a base that holds as it is: the fill of a colour that is bright enough in the dark theme, and the text of one that is dark enough in the light one', () => {
-    // 'blue' holds 3:1 and 5:1 as a fill in the dark theme, and nothing more is asked of it there.
+    // A light blue holds 3:1 and 5:1 as a fill in the dark theme, and nothing more is asked of it there.
     expect(deriveAccent('#7aa7ff', 'dark').accent).toBe('#7aa7ff');
     expect(deriveAccent('#0b3d91', 'light').accent).toBe('#0b3d91');
     expect(deriveAccent('#0b3d91', 'light').accentText).toBe('#0b3d91');
@@ -180,8 +171,8 @@ describe('the colours that an accent gives a theme', () => {
       '#ffffff',
       '#808080',
       '#777777',
-      '#1b1b21',
-      '#fafafc',
+      '#0b1426',
+      '#eaf2ff',
       '#ff0000',
       '#00ff00',
       '#0000ff',
@@ -205,14 +196,16 @@ describe('the colours that an accent gives a theme', () => {
     );
   });
 
-  it('keep the knob of a switch white where white shows on the fill as well as on the honey of the brand, and make it dark where it would not', () => {
+  it('keep the knob of a switch white where white shows on the fill as well as on the honey that the brand began with, and make it dark where it would not', () => {
     expect(contrastRatio('#ffffff', '#ffb300')).toBeGreaterThanOrEqual(KNOB_CONTRAST);
     for (const theme of THEMES) {
       for (const id of ACCENT_PRESET_IDS) {
-        if (id === 'honey') continue;
+        if (id === 'amber') continue;
         expect(deriveAccent(ACCENT_PRESETS[id].hex, theme).knob, `${id} ${theme}`).toBe('#ffffff');
       }
     }
+    // The paler honey that can be chosen: a white knob would be lost on it in the dark theme.
+    expect(deriveAccent(ACCENT_PRESETS.amber.hex, 'dark').knob).toBe(ACCENT_INK);
     // A colour that is nearly white, or yellow, in the dark theme: a white knob would be lost in it.
     for (const hex of ['#ffffff', '#ffff00', '#f0f0ff']) {
       expect(deriveAccent(hex, 'dark').knob, hex).toBe(ACCENT_INK);
@@ -249,11 +242,11 @@ describe('the colours that an accent gives a theme', () => {
 });
 
 describe('what a window is given for a colour', () => {
-  it('is nothing for the honey of the brand, which the stylesheet already holds, however it is written', () => {
+  it('is nothing for the sky of the brand, which the stylesheet already holds, however it is written', () => {
     for (const theme of THEMES) {
-      expect(accentTokens('#ffb300', theme)).toBeNull();
-      expect(accentTokens('#FFB300', theme)).toBeNull();
-      expect(accentTokens('ffb300', theme)).toBeNull();
+      expect(accentTokens('#5bb8ff', theme)).toBeNull();
+      expect(accentTokens('#5BB8FF', theme)).toBeNull();
+      expect(accentTokens('5bb8ff', theme)).toBeNull();
     }
   });
 

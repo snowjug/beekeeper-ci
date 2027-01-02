@@ -263,7 +263,7 @@ function Question({
         </Button>
       </div>
       <Button
-        className="mt-2"
+        className={`mt-2 ${listening ? 'bg-honey! text-honey-ink!' : ''}`}
         size="sm"
         variant={listening ? 'primary' : 'secondary'}
         icon={listening ? 'stop' : 'mic'}

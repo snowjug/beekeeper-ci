@@ -150,6 +150,7 @@ describe('the settings window of the Rust app', () => {
     expect(tabNames()).toEqual([
       'Dashboard',
       'General',
+      'Appearance',
       'Notch',
       'Voice',
       'Hotkeys',
@@ -171,6 +172,7 @@ describe('the settings window of the Rust app', () => {
     const nav = within(screen.getByRole('tablist'));
     for (const [page, title] of [
       ['Dashboard', 'Dashboard'],
+      ['Appearance', 'Appearance'],
       ['Notch', 'Notch'],
       ['Voice', 'Voice'],
       ['Hotkeys', 'Hotkeys'],
@@ -178,7 +180,7 @@ describe('the settings window of the Rust app', () => {
       ['Capture Studio', 'Capture Studio'],
       ['Dictation', 'Dictation'],
       ['Tools', 'Everyday tools'],
-      ['AI', 'AI (optional)'],
+      ['AI', 'AI'],
       ['Memory', 'Memory'],
       ['Workflows', 'Workflows'],
       ['Privacy', 'Privacy'],
@@ -229,7 +231,7 @@ describe('the settings window of the Rust app', () => {
       },
     });
     renderWithController(<App />, h.controller);
-    await heading('AI (optional)');
+    await heading('AI');
 
     await user.click(await screen.findByRole('radio', { name: 'On this PC' }));
     expect(h.calls).toContainEqual({ channel: 'llm:use', input: { kind: 'local' } });

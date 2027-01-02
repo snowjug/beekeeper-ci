@@ -56,7 +56,7 @@ function Gallery() {
         className="h-full overflow-auto p-8"
         style={{
           background:
-            'radial-gradient(1200px 700px at 10% 0%, #3b82f6 0%, transparent 55%), radial-gradient(900px 600px at 100% 30%, #ec4899 0%, transparent 55%), #0f172a',
+            'radial-gradient(1200px 700px at 10% 0%, #2a74d9 0%, transparent 55%), radial-gradient(900px 600px at 100% 30%, #ffe7a8 0%, transparent 55%), #0b1426',
         }}
       >
         <div className="bk-glass mx-auto flex max-w-[860px] flex-col gap-6 rounded-bar p-6">

@@ -2,8 +2,8 @@
   "general": {
     "startWithWindows": false,
     "theme": "system",
-    "accent": "honey",
-    "accentCustom": "#3b82f6",
+    "accent": "sky",
+    "accentCustom": "#2a74d9",
     "language": "en-US",
     "units": "metric",
     "weatherLocation": {

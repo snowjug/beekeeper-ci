@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type CSSProperties,
+} from 'react';
 import { Icon } from '@renderer/components/Icon';
 import { useRowDescription } from '@renderer/components/forms';
 
@@ -199,6 +208,7 @@ export function SliderField({
         onKeyUp={(event) => commit(event.currentTarget.valueAsNumber)}
         onBlur={(event) => commit(event.currentTarget.valueAsNumber)}
         className="h-5 w-[170px] cursor-pointer accent-accent disabled:cursor-not-allowed disabled:opacity-50"
+        style={{ '--fill': `${((draft - min) / (max - min || 1)) * 100}%` } as CSSProperties}
       />
       <span className="w-11 text-right text-[13px] font-medium text-fg-muted tabular-nums">
         {format(draft)}
