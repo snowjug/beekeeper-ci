@@ -84,6 +84,15 @@ export function AgentRows() {
             onChange={(on) => void change(agent.tool, on, on && agent.tool === 'claude')}
             below={noticeOf(agent.tool)}
           />
+          {agent.tool === 'claude' && agent.status !== 'missing' ? (
+            <ToggleRow
+              label="Answer Claude Code from the notch"
+              description="Allow or deny there too: its own window still asks, and the first answer counts."
+              checked={agent.answers}
+              disabled={busy || agent.status !== 'on'}
+              onChange={(answers) => void change(agent.tool, true, answers)}
+            />
+          ) : null}
           {agent.tool === 'codex' && agent.status !== 'missing' ? (
             <ToggleRow
               label="Answer from the notch"

@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@renderer/settings/App';
@@ -54,7 +54,9 @@ const ANSWERED = new Set([
   'memory:view',
   'notch:agents',
   'notch:screens',
+  'notch:status',
   'notch:switchAgent',
+  'notch:usage',
   'os:openMicSettings',
   'privacy:clearNotes',
   'settings:get',
@@ -164,6 +166,9 @@ describe('the settings window of the Rust app', () => {
       'Updates',
       'About',
     ]);
+    // By text and within the side bar: by role over the whole of a page like the notch's, each look takes seconds.
+    const pageTitled = (title: string) => screen.findByText(title, { selector: 'h1' });
+    const nav = within(screen.getByRole('tablist'));
     for (const [page, title] of [
       ['Dashboard', 'Dashboard'],
       ['Notch', 'Notch'],
@@ -182,8 +187,8 @@ describe('the settings window of the Rust app', () => {
       ['Updates', 'Updates'],
       ['About', 'About'],
     ] as const) {
-      await user.click(screen.getByRole('tab', { name: page }));
-      await heading(title);
+      await user.click(nav.getByRole('tab', { name: page }));
+      await pageTitled(title);
     }
     expect([...new Set(h.calls.map((call) => call.channel))].sort()).toEqual(
       expect.arrayContaining(['app:info', 'hotkeys:status', 'settings:get']),
@@ -195,8 +200,8 @@ describe('the settings window of the Rust app', () => {
     expect(await heading('About')).toBeInTheDocument();
     h.emit('settings:navigate', { section: 'voice' });
     expect(await heading('Voice')).toBeInTheDocument();
-    // Every page is opened in turn: more than the usual time on a busy machine.
-  }, 90_000);
+    // Every page is opened in turn: far more than the usual time on a busy machine.
+  }, 120_000);
 
   it('sets up the smart answers in one step: the model on this PC, or a key', async () => {
     const user = userEvent.setup();

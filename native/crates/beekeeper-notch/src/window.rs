@@ -1260,9 +1260,9 @@ impl UiState {
 
     /// Shows or hides the windows as the state asks.
     fn aggiorna_visibilita(&mut self) {
-        self.shared
-            .hidden
-            .store(self.user_hidden, Ordering::Relaxed);
+        if self.shared.hidden.swap(self.user_hidden, Ordering::Relaxed) != self.user_hidden {
+            self.evento(Event::Hidden(self.user_hidden));
+        }
         let visibile = !self.nascosto();
         // An alert over a game shows, but the clicks stay the game's; rising out of a window's way they are the window's
         // at once

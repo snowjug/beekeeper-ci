@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use beekeeper_core::login::{LoginItem, follow};
+use beekeeper_core::login::{LoginItem, follow, turned_off};
 use beekeeper_core::settings::{defaults, patched};
 use serde_json::json;
 
@@ -24,6 +24,30 @@ impl LoginItem for Registration {
         self.changes.borrow_mut().push(on);
         Ok(())
     }
+}
+
+#[test]
+fn a_start_switched_off_in_windows_stays_off_and_the_setting_says_so() {
+    struct Switched(bool);
+    impl LoginItem for Switched {
+        fn is_on(&self) -> bool {
+            false
+        }
+        fn set(&self, _: bool) -> Result<(), String> {
+            Ok(())
+        }
+        fn turned_off_in_windows(&self) -> bool {
+            self.0
+        }
+    }
+    let on = patched(
+        &defaults(),
+        &json!({ "general": { "startWithWindows": true } }),
+    )
+    .unwrap();
+    assert!(turned_off(&on, &Switched(true)));
+    assert!(!turned_off(&on, &Switched(false)));
+    assert!(!turned_off(&defaults(), &Switched(true)));
 }
 
 #[test]

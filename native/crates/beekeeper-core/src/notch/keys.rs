@@ -23,19 +23,50 @@ pub enum Key {
     Call,
 }
 
-/// Each chosen shortcut's setting, and what its "ctrl" and "win" are.
-const CHOSEN: [(Key, &str, &str, &str); 5] = [
-    (Key::Panel, "keyPanel", "Ctrl+Alt+N", "Win+Alt+N"),
+/// Each shortcut's setting, what its "ctrl" and "win" are, and what it is when not set.
+const CHOSEN: [(Key, &str, &str, &str, &str); 6] = [
+    (Key::Panel, "keyPanel", "Ctrl+Alt+N", "Win+Alt+N", "off"),
     (
         Key::Notifications,
         "keyNotifications",
         "Ctrl+Alt+M",
         "Win+Alt+J",
+        "off",
     ),
-    (Key::CopyText, "keyCopyText", "Ctrl+Alt+T", "Win+Alt+C"),
-    (Key::Microphone, "keyMicrophone", "Ctrl+Alt+V", "Win+Alt+V"),
-    (Key::Agents, "keyAgents", "Ctrl+Alt+A", "Win+Alt+A"),
+    (
+        Key::CopyText,
+        "keyCopyText",
+        "Ctrl+Alt+T",
+        "Win+Alt+C",
+        "off",
+    ),
+    (
+        Key::Microphone,
+        "keyMicrophone",
+        "Ctrl+Alt+V",
+        "Win+Alt+V",
+        "off",
+    ),
+    (Key::Agents, "keyAgents", "Ctrl+Alt+A", "Win+Alt+A", "off"),
+    // The panel's Ctrl+Alt+N calls it too.
+    (
+        Key::Call,
+        "keyFullScreen",
+        "Ctrl+Alt+N",
+        "Win+Alt+N",
+        "ctrl",
+    ),
 ];
+
+impl Key {
+    /// Its name in `settings.notch`.
+    pub fn setting(self) -> &'static str {
+        CHOSEN
+            .iter()
+            .find(|(key, ..)| *key == self)
+            .map_or("", |&(_, setting, ..)| setting)
+    }
+}
 
 /// What a press of the panel's, the notifications' or the call's shortcut does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,43 +97,61 @@ pub fn press(key: Key, full_screen: bool, asking: bool) -> Option<Press> {
     Some(Press { call, show })
 }
 
-/// The shortcuts to register now, each combination once: one that the app's own shortcuts hold stays theirs.
-pub fn bindings(settings: &Value, full_screen: bool) -> Vec<(Key, Accelerator)> {
+/// The shortcuts that the settings choose, of what is switched on; the call's only while something fills the screen.
+fn chosen(settings: &Value, full_screen: bool) -> Vec<(Key, Accelerator)> {
     let notch = &settings["notch"];
     if notch["enabled"] == false {
         return Vec::new();
     }
     let on = |key: &str| notch[key].as_bool() != Some(false);
-    let chosen = CHOSEN.iter().filter_map(|&(key, setting, ctrl, win)| {
-        let used = match key {
-            Key::Notifications => on("notifications"),
-            Key::CopyText => on("copyText"),
-            Key::Agents => notch["agents"] == true,
-            _ => true,
-        };
-        let combo = match notch[setting].as_str() {
-            Some("ctrl") => ctrl,
-            Some("win") => win,
-            _ => return None,
-        };
-        used.then_some((key, combo))
-    });
-    // The panel's Ctrl+Alt+N calls it too.
-    let call = (full_screen && on("keyFullScreen")).then_some((Key::Call, "Ctrl+Alt+N"));
-    let mut held: Vec<Accelerator> = hotkeys::SHORTCUTS
+    CHOSEN
+        .iter()
+        .filter_map(|&(key, setting, ctrl, win, otherwise)| {
+            let used = match key {
+                Key::Notifications => on("notifications"),
+                Key::CopyText => on("copyText"),
+                Key::Agents => notch["agents"] == true,
+                Key::Call => full_screen,
+                _ => true,
+            };
+            let combo = match notch[setting].as_str().unwrap_or(otherwise) {
+                "ctrl" => ctrl,
+                "win" => win,
+                _ => return None,
+            };
+            used.then_some((key, Accelerator::parse(combo)?))
+        })
+        .collect()
+}
+
+/// The shortcuts of Beekeeper itself, which the notch's leave to it.
+fn apps(settings: &Value) -> Vec<Accelerator> {
+    hotkeys::SHORTCUTS
         .iter()
         .filter_map(|name| hotkeys::shortcut_of(settings, name))
-        .collect();
-    chosen
-        .chain(call)
-        .filter_map(|(key, combo)| {
-            let combo = Accelerator::parse(combo)?;
-            if held.contains(&combo) {
-                return None;
-            }
+        .collect()
+}
+
+/// The shortcuts to register now, each combination once: one that the app's own shortcuts hold stays theirs.
+pub fn bindings(settings: &Value, full_screen: bool) -> Vec<(Key, Accelerator)> {
+    let mut held = apps(settings);
+    chosen(settings, full_screen)
+        .into_iter()
+        .filter(|(_, combo)| {
+            let free = !held.contains(combo);
             held.push(combo.clone());
-            Some((key, combo))
+            free
         })
+        .collect()
+}
+
+/// The chosen shortcuts that Beekeeper's own shortcuts take, so that theirs do nothing.
+pub fn held_by_app(settings: &Value, full_screen: bool) -> Vec<Key> {
+    let apps = apps(settings);
+    chosen(settings, full_screen)
+        .into_iter()
+        .filter(|(_, combo)| apps.contains(combo))
+        .map(|(key, _)| key)
         .collect()
 }
 
@@ -130,6 +179,50 @@ mod tests {
         let list = pressed(Key::Notifications, true, true);
         assert_eq!(list, Some((true, Show::Notifications)));
         assert_eq!(pressed(Key::Microphone, true, false), None);
+    }
+
+    #[test]
+    fn every_key_is_off_until_chosen_and_takes_its_ctrl_or_its_win_combination() {
+        for which in ["ctrl", "win"] {
+            let settings = json!({ "notch": {
+                "keyPanel": which, "keyNotifications": which, "keyCopyText": which,
+                "keyMicrophone": which, "keyAgents": which, "keyFullScreen": "off", "agents": true,
+            }});
+            let combos: Vec<String> = shown(&settings, true).into_iter().map(|(_, c)| c).collect();
+            let expected: &[&str] = match which {
+                "ctrl" => &[
+                    "Ctrl+Alt+N",
+                    "Ctrl+Alt+M",
+                    "Ctrl+Alt+T",
+                    "Ctrl+Alt+V",
+                    "Ctrl+Alt+A",
+                ],
+                _ => &[
+                    "Alt+Win+N",
+                    "Alt+Win+J",
+                    "Alt+Win+C",
+                    "Alt+Win+V",
+                    "Alt+Win+A",
+                ],
+            };
+            assert_eq!(combos, expected);
+        }
+        // The call over a full screen can take the other combination, and shows only over one.
+        let win = json!({ "notch": { "keyFullScreen": "win" } });
+        assert!(shown(&win, false).is_empty());
+        assert_eq!(shown(&win, true), [(Key::Call, "Alt+Win+N".into())]);
+    }
+
+    #[test]
+    fn a_combination_of_beekeepers_own_shortcuts_is_left_to_them_and_said() {
+        let settings = json!({
+            "hotkeys": { "capture": "Ctrl+Alt+M" },
+            "notch": { "keyNotifications": "ctrl", "keyPanel": "ctrl" },
+        });
+        assert_eq!(held_by_app(&settings, true), [Key::Notifications]);
+        assert_eq!(Key::Notifications.setting(), "keyNotifications");
+        // The panel's key, which calls it over a full screen too, is its own.
+        assert_eq!(shown(&settings, true), [(Key::Panel, "Ctrl+Alt+N".into())]);
     }
 
     #[test]

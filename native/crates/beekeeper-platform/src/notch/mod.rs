@@ -15,6 +15,8 @@ pub mod notifications;
 pub mod shelf;
 #[cfg(windows)]
 pub mod sqlite;
+/// On every system, so that its rules are tested on all.
+pub mod usage;
 
 /// Whether Windows' "Animation effects" (Settings > Accessibility > Visual effects) are on.
 #[cfg(windows)]

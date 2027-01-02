@@ -78,9 +78,27 @@ export interface NotchScreens {
   screens: NotchScreen[];
 }
 
+/** What Beekeeper and the programs it runs use now: percent of the processors (none at the first look) and MB. */
+export interface NotchUsage {
+  cpu: number | null;
+  mb: number;
+}
+
+export interface NotchStatus {
+  /** By shortcut setting (`keyPanel`…): held by another program, or by Beekeeper's own shortcuts. */
+  keys: Partial<Record<string, 'taken' | 'beekeeper'>>;
+  /** Null where it is not known, as off Windows. */
+  battery: boolean | null;
+  /** Whether the last sample had the temperatures of a graphics card and of the processor. */
+  gpuSensor: boolean | null;
+  cpuSensor: boolean | null;
+}
+
 export const notchInvokeSchemas = {
   'notch:voice': { input: notchVoiceSchema, output: z.void() },
   'notch:screens': { input: z.void(), output: out<NotchScreens>() },
+  'notch:usage': { input: z.void(), output: out<NotchUsage>() },
+  'notch:status': { input: z.void(), output: out<NotchStatus>() },
   'notch:agents': { input: z.void(), output: out<NotchAgents>() },
   'notch:switchAgent': {
     input: z

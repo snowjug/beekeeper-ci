@@ -149,42 +149,42 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 - [ ] A136 · Codex answering is opt-in: hook holds ≤25 s only if Codex isn't in front and the notch runs; hands back as soon as you return to Codex · `src/attese.rs:409` · proof: notch_live_agents codex (seen A136), core codex_writes_while_it_waits
 - [ ] A137 · T3 Code requests shown from its DB, answerable via the Claude hook; after answering, "waiting" hidden 2.5 s; other requests of that chat stay · `src/attese.rs:805` · proof: notch_live_agents t3 (seen A137), core t3_code_shows_until_opened_and_is_answered_by_its_hook, another_request_of_the_chat_stays_after_an_answer
 - [ ] A138 · Agent hotkey: to a waiting agent, else a finished unopened one, cycling on repeats; toast if none; no key or voice to Allow/Deny · `src/main.rs:702` · weak: add voice allow/deny with read-back via Guardian · proof: notch_live_agents ends (seen A138), core the_shortcut_goes_to_one_that_waits_and_then_the_next, a_voice_answer_presses_a_button_that_the_card_shows, the_notch_is_asked_in_english_and_hindi · differs: "allow Claude" or "deny Codex" presses the card's button (a yes is still confirmed in the window)
-- [ ] A139 · Global hotkeys, off by default, no auto-repeat: panel Ctrl/Win+Alt+N, notifications Ctrl+Alt+M or Win+Alt+J, copy text Ctrl+Alt+T or Win+Alt+C, mic Ctrl/Win+Alt+V, agent Ctrl/Win+Alt+A · `src/scorciatoia.rs:9`
-- [ ] A140 · A combination taken by another program is flagged "Already used by another program" in settings · `src/scorciatoia.rs:60`
-- [ ] A141 · Panel key toggles, unhides a hidden notch, unpins when closing a pinned panel; notifications key opens on the list and, if pinned, closes only the list · `src/main.rs:299` · weak: no Esc or keyboard nav inside the panel
-- [ ] A142 · Mic key mutes/unmutes from anywhere, games too; toast "No microphone", or on/off toast when mic alerts are off · `src/main.rs:713`
-- [ ] A143 · Tray icon drawn in code 32×32: dark glass capsule, cyan dot, 3 bars, lit rim; tooltip "right-click for options"; re-added after Explorer restarts or language change · `src/tray.rs:75`
-- [ ] A144 · Menu (tray, or right click anywhere on the notch): Update to X (if any), Settings…, Show/Hide, Keep open ✓, Restart, Quit · `src/tray.rs:233` · release UI state before TrackPopupMenu
-- [ ] A145 · Tray left click unhides and toggles Keep open; header pin does the same; saved, toast "Kept open" / "Closes by itself" · `src/main.rs:2228`
-- [ ] A146 · Hide removes the windows until Show; Alt+F4 ignored; Quit also closes settings · `src/main.rs:2662`
-- [ ] A147 · Restart starts itself with --restart, retrying the single-instance mutex for 10 s · `src/tray.rs:51`
-- [ ] A148 · Single instance (local mutex); launching again opens the running one's settings · `src/main.rs:2727`
-- [ ] A149 · Start with Windows: HKCU Run value with the quoted exe; off by default; the switch shows what the registry says · `src/config.rs:173`
-- [ ] A150 · config.json written tmp + fsync + rename with .prima backup; damaged file kept as .rotto and backup loaded; unknown values reset one by one; values clamped · `src/config.rs:50`
-- [ ] A151 · Defaults: floating pill, dark glass, hover, GPU+CPU+weather, no hotkeys but full-screen Ctrl+Alt+N, lyrics and screenshot-visible off, answering on, Codex off, alarms 85/90 · `src/state.rs:319` · trap: enum defaults say notch/clear; AppConfig wins
-- [ ] A152 · Settings opens from header gear, tray/right-click menu, relaunch and the empty Home card (which lands on General, not Pill) · `src/main.rs:1833` · opens Beekeeper's web settings; deep-link the right page
-- [ ] A153 · Settings window: native 860×612, bg (21,23,31), dark caption, 204 px sidebar with 8 pages, rows 60, eased toggles, page slides in, 1 s refresh, on the notch's screen · `src/finestra.rs:1525` · differs: Beekeeper uses its own web settings page
-- [ ] A154 · Search: Ctrl+F or just type; ignores accents, every word must match, results are live rows; Esc clears, then closes · `src/finestra.rs:482` · differs: Beekeeper uses its own web settings page
-- [ ] A155 · Keyboard use: Tab/Shift+Tab, arrows, Enter/Space with focus ring, 72 px smooth wheel scroll · `src/finestra.rs:1372` · differs: Beekeeper uses its own web settings page
-- [ ] A156 · Welcome on first run: pill logo, "Welcome to LiquidNotch", cards Hover / Drag files / Right-click, language, autostart, weather, amount, "Get started" · `src/finestra.rs:1209` · differs: Beekeeper has its own onboarding and web settings page
-- [ ] A157 · Option Language: Automatic / English / Italiano · `src/finestra.rs:203` · web settings page; add Hindi
-- [ ] A158 · Option Start with Windows · `src/finestra.rs:207` · web settings page
-- [ ] A159 · Option How much to show: Essential (Home, Controls, Media; no track, download, key, screenshot, greeting alerts; no clipboard, recap, copy text, shelf bubble), Everything, Custom · `src/state.rs:253` · web settings page; Custom keeps own picks
-- [ ] A160 · Option How it opens: Hover or Click only · `src/finestra.rs:230` · web settings page
-- [ ] A161 · Options shortcuts (None or 2 combos) for panel, notifications, copy text, microphone, agents; conflicts shown · `src/finestra.rs:232` · web settings page
-- [ ] A162 · Options Clock 24/12 h, Temperatures °C/°F, weather city Choose/Change · `src/finestra.rs:254` · web settings page
-- [ ] A163 · Options Appearance: Pill/Notch, Dark/Clear glass, pill and panel size 80–150% step 5 (panel previews 1.6 s), display Main/Second/Follow mouse, visible in screenshots · `src/finestra.rs:262` · web settings page
-- [ ] A164 · Options Pill page: live preview; up to 4 of 12 items in order; while music plays Track or My picks; quotas Left/Used; agent in pill Automatic or one · `src/finestra.rs:277` · web settings page
-- [ ] A165 · Options bubbles: agents, finished agents (needs agents), timer, downloads, shelf, unread notifications · `src/finestra.rs:295` · web settings page
-- [ ] A166 · Options Panel page: tabs Home, Media, System, Timer, Shelf, Clipboard, AI agents; second slider Mic/Brightness; copy text; lyrics · `src/finestra.rs:317` · web settings page
-- [ ] A167 · Options Alerts: notification banners, duration; live activities + tracks, devices, downloads, mic & Caps Lock, privacy, screenshots, greeting; battery (laptops) · `src/finestra.rs:337` · web settings page
-- [ ] A168 · Options agents: T3 Code, quota almost reached, glow when it needs you, show what they ask, answer from notch, Codex too, terminal agent switches + Antigravity · `src/finestra.rs:362` · web settings page
-- [ ] A169 · Options Games: hide in full screen, call by shortcut, call by mouse, game recap, GPU and CPU alarm steppers (off, 60–100 by 5) · `src/finestra.rs:402` · web settings page
-- [ ] A170 · Options Performance: Smooth/Power saver (Automatic on laptops), live glass, animations, its own live CPU % and MB · `src/finestra.rs:422` · web settings page
-- [ ] A171 · About page: version and update rows, daily update check switch, privacy line naming the sites, data folder, credits and licences · `src/finestra.rs:447` · differs: Beekeeper's own About and updater; keep the privacy line and licences
-- [ ] A172 · Reset everything needs a second press within 3.5 s ("Sure?"); keeps autostart · `src/finestra.rs:1334` · web settings page
-- [ ] A173 · Self-update: daily GitHub check, download checked by size and SHA-256 from the same server, swap exe, relaunch, roll back if not alive in 45 s · `src/aggiorna.rs:390` · differs: Beekeeper uses its own updater
-- [ ] A174 · UI in English and Italian (Italian strings are keys); Automatic = Italian if Windows UI language is Italian, else English; decimal comma, app names and dates follow · `src/lingua.rs:19` · Beekeeper adds Hindi (B2)
+- [ ] A139 · Global hotkeys, off by default, no auto-repeat: panel Ctrl/Win+Alt+N, notifications Ctrl+Alt+M or Win+Alt+J, copy text Ctrl+Alt+T or Win+Alt+C, mic Ctrl/Win+Alt+V, agent Ctrl/Win+Alt+A · `src/scorciatoia.rs:9` · proof: windows_notch_shell (seen A139), core every_key_is_off_until_chosen_and_takes_its_ctrl_or_its_win_combination, nothing_but_the_call_over_a_full_screen_by_default
+- [ ] A140 · A combination taken by another program is flagged "Already used by another program" in settings · `src/scorciatoia.rs:60` · differs: the Notch page also says when one of Beekeeper's own shortcuts has the combination · proof: windows_notch_shell (seen A140), vitest "warns about a shortcut that another program or Beekeeper has, and asks again after a change"
+- [ ] A141 · Panel key toggles, unhides a hidden notch, unpins when closing a pinned panel; notifications key opens on the list and, if pinned, closes only the list · `src/main.rs:299` · weak: no Esc or keyboard nav inside the panel · differs: Esc also closes a panel that a shortcut opened, unless it is kept open; no keyboard navigation inside the panel yet · proof: windows_notch_shell (seen A141)
+- [ ] A142 · Mic key mutes/unmutes from anywhere, games too; toast "No microphone", or on/off toast when mic alerts are off · `src/main.rs:713` · proof: windows_notch_shell (seen A142; CI has no microphone), core the_microphones_key_speaks_for_itself_only_where_no_live_alert_would
+- [ ] A143 · Tray icon drawn in code 32×32: dark glass capsule, cyan dot, 3 bars, lit rim; tooltip "right-click for options"; re-added after Explorer restarts or language change · `src/tray.rs:75` · differs: Beekeeper's own icon and the tooltip "Beekeeper"; English only, so nothing to redo on a language change · proof: windows_notch_shell (seen A143: removed, and back when the taskbar is made again)
+- [ ] A144 · Menu (tray, or right click anywhere on the notch): Update to X (if any), Settings…, Show/Hide, Keep open ✓, Restart, Quit · `src/tray.rs:233` · release UI state before TrackPopupMenu · differs: the tray keeps Beekeeper's own items and names the update "Update to X…"; its one notch entry reads "Hide notch" or "Show notch" · proof: windows_notch_shell (seen A144), core the_tray_names_the_version_that_waits
+- [ ] A145 · Tray left click unhides and toggles Keep open; header pin does the same; saved, toast "Kept open" / "Closes by itself" · `src/main.rs:2228` · differs: a left click opens Beekeeper and brings back a hidden notch; Keep open is in the tray menu and on the header pin, saved and said · proof: windows_notch_shell (seen A145)
+- [ ] A146 · Hide removes the windows until Show; Alt+F4 ignored; Quit also closes settings · `src/main.rs:2662` · differs: Show is also a left click on the tray icon or the panel's shortcut · proof: windows_notch_shell (seen A146)
+- [ ] A147 · Restart starts itself with --restart, retrying the single-instance mutex for 10 s · `src/tray.rs:51` · differs: Beekeeper lets go of its single instance before it starts again, so nothing to retry · proof: windows_notch_shell (seen A147)
+- [ ] A148 · Single instance (local mutex); launching again opens the running one's settings · `src/main.rs:2727` · differs: launching again shows Beekeeper's assistant; Settings is in the menus · proof: windows_notch_shell (seen A148)
+- [ ] A149 · Start with Windows: HKCU Run value with the quoted exe; off by default; the switch shows what the registry says · `src/config.rs:173` · proof: CI installed.txt "starts at sign-in", platform a_start_switched_off_in_windows_is_told_from_one_that_is_on, core a_start_switched_off_in_windows_stays_off_and_the_setting_says_so, vitest general "a toggle change sends exactly one minimal patch and shows the change at once"
+- [ ] A150 · config.json written tmp + fsync + rename with .prima backup; damaged file kept as .rotto and backup loaded; unknown values reset one by one; values clamped · `src/config.rs:50` · differs: settings.json with a settings.json.bak copy; a damaged file is kept aside as settings.json.corrupt-<time> · proof: platform a_damaged_settings_file_is_kept_aside_and_the_last_saved_one_is_read, core a_stored_file_is_read_as_the_app_reads_it, vitest settings "reads the notch’s values one by one, so that a bad one opens nothing and resets nothing else"
+- [ ] A151 · Defaults: floating pill, dark glass, hover, GPU+CPU+weather, no hotkeys but full-screen Ctrl+Alt+N, lyrics and screenshot-visible off, answering on, Codex off, alarms 85/90 · `src/state.rs:319` · trap: enum defaults say notch/clear; AppConfig wins · differs: AI agents (and so answering from the notch) are off until turned on · proof: glass the_settings_reach_the_glass, core nothing_but_the_call_over_a_full_screen_by_default, vitest "resets the notch only on a second press within 3.5 s", CI native-3-installed.png
+- [ ] A152 · Settings opens from header gear, tray/right-click menu, relaunch and the empty Home card (which lands on General, not Pill) · `src/main.rs:1833` · opens Beekeeper's web settings; deep-link the right page · differs: the notch's gear, menu and empty Home card open Settings > Notch; a second launch shows the assistant · proof: windows_notch_shell (seen A152)
+- [ ] A153 · Settings window: native 860×612, bg (21,23,31), dark caption, 204 px sidebar with 8 pages, rows 60, eased toggles, page slides in, 1 s refresh, on the notch's screen · `src/finestra.rs:1525` · differs: Beekeeper uses its own web settings page; its Notch page has the original's groups · proof: CI native-settings-notch.png, windows_notch_shell (notch-shell-settings.png)
+- [ ] A154 · Search: Ctrl+F or just type; ignores accents, every word must match, results are live rows; Esc clears, then closes · `src/finestra.rs:482` · differs: Beekeeper uses its own web settings page, with the same search on its Notch page · proof: vitest "finds rows by every word whatever the accents, and Esc clears the search, then closes", windows_notch_shell (seen A154)
+- [ ] A155 · Keyboard use: Tab/Shift+Tab, arrows, Enter/Space with focus ring, 72 px smooth wheel scroll · `src/finestra.rs:1372` · differs: Beekeeper uses its own web settings page (the browser's scrolling and focus ring) · proof: vitest "is worked with the keyboard: Tab, arrows and Space", windows_notch_shell (seen A155)
+- [ ] A156 · Welcome on first run: pill logo, "Welcome to LiquidNotch", cards Hover / Drag files / Right-click, language, autostart, weather, amount, "Get started" · `src/finestra.rs:1209` · differs: Beekeeper has its own onboarding and web settings page · proof: CI native-0-welcome.png
+- [ ] A157 · Option Language: Automatic / English / Italiano · `src/finestra.rs:203` · differs: Beekeeper's UI is English only; its voice takes English, Hindi and Hinglish · proof: vitest general "keeps the display language visible but fixed, and replays the welcome tour", core utterances_are_rewritten_as_the_app_rewrites_them, the_notch_is_asked_in_english_and_hindi
+- [ ] A158 · Option Start with Windows · `src/finestra.rs:207` · differs: Settings > General, Beekeeper's own page · proof: vitest general "a toggle change sends exactly one minimal patch and shows the change at once", CI installed.txt "starts at sign-in"
+- [ ] A159 · Option How much to show: Essential (Home, Controls, Media; no track, download, key, screenshot, greeting alerts; no clipboard, recap, copy text, shelf bubble), Everything, Custom · `src/state.rs:253` · differs: Beekeeper's web settings page; Custom keeps own picks · proof: vitest "shows as much as the level says, and brings back the choices that were custom", CI native-settings-notch.png
+- [ ] A160 · Option How it opens: Hover or Click only · `src/finestra.rs:230` · differs: Beekeeper's web settings page · proof: vitest "says how it opens, sets the units and the weather city, and shows the alarms in °F", CI native-settings-notch.png
+- [ ] A161 · Options shortcuts (None or 2 combos) for panel, notifications, copy text, microphone, agents; conflicts shown · `src/finestra.rs:232` · differs: Beekeeper's web settings page · proof: vitest "warns about a shortcut that another program or Beekeeper has, and asks again after a change", windows_notch_shell (seen A139 A140)
+- [ ] A162 · Options Clock 24/12 h, Temperatures °C/°F, weather city Choose/Change · `src/finestra.rs:254` · differs: Beekeeper's web settings page; the city is typed (empty: found from the IP address), and °C/°F is Beekeeper's units · proof: vitest "says how it opens, sets the units and the weather city, and shows the alarms in °F"
+- [ ] A163 · Options Appearance: Pill/Notch, Dark/Clear glass, pill and panel size 80–150% step 5 (panel previews 1.6 s), display Main/Second/Follow mouse, visible in screenshots · `src/finestra.rs:262` · differs: Beekeeper's web settings page; any screen by name, or follow the mouse · proof: vitest "saves each change alone, and greys out what another switch turns off", "offers this PC’s screens and saves the one picked by its id", windows_notch_shell (seen A163: a new panel size shows the panel)
+- [ ] A164 · Options Pill page: live preview; up to 4 of 12 items in order; while music plays Track or My picks; quotas Left/Used; agent in pill Automatic or one · `src/finestra.rs:277` · differs: Beekeeper's web settings page; an agent is pinned by clicking its card in the panel, and unpinned here · proof: vitest "draws the closed pill with what was picked, in °F with imperial units", "adds a pick at the end and takes one out, and offers no more once four are chosen", "saves the second slider, the song in the pill and the AI limits as the Rust app reads them", "unpins the agent in the pill, and lets Claude Code be answered from the notch or not"
+- [ ] A165 · Options bubbles: agents, finished agents (needs agents), timer, downloads, shelf, unread notifications · `src/finestra.rs:295` · differs: Beekeeper's web settings page · proof: vitest "saves each switch of the tabs, bubbles, alerts, agents, games and performance", CI native-settings-notch*.png
+- [ ] A166 · Options Panel page: tabs Home, Media, System, Timer, Shelf, Clipboard, AI agents; second slider Mic/Brightness; copy text; lyrics · `src/finestra.rs:317` · differs: Beekeeper's web settings page · proof: vitest "saves each switch of the tabs, bubbles, alerts, agents, games and performance", "saves the second slider, the song in the pill and the AI limits as the Rust app reads them"
+- [ ] A167 · Options Alerts: notification banners, duration; live activities + tracks, devices, downloads, mic & Caps Lock, privacy, screenshots, greeting; battery (laptops) · `src/finestra.rs:337` · differs: Beekeeper's web settings page; no battery alert on a PC without a battery · proof: vitest "saves each switch of the tabs, bubbles, alerts, agents, games and performance", "offers the battery’s alert and \"Automatic\" on a PC without a battery: false", "… on a laptop: true"
+- [ ] A168 · Options agents: T3 Code, quota almost reached, glow when it needs you, show what they ask, answer from notch, Codex too, terminal agent switches + Antigravity · `src/finestra.rs:362` · differs: Beekeeper's web settings page · proof: vitest "lists the agents only while AI agents are on, and connects and disconnects each", "unpins the agent in the pill, and lets Claude Code be answered from the notch or not", "saves each switch of the tabs, bubbles, alerts, agents, games and performance"
+- [ ] A169 · Options Games: hide in full screen, call by shortcut, call by mouse, game recap, GPU and CPU alarm steppers (off, 60–100 by 5) · `src/finestra.rs:402` · differs: Beekeeper's web settings page; says when the PC gives no temperature · proof: vitest "saves each switch of the tabs, bubbles, alerts, agents, games and performance", "saves each change alone, and greys out what another switch turns off", "says how it opens, sets the units and the weather city, and shows the alarms in °F"
+- [ ] A170 · Options Performance: Smooth/Power saver (Automatic on laptops), live glass, animations, its own live CPU % and MB · `src/finestra.rs:422` · differs: Beekeeper's web settings page · proof: platform what_it_uses_counts_this_program_and_those_it_runs (seen A170), vitest "shows what Beekeeper uses now, again every 2 s while it is shown", "saves each switch of the tabs, bubbles, alerts, agents, games and performance", windows_notch_shell (seen A170)
+- [ ] A171 · About page: version and update rows, daily update check switch, privacy line naming the sites, data folder, credits and licences · `src/finestra.rs:447` · differs: Beekeeper's own About and updater; keep the privacy line and licences · proof: vitest "says that the data stays here and which sites it goes online to", "gives the licences of what the notch is made from, and whose the names of AI agents are", "opens the repository and the issue form, and copies the data folder"
+- [ ] A172 · Reset everything needs a second press within 3.5 s ("Sure?"); keeps autostart · `src/finestra.rs:1334` · differs: resets Settings > Notch only (units, city and starting with Windows stay) · proof: vitest "resets the notch only on a second press within 3.5 s"
+- [ ] A173 · Self-update: daily GitHub check, download checked by size and SHA-256 from the same server, swap exe, relaunch, roll back if not alive in 45 s · `src/aggiorna.rs:390` · differs: Beekeeper uses its own updater (an installer checked against the SHA-256 that GitHub lists, every 6 h or when asked; you choose when to restart; "Update to X…" in the tray) · proof: core a_newer_installer_of_this_app_is_taken_and_nothing_else, an_installer_that_cannot_be_checked_or_comes_from_elsewhere_is_not_taken, the_tray_names_the_version_that_waits, update_news_waits_for_do_not_disturb_and_a_full_screen_to_end
+- [ ] A174 · UI in English and Italian (Italian strings are keys); Automatic = Italian if Windows UI language is Italian, else English; decimal comma, app names and dates follow · `src/lingua.rs:19` · Beekeeper adds Hindi (B2) · differs: the UI is English only; voice takes Hindi and Hinglish · proof: vitest general "keeps the display language visible but fixed, and replays the welcome tour", core utterances_are_rewritten_as_the_app_rewrites_them, the_notch_is_asked_in_english_and_hindi
 <!-- rows-a -->
 
 ## tools: Home, Controls, Media, System, Programs, Timer, Downloads, weather, AI limits
@@ -326,213 +326,213 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 
 ## tools2: window, glass, shader, backdrop, pill, bubbles, panel, motion, screens, voice
 
-Ticked rows were seen on the Windows CI: `749b59b`, `35321fd`, `7439c34` and `9f0661e`, in `notch.txt` (by id), the
-unit and pixel tests and the pictures `notch-*.png`.
+Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit or pixel test, or a picture
+`notch-*.png`, all seen on the Windows CI (latest `d30bfa7`). Open rows wait for theirs.
 
-- [x] G1 · Two windows: an invisible input window (layered, alpha 1/255, topmost, tool, no-activate, popup) gets mouse and keys; a second window only draws · `src/main.rs:2759`
-- [x] G2 · Glass window: layered, WS_EX_TRANSPARENT (click-through), topmost, tool, no-activate; its pixels come only from UpdateLayeredWindow · `src/main.rs:2785`
-- [x] G3 · Canvas 688x300 DIP (room for 2 bubbles a side, shadow, overshoot), centred at the monitor's top edge (rcMonitor, not work area); ceil(688s) x ceil(300s) px · `src/theme.rs:6`
-- [x] G4 · Each frame is read back to a DIB and shown with UpdateLayeredWindowIndirect (ULW_ALPHA), on purpose: NVIDIA can cap background swapchains and DComp at 30 fps · `src/gpu.rs:355`
-- [x] G5 · Only rows down to shape bottom+34 DIP are shaded (scissor), copied and marked dirty (the max of this and last frame's rows) · `src/gpu.rs:306`
-- [x] G6 · Input window takes the TARGET shape, not the animating one: pad 10 DIP open, 1 closed, plus bubbles when closed; region square on top, rounded below (min(h,60s)) · `src/renderer.rs:747`
-- [x] G7 · Input window moves only when that rect changes (SetWindowRgn, SetWindowPos topmost); both windows are re-put topmost every 180 ms · `src/main.rs:1004`
-- [x] G8 · Never takes focus; keyboard only while typing in the timer field (then gives it back) or when summoned over a game; Alt+F4 (WM_CLOSE) ignored · `src/main.rs:2355`
-- [x] G9 · Hit zones are rebuilt by each drawn frame, last pushed wins; rectangles, except the timer ring = outer 26 DIP annulus only · `src/renderer.rs:24`
-- [x] G10 · Per-Monitor-V2 DPI; render DPI = max(monitor DPI,96) x max(pill%,panel%)/100; textures and caches rebuilt when it changes · `src/renderer.rs:163`
-- [x] G11 · Mouse px map back through the zoom about the top centre (input area uses the target state's zoom), so hits match at every size · `src/renderer.rs:234`
-- [x] G12 · Screen setting: primary (default), one monitor by stable device path (primary if unplugged) or follow the mouse; list is primary first, then left to right · `src/schermi.rs:79`
-- [x] G13 · Follow mouse: moves after 3 ticks (~540 ms) on another monitor, at once at its top centre (8 DIP high, ±180, DPI-scaled); only while collapsed and closed · `src/main.rs:2475`
-- [x] G14 · Display change, DPI change or screen switch: recentre and resize, reset capture exclusion, restart capture, redraw · `src/main.rs:1367`
-- [x] G15 · Spring time steps are rounded to whole refresh periods of the notch's monitor (30..500 Hz), so motion is even at 60 and 360 Hz · `src/animation.rs:64`
-- [x] G16 · Lost GPU device (driver update, TDR) or DPI change rebuilds D3D/D2D, drops bitmap caches and rebinds the window · `src/renderer.rs:256`
-- [x] G17 · A fullscreen window on the notch's monitor hides it (covers rcMonitor; desktop, taskbar, Alt-Tab, maximized titled windows excluded); setting, on by default · `src/main.rs:575`
+- [x] G1 · Two windows: an invisible input window (layered, alpha 1/255, topmost, tool, no-activate, popup) gets mouse and keys; a second window only draws · `src/main.rs:2759` · proof: G1 G2
+- [x] G2 · Glass window: layered, WS_EX_TRANSPARENT (click-through), topmost, tool, no-activate; its pixels come only from UpdateLayeredWindow · `src/main.rs:2785` · proof: G1 G2
+- [x] G3 · Canvas 688x300 DIP (room for 2 bubbles a side, shadow, overshoot), centred at the monitor's top edge (rcMonitor, not work area); ceil(688s) x ceil(300s) px · `src/theme.rs:6` · proof: G3
+- [ ] G4 · Each frame is read back to a DIB and shown with UpdateLayeredWindowIndirect (ULW_ALPHA), on purpose: NVIDIA can cap background swapchains and DComp at 30 fps · `src/gpu.rs:355`
+- [x] G5 · Only rows down to shape bottom+34 DIP are shaded (scissor), copied and marked dirty (the max of this and last frame's rows) · `src/gpu.rs:306` · proof: G5
+- [x] G6 · Input window takes the TARGET shape, not the animating one: pad 10 DIP open, 1 closed, plus bubbles when closed; region square on top, rounded below (min(h,60s)) · `src/renderer.rs:747` · proof: G6
+- [x] G7 · Input window moves only when that rect changes (SetWindowRgn, SetWindowPos topmost); both windows are re-put topmost every 180 ms · `src/main.rs:1004` · proof: G7
+- [x] G8 · Never takes focus; keyboard only while typing in the timer field (then gives it back) or when summoned over a game; Alt+F4 (WM_CLOSE) ignored · `src/main.rs:2355` · proof: G8
+- [x] G9 · Hit zones are rebuilt by each drawn frame, last pushed wins; rectangles, except the timer ring = outer 26 DIP annulus only · `src/renderer.rs:24` · proof: the_timer_ring_takes_the_mouse_on_its_band_only, G170
+- [x] G10 · Per-Monitor-V2 DPI; render DPI = max(monitor DPI,96) x max(pill%,panel%)/100; textures and caches rebuilt when it changes · `src/renderer.rs:163` · proof: G10 G11, G16
+- [x] G11 · Mouse px map back through the zoom about the top centre (input area uses the target state's zoom), so hits match at every size · `src/renderer.rs:234` · proof: G10 G11
+- [x] G12 · Screen setting: primary (default), one monitor by stable device path (primary if unplugged) or follow the mouse; list is primary first, then left to right · `src/schermi.rs:79` · proof: sceglie_lo_schermo
+- [x] G13 · Follow mouse: moves after 3 ticks (~540 ms) on another monitor, at once at its top centre (8 DIP high, ±180, DPI-scaled); only while collapsed and closed · `src/main.rs:2475` · proof: it_follows_the_pointer_after_three_looks_or_at_once_at_the_top, il_bordo_in_alto_chiama_il_notch
+- [x] G14 · Display change, DPI change or screen switch: recentre and resize, reset capture exclusion, restart capture, redraw · `src/main.rs:1367` · proof: G14
+- [x] G15 · Spring time steps are rounded to whole refresh periods of the notch's monitor (30..500 Hz), so motion is even at 60 and 360 Hz · `src/animation.rs:64` · proof: ogni_monitor_si_muove_uguale
+- [x] G16 · Lost GPU device (driver update, TDR) or DPI change rebuilds D3D/D2D, drops bitmap caches and rebinds the window · `src/renderer.rs:256` · proof: G16
+- [x] G17 · A fullscreen window on the notch's monitor hides it (covers rcMonitor; desktop, taskbar, Alt-Tab, maximized titled windows excluded); setting, on by default · `src/main.rs:575` · proof: G17
 - [ ] G18 · Fullscreen hides it at once; alerts that matter and summons slide it down from 64 DIP above (.42/.84), and it slides back up (.30/1.0) before hiding again · `src/main.rs:115`
-- [x] G19 · Summon over non-game fullscreen: visible pointer, no button held, y < top+3 within ±180 DIP for 3 ticks; leaves after 4 idle ticks (~720 ms) or Esc · `src/schermi.rs:149`
+- [x] G19 · Summon over non-game fullscreen: visible pointer, no button held, y < top+3 within ±180 DIP for 3 ticks; leaves after 4 idle ticks (~720 ms) or Esc · `src/schermi.rs:149` · proof: G19
 - [ ] G20 · Summon by hotkey (Ctrl+Alt+N by default, only while fullscreen) or Win key then move onto it; a game holding the mouse loses focus until it closes · `src/main.rs:299`
-- [x] G21 · Over a game it is click-through (input window not shown), over a video clickable; in games the live capture is off · `src/main.rs:2621`
-- [x] G22 · Hide/show drops capture exclusion before SW_HIDE and re-applies it after showing (avoids the Windows 11 DWM black-box bug) · `src/main.rs:616`
-- [x] G23 · Tray icon drawn in code (32x32 glass capsule 26x14.4, cyan rim, dot and 3 bars); left click unhides and toggles Keep open · `src/tray.rs:80` · differs: Beekeeper's own tray icon, whose click opens the assistant; Keep open and Hide are on the notch's menu and pin
-- [x] G24 · Right-click on the notch or tray opens the menu (update, settings, hide/show, keep open, restart, quit); launching the app again opens Settings · `src/main.rs:2224` · differs: the notch's menu is Settings, Keep open, Hide, Restart, Quit; the tray is Beekeeper's own (updates there); launching again shows Beekeeper
-- [x] G25 · One fullscreen-triangle pixel shader composites shadow, glows, backdrop, tint, content, rim and stickers into premultiplied BGRA; ps_5_0, compiled at run time · `src/vetro.hlsl:113`
+- [x] G21 · Over a game it is click-through (input window not shown), over a video clickable; in games the live capture is off · `src/main.rs:2621` · proof: G21
+- [x] G22 · Hide/show drops capture exclusion before SW_HIDE and re-applies it after showing (avoids the Windows 11 DWM black-box bug) · `src/main.rs:616` · proof: G22
+- [ ] G23 · Tray icon drawn in code (32x32 glass capsule 26x14.4, cyan rim, dot and 3 bars); left click unhides and toggles Keep open · `src/tray.rs:80` · differs: Beekeeper's own tray icon, whose click opens the assistant; Keep open and Hide are on the notch's menu and pin
+- [ ] G24 · Right-click on the notch or tray opens the menu (update, settings, hide/show, keep open, restart, quit); launching the app again opens Settings · `src/main.rs:2224` · differs: the notch's menu is Settings, Keep open, Hide, Restart, Quit; the tray is Beekeeper's own (updates there); launching again shows Beekeeper
+- [x] G25 · One fullscreen-triangle pixel shader composites shadow, glows, backdrop, tint, content, rim and stickers into premultiplied BGRA; ps_5_0, compiled at run time · `src/vetro.hlsl:113` · proof: the_shader_lights_bends_and_dithers_the_glass
 - [ ] G26 · Shader inputs: t0/t1 soft/sharp backdrop, t2/t3 previous pair, t4 panel, t5 outgoing tab, t6 pill content; linear clamp; cbuffer mirrored in gpu.rs Uniformi · `src/vetro.hlsl:3`
-- [x] G27 · Pixel to design units: p = SV_Position/scale + (shiftX,0); every shader length below is in these DIP · `src/vetro.hlsl:114`
-- [x] G28 · Body = rounded-rect SDF, continuous-curvature corners: n = lerp(2, 2.7, sat((min half - r)/30)); capsules stay circular, big panels get squircles · `src/vetro.hlsl:47`
-- [x] G29 · Liquid merge = IQ polynomial smooth min: h = max(k-abs(a-b),0)/k, min(a,b) - h*h*k/4; bubbles (circles) merge into the body with it · `src/vetro.hlsl:40`
-- [x] G30 · Attached style: body extends 60 DIP above the screen and is smooth-min'ed with the line y=0 (k = ear_r*1.7), making the concave ears · `src/vetro.hlsl:82`
-- [x] G31 · Floating drop neck: capsule y=-20 to top+4, radius 20-30t^0.7, k 15; merges with the screen edge only within ~36 DIP and retracts before vanishing · `src/vetro.hlsl:74`
-- [x] G32 · Music bulges the bottom edge: d -= amp*sum(band_i*exp(-((x-(i-2)*.42)*3.1)^2))*sat(y/halfH)^2, x = dx/halfW; amp = onda*1.5*(1-expand) · `src/vetro.hlsl:56`
-- [x] G33 · Edge antialias: coverage = sat(.5 - d*scale), one physical pixel · `src/vetro.hlsl:135`
-- [x] G34 · Shadow: ambient sat(1-d6/24)^3*.42 (d6 = SDF shifted 6 down) + contact sat(1-d/5)^2*.16; strength 1.0 smoked, .85 crystal; colour (0,0,.012) · `src/vetro.hlsl:137`
-- [x] G35 · Accent halo outside: exp(-d/6.5)*s*sat(.5+.7(y-cy)/halfH)*(.25+band), gone by 26 DIP, alpha x.75; s = max(onda*(.34-.2expand), 1.1*arrival) · `src/vetro.hlsl:143`
-- [x] G36 · Amber waiting glow outside: (.62e^(-d/3.2)+.38e^(-d/9))*sat(1-d/26)*.8, only within 26 DIP of pill and bubbles (not along the screen edge) · `src/vetro.hlsl:149`
-- [x] G37 · Bubble icons and badges are stickers: content within bubble radius+7 is drawn above the glass, unclipped and unrefracted · `src/vetro.hlsl:157`
-- [x] G38 · Edge normal = SDF central differences (e=.8); lens depth max(min(20, .92halfH), 6); pend = 1-sat(inside/lens); curve = 1-sqrt(1-pend^2) · `src/vetro.hlsl:167`
-- [x] G39 · Edge lens with dispersion: pull = n*curve*26; R,G,B sample at .94/1.04/1.16 pull (+ripple x1.6/1.8/2.0), mixing to the sharp image by .8pend · `src/vetro.hlsl:177`
-- [x] G40 · Backdrop pairs crossfade while fade < .995; with no live backdrop the glass is flat (.13,.12,.20) · `src/vetro.hlsl:89`
-- [x] G41 · Grade: saturation x1.28 about luma (.299,.587,.114); bright = sat((average luma - .44)/.40) · `src/vetro.hlsl:189`
-- [x] G42 · Smoked: c*.90+.035 mixed to (.050,.045,.085) by .46+.16bright. Crystal: c*.96+.065 to (.075,.085,.15) by .20+.40bright. Amount x(1-.45pend): clearer rim · `src/vetro.hlsl:192`
-- [x] G43 · Album-colour lobes (if art): centres (-.55+.05cos.45T,-.30), (.45+.05sin.35T,.55) x half size, radii (.85,1.5), (.8,1.4); a*exp(-1.7r2), a=.14+.16expand (2nd x.9) · `src/vetro.hlsl:197`
-- [x] G44 · Lobe colours = mean of the album art's top-left and bottom-right quadrants (every 4th pixel) · `src/renderer.rs:523`
-- [x] G45 · Top light: +.05(1-u)^2 then x(1-.07u); u = 0 at the top edge (screen line when attached) to 1 at the bottom · `src/vetro.hlsl:204`
-- [x] G46 · Cursor light inside the glass: +.055*exp(-dist2/5200) at the spring-followed pointer · `src/vetro.hlsl:211`
-- [x] G47 · Click ripples (4 slots): front (1-(1-t)^2.2)*190, x=(r-front)/15, w=exp(-x2)(1-t)^1.5*force*smoothstep(0,.08,t), s=sin((r-front)*.24+1.2) · `src/vetro.hlsl:117`
-- [x] G48 · Ripples refract the backdrop by s*w*6.5 DIP (content by a tenth of it) and brighten the crest by .085 · `src/vetro.hlsl:129`
-- [x] G49 · Text/icons are textures composited inside the shader (after tint and lobes, before rim), so the liquid silhouette clips them while it morphs · `src/vetro.hlsl:216`
-- [x] G50 · Content blur: 1 sample below radius .35, else centre .16 + 12 golden-angle (2.39996) taps of .07 at sqrt((i+.7)/12)*radius · `src/vetro.hlsl:99`
-- [x] G51 · Rim 1.6 physical px, strength .13 + .62*sat(dot(n,(-.50,-.86)))^1.7 (top-left) + .40*sat(dot(n,(.55,.83)))^2.4 (bottom-right) · `src/vetro.hlsl:246`
-- [x] G52 · Rim colour lerp(white, accent, .18+.20*bottom light); soft inner glow exp(-inside/2.8)*(.15 top + .10 bottom) · `src/vetro.hlsl:250`
-- [x] G53 · Iridescence 3.4 DIP inside the edge: (.5+.5cos(2pi((0,.33,.67)+dot(n,(.55,.35))+.12)))*exp(-abs(inside-3.4)/1.7)*.05 · `src/vetro.hlsl:253`
-- [x] G54 · Cursor rim light: exp(-dist2/6400)*(.55 line + .16exp(-inside/3.2)), colour lerp(white, accent, .35) · `src/vetro.hlsl:255`
-- [x] G55 · Waiting light on the rim: line mixed to amber by .85, plus inner amber exp(-inside/4.5)*.26 · `src/vetro.hlsl:259`
-- [x] G56 · Dither ±.5/255 with interleaved gradient noise frac(52.9829189*frac(dot(p,(.06711056,.00583715)))) against banding · `src/vetro.hlsl:87`
-- [x] G57 · Live-glass worker thread: DXGI Desktop Duplication of the output under the canvas centre, own D3D11 device; region = canvas in px, clamped 16..4096 x 16..2048 · `src/backdrop.rs:446`
-- [x] G58 · Glass window is excluded from capture: SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE 0x11), so it never sees itself · `src/backdrop.rs:131`
-- [x] G59 · Sharp layer = half-res box average (edge lens). Soft = quarter-res box + 3 box blurs (sigma 16 physical px: width 9), saturation 1.35, mean luma kept · `src/backdrop.rs:260`
-- [x] G60 · Works only when dirty or move rects touch the region; a 64-bit pixel hash skips re-blurring unchanged content (e.g. only the notch moved) · `src/backdrop.rs:660`
-- [x] G61 · Rate cap 16 ms while open or moving, 33 ms closed and still, doubled in power saver · `src/backdrop.rs:45`
-- [x] G62 · Closed and still: only rows to (input bottom+48)*scale (+16, step 8) are re-blurred and merged into the last frame; the saved copy is reused on opening · `src/backdrop.rs:169`
-- [x] G63 · Identical frames are not published; a new frame wakes the UI thread · `src/backdrop.rs:889`
-- [x] G64 · GPU keeps current + previous backdrop (oldest rewritten in place); a new one crossfades over 50 ms, only while the panel is open · `src/animation.rs:1143`
-- [x] G65 · GDI BitBlt fallback: duplication unavailable (retry 1.2 s), HDR/non-BGRA8, rotated monitor, or no first frame after 2 timeouts of 100 ms · `src/backdrop.rs:536` · seen: the screen copy stands in (test); the CI has no HDR or rotated screen
+- [x] G27 · Pixel to design units: p = SV_Position/scale + (shiftX,0); every shader length below is in these DIP · `src/vetro.hlsl:114` · proof: G71, G77
+- [x] G28 · Body = rounded-rect SDF, continuous-curvature corners: n = lerp(2, 2.7, sat((min half - r)/30)); capsules stay circular, big panels get squircles · `src/vetro.hlsl:47` · proof: notch-glass.png
+- [x] G29 · Liquid merge = IQ polynomial smooth min: h = max(k-abs(a-b),0)/k, min(a,b) - h*h*k/4; bubbles (circles) merge into the body with it · `src/vetro.hlsl:40` · proof: notch-motion.png
+- [x] G30 · Attached style: body extends 60 DIP above the screen and is smooth-min'ed with the line y=0 (k = ear_r*1.7), making the concave ears · `src/vetro.hlsl:82` · proof: notch-pill.png
+- [ ] G31 · Floating drop neck: capsule y=-20 to top+4, radius 20-30t^0.7, k 15; merges with the screen edge only within ~36 DIP and retracts before vanishing · `src/vetro.hlsl:74`
+- [x] G32 · Music bulges the bottom edge: d -= amp*sum(band_i*exp(-((x-(i-2)*.42)*3.1)^2))*sat(y/halfH)^2, x = dx/halfW; amp = onda*1.5*(1-expand) · `src/vetro.hlsl:56` · proof: G32
+- [x] G33 · Edge antialias: coverage = sat(.5 - d*scale), one physical pixel · `src/vetro.hlsl:135` · proof: notch-glass.png
+- [x] G34 · Shadow: ambient sat(1-d6/24)^3*.42 (d6 = SDF shifted 6 down) + contact sat(1-d/5)^2*.16; strength 1.0 smoked, .85 crystal; colour (0,0,.012) · `src/vetro.hlsl:137` · proof: notch-glass.png
+- [x] G35 · Accent halo outside: exp(-d/6.5)*s*sat(.5+.7(y-cy)/halfH)*(.25+band), gone by 26 DIP, alpha x.75; s = max(onda*(.34-.2expand), 1.1*arrival) · `src/vetro.hlsl:143` · proof: G151, notch-states.png
+- [x] G36 · Amber waiting glow outside: (.62e^(-d/3.2)+.38e^(-d/9))*sat(1-d/26)*.8, only within 26 DIP of pill and bubbles (not along the screen edge) · `src/vetro.hlsl:149` · proof: G159
+- [x] G37 · Bubble icons and badges are stickers: content within bubble radius+7 is drawn above the glass, unclipped and unrefracted · `src/vetro.hlsl:157` · proof: notch-bubbles.png
+- [x] G38 · Edge normal = SDF central differences (e=.8); lens depth max(min(20, .92halfH), 6); pend = 1-sat(inside/lens); curve = 1-sqrt(1-pend^2) · `src/vetro.hlsl:167` · proof: G38 G39
+- [x] G39 · Edge lens with dispersion: pull = n*curve*26; R,G,B sample at .94/1.04/1.16 pull (+ripple x1.6/1.8/2.0), mixing to the sharp image by .8pend · `src/vetro.hlsl:177` · proof: G38 G39
+- [x] G40 · Backdrop pairs crossfade while fade < .995; with no live backdrop the glass is flat (.13,.12,.20) · `src/vetro.hlsl:89` · proof: G40
+- [x] G41 · Grade: saturation x1.28 about luma (.299,.587,.114); bright = sat((average luma - .44)/.40) · `src/vetro.hlsl:189` · proof: G41 G42
+- [x] G42 · Smoked: c*.90+.035 mixed to (.050,.045,.085) by .46+.16bright. Crystal: c*.96+.065 to (.075,.085,.15) by .20+.40bright. Amount x(1-.45pend): clearer rim · `src/vetro.hlsl:192` · proof: G42 G76, G41 G42
+- [ ] G43 · Album-colour lobes (if art): centres (-.55+.05cos.45T,-.30), (.45+.05sin.35T,.55) x half size, radii (.85,1.5), (.8,1.4); a*exp(-1.7r2), a=.14+.16expand (2nd x.9) · `src/vetro.hlsl:197`
+- [ ] G44 · Lobe colours = mean of the album art's top-left and bottom-right quadrants (every 4th pixel) · `src/renderer.rs:523`
+- [x] G45 · Top light: +.05(1-u)^2 then x(1-.07u); u = 0 at the top edge (screen line when attached) to 1 at the bottom · `src/vetro.hlsl:204` · proof: G45
+- [x] G46 · Cursor light inside the glass: +.055*exp(-dist2/5200) at the spring-followed pointer · `src/vetro.hlsl:211` · proof: G46
+- [x] G47 · Click ripples (4 slots): front (1-(1-t)^2.2)*190, x=(r-front)/15, w=exp(-x2)(1-t)^1.5*force*smoothstep(0,.08,t), s=sin((r-front)*.24+1.2) · `src/vetro.hlsl:117` · proof: G164 G47, le_piccole_cose_durano_quanto_nell_originale
+- [x] G48 · Ripples refract the backdrop by s*w*6.5 DIP (content by a tenth of it) and brighten the crest by .085 · `src/vetro.hlsl:129` · proof: G48
+- [ ] G49 · Text/icons are textures composited inside the shader (after tint and lobes, before rim), so the liquid silhouette clips them while it morphs · `src/vetro.hlsl:216`
+- [x] G50 · Content blur: 1 sample below radius .35, else centre .16 + 12 golden-angle (2.39996) taps of .07 at sqrt((i+.7)/12)*radius · `src/vetro.hlsl:99` · proof: notch-motion2.png
+- [x] G51 · Rim 1.6 physical px, strength .13 + .62*sat(dot(n,(-.50,-.86)))^1.7 (top-left) + .40*sat(dot(n,(.55,.83)))^2.4 (bottom-right) · `src/vetro.hlsl:246` · proof: notch-glass.png
+- [x] G52 · Rim colour lerp(white, accent, .18+.20*bottom light); soft inner glow exp(-inside/2.8)*(.15 top + .10 bottom) · `src/vetro.hlsl:250` · proof: notch-glass.png
+- [x] G53 · Iridescence 3.4 DIP inside the edge: (.5+.5cos(2pi((0,.33,.67)+dot(n,(.55,.35))+.12)))*exp(-abs(inside-3.4)/1.7)*.05 · `src/vetro.hlsl:253` · proof: G53
+- [x] G54 · Cursor rim light: exp(-dist2/6400)*(.55 line + .16exp(-inside/3.2)), colour lerp(white, accent, .35) · `src/vetro.hlsl:255` · proof: G54
+- [x] G55 · Waiting light on the rim: line mixed to amber by .85, plus inner amber exp(-inside/4.5)*.26 · `src/vetro.hlsl:259` · proof: G159, notch-states.png
+- [x] G56 · Dither ±.5/255 with interleaved gradient noise frac(52.9829189*frac(dot(p,(.06711056,.00583715)))) against banding · `src/vetro.hlsl:87` · proof: G56
+- [x] G57 · Live-glass worker thread: DXGI Desktop Duplication of the output under the canvas centre, own D3D11 device; region = canvas in px, clamped 16..4096 x 16..2048 · `src/backdrop.rs:446` · proof: G57 G59
+- [x] G58 · Glass window is excluded from capture: SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE 0x11), so it never sees itself · `src/backdrop.rs:131` · proof: G58
+- [x] G59 · Sharp layer = half-res box average (edge lens). Soft = quarter-res box + 3 box blurs (sigma 16 physical px: width 9), saturation 1.35, mean luma kept · `src/backdrop.rs:260` · proof: G57 G59, blur_spreads_a_bright_stripe
+- [ ] G60 · Works only when dirty or move rects touch the region; a 64-bit pixel hash skips re-blurring unchanged content (e.g. only the notch moved) · `src/backdrop.rs:660`
+- [x] G61 · Rate cap 16 ms while open or moving, 33 ms closed and still, doubled in power saver · `src/backdrop.rs:45` · proof: it_looks_less_often_when_closed_and_when_saving
+- [x] G62 · Closed and still: only rows to (input bottom+48)*scale (+16, step 8) are re-blurred and merged into the last frame; the saved copy is reused on opening · `src/backdrop.rs:169` · proof: da_chiusi_si_rifa_solo_la_parte_in_vista
+- [x] G63 · Identical frames are not published; a new frame wakes the UI thread · `src/backdrop.rs:889` · proof: the_same_picture_again_is_not_published, G57 G59
+- [x] G64 · GPU keeps current + previous backdrop (oldest rewritten in place); a new one crossfades over 50 ms, only while the panel is open · `src/animation.rs:1143` · proof: G40 G64, a_new_live_picture_crossfades_in_50_ms_only_while_the_panel_is_open
+- [x] G65 · GDI BitBlt fallback: duplication unavailable (retry 1.2 s), HDR/non-BGRA8, rotated monitor, or no first frame after 2 timeouts of 100 ms · `src/backdrop.rs:536` · seen: the screen copy stands in (test); the CI has no HDR or rotated screen · proof: a_plain_screen_copy_can_stand_in_for_the_duplication
 - [h] G66 · DWM black-box bug (our rect pure black, 2 px ring around it not): reset affinity, at most every 1.2 s, 4 tries, from the 2nd also hide/show · `src/backdrop.rs:181` · check: after playing a full screen game, the notch shows no black box
-- [x] G67 · With "visible in screenshots" on, the notch area in the capture becomes a gradient of its surroundings (30 DIP margin), so glass never shows itself · `src/backdrop.rs:63`
-- [x] G68 · Capture off when hidden, "live glass" off or in a game (flat glass); the idle worker blocks, zero CPU · `src/main.rs:1029`
-- [x] G69 · Backdrop UVs follow window position (incl. the fullscreen slide) and zoom, so refraction stays registered with the desktop · `src/renderer.rs:600`
-- [x] G70 · Resting sizes (DIP): idle pill 36 high, width fits content 120..512; media pill 392x44 (+84 while a lyric shows); volume/toast 300x42; banner 408x74; panel 552x238 · `src/theme.rs:10`
-- [x] G71 · Body clamped to 120..676 wide and 24..278 high; bottom radius at least 8 · `src/renderer.rs:609`
-- [x] G72 · Live-alert size from text length: one-liners 38 high, 74+7.4n wide (170..280); others 54 high, 92+7.4n (+34 track, +16 screenshot) in 236..372 · `src/eventi.rs:214`
-- [x] G73 · Waiting rows open under the intact pill: 34 each, 4 max plus "others", 216 total; width 236..440, or 340..520 with a request card · `src/animation.rs:851`
-- [x] G74 · Floating style (default): top gap 7, no ears, radius h/2 (capsule) closed, 28 with banner or rows, 36 open · `src/animation.rs:1383`
-- [x] G75 · Attached style: top 0, ears 11.5 / 14.5 banner / 16.5 open; bottom radius 15 / 24 banner or rows / 34 open · `src/animation.rs:1366`
-- [x] G76 · Themes smoked and crystal; defaults are floating pill + smoked (enum defaults say attached + crystal: config defaults win) · `src/state.rs:319`
-- [x] G77 · Pill and panel sizes are independent, 80..150% step 5; the whole drawing zooms about the top centre, blending pill to panel size with expand · `src/renderer.rs:581` · differs: 70..160%, as the settings offer
-- [x] G78 · Changing panel size in settings previews the open panel for 1.6 s · `src/main.rs:2473`
-- [x] G79 · While opening, panel content scales with the glass: clamp(w/552, .5, 1.03) about the top centre · `src/renderer.rs:664`
-- [x] G80 · Idle pill: side margin 17, clock 15 semibold, 1x15 divider (white .22), items spaced 11; clock centred alone when there is nothing else · `src/pannelli.rs:292`
-- [x] G81 · Up to 4 of 12 items, user order (GPU/CPU temp and load, RAM, VRAM, GPU W, network, weather, date, AI agents, battery); default GPU, CPU, weather · `src/voci.rs:251`
-- [x] G82 · Item type: label 10.15 alpha .62, value 14.5 semibold .97, gap 4; icons in 1.12x box; network arrows .62; small labels .6 lower to share the baseline · `src/voci.rs:123`
-- [x] G83 · Smart items: no city shows RAM instead of weather; no CPU temp shows load once; a temp+load pair shares one label; empty items leave no gap · `src/voci.rs:251`
-- [x] G84 · Agent item: 23 DIP double ring (radii .445w/.27w, stroke .105w; session outside, week inside), quota ramp in segments, number tinted from 80% used · `src/voci.rs:200`
-- [x] G85 · Pill width fits its text: trailing non-ring items dropped past 512; re-measured only when the text changes · `src/voci.rs:337`
-- [x] G86 · Music pill: art clamp(h-14,18,34), corner .27 of side, 8 from left; title 12.5 semibold; artist 11, or the lyric line in the accent colour · `src/pannelli.rs:250`
-- [x] G87 · Music pill right side: clock plus the items that fit in 108 DIP at .76 scale (clock 13 above them, else 14 alone); EQ 18 high at the edge · `src/pannelli.rs:256`
-- [x] G88 · "My picks" mode keeps the normal pill while music plays and appends a 15 DIP EQ · `src/pannelli.rs:307`
-- [x] G89 · EQ: 5 bars 2.8 wide, gap 2.4, bands drawn in order 2,0,4,1,3, height max(level*H, 2.8), H 15/18/20/26 by place, lifted accent colour · `src/pannelli.rs:197`
-- [x] G90 · Privacy dots after the items: mic orange, camera green, r 3.2 with r 5.6 halo (.22), spring pop .34/.6 · `src/pannelli.rs:348`
-- [x] G91 · Pointer over the closed pill: grows +12x+4 and leans toward it (offset*.035, max 5; spring .5/.7); not while bubbles are out · `src/animation.rs:1336`
-- [x] G92 · Rolling digits: only changed chars move min(.95size,13), up if rising, down if falling; old fades 1-2.1p, new 1.7p-.5; spring .42/.78; slot widths glide · `src/pannelli.rs:166`
-- [x] G93 · Volume/brightness HUD: speaker-level or sun icon 18 at 24; track from 44 to w-56, 8 high, white .18 + white fill; percent 12.5 at right · `src/pannelli.rs:495`
-- [x] G94 · Toast HUD: green check-circle + 12.5 text. Timer done: timer icon pulsing 1+.06sin(3.2 phase), "`<name>` time's up" in 13 · `src/pannelli.rs:550`
-- [x] G95 · Banner: app icon 42 pops; title 13.5 then wrapped body 12.5 slide in 14 from the right, 70 ms apart; time 11; x on hover; repeat badge r 8.5 · `src/pannelli.rs:505`
+- [x] G67 · With "visible in screenshots" on, the notch area in the capture becomes a gradient of its surroundings (30 DIP margin), so glass never shows itself · `src/backdrop.rs:63` · proof: il_vetro_non_mostra_se_stesso
+- [x] G68 · Capture off when hidden, "live glass" off or in a game (flat glass); the idle worker blocks, zero CPU · `src/main.rs:1029` · proof: G40 G68
+- [x] G69 · Backdrop UVs follow window position (incl. the fullscreen slide) and zoom, so refraction stays registered with the desktop · `src/renderer.rs:600` · proof: G69
+- [x] G70 · Resting sizes (DIP): idle pill 36 high, width fits content 120..512; media pill 392x44 (+84 while a lyric shows); volume/toast 300x42; banner 408x74; panel 552x238 · `src/theme.rs:10` · proof: la_forma_di_ogni_stato_e_quella_dell_originale
+- [x] G71 · Body clamped to 120..676 wide and 24..278 high; bottom radius at least 8 · `src/renderer.rs:609` · proof: G71
+- [x] G72 · Live-alert size from text length: one-liners 38 high, 74+7.4n wide (170..280); others 54 high, 92+7.4n (+34 track, +16 screenshot) in 236..372 · `src/eventi.rs:214` · proof: un_avviso_e_grande_quanto_il_suo_testo
+- [x] G73 · Waiting rows open under the intact pill: 34 each, 4 max plus "others", 216 total; width 236..440, or 340..520 with a request card · `src/animation.rs:851` · proof: ogni_agente_che_aspetta_ha_la_sua_riga, le_richieste_ci_stanno_sempre_nel_vetro
+- [x] G74 · Floating style (default): top gap 7, no ears, radius h/2 (capsule) closed, 28 with banner or rows, 36 open · `src/animation.rs:1383` · proof: la_forma_di_ogni_stato_e_quella_dell_originale
+- [x] G75 · Attached style: top 0, ears 11.5 / 14.5 banner / 16.5 open; bottom radius 15 / 24 banner or rows / 34 open · `src/animation.rs:1366` · proof: la_forma_di_ogni_stato_e_quella_dell_originale
+- [x] G76 · Themes smoked and crystal; defaults are floating pill + smoked (enum defaults say attached + crystal: config defaults win) · `src/state.rs:319` · proof: G42 G76
+- [x] G77 · Pill and panel sizes are independent, 80..150% step 5; the whole drawing zooms about the top centre, blending pill to panel size with expand · `src/renderer.rs:581` · differs: 70..160%, as the settings offer · proof: G77
+- [x] G78 · Changing panel size in settings previews the open panel for 1.6 s · `src/main.rs:2473` · proof: G78
+- [ ] G79 · While opening, panel content scales with the glass: clamp(w/552, .5, 1.03) about the top centre · `src/renderer.rs:664`
+- [x] G80 · Idle pill: side margin 17, clock 15 semibold, 1x15 divider (white .22), items spaced 11; clock centred alone when there is nothing else · `src/pannelli.rs:292` · proof: notch-pill.png, notch-states.png
+- [x] G81 · Up to 4 of 12 items, user order (GPU/CPU temp and load, RAM, VRAM, GPU W, network, weather, date, AI agents, battery); default GPU, CPU, weather · `src/voci.rs:251` · proof: al_massimo_quattro, the_picks_keep_their_order_and_name_a_chip_once
+- [x] G82 · Item type: label 10.15 alpha .62, value 14.5 semibold .97, gap 4; icons in 1.12x box; network arrows .62; small labels .6 lower to share the baseline · `src/voci.rs:123` · proof: notch-pill.png
+- [x] G83 · Smart items: no city shows RAM instead of weather; no CPU temp shows load once; a temp+load pair shares one label; empty items leave no gap · `src/voci.rs:251` · proof: what_is_missing_leaves_no_gap, nell_ordine_scelto_e_senza_ripetere_la_sigla
+- [x] G84 · Agent item: 23 DIP double ring (radii .445w/.27w, stroke .105w; session outside, week inside), quota ramp in segments, number tinted from 80% used · `src/voci.rs:200` · proof: notch-pill.png, la_quota_va_dal_verde_al_corallo_e_i_colori_scuri_si_accendono
+- [x] G85 · Pill width fits its text: trailing non-ring items dropped past 512; re-measured only when the text changes · `src/voci.rs:337` · proof: la_pillola_si_allarga_con_quello_che_mostra
+- [x] G86 · Music pill: art clamp(h-14,18,34), corner .27 of side, 8 from left; title 12.5 semibold; artist 11, or the lyric line in the accent colour · `src/pannelli.rs:250` · proof: notch-pill.png
+- [x] G87 · Music pill right side: clock plus the items that fit in 108 DIP at .76 scale (clock 13 above them, else 14 alone); EQ 18 high at the edge · `src/pannelli.rs:256` · proof: notch-pill.png
+- [x] G88 · "My picks" mode keeps the normal pill while music plays and appends a 15 DIP EQ · `src/pannelli.rs:307` · proof: notch-states.png
+- [x] G89 · EQ: 5 bars 2.8 wide, gap 2.4, bands drawn in order 2,0,4,1,3, height max(level*H, 2.8), H 15/18/20/26 by place, lifted accent colour · `src/pannelli.rs:197` · proof: le_piccole_cose_durano_quanto_nell_originale, notch-pill.png
+- [ ] G90 · Privacy dots after the items: mic orange, camera green, r 3.2 with r 5.6 halo (.22), spring pop .34/.6 · `src/pannelli.rs:348`
+- [x] G91 · Pointer over the closed pill: grows +12x+4 and leans toward it (offset*.035, max 5; spring .5/.7); not while bubbles are out · `src/animation.rs:1336` · proof: la_forma_di_ogni_stato_e_quella_dell_originale
+- [x] G92 · Rolling digits: only changed chars move min(.95size,13), up if rising, down if falling; old fades 1-2.1p, new 1.7p-.5; spring .42/.78; slot widths glide · `src/pannelli.rs:166` · proof: i_numeri_scorrono_dalla_parte_giusta
+- [x] G93 · Volume/brightness HUD: speaker-level or sun icon 18 at 24; track from 44 to w-56, 8 high, white .18 + white fill; percent 12.5 at right · `src/pannelli.rs:495` · proof: notch-states.png
+- [ ] G94 · Toast HUD: green check-circle + 12.5 text. Timer done: timer icon pulsing 1+.06sin(3.2 phase), "`<name>` time's up" in 13 · `src/pannelli.rs:550`
+- [ ] G95 · Banner: app icon 42 pops; title 13.5 then wrapped body 12.5 slide in 14 from the right, 70 ms apart; time 11; x on hover; repeat badge r 8.5 · `src/pannelli.rs:505`
 - [ ] G96 · Live alerts: tinted glass lens r18 (11 one-line) pops, 2 rings for audio/controller/mic/cam, per-type gesture (card flip, shake, slide, ring to check, flash) · `src/pannelli.rs:677`
-- [x] G97 · Alert text slides in from the right, title then subtitle (13.5/12; one-liners 13); the whole alert up to the screen edge is clickable · `src/pannelli.rs:790`
-- [x] G98 · Request card under a waiting row: Consolas 11.5 on a dark (8,10,22) .34 box (questions 13), Deny/Allow 30 high or choices pitch 29; shows as glass grows · `src/pannelli.rs:619`
-- [x] G99 · Waiting row: hairline, agent icon 21 pops, title 13, amber "wants to run" 12, hover wash and caret; rows spring into place (.34/.9) · `src/pannelli.rs:565`
-- [x] G100 · Up to 4 bubbles by the resting pill (6 drawn while some leave), right side first then left, per side floor((free-8)/(min(h,48)+7)) · `src/animation.rs:1033`
-- [x] G101 · Bubble priority: waiting agents, timer, downloads, unread, finished, working, shelf; overflow "+N". Priority picks which show; slots follow arrival order · `src/animation.rs:1777`
-- [x] G102 · Bubble geometry: P=min(h/2,24), radius P(.55+.45t)(1+.07hover); centre goes from P*.55+6 inside the pill edge to 8+P+slot(2P+7) outside · `src/renderer.rs:621`
-- [x] G103 · Gooey split: fusion k = 24-19min(t,1): the bubble buds from the pill, stretches a neck and snaps off; outer ones pass through inner ones, merging · `src/renderer.rs:629`
-- [x] G104 · Bubble springs: out .46/.68 (overshoot), in .32/1.0, slot .40/.82; removed when retracted (t<.02); changing side retracts and re-emerges · `src/animation.rs:493`
-- [x] G105 · Bubbles never reshuffle while the pointer is near; a new one takes the first free slot · `src/animation.rs:1060`
-- [x] G106 · Bubble content fades in from t = .35+.2*slot to .85, so farther ones appear later · `src/renderer.rs:700`
-- [x] G107 · Timer bubble: 2.2 ring of time left + minutes ("2h" above 99). Download bubble: 28% arc spinning at 1.1x phase, down arrow, count badge · `src/pannelli.rs:367`
-- [x] G108 · Working agent: spinning 28% arc on a faint track around its logo. Waiting: amber disc+ring breathing (p=.5+.5sin(1.4phase)), dark centre, "?" badge · `src/pannelli.rs:394`
-- [x] G109 · Finished/error agent: bigger logo (1.12r) and a green/red dot r 4.6 on a dark r 6.5; stays until the chat is opened · `src/pannelli.rs:408` · differs: the dot carries a tick or a cross, so done and failed aren't told by colour alone
-- [x] G110 · "+N", shelf (tray + count) and notification (newest app icon + count, 9+) bubbles; badges r 7.5, 9.5 bold dark ink on colour · `src/pannelli.rs:422`
-- [x] G111 · Hovering a bubble crossfades the pill into its description (13 title, 12 status: "needs you", minutes, "finished", size and speed) · `src/pannelli.rs:441`
-- [x] G112 · Bubble hit zone: half-width P+3.5 from the screen top edge to below it (no precise aim); only once t>.6 and closed · `src/renderer.rs:706`
+- [ ] G97 · Alert text slides in from the right, title then subtitle (13.5/12; one-liners 13); the whole alert up to the screen edge is clickable · `src/pannelli.rs:790`
+- [x] G98 · Request card under a waiting row: Consolas 11.5 on a dark (8,10,22) .34 box (questions 13), Deny/Allow 30 high or choices pitch 29; shows as glass grows · `src/pannelli.rs:619` · proof: G98
+- [x] G99 · Waiting row: hairline, agent icon 21 pops, title 13, amber "wants to run" 12, hover wash and caret; rows spring into place (.34/.9) · `src/pannelli.rs:565` · proof: G98 G99, ogni_agente_che_aspetta_ha_la_sua_riga
+- [x] G100 · Up to 4 bubbles by the resting pill (6 drawn while some leave), right side first then left, per side floor((free-8)/(min(h,48)+7)) · `src/animation.rs:1033` · proof: G100, le_bolle_stanno_sempre_dentro_lo_spazio
+- [x] G101 · Bubble priority: waiting agents, timer, downloads, unread, finished, working, shelf; overflow "+N". Priority picks which show; slots follow arrival order · `src/animation.rs:1777` · proof: le_bolle_scelgono_cosa_mostrare, col_mouse_vicino_le_bolle_non_cambiano_posto
+- [ ] G102 · Bubble geometry: P=min(h/2,24), radius P(.55+.45t)(1+.07hover); centre goes from P*.55+6 inside the pill edge to 8+P+slot(2P+7) outside · `src/renderer.rs:621`
+- [ ] G103 · Gooey split: fusion k = 24-19min(t,1): the bubble buds from the pill, stretches a neck and snaps off; outer ones pass through inner ones, merging · `src/renderer.rs:629`
+- [x] G104 · Bubble springs: out .46/.68 (overshoot), in .32/1.0, slot .40/.82; removed when retracted (t<.02); changing side retracts and re-emerges · `src/animation.rs:493` · proof: le_bolle_escono_rimbalzando_e_cambiano_lato_passando_da_dentro
+- [x] G105 · Bubbles never reshuffle while the pointer is near; a new one takes the first free slot · `src/animation.rs:1060` · proof: col_mouse_vicino_le_bolle_non_cambiano_posto
+- [ ] G106 · Bubble content fades in from t = .35+.2*slot to .85, so farther ones appear later · `src/renderer.rs:700`
+- [ ] G107 · Timer bubble: 2.2 ring of time left + minutes ("2h" above 99). Download bubble: 28% arc spinning at 1.1x phase, down arrow, count badge · `src/pannelli.rs:367`
+- [ ] G108 · Working agent: spinning 28% arc on a faint track around its logo. Waiting: amber disc+ring breathing (p=.5+.5sin(1.4phase)), dark centre, "?" badge · `src/pannelli.rs:394`
+- [x] G109 · Finished/error agent: bigger logo (1.12r) and a green/red dot r 4.6 on a dark r 6.5; stays until the chat is opened · `src/pannelli.rs:408` · differs: the dot carries a tick or a cross, so done and failed aren't told by colour alone · proof: un_agente_finito_resta_fermo_dove_era, notch-states.png
+- [x] G110 · "+N", shelf (tray + count) and notification (newest app icon + count, 9+) bubbles; badges r 7.5, 9.5 bold dark ink on colour · `src/pannelli.rs:422` · proof: notch-states.png
+- [ ] G111 · Hovering a bubble crossfades the pill into its description (13 title, 12 status: "needs you", minutes, "finished", size and speed) · `src/pannelli.rs:441`
+- [x] G112 · Bubble hit zone: half-width P+3.5 from the screen top edge to below it (no precise aim); only once t>.6 and closed · `src/renderer.rs:706` · proof: G112
 - [ ] G113 · Bubble click: answerable waiting agent reopens rows; agent opens chat; timer/shelf their tab; 1 unread activates; several unread, downloads, +N open the list · `src/main.rs:861`
-- [x] G114 · Open panel: content 20 DIP in from each side, header centre 25 below the top, body from 52, about 166 high · `src/pannelli.rs:811`
-- [x] G115 · Header: clock 13.5 + date 12 (click = notifications); bell circle r15 left of tabs, accent "9+" badge, slashed in Quiet, filled if unread/open, swings on a banner · `src/pannelli.rs:817`
-- [x] G116 · Tabs Home, Controls, Media, System, Timer, Shelf, Clipboard, Agents; icons house-simple, sliders-horizontal, music-notes, gauge, timer, tray, clipboard-text, robot · `src/pannelli.rs:824`
-- [x] G117 · Tab capsule 30 high (white .07); icons 15.5; only the active tab widens with its 12 semibold name; closed width 29 (25.5 with 7 tabs, 23 with 8) · `src/pannelli.rs:840`
-- [x] G118 · Tabs switched off (and Agents with no data) take no room; bell + capsule stay centred between date and temperatures · `src/pannelli.rs:842`
+- [x] G114 · Open panel: content 20 DIP in from each side, header centre 25 below the top, body from 52, about 166 high · `src/pannelli.rs:811` · proof: G114
+- [x] G115 · Header: clock 13.5 + date 12 (click = notifications); bell circle r15 left of tabs, accent "9+" badge, slashed in Quiet, filled if unread/open, swings on a banner · `src/pannelli.rs:817` · proof: G115, le_piccole_cose_durano_quanto_nell_originale, notch-pages.png
+- [x] G116 · Tabs Home, Controls, Media, System, Timer, Shelf, Clipboard, Agents; icons house-simple, sliders-horizontal, music-notes, gauge, timer, tray, clipboard-text, robot · `src/pannelli.rs:824` · proof: notch-home.png
+- [x] G117 · Tab capsule 30 high (white .07); icons 15.5; only the active tab widens with its 12 semibold name; closed width 29 (25.5 with 7 tabs, 23 with 8) · `src/pannelli.rs:840` · proof: notch-home.png
+- [ ] G118 · Tabs switched off (and Agents with no data) take no room; bell + capsule stay centred between date and temperatures · `src/pannelli.rs:842`
 - [ ] G119 · Selected-tab pill 24 high (white .17) slides to the tab, stretching with speed (up to 12 DIP, flattening); tab icons 1.07x hover, .88x pressed · `src/pannelli.rs:857`
 - [ ] G120 · Header right: GPU over CPU temperature (12, heat tinted), gear turning .52 rad on hover with accent update dot, pin (accent, filled when on) · `src/pannelli.rs:885`
 - [ ] G121 · Notifications view: bell lit, tabs unlit; tab page fades and lifts 8 while the list fades in rising 14 · `src/pannelli.rs:927`
-- [x] G122 · Glass tile: white .075+.055hover, radius 16, 1 px inset gradient hairline (white .52/.10/.05/.30 at 0/.30/.62/1) slanted (.28,.96), opacity .62+.38hover · `src/renderer.rs:287`
-- [x] G123 · Thick slider: accent .30 fill inset 4, 3 DIP white handle, icon left, number right that jumps left of the handle when it arrives; grows 1.5 dragged · `src/pannelli.rs:208`
-- [x] G124 · Overdrag rubber band: bar stretches up to 9(1-e^(-x/45)) DIP past the end and loses .32 height per DIP; follows at .16/1, bounces back .42/.5 · `src/main.rs:1250`
+- [x] G122 · Glass tile: white .075+.055hover, radius 16, 1 px inset gradient hairline (white .52/.10/.05/.30 at 0/.30/.62/1) slanted (.28,.96), opacity .62+.38hover · `src/renderer.rs:287` · proof: notch-pages.png
+- [x] G123 · Thick slider: accent .30 fill inset 4, 3 DIP white handle, icon left, number right that jumps left of the handle when it arrives; grows 1.5 dragged · `src/pannelli.rs:208` · proof: G123
+- [x] G124 · Overdrag rubber band: bar stretches up to 9(1-e^(-x/45)) DIP past the end and loses .32 height per DIP; follows at .16/1, bounces back .42/.5 · `src/main.rs:1250` · proof: G124
 - [ ] G125 · Round buttons grow 5.5% on hover and shrink 7% pressed; page-header buttons (back, trash, task manager) are r13 circles, white .08 (+.10 hover) · `src/pannelli.rs:238`
-- [x] G126 · Cascade on open/tab change: item i progress sat((min(reveal,tab)-.07i)/.5), ease-out cubic; tiles scale .88 to 1 and fade in · `src/pannelli.rs:45`
-- [x] G127 · Panel reveal top to bottom: ri = smoothstep(1.55reveal - .55row/238); rows slide down 13 and sharpen from blur 8 · `src/vetro.hlsl:223`
+- [ ] G126 · Cascade on open/tab change: item i progress sat((min(reveal,tab)-.07i)/.5), ease-out cubic; tiles scale .88 to 1 and fade in · `src/pannelli.rs:45`
+- [ ] G127 · Panel reveal top to bottom: ri = smoothstep(1.55reveal - .55row/238); rows slide down 13 and sharpen from blur 8 · `src/vetro.hlsl:223`
 - [ ] G128 · Tab change wave below the header, incoming side first: old slides 60 away, blur 9, fading; new arrives from 52 with blur 8 · `src/vetro.hlsl:231`
-- [x] G129 · Pill content leaving as the panel opens: alpha 1-smoothstep(0,.42,reveal), blur up to 9, zoom 1.22; a HUD swap adds blur 5 halfway · `src/renderer.rs:658`
-- [x] G130 · Pill-to-alert crossfade: pill content gone by hud .55, alert in from .40 · `src/renderer.rs:678`
+- [ ] G129 · Pill content leaving as the panel opens: alpha 1-smoothstep(0,.42,reveal), blur up to 9, zoom 1.22; a HUD swap adds blur 5 halfway · `src/renderer.rs:658`
+- [ ] G130 · Pill-to-alert crossfade: pill content gone by hud .55, alert in from .40 · `src/renderer.rs:678`
 - [ ] G131 · Sub-pages (mixer, programs, forecast) cross-slide 14 DIP with a fade inside their tab · `src/pannelli.rs:949`
 - [ ] G132 · Toggle tiles fill accent .24 when on, each with a gesture: moon turns, bell wiggles, eye blinks, mic pops, snip shrinks on press · `src/pannelli.rs:1079`
 - [ ] G133 · Media: cover 84 r19 with 5-layer soft shadow, shrinks to .92 paused; play/pause morph by scale and fade; skip icons nudge 4 DIP on press · `src/pannelli.rs:1181`
-- [x] G134 · Timer: ring eases .45/.86, glowing drop at head, 12 dots when stopped; drum numbers on a cylinder (.52 rad step) fade from centre; bad input shakes 6 DIP · `src/pannelli.rs:1541`
-- [x] G135 · Clipboard/shelf tiles pop in 55 ms apart, glide (.38/.80, scroll .36/.95), fade at edges, 56x3 scroll bar; "Copied" check overlay for 1.4 s · `src/animation.rs:522`
+- [ ] G134 · Timer: ring eases .45/.86, glowing drop at head, 12 dots when stopped; drum numbers on a cylinder (.52 rad step) fade from centre; bad input shakes 6 DIP · `src/pannelli.rs:1541`
+- [x] G135 · Clipboard/shelf tiles pop in 55 ms apart, glide (.38/.80, scroll .36/.95), fade at edges, 56x3 scroll bar; "Copied" check overlay for 1.4 s · `src/animation.rs:522` · proof: le_tessere_entrano_una_dopo_l_altra_e_copiato_dura_poco
 - [ ] G136 · Shelf drop zone r24: dashes 4-4 march while files hover, turning blue; icon bounces; zone grows 2 DIP · `src/pannelli.rs:1947`
-- [x] G137 · Notification cards: y .42/.84, stacked per app peeking 5, new drop from above, cascade 45 ms; swipe shows a trash, flies .34/1 or returns .38/.68 · `src/pile.rs:105`
-- [x] G138 · Graphs: Bezier line 1.6 at .9 over a .16 accent fill, clipped to the tile's corners · `src/pannelli.rs:1504`
-- [x] G139 · Springs: semi-implicit Euler a=-k(x-t)-cv, substeps <=3 ms, dt .5..50 ms; rest at offset <=.035, speed <=.14 (fine .002/.012); all snap to rest at launch · `src/animation.rs:389`
-- [x] G140 · Springs as macOS: w=2pi/response, k=w^2, c=2zw; "verso" picks the up or down response only when the target changes (grow bouncy, shrink flat) · `src/animation.rs:346`
-- [x] G141 · Width: grows .38/.74 opening, .36/.72 otherwise; shrinks .36/1 closing the panel, .30/1 otherwise · `src/animation.rs:1354`
-- [x] G142 · Height: grows .44/.70 opening, .36/.74 otherwise; shrinks .31/1 closing, .30/1 otherwise: width leads, height chases · `src/animation.rs:1355`
-- [x] G143 · Expand .366/.71 open, .29/1 close; HUD .32/.68 in, .25/1 out; top gap, ears and radius springs k320 c27.5 · `src/animation.rs:1358`
-- [x] G144 · Panel content reveal .46/1 opening, .24/1 closing, separate from the shape so it is never empty · `src/animation.rs:1225`
-- [x] G145 · Tab indicator k420 c26; tab content .52/1; notification view .33/.75 in, .26/1 out; mixer .32/.75, .26/1 · `src/animation.rs:1292`
-- [x] G146 · Slider values k480 c34, swell k420 c23; cursor light k280 c28, glow k240 c26; accent colour k140 c22 so recolours glide · `src/animation.rs:733`
-- [x] G147 · Rates per s: phase 2.6, drop neck 2.05, arrival wave 1.45, ripple 1.55, bell 1.35 (sin 24t*.55(1-t)^2 rad), hover 16, press 10.5, music edge 5 · `src/animation.rs:1480`
-- [x] G148 · EQ target band*.88+peak*.18 with idle shimmer .16-.34 while playing, floor .10; rises 22/s, falls 8.5/s · `src/animation.rs:1617`
-- [x] G149 · Easings: pop 1-e^(-9.5t)cos(15t) (overshoots); slide-in 1-(1-t/.26)^3 · `src/pannelli.rs:30`
-- [x] G150 · Velocity bumps: HUD w+90; banner w+160 h+120 top+110, neck, ripple .9; drop alerts (device, download, unlock, agent, game, alarm) top+70, neck, ripple .6 · `src/animation.rs:889`
-- [x] G151 · Arrival pulse (1-w)min(9w,1), w over .69 s: accent halo 1.1x, also fed into the 5th edge band · `src/renderer.rs:638`
-- [x] G152 · Glass accent: banner app colour, else alert tint, else album colour, else lilac (184,160,255); spring-blended, lifted (max >=215 then +12% white) · `src/animation.rs:1440`
+- [ ] G137 · Notification cards: y .42/.84, stacked per app peeking 5, new drop from above, cascade 45 ms; swipe shows a trash, flies .34/1 or returns .38/.68 · `src/pile.rs:105`
+- [x] G138 · Graphs: Bezier line 1.6 at .9 over a .16 accent fill, clipped to the tile's corners · `src/pannelli.rs:1504` · proof: notch-controls.png
+- [x] G139 · Springs: semi-implicit Euler a=-k(x-t)-cv, substeps <=3 ms, dt .5..50 ms; rest at offset <=.035, speed <=.14 (fine .002/.012); all snap to rest at launch · `src/animation.rs:389` · proof: buoyant_spring_overshoots_and_converges, motion_state_settles_at_idle
+- [x] G140 · Springs as macOS: w=2pi/response, k=w^2, c=2zw; "verso" picks the up or down response only when the target changes (grow bouncy, shrink flat) · `src/animation.rs:346` · proof: si_richiude_senza_rimbalzo
+- [x] G141 · Width: grows .38/.74 opening, .36/.72 otherwise; shrinks .36/1 closing the panel, .30/1 otherwise · `src/animation.rs:1354` · proof: la_larghezza_precede_l_altezza_e_chiudendo_non_rimbalza
+- [x] G142 · Height: grows .44/.70 opening, .36/.74 otherwise; shrinks .31/1 closing, .30/1 otherwise: width leads, height chases · `src/animation.rs:1355` · proof: la_larghezza_precede_l_altezza_e_chiudendo_non_rimbalza
+- [x] G143 · Expand .366/.71 open, .29/1 close; HUD .32/.68 in, .25/1 out; top gap, ears and radius springs k320 c27.5 · `src/animation.rs:1358` · proof: ogni_avviso_resta_il_suo_tempo_e_rimbalza_solo_entrando, la_larghezza_precede_l_altezza_e_chiudendo_non_rimbalza
+- [x] G144 · Panel content reveal .46/1 opening, .24/1 closing, separate from the shape so it is never empty · `src/animation.rs:1225` · proof: la_larghezza_precede_l_altezza_e_chiudendo_non_rimbalza
+- [x] G145 · Tab indicator k420 c26; tab content .52/1; notification view .33/.75 in, .26/1 out; mixer .32/.75, .26/1 · `src/animation.rs:1292` · proof: le_viste_entrano_con_un_rimbalzo_ed_escono_senza
+- [x] G146 · Slider values k480 c34, swell k420 c23; cursor light k280 c28, glow k240 c26; accent colour k140 c22 so recolours glide · `src/animation.rs:733` · proof: le_barre_la_luce_e_il_colore_scivolano
+- [x] G147 · Rates per s: phase 2.6, drop neck 2.05, arrival wave 1.45, ripple 1.55, bell 1.35 (sin 24t*.55(1-t)^2 rad), hover 16, press 10.5, music edge 5 · `src/animation.rs:1480` · proof: le_piccole_cose_durano_quanto_nell_originale, chi_arriva_da_un_colpo_al_vetro
+- [x] G148 · EQ target band*.88+peak*.18 with idle shimmer .16-.34 while playing, floor .10; rises 22/s, falls 8.5/s · `src/animation.rs:1617` · proof: le_piccole_cose_durano_quanto_nell_originale
+- [x] G149 · Easings: pop 1-e^(-9.5t)cos(15t) (overshoots); slide-in 1-(1-t/.26)^3 · `src/pannelli.rs:30` · proof: le_icone_saltano_fuori_e_le_righe_scivolano_dentro
+- [ ] G150 · Velocity bumps: HUD w+90; banner w+160 h+120 top+110, neck, ripple .9; drop alerts (device, download, unlock, agent, game, alarm) top+70, neck, ripple .6 · `src/animation.rs:889`
+- [x] G151 · Arrival pulse (1-w)min(9w,1), w over .69 s: accent halo 1.1x, also fed into the 5th edge band · `src/renderer.rs:638` · proof: G151
+- [x] G152 · Glass accent: banner app colour, else alert tint, else album colour, else lilac (184,160,255); spring-blended, lifted (max >=215 then +12% white) · `src/animation.rs:1440` · proof: il_vetro_prende_il_colore_di_chi_parla
 - [ ] G153 · Album accent: 24 hue bins weighted s^2*max(1-.7abs(v-.65),.15), dull pixels skipped, weak result = (56,189,248); s .55..90, v .68..95 · `src/media.rs:201`
 - [ ] G154 · App accent: brand table, else a hash of the name as hue (s .62, v .95) · `src/notifications.rs:230`
-- [x] G155 · "Animations off" snaps every spring and disables ripples (Windows reduce-motion is not consulted) · `src/animation.rs:389`
+- [x] G155 · "Animations off" snaps every spring and disables ripples (Windows reduce-motion is not consulted) · `src/animation.rs:389` · proof: G155, senza_animazioni_tutto_e_subito_al_suo_posto
 - [ ] G156 · Durations: volume/brightness 1.85 s, toast 2.1, timer done 3.5 (7 if named), banner 5 s x .65/1/1.8, alerts 1.5..12 s x same factor · `src/animation.rs:1183`
 - [ ] G157 · Queue of 3 alerts, same topic replaces; a volume HUD may pass in front of a waiting alert, which then returns · `src/animation.rs:975`
-- [x] G158 · Waiting light breathes .72+.28sin(2pi t/3.2) for 30 s (easing off in the last 2), then stays .72 with no frames; a new waiter restarts it · `src/animation.rs:1683`
-- [x] G159 · Amber deepens toward (255,122,0) on bright backdrops and drops to 35% while the panel is open · `src/renderer.rs:643`
-- [x] G160 · Hover opens after the pointer rests 220 ms; moving more than 7 DIP restarts the count · `src/main.rs:109` · differs: 190 ms, so it opens sooner than the original
-- [x] G161 · Rest is 650 ms when heading to bubbles (outer 56 DIP of the pill side) or when waiting rows are out · `src/main.rs:853`
-- [x] G162 · No hover-open over a bubble or clickable alert, within 700 ms of an alert self-closing, or in "open by click" mode · `src/main.rs:846`
-- [x] G163 · After clicking a bubble or alert, hover-open stays off until the pointer is 6+ px from the click point (checked from 1.2 s on) · `src/main.rs:898`
-- [x] G164 · Click on the collapsed pill (expand < .45) opens at once with width +75 and a ripple; that click does nothing else · `src/main.rs:1740`
-- [x] G165 · Closes 190 ms after the pointer leaves; never while dragging; 900 ms grace after finishing typing in the timer · `src/main.rs:116`
-- [x] G166 · Keep open (pin, tray click, menu) is saved; the panel hotkey toggles it open/closed (closing unpins) and unhides the notch · `src/main.rs:299`
-- [x] G167 · After closing: back to Home tab (if enabled), notifications view and sub-pages reset; mixer stays as it was · `src/main.rs:1071`
-- [x] G168 · Files dragged over the notch open the Shelf tab (previous tab back if they leave); after a drop it stays 1.5 s, with a ripple · `src/main.rs:399`
-- [x] G169 · Pointer on a banner or clickable alert freezes its countdown; a click up to 700 ms after it closed still counts · `src/animation.rs:1483`
-- [x] G170 · Buttons act on mouse down (shelf files and notification cards on up, after drag test); each press makes a ripple at the point and a decaying press value · `src/main.rs:1635`
-- [x] G171 · Wheel: volume ±4% anywhere (HUD if closed), brightness over its slider, notifications 48 DIP, shelf/clipboard 1 item, timer 1 step per notch · `src/main.rs:2146`
+- [x] G158 · Waiting light breathes .72+.28sin(2pi t/3.2) for 30 s (easing off in the last 2), then stays .72 with no frames; a new waiter restarts it · `src/animation.rs:1683` · proof: il_bordo_resta_acceso_finche_non_si_risponde
+- [x] G159 · Amber deepens toward (255,122,0) on bright backdrops and drops to 35% while the panel is open · `src/renderer.rs:643` · proof: G159
+- [x] G160 · Hover opens after the pointer rests 220 ms; moving more than 7 DIP restarts the count · `src/main.rs:109` · differs: 190 ms, so it opens sooner than the original · proof: G160
+- [x] G161 · Rest is 650 ms when heading to bubbles (outer 56 DIP of the pill side) or when waiting rows are out · `src/main.rs:853` · proof: G161
+- [x] G162 · No hover-open over a bubble or clickable alert, within 700 ms of an alert self-closing, or in "open by click" mode · `src/main.rs:846` · proof: G162
+- [x] G163 · After clicking a bubble or alert, hover-open stays off until the pointer is 6+ px from the click point (checked from 1.2 s on) · `src/main.rs:898` · proof: G163
+- [x] G164 · Click on the collapsed pill (expand < .45) opens at once with width +75 and a ripple; that click does nothing else · `src/main.rs:1740` · proof: G164 G47
+- [x] G165 · Closes 190 ms after the pointer leaves; never while dragging; 900 ms grace after finishing typing in the timer · `src/main.rs:116` · proof: G165
+- [x] G166 · Keep open (pin, tray click, menu) is saved; the panel hotkey toggles it open/closed (closing unpins) and unhides the notch · `src/main.rs:299` · proof: G166
+- [x] G167 · After closing: back to Home tab (if enabled), notifications view and sub-pages reset; mixer stays as it was · `src/main.rs:1071` · proof: G167
+- [x] G168 · Files dragged over the notch open the Shelf tab (previous tab back if they leave); after a drop it stays 1.5 s, with a ripple · `src/main.rs:399` · proof: G168
+- [x] G169 · Pointer on a banner or clickable alert freezes its countdown; a click up to 700 ms after it closed still counts · `src/animation.rs:1483` · proof: G169
+- [x] G170 · Buttons act on mouse down (shelf files and notification cards on up, after drag test); each press makes a ripple at the point and a decaying press value · `src/main.rs:1635` · proof: G170
+- [x] G171 · Wheel: volume ±4% anywhere (HUD if closed), brightness over its slider, notifications 48 DIP, shelf/clipboard 1 item, timer 1 step per notch · `src/main.rs:2146` · proof: G171
 - [ ] G172 · Hotkeys, off by default, no auto-repeat: panel, notifications, copy text, mic, waiting agent (Ctrl+Alt+N/M/T/V/A or a Win variant) · `src/scorciatoia.rs:9`
-- [x] G173 · Inter 4.001 variable embedded (wght 100..900, opsz 14..32); weights 450/550/650 asked but named instances are 100 steps: compare renders; locale it-IT · `src/caratteri.rs:8` · differs: the same Inter, dates and numbers in English (the app is English)
-- [x] G174 · Commands and paths in Consolas 11.5; all laid-out text uses tabular figures · `src/caratteri.rs:16`
-- [x] G175 · Text vertically centred, one line with character ellipsis (wraps only where asked), grayscale antialiasing, size quantised to .05 · `src/caratteri.rs:115`
-- [x] G176 · Text shadow .8 DIP below in (6,8,20): alpha .30k smoked, .16+.44k crystal, k = sat((luma-.40)/.40) · `src/renderer.rs:602`
-- [x] G177 · Text alphas: primary .97, secondary .76, tertiary .62 · `src/pannelli.rs:22`
-- [x] G178 · UI colours: accent ice (158,192,255), green (140,224,186), orange (255,200,128), yellow (255,226,156), red (255,132,122), violet (198,178,255), ink (24,22,40) · `src/theme.rs:36`
-- [x] G179 · Heat tint 36C (196,220,240), 52C (226,232,234), 64C (240,218,176), 74C (244,182,128), 84C coral (246,128,114), interpolated; CPU uses t-8 · `src/theme.rs:70`
-- [x] G180 · Quota ramp: 0 green, 45 (206,228,170), 65 yellow, 82 (255,184,122), 96 coral; rings drawn in coloured segments · `src/theme.rs:80`
-- [x] G181 · Phosphor Duotone + Bold embedded; duotone at 1.12x with tint-layer alpha .24+.50fill; "+" names filled (.92), "!" names bold line only · `src/renderer.rs:384`
-- [x] G182 · Copy the name-to-glyph table (118 names) verbatim · `src/icone.rs:12`
-- [x] G183 · Agent logos 64x64 premultiplied BGRA (Claude, Antigravity, OpenAI, Gemini, Copilot, OpenCode, Kilo, Qwen, Cursor, Grok) matched by name substring · `src/loghi.rs:4`
+- [x] G173 · Inter 4.001 variable embedded (wght 100..900, opsz 14..32); weights 450/550/650 asked but named instances are 100 steps: compare renders; locale it-IT · `src/caratteri.rs:8` · differs: the same Inter, dates and numbers in English (the app is English) · proof: notch-pill.png
+- [x] G174 · Commands and paths in Consolas 11.5; all laid-out text uses tabular figures · `src/caratteri.rs:16` · proof: notch-answer.png
+- [x] G175 · Text vertically centred, one line with character ellipsis (wraps only where asked), grayscale antialiasing, size quantised to .05 · `src/caratteri.rs:115` · proof: notch-states.png
+- [x] G176 · Text shadow .8 DIP below in (6,8,20): alpha .30k smoked, .16+.44k crystal, k = sat((luma-.40)/.40) · `src/renderer.rs:602` · proof: G176
+- [x] G177 · Text alphas: primary .97, secondary .76, tertiary .62 · `src/pannelli.rs:22` · proof: notch-home.png
+- [x] G178 · UI colours: accent ice (158,192,255), green (140,224,186), orange (255,200,128), yellow (255,226,156), red (255,132,122), violet (198,178,255), ink (24,22,40) · `src/theme.rs:36` · proof: notch-states.png
+- [x] G179 · Heat tint 36C (196,220,240), 52C (226,232,234), 64C (240,218,176), 74C (244,182,128), 84C coral (246,128,114), interpolated; CPU uses t-8 · `src/theme.rs:70` · proof: il_colore_segue_la_temperatura
+- [x] G180 · Quota ramp: 0 green, 45 (206,228,170), 65 yellow, 82 (255,184,122), 96 coral; rings drawn in coloured segments · `src/theme.rs:80` · proof: la_quota_va_dal_verde_al_corallo_e_i_colori_scuri_si_accendono
+- [x] G181 · Phosphor Duotone + Bold embedded; duotone at 1.12x with tint-layer alpha .24+.50fill; "+" names filled (.92), "!" names bold line only · `src/renderer.rs:384` · proof: nessuna_icona_mancante, notch-pages.png
+- [x] G182 · Copy the name-to-glyph table (118 names) verbatim · `src/icone.rs:12` · proof: nessuna_icona_mancante
+- [x] G183 · Agent logos 64x64 premultiplied BGRA (Claude, Antigravity, OpenAI, Gemini, Copilot, OpenCode, Kilo, Qwen, Cursor, Grok) matched by name substring · `src/loghi.rs:4` · proof: ogni_agente_ha_il_suo_logo
 - [ ] G184 · App icons from the shell at 64 px on a worker thread (pid to exe, file thumbnails), cache 256; fallback rounded square (.26h) in app tint + symbol · `src/iconapp.rs:53`
-- [x] G185 · Speaker icon by level (slash, none <.34, low <.67, high); output icon guessed from the device name; weather icon from WMO code and day/night · `src/pannelli.rs:98`
-- [x] G186 · Nothing moving means no frames: a metronome thread (above normal) waits on DCompositionWaitForCompositorClock and posts one coalesced frame message · `src/main.rs:363`
-- [x] G187 · Ambient motion only: 55 fps (music, timer, mic, breathing light), 14 fps (just a working bubble); full rate while the pointer is inside · `src/animation.rs:1693`
-- [x] G188 · Power mode Smooth, Saver (about 60 fps, backdrop half rate) or Auto (saver on battery) · `src/main.rs:216`
-- [x] G189 · Idle 180 ms timer redraws only if a signature of the visible data changed · `src/main.rs:1433`
-- [x] G190 · Content textures redrawn only when visible; text layouts and widths cached (160 new + 160 old), icon bitmaps cached · `src/caratteri.rs:44`
-- [x] G191 · Banco (cargo feature): `--banco <bg.bgra> <out>` runs the real Renderer and MotionState off-screen with made-up data (D3D11 or WARP), no window · `src/banco.rs:108` · differs: a test draws them on the CI instead of a flag
-- [x] G192 · Background = raw top-down BGRA of 688x300 times SCALA; each still is the canvas over it as PNG (built-in encoder); fixed 1/164 s steps · `src/banco.rs:282` · differs: over a made-up wallpaper at 2x, in fixed steps, cut to the original's width, in sheets
-- [x] G193 · Fake data: floating pill, smoked, 21:47 Sun 27 Dec, GPU 52 37%, CPU 56, RAM 44%, 48/6 Mb, weather 6 night, "Midnight Harbour" with drawn art · `src/banco.rs:13`
-- [x] G194 · Banco env: SCALA, PILLOLA/PANNELLO (size <=100), CRISTALLO, ITALIANO, SENZA_CITTA, LUMINOSITA, SOLO=prefix · `src/banco.rs:110` · differs: no switches, the CI draws the same states each time
-- [x] G195 · Modes: PILLOLE 37 pill states, NOVITA 77 stills + mid-motion, ATTIVITA, RIPIANO, FINESTRA, else 51 timeline stills + tempi.txt; never VERE (real toasts) · `src/banco.rs:149` · differs: no modes, one test draws the states that matter; never real toasts
-- [x] G196 · FILM mode: backgrounds on stdin; pointer state + canvas pixels on stdout at 60 fps, scripted cursor (docs/demo.py builds demo.mp4) · `src/banco.rs:438` · differs: no film; motion is drawn as frames (notch-motion.png)
-- [x] G197 · NOTCH_VIVO=file: a live run opens and closes itself and records frame intervals and work time (late > 9.2 ms) · `src/banco.rs:1158` · differs: the CI's desktop test times the live glass's frames as it opens (count, mean, longest)
-- [x] G198 · Our CI renders docs pill/bubble states: PILLOLE base, insieme, rete, testo, spia_musica; NOVITA ev_schermata, bolle, bolle_su, bolle_musica, t3_terminale_sbircia · `src/banco.rs:377`
-- [x] G199 · Our CI renders docs panels: PILLOLE casa_brano, aperta_media; NOVITA centro, sistema, processi, bolle_elenco, appunti, timer_scrive, agenti, ch_comando, ch_domanda · `src/banco.rs:739`
+- [x] G185 · Speaker icon by level (slash, none <.34, low <.67, high); output icon guessed from the device name; weather icon from WMO code and day/night · `src/pannelli.rs:98` · proof: le_icone_seguono_il_volume_l_uscita_e_il_tempo
+- [x] G186 · Nothing moving means no frames: a metronome thread (above normal) waits on DCompositionWaitForCompositorClock and posts one coalesced frame message · `src/main.rs:363` · proof: G186
+- [x] G187 · Ambient motion only: 55 fps (music, timer, mic, breathing light), 14 fps (just a working bubble); full rate while the pointer is inside · `src/animation.rs:1693` · proof: G187
+- [x] G188 · Power mode Smooth, Saver (about 60 fps, backdrop half rate) or Auto (saver on battery) · `src/main.rs:216` · proof: saver_saves_smooth_never_auto_on_battery, a_risparmio_circa_sessanta_al_secondo
+- [x] G189 · Idle 180 ms timer redraws only if a signature of the visible data changed · `src/main.rs:1433` · proof: G189
+- [x] G190 · Content textures redrawn only when visible; text layouts and widths cached (160 new + 160 old), icon bitmaps cached · `src/caratteri.rs:44` · proof: la_memoria_non_cresce_e_non_sbaglia
+- [x] G191 · Banco (cargo feature): `--banco <bg.bgra> <out>` runs the real Renderer and MotionState off-screen with made-up data (D3D11 or WARP), no window · `src/banco.rs:108` · differs: a test draws them on the CI instead of a flag · proof: notch-states.png
+- [x] G192 · Background = raw top-down BGRA of 688x300 times SCALA; each still is the canvas over it as PNG (built-in encoder); fixed 1/164 s steps · `src/banco.rs:282` · differs: over a made-up wallpaper at 2x, in fixed steps, cut to the original's width, in sheets · proof: notch-states.png
+- [x] G193 · Fake data: floating pill, smoked, 21:47 Sun 27 Dec, GPU 52 37%, CPU 56, RAM 44%, 48/6 Mb, weather 6 night, "Midnight Harbour" with drawn art · `src/banco.rs:13` · proof: notch-pill.png
+- [x] G194 · Banco env: SCALA, PILLOLA/PANNELLO (size <=100), CRISTALLO, ITALIANO, SENZA_CITTA, LUMINOSITA, SOLO=prefix · `src/banco.rs:110` · differs: no switches, the CI draws the same states each time · proof: notch-states.png
+- [x] G195 · Modes: PILLOLE 37 pill states, NOVITA 77 stills + mid-motion, ATTIVITA, RIPIANO, FINESTRA, else 51 timeline stills + tempi.txt; never VERE (real toasts) · `src/banco.rs:149` · differs: no modes, one test draws the states that matter; never real toasts · proof: notch-states.png
+- [x] G196 · FILM mode: backgrounds on stdin; pointer state + canvas pixels on stdout at 60 fps, scripted cursor (docs/demo.py builds demo.mp4) · `src/banco.rs:438` · differs: no film; motion is drawn as frames (notch-motion.png) · proof: notch-motion.png
+- [x] G197 · NOTCH_VIVO=file: a live run opens and closes itself and records frame intervals and work time (late > 9.2 ms) · `src/banco.rs:1158` · differs: the CI's desktop test times the live glass's frames as it opens (count, mean, longest) · proof: G160
+- [x] G198 · Our CI renders docs pill/bubble states: PILLOLE base, insieme, rete, testo, spia_musica; NOVITA ev_schermata, bolle, bolle_su, bolle_musica, t3_terminale_sbircia · `src/banco.rs:377` · proof: notch-pill.png, notch-bubbles.png
+- [x] G199 · Our CI renders docs panels: PILLOLE casa_brano, aperta_media; NOVITA centro, sistema, processi, bolle_elenco, appunti, timer_scrive, agenti, ch_comando, ch_domanda · `src/banco.rs:739` · proof: notch-home.png, notch-controls.png, notch-lists.png, notch-timer.png, notch-answer.png
 - [ ] G200 · Original keeps a plain-text copy of the Windows notification database in %TEMP%, never deletes it, and has no off switch · `src/notifications.rs:372` · differs: Read in place or delete at once: no copy left behind; notifications have an off switch
-- [x] G201 · Original offers Allow for Write/Edit/apply_patch showing only path and line counts, and for commands hides tool name and other arguments · `src/richiesta.rs:66` · differs: Show everything that will run, or offer no Allow
+- [x] G201 · Original offers Allow for Write/Edit/apply_patch showing only path and line counts, and for commands hides tool name and other arguments · `src/richiesta.rs:66` · differs: Show everything that will run, or offer no Allow · proof: si_dice_di_si_solo_a_quello_che_si_vede_tutto
 - [ ] G202 · Original takes approval answers from a plain file that any process, even the asking agent, can write · `src/attese.rs:813` · differs: Answers go through Guardian with a per-request secret or a protected pipe
 - [ ] G203 · Original can run a shelf file with one click (block list misses types) and filters notification links by a block list · `src/ripiano.rs:54` · differs: Allow lists for files and links, or ask first
-- [x] G204 · Our CI renders the settings picture with FINESTRA=1 (finestra_2.png = Pill page) and demo-like motion with FILM (scripted cursor, 60 fps) · `src/banco.rs:117` · differs: our CI draws the states and motion as sheets and photographs Beekeeper's own Notch settings page
+- [x] G204 · Our CI renders the settings picture with FINESTRA=1 (finestra_2.png = Pill page) and demo-like motion with FILM (scripted cursor, 60 fps) · `src/banco.rs:117` · differs: our CI draws the states and motion as sheets and photographs Beekeeper's own Notch settings page · proof: native-settings-notch.png, notch-motion.png
 - [ ] G205 · "With other windows" (new in 1.7.0): visible (default), step aside for a maximized or snapped window, or desktop only; alerts still drop and take clicks; the pointer held 0.5 s at the top centre calls it, a click there doesn't · `v1.7.0 src/schermi.rs:164`
 <!-- rows-tools2 -->
 
@@ -554,7 +554,8 @@ Weak spots of the original (found while reading it) that are fixed here. Each ow
   Shelf is not taken; a graphics device or shader that fails leaves the bar in place instead of crashing; a finished or
   failed agent is told by a tick or a cross, not by colour alone; buttons that throw things away act when let go on
   them, so a slip can be taken back; drop-downs and bubbles count by the clock, so a busy PC no longer stretches them;
-  `dcomp.dll` is loaded from System32 only, never from beside the app.
+  `dcomp.dll` is loaded from System32 only, never from beside the app; an alert, volume bar or toast no longer stays on
+  screen past its time while nothing else moves (the frame on which its time ran out asked for no other).
 - Panel data and actions (tools): brightness reads the screen before the first write and says "unsupported" instead of a
   made-up 85% (a laptop's own screen is set through WMI); the mixer lists every program, leaving out only Beekeeper's own
   processes; a slow song cover is asked for again; "Song - From Film" titles are not swapped in the lyrics search; Force
@@ -572,4 +573,6 @@ Weak spots of the original (found while reading it) that are fixed here. Each ow
   opened comes back. "Clear all" of the notifications, the shelf or the clipboard can be undone. Big drops are copied
   off the window's thread (the original freezes); drops are ignored while the shelf is off. Toasts wait in the list
   while a game fills the screen. The agents' hook stops waiting as soon as Beekeeper is closed; Windows' SQLite is
-  loaded from System32 only. No clipboard history is kept while the notch is off.
+  loaded from System32 only. No clipboard history is kept while the notch is off. Esc closes a panel that a shortcut
+  opened (the original leaves it open). A start at sign-in that Task Manager switched off shows as off, and is not
+  switched back on.

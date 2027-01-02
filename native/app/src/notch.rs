@@ -2,8 +2,13 @@
 //! (it keeps the keyboard, so typing and Esc work as before): the glass shows what the page shows (`notch:voice`) and
 //! the microphone's level, and its clicks go back to the page (`notch:action`). Elsewhere the bar is as before.
 
-use serde_json::Value;
-use tauri::{AppHandle, WebviewWindow};
+use std::sync::{LazyLock, Mutex, PoisonError};
+
+use beekeeper_core::actions::Platform as _;
+use beekeeper_platform::SystemPlatform;
+use beekeeper_platform::notch::usage::Meter;
+use serde_json::{Value, json};
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 #[cfg(windows)]
 mod glass {
@@ -14,13 +19,17 @@ mod glass {
     use beekeeper_notch::{Notch, view};
     use serde_json::{Value, json};
     use tauri::{AppHandle, Manager, WebviewWindow};
+    use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GetWindowLongPtrW, LWA_ALPHA, SetLayeredWindowAttributes, SetWindowLongPtrW,
-        WS_EX_LAYERED, WS_EX_TRANSPARENT,
+        GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW,
+        GetWindowThreadProcessId, IsWindowVisible, LWA_ALPHA, PostMessageW,
+        SetLayeredWindowAttributes, SetWindowLongPtrW, WM_KEYDOWN, WS_EX_LAYERED,
+        WS_EX_TRANSPARENT,
     };
 
     use crate::notch_panel;
     use crate::shell::{self, ASSISTANT, Shell};
+    use crate::{desk, escape};
 
     static GLASS: OnceLock<Notch> = OnceLock::new();
     /// The panel's data and actions, once the glass shows.
@@ -73,10 +82,20 @@ mod glass {
         }
     }
 
+    /// The glass's settings of `settings`, with what only the app reads of them: the AI agents' bubbles and tab apart
+    /// from the agents themselves.
+    pub fn glass_config(settings: &Value) -> view::Config {
+        let notch = &settings["notch"];
+        let mut config = view::Config::from_settings(notch);
+        config.bubbles.agents &= notch["bubbleAgents"] != false;
+        config.pages.agents &= notch["pageAgents"] != false;
+        config
+    }
+
     /// The glass's settings: a panel kept open is not while "Copy text from screen" selects, and over a game nothing
     /// of the screen is captured.
     fn config(settings: &Value) -> view::Config {
-        let mut config = view::Config::from_settings(&settings["notch"]);
+        let mut config = glass_config(settings);
         config.pinned &= !SELECTING.load(Ordering::Acquire);
         config.live_glass &= !GAME.load(Ordering::Acquire);
         config
@@ -97,6 +116,65 @@ mod glass {
     fn reconfigure(app: &AppHandle) {
         if let Some(notch) = GLASS.get() {
             notch.config(config(&app.state::<Shell>().settings()));
+        }
+    }
+
+    /// Whether the glass shows the bar.
+    pub fn shown() -> bool {
+        GLASS.get().is_some()
+    }
+
+    /// The tray's one "Show notch" or "Hide notch" entry, as LiquidNotch's.
+    pub fn show_or_hide() {
+        let Some(notch) = GLASS.get() else { return };
+        if notch.hidden() {
+            notch.show();
+        } else {
+            notch.hide();
+        }
+    }
+
+    /// A newer version: the notch's menu offers it and the panel's gear gets a dot.
+    pub fn update(version: Option<String>) {
+        if let Some(notch) = GLASS.get() {
+            notch.update(version);
+        }
+    }
+
+    /// Brings back a notch that its menu hid (LiquidNotch's "Show"): opening it unhides it, and it closes again unless
+    /// it is kept open.
+    pub fn show_again(app: &AppHandle) {
+        let Some(notch) = GLASS.get() else { return };
+        // SAFETY: a handle that may be gone, which this answers.
+        if unsafe { IsWindowVisible(notch.window() as HWND) } != 0 {
+            return;
+        }
+        notch.open(None);
+        if app.state::<Shell>().settings()["notch"]["pinned"] != true {
+            notch.close();
+        }
+    }
+
+    /// Esc for a panel that its keys opened: typed into the glass (a timer's words, a notch called over a full screen)
+    /// it goes to the glass, else the panel closes.
+    pub fn escape() {
+        const VK_ESCAPE: usize = 0x1B;
+        let Some(notch) = GLASS.get() else { return };
+        // SAFETY: no arguments; the window in front, if any, is asked for its process and class, with their room.
+        let front = unsafe { GetForegroundWindow() };
+        let mut process = 0;
+        let mut class = [0u16; 32];
+        let length = unsafe {
+            GetWindowThreadProcessId(front, &mut process);
+            GetClassNameW(front, class.as_mut_ptr(), class.len() as i32)
+        };
+        let own = process == std::process::id()
+            && String::from_utf16_lossy(&class[..length.max(0) as usize]) == "BeekeeperNotch";
+        if own {
+            // SAFETY: a key posted to a window of this process.
+            unsafe { PostMessageW(front, WM_KEYDOWN, VK_ESCAPE, 0) };
+        } else {
+            notch.close();
         }
     }
 
@@ -137,18 +215,26 @@ mod glass {
                 act(app, json!({ "type": "cancel" }));
             }
             view::Event::Listen => act(app, json!({ "type": "listen" })),
-            view::Event::Pinned(pinned) => save_pinned(app, pinned),
+            view::Event::Pinned(pinned) => {
+                // Esc does not unpin what is kept open on purpose.
+                if pinned {
+                    escape::panel(app, false);
+                }
+                save_pinned(app, pinned);
+            }
             view::Event::Settings => {
                 let app = app.clone();
                 tauri::async_runtime::spawn_blocking(move || {
-                    if let Err(error) = crate::preferences::open(&app, None) {
+                    if let Err(error) = crate::preferences::open(&app, Some("notch")) {
                         eprintln!("The settings could not be opened: {error}");
                     }
                 });
             }
             view::Event::Broken => uncloak(app),
-            view::Event::Restart => app.restart(),
-            view::Event::Quit => app.exit(0),
+            view::Event::Hidden(hidden) => shell::notch_hidden(app, hidden),
+            view::Event::Update => shell::check_for_updates(app),
+            view::Event::Restart => desk::restart(app),
+            view::Event::Quit => desk::quit(app),
             view::Event::Alert(id) if notch_panel::clicked(app, id) => {}
             other => eprintln!("The notch asked for what is not built yet: {other:?}"),
         }
@@ -326,9 +412,82 @@ pub fn screens() -> Value {
     #[cfg(windows)]
     let screens: Vec<Value> = beekeeper_notch::screens()
         .into_iter()
-        .map(|(id, name)| serde_json::json!({ "id": id, "name": name }))
+        .map(|(id, name)| json!({ "id": id, "name": name }))
         .collect();
     #[cfg(not(windows))]
     let screens: Vec<Value> = Vec::new();
-    serde_json::json!({ "screens": screens })
+    json!({ "screens": screens })
 }
+
+/// `notch:usage`: what Beekeeper and the programs it runs use now, for the settings.
+pub fn usage() -> Value {
+    static METER: LazyLock<Mutex<Meter>> = LazyLock::new(Mutex::default);
+    let usage = METER.lock().unwrap_or_else(PoisonError::into_inner).read();
+    json!({ "cpu": usage.cpu, "mb": usage.mb })
+}
+
+/// `notch:status`: which of the notch's shortcuts are not its own, and what this PC has, for the settings.
+pub fn status(app: &AppHandle) -> Value {
+    let battery = app.state::<SystemPlatform>().battery().ok();
+    #[cfg(windows)]
+    let (keys, gpu, cpu) = crate::notch_extras::status(app);
+    #[cfg(not(windows))]
+    let (keys, gpu, cpu) = (json!({}), None::<bool>, None::<bool>);
+    json!({
+        "keys": keys,
+        "battery": battery.map(|battery| battery.has_battery),
+        "gpuSensor": gpu,
+        "cpuSensor": cpu,
+    })
+}
+
+#[cfg(windows)]
+pub fn shown() -> bool {
+    glass::shown()
+}
+
+#[cfg(not(windows))]
+pub fn shown() -> bool {
+    false
+}
+
+#[cfg(windows)]
+pub fn show_again(app: &AppHandle) {
+    glass::show_again(app);
+}
+
+#[cfg(not(windows))]
+pub fn show_again(_: &AppHandle) {}
+
+#[cfg(windows)]
+pub fn show_or_hide() {
+    glass::show_or_hide();
+}
+
+#[cfg(not(windows))]
+pub fn show_or_hide() {}
+
+#[cfg(windows)]
+pub fn update(version: Option<String>) {
+    glass::update(version);
+}
+
+#[cfg(not(windows))]
+pub fn update(_: Option<String>) {}
+
+#[cfg(windows)]
+pub fn escape() {
+    glass::escape();
+}
+
+#[cfg(not(windows))]
+pub fn escape() {}
+
+/// A few words from the notch, as its own toasts.
+#[cfg(windows)]
+pub fn say(app: &AppHandle, words: &str) {
+    crate::notch_extras::say(app, words);
+}
+
+#[cfg(not(windows))]
+pub fn say(_: &AppHandle, _: &str) {}
