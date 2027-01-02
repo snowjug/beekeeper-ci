@@ -85,25 +85,26 @@ function Sample() {
       system.play(voice.ttsVoiceUri, voice.ttsRate);
     }
   };
+  const missing = voice.ttsEngine === 'natural' && !ready && !playing;
   return (
-    <div className="flex items-center gap-3">
-      <span aria-hidden className="flex h-6 items-center gap-[3px]">
-        {BARS.map((bar) => (
-          <span
-            key={bar}
-            className={`w-[3px] rounded-full bg-sky ${playing ? 'bk-wave' : ''}`}
-            style={{ height: 8 + ((bar * 5) % 13), animationDelay: `${bar * 90}ms` }}
-          />
-        ))}
-      </span>
-      <Button
-        size="sm"
-        icon={playing ? 'stop' : 'play'}
-        disabled={voice.ttsEngine === 'natural' && !ready && !playing}
-        onClick={toggle}
-      >
-        {playing ? 'Stop' : 'Hear the voice'}
-      </Button>
+    <div className="flex flex-col items-center gap-1.5">
+      <div className="flex items-center gap-3">
+        <span aria-hidden className="flex h-6 items-center gap-[3px]">
+          {BARS.map((bar) => (
+            <span
+              key={bar}
+              className={`w-[3px] rounded-full bg-sky ${playing ? 'bk-wave' : ''}`}
+              style={{ height: 8 + ((bar * 5) % 13), animationDelay: `${bar * 90}ms` }}
+            />
+          ))}
+        </span>
+        <Button size="sm" icon={playing ? 'stop' : 'play'} disabled={missing} onClick={toggle}>
+          {playing ? 'Stop' : 'Hear the voice'}
+        </Button>
+      </div>
+      {missing ? (
+        <p className="text-[12px] text-white/70">Download the voice pack below to hear it.</p>
+      ) : null}
     </div>
   );
 }

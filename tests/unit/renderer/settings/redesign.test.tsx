@@ -12,7 +12,14 @@ import { AppearancePreview } from '@renderer/settings/sections/appearance/Appear
 import { VoicePreview } from '@renderer/settings/sections/voice/VoicePreview';
 import { PageStack } from '@renderer/settings/ui/PageStack';
 import type { LlmStatus } from '@shared/ipc/areas/llm.contract';
-import { clearToasts, makeView, renderWithController, startController } from './support';
+import {
+  clearToasts,
+  makeSpeech,
+  makeView,
+  readyPack,
+  renderWithController,
+  startController,
+} from './support';
 
 afterEach(clearToasts);
 
@@ -49,6 +56,18 @@ describe('Appearance preview', () => {
 });
 
 describe('Voice preview', () => {
+  it('says why the sample cannot play until the voice pack is downloaded', async () => {
+    const h = await startController();
+    renderWithController(<VoicePreview />, h.controller);
+    const button = screen.getByRole('button', { name: 'Hear the voice' });
+    expect(button).toBeDisabled();
+    expect(screen.getByText('Download the voice pack below to hear it.')).toBeInTheDocument();
+    h.emit('speech:state', makeSpeech({ 'supertonic-3': readyPack('supertonic-3') }));
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(screen.queryByText(/to hear it/)).not.toBeInTheDocument();
+    h.stop();
+  });
+
   it('lights the wake word when it is heard', async () => {
     const h = await startController({
       view: makeView((view) => {
