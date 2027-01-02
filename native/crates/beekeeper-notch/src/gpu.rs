@@ -518,7 +518,7 @@ impl Gpu {
                     right: self.w as i32,
                     bottom: tocca as i32,
                 };
-                let _ = UpdateLayeredWindowIndirect(
+                let shown = UpdateLayeredWindowIndirect(
                     sc.hwnd,
                     &UPDATELAYEREDWINDOWINFO {
                         cbSize: std::mem::size_of::<UPDATELAYEREDWINDOWINFO>() as u32,
@@ -541,6 +541,16 @@ impl Gpu {
                         ..Default::default()
                     },
                 );
+                if !shown.as_bool() {
+                    // Not counted against the glass: a change of display fails one and the next succeeds
+                    beekeeper_core::panel::log::why(
+                        "glass",
+                        &format!(
+                            "a frame could not be shown: {}",
+                            windows::core::Error::from_thread()
+                        ),
+                    );
+                }
             } else {
                 c.Flush();
             }

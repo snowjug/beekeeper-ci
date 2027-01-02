@@ -573,7 +573,9 @@ Weak spots of the original (found while reading it) that are fixed here. Each ow
   failed agent is told by a tick or a cross, not by colour alone; buttons that throw things away act when let go on
   them, so a slip can be taken back; drop-downs and bubbles count by the clock, so a busy PC no longer stretches them;
   `dcomp.dll` is loaded from System32 only, never from beside the app; an alert, volume bar or toast no longer stays on
-  screen past its time while nothing else moves (the frame on which its time ran out asked for no other).
+  screen past its time while nothing else moves (the frame on which its time ran out asked for no other); the blur is
+  the same at every display scale; a message or frame that fails is told in `notch.log` instead of passing silently;
+  Windows 10 starts it (the compositor clock is looked up, not linked).
 - Panel data and actions (tools): brightness reads the screen before the first write and says "unsupported" instead of a
   made-up 85% (a laptop's own screen is set through WMI); the mixer lists every program, leaving out only Beekeeper's own
   processes; a slow song cover is asked for again; "Song - From Film" titles are not swapped in the lyrics search; Force
