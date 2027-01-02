@@ -55,7 +55,7 @@ pub use platform::{
 pub use prepare::{prepare, to_prepare};
 pub use recording::{Saved, save_recording};
 pub use steps::commands_in_turn;
-pub use stops::{Stops, Ticket};
+pub use stops::{Stops, Ticket, Words};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
 pub use weather::WeatherCache;
 pub(crate) use weather::{place_fits, split_place};
@@ -608,6 +608,9 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     };
     // A button of a question that is gone ("open" and an app's key) is never searched for.
     let expired = source == "chip" && intent.is_none() && text.starts_with("open ");
+    // A wake word's conversation: what a model would be asked, the live conversation takes.
+    let live_takes = input["live"] == true && source == "voice" && crate::live::may_tell(text);
+    let mut taken_live = false;
     // Several commands in turn: whose turn it is, and what "copy that" means after them.
     let (mut turn_step, mut steps_said) = (None, None);
     let mut chosen = None;
@@ -632,6 +635,10 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
             // No command: a ringing alarm's "stop", else the user's model, else a search.
             (None, None) if intent.is_none() => {
                 scheduled::rung_alarm(read, &run).unwrap_or_else(|| {
+                    if live_takes {
+                        taken_live = true;
+                        return Outcome::default();
+                    }
                     let (outcome, done) = model::or_fallback(text, settings, &run);
                     chosen = done;
                     outcome
@@ -706,7 +713,11 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
             history.add(request, row);
         }
     }
-    Ok(outcome.into_submit_result(&(machine.new_id)()))
+    let mut result = outcome.into_submit_result(&(machine.new_id)());
+    if taken_live {
+        result["live"] = true.into();
+    }
+    Ok(result)
 }
 
 /// A saved workflow run from its Settings page with the values given: as its phrase runs it (Guardian for each step,

@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use beekeeper_core::listener::{WakeProblem, WakeReport, keep_listening};
+use beekeeper_core::listener::{WakeProblem, WakeReport, WakeWords, keep_listening};
 use beekeeper_core::wake;
 use beekeeper_core::wake_model::{ModelDownload, WAKE_MODEL};
 use beekeeper_platform::Https;
@@ -27,9 +27,11 @@ use crate::shell::{self, Shell};
 /// How long after the microphone failed it is asked for again.
 const RETRY: Duration = Duration::from_secs(10);
 
-/// A listener: the phrase it was asked for, what stops it and its thread, which ends when it cannot listen.
+/// A listener: the phrase it was asked for and the words that wake beside it, what stops it and its thread, which ends
+/// when it cannot listen.
 struct Listener {
     phrase: String,
+    also: Vec<&'static str>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -108,11 +110,15 @@ impl Wake {
         }
     }
 
-    /// Listens as these settings say (GU-01): starts, stops, or starts again with another phrase.
+    /// Listens as these settings say (GU-01): starts, stops, or starts again with other words.
     pub fn apply(&self, app: &AppHandle, settings: &Value) {
         let wanted = wake::wanted(settings);
+        let also = wake::also(settings);
         let mut current = self.current();
-        if current.as_ref().map(|listener| listener.phrase.as_str()) == wanted {
+        let listening = current
+            .as_ref()
+            .map(|listener| (listener.phrase.as_str(), listener.also.as_slice()));
+        if listening == wanted.map(|phrase| (phrase, also.as_slice())) {
             return;
         }
         if let Some(listener) = current.take() {
@@ -123,9 +129,10 @@ impl Wake {
             return;
         };
         let stop = Arc::new(AtomicBool::new(false));
-        let thread = spawn(app.clone(), phrase.clone(), Arc::clone(&stop));
+        let thread = spawn(app.clone(), phrase.clone(), also.clone(), Arc::clone(&stop));
         *current = Some(Listener {
             phrase,
+            also,
             stop,
             thread,
         });
@@ -178,11 +185,16 @@ impl Wake {
     }
 }
 
-fn spawn(app: AppHandle, phrase: String, stop: Arc<AtomicBool>) -> Option<JoinHandle<()>> {
+fn spawn(
+    app: AppHandle,
+    phrase: String,
+    also: Vec<&'static str>,
+    stop: Arc<AtomicBool>,
+) -> Option<JoinHandle<()>> {
     let notices = app.clone();
     let spawned = std::thread::Builder::new()
         .name("wake".into())
-        .spawn(move || listen(&app, &phrase, &stop));
+        .spawn(move || listen(&app, &phrase, &also, &stop));
     spawned
         .inspect_err(|error| {
             eprintln!("The wake word is off: {error}");
@@ -215,6 +227,19 @@ fn report_status(app: &AppHandle, state: &str, message: Option<&str>) {
             shell::send(app, page, "voice:wakeStatus", status.clone());
         }
     }
+}
+
+/// Lights the settings' preview of the wake word: it was heard `ago_ms` ago (`heardAt`, in ms since 1970).
+fn tell_heard(app: &AppHandle, ago_ms: u32) {
+    if app.get_webview_window(SETTINGS).is_none() {
+        return;
+    }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let heard = now.saturating_sub(Duration::from_millis(ago_ms.into()));
+    let status = json!({ "state": "armed", "heardAt": heard.as_millis() as u64 });
+    shell::send(app, SETTINGS, "voice:wakeStatus", status);
 }
 
 /// libvosk (beside the program, or BEEKEEPER_VOSK_LIB) with the model of `folder`.
@@ -257,13 +282,13 @@ pub fn load_for_preview(app: &AppHandle) {
     }
 }
 
-fn listen(app: &AppHandle, phrase: &str, stop: &Arc<AtomicBool>) {
+fn listen(app: &AppHandle, phrase: &str, also: &[&'static str], stop: &Arc<AtomicBool>) {
     // While the bar is open its page has the microphone (and a dictation has it too), and what is said there is not a
     // wake word.
     let paused = || shell::visible(app) || app.state::<dictation::State>().paused();
     keep_listening(
         || model_of(app),
-        phrase,
+        WakeWords { phrase, also },
         || {
             let (audio, rate, guard) = app.state::<listen::Ears>().tap(50, 0)?.split();
             report_status(app, "armed", None);
@@ -276,6 +301,7 @@ fn listen(app: &AppHandle, phrase: &str, stop: &Arc<AtomicBool>) {
             WakeReport::Woke(ago) => {
                 // The listening that follows starts where the phrase ended.
                 app.state::<listen::Ears>().woke(ago);
+                tell_heard(app, ago);
                 let stop = Arc::clone(stop);
                 // The settings may have changed since: then nothing shows.
                 shell::on_main(app, move |app| {

@@ -113,6 +113,8 @@ export interface VoiceModelState {
 export interface WorkerStatus {
   state: 'off' | 'loading' | 'armed' | 'paused' | 'error';
   message?: string;
+  /** Sent with 'armed' when the wake word has just been heard: when, in ms since 1970. */
+  heardAt?: number;
 }
 
 export interface WorkerConfig {
@@ -131,6 +133,8 @@ export interface SubmitResult {
   autoCloseMs?: number;
   pin?: boolean;
   closeNow?: boolean;
+  /** Nothing was asked of a model: a live conversation is to take the words. */
+  live?: boolean;
 }
 
 export type ConfirmResult =

@@ -39,6 +39,7 @@ use crate::escape;
 use crate::latency;
 use crate::pins;
 use crate::shell::{self, Shell};
+use crate::webviews;
 
 pub const STUDIO: &str = "studio";
 
@@ -258,10 +259,9 @@ fn discard(app: &AppHandle, open: &mut Option<Open>) {
     let studio = app.state::<Studio>();
     studio.dismissal(|dismiss, _| dismiss.disarm());
     studio.changed.notify_all();
-    if let Some(window) = app.get_webview_window(STUDIO)
-        && let Err(error) = window.hide()
-    {
-        eprintln!("The preview could not be closed: {error}");
+    match app.get_webview_window(STUDIO).map(|window| window.hide()) {
+        Some(Err(error)) => eprintln!("The preview could not be closed: {error}"),
+        _ => webviews::rest(app, STUDIO),
     }
 }
 
@@ -467,6 +467,8 @@ fn publish(app: &AppHandle, preview: Open) -> tauri::Result<()> {
         }
         *current = Some(preview);
         studio.dismissal(|dismiss, _| dismiss.disarm());
+        // Awake to decode the picture; under the lock, which closing it takes too.
+        webviews::wake(app, STUDIO);
     }
     studio.changed.notify_all();
     // A page that is there listens; a new one asks for the session when it starts.
@@ -701,6 +703,7 @@ fn put_on_screen(app: &AppHandle, open: &mut Option<Open>) {
     let Some(window) = app.get_webview_window(STUDIO) else {
         return;
     };
+    webviews::wake(app, STUDIO);
     match show(&window, preview.area) {
         Ok(()) => {
             if !preview.shown.load(Ordering::SeqCst) {
@@ -1051,6 +1054,8 @@ fn scroll(app: &AppHandle, input: &Value, ticket: Ticket) -> Value {
             Some("Could not scroll")
         }
     };
+    // It may have been closed, and rested, meanwhile.
+    webviews::wake(app, STUDIO);
     if let Some(window) = &window
         && let Err(error) = window.show().and_then(|()| window.set_focus())
     {

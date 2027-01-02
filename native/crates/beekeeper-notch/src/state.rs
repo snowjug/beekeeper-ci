@@ -326,6 +326,8 @@ pub struct BackdropState {
     /// Incremented by the backdrop worker when Windows DWM corrupts `WDA_EXCLUDEFROMCAPTURE`
     /// into a solid-black capture mask (e.g. after a fullscreen game), requesting an affinity reset.
     pub affinity_reset_seq: u64,
+    /// The screen's sides as they are now, while its glass is on.
+    pub rim: Option<Arc<crate::rim::Behind>>,
 }
 
 #[derive(Clone, Debug)]
@@ -573,6 +575,8 @@ pub struct AppData {
     /// What Beekeeper is doing, shown in the glass; `livello` is how loud the microphone (or the voice) is, 0..=1.
     pub voce: crate::view::Voice,
     pub livello: f32,
+    /// The answer that has been said aloud, while the glass is the pill again (`feed::voice`).
+    pub detta: Option<String>,
 }
 
 impl Default for AppData {
@@ -632,6 +636,7 @@ impl Default for AppData {
             picks: Vec::new(),
             voce: Default::default(),
             livello: 0.0,
+            detta: None,
         }
     }
 }

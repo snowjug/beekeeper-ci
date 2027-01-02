@@ -827,6 +827,7 @@ fn request(provider: &Provider, block: &str) -> Post {
         url: format!("{}/chat/completions", provider.base_url),
         headers,
         body: body.to_string(),
+        patience: None,
     }
 }
 

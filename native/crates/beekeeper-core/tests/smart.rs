@@ -3,7 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use beekeeper_core::actions::{
     Battery, Confirmations, FetchError, HistoryBook, Machine, NoteBook, Platform, Stops,
@@ -48,6 +48,8 @@ struct Fake {
     log: RefCell<Vec<String>>,
     /// The bodies of what was posted to a model.
     posts: RefCell<Vec<String>>,
+    /// Whether each post was waited for without end.
+    patient: RefCell<Vec<bool>>,
     /// The lines that the model answers with, one list for each request.
     answers: RefCell<VecDeque<Result<Vec<String>, FetchError>>>,
     keyed: bool,
@@ -152,6 +154,7 @@ impl Platform for Fake {
     ) -> Result<u16, FetchError> {
         self.note(format!("post {}", post.url));
         self.posts.borrow_mut().push(post.body.clone());
+        self.patient.borrow_mut().push(post.patience.is_none());
         let lines = self
             .answers
             .borrow_mut()
@@ -257,6 +260,8 @@ struct Session {
     routines: Mutex<Routines>,
     recent: Mutex<Recent>,
     memory: Mutex<Memory>,
+    /// What a spoken request is told of the model's answer as it is written: (card, words).
+    told: Option<Arc<Mutex<Vec<(String, String)>>>>,
 }
 
 impl Default for Session {
@@ -270,6 +275,7 @@ impl Default for Session {
             routines: Mutex::default(),
             recent: Mutex::default(),
             memory: Mutex::new(Memory::new(Box::new(Held::default()))),
+            told: None,
         }
     }
 }
@@ -287,11 +293,16 @@ fn with_machine<T>(
         Mutex::new(HistoryBook::default()),
     );
     let last_answer = Mutex::default();
-    let ticket = if yes {
+    let mut ticket = if yes {
         session.stops.confirmed()
     } else {
         session.stops.request()
     };
+    if let Some(told) = session.told.clone() {
+        ticket = ticket.followed(move |card, more| {
+            told.lock().unwrap().push((card.into(), more.into()));
+        });
+    }
     act(&Machine {
         now: NOW,
         zone: &Utc,
@@ -1255,6 +1266,82 @@ fn a_broken_off_answer_says_that_more_may_not_be_done() {
 }
 
 #[test]
+fn a_spoken_question_is_told_as_the_model_writes_it_on_the_card_that_brings_it() {
+    let settings = json!({ "ai": { "agentEnabled": true, "llmProviders": [
+        { "id": "cloud", "baseUrl": "https://api.example.com/v1", "model": "big", "tools": true },
+        { "id": "next", "baseUrl": "https://api.example.org/v1", "model": "other", "tools": true },
+    ] } });
+    // Whole, and broken off after words were told: those words stay the answer, and no other model is asked.
+    for breaks in [false, true] {
+        let fake = Fake {
+            keyed: true,
+            breaks,
+            ..Fake::default()
+        };
+        fake.answers.borrow_mut().push_back(Ok(vec![
+            event(json!({ "content": "<think>hm</think>\n\nThe Taj Mahal " })),
+            event(json!({ "content": "is in Agra. <" })),
+            finish("stop"),
+        ]));
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let session = Session {
+            told: Some(told.clone()),
+            ..Session::default()
+        };
+        let answer = with_machine(&fake, &session, false, |machine| {
+            submit(
+                &json!({ "text": "why is the taj mahal famous", "source": "voice" }),
+                &settings,
+                machine,
+            )
+        })
+        .unwrap();
+        let card = &answer["cards"][0];
+        let words: String = told
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, more)| more.as_str())
+            .collect();
+        assert_eq!(words, "The Taj Mahal is in Agra. ", "{answer}");
+        assert!(
+            told.lock()
+                .unwrap()
+                .iter()
+                .all(|(id, _)| card["id"] == id.as_str())
+        );
+        assert_eq!(card["markdown"], "The Taj Mahal is in Agra. <", "{answer}");
+        assert_eq!(
+            titles(&answer).contains(&"Cut off".to_string()),
+            breaks,
+            "{answer}"
+        );
+        assert_eq!(fake.posts.borrow().len(), 1);
+    }
+}
+
+#[test]
+fn a_question_of_a_wake_conversation_is_handed_to_the_live_one_and_a_command_is_not() {
+    let fake = Fake {
+        keyed: true,
+        ..Fake::default()
+    };
+    for (words, handed) in [("why is the taj mahal famous", true), ("mute", false)] {
+        let answer = with_machine(&fake, &Session::default(), false, |machine| {
+            submit(
+                &json!({ "text": words, "source": "voice", "live": true }),
+                &cloud(),
+                machine,
+            )
+        })
+        .unwrap();
+        assert_eq!(answer["live"] == true, handed, "{answer}");
+    }
+    assert!(fake.posts.borrow().is_empty());
+    assert_eq!(fake.done(), ["muted true"]);
+}
+
+#[test]
 fn an_answer_cut_off_at_the_token_limit_says_so_and_runs_no_call_that_was_cut() {
     let cut_off = |answer: &Value| {
         let titles = titles(answer);
@@ -1500,6 +1587,53 @@ fn a_reason_that_names_a_file_keeps_the_rest_on_this_pc() {
         }
     }
     assert!(fake.done().is_empty(), "{:?}", fake.done());
+}
+
+#[test]
+fn every_model_is_tried_in_turn_and_only_the_last_is_waited_for_without_end() {
+    let fake = Fake {
+        keyed: true,
+        ..Fake::default()
+    };
+    let provider = |id: &str, base: &str, model: &str| json!({ "id": id, "baseUrl": base, "model": model, "tools": true });
+    let settings = json!({ "ai": { "agentEnabled": true, "preferredFast": "groq", "llmProviders": [
+        provider("gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.1-flash-lite"),
+        provider("groq", "https://api.groq.com/openai/v1", "qwen/qwen3.8-27b"),
+        provider("groq-oss", "https://api.groq.com/openai/v1", "openai/gpt-oss-20b"),
+    ] } });
+    for answer in [Err(FetchError::Timeout), Err(FetchError::Status(429))] {
+        fake.answers.borrow_mut().push_back(answer);
+    }
+    fake.answers
+        .borrow_mut()
+        .push_back(Ok(vec![event(json!({ "content": "Paris" }))]));
+    let answer = say(&fake, "which city is the capital of france then", &settings);
+    assert_eq!(answer["speech"], "Paris");
+    let posted: Vec<Value> = fake
+        .posts
+        .borrow()
+        .iter()
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    let asked: Vec<(&str, Option<&str>)> = posted
+        .iter()
+        .map(|body| {
+            (
+                body["model"].as_str().unwrap(),
+                body["reasoning_effort"].as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            ("qwen/qwen3.8-27b", Some("none")),
+            ("gemini-3.1-flash-lite", None),
+            ("openai/gpt-oss-20b", Some("low")),
+        ]
+    );
+    let waited: Vec<bool> = fake.patient.borrow().clone();
+    assert_eq!(waited, [false, false, true]);
 }
 
 #[test]

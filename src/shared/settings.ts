@@ -73,6 +73,10 @@ export const VoiceSchema = z.object({
    * the wake word on. A phrase that is not valid is kept as it is and not listened for, and the wake word says so.
    */
   wakePhrase: z.string().trim().max(80).default(''),
+  /** The native app also wakes on “Hey Jarvis”, “Hey Bee” and “Wake up”. */
+  wakeExtras: z.boolean().default(true),
+  /** The native app also wakes on just “Bee”, which is said by chance more often. */
+  wakeBee: z.boolean().default(false),
   wakeWordPauseOnBatterySaver: z.boolean().default(true),
   /**
    * In a voice conversation, a voice over the answer that is being said cuts it. Off until the user turns it on: the microphone

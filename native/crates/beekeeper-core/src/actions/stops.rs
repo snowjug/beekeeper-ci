@@ -1,8 +1,25 @@
 //! What ends a request that is under way: Esc or "stop" ends everything, and a newer request ends the one before it, as
 //! in the app. What an ended request has not yet done, it does not do.
 
+use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+/// Follows a model's answer as it is written: the id of its card, and the words that came.
+#[derive(Clone)]
+pub struct Words(Arc<dyn Fn(&str, &str) + Send + Sync>);
+
+impl Words {
+    pub fn say(&self, card: &str, more: &str) {
+        (self.0)(card, more);
+    }
+}
+
+impl fmt::Debug for Words {
+    fn fmt(&self, out: &mut fmt::Formatter) -> fmt::Result {
+        out.write_str("Words")
+    }
+}
 
 #[derive(Debug, Default)]
 struct Counts {
@@ -36,6 +53,7 @@ impl Stops {
             at: self.0.stops.load(Ordering::SeqCst),
             request: None,
             cancelled: Arc::default(),
+            words: None,
         }
     }
 }
@@ -47,9 +65,21 @@ pub struct Ticket {
     request: Option<u64>,
     /// The user cancelled this one (the card's Cancel while its yes runs).
     cancelled: Arc<AtomicBool>,
+    /// Who follows the answer of a model as it is written: a voice says it as it comes.
+    words: Option<Words>,
 }
 
 impl Ticket {
+    /// The request with `words` told the model's answer as it is written.
+    pub fn followed(mut self, words: impl Fn(&str, &str) + Send + Sync + 'static) -> Self {
+        self.words = Some(Words(Arc::new(words)));
+        self
+    }
+
+    pub fn words(&self) -> Option<&Words> {
+        self.words.as_ref()
+    }
+
     /// Whether it was ended: nothing more is done for it.
     pub fn ended(&self) -> bool {
         let counts = &self.stops.0;

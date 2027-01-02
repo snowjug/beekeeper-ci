@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::Platform;
 use beekeeper_core::apps::{InstalledApp, site_names};
+use beekeeper_core::cloud_speech;
+use beekeeper_core::commands::Context;
 use beekeeper_core::dictation::reads_again;
 use beekeeper_core::hotwords::{PastNames, hotwords};
 use beekeeper_core::listener::Audio;
@@ -31,6 +33,7 @@ pub use beekeeper_core::listening::Mode;
 
 use crate::desk::Desk;
 use crate::latency;
+use crate::models::Models;
 use crate::shell::{self, Shell};
 use crate::speech::{Speech, sherpa_library};
 use crate::wake::{self, Wake};
@@ -485,7 +488,7 @@ fn run(
                 Event::Final(words) => {
                     latency::reached("decoded");
                     let dictating = mode == Mode::Dictation;
-                    let (text, lang) = settle(app, dictating, &words, said.take(rate));
+                    let (text, lang) = settle(app, dictating, &words, said.take(rate), &apps);
                     // Reading it again takes a while: it may be unwanted by now.
                     if control.load(Ordering::Acquire) == CANCEL {
                         return Ok(());
@@ -526,15 +529,31 @@ fn judge_now(mode: Mode, words: &str, habits: &Habits, apps: &[InstalledApp]) ->
     )
 }
 
-/// The words of a request: what was streamed, unless it may not be English and is no command, which Whisper reads
-/// again (a question, Hindi), when it has all of its audio.
+/// The words of a request: what was streamed, unless it is worth a better ear. Groq's Whisper hears it again where he has
+/// a key for it (a search, a name, a question: not a fixed command, not dictation); else the Whisper on this PC reads again
+/// what may not be English and is no command (a question, Hindi), when it has all of its audio.
 fn settle(
     app: &AppHandle,
     dictating: bool,
     words: &str,
     audio: Option<Vec<f32>>,
+    apps: &[InstalledApp],
 ) -> (String, String) {
     let settings = app.state::<Shell>().settings();
+    let context = Context {
+        now: Utc::now().timestamp_millis(),
+        zone: &Local,
+        heard: true,
+        turns: &[],
+    };
+    if !dictating
+        && let Some(audio) = audio.as_deref()
+        && cloud_speech::worth_hearing_again(words, &context, apps)
+        && let Some(again) = app.state::<Models>().hear(&settings, audio)
+    {
+        latency::reached("reread");
+        return again;
+    }
     if reads_again(&settings, dictating)
         && !judge_now(Mode::Command, words, &Habits::default(), &[]).1
         && let Some(audio) = audio

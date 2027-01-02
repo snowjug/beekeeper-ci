@@ -44,7 +44,7 @@ fn key(app: &AppHandle, name: &str, settings: &Value) -> Option<String> {
     app.try_state::<CloudKeys>()?.get(name, settings)
 }
 
-fn send(request: &CloudRequest) -> Result<(u16, Vec<u8>), FetchError> {
+pub(crate) fn send(request: &CloudRequest) -> Result<(u16, Vec<u8>), FetchError> {
     post_cloud(
         &request.url,
         &request.headers,

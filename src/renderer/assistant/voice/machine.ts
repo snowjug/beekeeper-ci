@@ -34,9 +34,20 @@ export interface VoiceConfig {
   followUpMs: number;
   /** How long a conversation lasts at most, whatever is said or done in it (milliseconds). */
   conversationMs: number;
+  /** The same two of a conversation that stays (`stays`). */
+  staysFollowUpMs: number;
+  staysMs: number;
+  /** The wait of one that stays and was asked nothing yet: a wake-up by mistake must not hold the microphone for long. */
+  staysFirstMs: number;
 }
 
-export const DEFAULT_VOICE_CONFIG: VoiceConfig = { followUpMs: 8_000, conversationMs: 10 * 60_000 };
+export const DEFAULT_VOICE_CONFIG: VoiceConfig = {
+  followUpMs: 8_000,
+  conversationMs: 10 * 60_000,
+  staysFollowUpMs: 5 * 60_000,
+  staysMs: 60 * 60_000,
+  staysFirstMs: 30_000,
+};
 
 export interface VoiceState {
   /** Moves on every stop and at every new capture: what was started before it is stale. */
@@ -51,22 +62,36 @@ export interface VoiceState {
   readonly followUpUntil: number | null;
   /** In a conversation: when it ends, whatever is going on. Set once, when it starts, and never moved. */
   readonly endsAt: number | null;
+  /**
+   * A conversation that stays (the wake word's): silence and noise do not end it, only a goodbye, a stop, or five minutes with
+   * nothing said.
+   */
+  readonly stays?: boolean;
+  /** Something was asked in this conversation. */
+  readonly asked?: boolean;
 }
 
 export type VoiceEvent =
   /**
    * The user asks to talk (the hotkey, the button, the wake word): one request, or a conversation. `barge` says that a voice
-   * over the answer cuts it (only a conversation, and only when the runner can tell what is played).
+   * over the answer cuts it (only a conversation, and only when the runner can tell what is played); `stays` that a silence
+   * does not end it.
    */
-  | { type: 'activate'; mode: 'one-shot' | 'conversation'; now: number; barge?: boolean }
+  | {
+      type: 'activate';
+      mode: 'one-shot' | 'conversation';
+      now: number;
+      barge?: boolean;
+      stays?: boolean;
+    }
   | { type: 'micOpened'; epoch: number }
   | { type: 'micFailed'; epoch: number }
   /** The user began to speak. */
   | { type: 'speechStarted'; epoch: number }
   /** The capture is over: the end of the speech, a press to finish, or the end of the wait with nothing said. */
-  | { type: 'captureEnded'; epoch: number; hadSpeech: boolean }
+  | { type: 'captureEnded'; epoch: number; hadSpeech: boolean; now?: number }
   /** The recognizer has the whole utterance: its text, which may be empty. */
-  | { type: 'heard'; epoch: number; text: string }
+  | { type: 'heard'; epoch: number; text: string; now?: number }
   /** The request was answered: `spoken` says that there is speech to play. */
   | { type: 'answered'; epoch: number; spoken: boolean; now: number }
   /** The speech was played to its end. */
@@ -130,6 +155,8 @@ export function idleVoice(): VoiceState {
     barge: 'off',
     followUpUntil: null,
     endsAt: null,
+    stays: false,
+    asked: false,
   };
 }
 
@@ -153,6 +180,8 @@ function ended(state: VoiceState, effects: VoiceEffect[]): VoiceStep {
       barge: 'off',
       followUpUntil: null,
       endsAt: null,
+      stays: false,
+      asked: false,
     },
     effects,
   };
@@ -180,6 +209,27 @@ function opening(state: VoiceState, fields: Partial<VoiceState>): VoiceStep {
   };
 }
 
+/** How long a conversation waits for the next words: five minutes of nothing said end one that stays, a few seconds another. */
+const waitOf = (state: VoiceState, config: VoiceConfig): number =>
+  state.stays ? config.staysFollowUpMs : config.followUpMs;
+
+/** A conversation that stays, which heard nothing, listens on. */
+function listeningOn(
+  state: VoiceState,
+  now: number,
+  config: VoiceConfig,
+  effects: VoiceEffect[],
+): VoiceStep {
+  const next = opening(
+    { ...state, capture: 'closed' },
+    {
+      followUpUntil:
+        state.followUpUntil ?? now + (state.asked ? config.staysFollowUpMs : config.staysFirstMs),
+    },
+  );
+  return { state: next.state, effects: [...effects, ...next.effects] };
+}
+
 /** The answer has been given and its speech is over: a conversation listens for the next request, anything else is done. */
 function drained(state: VoiceState, now: number, config: VoiceConfig): VoiceStep {
   // The microphone that listened over the answer is let go of first: the next capture is a microphone of its own.
@@ -190,7 +240,7 @@ function drained(state: VoiceState, now: number, config: VoiceConfig): VoiceStep
   }
   const next = opening(
     { ...state, capture: 'closed' },
-    { followUpUntil: Math.min(now + config.followUpMs, state.endsAt) },
+    { followUpUntil: Math.min(now + waitOf(state, config), state.endsAt) },
   );
   return { state: next.state, effects: [...closing, ...next.effects] };
 }
@@ -203,11 +253,15 @@ export function voiceStep(
 ): VoiceStep {
   switch (event.type) {
     case 'activate': {
+      const stays = event.mode === 'conversation' && event.stays === true;
+      const lasts = stays ? config.staysMs : config.conversationMs;
       const fields: Partial<VoiceState> = {
         mode: event.mode,
         followUpUntil: null,
-        endsAt: event.mode === 'conversation' ? event.now + config.conversationMs : null,
+        endsAt: event.mode === 'conversation' ? event.now + lasts : null,
         barge: event.mode === 'conversation' && event.barge === true ? 'armed' : 'off',
+        stays,
+        asked: false,
       };
       if (state.mode !== 'idle') {
         // Asked again while the answer to a request by voice is given or spoken: the user may always talk again, and that
@@ -263,6 +317,9 @@ export function voiceStep(
         return unchanged(state);
       }
       if (!event.hadSpeech) {
+        if (state.stays) {
+          return listeningOn(state, event.now ?? 0, config, [{ type: 'closeMic' }]);
+        }
         const lapsed = state.mode === 'conversation' && state.followUpUntil !== null;
         return ended(state, [
           { type: 'closeMic' },
@@ -285,9 +342,12 @@ export function voiceStep(
     case 'heard': {
       if (event.epoch !== state.epoch || state.turn !== 'recognizing') return unchanged(state);
       const text = event.text.trim();
-      if (text === '') return ended(state, [{ type: 'notice', kind: 'nothing-heard' }]);
+      if (text === '') {
+        if (state.stays) return listeningOn(state, event.now ?? 0, config, []);
+        return ended(state, [{ type: 'notice', kind: 'nothing-heard' }]);
+      }
       return {
-        state: { ...state, turn: 'answering' },
+        state: { ...state, turn: 'answering', asked: true },
         effects: [{ type: 'submit', epoch: state.epoch, text }],
       };
     }
@@ -358,7 +418,7 @@ export function voiceStep(
           capture: 'listening',
           turn: 'none',
           barge: 'cut',
-          followUpUntil: Math.min(event.now + config.followUpMs, state.endsAt),
+          followUpUntil: Math.min(event.now + waitOf(state, config), state.endsAt),
         },
         effects: [{ type: 'stopSpeaking' }, { type: 'listenOnMonitor', epoch }],
       };

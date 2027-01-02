@@ -41,6 +41,8 @@ const NIGHT_LIGHT_EVERY: Duration = Duration::from_millis(1500);
 const SETTINGS_EVERY: Duration = Duration::from_secs(1);
 /// The longest wait with nothing to draw.
 const IDLE: Duration = Duration::from_millis(250);
+/// How often the player is asked while nothing plays and the panel is closed.
+const QUIET_PLAYER_EVERY: Duration = Duration::from_secs(1);
 const PROGRAMS_SHOWN: usize = 12;
 const WEATHER_TIMEOUT_MS: u64 = 7000;
 const WEATHER_LOOK: Duration = Duration::from_secs(5);
@@ -688,7 +690,18 @@ impl Worker {
     }
 
     fn media(&mut self) {
-        if !due(&mut self.looked.media, Player::EVERY) {
+        let playing = self
+            .snapshot
+            .media
+            .as_ref()
+            .is_some_and(|media| media.playing);
+        // LiquidNotch's pace while a song moves or the panel shows it; else each look is work for nothing.
+        let every = if playing || self.page.is_some() {
+            Player::EVERY
+        } else {
+            QUIET_PLAYER_EVERY
+        };
+        if !due(&mut self.looked.media, every) {
             return;
         }
         let lyrics = self.settings["notch"]["lyrics"] == true;

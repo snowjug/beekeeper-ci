@@ -20,27 +20,44 @@ function load(events: Array<[string, boolean]>, role = 'assistant') {
     },
   };
   const commands: string[] = [];
+  const sent: unknown[] = [];
   const window: Record<string, unknown> = {
     __BEEKEEPER__: { role, events },
     __TAURI__: {
       webviewWindow: { getCurrentWebviewWindow: () => current },
       core: {
-        invoke: (command: string) => {
-          if (command.startsWith('ipc')) commands.push(command);
+        invoke: (command: string, args?: unknown) => {
+          if (command.startsWith('ipc')) {
+            commands.push(command);
+            sent.push(args);
+          }
           return Promise.resolve(null);
         },
       },
     },
   };
-  runInNewContext(source, { window, console, queueMicrotask });
+  runInNewContext(source, { window, console, queueMicrotask, atob, btoa });
   return {
     bridge: window['beekeeper'] as Bridge,
     emit: (channel: string, payload: unknown) => handlers.get(channel)?.({ payload }),
     commands,
+    sent,
   };
 }
 
 describe('the bridge of the Rust app', () => {
+  it('carries the audio of a live conversation both ways as base64', async () => {
+    const { bridge, emit, sent } = load([['live:event', true]]);
+    const samples = new Int16Array([1, -2, 32_767]);
+    await bridge.invoke('live:audio', { session: 3, samples });
+    const base64 = Buffer.from(samples.buffer).toString('base64');
+    expect(sent).toEqual([{ channel: 'live:audio', input: { session: 3, samples: base64 } }]);
+    const heard: { samples: Int16Array }[] = [];
+    bridge.on('live:event', (event) => heard.push(event as { samples: Int16Array }));
+    await Promise.resolve();
+    emit('live:event', { session: 3, type: 'audio', responseId: 'r1', samples: base64 });
+    expect(Array.from(heard[0]?.samples ?? [])).toEqual([1, -2, 32_767]);
+  });
   it('answers a pin at once and in order, but copies and saves off the main thread', async () => {
     const { bridge, commands } = load([], 'pin');
     for (const type of ['move', 'copy', 'close', 'save']) {

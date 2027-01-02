@@ -921,6 +921,7 @@ pub fn request(provider: &Provider, messages: &Value) -> Post {
         url: format!("{}/chat/completions", provider.base_url),
         headers,
         body: body.to_string(),
+        patience: None,
     }
 }
 

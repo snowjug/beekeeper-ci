@@ -1738,7 +1738,7 @@ impl MotionState {
             (crate::voci::larga_pillola(data), COMPACT_IDLE_H)
         };
         // The voice takes the glass for itself: its shape over the HUD and the compact pill, and a splash when it comes.
-        let voce = crate::voice::attiva(&data.voce);
+        let voce = crate::voice::attiva(data);
         if voce && !self.voce_prima {
             self.onda_da(CANVAS_W * 0.5, self.h.pos, 1.0);
         }
@@ -3816,6 +3816,20 @@ mod tests {
             "{:?}",
             m.eq_bars
         );
+    }
+
+    #[test]
+    fn l_anello_scivola_verso_il_tempo_nuovo() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        (d.timer.total_secs, d.timer.remaining_secs) = (1800, 1800);
+        corri(&mut m, &d, false, ActiveTab::Timer, 1.0);
+        assert!((m.anello.pos - 0.5).abs() < 0.01, "{}", m.anello.pos);
+        (d.timer.running, d.timer.remaining_secs) = (true, 450);
+        corri(&mut m, &d, false, ActiveTab::Timer, 0.1);
+        assert!((0.26..0.49).contains(&m.anello.pos), "{}", m.anello.pos);
+        corri(&mut m, &d, false, ActiveTab::Timer, 1.0);
+        assert!((m.anello.pos - 0.25).abs() < 0.01, "{}", m.anello.pos);
+        println!("notch seen G134: the timer's ring eases to its time");
     }
 
     #[test]

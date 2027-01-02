@@ -32,6 +32,15 @@ pub fn keep_in(folder: &Path) {
     log().file = Some(folder.join("notch.log"));
 }
 
+/// The folder that `notch.log` is kept in.
+pub fn folder() -> Option<PathBuf> {
+    log()
+        .file
+        .as_deref()
+        .and_then(Path::parent)
+        .map(Path::to_path_buf)
+}
+
 /// Writes "area: cause" once while the app runs, so that a probe that fails at every look says so once.
 pub fn why(area: &str, cause: &str) {
     let mut log = log();

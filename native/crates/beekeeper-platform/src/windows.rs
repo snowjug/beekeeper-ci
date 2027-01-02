@@ -35,6 +35,9 @@ use windows_sys::Win32::System::Power::{
     GetSystemPowerStatus, SYSTEM_POWER_STATUS, SetSuspendState,
 };
 use windows_sys::Win32::System::Shutdown::LockWorkStation;
+use windows_sys::Win32::System::StationsAndDesktops::{
+    CloseDesktop, DESKTOP_SWITCHDESKTOP, OpenInputDesktop,
+};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
     PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess,
@@ -81,6 +84,19 @@ pub fn composed() {
         DwmFlush();
         DwmFlush();
     }
+}
+
+/// Whether the screen is locked: the desktop that takes input is then Windows' own, which this app may not open.
+pub fn screen_locked() -> bool {
+    // SAFETY: a handle of the input desktop is opened, and closed at once.
+    unsafe {
+        let desktop = OpenInputDesktop(0, 0, DESKTOP_SWITCHDESKTOP);
+        if desktop.is_null() {
+            return true;
+        }
+        CloseDesktop(desktop);
+    }
+    false
 }
 
 /// Windows 11 rounds a see-through window's corners and draws the accent colour around it, which shows as a box around
