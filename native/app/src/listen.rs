@@ -46,8 +46,8 @@ const CHUNK_MS: u32 = 20;
 const BEFORE_MS: u32 = 200;
 /// A wake this recent is the start of the listening that follows it.
 const WAKE_WAITS: Duration = Duration::from_secs(3);
-/// The longest that a hearing begun early is still waited for.
-const EARLY_WAIT: Duration = Duration::from_secs(4);
+/// The longest that Groq's hearing is waited for at the end: an answer that is slower than that is not worth the wait.
+const CLOUD_WAIT: Duration = Duration::from_millis(1200);
 
 /// What a listening says of itself. It ends with one `Final`, `Nothing` or `Failed`; a dictation gives a `Final` for each
 /// phrase until it is finished or cancelled.
@@ -578,8 +578,8 @@ fn heard_again(words: &str, apps: &[InstalledApp]) -> bool {
 
 /// The words of a request: what was streamed, unless it is worth a better ear. Groq's Whisper hears it again where he has
 /// a key for it (a search, a name, a question: not a fixed command, not dictation), as begun `early` where the words are
-/// still the same; else the Whisper on this PC reads again what may not be English and is no command (a question, Hindi),
-/// when it has all of its audio.
+/// still the same, and not waited for long; else the Whisper on this PC reads again what may not be English and is no
+/// command (a question, Hindi), when it has all of its audio.
 fn settle(
     app: &AppHandle,
     dictating: bool,
@@ -592,14 +592,20 @@ fn settle(
     if !dictating
         && let Some(audio) = audio.as_deref()
         && heard_again(words, apps)
+        && app.state::<Models>().hears_in_cloud(&settings)
     {
-        let again = match early.filter(|early| same_words(&early.words, words)) {
-            Some(early) => early.answer.recv_timeout(EARLY_WAIT).ok().flatten(),
-            None => app.state::<Models>().hear(&settings, audio),
-        };
-        if let Some(again) = again {
-            latency::reached("reread");
-            return again;
+        let early = early
+            .filter(|early| same_words(&early.words, words))
+            .unwrap_or_else(|| Early::start(app, words.to_string(), audio.to_vec()));
+        match early.answer.recv_timeout(CLOUD_WAIT) {
+            Ok(Some(again)) => {
+                latency::reached("reread");
+                return again;
+            }
+            // Reading it again on this PC would be slower still.
+            Err(RecvTimeoutError::Timeout) => return (words.to_string(), "en".to_string()),
+            // Groq failed: the Whisper on this PC reads it, as without Groq.
+            Ok(None) | Err(RecvTimeoutError::Disconnected) => {}
         }
     }
     if reads_again(&settings, dictating)

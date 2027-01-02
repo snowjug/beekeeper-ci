@@ -151,6 +151,20 @@ describe('the answer to a request by voice', () => {
     expect(bar.inputsOf('assistant:close')).toHaveLength(1);
     bar.stop();
   });
+
+  it('is said with the bar up where a conversation holds it and it only gets out of the way', async () => {
+    const bar = await startBar({
+      conversation: true,
+      handlers: { 'assistant:submit': () => ({ ...COMMAND, closeNow: true, aside: true }) },
+    });
+    await bar.controller.holdOpen(true);
+
+    const reply = await bar.controller.submit('switch to chrome', 'voice');
+
+    expect(reply).toEqual({ speech: 'It is ten o clock.' });
+    expect(bar.inputsOf('assistant:close')).toEqual([]);
+    bar.stop();
+  });
 });
 
 describe('the answer of a model, to a request by voice', () => {
@@ -214,6 +228,28 @@ describe('the answer of a model, to a request by voice', () => {
     await settle();
     expect(next.value).toBe('I am here to help.');
     expect(await asked.value!.more!()).toBeNull();
+    bar.stop();
+    vi.unstubAllEnvs();
+  });
+
+  it('is not said from the words of an earlier request that come late (the Rust app)', async () => {
+    vi.stubEnv('VITE_NATIVE', '1');
+    const never = deferred<SubmitResult>();
+    const bar = await startBar({
+      conversation: true,
+      handlers: { 'assistant:submit': () => never.promise },
+    });
+    let gone = false;
+    void bar.controller.submit('why is the sky blue', 'voice', () => gone);
+    await settle();
+    bar.stream({ cardId: 'answer-1', delta: 'Blue light' });
+    gone = true;
+    const asked = watch(bar.controller.submit('why is grass green', 'voice'));
+    await settle();
+    bar.stream({ cardId: 'answer-1', delta: ' scatters. And' });
+    bar.stream({ cardId: 'answer-2', delta: 'Chlorophyll does it. It' });
+    await settle();
+    expect(asked.value?.speech).toBe('Chlorophyll does it.');
     bar.stop();
     vi.unstubAllEnvs();
   });

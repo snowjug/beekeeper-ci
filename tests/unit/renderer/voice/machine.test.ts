@@ -426,10 +426,11 @@ describe('a conversation that stays', () => {
       quiet.state,
     );
     expect(noise.state).toMatchObject({ mode: 'conversation', capture: 'opening', epoch: 4 });
+    // The noise did not move the end.
     const late = run(
       [
         { type: 'micOpened', epoch: 4 },
-        { type: 'tick', now: 9_000 + CONFIG.staysFollowUpMs },
+        { type: 'tick', now: 100 + CONFIG.staysFollowUpMs },
       ],
       noise.state,
     );
@@ -438,18 +439,20 @@ describe('a conversation that stays', () => {
   });
 
   it('does not hold the microphone for long after a wake-up that asked nothing', () => {
-    const silent = run([
+    const noise = run([
       { type: 'activate', mode: 'conversation', now: 0, stays: true },
       { type: 'micOpened', epoch: 1 },
-      { type: 'captureEnded', epoch: 1, hadSpeech: false, now: 5_000 },
+      { type: 'speechStarted', epoch: 1 },
+      { type: 'captureEnded', epoch: 1, hadSpeech: true },
+      { type: 'heard', epoch: 1, text: '', now: 5_000 },
     ]);
-    expect(silent.state).toMatchObject({ capture: 'opening', followUpUntil: 15_000 });
+    expect(noise.state).toMatchObject({ capture: 'opening', followUpUntil: 10_000 });
     const over = run(
       [
         { type: 'micOpened', epoch: 2 },
-        { type: 'tick', now: 15_000 },
+        { type: 'tick', now: 10_000 },
       ],
-      silent.state,
+      noise.state,
     );
     expect(over.state.mode).toBe('idle');
   });

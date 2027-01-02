@@ -1178,6 +1178,11 @@ fn a_spoken_search_opens_google_in_chrome_when_it_is_installed() {
         spoken(true, "search bing for cats"),
         ["open in Chrome https://www.bing.com/search?q=cats"]
     );
+    // "plumbing" does not ask for Bing.
+    assert_eq!(
+        spoken(true, "search for plumbing courses"),
+        ["open in Chrome https://www.google.com/search?q=plumbing%20courses"]
+    );
     assert_eq!(
         spoken(true, "search for cats in brave"),
         ["open in Brave https://www.google.com/search?q=cats"]

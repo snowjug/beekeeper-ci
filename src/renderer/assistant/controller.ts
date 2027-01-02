@@ -133,7 +133,11 @@ class AheadOfReply {
   text = '';
   private wake: (() => void) | null = null;
 
+  /** `older` are the cards that earlier requests were still writing: a late word of theirs is not of this one. */
+  constructor(private readonly older: ReadonlySet<string> = new Set()) {}
+
   add(cardId: string, delta: string): void {
+    if (this.older.has(cardId)) return;
     this.cardId ??= cardId;
     if (cardId !== this.cardId) return;
     this.text += delta;
@@ -559,7 +563,7 @@ export class AssistantController {
       inNativeApp() &&
       state.conversation &&
       (state.settings?.voice.ttsEnabled ?? true)
-        ? new AheadOfReply()
+        ? new AheadOfReply(new Set(this.early.keys()))
         : null;
     if (ahead !== null) this.ahead = ahead;
     const answered = this.received(
@@ -630,7 +634,8 @@ export class AssistantController {
       } else if (making === null) {
         next.setOrb('idle');
       }
-      if (result.closeNow) {
+      // A conversation that stays is not ended by the bar getting out of the way of a window.
+      if (result.closeNow && !(result.aside === true && this.heldOpen)) {
         await this.close('command');
         return NO_REPLY;
       }
@@ -680,7 +685,7 @@ export class AssistantController {
     state.addCards(result.cards);
     // A question of Guardian that came of it ends the live conversation; the card stays up for the answer.
     if (result.pin) await this.setPinned(true);
-    if (result.closeNow) await this.close('command');
+    if (result.closeNow && result.aside !== true) await this.close('command');
   }
 
   /**

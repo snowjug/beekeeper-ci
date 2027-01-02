@@ -198,6 +198,8 @@ pub(super) fn run(
         };
         let request = Post {
             body: body.to_string(),
+            // Once it has begun it is given its time: another model would not know what was done.
+            patience: post.patience.filter(|_| number == 0),
             ..post.clone()
         };
         let mut round = Round::default();

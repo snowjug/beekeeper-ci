@@ -168,10 +168,10 @@ describe('listening in the Rust app', () => {
     expect(bed.sent('voice:listen')).toHaveLength(2);
     expect(store().listening).toBe(true);
 
-    // A silence does not end it; a goodbye does, and is no request.
+    // A silence does not end it; a goodbye does, and is no request, though "bye" alone is taken for noise elsewhere.
     await bed.hears({ session: 2, kind: 'nothing' });
     expect(bed.sent('voice:listen')).toHaveLength(3);
-    await bed.hears({ session: 3, kind: 'final', text: 'Ok done.', lang: 'en' });
+    await bed.hears({ session: 3, kind: 'final', text: 'Bye.', lang: 'en' });
     expect(bed.submit).toHaveBeenCalledTimes(1);
     expect(bed.sent('voice:listen')).toHaveLength(3);
     expect(store().listening).toBe(false);
@@ -210,12 +210,33 @@ describe('listening in the Rust app', () => {
     expect(live.loop.start).toHaveBeenCalledTimes(1);
   });
 
-  it('closes the bar that the wake word opened for nothing', async () => {
+  it('is over when the live conversation is stopped as it starts', async () => {
+    const live = fakeLive(false);
+    live.loop.start.mockImplementation(() =>
+      Promise.resolve({ ok: false, reason: 'stopped', kind: null }),
+    );
+    const bed = await boot({ live: live.make });
+    bed.submit.mockImplementation(() => Promise.resolve({ speech: null, live: true }));
+    await bed.listen('wake');
+    await bed.hears({ session: 1, kind: 'final', text: 'why is the sky blue', lang: 'en' });
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+    expect(store().conversation).toBe(false);
+    expect(bed.sent('voice:listen')).toHaveLength(1);
+  });
+
+  it('listens on after the wake word opened the bar for nothing, and closes it half a minute later', async () => {
     const bed = await boot();
     await bed.listen('wake');
     await bed.hears({ session: 1, kind: 'nothing' });
     expect(bed.submit).not.toHaveBeenCalled();
-    expect(bed.dismiss).toHaveBeenCalledTimes(1);
+    expect(bed.sent('voice:listen')).toHaveLength(2);
+    expect(bed.leave).not.toHaveBeenCalled();
+
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 31_000);
+    await bed.hears({ session: 2, kind: 'nothing' });
+    await settle();
+    clock.mockRestore();
+    expect(bed.leave).toHaveBeenCalledTimes(1);
   });
 
   it('gives a stop to the app, which then sends nothing', async () => {

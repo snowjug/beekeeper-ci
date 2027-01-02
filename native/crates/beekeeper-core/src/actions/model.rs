@@ -278,6 +278,31 @@ fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run, last: bool)
     result
 }
 
+/// One step that a model asks for on its own (a live conversation's call), held as every model's step is: done, asked
+/// about, only said or refused. With it, whether a question now waits for a yes. None where nothing came of it: not a
+/// step, or one that would send off this PC what stays here.
+pub(super) fn one_step(
+    name: &str,
+    args: &Value,
+    words: &str,
+    settings: &Value,
+    tainted: bool,
+    run: &Run,
+) -> Option<(Outcome, bool)> {
+    let mut doing = Doing::default();
+    let call = (name.to_string(), args.clone());
+    act(call, words, settings, tainted, run, &mut doing);
+    let asks = !doing.waiting.is_empty();
+    doing.ask(words, settings, run);
+    if doing.done.is_empty() {
+        return None;
+    }
+    match merged(doing.done) {
+        Answered::Done(done) => Some((done.0, asks)),
+        Answered::Nothing | Answered::Failed => None,
+    }
+}
+
 /// Does a call, or keeps it to ask about, or says why not, as Guardian lets a model (`smart::guard`). The same one again
 /// is not done twice.
 fn act(
@@ -592,6 +617,7 @@ fn merged(done: Vec<(Intent, Outcome)>) -> Answered {
         all.keeps_here |= outcome.keeps_here;
         all.auto_close_ms = outcome.auto_close_ms;
         all.close_now = outcome.close_now;
+        all.aside = outcome.aside;
         if question.is_none() && asks(outcome.context.as_ref()) {
             question = Some((intent.clone(), outcome.context.clone()));
         }
