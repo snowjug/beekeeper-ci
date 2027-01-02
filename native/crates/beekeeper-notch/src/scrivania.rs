@@ -2115,7 +2115,11 @@ fn agent_card(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     };
     notch.agents(vec![agent("a", view::AgentState::Working, None)]);
     pause(300);
-    notch.agents(vec![agent("a", view::AgentState::Waiting, Some(ask))]);
+    notch.agents(vec![agent(
+        "a",
+        view::AgentState::Waiting,
+        Some(ask.clone()),
+    )]);
     let card = wait(5, |v| v.has(HitId::RispSi));
     report.check(
         "G98 G99",
@@ -2137,6 +2141,26 @@ fn agent_card(notch: &super::Notch, registro: &Registro, report: &mut Report) {
         );
     }
     notch.agents(Vec::new());
+    leave();
+    pause(600);
+
+    // Once its card has gone by itself, an answerable agent's bubble brings it back
+    settings(notch, |c| {
+        (c.pages.agents, c.bubbles.agents) = (true, true);
+    });
+    notch.agents(vec![agent("q", view::AgentState::Working, None)]);
+    pause(300);
+    notch.agents(vec![agent("q", view::AgentState::Waiting, Some(ask))]);
+    let came = wait(5, |v| v.has(HitId::RispSi));
+    let went = came && wait(20, |v| !v.has(HitId::RispSi));
+    let back = went && click_bubble() && wait(4, |v| v.has(HitId::RispSi));
+    report.check(
+        "G113",
+        &format!("a waiting agent's bubble brings its card back (came {came}, left {went})"),
+        back,
+    );
+    notch.agents(Vec::new());
+    settings(notch, |_| {});
     leave();
     pause(600);
 
