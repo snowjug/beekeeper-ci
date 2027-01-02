@@ -108,6 +108,8 @@ struct Visto {
     rim: (u32, Option<Instant>),
     /// Whether the processor draws the glass (WARP, as on the CI), not a graphics card.
     software: bool,
+    /// The screen's refreshes that are skipped between two frames.
+    skipping: u8,
 }
 
 impl Visto {
@@ -179,6 +181,7 @@ pub(super) fn guarda(ui: &UiState) {
             .and_then(|d| unsafe { d.GetAdapter()?.GetDesc() })
             // Microsoft's software adapter
             .is_ok_and(|a| a.VendorId == 0x1414 && a.DeviceId == 0x8c),
+        skipping: ui.lento,
         timer: {
             let d = super::blocca(&ui.data);
             (d.timer.total_secs, d.timer.remaining_secs)
@@ -2260,6 +2263,10 @@ fn frame_rates(notch: &super::Notch, report: &mut Report) {
     leave();
     notch.agents(vec![agent("w", view::AgentState::Working, None)]);
     pause(3000);
+    // Nothing left over from before: no drop-down or toast, and the panel folded away
+    wait(20, |v| v.left <= 0.0 && !v.aperto && v.grown < 0.02);
+    pause(500);
+    let at = look();
     let bubble = drawn_in_two_seconds();
     notch.panel(panel::Snapshot {
         media: Some(panel::Media {
@@ -2274,7 +2281,10 @@ fn frame_rates(notch: &super::Notch, report: &mut Report) {
     let music = drawn_in_two_seconds();
     report.check(
         "G187",
-        &format!("a working bubble alone is drawn {bubble} times in 2 s, music {music} times"),
+        &format!(
+            "a working bubble alone is drawn {bubble} times in 2 s, music {music} times (skipping {}, drop-down {:.1} s)",
+            at.skipping, at.left
+        ),
         bubble > 0 && bubble <= 40 && music > bubble,
     );
     let moved = look().speed.moves.saturating_sub(moves);
