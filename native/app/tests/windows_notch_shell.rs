@@ -980,6 +980,13 @@ fn lifecycle(report: &mut Report, app: &mut App, user: &Path, log: &Path, tray: 
         &format!("Quit ends the app, its notch and its settings window (open {open}, gone {gone})"),
     );
     if !gone {
+        let before = threads(new);
+        pause(2000);
+        let busy = spent(&before, &threads(new));
+        let _ = writeln!(
+            std::io::stderr(),
+            "\nnotch unseen A146 still running, ms of its busiest threads in 2 s: {busy}"
+        );
         // Ended here, so that the later start is measured all the same
         drop(restarted);
     }
@@ -1064,15 +1071,6 @@ fn footprint(root: u32) -> Footprint {
         processes.push((own >> 20, used, name.as_str()));
     }
     processes.sort_by_key(|&(own, ..)| std::cmp::Reverse(own));
-    let mut threads: Vec<(u64, &str)> = threads_after
-        .iter()
-        .map(|(tid, (name, time))| {
-            let before = threads_before.get(tid).map_or(0, |b| b.1);
-            (time.saturating_sub(before), name.as_str())
-        })
-        .filter(|&(used, _)| used >= 10)
-        .collect();
-    threads.sort_by_key(|&(used, _)| std::cmp::Reverse(used));
     Footprint {
         private: private >> 20,
         working: working >> 20,
@@ -1083,13 +1081,27 @@ fn footprint(root: u32) -> Footprint {
             .map(|(own, used, name)| format!("{name} {own}/{used}"))
             .collect::<Vec<_>>()
             .join(", "),
-        by_thread: threads
-            .iter()
-            .take(7)
-            .map(|(used, name)| format!("{name} {used}"))
-            .collect::<Vec<_>>()
-            .join(", "),
+        by_thread: spent(&threads_before, &threads_after),
     }
+}
+
+/// "agents 90, notch-data 50": the processor time in ms that threads took between two looks, the busiest first.
+fn spent(before: &HashMap<u32, (String, u64)>, after: &HashMap<u32, (String, u64)>) -> String {
+    let mut threads: Vec<(u64, &str)> = after
+        .iter()
+        .map(|(tid, (name, time))| {
+            let had = before.get(tid).map_or(0, |b| b.1);
+            (time.saturating_sub(had), name.as_str())
+        })
+        .filter(|&(used, _)| used >= 10)
+        .collect();
+    threads.sort_by_key(|&(used, _)| std::cmp::Reverse(used));
+    threads
+        .iter()
+        .take(7)
+        .map(|(used, name)| format!("{name} {used}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// A nul-terminated UTF-16 name.
