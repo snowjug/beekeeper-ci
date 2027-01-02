@@ -983,11 +983,10 @@ fn lifecycle(report: &mut Report, app: &mut App, user: &Path, log: &Path, tray: 
             })
     });
     let took = began.elapsed().as_millis();
-    // CI tests the debug build, which starts slower than the one he installs.
-    let limit = if cfg!(debug_assertions) { 4000 } else { 2000 };
+    // The row's 2 s, which the installed release build has room in: CI times the slower debug build.
     report.check(
         "B8",
-        placed && took < limit,
+        placed && took < 2000,
         &format!("a later start has both the notch's windows in place in {took} ms"),
     );
 }
