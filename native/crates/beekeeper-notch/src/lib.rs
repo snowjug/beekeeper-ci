@@ -59,6 +59,8 @@ mod renderer;
 #[cfg(windows)]
 mod richiesta;
 #[cfg(windows)]
+mod rim;
+#[cfg(windows)]
 mod ripiano;
 #[cfg(windows)]
 mod schermi;

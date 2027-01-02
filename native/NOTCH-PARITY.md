@@ -185,7 +185,6 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 - [x] A172 · Reset everything needs a second press within 3.5 s ("Sure?"); keeps autostart · `src/finestra.rs:1334` · differs: resets Settings > Notch only (units, city and starting with Windows stay) · proof: vitest "resets the notch only on a second press within 3.5 s"
 - [x] A173 · Self-update: daily GitHub check, download checked by size and SHA-256 from the same server, swap exe, relaunch, roll back if not alive in 45 s · `src/aggiorna.rs:390` · differs: Beekeeper uses its own updater (an installer checked against the SHA-256 that GitHub lists, every 6 h or when asked; you choose when to restart; "Update to X…" in the tray) · proof: core a_newer_installer_of_this_app_is_taken_and_nothing_else, an_installer_that_cannot_be_checked_or_comes_from_elsewhere_is_not_taken, the_tray_names_the_version_that_waits, update_news_waits_for_do_not_disturb_and_a_full_screen_to_end
 - [x] A174 · UI in English and Italian (Italian strings are keys); Automatic = Italian if Windows UI language is Italian, else English; decimal comma, app names and dates follow · `src/lingua.rs:19` · Beekeeper adds Hindi (B2) · differs: the UI is English only; voice takes Hindi and Hinglish · proof: vitest general "keeps the display language visible but fixed, and replays the welcome tour", core utterances_are_rewritten_as_the_app_rewrites_them, the_notch_is_asked_in_english_and_hindi
-
 <!-- rows-a -->
 
 ## tools: Home, Controls, Media, System, Programs, Timer, Downloads, weather, AI limits
@@ -323,7 +322,6 @@ Notes may say `copied` (the code is ported), `wired` (works from the installed a
 - [ ] T131 · Alert at 90% used, once per window, silent on first read: "Claude: 10% left", "5 hours · resets in 2 h"; click opens Agents · `src/agenti.rs:366` · also A63
 - [x] T132 · Agent logos (Claude, Antigravity, OpenAI/Codex, Gemini, Copilot, OpenCode, Kilo, Qwen, Cursor, Grok) matched by name · `src/loghi.rs:4` · proof: loghi::ogni_agente_ha_il_suo_logo
 - [ ] T133 · App icons (mixer, programs, top card): the exe's shell icon, 64px, loaded off the UI thread, 256 cached; meanwhile a rounded square (90,90,110) with a white symbol · `src/renderer.rs:499`
-
 <!-- rows-tools -->
 
 ## tools2: window, glass, shader, backdrop, pill, bubbles, panel, motion, screens, voice
@@ -536,7 +534,6 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 - [ ] G203 · Original can run a shelf file with one click (block list misses types) and filters notification links by a block list · `src/ripiano.rs:54` · differs: Allow lists for files and links, or ask first
 - [x] G204 · Our CI renders the settings picture with FINESTRA=1 (finestra_2.png = Pill page) and demo-like motion with FILM (scripted cursor, 60 fps) · `src/banco.rs:117` · differs: our CI draws the states and motion as sheets and photographs Beekeeper's own Notch settings page · proof: native-settings-notch.png, notch-motion.png
 - [ ] G205 · "With other windows" (new in 1.7.0): visible (default), step aside for a maximized or snapped window, or desktop only; alerts still drop and take clicks; the pointer held 0.5 s at the top centre calls it, a click there doesn't · `v1.7.0 src/schermi.rs:164`
-
 <!-- rows-tools2 -->
 
 ## Beyond LiquidNotch
@@ -547,7 +544,7 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 - [h] B4 · Right on mixed-DPI and several screens · owner: tools2 · check: with a second screen at another scale, choose it in Settings > Notch: the notch sits at its top centre and clicks land where you see them
 - [ ] B5 · Weak spots found in the original fixed · owner: all · list each in Notes
 - [ ] B6 · Instant search: a spoken search in English, Hindi or Hinglish opens Google, in Chrome when it is installed, with no model round trip, the page loading within 0.5 s of his last word · owner: a · to be measured on the CI with recorded speech, timings logged
-- [ ] B7 · On "hey Beekeeper" or the shortcut, a soft, heavily blurred haze of colours along the sides of the whole screen, fading inwards without bands or steps: there within 100 ms, drifting slowly, swelling with his voice, fading out gently, 60 fps, click-through, never focused, nothing drawn when idle; replaces the edge glow · owner: tools2
+- B7, B17 · replaced by B18: on 2 January the owner asked for no colours along the screen's sides (BRIEF item 14a)
 - [ ] B8 · A second start has the bar and the notch in place in under 2 s, never left 1×1 in a corner · owner: tools2
 - [ ] B9 · Little memory and almost no processor time when idle, the app with its WebView2 processes · owner: tools2
 - [ ] B10 · The resting pill can be seen over a dark maximised window, in screenshots too · owner: tools2
@@ -557,9 +554,8 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 - [ ] B14 · Talks back like a person: after a wake word a spoken conversation that answers aloud within about 1 s, keeps listening for the follow-up, stops when he talks over it and never stays silent; sets up its own model where none is · owner: a
 - [ ] B15 · The app's own model download does not stall: a stuck or trickling connection is left for a new one, progress and why it failed are shown, and it is tried again by itself · owner: a
 - [ ] B16 · "Hey Jarvis", "Hey Bee" and "Wake up" wake him as "Hey Beekeeper" does, on by default; a bare "Bee" only with its own switch (off by default) · owner: tools2
-- [ ] B17 · The screen-edge glow is wavy like Gemini on a phone: soft blurred waves of colour, mostly blue with red, yellow and green, flowing all the time, reaching a little inwards, swelling with his voice and with the reply, fading out gently · owner: tools2
-- [ ] B20 · A conversation that stays: after the wake word it listens turn after turn with no wake word until "ok done", "bye" or "that's all" (also in Hindi and Hinglish) or Esc; a short silence does not end it; he can talk over it · owner: a
-- [ ] B21 · His providers: every configured model is tried, each cloud one given a few seconds; Groq's Whisper hears searches, names and questions; a question after the wake word goes on as Gemini's Live conversation, turn by turn where that fails; each listed in Settings and PRIVACY.md, and "Keep questions on this PC" stops them · owner: a
+- [ ] B18 · While it is awake, the screen's sides are the notch's liquid glass, with no colours: a thin glass rim that bends and blurs what is behind it, with highlights, moving softly with the voices; there within 100 ms, click-through, never focused, nothing drawn when idle, 60 fps · owner: tools2
+- [ ] B19 · Once the reply has been spoken, the answer panel shrinks back to the notch, still listening with a small sign if the conversation goes on · owner: tools2
 
 ## Notes
 

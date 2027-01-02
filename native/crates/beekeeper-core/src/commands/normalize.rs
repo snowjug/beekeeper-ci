@@ -19,8 +19,17 @@ fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a pattern of the normaliser")
 }
 
+/// The words that wake, where they still stand before the request. "Wake up" and "bee" are taken off only where
+/// punctuation or another wake word follows them, so that "wake up the screen" and "bee movie" stay.
 static WAKE_PREFIX: LazyLock<Regex> = LazyLock::new(|| {
-    regex(r"^(?:(?:hey|ok|okay|hi|hello|yo)[\s,]+)?bee[\s-]?keepers?\b[\s,:.!-]*")
+    regex(concat!(
+        r"^(?:(?:",
+        r"(?:(?:hey|ok|okay|hi|hello|yo)[\s,]+)?(?:bee[\s-]?keepers?|jarvis)\b",
+        r"|(?:hey|ok|okay|hi|hello|yo)[\s,]+bee\b",
+        r"|wake up(?=\s*(?:[,.!?:]|$)|[\s,]+(?:jarvis|bee\b|beekeeper|bee[\s-]keeper))",
+        r"|bee(?=\s*[,.!?:])",
+        r")[\s,:.!?-]*)+",
+    ))
 });
 static LEADING_FILLERS: LazyLock<[Regex; 5]> = LazyLock::new(|| {
     [

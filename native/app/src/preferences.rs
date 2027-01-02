@@ -56,10 +56,10 @@ pub fn open(app: &AppHandle, section: Option<&str>) -> tauri::Result<()> {
     }
     if shown.is_some() {
         window.unminimize()?;
-        window.show()?;
-        window.set_focus()?;
     }
-    Ok(())
+    // A new window too: asked by voice, the tray or the notch, it would open behind the window in use.
+    window.show()?;
+    window.set_focus()
 }
 
 fn build(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {

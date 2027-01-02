@@ -247,9 +247,12 @@ export function notchView(state: AssistantState): NotchVoice {
   const card = state.cards.at(-1);
   // A live conversation listens with its own microphone, and its words are the service's.
   const live = state.live;
-  const listening = state.listening || (live?.state === 'on' && state.orb === 'listening');
   const thinking = state.pending || state.orb === 'thinking';
   const speaking = state.speaking || state.orb === 'speaking';
+  // While a reply is spoken, the microphone that lets it be talked over is open too: listening only once it has words.
+  const listening =
+    (state.listening && !(speaking && !state.transcript.partial)) ||
+    (live?.state === 'on' && state.orb === 'listening');
   const voiceState = listening
     ? 'listening'
     : thinking

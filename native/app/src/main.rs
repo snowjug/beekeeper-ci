@@ -37,6 +37,7 @@ mod updates;
 mod voice;
 mod wake;
 mod watch;
+mod webviews;
 mod workflows_page;
 
 use tauri::Manager;

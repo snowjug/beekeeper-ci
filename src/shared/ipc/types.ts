@@ -113,6 +113,8 @@ export interface VoiceModelState {
 export interface WorkerStatus {
   state: 'off' | 'loading' | 'armed' | 'paused' | 'error';
   message?: string;
+  /** Sent with 'armed' when the wake word has just been heard: when, in ms since 1970. */
+  heardAt?: number;
 }
 
 export interface WorkerConfig {

@@ -7,13 +7,13 @@ use std::sync::mpsc::{Receiver, sync_channel};
 use std::time::Duration;
 
 use beekeeper_core::listener::{
-    Audio, Engine, Heard, Listening, Recognizer, WakeListener, WakeProblem, WakeReport, Word,
-    keep_listening,
+    Audio, Engine, Heard, Listening, Recognizer, WakeListener, WakeProblem, WakeReport, WakeWords,
+    Word, keep_listening,
 };
 use beekeeper_core::settings;
 use beekeeper_core::wake::{
-    DEFAULT_WAKE_ALIASES, DEFAULT_WAKE_PHRASE, check_grammar_for, confirms_phrase, find_phrase,
-    grammar_for, wanted,
+    BARE_BEE, DEFAULT_WAKE_ALIASES, DEFAULT_WAKE_PHRASE, EXTRA_WAKE_PHRASES, also,
+    check_grammar_for, confirms_phrase, find_phrase, grammar_for, wanted,
 };
 use serde_json::json;
 
@@ -212,6 +212,43 @@ fn wakes_only_when_both_looks_agree_and_not_again_at_once() {
     assert!(listen(&mut listener, 2, 3000).is_empty());
     say(&[("hey beekeeper", 1.0)], "a beekeeper");
     assert_eq!(listen(&mut listener, 2, 5000), [5000]);
+}
+
+#[test]
+fn the_other_words_wake_only_when_asked_for() {
+    let fake = Fake::default();
+    let wakes = |also: &[&'static str], first: &str, second: &str| {
+        let mut listener = WakeListener::new(fake.clone(), "").unwrap().also(also);
+        {
+            let mut script = fake.0.borrow_mut();
+            // A second of other sound first, so that the audio of a phrase said after other words is there.
+            script.finals = vec![("[unk]".to_string(), 1.0); 10];
+            script.finals.push((first.to_string(), 1.0));
+            script.second = second.to_string();
+        }
+        !listen(&mut listener, 12, 0).is_empty()
+    };
+    for (first, second) in [
+        ("hey jarvis", "jarvis"),
+        ("hey bee", "hey bee"),
+        ("wake up", "wake up"),
+    ] {
+        assert!(wakes(EXTRA_WAKE_PHRASES, first, second), "{first}");
+        assert!(!wakes(&[], first, second), "{first}");
+    }
+    // The second look: what only sounds like them is not them.
+    assert!(!wakes(EXTRA_WAKE_PHRASES, "wake up", "make up"));
+    assert!(!wakes(EXTRA_WAKE_PHRASES, "hey bee", "a bee"));
+    assert!(!wakes(EXTRA_WAKE_PHRASES, "hey jarvis", "hey travis"));
+    // Bare "Bee" is a choice of its own.
+    assert!(!wakes(EXTRA_WAKE_PHRASES, "bee", "bee"));
+    assert!(wakes(&[BARE_BEE], "bee", "bee"));
+    assert!(!wakes(&[BARE_BEE], "bee", "be"));
+    // "Wake up" and "bee" inside a sentence are not for Beekeeper; a "hey" anywhere is.
+    assert!(!wakes(EXTRA_WAKE_PHRASES, "[unk] wake up", "wake up"));
+    assert!(!wakes(&[BARE_BEE], "[unk] bee", "bee"));
+    assert!(wakes(EXTRA_WAKE_PHRASES, "[unk] hey jarvis", "jarvis"));
+    assert_eq!(also(&settings::defaults()), EXTRA_WAKE_PHRASES);
 }
 
 #[test]
@@ -485,7 +522,7 @@ fn reports(
     let senders = RefCell::new(Vec::new());
     keep_listening(
         || load,
-        phrase,
+        WakeWords { phrase, also: &[] },
         || {
             opened += 1;
             if opened == 3 {

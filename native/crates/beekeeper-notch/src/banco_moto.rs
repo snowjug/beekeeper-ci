@@ -47,6 +47,16 @@ impl Shot {
         Some([q.left, q.top, q.right, q.bottom])
     }
 
+    /// The top card of the notifications' list (its cards are numbered from the bottom).
+    fn top_card(&self) -> [f32; 4] {
+        self.zones
+            .iter()
+            .filter(|z| HitId::NOTIFICA.contains(&z.id))
+            .map(|z| z.rect)
+            .min_by(|a, b| a.top.total_cmp(&b.top))
+            .map_or([0.0; 4], |q| [q.left, q.top, q.right, q.bottom])
+    }
+
     /// The middle of that zone; far off the canvas when there is none, so that nothing is found there.
     fn middle(&self, id: HitId) -> (f32, f32) {
         self.zone(id).map_or((-100.0, -100.0), |[l, t, r, b]| {
@@ -358,10 +368,14 @@ fn alert_gestures(s: &mut Studio) {
         rings.iter().all(|&n| n > 3 * still + 40),
     );
 
-    // At 0.362 and 0.466 s the shake leans one way and then the other, the pop long done
+    // At 0.362 and 0.466 s the shake leans one way and then the other. The pop still settles a hair, which only scales
+    // the glyph, so how far it turned is read rather than how many pixels changed; the area leaves the lens's rim out.
     let shake = |s: &mut Studio, tipo: Tipo| {
         let (a, b) = (alert(s, tipo, 0.362), alert(s, tipo, 0.466));
-        differ(&a.p, &b.p, around(alert_icon(&b.p, tipo), 11.0), 24)
+        let (x, y) = alert_icon(&b.p, tipo);
+        let half = if tipo.breve() { 7.5 } else { 12.0 };
+        let glyph = |a: &Shot| ink(&a.p, around((x, y), half));
+        turn(&glyph(&a), &glyph(&b), (x, y)).abs()
     };
     let steady = [Tipo::MicAcceso, Tipo::InCarica, Tipo::Aggiornato].map(|t| shake(s, t));
     let shaking = [
@@ -374,11 +388,10 @@ fn alert_gestures(s: &mut Studio) {
         Tipo::Partita,
     ]
     .map(|t| shake(s, t));
-    let most = steady.into_iter().max().unwrap_or(0);
     s.check(
         "G96 A47",
-        format!("refusals and warnings shake: {shaking:?}, the others {steady:?}"),
-        shaking.iter().all(|&n| n > most + 20),
+        format!("refusals and warnings shake: turned {shaking:?} rad, the others {steady:?}"),
+        shaking.iter().all(|&a| a >= 0.06) && steady.iter().all(|&a| a <= 0.04),
     );
 
     let height = |s: &mut Studio, tipo: Tipo, t: f32| {
@@ -593,11 +606,12 @@ fn bubbles_move(s: &mut Studio) {
                 .all(|(&(c, w), at)| (c - at).abs() <= 1.5 && (w - 36.0).abs() <= 1.5),
     );
 
-    // Budding out, the nearer one hangs by a neck across the gap, which it then leaves
+    // Budding out, the nearer one hangs by a neck across the gap, which it then leaves. The farther one rests in place:
+    // hidden inside the pill it would swell its edge.
     let bud = |s: &mut Studio, t: f32| {
         s.shot(Shown::default(), usual, move |m| {
             for b in &mut m.bolle {
-                let t = if b.posto.pos < 0.5 { t } else { 0.0 };
+                let t = if b.posto.pos < 0.5 { t } else { 1.0 };
                 b.t.snap(t);
             }
         })
@@ -610,9 +624,10 @@ fn bubbles_move(s: &mut Studio) {
         )
     };
     let joined = [gap(&neck), gap(&apart)];
+    let along = [runs(&neck.p, 25.0), runs(&apart.p, 25.0)];
     s.check(
         "G103",
-        format!("a budding bubble hangs by a neck, then snaps off ({joined:?})"),
+        format!("a budding bubble hangs by a neck, then snaps off ({joined:?}, {along:?})"),
         joined == [true, false],
     );
 
@@ -1051,6 +1066,44 @@ fn header(s: &mut Studio) {
         (0.36..=0.68).contains(&angle.abs()) && pinned[0] < 5 && pinned[1] > 15,
     );
 
+    // The temperatures the app sends, each in its tint: the GPU's above the CPU's
+    let warm = s.shot(
+        page_of(ActiveTab::Casa),
+        |d| {
+            let heat = |label, value: &str, tint| beekeeper_core::panel::Heat {
+                label,
+                value: value.into(),
+                tint,
+            };
+            d.heat = Some([
+                heat("GPU", "52°", [60, 120, 255]),
+                heat("CPU", "91°", [255, 60, 60]),
+            ]);
+        },
+        |_| {},
+    );
+    let (gear, cy) = warm.middle(HitId::Ingranaggio);
+    let tinted = |top: f32, bottom: f32| {
+        let (mut red, mut blue) = (0, 0);
+        for (x, y) in points(&warm.p, [gear - 72.0, top, gear - 18.0, bottom]) {
+            let [r, _, b] = warm.p.colour(x, y);
+            if r - b > 80 {
+                red += 1;
+            } else if b - r > 80 {
+                blue += 1;
+            }
+        }
+        (red, blue)
+    };
+    let (above, below) = (tinted(cy - 16.0, cy - 1.0), tinted(cy + 1.0, cy + 16.0));
+    s.check(
+        "G120",
+        format!(
+            "GPU over CPU temperature, each in its heat's tint (red and blue pixels above {above:?}, below {below:?})"
+        ),
+        above.0 == 0 && above.1 > 8 && below.0 > 8 && below.1 == 0,
+    );
+
     notifications_page(s);
 }
 
@@ -1399,12 +1452,24 @@ fn toasts_move(s: &mut Studio) {
 
     let [early, gone] =
         [0.15, 1.0].map(|t| s.shot(Shown::default(), banner, move |m| m.notif_wave_t = t));
-    let band = differ(&early.p, &gone.p, [CX - 190.0, 62.0, CX + 190.0, 81.0], 6);
-    let halo = differ(&early.p, &gone.p, [CX - 190.0, 83.0, CX + 190.0, 96.0], 4);
+    // The glow is the halo under the banner, strongest right of the middle, where the arrival wave's band pulses
+    let (left, cy) = place(&gone.p);
+    let (bottom, half) = (2.0 * cy - 7.0, (p_right(&gone.p, cy) - left) * 0.5);
+    let halo = [-0.84, 0.84].map(|at| {
+        let x = CX + at * half;
+        points(&early.p, [x - 15.0, bottom + 2.0, x + 15.0, bottom + 12.0])
+            .map(|(x, y)| {
+                let (a, b) = (early.p.colour(x, y), gone.p.colour(x, y));
+                a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum::<i32>()
+            })
+            .sum::<i32>()
+    });
     s.check(
         "A10",
-        format!("a new toast glows: {band} pixels of its lower band, {halo} of the halo below"),
-        band > 500 && halo > 500,
+        format!(
+            "a new toast glows under it, strongest where its wave passes (left and right {halo:?})"
+        ),
+        halo[1] > 3000 && halo[1] * 2 > halo[0] * 3,
     );
 
     let card = || vec![message(1, "Discord", "Alex", "Hello", true)];
@@ -1435,7 +1500,7 @@ fn toasts_move(s: &mut Studio) {
     };
     let (eight, one) = (listed(s, many(8), |_| {}), listed(s, many(1), |_| {}));
     let dragged = listed(s, many(8), |m| m.pile.tira(1, -40.0));
-    let [_, t, r, _] = eight.zone(HitId::NOTIFICA[0]).unwrap_or_default();
+    let [_, t, r, _] = eight.top_card();
     let bar = [r + 7.0, t, r + 10.0, t + 40.0];
     let shown = differ(&eight.p, &one.p, bar, 12);
     let aside = differ(&dragged.p, &one.p, bar, 12);
@@ -1452,9 +1517,21 @@ fn toasts_move(s: &mut Studio) {
         shown > 100 && aside < 10 && (1..=5).contains(&clickable),
     );
 
-    let [still, near, past, far] =
-        [0.0, 60.0, 100.0, 250.0].map(|d| listed(s, three_messages(), move |m| m.pile.tira(50, d)));
-    let [l, t, _, b] = still.zone(HitId::NOTIFICA[0]).unwrap_or_default();
+    let [still, near, past, far] = [0.0, 60.0, 100.0, 250.0].map(|d| {
+        listed(s, three_messages(), move |m| {
+            // The top card of the list
+            let top = m
+                .pile
+                .schede
+                .iter()
+                .min_by(|a, b| a.y.target.total_cmp(&b.y.target))
+                .map(|c| c.n.id);
+            if let Some(id) = top {
+                m.pile.tira(id, d);
+            }
+        })
+    });
+    let [l, t, _, b] = still.top_card();
     let cy = (t + b) * 0.5;
     let trash = differ(&near.p, &empty.p, around((l + 24.0, cy), 9.0), 40);
     // Reddish, and redder than the bare glass there
@@ -1480,6 +1557,81 @@ fn toasts_move(s: &mut Studio) {
             "a dragged card shows a trash in the gap ({trash}), a red disc once it would be thrown {discs:?}, and fades past 110 px ({faded} of {full})"
         ),
         trash > 20 && discs[0] < 20 && discs[1] > 200 && faded * 3 < full * 2,
+    );
+}
+
+/// Listening, the glass swells and glows, and its lower edge ripples as loud as he speaks.
+fn voice_moves(s: &mut Studio) {
+    let idle = s.shot(Shown::default(), |_| {}, |_| {});
+    let heard = |s: &mut Studio, level: f32| {
+        s.shot(
+            Shown::default(),
+            |d| voice(d, VoiceState::Listening, "open youtube", None),
+            move |m| {
+                m.voce_t.snap(1.0);
+                (m.livello, m.onde_voce) = (level, [level; 5]);
+            },
+        )
+    };
+    let (quiet, loud) = (heard(s, 0.0), heard(s, 1.0));
+    let covered = |a: &Shot| {
+        points(&a.p, [0.0, 0.0, CANVAS_W, CANVAS_H])
+            .filter(|&(x, y)| a.p.solid(x, y))
+            .count()
+    };
+    let (rest, listening) = (covered(&idle), covered(&quiet));
+    let ripple = [-60.0, -30.0, 0.0, 30.0, 60.0].map(|dx| {
+        let x = Pixels::at(CX + dx);
+        (loud.p.bottom(x) as f32 - quiet.p.bottom(x) as f32) / SCALE
+    });
+    let below = [CX - 150.0, 40.0, CX + 150.0, 110.0];
+    let glow = differ(&loud.p, &quiet.p, below, 6);
+    s.check(
+        "B1",
+        format!(
+            "listening, the glass swells from {rest} to {listening} pixels, its edge ripples {ripple:?} and glows ({glow})"
+        ),
+        listening > rest && ripple.iter().any(|r| r.abs() >= 2.0) && glow > 500,
+    );
+
+    // The answer said aloud: the pill again, and still listening for what comes next with a small wave
+    let after = |s: &mut Studio, level: f32, said: bool| {
+        s.shot(
+            Shown::default(),
+            move |d| {
+                voice(d, VoiceState::Listening, "", None);
+                d.detta = said.then(String::new);
+            },
+            move |m| {
+                (m.livello, m.onde_voce) = (level, [level; 5]);
+            },
+        )
+    };
+    let (panel, pill, waving) = (
+        after(s, 0.0, false),
+        after(s, 0.0, true),
+        after(s, 1.0, true),
+    );
+    let wide = |a: &Shot| {
+        let (l, r) = pill_run(&a.p, 12.0);
+        r - l
+    };
+    let right = pill_run(&waving.p, 12.0).1;
+    let wave = differ(
+        &pill.p,
+        &waving.p,
+        [right - 30.0, 0.0, right - 2.0, 40.0],
+        40,
+    );
+    s.check(
+        "B19",
+        format!(
+            "once the answer is said the glass is the pill again ({} wide, {} while the panel was open) and shows it \
+             still listens with a small wave ({wave} pixels moving with his voice)",
+            wide(&pill),
+            wide(&panel)
+        ),
+        wide(&pill) < wide(&panel) - 100.0 && wide(&pill) < wide(&idle) + 60.0 && wave > 20,
     );
 }
 
@@ -1522,6 +1674,7 @@ fn the_glass_moves_as_it_should() {
     controls_page(&mut s);
     other_pages(&mut s);
     toasts_move(&mut s);
+    voice_moves(&mut s);
 
     let text = s.lines.join("\n");
     println!("{text}");

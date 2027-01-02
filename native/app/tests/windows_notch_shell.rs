@@ -30,11 +30,12 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::Shell::{NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetMenuItemCount, GetMenuItemID, GetMenuState, GetMenuStringW,
-    GetSystemMetrics, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, HMENU, IsWindow,
-    IsWindowVisible, MF_BYPOSITION, MF_CHECKED, PostMessageW, RegisterWindowMessageW, SM_CXSCREEN,
-    SM_CYSCREEN, SendMessageW, SetCursorPos, SetForegroundWindow, WM_CANCELMODE, WM_CLOSE,
-    WM_COMMAND, WM_LBUTTONUP, WM_RBUTTONUP,
+    EnumWindows, GetClassNameW, GetForegroundWindow, GetMenuItemCount, GetMenuItemID, GetMenuState,
+    GetMenuStringW, GetSystemMetrics, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+    HMENU, IsWindow, IsWindowVisible, MF_BYPOSITION, MF_CHECKED, PostMessageW,
+    RegisterWindowMessageW, SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA, SendMessageW, SetCursorPos,
+    SetForegroundWindow, SystemParametersInfoW, WM_CANCELMODE, WM_CLOSE, WM_COMMAND, WM_LBUTTONUP,
+    WM_RBUTTONUP,
 };
 
 const SETTINGS: &str = r#"{"onboarding":{"completed":true},"notch":{"capturable":true,"liveGlass":false,
@@ -220,6 +221,15 @@ fn area(window: HWND) -> RECT {
     let mut rect: RECT = unsafe { std::mem::zeroed() };
     // SAFETY: a rectangle to write.
     unsafe { GetWindowRect(window, &mut rect) };
+    rect
+}
+
+/// The main screen without its taskbar.
+fn work_area() -> RECT {
+    // SAFETY: a plain struct, for which all zeros is a value.
+    let mut rect: RECT = unsafe { std::mem::zeroed() };
+    // SAFETY: a rectangle to write, as the parameter asks.
+    unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut rect).cast(), 0) };
     rect
 }
 
@@ -930,6 +940,22 @@ fn lifecycle(report: &mut Report, app: &mut App, user: &Path, log: &Path, tray: 
     };
     tray.choose("Settings");
     let open = until(Duration::from_secs(30), || settings_window(new).is_some());
+    // The tray is no input of this app's: Windows would leave a new window behind.
+    let front = until(Duration::from_secs(5), || {
+        // SAFETY: no arguments.
+        settings_window(new).is_some_and(|window| unsafe { GetForegroundWindow() } == window)
+    });
+    let fits = settings_window(new).is_some_and(|window| {
+        let (q, work) = (area(window), work_area());
+        q.bottom - q.top <= work.bottom - work.top
+    });
+    report.check(
+        "B11",
+        front && fits,
+        &format!(
+            "Settings from the tray opens in front and fits the screen (front {front}, fits {fits})"
+        ),
+    );
     tray.choose("Quit");
     let gone = until(Duration::from_secs(30), || {
         window_of("BeekeeperNotch", new).is_none() && settings_window(new).is_none()
@@ -938,6 +964,31 @@ fn lifecycle(report: &mut Report, app: &mut App, user: &Path, log: &Path, tray: 
         "A146",
         open && gone,
         "Quit ends the app, its notch and its settings window",
+    );
+    if !gone {
+        return;
+    }
+    pause(2000);
+    let began = Instant::now();
+    let later = App(launch(user, log));
+    let id = later.0.id();
+    let placed = until(Duration::from_secs(30), || {
+        ["BeekeeperNotch", "BeekeeperNotchGlass"]
+            .into_iter()
+            .all(|class| {
+                window_of(class, id).is_some_and(|window| {
+                    let q = area(window);
+                    q.bottom - q.top > 10 && q.left > 0
+                })
+            })
+    });
+    let took = began.elapsed().as_millis();
+    // CI tests the debug build, which starts slower than the one he installs.
+    let limit = if cfg!(debug_assertions) { 4000 } else { 2000 };
+    report.check(
+        "B8",
+        placed && took < limit,
+        &format!("a later start has both the notch's windows in place in {took} ms"),
     );
 }
 
