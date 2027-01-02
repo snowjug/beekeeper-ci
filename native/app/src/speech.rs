@@ -9,7 +9,8 @@ use beekeeper_core::actions::Platform;
 use beekeeper_core::cloud_speech::ON_THIS_PC;
 use beekeeper_core::packs::Packs;
 use beekeeper_core::speech::{
-    LISTENING_PACK, Pack, SpeakRequest, Told, catalog, listening_catalog, pack_asked, voice_sid,
+    LISTENING_PACK, Pack, SpeakRequest, Told, VOICE_PACK, catalog, listening_catalog, pack_asked,
+    voice_sid,
 };
 use beekeeper_platform::{Https, SystemPlatform};
 use beekeeper_speech::engine::{Engine, idle_after, threads};
@@ -29,6 +30,8 @@ pub struct Speech {
     told: Mutex<Told>,
     /// The listening model (`listen`) and where it is, which reads English dictation without Whisper.
     listening: Option<(Pack, PathBuf)>,
+    /// Kept while the natural voice is not to be fetched by itself.
+    declined: PathBuf,
 }
 
 /// The pages hear how the downloads of the packs go.
@@ -117,6 +120,7 @@ impl Speech {
             packs,
             told: Mutex::default(),
             listening: listening.flatten(),
+            declined: models.join("voice-declined"),
         }
     }
 
@@ -141,9 +145,39 @@ impl Speech {
         state
     }
 
+    /// The natural voice, which answers to the wake word are said with (and can be talked over), is fetched where it is
+    /// chosen and the wake word is on, unless it was cancelled or removed here.
+    fn fetch_voice(&self, voice: &Value) {
+        if voice["wakeWord"] == true
+            && voice["ttsEnabled"] != false
+            && voice["ttsEngine"] == "natural"
+            && !self.declined.exists()
+        {
+            self.packs.ensure(VOICE_PACK);
+        }
+    }
+
+    /// Whether the natural voice is not to be fetched by itself, as said by cancelling or removing it, or asking for it.
+    fn decline(&self, pack: &str, declined: bool) {
+        if pack != VOICE_PACK {
+            return;
+        }
+        let done = if declined {
+            std::fs::write(&self.declined, "")
+        } else {
+            std::fs::remove_file(&self.declined)
+        };
+        if let Err(error) = done
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("The voice's download is not remembered: {error}");
+        }
+    }
+
     /// `speech:ensurePack`: the download starts, or is joined; its progress comes as `speech:state`.
     pub fn ensure_pack(&self, page: &str, input: &Value) -> Result<Value, String> {
         let pack = pack_asked(input).ok_or("Invalid input for speech:ensurePack")?;
+        self.decline(pack, false);
         self.packs.ensure(pack);
         Ok(self.status_for(page))
     }
@@ -151,6 +185,7 @@ impl Speech {
     /// `speech:cancelPack`.
     pub fn cancel_pack(&self, page: &str, input: &Value) -> Result<Value, String> {
         let pack = pack_asked(input).ok_or("Invalid input for speech:cancelPack")?;
+        self.decline(pack, true);
         self.packs.cancel(pack);
         Ok(self.status_for(page))
     }
@@ -158,6 +193,7 @@ impl Speech {
     /// `speech:removePack`: waits for a download of it to end, so it is called off the main thread.
     pub fn remove_pack(&self, page: &str, input: &Value) -> Result<Value, String> {
         let pack = pack_asked(input).ok_or("Invalid input for speech:removePack")?;
+        self.decline(pack, true);
         self.engine.release(pack);
         self.packs
             .remove(pack)
@@ -199,6 +235,7 @@ impl Speech {
     pub fn warm(&self, app: &AppHandle) {
         let settings = app.state::<Shell>().settings();
         let voice = &settings["voice"];
+        self.fetch_voice(voice);
         if voice["microphoneAllowed"] == false || !kept_warm(app) {
             return;
         }

@@ -53,9 +53,23 @@ fn what_may_go_on_waits_a_moment() {
 }
 
 #[test]
-fn open_text_and_destructive_commands_are_never_early() {
+fn a_spoken_search_acts_almost_as_soon_as_the_speaker_stops() {
     for text in [
         "search for cats",
+        "google banana bread recipe",
+        "look up the weather in pune",
+    ] {
+        assert_eq!(paced(text), Pace::Search, "{text}");
+    }
+    // "… laptop", "… pharmacy": these words ask for more.
+    for text in ["search for the best", "google the nearest"] {
+        assert_eq!(paced(text), Pace::Later, "{text}");
+    }
+}
+
+#[test]
+fn open_text_and_destructive_commands_are_never_early() {
+    for text in [
         "take a note buy milk",
         "remind me to call mom at five",
         "close this window",

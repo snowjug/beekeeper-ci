@@ -23,6 +23,10 @@ enum Fault {
     Drop(usize),
     /// Gives so many bytes, meets the test at the barrier twice, and ends.
     Pause(usize, Arc<Barrier>),
+    /// Gives so many bytes, and then its read never returns.
+    Hang(usize),
+    /// Gives so many bytes, and then a byte now and then.
+    Trickle(usize),
 }
 
 #[derive(Default)]
@@ -41,6 +45,25 @@ struct Dropped;
 impl Read for Dropped {
     fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
         Err(io::ErrorKind::ConnectionReset.into())
+    }
+}
+
+struct Hung;
+
+impl Read for Hung {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        loop {
+            std::thread::park();
+        }
+    }
+}
+
+struct Trickling(Cursor<Vec<u8>>);
+
+impl Read for Trickling {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        std::thread::sleep(Duration::from_millis(10));
+        self.0.read(&mut into[..1])
     }
 }
 
@@ -81,7 +104,7 @@ impl Server {
 }
 
 impl Transport for Server {
-    fn get(&self, url: &str, from: u64) -> io::Result<(u16, Box<dyn Read>)> {
+    fn get(&self, url: &str, from: u64) -> io::Result<(u16, Box<dyn Read + Send>)> {
         self.asked.lock().unwrap().push((url.to_string(), from));
         drop(self.gate.lock().unwrap());
         let Some(data) = self.files.get(url) else {
@@ -90,13 +113,18 @@ impl Transport for Server {
         let from = if self.whole_only { 0 } else { from as usize };
         let status = if from > 0 { 206 } else { 200 };
         let rest = data[from..].to_vec();
-        let body: Box<dyn Read> = match self.faults.lock().unwrap().pop_front() {
+        let body: Box<dyn Read + Send> = match self.faults.lock().unwrap().pop_front() {
             Some(Fault::Drop(after)) => {
                 Box::new(Cursor::new(rest[..after].to_vec()).chain(Dropped))
             }
             Some(Fault::Pause(after, barrier)) => {
                 Box::new(Cursor::new(rest[..after].to_vec()).chain(Meet(barrier)))
             }
+            Some(Fault::Hang(after)) => Box::new(Cursor::new(rest[..after].to_vec()).chain(Hung)),
+            Some(Fault::Trickle(after)) => Box::new(
+                Cursor::new(rest[..after].to_vec())
+                    .chain(Trickling(Cursor::new(rest[after..].to_vec()))),
+            ),
             None => Box::new(Cursor::new(rest)),
         };
         Ok((status, body))
@@ -175,6 +203,7 @@ fn download(server: &Server, target: &Path, file: &[u8]) -> Result<(), Failure> 
         sha256: &sha256(file),
         patient: false,
         backoff: Duration::ZERO,
+        stall: Duration::from_millis(300),
     };
     fetch(server, &wanted, &AtomicBool::new(false), &mut |_| {})
 }
@@ -208,6 +237,29 @@ fn tries_again_from_where_a_connection_dropped() {
     assert_eq!(server.asked(), [0, 1500]);
     assert_eq!(fs::read(dir.join("model")).unwrap(), file);
     fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn leaves_a_connection_that_hangs_or_trickles_and_goes_on() {
+    let file = data(40_000);
+    for (name, fault) in [
+        ("hang", Fault::Hang(1500)),
+        ("trickle", Fault::Trickle(1500)),
+    ] {
+        let dir = folder(name);
+        let server = Server::with(&[("model", &file)]);
+        server.fail(fault);
+        assert_eq!(
+            download(&server, &dir.join("model"), &file),
+            Ok(()),
+            "{name}"
+        );
+        let asked = server.asked();
+        assert_eq!(asked.len(), 2, "{name}");
+        assert!(asked[1] >= 1500, "{name}: {asked:?}");
+        assert_eq!(fs::read(dir.join("model")).unwrap(), file, "{name}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }
 
 #[test]

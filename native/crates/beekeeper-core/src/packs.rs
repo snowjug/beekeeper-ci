@@ -13,7 +13,7 @@ use bzip2::read::MultiBzDecoder;
 use serde_json::{Map, Value, json};
 
 use crate::download::{
-    self, BACKOFF, Failure, Meter, Run, Transport, Wanted, due, length, lock, remove_file,
+    self, BACKOFF, Failure, Meter, Run, STALL, Transport, Wanted, due, length, lock, remove_file,
     remove_folder,
 };
 use crate::speech::{Archive, MARKER, Pack};
@@ -32,6 +32,8 @@ pub struct Packs {
     downloads: Mutex<BTreeMap<String, Download>>,
     /// The wait before a retry.
     pub backoff: Duration,
+    /// A try ends when hardly anything comes for this long.
+    pub stall: Duration,
 }
 
 /// The latest download of a pack.
@@ -48,6 +50,8 @@ struct Download {
     meter: Meter,
     told: Option<Instant>,
     failed: Option<Failure>,
+    /// What the try under way is retrying after, until bytes come again.
+    retrying: Option<Failure>,
 }
 
 impl Packs {
@@ -64,7 +68,17 @@ impl Packs {
             changed: Box::new(changed),
             downloads: Mutex::default(),
             backoff: BACKOFF,
+            stall: STALL,
         }
+    }
+
+    /// Why the last download of a pack failed; none while one runs.
+    pub fn failure(&self, id: &str) -> Option<Failure> {
+        let downloads = lock(&self.downloads);
+        downloads
+            .get(id)
+            .filter(|download| download.run.is_none())
+            .and_then(|download| download.failed)
     }
 
     /// The folder of an installed pack: in the first of the roots that has it.
@@ -94,7 +108,11 @@ impl Packs {
                     } else {
                         "downloading"
                     };
-                    (phase, download.received, None)
+                    (
+                        phase,
+                        download.received,
+                        download.retrying.map(Failure::pack_message),
+                    )
                 } else if self.folder(id).is_some() {
                     if library {
                         ("ready", total, None)
@@ -208,7 +226,7 @@ impl Packs {
                         self.fetch(id, &wanted, run, done)?;
                     }
                     done += file.bytes;
-                    self.progress(id, done);
+                    self.progress(id, done, None);
                 }
             }
         }
@@ -245,8 +263,10 @@ impl Packs {
             target,
             bytes,
             sha256,
-            patient: false,
+            // Large files: a connection that drops or stalls goes on from where it got to, as often as it gets further.
+            patient: true,
             backoff: self.backoff,
+            stall: self.stall,
         }
     }
 
@@ -256,7 +276,7 @@ impl Packs {
             self.transport.as_ref(),
             wanted,
             &run.cancel,
-            &mut |progress| self.progress(id, before + progress.received),
+            &mut |progress| self.progress(id, before + progress.received, progress.retrying),
         )
     }
 
@@ -287,11 +307,19 @@ impl Packs {
         Ok(())
     }
 
-    fn progress(&self, id: &str, received: u64) {
+    fn progress(&self, id: &str, received: u64, retrying: Option<Failure>) {
         let total = self.catalog.get(id).map_or(0, |pack| pack.size_bytes);
         let tell = lock(&self.downloads).get_mut(id).is_some_and(|download| {
             download.received = received;
-            download.meter.sample(received, total);
+            // A retry, or its end, is told at once.
+            if download.retrying != retrying {
+                download.retrying = retrying;
+                download.meter = Meter::default();
+                download.told = None;
+            }
+            if retrying.is_none() {
+                download.meter.sample(received, total);
+            }
             due(&mut download.told)
         });
         if tell {

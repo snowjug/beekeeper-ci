@@ -58,6 +58,11 @@ function LocalPanel({ setup, status }: { setup: SmartSetupController; status: Ll
             <p className="mt-1.5 text-[12.5px] text-fg-muted tabular-nums">
               {formatBytes(local.receivedBytes)} of {formatBytes(local.totalBytes)}
             </p>
+            {local.message ? (
+              <p role="status" className="text-[12.5px] text-fg-muted">
+                {local.message}
+              </p>
+            ) : null}
           </div>
           <Button variant="secondary" size="sm" onClick={setup.cancel}>
             Cancel

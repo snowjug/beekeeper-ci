@@ -214,6 +214,7 @@ fn fetch(app: &AppHandle, installer: Installer) {
             sha256: &installer.sha256,
             patient: true,
             backoff: Duration::from_secs(2),
+            stall: download::STALL,
         };
         let mut shown = None;
         download::fetch(

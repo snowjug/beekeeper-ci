@@ -49,6 +49,17 @@ fn entra(t: f32) -> f32 {
     1.0 - (1.0 - (t / 0.26).clamp(0.0, 1.0)).powi(3)
 }
 
+/// Il lampo bianco sull'anteprima di una schermata nuova, la sua opacità al secondo `t`.
+fn lampo(t: f32) -> f32 {
+    (1.0 - t / 0.45).clamp(0.0, 1.0) * 0.85
+}
+
+/// La copertina di un brano nuovo si gira come una carta: la larghezza che mostra (di 1) al secondo `t`.
+fn giro_copertina(t: f32) -> f32 {
+    let g = 1.0 - (1.0 - ((t - 0.04) / 0.62).clamp(0.0, 1.0)).powi(3);
+    ((1.0 - g) * std::f32::consts::PI).cos().abs().max(0.02)
+}
+
 /// Le tessere entrano una dopo l'altra: da 0 a 1 per la numero `i`.
 pub(crate) fn cascata(m: &MotionState, i: usize) -> f32 {
     let p = m.rivela.pos.min(m.tab_trans_t.pos).clamp(0.0, 1.0);
@@ -1428,9 +1439,7 @@ impl Renderer {
         };
         match ev.tipo {
             Tipo::Brano => {
-                // La copertina si gira come una carta
-                let g = 1.0 - (1.0 - ((t - 0.04) / 0.62).clamp(0.0, 1.0)).powi(3);
-                let sx = ((1.0 - g) * std::f32::consts::PI).cos().abs().max(0.02);
+                let sx = giro_copertina(t);
                 let l = 38.0 * (0.82 + 0.18 * salto);
                 self.disegna_copertina(
                     r(ix - l * 0.5 * sx, cy - l * 0.5, l * sx, l),
@@ -1544,7 +1553,7 @@ impl Renderer {
                     let cx = sx + 36.0;
                     self.attorno(cx, cy, (0.7 + 0.3 * salto).max(0.01), 0.0, || {
                         self.miniatura(*id, mini, q, 10.0);
-                        self.pieno(q, 10.0, bianco((1.0 - t / 0.45).clamp(0.0, 1.0) * 0.85));
+                        self.pieno(q, 10.0, bianco(lampo(t)));
                         self.filo_di_luce(q, 10.0, 1.0);
                     });
                 }
@@ -4803,6 +4812,18 @@ mod tests {
             .fold(0.0, f32::max);
         assert!(picco > 1.05 && (balzo(1.0) - 1.0).abs() < 0.01);
         assert!(entra(0.13) > 0.8 && entra(0.26) == 1.0 && entra(1.0) == 1.0);
+    }
+
+    #[test]
+    fn la_schermata_lampeggia_di_bianco_e_si_posa() {
+        assert!(lampo(0.0) > 0.8 && lampo(0.2) > 0.3 && lampo(0.45) == 0.0);
+    }
+
+    #[test]
+    fn la_copertina_si_gira_come_una_carta() {
+        // Di fronte, di taglio a metà giro, e di nuovo di fronte.
+        assert!(giro_copertina(0.0) > 0.99 && giro_copertina(0.17) < 0.1);
+        assert!(giro_copertina(0.4) > 0.5 && giro_copertina(0.7) > 0.99);
     }
 
     #[test]

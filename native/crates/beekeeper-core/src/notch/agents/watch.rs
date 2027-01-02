@@ -161,8 +161,8 @@ struct Wait {
     note: Note,
     hook: Option<u64>,
     new: bool,
-    /// Its terminal is in front.
-    front: bool,
+    /// Not to be dropped down: its terminal is in front, or it had waited a minute when first seen.
+    quiet: bool,
 }
 
 /// A question that a hook waits on, for a conversation of T3 Code.
@@ -613,7 +613,7 @@ impl Watcher {
                 note,
                 hook,
                 new,
-                front,
+                quiet: front || (first && age >= 60_000),
             });
         }
         // A hook whose note is gone: its question is over.
@@ -768,7 +768,7 @@ fn waiting(
         note,
         hook,
         new,
-        front,
+        quiet,
     } = wait;
     let tool = Tool::named(&note.agent)?;
     let name = tool.name().to_string();
@@ -810,7 +810,7 @@ fn waiting(
         detail,
         seconds: seconds((now_ms / 1000) as i64, (note.since / 1000) as i64),
         took: None,
-        quiet: front,
+        quiet,
         question,
     };
     let target = match note.chat {
@@ -1063,6 +1063,8 @@ mod tests {
         sent: Vec<(u64, String)>,
         released: Vec<u64>,
         t3_front: bool,
+        /// The agents' terminals are in front.
+        front: bool,
         agy: Vec<Agy>,
     }
 
@@ -1084,7 +1086,7 @@ mod tests {
         }
 
         fn in_front(&mut self, _: u32) -> bool {
-            false
+            self.front
         }
 
         fn t3(&mut self) -> t3::Read {
@@ -1231,6 +1233,29 @@ mod tests {
         });
         watcher.look(&dir, &mut pc, 14_000, now);
         assert_eq!(pc.released, [9]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_wait_under_a_minute_old_and_not_in_front_is_announced() {
+        let (dir, log) = folder("announce");
+        note::write(&dir, "claude-1", &waits(&log, 10_000, "ls")).unwrap();
+        for (front, now_ms, announced) in [
+            (false, 69_000, true),
+            (true, 11_000, false),
+            (false, 70_000, false),
+        ] {
+            let mut pc = Fake {
+                front,
+                ..Default::default()
+            };
+            let look = Watcher::default().look(&dir, &mut pc, now_ms, Instant::now());
+            assert_eq!(
+                (look.news.len(), look.bubbles[0].quiet),
+                (usize::from(announced), !announced),
+                "front {front}, at {now_ms}"
+            );
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

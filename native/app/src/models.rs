@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::Platform as _;
+use beekeeper_core::download::Failure;
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::local_model::{LocalModel, PACK, local_model};
 use beekeeper_core::packs::Packs;
@@ -29,6 +30,8 @@ const PATIENCE: Duration = Duration::from_secs(600);
 const WATCH: Duration = Duration::from_secs(5);
 /// How often an idle model on this PC reads ahead again.
 const WARM: Duration = Duration::from_secs(10 * 60);
+/// How long after a failed download of the model it is tried again.
+const RETRY: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 struct Server {
@@ -214,13 +217,52 @@ impl Models {
         }
     }
 
-    /// At the start: a download that a quit or a restart cut off goes on, unless it was cancelled.
-    pub fn resume(&self, settings: &Value) {
-        if let Some(local) = &self.local
-            && wanted(settings)
-            && !self.cancelled.exists()
+    /// A user of the old app who never chose a model (it had no first-run like this one's) gets the app's own, so that a
+    /// question is not met with silence (the owner, 2 January). True when it was chosen now.
+    pub fn choose_for_the_old_apps_user(&self, app: &AppHandle, electron: Option<&Path>) -> bool {
+        let settings = app.state::<Shell>().settings();
+        // Electron's own profile beside the settings: they are the old app's, not this app's written in its place.
+        if self.local.is_none()
+            || self.cancelled.exists()
+            || !electron.is_some_and(|data| data.join("Local State").is_file())
+            || settings["onboarding"]["completed"] != true
+            || setup::chosen(&settings).is_some()
         {
+            return false;
+        }
+        let chosen = setup::patch(&settings, &Choice::Local)
+            .and_then(|patch| shell::change_settings(app, SETTINGS, &patch));
+        chosen
+            .inspect_err(|why| eprintln!("The model could not be chosen: {why}"))
+            .is_ok()
+    }
+
+    /// At the start: a download that a quit or a restart cut off goes on, unless it was cancelled. One that fails for a
+    /// reason that may pass (the connection) is tried again by itself.
+    pub fn resume(&self, app: &AppHandle, settings: &Value) {
+        let Some(local) = &self.local else {
+            return;
+        };
+        if wanted(settings) && !self.cancelled.exists() {
             local.packs.ensure(PACK);
+        }
+        let (app, local) = (app.clone(), Arc::clone(local));
+        let started = std::thread::Builder::new()
+            .name("model-retry".into())
+            .spawn(move || {
+                loop {
+                    std::thread::sleep(RETRY);
+                    let models = app.state::<Models>();
+                    if local.packs.failure(PACK).is_some_and(Failure::may_pass)
+                        && wanted(&app.state::<Shell>().settings())
+                        && !models.cancelled.exists()
+                    {
+                        local.packs.ensure(PACK);
+                    }
+                }
+            });
+        if let Err(error) = started {
+            eprintln!("A failed model download is not tried again: {error}");
         }
     }
 
@@ -238,7 +280,13 @@ impl Models {
             ),
             "starting" => "It is starting.".to_string(),
             "missing" => "Download it in Settings > AI.".to_string(),
-            "error" => "It didn't start. Check Settings > AI.".to_string(),
+            "error" => match self.local.as_ref()?.packs.failure(PACK) {
+                Some(failure) if failure.may_pass() => {
+                    "Its download stopped. I'll try again in a minute.".to_string()
+                }
+                Some(failure) => failure.pack_message(),
+                None => "It didn't start. Check Settings > AI.".to_string(),
+            },
             _ => return None,
         })
     }

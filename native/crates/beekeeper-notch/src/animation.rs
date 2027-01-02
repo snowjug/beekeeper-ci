@@ -1500,7 +1500,6 @@ impl MotionState {
             self.last_toast_seq = data.toast_seq;
             self.last_timer_done_seq = data.timer.finished_seq;
             self.last_notif_seq = data.notifications.latest_seq;
-            self.ultimo_evento = data.eventi_seq;
             self.vol_bar.snap(data.audio.volume.clamp(0.0, 1.0));
             self.bright_bar.snap(if data.brightness.available {
                 data.brightness.level.clamp(0.0, 1.0)
@@ -1513,6 +1512,8 @@ impl MotionState {
                 0.0
             });
             self.initialized_seqs = true;
+            // An alert that came before the first frame is news all the same: the app says "Updated to…" as it starts.
+            self.accogli_eventi(expanded, data);
         } else {
             // Real-time Windows Notification arrival!
             if data.notifications.latest_seq != self.last_notif_seq {
@@ -3576,6 +3577,26 @@ mod tests {
         d.config.durata = crate::state::Durata::Lunga;
         avvisa(&mut d, &[(Tipo::Disco, "x")]);
         dura(&mut m, &d, 5.4);
+    }
+
+    #[test]
+    fn un_avviso_arrivato_prima_del_primo_fotogramma_si_vede() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        avvisa(&mut d, &[(Tipo::Disco, "E:")]);
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        assert_eq!(m.evento.as_ref().map(|e| e.tipo), Some(Tipo::Disco));
+        assert!(m.hud_remaining > 0.0);
+    }
+
+    #[test]
+    fn il_timer_finito_fa_dondolare_la_sua_icona() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.5);
+        assert_eq!(m.bell_swing_angle(), 0.0);
+        d.timer.finished_seq += 1;
+        corri(&mut m, &d, false, ActiveTab::Casa, 0.1);
+        assert_eq!(m.hud_kind, TransientHudKind::TimerDone);
+        assert!(m.bell_swing_angle() != 0.0);
     }
 
     #[test]

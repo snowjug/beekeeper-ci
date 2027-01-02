@@ -211,7 +211,7 @@ impl Default for Https {
 }
 
 impl Transport for Https {
-    fn get(&self, url: &str, from: u64) -> io::Result<(u16, Box<dyn Read>)> {
+    fn get(&self, url: &str, from: u64) -> io::Result<(u16, Box<dyn Read + Send>)> {
         // The bytes as they are on the server: their size and checksum are pinned.
         let mut request = self.0.get(url).header("accept-encoding", "identity");
         if from > 0 {

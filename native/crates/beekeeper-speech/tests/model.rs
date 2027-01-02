@@ -32,7 +32,7 @@ fn archive(dir: &Path) -> (PathBuf, String) {
 struct Serves(Vec<u8>);
 
 impl Transport for Serves {
-    fn get(&self, _url: &str, from: u64) -> io::Result<(u16, Box<dyn Read>)> {
+    fn get(&self, _url: &str, from: u64) -> io::Result<(u16, Box<dyn Read + Send>)> {
         let rest = self.0[from as usize..].to_vec();
         Ok((
             if from > 0 { 206 } else { 200 },

@@ -161,6 +161,24 @@ export function tables(all, speechEndMs) {
   ];
 }
 
+/** The owner's budget from the last word of a spoken search to its page (2 January). */
+const PAGE_BUDGET = 500;
+
+/**
+ * The spoken searches of the CI step: from the last word to the action, and to the page that the browser shows, which
+ * the step times from the shortcut (`pages`, in order; NaN where none came).
+ */
+export function searches(all, speechEndMs, pages) {
+  return barRequests(all).map((request, i) => {
+    const { speechToAction } = measures(request, speechEndMs);
+    const page =
+      Number.isFinite(pages[i]) && request.listening !== undefined
+        ? pages[i] - request.listening - speechEndMs
+        : null;
+    return `search ${i + 1}: last word to action ${cell(speechToAction)} ms, to Google's page ${cell(page)} ms (budget ${PAGE_BUDGET})`;
+  });
+}
+
 function report(log, speechEndMs) {
   console.log([coldStart(log), '', ...tables(requests(log), speechEndMs)].join('\n'));
   const over = overLimits(log, speechEndMs);
@@ -175,4 +193,8 @@ if (command === 'wav') {
   console.log(speechEndMs);
 } else if (command === 'report') {
   process.exitCode = report(readFileSync(args[0], 'utf8'), Number(args[1]));
+} else if (command === 'search') {
+  const [log, speechEndMs, ...pages] = args;
+  const found = requests(readFileSync(log, 'utf8'));
+  console.log(searches(found, Number(speechEndMs), pages.map(Number)).join('\n'));
 }

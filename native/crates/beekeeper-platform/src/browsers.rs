@@ -8,6 +8,25 @@ pub(crate) fn open(browser: Browser, url: &str) -> bool {
     os::open(browser, url)
 }
 
+/// Whether that browser is on this PC (told on Windows alone, where spoken searches go to Chrome).
+pub(crate) fn installed(browser: Browser) -> bool {
+    #[cfg(windows)]
+    return os::find(browser).is_some();
+    #[cfg(not(windows))]
+    {
+        let _ = browser;
+        false
+    }
+}
+
+/// Starts it with no window, if it is not running, so that its first page comes at once.
+pub(crate) fn warm(browser: Browser) {
+    #[cfg(windows)]
+    os::warm(browser);
+    #[cfg(not(windows))]
+    let _ = browser;
+}
+
 /// The program that the system opens `url` in ("msedge"), as a rule for apps names it; None where it cannot be told.
 pub(crate) fn default_program(url: &str) -> Option<String> {
     os::default_program(url)
@@ -61,6 +80,7 @@ mod os {
     };
 
     use super::{Browser, program_name, windows_program};
+    use crate::notch::agents::system::Processes;
     use crate::windows::run_program;
 
     /// Where Windows lists programs by their names, those installed in folders of their own included.
@@ -68,6 +88,14 @@ mod os {
 
     pub fn open(browser: Browser, url: &str) -> bool {
         find(browser).is_some_and(|program| run_program(&program, url))
+    }
+
+    pub fn warm(browser: Browser) {
+        let exe = windows_program(browser).0;
+        let running = Processes::now().named(exe).next().is_some();
+        if !running && let Some(program) = find(browser) {
+            run_program(&program, "--no-startup-window");
+        }
     }
 
     /// What Windows starts for the address's scheme, as the user chose it.

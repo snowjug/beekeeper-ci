@@ -6,9 +6,9 @@ use std::sync::{Arc, Mutex};
 
 use beekeeper_core::actions::{
     Battery, Browser, Confirmations, ErrorKind, FetchError, HistoryBook, Machine, MediaAction,
-    MediaOutcome, NoteBook, Outcome, Pending, Picture, Platform, PowerAction, Run, SettingsPage,
-    Stops, SystemError, SystemInfo, Ticket, TimerBook, Volume, WeatherCache, answer, confirm,
-    counted_down, forget, submit,
+    MediaOutcome, NotchItem, NoteBook, Outcome, Pending, Picture, Platform, PowerAction, Run,
+    SettingsPage, Stops, SystemError, SystemInfo, Ticket, TimerBook, Volume, WeatherCache, answer,
+    confirm, counted_down, forget, prepare, submit, to_prepare,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::arrange::{Arranged, Desktop, Monitor, Move, Window};
@@ -24,6 +24,8 @@ use beekeeper_core::focus::Focus;
 use beekeeper_core::memory::{Keep, Memory, Stored};
 use beekeeper_core::notch::agents::{self, Bubble, Choice, ChoiceKind, State, request};
 use beekeeper_core::notch::clipboard::{Clips, Content, Keeping};
+use beekeeper_core::notch::notifications::{Center, Toast};
+use beekeeper_core::notch::shelf::Shelf;
 use beekeeper_core::processes::RunningProcess;
 use beekeeper_core::recorder::Recorder;
 use beekeeper_core::routines::Routines;
@@ -108,6 +110,10 @@ struct Fake {
     agents: Option<Vec<Bubble>>,
     /// A window of the system that asks for a yes to an agent is open.
     agent_window: bool,
+    notices: Option<RefCell<Center>>,
+    shelf: Option<Arc<Shelf>>,
+    /// Google Chrome is installed.
+    chrome: bool,
 }
 
 impl Fake {
@@ -247,6 +253,12 @@ impl Platform for Fake {
         self.note(format!("brightness {percent}"));
         Err(SystemError::new(ErrorKind::Unsupported, "no"))
     }
+    fn has_browser(&self, browser: Browser) -> bool {
+        self.chrome && browser == Browser::Chrome
+    }
+    fn warm_browser(&self, browser: Browser) {
+        self.note(format!("warm {}", browser.title()));
+    }
     fn open_in(&self, browser: Browser, url: &str) -> bool {
         if let Some(read_only) = &self.read_only_while_looking {
             read_only.store(true, Ordering::SeqCst);
@@ -369,6 +381,20 @@ impl Platform for Fake {
     }
     fn clipboard_history(&self) -> Option<&Clips> {
         self.clips.as_ref()
+    }
+    fn notch_notifications(&self, act: &mut dyn FnMut(&mut Center)) -> bool {
+        let Some(center) = &self.notices else {
+            return false;
+        };
+        act(&mut center.borrow_mut());
+        true
+    }
+    fn notch_shelf(&self) -> Option<Arc<Shelf>> {
+        self.shelf.clone()
+    }
+    fn notch_open(&self, item: &NotchItem) -> bool {
+        self.note(format!("open {item:?}"));
+        true
     }
     fn notch_agents(&self) -> Option<Vec<Bubble>> {
         self.agents.clone()
@@ -1032,6 +1058,146 @@ fn a_spoken_yes_presses_nothing_while_the_window_of_another_yes_is_open() {
     // A no needs no window.
     send(&fake, &Kept::default(), "deny codex", &json!({}));
     assert_eq!(*fake.log.borrow(), ["press no"]);
+}
+
+#[test]
+fn what_the_notch_shows_is_opened_or_removed_by_voice() {
+    // Newest first: Slack (3), WhatsApp (2), Slack (1).
+    let mut center = Center::new(std::time::SystemTime::UNIX_EPOCH);
+    let toast = |id: u64, app: &str| Toast {
+        id,
+        arrived: (11_644_473_600_000 + NOW + id as i64 * 1000) * 10_000,
+        app_id: app.into(),
+        app_name: Some(app.into()),
+        payload: "<toast><visual><binding><text>hello</text></binding></visual></toast>".into(),
+        silent: false,
+    };
+    center.update(&[toast(1, "Slack"), toast(2, "WhatsApp"), toast(3, "Slack")]);
+    let root = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("voice-shelf-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let files = ["a.txt", "b.txt"].map(|name| root.join(name));
+    for file in &files {
+        std::fs::write(file, "x").unwrap();
+    }
+    let shelf = Arc::new(Shelf::open(
+        root.join("shelf.json"),
+        root.join("copies"),
+        root.join("temporary"),
+    ));
+    shelf.clear();
+    shelf.drop_files(&files);
+    let ids: Vec<u64> = shelf.items().iter().map(|item| item.id).collect();
+    let agent = |logo: &'static str, state| Bubble {
+        id: format!("cli:{logo}"),
+        name: logo.into(),
+        logo,
+        state,
+        title: logo.into(),
+        detail: String::new(),
+        seconds: 0,
+        took: None,
+        quiet: false,
+        question: None,
+    };
+    let fake = Fake {
+        notices: Some(RefCell::new(center)),
+        shelf: Some(shelf.clone()),
+        agents: Some(vec![
+            agent("claude", State::Working),
+            agent("codex", State::Waiting),
+        ]),
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let title = |said: &str| {
+        let answer = send(&fake, &kept, said, &json!({}));
+        answer["cards"][0]["title"].as_str().unwrap().to_string()
+    };
+    let opened = || std::mem::take(&mut *fake.log.borrow_mut());
+
+    title("open the second notification");
+    title("open the slack notification");
+    assert_eq!(opened(), ["open Notification(2)", "open Notification(3)"]);
+    assert_eq!(
+        title("dismiss the whatsapp notification"),
+        "Dismissed 1 notification"
+    );
+    assert_eq!(
+        title("clear the slack notifications"),
+        "Dismissed 2 notifications"
+    );
+    assert_eq!(
+        title("open the first notification"),
+        "That notification is not there"
+    );
+
+    title("open the second file on my shelf");
+    // Newest first, and the later of one drop is newer: the first is b.txt.
+    title("remove the first file from the shelf");
+    assert_eq!(opened(), [format!("open Shelf({})", ids[1])]);
+    let names: Vec<String> = shelf.items().into_iter().map(|item| item.name).collect();
+    assert_eq!(names, ["a.txt"]);
+    assert_eq!(
+        title("open file 3 on the shelf"),
+        "That file is not on the shelf"
+    );
+
+    title("show me claude code's window");
+    title("go to the agent's window");
+    assert_eq!(
+        opened(),
+        ["open Agent(\"cli:claude\")", "open Agent(\"cli:codex\")"]
+    );
+}
+
+#[test]
+fn a_spoken_search_opens_google_in_chrome_when_it_is_installed() {
+    let spoken = |chrome: bool, said: &str| {
+        let fake = Fake {
+            chrome,
+            ..Fake::default()
+        };
+        send_from(&fake, &Kept::default(), "voice", said, &json!({}));
+        fake.log.take()
+    };
+    assert_eq!(
+        spoken(true, "search for banana bread"),
+        ["open in Chrome https://www.google.com/search?q=banana%20bread"]
+    );
+    assert_eq!(
+        spoken(false, "search for banana bread"),
+        ["open https://www.google.com/search?q=banana%20bread"]
+    );
+    // Hinglish, and Bing and another browser when he names them.
+    assert_eq!(
+        spoken(true, "banana bread search karo"),
+        ["open in Chrome https://www.google.com/search?q=banana%20bread"]
+    );
+    assert_eq!(
+        spoken(true, "search bing for cats"),
+        ["open in Chrome https://www.bing.com/search?q=cats"]
+    );
+    assert_eq!(
+        spoken(true, "search for cats in brave"),
+        ["open in Brave https://www.google.com/search?q=cats"]
+    );
+
+    // The browser is started as soon as the words read as a search.
+    let fake = Fake {
+        chrome: true,
+        ..Fake::default()
+    };
+    let words = to_prepare("search for banana", NOW, &Utc);
+    assert_eq!(words.map(|intent| intent.id), Some("web-search"));
+    with_machine(
+        &fake,
+        &Kept::default(),
+        &Stops::default().confirmed(),
+        &|| false,
+        |machine| prepare("search for banana", &json!({}), machine),
+    );
+    assert_eq!(*fake.log.borrow(), ["warm Chrome"]);
 }
 
 #[test]
