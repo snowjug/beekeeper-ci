@@ -141,6 +141,15 @@ mod tests {
         assert!(r > 170 && r > g && r > b, "{r} {g} {b}");
         // Pure red is held to saturation .90 and value .95
         assert_eq!(accent(&[0_u8, 0, 255, 255].repeat(64 * 64)), [242, 24, 24]);
+        // A muted one is lifted to saturation .55 and value .68
+        assert_eq!(
+            accent(&[71_u8, 71, 102, 255].repeat(64 * 64)),
+            [173, 78, 78]
+        );
+        // Vivid red on a quarter of the cover outweighs the muted blue of the rest
+        let mut mixed = [140_u8, 115, 98, 255].repeat(3 * 1024);
+        mixed.extend([30_u8, 30, 220, 255].repeat(1024));
+        assert_eq!(accent(&mixed), [220, 30, 30]);
         assert_eq!(
             accent(&[20_u8, 20, 20, 255].repeat(32 * 32)),
             DEFAULT_ACCENT

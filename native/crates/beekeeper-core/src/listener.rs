@@ -80,6 +80,10 @@ const KEPT_SECONDS: u32 = 12;
 /// What is heard again around the words of a phrase, and the silence put around that, both as measured.
 const MARGIN_SECONDS: f32 = 0.35;
 const PADDING_SECONDS: f32 = 0.2;
+/// A phrase that wakes only as the first words ("wake up", "bee") must be quiet this long before it: its loudest
+/// moment there no more than this much of the phrase's own, or it was said in a sentence ("I wake up early").
+const LEAD_SECONDS: f32 = 0.3;
+const LEAD_LEVEL: f32 = 0.3;
 
 /// One recogniser with the audio it was given, which its words are timed on.
 struct Session<R> {
@@ -129,6 +133,22 @@ impl<R: Recognizer> Session<R> {
             found = true;
         }
         found.then_some(audio)
+    }
+
+    /// The level (RMS) of the loudest 30 ms of the kept audio between two times; 0 when none of it is kept.
+    fn loudest(&self, start: f32, end: f32) -> f32 {
+        let rate = self.rate as f32;
+        let (first, last) = ((start * rate).max(0.0) as u64, (end * rate).max(0.0) as u64);
+        let mut part = Vec::new();
+        for (at, chunk) in &self.kept {
+            let (from, to) = (first.max(*at), last.min(at + chunk.len() as u64));
+            if from < to {
+                part.extend_from_slice(&chunk[(from - at) as usize..(to - at) as usize]);
+            }
+        }
+        part.chunks_exact(self.rate as usize * 3 / 100)
+            .map(|frame| (frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32).sqrt())
+            .fold(0.0, f32::max)
     }
 }
 
@@ -446,12 +466,19 @@ impl<E: Engine> WakeListener<E> {
         {
             return Ok(false);
         }
-        let Some((start, end)) = find_phrase(&heard.words, &self.phrase, &self.aliases) else {
+        let Some((start, end, first_only)) = find_phrase(&heard.words, &self.phrase, &self.aliases)
+        else {
             return Ok(false);
         };
         let Some(session) = self.session.as_ref() else {
             return Ok(false);
         };
+        if first_only
+            && session.loudest(start - LEAD_SECONDS, start - 0.02)
+                > LEAD_LEVEL * session.loudest(start, end)
+        {
+            return Ok(false);
+        }
         let Some(audio) = session.segment(start - MARGIN_SECONDS, end + MARGIN_SECONDS) else {
             return Ok(false);
         };

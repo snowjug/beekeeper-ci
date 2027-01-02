@@ -244,8 +244,8 @@ pub const FIRST_WORD_CONFIDENCE: f32 = 0.9;
 const FIRST_ONLY: &[&str] = &["wake up", BARE_BEE];
 
 /// Where the phrase stands in the words of a final result (from and to, in seconds), when its first word was heard
-/// clearly.
-pub fn find_phrase(words: &[Word], phrase: &str, aliases: &[&str]) -> Option<(f32, f32)> {
+/// clearly, and whether it wakes only when nothing was said just before it (`FIRST_ONLY`).
+pub fn find_phrase(words: &[Word], phrase: &str, aliases: &[&str]) -> Option<(f32, f32, bool)> {
     let said: Vec<String> = words.iter().map(|w| words_of(&w.word).join(" ")).collect();
     std::iter::once(phrase)
         .chain(aliases.iter().copied())
@@ -259,7 +259,13 @@ pub fn find_phrase(words: &[Word], phrase: &str, aliases: &[&str]) -> Option<(f3
                 .enumerate()
                 .take(if first_only { 1 } else { usize::MAX })
                 .find(|(at, run)| *run == wanted && words[*at].conf >= FIRST_WORD_CONFIDENCE)
-                .map(|(at, _)| (words[at].start, words[at + wanted.len() - 1].end))
+                .map(|(at, _)| {
+                    (
+                        words[at].start,
+                        words[at + wanted.len() - 1].end,
+                        first_only,
+                    )
+                })
         })
 }
 
@@ -276,6 +282,8 @@ const DECOYS: &[&str] = &[
 const EXTRA_DECOYS: &[&str] = &[
     "hey jar", "service", "travis", "nervous", "wake", "up", "woke up", "make up", "week up",
     "break up", "me", "we", "b",
+    // "Hey, be careful" is not "Hey Bee"
+    "be careful", "be there", "be good", "be quiet", "be nice", "be back",
 ];
 
 /// Said together or not at all: their one word that is not said all day is too short to stand alone.
