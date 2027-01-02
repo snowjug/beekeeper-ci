@@ -600,9 +600,8 @@ describe('About section', () => {
       handlers: { 'app:openExternal': () => true },
     });
     const privacy = within(screen.getByRole('group', { name: 'Privacy' }));
-    expect(privacy.getByText(/No account and no telemetry/)).toHaveTextContent(
-      /open-meteo\.com.*lrclib\.net.*github\.com/,
-    );
+    expect(privacy.getByText(/No account and no telemetry/)).toBeInTheDocument();
+    expect(privacy.getByText(/open-meteo\.com.*lrclib\.net.*github\.com/)).toBeInTheDocument();
     await user.click(privacy.getByRole('button', { name: 'Read more' }));
     expect(h.inputsOf('app:openExternal')).toEqual([{ url: PRIVACY_URL }]);
     h.stop();

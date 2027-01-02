@@ -373,6 +373,32 @@ mod tests {
     }
 
     #[test]
+    fn all_apertura_entrano_a_cascata_e_le_nuove_scendono_dall_alto() {
+        let mut p = Pile::default();
+        let prima = dati(&[(9, "a"), (8, "b"), (7, "c")]);
+        p.sincronizza(true, true, &prima);
+        let eta: Vec<f32> = p.schede.iter().map(|s| s.eta).collect();
+        assert_eq!(eta, [0.0, -0.045, -0.09]);
+        gira(&mut p, &prima);
+        p.sincronizza(
+            true,
+            true,
+            &dati(&[(10, "d"), (9, "a"), (8, "b"), (7, "c")]),
+        );
+        let nuova = p.schede.iter().find(|s| s.n.id == 10).map(|s| &s.y);
+        assert!(nuova.is_some_and(|y| y.pos < y.target - 20.0));
+        // Past the sixth they wait no longer
+        let mut p = Pile::default();
+        let otto: Vec<(u64, &str)> = (1..=8)
+            .rev()
+            .zip(["a", "b", "c", "d", "e", "f", "g", "h"])
+            .collect();
+        p.sincronizza(true, true, &dati(&otto));
+        let ultima = p.schede.iter().map(|s| s.eta).fold(0.0, f32::min);
+        assert!((ultima + 0.27).abs() < 1e-4, "{ultima}");
+    }
+
+    #[test]
     fn il_tempo_parla_la_lingua_scelta() {
         let _g = crate::lingua::prova(crate::lingua::Lingua::English);
         let mut x = n(1, "a");
@@ -399,6 +425,12 @@ mod tests {
         assert_eq!(v, [(9, 0.0, 3), (7, 5.0, 1), (6, 10.0, 1), (8, 58.0, 1)]);
         assert_eq!((p.pila(9).as_deref(), p.pila(8)), (Some("a"), None));
         assert!(p.ferme());
+        // Agents' rows never stack
+        let rows = dati(&[((1 << 62) | 1, "t3"), ((1 << 62) | 2, "t3")]);
+        let mut p = Pile::default();
+        gira(&mut p, &rows);
+        let alone = |s: &Scheda| s.conta == 1 && s.intera.pos > 0.99;
+        assert!(p.schede.len() == 2 && p.schede.iter().all(alone));
     }
 
     #[test]

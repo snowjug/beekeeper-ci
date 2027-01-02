@@ -849,24 +849,7 @@ impl Renderer {
                 },
                 String::new(),
             ),
-            Satellite::Notifiche => {
-                let nuove: Vec<_> = crate::t3::da_leggere(d).collect();
-                match nuove.as_slice() {
-                    [n] => (
-                        format!("{} · {}", n.title, n.body.replace('\n', " ")),
-                        String::new(),
-                    ),
-                    // Tutte dalla stessa app: lo dice
-                    [n, ..] if nuove.iter().all(|x| x.app_id == n.app_id) => (
-                        tf("{} nuove da {}", &[&nuove.len(), &n.app_name]),
-                        String::new(),
-                    ),
-                    _ => (
-                        tf("{} notifiche da leggere", &[&nuove.len()]),
-                        String::new(),
-                    ),
-                }
-            }
+            Satellite::Notifiche => (non_lette(d), String::new()),
         };
         let agente = b
             .agente
@@ -4659,6 +4642,19 @@ impl Renderer {
     }
 }
 
+/// What the pill says with the pointer on the notifications' bubble.
+fn non_lette(d: &AppData) -> String {
+    let nuove: Vec<_> = crate::t3::da_leggere(d).collect();
+    match nuove.as_slice() {
+        [n] => format!("{} · {}", n.title, n.body.replace('\n', " ")),
+        // Tutte dalla stessa app: lo dice
+        [n, ..] if nuove.iter().all(|x| x.app_id == n.app_id) => {
+            tf("{} nuove da {}", &[&nuove.len(), &n.app_name])
+        }
+        _ => tf("{} notifiche da leggere", &[&nuove.len()]),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4769,6 +4765,34 @@ mod tests {
         let giro = giro_scarico(m.phase) - prima;
         assert!((giro - 2.86).abs() < 0.02, "{giro} rad in a second");
         println!("notch seen T119: the download bubble's arc turns 2.9 rad a second");
+    }
+
+    #[test]
+    fn la_bolla_delle_notifiche_dice_chi_scrive() {
+        let _g = crate::lingua::prova(crate::lingua::Lingua::English);
+        let mut d = AppData::default();
+        let nota = |app: &str, title: &str| crate::state::NotificationItem {
+            id: 1,
+            app_id: app.into(),
+            app_name: app.into(),
+            app_accent_rgb: [0; 3],
+            title: title.into(),
+            body: "Hi\nthere".into(),
+            time_hhmm: "10:00".into(),
+            arrival_unix: 0,
+            read: false,
+            attiva: String::new(),
+            protocollo: false,
+        };
+        let mut say = |items| {
+            d.notifications.items = items;
+            non_lette(&d)
+        };
+        assert_eq!(say(vec![nota("Discord", "Alex")]), "Alex · Hi there");
+        let from_one = vec![nota("Discord", "Alex"), nota("Discord", "Sam")];
+        assert_eq!(say(from_one), "2 new from Discord");
+        let mixed = vec![nota("Discord", "Alex"), nota("Mail", "Sam")];
+        assert_eq!(say(mixed), "2 new notifications");
     }
 
     #[test]

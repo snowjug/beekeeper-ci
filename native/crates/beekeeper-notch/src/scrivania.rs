@@ -39,14 +39,16 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::SHDoDragDrop;
 use windows::Win32::UI::WindowsAndMessaging::{
     CURSOR_SHOWING, CURSORINFO, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    FindWindowW, GWL_EXSTYLE, GetCursorInfo, GetCursorPos, GetForegroundWindow, GetSystemMetrics,
-    GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, IsWindow,
-    IsWindowVisible, MSG, PM_REMOVE, PeekMessageW, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN,
-    SPI_GETWORKAREA, SW_MINIMIZE, SW_RESTORE, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetWindowPos,
-    ShowWindow, SystemParametersInfoW, TranslateMessage, WDA_EXCLUDEFROMCAPTURE, WINDOW_STYLE,
-    WM_CANCELMODE, WM_CLOSE, WM_DISPLAYCHANGE, WM_KEYDOWN, WM_LBUTTONDOWN, WNDCLASSW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
-    WS_MAXIMIZE, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE, WindowFromPoint,
+    FindWindowW, GWL_EXSTYLE, GetCursorInfo, GetCursorPos, GetForegroundWindow,
+    GetLayeredWindowAttributes, GetMenuItemCount, GetMenuStringW, GetSystemMetrics,
+    GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowRect, HMENU, HWND_TOPMOST, IsWindow,
+    IsWindowVisible, MF_BYPOSITION, MN_GETHMENU, MSG, PM_REMOVE, PeekMessageW, RegisterClassW,
+    SM_CXSCREEN, SM_CYSCREEN, SPI_GETWORKAREA, SW_MINIMIZE, SW_RESTORE, SWP_NOMOVE, SWP_NOSIZE,
+    SendMessageW, SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage,
+    WDA_EXCLUDEFROMCAPTURE, WINDOW_STYLE, WM_CANCELMODE, WM_CLOSE, WM_DISPLAYCHANGE, WM_KEYDOWN,
+    WM_LBUTTONDOWN, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_MAXIMIZE, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    WS_VISIBLE, WindowFromPoint,
 };
 use windows::core::{PCWSTR, w};
 
@@ -98,6 +100,8 @@ struct Visto {
     looks: u32,
     left: f32,
     inside: bool,
+    /// The picture of the screen that the glass has.
+    frame: Option<u64>,
     speed: super::Speed,
 }
 
@@ -111,7 +115,10 @@ static VISTO: Mutex<Option<Visto>> = Mutex::new(None);
 
 /// Called by the window at each of its looks, every 180 ms.
 pub(super) fn guarda(ui: &UiState) {
-    let pinned = super::blocca(&ui.data).config.pinned;
+    let (pinned, frame) = {
+        let d = super::blocca(&ui.data);
+        (d.config.pinned, d.backdrop.frame.as_ref().map(|f| f.id))
+    };
     let zone = ui
         .renderer
         .hit_zones
@@ -161,6 +168,7 @@ pub(super) fn guarda(ui: &UiState) {
         looks: LOOKS.fetch_add(1, Ordering::Relaxed) + 1,
         left: m.hud_remaining,
         inside: ui.cursor_inside,
+        frame,
     });
     dati::guarda(ui);
 }
@@ -637,6 +645,9 @@ fn on_a_real_desktop_the_notch_behaves() {
 /// time of the idle glass with the live picture on, and from the pointer on the pill to the panel showing.
 fn beside_the_original(original: &Path, report: &mut Report) {
     let events = Arc::new(|_: Event| {});
+    // What this test process costs with no notch running, so a thread that never ended shows
+    pause(2000);
+    let alone = processor_over(unsafe { GetCurrentProcess() });
     // The first notch's thread may still be ending
     let end = Instant::now() + Duration::from_secs(5);
     let notch = loop {
@@ -650,30 +661,11 @@ fn beside_the_original(original: &Path, report: &mut Report) {
     wait(20, |v| v.vetro != 0 && v.area.2 > v.area.0);
     let at = pill();
     point(away());
-    pause(5000);
-    // Their pill's figures change about once a second: ours get the same from the app
-    let mut load = 0.2;
-    let ours_idle = processor_over(unsafe { GetCurrentProcess() }, || {
-        load = if load > 0.205 { 0.2 } else { 0.21 };
-        let sensors = panel::Sensors {
-            cpu_load: load,
-            ram_used: 7 << 30,
-            ram_total: 16 << 30,
-            ..Default::default()
-        };
-        notch.panel(panel::Snapshot {
-            pill: panel::pill::pill(
-                &[panel::Pick::CpuLoad, panel::Pick::Ram],
-                &sensors,
-                panel::cards::Weather::NoCity,
-                &[],
-                Default::default(),
-                false,
-            ),
-            ..Default::default()
-        });
-    });
-    notch.panel(Default::default());
+    pause(8000);
+    // Both idle with only the clock on the pill: their figures cannot be fed, so ours are not either
+    let drawn = look().speed.frames;
+    let ours_idle = processor_over(unsafe { GetCurrentProcess() });
+    let frames = look().speed.frames.saturating_sub(drawn);
     let ours_open = open_after(at);
     let window = look().mouse;
     notch.quit();
@@ -687,7 +679,7 @@ fn beside_the_original(original: &Path, report: &mut Report) {
     let written = std::fs::create_dir_all(&config).and_then(|()| {
         std::fs::write(
             config.join("config.json"),
-            r#"{"capturable":true,"aggiornamenti":false}"#,
+            r#"{"capturable":true,"aggiornamenti":false,"in_vista":[]}"#,
         )
     });
     let child = written.and_then(|()| {
@@ -702,7 +694,7 @@ fn beside_the_original(original: &Path, report: &mut Report) {
     };
     point(away());
     pause(8000);
-    let theirs_idle = processor_over(HANDLE(child.as_raw_handle()), || {});
+    let theirs_idle = processor_over(HANDLE(child.as_raw_handle()));
     let theirs_open = open_after(at);
     let _ = child.kill();
     let _ = child.wait();
@@ -716,9 +708,13 @@ fn beside_the_original(original: &Path, report: &mut Report) {
             "a panel never showed here, or a time could not be read",
         );
     };
+    let alone = alone.map_or_else(|| "?".into(), |ms| format!("{ms} ms"));
     report.check(
         "B3",
-        &format!("idle processor time in 10 s, ours {ours_idle} ms, LiquidNotch {theirs_idle} ms"),
+        &format!(
+            "idle processor time in 10 s, ours {ours_idle} ms ({frames} frames, {alone} with no notch), \
+             LiquidNotch {theirs_idle} ms"
+        ),
         ours_idle <= theirs_idle,
     );
     report.check(
@@ -730,8 +726,8 @@ fn beside_the_original(original: &Path, report: &mut Report) {
     );
 }
 
-/// The processor time that `process` takes in ten seconds, in ms; `each` runs every second.
-fn processor_over(process: HANDLE, mut each: impl FnMut()) -> Option<u64> {
+/// The processor time that `process` takes in ten seconds, in ms.
+fn processor_over(process: HANDLE) -> Option<u64> {
     let taken = || {
         let mut times = [FILETIME::default(); 4];
         let [made, ended, kernel, user] = &mut times;
@@ -741,10 +737,7 @@ fn processor_over(process: HANDLE, mut each: impl FnMut()) -> Option<u64> {
         Some(ms(times[2]) + ms(times[3]))
     };
     let before = taken()?;
-    for _ in 0..10 {
-        std::thread::sleep(Duration::from_secs(1));
-        each();
-    }
+    std::thread::sleep(Duration::from_secs(10));
     Some(taken()? - before)
 }
 
@@ -877,6 +870,26 @@ fn windows_and_focus(report: &mut Report) {
         "G1 G2",
         "an input window and a glass window: layered, click-through, topmost, tool, never active",
         all(v.vetro, tool | WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) && all(v.mouse, tool),
+    );
+    // Only a layered window filled by UpdateLayeredWindow has no layered attributes to read
+    let attributes = |w: isize| {
+        let (mut key, mut alpha, mut flags) = Default::default();
+        unsafe {
+            GetLayeredWindowAttributes(
+                HWND(w as *mut c_void),
+                Some(&mut key),
+                Some(&mut alpha),
+                Some(&mut flags),
+            )
+        }
+        .is_ok()
+    };
+    report.check(
+        "G4",
+        "the glass takes its pixels from UpdateLayeredWindow, not from a swap chain",
+        !attributes(v.vetro)
+            && attributes(v.mouse)
+            && style(v.vetro) & WS_EX_NOREDIRECTIONBITMAP.0 == 0,
     );
     let (l, t, r, _) = v.area;
     let centred = ((l + r) / 2 - screen().0 / 2).abs() <= 2 && t == 0;
@@ -1861,6 +1874,14 @@ fn lists(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     notch.shelf(Vec::new());
     notch.clipboard(Vec::new());
     leave();
+    point(pill());
+    let again = wait(4, |v| v.aperto);
+    report.check(
+        "A24",
+        "collapsing closes the list: opened again, the panel shows its tabs",
+        again && !look().notices,
+    );
+    leave();
 }
 
 fn sizes(notch: &super::Notch, registro: &Registro, report: &mut Report) {
@@ -2287,6 +2308,28 @@ fn live_glass(notch: &super::Notch, report: &mut Report) {
         &format!("the glass shows what is behind it, live (red behind: {red:?}, green: {green:?})"),
         through,
     );
+    // Only a change behind it makes a new picture, and the glass takes it at once
+    if let Some(window) = plain_window(0x0000_00FF, WS_POPUP | WS_VISIBLE, x - 400, 0, 800, 200) {
+        pause(1500);
+        let first = look().frame;
+        pause(2000);
+        let still = look().frame;
+        let other = plain_window(0x00FF_0000, WS_POPUP | WS_VISIBLE, x - 400, 0, 800, 200);
+        if let Some(other) = other {
+            raise(other);
+        }
+        let changed = wait(3, |v| v.frame != still);
+        report.check(
+            "G60 G63",
+            &format!("a still screen brings no new picture ({first:?}, {still:?}), a change does ({changed})"),
+            first.is_some() && first == still && changed,
+        );
+        if let Some(other) = other {
+            destroy(other);
+        }
+        destroy(window);
+        pause(300);
+    }
     settings(notch, |c| {
         c.capturable = true;
         c.live_glass = false;
@@ -2312,6 +2355,7 @@ fn menu(report: &mut Report) {
             .is_ok_and(|menu| unsafe { IsWindowVisible(menu) }.as_bool())
     };
     let came = until(2, shown);
+    let entries = menu_entries();
     tap(VK_ESCAPE);
     let gone = until(2, || !shown());
     if !gone {
@@ -2323,7 +2367,29 @@ fn menu(report: &mut Report) {
         "a right click opens its menu, and Esc closes it",
         came && gone,
     );
+    report.check(
+        "G23 G24",
+        &format!("the menu has Settings, Keep open, Hide and Quit: {entries:?}"),
+        ["Settings", "Keep open", "Hide", "Quit"]
+            .iter()
+            .all(|e| entries.iter().any(|x| x == e)),
+    );
     leave();
+}
+
+/// The words of the open menu's entries.
+fn menu_entries() -> Vec<String> {
+    let Ok(window) = (unsafe { FindWindowW(w!("#32768"), PCWSTR::null()) }) else {
+        return Vec::new();
+    };
+    let menu = HMENU(unsafe { SendMessageW(window, MN_GETHMENU, None, None) }.0 as *mut c_void);
+    (0..unsafe { GetMenuItemCount(Some(menu)) }.max(0))
+        .filter_map(|i| {
+            let mut text = [0u16; 64];
+            let n = unsafe { GetMenuStringW(menu, i as u32, Some(&mut text), MF_BYPOSITION) };
+            (n > 0).then(|| String::from_utf16_lossy(&text[..n as usize]))
+        })
+        .collect()
 }
 
 fn display_change(report: &mut Report) {
