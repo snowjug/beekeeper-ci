@@ -914,7 +914,7 @@ fn lifecycle(report: &mut Report, app: &mut App, user: &Path, log: &Path, tray: 
         "Restart Beekeeper ends this run and starts another, with its notch",
     );
     let Some(new) = new else { return };
-    let _restarted = Restarted(new);
+    let restarted = Restarted(new);
     let Some(notch) = started(new) else { return };
     pause(5000);
 
@@ -974,10 +974,11 @@ fn lifecycle(report: &mut Report, app: &mut App, user: &Path, log: &Path, tray: 
     report.check(
         "A146",
         open && gone,
-        "Quit ends the app, its notch and its settings window",
+        &format!("Quit ends the app, its notch and its settings window (open {open}, gone {gone})"),
     );
     if !gone {
-        return;
+        // Ended here, so that the later start is measured all the same
+        drop(restarted);
     }
     pause(2000);
     let began = Instant::now();
