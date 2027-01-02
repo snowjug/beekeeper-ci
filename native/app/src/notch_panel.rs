@@ -539,6 +539,8 @@ impl Worker {
 
     /// The snapshot, and the drop-down that a new AI limit asks for. The glass shows a new notice as its toast.
     fn push(&mut self) {
+        // The song for its alert, and do not disturb.
+        crate::notch_extras::panel(&self.snapshot);
         self.notch.panel(self.snapshot.clone());
         if let Some(alert) = &self.snapshot.usage_alert
             && alert.id != self.warned
@@ -701,18 +703,26 @@ impl Worker {
         }
         let picks = picks(&self.settings);
         // The header of every page shows the temperatures.
-        if self.page.is_none() && picks.is_empty() {
+        let shown = self.page.is_some() || !picks.is_empty();
+        if !shown {
             self.pc_cards.clear();
             if !self.snapshot.cards.is_empty() || !self.snapshot.pill.is_empty() {
                 self.snapshot.cards.clear();
                 self.snapshot.pill.clear();
                 self.changed = true;
             }
-            return;
+            // The game summary and the heat alarms need them all the same.
+            if !crate::notch_extras::wants_temperatures() {
+                return;
+            }
         }
         let app = self.app.clone();
         let platform = app.state::<SystemPlatform>();
         self.sensors = platform.panel_probes().sensors();
+        crate::notch_extras::sensors(&self.sensors);
+        if !shown {
+            return;
+        }
         self.history.push(&self.sensors);
         let now = lock(&self.app.state::<Kept>().weather).now;
         let weather = match saved_city(&self.settings) {

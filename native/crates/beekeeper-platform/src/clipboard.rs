@@ -67,6 +67,9 @@ trait Board {
     fn empty(&mut self) -> bool {
         false
     }
+
+    /// Notes that what was just put there is to be pasted, not the person's own copy.
+    fn note_lent(&mut self) {}
 }
 
 impl Board for arboard::Clipboard {
@@ -128,6 +131,11 @@ impl Board for arboard::Clipboard {
         marks::empty()
     }
 
+    #[cfg(windows)]
+    fn note_lent(&mut self) {
+        marks::note_lent();
+    }
+
     #[cfg(all(unix, not(target_os = "macos")))]
     fn marked(&mut self) -> bool {
         match marks::targets() {
@@ -145,11 +153,16 @@ impl Board for arboard::Clipboard {
     }
 }
 
-/// The formats that say a copy is not to be recorded, as the Electron app reads them (`clipboardProbe.ts`).
+/// The formats that say a copy is not to be recorded, as the Electron app reads them (`clipboardProbe.ts`), and the
+/// numbers of the clipboard that Beekeeper's own copies to paste left.
 #[cfg(windows)]
 mod marks {
+    use std::collections::VecDeque;
+    use std::sync::{Mutex, PoisonError};
+
     use windows_sys::Win32::System::DataExchange::{
-        CountClipboardFormats, IsClipboardFormatAvailable, RegisterClipboardFormatW,
+        CountClipboardFormats, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
+        RegisterClipboardFormatW,
     };
 
     const NOT_TO_BE_KEPT: [&str; 3] = [
@@ -157,6 +170,23 @@ mod marks {
         "CanIncludeInClipboardHistory",
         "CanUploadToCloudClipboard",
     ];
+
+    static LENT: Mutex<VecDeque<u32>> = Mutex::new(VecDeque::new());
+
+    pub(super) fn note_lent() {
+        // SAFETY: no arguments.
+        let number = unsafe { GetClipboardSequenceNumber() };
+        let mut lent = LENT.lock().unwrap_or_else(PoisonError::into_inner);
+        lent.push_back(number);
+        if lent.len() > 8 {
+            lent.pop_front();
+        }
+    }
+
+    pub(super) fn lent(number: u32) -> bool {
+        let lent = LENT.lock().unwrap_or_else(PoisonError::into_inner);
+        lent.contains(&number)
+    }
 
     pub(super) fn marked() -> bool {
         NOT_TO_BE_KEPT.iter().any(|name| {
@@ -265,7 +295,11 @@ fn answer<B: Board>(board: &mut B, request: Request) -> Reply {
             if before.is_none() && !board.empty() {
                 return (false, None);
             }
-            (board.put(Content::Text(text)), before)
+            let done = board.put(Content::Text(text));
+            if done {
+                board.note_lent();
+            }
+            (done, before)
         }
         Request::PutBack { text, before } => {
             let ours = board.text().is_some_and(|there| there == text);
@@ -274,6 +308,9 @@ fn answer<B: Board>(board: &mut B, request: Request) -> Reply {
                     Some(content) => board.put(content),
                     None => board.clear(),
                 };
+            if done {
+                board.note_lent();
+            }
             (done, None)
         }
     }
@@ -335,6 +372,12 @@ fn put_on(owner: &Sender<Copy>, content: Content) -> bool {
 
 fn put(content: Content) -> bool {
     ask(Request::Put(content)).0
+}
+
+/// Whether the clipboard's number `number` is what Beekeeper's own copy to paste left there (or put back).
+#[cfg(windows)]
+pub(crate) fn lent(number: u32) -> bool {
+    marks::lent(number)
 }
 
 /// Puts the text on the clipboard; false when it could not.

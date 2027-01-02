@@ -332,6 +332,7 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   router.handle('voice:endListen', () => undefined);
   // Only the Rust app has the notch.
   router.handle('notch:voice', () => undefined);
+  router.handle('notch:screens', () => ({ screens: [] }));
   // Only the Rust app sets up the smart model this way; here it is set up in Settings > AI.
   const noLocalModel = (): LlmStatus => ({
     chosen: null,
@@ -345,6 +346,13 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   router.handle('llm:use', noLocalModel);
   router.handle('llm:act', noLocalModel);
   router.handle('llm:cancel', noLocalModel);
+  // Only the Rust app has a notch, which AI agents are connected to.
+  router.handle('notch:agents', () => ({ agents: [] }));
+  router.handle('notch:switchAgent', () => ({
+    ok: false,
+    message: 'This version has no notch.',
+    agents: [],
+  }));
   router.handle('voice:wakeDetected', ({ phrase }) => {
     // Which phrase was heard: a wake that was heard for a phrase that has been changed since does not open the bar.
     ctx.wake.handleDetected({ phrase });

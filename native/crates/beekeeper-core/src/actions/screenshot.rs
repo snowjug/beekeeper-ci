@@ -5,8 +5,23 @@ use serde_json::{Value, json};
 use super::{Outcome, Run};
 use crate::cover;
 
-/// "Circle to search": the overlay over the frozen screen, on which anything can be circled.
-pub(super) fn circle(run: &Run) -> Outcome {
+/// "Circle to search": the overlay over the frozen screen, on which anything can be circled. "Copy text from screen"
+/// copies what is circled at once.
+pub(super) fn circle(slots: &Value, run: &Run) -> Outcome {
+    if slots["text"] == true {
+        if (run.read_only)() {
+            return run.read_only_answer();
+        }
+        if !run.platform.open_circle_to_copy() {
+            return run.not_in_this_version();
+        }
+        let detail = "Draw around the text to copy it.";
+        return Outcome {
+            cards: vec![run.status("neutral", "copy", "Copy text from screen", Some(detail))],
+            close_now: true,
+            ..Outcome::default()
+        };
+    }
     if !run.platform.open_circle() {
         return run.not_in_this_version();
     }

@@ -52,6 +52,8 @@
     'doctor:history',
     'doctor:removeHistory',
     'doctor:fix',
+    'notch:agents',
+    'notch:switchAgent',
     'guardian:audit',
     'guardian:verifyAudit',
     'guardian:clearAudit',

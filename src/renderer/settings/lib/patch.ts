@@ -5,6 +5,7 @@ export type PatchSection = keyof SettingsPatch;
 
 const PATCH_SECTIONS = [
   'general',
+  'notch',
   'voice',
   'circle',
   'capture',

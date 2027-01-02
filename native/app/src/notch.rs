@@ -10,6 +10,7 @@ mod glass {
     use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
     use std::sync::{Arc, OnceLock};
 
+    use beekeeper_core::panel::{Action, Panel};
     use beekeeper_notch::{Notch, view};
     use serde_json::{Value, json};
     use tauri::{AppHandle, Manager, WebviewWindow};
@@ -22,8 +23,14 @@ mod glass {
     use crate::shell::{self, ASSISTANT, Shell};
 
     static GLASS: OnceLock<Notch> = OnceLock::new();
+    /// The panel's data and actions, once the glass shows.
+    static PANEL: OnceLock<Arc<dyn Panel>> = OnceLock::new();
     /// The glass stopped drawing for good, so the bar stays.
     static BROKEN: AtomicBool = AtomicBool::new(false);
+    /// "Copy text from screen" is selecting (`selecting`).
+    static SELECTING: AtomicBool = AtomicBool::new(false);
+    /// A game fills the screen (`game`).
+    static GAME: AtomicBool = AtomicBool::new(false);
     /// The bar window's style before the cloak, to go back to.
     static PLAIN: AtomicIsize = AtomicIsize::new(0);
 
@@ -40,11 +47,20 @@ mod glass {
         }
         let handle = app.clone();
         let events = Arc::new(move |event| heard(&handle, event));
-        match beekeeper_notch::start(notch_panel::new(app), events) {
+        let panel = PANEL.get_or_init(|| notch_panel::new(app)).clone();
+        match beekeeper_notch::start(panel, events) {
             Ok(notch) => {
-                notch.config(view::Config::from_settings(&settings["notch"]));
-                let _ = GLASS.set(notch.clone());
-                notch_panel::start(app, notch);
+                notch.config(config(&settings));
+                if GLASS.set(notch).is_ok()
+                    && let Some(notch) = GLASS.get()
+                {
+                    notch_panel::start(app, notch.clone());
+                    // Notifications, shelf, clipboard, alerts, games and agents; off this thread, as they read the disk.
+                    let app = app.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        crate::notch_extras::start(&app, notch);
+                    });
+                }
             }
             Err(error) => eprintln!("The notch could not be shown, so the bar is: {error}"),
         }
@@ -52,7 +68,42 @@ mod glass {
 
     pub fn settings_changed(settings: &Value) {
         if let Some(notch) = GLASS.get() {
-            notch.config(view::Config::from_settings(&settings["notch"]));
+            notch.config(config(settings));
+            crate::notch_extras::settings_changed(settings);
+        }
+    }
+
+    /// The glass's settings: a panel kept open is not while "Copy text from screen" selects, and over a game nothing
+    /// of the screen is captured.
+    fn config(settings: &Value) -> view::Config {
+        let mut config = view::Config::from_settings(&settings["notch"]);
+        config.pinned &= !SELECTING.load(Ordering::Acquire);
+        config.live_glass &= !GAME.load(Ordering::Acquire);
+        config
+    }
+
+    pub fn selecting(app: &AppHandle, on: bool) {
+        if SELECTING.swap(on, Ordering::AcqRel) != on {
+            reconfigure(app);
+        }
+    }
+
+    pub fn game(app: &AppHandle, on: bool) {
+        if GAME.swap(on, Ordering::AcqRel) != on {
+            reconfigure(app);
+        }
+    }
+
+    fn reconfigure(app: &AppHandle) {
+        if let Some(notch) = GLASS.get() {
+            notch.config(config(&app.state::<Shell>().settings()));
+        }
+    }
+
+    /// Brings the song's player forward, on the song's own browser tab.
+    pub fn open_player() {
+        if let Some(panel) = PANEL.get() {
+            panel.act(Action::OpenPlayer);
         }
     }
 
@@ -72,6 +123,10 @@ mod glass {
     }
 
     fn heard(app: &AppHandle, event: view::Event) {
+        // What is on the extras (a notification, the shelf, a clip, an agent, a drop) is theirs.
+        let Some(event) = crate::notch_extras::heard(app, event) else {
+            return;
+        };
         match event {
             view::Event::Button(id) => act(app, json!({ "type": "button", "id": id })),
             view::Event::Cancel => act(app, json!({ "type": "cancel" })),
@@ -89,7 +144,6 @@ mod glass {
             view::Event::Restart => app.restart(),
             view::Event::Quit => app.exit(0),
             view::Event::Alert(id) if notch_panel::clicked(app, id) => {}
-            // Notifications, shelf, clipboard, agents and screen text are the notch's extras, plugged in with them.
             other => eprintln!("The notch asked for what is not built yet: {other:?}"),
         }
     }
@@ -187,6 +241,22 @@ pub fn settings_changed(settings: &Value) {
 #[cfg(not(windows))]
 pub fn settings_changed(_: &Value) {}
 
+/// While "Copy text from screen" selects, a panel kept open gets out of the way and comes back after, as in
+/// LiquidNotch; the glass alone only hides over it while "hide in full screen" is on.
+#[cfg(windows)]
+pub fn selecting(app: &AppHandle, on: bool) {
+    glass::selecting(app, on);
+}
+
+#[cfg(not(windows))]
+pub fn selecting(_: &AppHandle, _: bool) {}
+
+/// A game fills the screen, or no longer: nothing of it is captured, also while the notch is called over it.
+#[cfg(windows)]
+pub fn game(app: &AppHandle, on: bool) {
+    glass::game(app, on);
+}
+
 /// `notch:voice`.
 #[cfg(windows)]
 pub fn voice(input: &Value) -> Result<(), String> {
@@ -213,3 +283,46 @@ pub fn cloak(window: &WebviewWindow) {
 
 #[cfg(not(windows))]
 pub fn cloak(_: &WebviewWindow) {}
+
+/// The parts of Beekeeper that record through a web view: the alerts must not take that for another program using the
+/// microphone.
+#[derive(Debug, Clone, Copy)]
+pub enum Recorder {
+    Page,
+    Dictation,
+}
+
+#[cfg(windows)]
+pub fn records(who: Recorder, active: bool) {
+    crate::notch_extras::records(who, active);
+}
+
+#[cfg(not(windows))]
+pub fn records(_: Recorder, _: bool) {}
+
+/// The song's drop-down was clicked.
+#[cfg(windows)]
+pub fn open_player() {
+    glass::open_player();
+}
+
+/// An installer of `version` is running: the notch says at the next start if it did not take.
+#[cfg(windows)]
+pub fn updating(app: &AppHandle, version: &str) {
+    crate::notch_extras::updating(app, version);
+}
+
+#[cfg(not(windows))]
+pub fn updating(_: &AppHandle, _: &str) {}
+
+/// `notch:screens`: the screens it can stay on, for the settings.
+pub fn screens() -> Value {
+    #[cfg(windows)]
+    let screens: Vec<Value> = beekeeper_notch::screens()
+        .into_iter()
+        .map(|(id, name)| serde_json::json!({ "id": id, "name": name }))
+        .collect();
+    #[cfg(not(windows))]
+    let screens: Vec<Value> = Vec::new();
+    serde_json::json!({ "screens": screens })
+}

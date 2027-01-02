@@ -337,6 +337,24 @@ describe('parseStoredSettings', () => {
     expect(restored.capture).toEqual({ ...DEFAULT_SETTINGS.capture, autoSave: false });
   });
 
+  it('keeps off what the notch would read or keep by itself in a section that it has to reset', () => {
+    const restored = parseStoredSettings({
+      notch: {
+        enabled: false,
+        notifications: false,
+        clipboard: false,
+        shelf: false,
+        pillScale: 500,
+      },
+    });
+    expect(restored.notch).toEqual({
+      ...DEFAULT_SETTINGS.notch,
+      enabled: false,
+      notifications: false,
+      clipboard: false,
+    });
+  });
+
   it('keeps nothing that opens more than the default in a section that it has to reset', () => {
     const restored = parseStoredSettings({
       voice: { microphoneAllowed: true, ttsRate: 99 },

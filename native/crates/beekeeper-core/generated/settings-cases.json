@@ -231,6 +231,88 @@
   },
   {
     "stored": {
+      "notch": {
+        "enabled": false,
+        "notifications": false,
+        "clipboard": false,
+        "pillScale": 500
+      }
+    },
+    "read": {
+      "notch": {
+        "enabled": false,
+        "shape": "pill",
+        "glass": "smoked",
+        "liveGlass": true,
+        "animations": true,
+        "pillScale": 100,
+        "panelScale": 100,
+        "monitor": "",
+        "capturable": false,
+        "hour12": false,
+        "openOnClick": false,
+        "pinned": false,
+        "otherWindows": "visible",
+        "hideInFullscreen": true,
+        "callFromEdge": true,
+        "notifications": false,
+        "notificationBanners": true,
+        "clipboard": false,
+        "shelf": true,
+        "downloads": true,
+        "pageHome": true,
+        "pageMedia": true,
+        "pageSystem": true,
+        "pageTimer": true,
+        "bubbleTimer": true,
+        "bubbleNotifications": true,
+        "bubbleShelf": true,
+        "bubbleFinished": true,
+        "customShow": "",
+        "performance": "auto",
+        "copyText": true,
+        "alerts": true,
+        "alertDuration": "normal",
+        "alertTracks": true,
+        "alertDevices": true,
+        "alertDownloads": true,
+        "alertPrivacy": true,
+        "alertScreenshots": true,
+        "alertBattery": false,
+        "alertKeys": true,
+        "alertGreeting": true,
+        "playtime": true,
+        "gpuAlarm": 85,
+        "cpuAlarm": 90,
+        "agents": false,
+        "agentsShowAsks": true,
+        "waitingGlow": true,
+        "agentsT3": true,
+        "agentsAntigravity": true,
+        "keyPanel": "off",
+        "keyNotifications": "off",
+        "keyCopyText": "off",
+        "keyMicrophone": "off",
+        "keyAgents": "off",
+        "keyFullScreen": true,
+        "picks": [
+          "gpu",
+          "cpu",
+          "weather"
+        ],
+        "musicInPill": true,
+        "brightnessSlider": false,
+        "lyrics": false,
+        "quiet": false,
+        "stayAwake": false,
+        "aiAgent": "",
+        "aiLeft": true,
+        "alertAiLimits": true
+      }
+    }
+  },
+  {
+    "stored": {
       "ai": {
         "llmProviders": [
           {

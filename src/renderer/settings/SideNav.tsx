@@ -6,28 +6,27 @@ import { nextTabIndex, PANEL_ID, shownSections, tabId, type SettingsPage } from 
 
 export interface SideNavProps {
   section: SettingsPage;
+  /** The system, from app:info: the pages of one system alone are listed once it is known. */
+  platform?: string;
   onSelect: (section: SettingsPage) => void;
-}
-
-function indexOfSection(section: SettingsPage): number {
-  return Math.max(
-    0,
-    shownSections().findIndex((entry) => entry.id === section),
-  );
 }
 
 /**
  * Vertical tab list with roving tabindex: Tab enters it once, arrow keys / Home / End move the
  * focus and Enter or Space activate the focused section. The active indicator glides between items.
  */
-export function SideNav({ section, onSelect }: SideNavProps) {
-  const [focusIndex, setFocusIndex] = useState(() => indexOfSection(section));
+export function SideNav({ section, platform, onSelect }: SideNavProps) {
+  const sections = shownSections(platform);
+  const current = Math.max(
+    0,
+    sections.findIndex((entry) => entry.id === section),
+  );
+  const [focusIndex, setFocusIndex] = useState(current);
   const tabs = useRef<Array<HTMLButtonElement | null>>([]);
-  const sections = shownSections();
 
   useEffect(() => {
-    setFocusIndex(indexOfSection(section));
-  }, [section]);
+    setFocusIndex(current);
+  }, [current]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
     const next = nextTabIndex(index, event.key, sections.length);

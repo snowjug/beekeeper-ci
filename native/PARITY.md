@@ -111,6 +111,12 @@ screens, drive and display errors, crashed programs) and the age of the graphics
 old temporary files (asked first) or a page of Windows Settings. Closing programs, turning off startup entries, history
 and notices are not there.
 
+## The notch
+
+On Windows the bar shows as a liquid glass notch at the top of the screen (`beekeeper-notch`, ported from LiquidNotch,
+MIT), switchable in Settings > Notch; macOS and Linux keep the bar. Its features are listed one by one, with their
+state, in [NOTCH-PARITY.md](NOTCH-PARITY.md).
+
 ## Installing and updating
 
 A release adds `Beekeeper-Rust-Setup-<version>.exe` (Windows, x64) to the Electron app's GitHub release

@@ -12,8 +12,8 @@ use super::steps::asks;
 use super::summaries::{self, Prepared};
 use super::{
     MAX_TURNS, Machine, Outcome, Pasting, PowerAction, Run, SystemError, Ticket, TimerKind,
-    Writing, changes, clipboard, duplicates, lock, model, notes, open, organize, paste, perform,
-    recording, scheduled, workspaces, writing,
+    Writing, changes, clipboard, duplicates, lock, model, notch_clipboard, notes, open, organize,
+    paste, perform, recording, scheduled, workspaces, writing,
 };
 use crate::audit::{Confirmation, note_confirmation};
 use crate::commands::normalize::normalize;
@@ -45,6 +45,8 @@ pub enum Pending {
     EmptyBin,
     /// Forget the clipboard history.
     ClearClipboard,
+    /// Forget the notch's clipboard history.
+    ClearNotchClipboard,
     /// Give what was copied to a model in the cloud, after the question that showed it.
     Write(Box<Writing>),
     /// Paste into the window that the question named.
@@ -154,7 +156,7 @@ impl Pending {
             Pending::DeleteNote { .. } => "delete the note",
             Pending::CancelTimers { .. } => "cancel them",
             Pending::EmptyBin => "empty the Recycle Bin",
-            Pending::ClearClipboard => "clear the clipboard history",
+            Pending::ClearClipboard | Pending::ClearNotchClipboard => "clear the clipboard history",
             Pending::Write(_) => "send it to the cloud model",
             Pending::Paste(_) => "paste it",
             Pending::Power(action) => action.words().phrase,
@@ -188,7 +190,7 @@ impl Pending {
         match self {
             Pending::DeleteWorkspace { .. } => false,
             Pending::Steps { steps, .. } => steps.iter().any(|(id, slots)| changes(id, slots)),
-            Pending::ClearClipboard => false,
+            Pending::ClearClipboard | Pending::ClearNotchClipboard => false,
             Pending::Summarize(_) => false,
             _ => true,
         }
@@ -202,6 +204,7 @@ impl Pending {
             Pending::DeleteNote { id } => notes::delete_asked(id, run),
             Pending::CancelTimers { kind, ids } => scheduled::cancel_asked(*kind, ids, run),
             Pending::ClearClipboard => clipboard::clear_asked(run),
+            Pending::ClearNotchClipboard => notch_clipboard::clear_asked(run),
             Pending::Write(job) => writing::write_asked(job, run),
             Pending::Paste(job) => paste::paste_asked(job, run),
             // Windows counts the bin first, which takes a while: the yes is looked at again right before it is emptied.

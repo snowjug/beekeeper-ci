@@ -2,7 +2,7 @@
 //! tests give their own.
 
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::actions::Ticket;
@@ -12,6 +12,10 @@ use crate::clipboard::{AppWindow, CopySource, KeptCopies, Pressed, Shortcut};
 use crate::document::{DocumentBytes, ReadLimits, ReadRefusal};
 use crate::file_search::Files;
 use crate::llm::{self, Provider};
+use crate::notch::agents::Bubble;
+use crate::notch::clipboard::{Clips, Content};
+use crate::notch::notifications::Center;
+use crate::notch::shelf::Shelf;
 use crate::panel::{AppSound, Device, Download, Media, Mic, Page, Pick, Program, Sensors};
 use crate::processes::RunningProcess;
 use crate::recorder::Recorder;
@@ -527,6 +531,39 @@ pub trait Platform {
     }
     /// Opens Circle to Search over the screen ("circle to search"); false where the app has none.
     fn open_circle(&self) -> bool {
+        false
+    }
+    /// Opens Circle to Search to copy what is circled at once ("copy text from screen"); false where the app has none.
+    fn open_circle_to_copy(&self) -> bool {
+        false
+    }
+    /// The notch's clipboard history, where the app keeps one.
+    fn clipboard_history(&self) -> Option<&Clips> {
+        None
+    }
+    /// Runs `act` on the notch's notifications and shows what it changed; false while they are not read.
+    fn notch_notifications(&self, _act: &mut dyn FnMut(&mut Center)) -> bool {
+        false
+    }
+    /// The notch's shelf, while it is on.
+    fn notch_shelf(&self) -> Option<Arc<Shelf>> {
+        None
+    }
+    /// The AI agents' bubbles, while the notch watches them.
+    fn notch_agents(&self) -> Option<Vec<Bubble>> {
+        None
+    }
+    /// Presses that button of an agent's card as a click does: a no goes at once, a yes is asked again in a window of
+    /// the system. False while the agents are not watched.
+    fn notch_press(&self, _choice: &str) -> bool {
+        false
+    }
+    /// Whether a window of the system is open that asks for a yes to an agent.
+    fn notch_confirming(&self) -> bool {
+        false
+    }
+    /// Puts a copy of the clipboard history back on the clipboard; false when it could not.
+    fn copy_again(&self, _content: &Content) -> bool {
         false
     }
     /// Starts a dictation ("start dictation"); false where the app has none.

@@ -113,7 +113,23 @@ static CIRCLE_PATTERNS: LazyLock<[Regex; 4]> = LazyLock::new(|| {
     .map(regex)
 });
 
+/// "copy text from screen", "screen se text copy karo": Circle to Search that copies what is circled at once.
+static COPY_TEXT_PATTERNS: LazyLock<[Regex; 3]> = LazyLock::new(|| {
+    [
+        r"^(?:copy|grab|extract|capture|get|lift)\s+(?:(?:all\s+)?(?:the|this)\s+)?(?:text|words)\s+(?:from|off|on)\s+(?:(?:my|the|this)\s+)?(?:screen|display|monitor)$",
+        r"^(?:copy|grab|extract|capture)\s+(?:(?:all\s+)?(?:the|this|my)\s+)?screen\s+text$",
+        r"^(?:screen|स्क्रीन)\s+(?:se|ka|ke|par|pe|से|का|के|पर)\s+(?:(?:likha(?:\s+hua)?|likhe\s+hue|लिखा(?:\s+हुआ)?|लिखे\s+हुए)\s+)?(?:text|टेक्स्ट|likha|लिखा)\s+(?:copy|कॉपी|कोपी)\s+(?:karo|karna|kijiye|kardo|karlo|kar\s+(?:do|lo)|करो|करना|कीजिए|कर\s+(?:दो|लो))\s*।?$",
+    ]
+    .map(regex)
+});
+
 pub(super) fn circle_to_search(input: &Input, _: &Context) -> Option<Found> {
+    if COPY_TEXT_PATTERNS
+        .iter()
+        .any(|pattern| matches(pattern, &input.text))
+    {
+        return Some(found(0.97, json!({ "text": true })));
+    }
     let (tokens, corrected) =
         words::correct_tokens(&input.tokens, &["circle", "search"], |at, _| at < 4);
     let text = tokens.join(" ");

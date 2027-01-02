@@ -13,6 +13,8 @@ pub const SETTINGS: &str = "settings";
 const SECTIONS: &[&str] = &[
     "dashboard",
     "general",
+    #[cfg(windows)]
+    "notch",
     "voice",
     "hotkeys",
     "circle",
@@ -60,10 +62,11 @@ pub fn open(app: &AppHandle, section: Option<&str>) -> tauri::Result<()> {
 
 fn build(app: &AppHandle) -> tauri::Result<tauri::WebviewWindow> {
     let page = WebviewUrl::App("settings/index.html".into());
+    let (width, height) = shell::fitted(app, 1020.0, 720.0);
     let window = WebviewWindowBuilder::new(app, SETTINGS, page)
         .title("Beekeeper Settings")
-        .inner_size(1020.0, 720.0)
-        .min_inner_size(780.0, 560.0)
+        .inner_size(width, height)
+        .min_inner_size(width.min(780.0), height.min(560.0))
         .center()
         .initialization_script(shell::init_script(SETTINGS))
         .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))

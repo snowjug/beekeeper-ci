@@ -159,7 +159,9 @@ export class SettingsController {
   }
 
   navigate(section: SettingsPage): void {
-    if (!shownSections().some((entry) => entry.id === section)) return;
+    // Until app:info says which system this is, a page of Windows alone may be asked for, as the window opens.
+    const platform = this.store.getState().info?.platform ?? 'win32';
+    if (!shownSections(platform).some((entry) => entry.id === section)) return;
     this.store.setState({ section });
   }
 

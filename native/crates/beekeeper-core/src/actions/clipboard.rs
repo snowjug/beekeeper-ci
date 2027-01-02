@@ -126,6 +126,15 @@ pub(super) fn item_copy(number: u64, run: &Run) -> Result<String, Unread> {
 
 pub(super) fn history(slots: &Value, run: &Run) -> Outcome {
     let action = slots["action"].as_str().unwrap_or_default();
+    // The notch keeps a history of its own. It answers while this one is off, and "clear" where this one has nothing
+    // to forget; where both keep something, the yes forgets both.
+    let notch = match action {
+        "clear" => !something_to_forget(run),
+        _ => run.tools["clipboardHistory"] != true,
+    };
+    if notch && let Some(outcome) = super::notch_clipboard::history(slots, run) {
+        return outcome;
+    }
     if action == "clear" {
         return clear(run);
     }
@@ -419,11 +428,16 @@ fn delete(number: u64, run: &Run) -> Outcome {
     }
 }
 
+/// An empty list is not an empty disk.
+fn something_to_forget(run: &Run) -> bool {
+    let status = book(run).status();
+    status.count > 0 || status.disk_problem || status.save_problem
+}
+
 /// What was kept is forgotten for good, so it is asked first.
 fn clear(run: &Run) -> Outcome {
     let status = book(run).status();
-    // An empty list is not an empty disk.
-    if status.count == 0 && !status.disk_problem && !status.save_problem {
+    if !something_to_forget(run) {
         let mut outcome = if status.enabled {
             told(
                 run,
@@ -466,6 +480,9 @@ pub(super) fn clear_asked(run: &Run) -> Done {
     }
     let (cleared, gone) = clipboard.clear(run.platform);
     drop(clipboard);
+    if let Some(notch) = run.platform.clipboard_history() {
+        notch.clear();
+    }
     let card = if !gone {
         let detail = "Another program may have it open; clear again to retry.";
         run.status(

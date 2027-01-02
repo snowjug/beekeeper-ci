@@ -116,14 +116,21 @@ pub fn patched(current: &Value, patch: &Value) -> Result<Value, String> {
 }
 
 /// Whether a change tightens what Beekeeper may do, so that it holds for this session though it could not be saved
-/// (`restricts`, src/main/ipc/handlers.ts, as far as this app follows those switches).
+/// (`restricts`, src/main/ipc/handlers.ts, as far as this app follows those switches), or turns off what the notch reads,
+/// keeps or shows to others (the Electron app has none).
 pub fn restricts(patch: &Value) -> bool {
+    let notch_off = |key: &str| patch["notch"][key] == false;
     patch.get("guardian").is_some()
         || patch.get("privacy").is_some()
         || patch["voice"]["microphoneAllowed"] == false
         || patch["voice"]["wakeWord"] == false
         || patch["dictation"]["enabled"] == false
         || patch["ai"]["localOnly"] == true
+        || notch_off("enabled")
+        || notch_off("notifications")
+        || notch_off("clipboard")
+        || notch_off("agents")
+        || notch_off("capturable")
 }
 
 #[derive(Deserialize)]
@@ -385,6 +392,11 @@ fn with_restrictions(section: &str, written: Option<&Value>) -> Value {
         "dictation" => &[("enabled", json!(false))],
         "capture" => &[("autoSave", json!(false))],
         "privacy" => &[("saveHistory", json!(false))],
+        "notch" => &[
+            ("enabled", json!(false)),
+            ("notifications", json!(false)),
+            ("clipboard", json!(false)),
+        ],
         "ai" => &[
             ("localOnly", json!(true)),
             ("guardianReviewRequired", json!(true)),

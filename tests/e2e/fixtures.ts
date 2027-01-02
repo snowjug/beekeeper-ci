@@ -140,11 +140,23 @@ export async function launchApp(options: LaunchOptions = {}): Promise<Launched> 
     app,
     userData,
     close: async () => {
-      await app.close().catch(() => undefined);
-      if (!options.userData) rmSync(userData, { recursive: true, force: true });
+      // An app that does not quit would hold up the test's worker, which fails the whole run: it is ended after a while.
+      const child = app.process();
+      const exited = new Promise((done) => child.once('exit', done));
+      await Promise.race([app.close().catch(() => undefined), delay(15_000)]);
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill();
+        await Promise.race([exited, delay(5_000)]);
+      }
+      // Windows lets go of the model's files a moment after the process ends.
+      if (!options.userData) {
+        rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      }
     },
   };
 }
+
+const delay = (ms: number) => new Promise<void>((done) => setTimeout(done, ms).unref());
 
 /** Finds the page of a window role (e.g. "assistant") among the app's windows. */
 export async function pageFor(
