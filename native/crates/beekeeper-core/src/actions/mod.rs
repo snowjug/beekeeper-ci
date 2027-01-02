@@ -50,7 +50,7 @@ pub use notes::{Note, NoteBook};
 pub use paste::Pasting;
 pub use platform::{
     Battery, Browser, Drive, ErrorKind, FetchError, FileId, MediaAction, MediaOutcome, MoveError,
-    Picture, Platform, PowerAction, SettingsPage, SystemError, SystemInfo, Volume,
+    NotchItem, Picture, Platform, PowerAction, SettingsPage, SystemError, SystemInfo, Volume,
 };
 pub use prepare::{prepare, to_prepare};
 pub use recording::{Saved, save_recording};
@@ -870,9 +870,10 @@ pub fn changes(id: &str, slots: &Value) -> bool {
         | "notch-notifications"
         | "notch-shelf"
         | "notch-agents"
-        // The pill's own settings, which read-only mode leaves the person to change, as a click on the notch does.
+        // The notch's own settings, which read-only mode leaves the person to change, as a click on the notch does.
         | "pill-pick"
         | "agent-pin"
+        | "weather-city"
         | "pc-stats"
         | "show-panel" => false,
         "timer" | "alarm" | "reminder" | "notes" => action != Some("list"),
@@ -956,19 +957,24 @@ fn perform(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
             }
             system::stop()
         }
-        "web-search" => web::search(slots, run),
+        "web-search" => web::search(slots, text, run),
         "open-app" => open::open_app(slots, run),
         "close-app" => close::close_app(slots, run),
         "media" => control::media(slots, run),
         "screenshot" => screenshot::screenshot(slots, run),
         "circle-to-search" => screenshot::circle(slots, run),
         "notch-notifications" => notch::notifications(slots, run),
+        "notch-open-notification" => notch::open_notification(slots, run),
+        "notch-dismiss-notification" => notch::dismiss_notification(slots, run),
         "notch-clear-notifications" => notch::clear_notifications(run),
         "notch-restore-notifications" => notch::restore_notifications(run),
         "notch-shelf" => notch::shelf(run),
+        "notch-open-file" => notch::open_file(slots, run),
+        "notch-remove-file" => notch::remove_file(slots, run),
         "notch-clear-shelf" => notch::clear_shelf(run),
         "notch-restore-shelf" => notch::restore_shelf(run),
         "notch-agents" => notch::agents(run),
+        "notch-show-agent" => notch::show_agent(slots, run),
         "notch-answer-agent" => notch::answer_agent(slots, run),
         "window-control" => control::window_control(slots, run),
         "arrange-windows" => arrange::arrange(slots, run),
@@ -1005,6 +1011,7 @@ fn perform(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "snip" => panel::snip(run),
         "pill-pick" => panel::pill_pick(slots, run),
         "agent-pin" => panel::agent_pin(slots, run),
+        "weather-city" => panel::weather_city(slots, run),
         // Read by the engine but not run here yet: never taken for something else.
         _ => run.not_in_this_version(),
     };

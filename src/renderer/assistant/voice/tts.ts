@@ -4,6 +4,8 @@ export interface SpeakOptions {
   onStart: () => void;
   onBoundary: () => void;
   onEnd: () => void;
+  /** Words that follow (an answer still being made): asked for after those given are said; null when there are no more. */
+  more?: () => Promise<string | null>;
 }
 
 /** Picks the configured voice, else an installed local en-US voice, else the browser default. */
@@ -64,30 +66,48 @@ export class Speaker {
     const synth = window.speechSynthesis;
     const generation = this.generation;
     this.waitingEnd = options.onEnd;
-    const utterance = new SpeechSynthesisUtterance(clean);
     const voice = pickVoice(await this.voices(), options.voiceUri);
     // Cancelled, or replaced, while the voices were listed: the cancel already reported its end.
     if (generation !== this.generation) return;
     this.waitingEnd = null;
-    if (voice) {
-      utterance.voice = voice;
-      utterance.lang = voice.lang;
-    } else {
-      utterance.lang = 'en-US';
-    }
-    utterance.rate = Math.min(2, Math.max(0.5, options.rate));
-    utterance.onstart = () => options.onStart();
-    utterance.onboundary = () => options.onBoundary();
+    this.endHandler = options.onEnd;
+
     const finish = (): void => {
-      if (this.active === utterance) this.active = null;
+      this.active = null;
       this.endHandler = null;
       options.onEnd();
     };
-    utterance.onend = finish;
-    utterance.onerror = finish;
-    this.active = utterance;
-    this.endHandler = options.onEnd;
-    synth.speak(utterance);
+    const say = (words: string, first: boolean): void => {
+      const utterance = new SpeechSynthesisUtterance(words);
+      if (voice) {
+        utterance.voice = voice;
+        utterance.lang = voice.lang;
+      } else {
+        utterance.lang = 'en-US';
+      }
+      utterance.rate = Math.min(2, Math.max(0.5, options.rate));
+      if (first) utterance.onstart = () => options.onStart();
+      utterance.onboundary = () => options.onBoundary();
+      const next = (): void => {
+        if (options.more === undefined) {
+          finish();
+          return;
+        }
+        // The utterance stays the one at hand while the next words come, so that a cancel ends it.
+        void options.more().then((words) => {
+          // A cancel has told the end already.
+          if (generation !== this.generation) return;
+          const following = words?.replace(/\s+/g, ' ').trim();
+          if (following) say(following, false);
+          else finish();
+        });
+      };
+      utterance.onend = next;
+      utterance.onerror = next;
+      this.active = utterance;
+      synth.speak(utterance);
+    };
+    say(clean, true);
   }
 
   /**

@@ -636,6 +636,13 @@ mod tests {
     /// 2027-01-01T12:00:00Z.
     const NOW: i64 = 1_798_804_800;
 
+    /// Said past the test harness after the asserts before it, so that the Windows CI's report lists the checklist rows.
+    #[allow(clippy::explicit_write)]
+    fn proven(rows: &str, what: &str) {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), "\nnotch seen {rows}: {what}");
+    }
+
     fn antigravity() -> Value {
         json!({"displayName": "Antigravity", "instanceId": "antigravity", "enabled": true, "installed": true,
         "usageLimits": {"checkedAt": "2027-01-01T11:55:00.000Z", "windows": [
@@ -691,6 +698,10 @@ mod tests {
         off["enabled"] = false.into();
         assert!(read(&off).is_empty());
         assert!(from_t3(br#"{"displayName": "Codex"}"#).is_empty() && from_t3(b"{").is_empty());
+        proven(
+            "T128",
+            "T3 Code's cache: windows and reset times, Antigravity's two groups, 0% used past a reset",
+        );
     }
 
     #[test]
@@ -805,6 +816,10 @@ mod tests {
             ..own[1].clone()
         };
         assert!(merge(&[t3(NOW - 8 * 86400)], &[old], NOW).is_empty());
+        proven(
+            "T129",
+            "without T3 Code or with an old reading, Claude Code's and Codex's own files; over 7 days ignored",
+        );
     }
 
     #[test]
@@ -832,6 +847,10 @@ mod tests {
         claude.windows[1].used = 100.0;
         assert_eq!(drawn(&claude, true).counting, 1);
         assert_eq!(card(&[&claude], true, NOW).unwrap().value, "0%");
+        proven(
+            "T123 T127 T130",
+            "what is left or used, \"2 h 50 min\" to the reset, a spent week in the session's place",
+        );
     }
 
     #[test]
@@ -850,6 +869,7 @@ mod tests {
             ("AI agents", "-", "used")
         );
         assert!(card(&[], true, NOW).is_none());
+        proven("T34 T35", "the AI card for one agent and for several");
     }
 
     #[test]
@@ -889,6 +909,10 @@ mod tests {
         );
         assert_eq!(keys("Antigravity", &[]), ["Antigravity · Claude + GPT"]);
         assert_eq!(keys("Gone", &[]), ["Claude"]);
+        proven(
+            "T14",
+            "the pinned agent, else those in use or just finished, else the most used",
+        );
     }
 
     #[test]
@@ -921,6 +945,10 @@ mod tests {
         let picks = [Pick::GpuTemp, Pick::AiUsage, Pick::Ram];
         place(&mut cards, &picks, card(Pick::AiUsage));
         assert_eq!(cards.iter().map(|c| c.pick).collect::<Vec<_>>(), picks);
+        proven(
+            "T125",
+            "a click pins the agent in the pill (a full one gives up its last pick), again frees it",
+        );
     }
 
     #[test]
@@ -950,6 +978,10 @@ mod tests {
         assert_eq!(
             (alert.title.as_str(), alert.detail.as_str()),
             ("Claude at 91%", "5 hours · resets in 2 h 50 min")
+        );
+        proven(
+            "T131",
+            "an alert past 90%, once per window period, none at the first reading",
         );
     }
 

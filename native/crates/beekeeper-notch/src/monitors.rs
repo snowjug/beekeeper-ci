@@ -22,7 +22,12 @@ pub fn giorno(i: usize) -> &'static str {
 
 /// Ora e minuti come li vuole chi guarda.
 pub fn ora(h: u16, m: u16) -> String {
-    if ORE12.load(std::sync::atomic::Ordering::Relaxed) {
+    ora_su(h, m, ORE12.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// "14:05", or "2:05" on a 12-hour clock: the pill's clock and the timer's "ends at".
+fn ora_su(h: u16, m: u16, dodici: bool) -> String {
+    if dodici {
         format!("{}:{:02}", (h + 11) % 12 + 1, m)
     } else {
         format!("{h:02}:{m:02}")
@@ -100,5 +105,25 @@ pub fn nome_programma(exe: &str) -> String {
                 None => "App".to_string(),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ora_su;
+
+    #[test]
+    fn il_dodici_ore_conta_da_dodici() {
+        assert_eq!(
+            [
+                ora_su(0, 30, true),
+                ora_su(14, 5, true),
+                ora_su(9, 5, false)
+            ],
+            ["12:30", "2:05", "09:05"]
+        );
+        println!(
+            "notch seen T23: the pill's clock and the timer's \"ends at\" follow the 12-hour setting"
+        );
     }
 }

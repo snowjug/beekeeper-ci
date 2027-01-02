@@ -134,6 +134,9 @@ mod tests {
                 .unwrap();
             assert!((1..=20).contains(&d), "{t} gradi: salto {d}");
         }
+        println!(
+            "notch seen T3: temperatures tint smoothly from cool to coral, the CPU eight degrees later"
+        );
     }
 
     #[test]
@@ -149,5 +152,6 @@ mod tests {
         // A dark colour from a cover is lifted until it reads on the glass
         let [r, g, b] = vivo([0, 0, 100]);
         assert!(b >= 215 && r >= 25 && g >= 25, "{r} {g} {b}");
+        println!("notch seen T127: ring colours run green, yellow, coral with use, with no jump");
     }
 }

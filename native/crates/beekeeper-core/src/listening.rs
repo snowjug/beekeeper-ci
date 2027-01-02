@@ -757,7 +757,8 @@ impl<R: Streaming> Listening<R> {
         let flushed = soft.then(|| self.words.clone());
         // A command that cannot be taken back, or takes open text, only ever goes on.
         let (judged, pace, command) = &self.judged;
-        let only_goes_on = *command && *pace == Pace::Later && *judged == self.words;
+        let only_goes_on =
+            *command && matches!(pace, Pace::Later | Pace::Search) && *judged == self.words;
         if soft {
             self.reread(rate, events);
         }

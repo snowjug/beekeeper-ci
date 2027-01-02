@@ -19,7 +19,7 @@ fn env_path(name: &str) -> Option<PathBuf> {
 struct NoNetwork;
 
 impl Transport for NoNetwork {
-    fn get(&self, _url: &str, _from: u64) -> io::Result<(u16, Box<dyn Read>)> {
+    fn get(&self, _url: &str, _from: u64) -> io::Result<(u16, Box<dyn Read + Send>)> {
         Err(io::ErrorKind::NotConnected.into())
     }
 }

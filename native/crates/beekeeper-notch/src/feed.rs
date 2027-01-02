@@ -206,17 +206,12 @@ fn media(d: &mut AppData, media: Option<panel::Media>) {
 }
 
 fn controls(d: &mut AppData, c: panel::Controls) {
-    // A change of the volume or the brightness shows its bar; the first levels heard do not.
+    // A change of the volume shows its bar, from wherever it comes; the first levels heard do not. The brightness bar
+    // shows only for changes made from the notch (`rifletti`).
     if d.audio.known
         && ((d.audio.volume - c.volume.level).abs() > 0.004 || d.audio.muted != c.volume.muted)
     {
         d.audio.hud_seq += 1;
-    }
-    if d.brightness.available
-        && c.brightness
-            .is_some_and(|b| (b - d.brightness.level).abs() > 0.004)
-    {
-        d.brightness.hud_seq += 1;
     }
     d.audio.known = true;
     d.audio.volume = c.volume.level;
@@ -382,7 +377,9 @@ pub fn config(d: &mut AppData, c: view::Config) {
             sistema: p.system,
             timer: p.timer,
             ripiano: p.shelf,
-            agenti: p.agents,
+            // The AI limits' tab shows whenever there are limits to show, as the original's does by default:
+            // `notch.agents` is for the terminal agents' hooks.
+            agenti: true,
         },
         bolla: crate::state::Bolla {
             timer: b.timer,

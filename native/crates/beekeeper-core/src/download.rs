@@ -7,6 +7,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -15,6 +16,12 @@ use sha2::{Digest, Sha256};
 
 /// A try ends when nothing comes for this long.
 pub const STALL: Duration = Duration::from_secs(20);
+/// Fewer bytes than this in a stall's time is a stall too: a connection that only trickles is left for a new one.
+const TRICKLE: u64 = 16 * 1024;
+/// A body is read in pieces of this size.
+const CHUNK: usize = 64 * 1024;
+/// A cancel leaves a read that has not returned for this long.
+const LEAVE: Duration = Duration::from_secs(2);
 /// The wait before the second try, doubled before each one after it.
 pub const BACKOFF: Duration = Duration::from_secs(1);
 const LONGEST_WAIT: Duration = Duration::from_secs(15);
@@ -31,7 +38,7 @@ const TELL_EVERY: Duration = Duration::from_millis(150);
 pub trait Transport: Send + Sync {
     /// GETs `url` from byte `from` on (a Range request unless it is 0), following redirects: the status and the body. An
     /// error of kind `TimedOut`, here or from the body, is a stall; another error here is a server that was not reached.
-    fn get(&self, url: &str, from: u64) -> io::Result<(u16, Box<dyn Read>)>;
+    fn get(&self, url: &str, from: u64) -> io::Result<(u16, Box<dyn Read + Send>)>;
 }
 
 /// Why a download failed.
@@ -56,7 +63,8 @@ pub enum Failure {
 }
 
 impl Failure {
-    fn may_pass(self) -> bool {
+    /// Whether trying again later may help.
+    pub fn may_pass(self) -> bool {
         match self {
             Failure::Offline
             | Failure::Stalled
@@ -144,6 +152,8 @@ pub struct Wanted<'a> {
     /// A dropped connection that got further does not count as a try.
     pub patient: bool,
     pub backoff: Duration,
+    /// A try ends when hardly anything comes for this long.
+    pub stall: Duration,
 }
 
 /// How far a download is.
@@ -168,6 +178,7 @@ pub fn fetch(
     }
     let part = part_of(wanted.target);
     let mut last = Failure::Offline;
+    let mut retrying = None;
     for url in wanted.urls {
         let mut failed = 0;
         loop {
@@ -176,7 +187,7 @@ pub fn fetch(
                 told(Progress {
                     received,
                     attempt: failed + 1,
-                    retrying: None,
+                    retrying: retrying.filter(|_| received <= before),
                 });
             });
             last = match tried {
@@ -190,10 +201,11 @@ pub fn fetch(
             if !last.may_pass() || failed >= ATTEMPTS {
                 break;
             }
+            retrying = Some(last);
             told(Progress {
                 received: length(&part),
                 attempt: failed + 1,
-                retrying: Some(last),
+                retrying,
             });
             let wait = wanted.backoff.saturating_mul(1 << failed.saturating_sub(1));
             pause(wait.min(LONGEST_WAIT), cancel)?;
@@ -225,7 +237,7 @@ fn attempt(
         return Err(Failure::Cancelled);
     }
     if have < wanted.bytes {
-        let (status, mut body) = transport
+        let (status, body) = transport
             .get(url, have)
             .map_err(|error| broken(&error, Failure::Offline))?;
         match status {
@@ -249,25 +261,42 @@ fn attempt(
             .open(&part)?;
         file.seek(SeekFrom::Start(have))?;
         told(have);
-        let mut chunk = vec![0; 64 * 1024];
+        let pieces = read_apart(body)?;
+        let (mut since, mut mark) = (Instant::now(), have);
+        let (mut asked, mut first) = (Instant::now(), true);
         loop {
-            if cancelled() {
+            // Timed here and not left to the transport: a read that never returns, or only trickles, ends the try.
+            if since.elapsed() >= wanted.stall {
+                if have >= wanted.bytes {
+                    break;
+                }
+                if have < mark + TRICKLE {
+                    return Err(Failure::Stalled);
+                }
+                (since, mark) = (Instant::now(), have);
+            }
+            let piece = match pieces.recv_timeout(GLANCE.min(wanted.stall)) {
+                Ok(Ok(piece)) if piece.is_empty() => break,
+                Ok(Ok(piece)) => piece,
+                Ok(Err(error)) => return Err(broken(&error, Failure::Interrupted)),
+                Err(RecvTimeoutError::Timeout) if asked.elapsed() >= LEAVE && cancelled() => {
+                    return Err(Failure::Cancelled);
+                }
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => return Err(Failure::Interrupted),
+            };
+            if !std::mem::take(&mut first) && cancelled() {
                 return Err(Failure::Cancelled);
             }
-            let read = match body.read(&mut chunk) {
-                Ok(0) => break,
-                Ok(read) => read,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(broken(&error, Failure::Interrupted)),
-            };
-            have += read as u64;
+            asked = Instant::now();
+            have += piece.len() as u64;
             if have > wanted.bytes {
                 drop(file);
                 fs::remove_file(&part)?;
                 return Err(Failure::Integrity);
             }
-            file.write_all(&chunk[..read])?;
-            hash.update(&chunk[..read]);
+            file.write_all(&piece)?;
+            hash.update(&piece);
             told(have);
         }
         // On the disk before it takes the name of a whole file.
@@ -286,6 +315,31 @@ fn attempt(
     }
     rename(&part, wanted.target)?;
     Ok(())
+}
+
+/// Reads the body on a thread of its own and sends its pieces as they come, an empty one at the end: a read that never
+/// returns is left behind there, and ends when its connection or the app does.
+fn read_apart(mut body: Box<dyn Read + Send>) -> io::Result<Receiver<io::Result<Vec<u8>>>> {
+    let (pieces, received) = mpsc::sync_channel(4);
+    thread::Builder::new()
+        .name("download-read".into())
+        .spawn(move || {
+            loop {
+                let mut piece = vec![0; CHUNK];
+                let read = match body.read(&mut piece) {
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    read => read.map(|length| {
+                        piece.truncate(length);
+                        piece
+                    }),
+                };
+                let last = !matches!(&read, Ok(piece) if !piece.is_empty());
+                if pieces.send(read).is_err() || last {
+                    return;
+                }
+            }
+        })?;
+    Ok(received)
 }
 
 /// What a request or a body that failed comes to: a stall, or else `otherwise`.

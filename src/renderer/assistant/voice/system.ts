@@ -317,6 +317,8 @@ export function createVoiceSystem({
   const openings = new Set<{ epoch: number; abort: AbortController }>();
   /** The words of the answer that the machine is about to ask to be played: it is only ever set while that answer is being told. */
   let said: string | null = null;
+  /** The words that follow them, while the answer is still being made. */
+  let saidMore: VoiceReply['more'];
   /** Ends the speech of an answer that an engine never says to have finished. */
   let speechWatch: ReturnType<typeof setTimeout> | null = null;
   /** Wakes the machine at the end of the wait for the next request, or of the conversation: a hidden window runs no frame. */
@@ -737,8 +739,9 @@ export function createVoiceSystem({
   /** The request goes to the assistant; when it is answered the loop says the answer, or goes on to what comes after it. */
   const send = async (epoch: number, text: string): Promise<void> => {
     let speech: string | null = null;
+    let more: VoiceReply['more'];
     try {
-      speech = (await submit(text, () => loop.epoch !== epoch)).speech;
+      ({ speech, more } = await submit(text, () => loop.epoch !== epoch));
     } catch {
       // What went wrong is shown in the bar: the request is over.
     }
@@ -746,6 +749,7 @@ export function createVoiceSystem({
     const words = speech?.trim() ? speech : null;
     // The words are for the `speak` that this answer leads to, if the machine still wants them: after a stop it does not.
     said = words;
+    saidMore = more;
     try {
       // Whether the answer is listened over is looked at again for each answer: the switch turned on in the middle of a conversation
       // is for the next answer, and not for the next conversation. (A microphone that failed is not undone by it: see the machine.)
@@ -753,6 +757,7 @@ export function createVoiceSystem({
       dispatch({ type: 'answered', epoch, spoken: words !== null, now: Date.now() });
     } finally {
       said = null;
+      saidMore = undefined;
     }
   };
 
@@ -799,7 +804,7 @@ export function createVoiceSystem({
    * said: whatever cut it (a stop, a newer reply) says what happens next. An engine that never says that it is done is given up
    * after a time, so that the loop is not held for ever.
    */
-  const sayAnswer = (epoch: number, text: string): void => {
+  const sayAnswer = (epoch: number, text: string, more?: VoiceReply['more']): void => {
     let over = false;
     const end = (cut: boolean): void => {
       if (over) return;
@@ -808,18 +813,33 @@ export function createVoiceSystem({
       speechWatch = null;
       if (!cut) dispatch({ type: 'spoken', epoch, now: Date.now() });
     };
+    let length = text.length;
+    const watch = (): void => {
+      speechWatch = setTimeout(
+        () => {
+          speechWatch = null;
+          end(false);
+          cancelSpeech();
+        },
+        SPEECH_BASE_MS + SPEECH_PER_CHAR_MS * length,
+      );
+    };
+    // While the next words of an answer are made, the voice is not the one waited for.
+    const following =
+      more &&
+      (async (): Promise<string | null> => {
+        if (speechWatch !== null) clearTimeout(speechWatch);
+        speechWatch = null;
+        const words = await more();
+        length += words?.length ?? 0;
+        if (!over) watch();
+        return words;
+      });
     // A voice that gives no sound to tell a voice over it from (the Windows voice, Azure) is no voice to listen over: the machine is
     // told, and the answer is said as it always was.
-    speakAloud(text, end, () => dispatch({ type: 'monitorLost', epoch }));
+    speakAloud(text, end, () => dispatch({ type: 'monitorLost', epoch }), following);
     if (over) return;
-    speechWatch = setTimeout(
-      () => {
-        speechWatch = null;
-        end(false);
-        cancelSpeech();
-      },
-      SPEECH_BASE_MS + SPEECH_PER_CHAR_MS * text.length,
-    );
+    watch();
   };
 
   /** What the machine answered. */
@@ -869,8 +889,10 @@ export function createVoiceSystem({
         return;
       case 'speak': {
         const words = said;
+        const more = saidMore;
         said = null;
-        sayAnswer(effect.epoch, words ?? '');
+        saidMore = undefined;
+        sayAnswer(effect.epoch, words ?? '', more);
         return;
       }
       case 'notice':
@@ -1424,7 +1446,15 @@ export function createVoiceSystem({
   };
 
   /**
-   * Whether a voice over the answer that is said cuts it: the user turned it on, and the voice that is chosen is the natural one.
+   * Whether the wake word starts a spoken conversation (the Rust app's): the answers are said, the follow-up is listened for
+   * without the wake word, and a voice over an answer cuts it.
+   */
+  const talksBack = (): boolean =>
+    inNativeApp() && store.getState().settings?.voice.ttsEnabled !== false;
+
+  /**
+   * Whether a voice over the answer that is said cuts it: the user turned it on (or the conversation was started by the wake
+   * word), and the voice that is chosen is the natural one.
    * Asked before the microphone is opened for each answer, and whenever the settings change: the switch can be turned off, or
    * the voice changed, in the middle of a conversation (an open microphone is let go of at once, and the next answers are not
    * listened over). A natural voice that is not ready and is stood in for by the voice of Windows gives no sound to tell a voice
@@ -1433,10 +1463,12 @@ export function createVoiceSystem({
    */
   const bargeWanted = (): boolean => {
     const voice = store.getState().settings?.voice;
+    // A conversation that the wake word started is talked over whatever the switch says.
+    const always = startedBy === 'wake' && loop.mode === 'conversation' && talksBack();
     return (
       listening !== undefined &&
       voice?.microphoneAllowed === true &&
-      voice.bargeIn === true &&
+      (voice.bargeIn === true || always) &&
       bargeInAvailable(voice)
     );
   };
@@ -1517,6 +1549,7 @@ export function createVoiceSystem({
     text: string,
     onDone: (cut: boolean) => void,
     onNoReference?: () => void,
+    more?: VoiceReply['more'],
   ): void => {
     const settings = store.getState().settings;
     const voice = settings?.voice;
@@ -1579,6 +1612,7 @@ export function createVoiceSystem({
         voiceUri: voice.ttsVoiceUri,
         rate: voice.ttsRate,
         ...callbacks,
+        ...(more ? { more } : {}),
       });
     };
 
@@ -1591,7 +1625,11 @@ export function createVoiceSystem({
       // Any problem with the natural voice (model missing, engine busy) falls back to Windows, if the reply is still the one to say: a
       // stop, or a newer reply, can come between the failure and this.
       naturalSpeaker
-        .speak(text, azureInApp ? { ...callbacks, bySentence: true } : callbacks)
+        .speak(text, {
+          ...callbacks,
+          ...(azureInApp ? { bySentence: true } : {}),
+          ...(more ? { more } : {}),
+        })
         .catch(() => {
           if (epoch === speechEpoch) speakWithSystemVoice();
         });
@@ -1735,7 +1773,7 @@ export function createVoiceSystem({
         if (source === 'wake') return Promise.resolve();
         live?.stop();
       }
-      return startListening(source);
+      return startListening(source, source === 'wake' && talksBack() ? 'conversation' : 'one-shot');
     },
     stopListening(submitText) {
       // In the Rust app, the hotkey let go is told by the app. Before the app listens, it only stops a held listening from

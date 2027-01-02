@@ -27,9 +27,10 @@ import type {
   PaletteOpenResult,
   PaletteSettingsPage,
 } from '@shared/hive/tools/palette';
-import { spokenAnswer } from '@shared/speech/text';
+import { sentenceFeed, spokenAnswer } from '@shared/speech/text';
 import { showToast } from '@renderer/components/Toast';
 import { createLookKeeper, lookOf } from '@renderer/lib/appearance';
+import { inNativeApp } from '@renderer/lib/nativeApp';
 import { friendlyError } from '@renderer/settings/lib/errors';
 import { CLEARED_WORDS, deletedWords } from './history/words';
 import { PaletteDriver } from './palette/driver';
@@ -81,9 +82,11 @@ export interface VoiceHooks {
   playEarcon(kind: EarconKind): void;
 }
 
-/** What a request by voice is answered with, once its answer is whole: the words that the voice loop says, or none. */
+/** What a request by voice is answered with: the words that the voice loop says, or none. */
 export interface VoiceReply {
   speech: string | null;
+  /** The words that follow `speech`, asked for when those are queued to be said; null once there are no more. */
+  more?: () => Promise<string | null>;
 }
 
 const NO_REPLY: VoiceReply = { speech: null };
@@ -120,14 +123,16 @@ function joined(before: StreamEvent, next: StreamEvent): StreamEvent {
 }
 
 /**
- * A request by voice in a conversation that waits for the answer `cardId` of a model to be whole. `timer` gives the wait up when nothing
- * comes; `begun` says that words of the answer have come, which changes how long it is waited for: see `giveUpLater`.
+ * A request by voice in a conversation that waits for the answer `cardId` of a model to be whole, or, with `eachWord`, for
+ * more of it. `timer` gives the wait up when nothing comes; `begun` says that words of the answer have come, which changes how
+ * long it is waited for: see `giveUpLater`.
  */
 interface Waiter {
   cardId: string;
   resolve: (whole: boolean) => void;
   timer: number;
   begun: boolean;
+  eachWord?: boolean;
 }
 
 /** How many answers of a model are kept that came before their cards did: the newest ones. */
@@ -565,7 +570,7 @@ export class AssistantController {
       if (result.autoCloseMs && !result.pin && !this.store.getState().conversation) {
         this.scheduleAutoClose(result.autoCloseMs);
       }
-      return making === null ? reply : await this.sayWhole(making.id, epoch, outdated);
+      return making === null ? reply : await this.say(making.id, epoch, outdated);
     } catch (error) {
       if (epoch !== this.stopEpoch) return NO_REPLY;
       const failed = this.store.getState();
@@ -620,6 +625,41 @@ export class AssistantController {
     return NO_REPLY;
   }
 
+  /**
+   * The words of an answer of a model for a conversation to say. The Rust app's says them as they come: the first whole
+   * sentences at once, so that it starts to answer soon, and the rest through `more`; else once the answer is whole.
+   */
+  private say(cardId: string, epoch: number, superseded: () => boolean): Promise<VoiceReply> {
+    return inNativeApp()
+      ? this.sayAsItComes(cardId, epoch, superseded)
+      : this.sayWhole(cardId, epoch, superseded);
+  }
+
+  /** None when the answer failed, was only code, or was stopped. */
+  private async sayAsItComes(
+    cardId: string,
+    epoch: number,
+    superseded: () => boolean,
+  ): Promise<VoiceReply> {
+    const feed = sentenceFeed();
+    const more = async (): Promise<string | null> => {
+      for (;;) {
+        if (epoch !== this.stopEpoch || superseded()) return null;
+        const card = this.store.getState().cards.find((candidate) => candidate.id === cardId);
+        if (card?.kind !== 'answer' || card.error || this.stoppedAnswers.has(cardId)) return null;
+        const words = feed(card.markdown, !card.streaming);
+        if (words !== null) return words;
+        if (!card.streaming || !(await this.untilWhole(cardId, true))) return null;
+      }
+    };
+    const speech = await more();
+    if (speech === null) {
+      this.store.getState().setOrb('idle');
+      return NO_REPLY;
+    }
+    return { speech, more };
+  }
+
   /** The words of the answer of a model once it is whole, for a conversation to say: none when it failed, was only code, or was stopped. */
   private async sayWhole(
     cardId: string,
@@ -638,8 +678,11 @@ export class AssistantController {
     return { speech };
   }
 
-  /** Resolves with true when the answer is whole (or failed, or stopped), and with false when nobody wants it any more, or nothing came for it in a long time. */
-  private untilWhole(cardId: string): Promise<boolean> {
+  /**
+   * Resolves with true when the answer is whole (or failed, or stopped), or with `eachWord` when more of it came, and with
+   * false when nobody wants it any more, or nothing came for it in a long time.
+   */
+  private untilWhole(cardId: string, eachWord = false): Promise<boolean> {
     const card = this.store.getState().cards.find((candidate) => candidate.id === cardId);
     // It can be over already: the pin takes a round trip in which the rest of the answer comes, or the user stops it, and main does
     // not always say that it ended.
@@ -648,7 +691,7 @@ export class AssistantController {
     }
     return new Promise((resolve) => {
       // The words that came while the bar did not wait yet (the pin takes a round trip) are words of the answer: it has begun.
-      const waiter: Waiter = { cardId, resolve, timer: 0, begun: card.markdown !== '' };
+      const waiter: Waiter = { cardId, resolve, timer: 0, begun: card.markdown !== '', eachWord };
       this.wholeWaiters.add(waiter);
       this.giveUpLater(waiter);
     });
@@ -1110,6 +1153,12 @@ export class AssistantController {
       // answer has begun. What an end or an error does is to release the wait, below.
       if (event.delta) waiter.begun = true;
       this.giveUpLater(waiter);
+      // Looked at again once the words are on the card (the promise goes on after this event).
+      if (event.delta && waiter.eachWord) {
+        window.clearTimeout(waiter.timer);
+        this.wholeWaiters.delete(waiter);
+        waiter.resolve(true);
+      }
     }
     if (event.model || event.notice) {
       state.noteAnswerSource(event.cardId, {

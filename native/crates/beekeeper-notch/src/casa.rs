@@ -9,7 +9,7 @@ use crate::agenti::{Quota, parola};
 use crate::animation::{HitId, MotionState, Rullo};
 use crate::caratteri::Lato::*;
 use crate::lingua::{tf, tr};
-use crate::pannelli::{M, S, T1, T2, T3, cascata};
+use crate::pannelli::{M, S, T1, T2, T3, cascata, salita};
 use crate::renderer::{Renderer, r};
 use crate::state::{ActiveTab, AppData};
 use crate::theme::*;
@@ -159,13 +159,9 @@ fn carta<'a>(c: &'a Card, d: &AppData) -> Carta<'a> {
     {
         return agenti;
     }
-    let icona = match (c.pick, d.batteria) {
-        (Pick::Battery, Some(b)) => b.icona(),
-        _ => c.icon,
-    };
     // The card as the app says it: its icon and tint, the watts where they fit, the weather's sky and range.
     Carta {
-        icona,
+        icona: c.icon,
         nome: c.title.into(),
         valore: c.value.clone(),
         unita: c.unit,
@@ -214,7 +210,7 @@ impl Renderer {
         for (i, x) in v.iter().take(CASELLE.len()).enumerate() {
             let t = cascata(m, i);
             self.alfa = base * t;
-            let q = r(sx + (w + 10.0) * i as f32, y + 6.0 * (1.0 - t), w, h);
+            let q = r(sx + (w + 10.0) * i as f32, y + salita(t), w, h);
             let c = carta(x, d);
             let id = if c.citta { HitId::Citta } else { CASELLE[i] };
             let si_apre = c.citta || porta_di(x, d).is_some();
@@ -235,7 +231,7 @@ impl Renderer {
             self.alfa = base * t;
             self.striscia(
                 ok,
-                r(sx, y + ALTA - STRISCIA + 6.0 * (1.0 - t), dx - sx, STRISCIA),
+                r(sx, y + ALTA - STRISCIA + salita(t), dx - sx, STRISCIA),
                 m,
                 d,
             );

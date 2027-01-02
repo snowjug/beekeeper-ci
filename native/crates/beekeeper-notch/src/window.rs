@@ -12,7 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use beekeeper_core::panel::{Action, Page as Data, Panel, Snapshot};
+use beekeeper_core::panel::{Action, CityProblem, Page as Data, Panel, Snapshot};
 use windows::Win32::Foundation::{
     COLORREF, FILETIME, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
 };
@@ -276,13 +276,22 @@ impl Notch {
             *ultimo = Some(snapshot.clone());
         }
         let timer = &snapshot.timer;
-        let fermo = !timer.running && timer.remaining_secs >= timer.total_secs;
+        // Not counting, nor paused part way (a countdown that ended is neither): a length chosen here stays shown.
+        let fermo = !timer.running
+            && (timer.remaining_secs == 0 || timer.remaining_secs >= timer.total_secs);
         self.metti(|d| {
+            let label = d.timer.etichetta.clone();
             crate::feed::panel(d, snapshot);
-            // A length set on the timer stays until the app runs it
+            // A length set on the timer stays until the app runs it, without the last one's name
             let mut durata = blocca(&self.shared.durata);
             match *durata {
-                Some(s) if fermo => (d.timer.total_secs, d.timer.remaining_secs) = (s, s),
+                Some(s) if fermo => {
+                    (
+                        d.timer.total_secs,
+                        d.timer.remaining_secs,
+                        d.timer.etichetta,
+                    ) = (s, s, label)
+                }
                 _ => *durata = None,
             }
         });
@@ -495,12 +504,19 @@ struct UiState {
     altrove: u8,
     /// Minutes chosen so far on the timer's ring.
     minuti_prima: Option<u32>,
+    /// The city typed last, which comes back in the field when it could not be saved.
+    citta_scritta: String,
+    /// The alert that was clicked, and when: the page that the app then opens shows what it is about.
+    alla_pagina: Option<(Tipo, Instant)>,
     last_mouse_dip: (f32, f32),
     last_present: Instant,
     cursor_inside: bool,
     hover_dwell_since: Option<Instant>,
     /// Where the pointer stopped, since the dwell counts.
     fermo: (f32, f32),
+    /// Where the pointer was when the wheel turned over the closed pill: it opens only once the pointer moves on, as
+    /// the volume bar resizes the window, which sends a move of its own.
+    girato: Option<(f32, f32)>,
     /// After a click on a bubble or an alert the panel stays closed until the pointer leaves.
     dalla_bolla: Option<(POINT, Instant)>,
     leave_grace_since: Option<Instant>,
@@ -713,11 +729,14 @@ fn crea(shared: Arc<Shared>, hwnd: HWND, vetro: HWND) -> windows::core::Result<(
         anteprima: None,
         altrove: 0,
         minuti_prima: None,
+        citta_scritta: String::new(),
+        alla_pagina: None,
         last_mouse_dip: (0.0, 0.0),
         last_present: Instant::now(),
         cursor_inside: false,
         hover_dwell_since: None,
         fermo: (0.0, 0.0),
+        girato: None,
         dalla_bolla: None,
         leave_grace_since: None,
         tenuto_fino: None,
@@ -1788,6 +1807,18 @@ impl UiState {
         if notifiche {
             self.apri_notifiche();
         }
+        // As LiquidNotch: a clicked output alert shows the mixer, a temperature one the programs
+        if let Some((tipo, quando)) = self.alla_pagina.take()
+            && quando.elapsed() < Duration::from_secs(5)
+        {
+            match (tipo, self.tab) {
+                (Tipo::Audio, ActiveTab::ControlCenter) => self.mixer_open = true,
+                (Tipo::Allarme, ActiveTab::Monitor) => {
+                    (self.motion.dentro, self.motion.previsioni) = (true, false);
+                }
+                _ => {}
+            }
+        }
         (
             self.expanded_hover,
             self.hover_dwell_since,
@@ -2074,7 +2105,13 @@ impl UiState {
         }
         self.hovered_hit = self.colpito(mx, my);
         // It opens once the pointer stops; not on bubbles and alerts, which are there to be clicked
-        if !self.puo_aprire() {
+        let tenuto = self
+            .girato
+            .is_some_and(|(x, y)| (mx - x).hypot(my - y) <= FERMO);
+        if !tenuto {
+            self.girato = None;
+        }
+        if !self.puo_aprire() || tenuto {
             self.hover_dwell_since = None;
         } else if self.hover_dwell_since.is_none()
             || (mx - self.fermo.0).hypot(my - self.fermo.1) > FERMO
@@ -2086,6 +2123,7 @@ impl UiState {
 
     fn uscito(&mut self) {
         self.cursor_inside = false;
+        self.girato = None;
         self.scorda_bolla();
         self.hover_dwell_since = None;
         if self.drag_mode == DragMode::None {
@@ -2153,6 +2191,11 @@ impl UiState {
             self.motion.dismiss_hud();
             self.premuto();
             if let Some(Dove::Chiama(id)) = self.motion.evento.as_ref().map(|e| e.dove()) {
+                self.alla_pagina = self
+                    .motion
+                    .evento
+                    .as_ref()
+                    .map(|e| (e.tipo, Instant::now()));
                 self.evento(Event::Alert(id));
             }
             return self.ridisegna();
@@ -2488,13 +2531,12 @@ impl UiState {
                 *blocca(&self.shared.durata) = None;
                 self.agisci(Action::TimerReset);
             }
-            HitId::TimerPreset5 => self.avvia_timer(300),
-            HitId::TimerPreset15 => self.avvia_timer(900),
-            HitId::TimerPreset25 => self.avvia_timer(1500),
+            // The presets and the ring choose a length, which play starts, as LiquidNotch; a countdown is kept.
+            HitId::TimerPreset5 => self.scegli_durata(300),
+            HitId::TimerPreset15 => self.scegli_durata(900),
+            HitId::TimerPreset25 => self.scegli_durata(1500),
             HitId::TimerAnello => {
-                let t = blocca(&self.data).timer.clone();
-                // A paused timer keeps its time
-                if !t.running && t.remaining_secs < t.total_secs {
+                if blocca(&self.data).timer.in_corso() {
                     return false;
                 }
                 self.minuti_prima = None;
@@ -2677,18 +2719,14 @@ impl UiState {
             }
             DragMode::Notifica => self.tira(x_dip, commit),
             DragMode::Anello => {
-                if commit {
-                    // The ring let go starts that time
-                    if let Some(m) = self.minuti_prima {
-                        self.avvia_timer(m * 60);
-                    }
-                } else if let Some((cx, cy)) = self.renderer.anello {
-                    let (x, y) = self.last_mouse_dip;
-                    let m = animation::giro(self.minuti_prima, (x - cx).atan2(cy - y));
-                    if self.minuti_prima != Some(m) {
-                        self.minuti_prima = Some(m);
-                        self.imposta_durata(m * 60);
-                    }
+                let Some((cx, cy)) = self.renderer.anello.filter(|_| !commit) else {
+                    return;
+                };
+                let (x, y) = self.last_mouse_dip;
+                let m = animation::giro(self.minuti_prima, (x - cx).atan2(cy - y));
+                if self.minuti_prima != Some(m) {
+                    self.minuti_prima = Some(m);
+                    self.scegli_durata(m * 60);
                 }
             }
             DragMode::None => {}
@@ -2752,6 +2790,8 @@ impl UiState {
             return;
         }
         *blocca(&self.shared.ultimo) = None;
+        // Where the wheel turned: the last move seen can be older, as when the pointer has just arrived
+        self.last_mouse_dip = self.mouse_dip();
         let (mx, my) = self.last_mouse_dip;
         let pinned = blocca(&self.data).config.pinned;
         let aperto = self.is_expanded(pinned);
@@ -2836,6 +2876,7 @@ impl UiState {
     fn gira_volume(&mut self, passo: f32) {
         if !self.expanded_hover {
             self.hover_dwell_since = None;
+            self.girato = Some(self.last_mouse_dip);
             self.motion.trigger_hud(TransientHudKind::Volume, 1.85);
         }
         self.agisci(Action::VolumeStep(passo));
@@ -2844,12 +2885,22 @@ impl UiState {
     /// A step of the minute picker; not while it counts or waits paused.
     fn gira_durata(&mut self, passi: i32) {
         let t = blocca(&self.data).timer.clone();
-        if t.running || t.remaining_secs < t.total_secs || passi == 0 {
+        if t.in_corso() || passi == 0 {
             return;
         }
         let i = (animation::posto_durata(t.total_secs) as i32 + passi)
             .clamp(0, animation::DURATE as i32 - 1);
-        self.imposta_durata(animation::minuti(i as usize) * 60);
+        self.scegli_durata(animation::minuti(i as usize) * 60);
+    }
+
+    /// A new length from the presets, the ring or the drum, without the last one's name, as LiquidNotch; a countdown
+    /// that runs or waits paused is kept.
+    fn scegli_durata(&mut self, secs: u32) {
+        if blocca(&self.data).timer.in_corso() {
+            return;
+        }
+        blocca(&self.data).timer.etichetta.clear();
+        self.imposta_durata(secs);
     }
 
     /// The length the next start takes; the app hears of it then.
@@ -2857,14 +2908,6 @@ impl UiState {
         let mut d = blocca(&self.data);
         (d.timer.total_secs, d.timer.remaining_secs) = (secs, secs);
         *blocca(&self.shared.durata) = Some(secs);
-    }
-
-    fn avvia_timer(&mut self, secs: u32) {
-        *blocca(&self.shared.durata) = None;
-        self.agisci(Action::TimerStart {
-            secs,
-            label: String::new(),
-        });
     }
 
     // ── Shelf drag and drop ──────────────────────────────────────────────────
@@ -2964,7 +3007,17 @@ impl UiState {
         }
         self.tab = ActiveTab::Monitor;
         (self.motion.dentro, self.motion.previsioni) = (true, true);
+        // After a city that could not be saved, it is there to be corrected, as LiquidNotch's window keeps it
+        let prima = if matches!(
+            blocca(&self.data).citta_problema,
+            Some(CityProblem::NotFound | CityProblem::Offline)
+        ) {
+            self.citta_scritta.clone()
+        } else {
+            String::new()
+        };
         self.motion.scrive.get_or_insert_with(|| Scrive {
+            testo: prima,
             citta: true,
             ..Default::default()
         });
@@ -3008,6 +3061,7 @@ impl UiState {
                     self.smetti_di_scrivere();
                 } else if s.citta {
                     self.smetti_di_scrivere();
+                    self.citta_scritta.clone_from(&testo);
                     // The app looks it up, saves it, or drops down why not
                     self.agisci(Action::SetCity(testo));
                 } else if beekeeper_core::panel::timer::typed_here(&testo).is_some() {
@@ -3407,7 +3461,12 @@ fn rifletti(d: &mut AppData, a: &Action) {
             d.audio.muted &= *passo <= 0.0;
         }
         Action::ToggleMute => d.audio.muted = !d.audio.muted,
-        Action::Brightness(v) => d.brightness.level = *v,
+        Action::Brightness(v) => {
+            if (d.brightness.level - v).abs() > 0.002 {
+                d.brightness.hud_seq += 1;
+            }
+            d.brightness.level = *v;
+        }
         Action::MicVolume(v) => d.mic.volume = *v,
         Action::ToggleMic => d.mic.muted = !d.mic.muted,
         Action::AppVolume(pid, v) => d
@@ -3663,6 +3722,26 @@ fn full_screen(window: RECT, screen: RECT, zoomed: bool, style: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn solo_la_luminosita_cambiata_dal_notch_mostra_la_barra() {
+        let level = |brightness: f32| Snapshot {
+            controls: Some(beekeeper_core::panel::Controls {
+                brightness: Some(brightness),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut d = AppData::default();
+        crate::feed::panel(&mut d, level(0.5));
+        let prima = d.brightness.hud_seq;
+        // Changed elsewhere, as by the laptop's keys: no bar of ours
+        crate::feed::panel(&mut d, level(0.8));
+        assert_eq!((d.brightness.level, d.brightness.hud_seq), (0.8, prima));
+        rifletti(&mut d, &Action::Brightness(0.6));
+        assert_eq!((d.brightness.level, d.brightness.hud_seq), (0.6, prima + 1));
+        println!("notch seen T67: the brightness bar only for changes made from the notch");
+    }
 
     #[test]
     fn it_follows_the_pointer_after_three_looks_or_at_once_at_the_top() {
