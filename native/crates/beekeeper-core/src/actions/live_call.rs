@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Machine, Run, lock, model, recording, submit};
+use super::{Machine, lock, model, recording, submit};
 use crate::commands::{Context, Intent, natural};
 use crate::live::may_tell;
 use crate::secret::holds_value;
@@ -97,10 +97,7 @@ pub fn live_call(input: &Value, settings: &Value, machine: &Machine) -> Result<V
     let private_session = (machine.private_now)();
     lock(machine.clipboard).follow(settings, private_session, machine.platform, machine.now);
     recording::drop_if_barred(settings, machine.private_now, machine.platform);
-    let run = Run {
-        conversation: lock(machine.recent).cleared(),
-        ..machine.run(&context, &read_only, settings)
-    };
+    let run = machine.run(&context, &read_only, settings);
     let before = machine.revisions();
     let Some((mut outcome, asks)) = model::one_step(name, args, &heard, settings, tainted, &run)
     else {
