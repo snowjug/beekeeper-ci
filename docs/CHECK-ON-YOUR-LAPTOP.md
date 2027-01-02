@@ -20,12 +20,21 @@ line names its row in `native/NOTCH-PARITY.md`.
 - (T59) Click the Mic tile: the microphone mutes and the pill says "Microphone muted".
 - (T83) Play music: the five small bars move with it.
 - (T116) Let a timer end: you hear it ring until you open the notch.
+- (A51) Connect headphones: their name and "Audio output" drop from the notch; click it and Controls opens.
+- (A52) Mute the microphone, then unmute it: "Microphone off", then "Microphone on" drop from the notch.
 - (B16) Say "Hey Jarvis", "Hey Bee" or, after a pause, "Wake up": Beekeeper wakes. Say "I wake up early every day":
   nothing happens.
 
 ## Keys
 
 - (G172) In Settings, Notch, choose the panel's shortcut and hold it down: the panel opens once and stays open.
+- (A142) In Settings, Notch, choose a microphone shortcut and press it: your microphone mutes and "Microphone off"
+  drops; press it again to unmute.
+
+## Controllers and battery
+
+- (A54) Plug in or pair a game controller: its name and "Connected" drop from the notch; unplug it: "Disconnected".
+- (A62) Turn on Battery in Settings, Notch; unplug the charger and plug it back: "On battery" and "Charging" drop.
 
 ## Screen
 
