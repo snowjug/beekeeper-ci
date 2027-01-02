@@ -232,7 +232,8 @@ impl Speech {
         (!heard.text.is_empty()).then_some((heard.text, heard.lang))
     }
 
-    /// Loads at the start what answering and reading again will need, while the models are kept warm.
+    /// Loads at the start what reading again will need, while the models are kept warm. The natural voice is not: its
+    /// model holds a few hundred MB, and the bar's page asks for it as it opens, while he is still speaking.
     pub fn warm(&self, app: &AppHandle) {
         let settings = app.state::<Shell>().settings();
         let voice = &settings["voice"];
@@ -240,12 +241,10 @@ impl Speech {
         if voice["microphoneAllowed"] == false || !kept_warm(app) {
             return;
         }
-        let tts = voice["ttsEnabled"] != false
-            && voice["ttsEngine"].as_str().is_none_or(|e| e == "natural");
         // Whisper reads again only what may not be English.
         let stt =
             voice["language"] != "en" && voice["sttEngine"].as_str().is_none_or(|e| e == "whisper");
-        self.preload(app, &json!({ "tts": tts, "stt": stt }), &settings);
+        self.preload(app, &json!({ "stt": stt }), &settings);
     }
 
     /// Loads in the background what the page says it will need.
