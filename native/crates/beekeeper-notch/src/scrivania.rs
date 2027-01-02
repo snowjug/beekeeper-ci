@@ -660,6 +660,8 @@ fn beside_the_original(original: &Path, report: &mut Report) {
     settings(&notch, |c| c.capturable = true);
     wait(20, |v| v.vetro != 0 && v.area.2 > v.area.0);
     let at = pill();
+    // Behind both, a black window that never changes: the live glass redraws whenever what is behind it does
+    let behind = plain_window(0, WS_POPUP | WS_VISIBLE, at.0 - 500, 0, 1000, 300);
     point(away());
     pause(8000);
     // Both idle with only the clock on the pill: their figures cannot be fed, so ours are not either
@@ -690,6 +692,9 @@ fn beside_the_original(original: &Path, report: &mut Report) {
             .spawn()
     });
     let Ok(mut child) = child else {
+        if let Some(window) = behind {
+            destroy(window);
+        }
         return report.unseen("B3", "the original could not be started");
     };
     point(away());
@@ -699,6 +704,9 @@ fn beside_the_original(original: &Path, report: &mut Report) {
     let _ = child.kill();
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&folder);
+    if let Some(window) = behind {
+        destroy(window);
+    }
 
     let (Some(ours_idle), Some(theirs_idle), Some(ours_open), Some(theirs_open)) =
         (ours_idle, theirs_idle, ours_open, theirs_open)
@@ -2034,10 +2042,13 @@ fn lists(notch: &super::Notch, registro: &Registro, report: &mut Report) {
     leave();
     point(pill());
     let again = wait(4, |v| v.aperto);
+    let list = look().notices;
     report.check(
         "A24",
-        "collapsing closes the list: opened again, the panel shows its tabs",
-        again && !look().notices,
+        &format!(
+            "collapsing closes the list: opened again, the panel shows its tabs (opened {again}, list {list})"
+        ),
+        again && !list,
     );
     leave();
 }
