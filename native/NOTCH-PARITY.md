@@ -593,4 +593,5 @@ Weak spots of the original (found while reading it) that are fixed here. Each ow
   while a game fills the screen. The agents' hook stops waiting as soon as Beekeeper is closed; Windows' SQLite is
   loaded from System32 only. No clipboard history is kept while the notch is off. Esc closes a panel that a shortcut
   opened (the original leaves it open). A start at sign-in that Task Manager switched off shows as off, and is not
-  switched back on.
+  switched back on. A download bubble opens the file (the original opens the list); alerts wait while the panel is open
+  (the original loses them); with Windows' animations off, the notch's start off.
