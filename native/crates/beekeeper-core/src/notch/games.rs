@@ -638,6 +638,15 @@ mod tests {
     }
 
     #[test]
+    fn the_windows_key_calls_it_even_over_a_game() {
+        let mut screen = FullScreen::new(Rules::default());
+        screen.scene(GAME);
+        let bring = Order::Bring { take_keys: false };
+        assert_eq!(screen.windows_key(Instant::now()), Some(bring));
+        assert_eq!(screen.windows_key(Instant::now()), None, "out already");
+    }
+
+    #[test]
     fn with_start_open_over_a_game_the_pointer_keeps_it() {
         let t = Instant::now();
         let mut screen = FullScreen::new(Rules::default());
