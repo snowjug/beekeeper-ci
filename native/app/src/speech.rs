@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
 use crate::cloud;
+use crate::models::Models;
 use crate::shell::{self, Shell};
 
 /// How often idle models are looked for, at most.
@@ -244,12 +245,14 @@ impl Speech {
         // Whisper reads again only what may not be English.
         let stt =
             voice["language"] != "en" && voice["sttEngine"].as_str().is_none_or(|e| e == "whisper");
-        self.preload(&json!({ "tts": tts, "stt": stt }), &settings);
+        self.preload(app, &json!({ "tts": tts, "stt": stt }), &settings);
     }
 
     /// Loads in the background what the page says it will need.
-    pub fn preload(&self, input: &Value, settings: &Value) {
+    pub fn preload(&self, app: &AppHandle, input: &Value, settings: &Value) {
         let (tts, stt) = (input["tts"] == true, input["stt"] == true);
+        // Where Groq hears him first, local Whisper reads again only if that fails: it is loaded then, not ahead.
+        let stt = stt && !app.state::<Models>().hears_in_cloud(settings);
         let preferred = preferred(settings);
         let engine = Arc::clone(&self.engine);
         let spawned = std::thread::Builder::new()
