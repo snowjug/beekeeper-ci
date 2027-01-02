@@ -61,12 +61,13 @@ pub(super) fn or_fallback(text: &str, settings: &Value, run: &Run) -> (Outcome, 
     // Words about the user's own things, or with a password or key in them, go to no model off this PC.
     let private = keeps_said(text) || holds_value(text);
     let mut failed = false;
-    for provider in providers
+    // Each in turn until one answers, each but the last given only so long to begin.
+    let tried: Vec<&Provider> = providers
         .iter()
         .filter(|provider| provider.local || !private)
-        .take(2)
-    {
-        match ask(provider, text, settings, run) {
+        .collect();
+    for (number, provider) in tried.iter().enumerate() {
+        match ask(provider, text, settings, run, number + 1 == tried.len()) {
             Answered::Done(done) => return *done,
             Answered::Nothing => {
                 let outcome = not_silent(web::fallback(text, run), run, || {
@@ -188,7 +189,7 @@ impl Doing {
     }
 }
 
-fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run) -> Answered {
+fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run, last: bool) -> Answered {
     let now = run.context.zone.local(run.context.now);
     let now = now.format("%A %Y-%m-%d %H:%M").to_string();
     let front = run.platform.front_app();
@@ -203,7 +204,10 @@ fn ask(provider: &Provider, text: &str, settings: &Value, run: &Run) -> Answered
     let tainted = snapshot.selection.is_some();
     // Read off the screen, or out of an earlier answer that keeps to this PC: what comes of it keeps to it too.
     let keeps_here = smart::reads_kept(provider, &snapshot, may_act);
-    let post = smart::request(provider, text, &now, &snapshot, may_act);
+    let mut post = smart::request(provider, text, &now, &snapshot, may_act);
+    if last {
+        post.patience = None;
+    }
     // Words in several steps: the model is told what came of each and goes on.
     if may_act && in_several_steps(text) {
         return bees::run(provider, text, settings, run, &post, tainted, keeps_here);

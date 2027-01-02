@@ -5,7 +5,7 @@
 use std::io::{self, BufRead, BufReader, Cursor, Read};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::FetchError;
 use beekeeper_core::smart::Post;
@@ -97,6 +97,7 @@ pub(crate) fn post_lines(
         config = config.proxy(None);
     }
     let agent: ureq::Agent = config.build().into();
+    let patience = post.patience;
     let post = post.clone();
     let gate = Gate::current();
     let (sender, parts) = mpsc::sync_channel(64);
@@ -124,18 +125,26 @@ pub(crate) fn post_lines(
         }
         let _ = sender.send(Part::Status(status));
     });
+    let (asked, mut answering) = (Instant::now(), false);
     loop {
         if stopped() {
             return Err(FetchError::Network);
         }
         match parts.recv_timeout(Duration::from_millis(20)) {
             Ok(Part::Line(text)) => {
+                answering |= text.starts_with("data:");
                 if !line(&text) {
                     return Err(FetchError::Network);
                 }
             }
             Ok(Part::Status(status)) => return Ok(status),
             Ok(Part::Failed(error)) => return Err(error),
+            // Left for the next model: the connection ends once it finds nobody reading.
+            Err(RecvTimeoutError::Timeout)
+                if !answering && patience.is_some_and(|patience| asked.elapsed() >= patience) =>
+            {
+                return Err(FetchError::Timeout);
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return Err(FetchError::Network),
         }
@@ -192,6 +201,7 @@ mod tests {
             url: format!("http://127.0.0.1:{port}/v1/chat/completions"),
             headers: vec![("content-type", "application/json".into())],
             body: "{}".into(),
+            patience: None,
         }
     }
 
@@ -235,6 +245,7 @@ mod tests {
             ),
             headers: vec![("content-type", "application/json".into())],
             body: "{\"words\":\"canary\"}".into(),
+            patience: None,
         };
         let status = stopping(|| true, || post_lines(&post, &mut |_| true));
         assert!(status.is_err());

@@ -189,6 +189,8 @@ export class AssistantController {
   private autoCloseTimer: number | null = null;
   /** Puts the error orb out: one timer for the error that is shown, so that an older error cannot put out a newer one. */
   private errorTimer: number | null = null;
+  /** Whether the bar was pinned for a conversation that stays, to be unpinned after it. */
+  private heldOpen = false;
   private recallOffset = -1;
   private recallDraft = '';
   /** Goes up each time that the list of the saved requests is asked for or let go of, or the requests are said to have changed: a list that was asked for before that, and comes after, is of what was and is not drawn. */
@@ -930,6 +932,13 @@ export class AssistantController {
   async setPinned(pinned: boolean): Promise<void> {
     this.store.getState().setPinned(pinned);
     await this.bridge.invoke('assistant:setPinned', { pinned });
+  }
+
+  /** Keeps the bar up while a conversation of the wake word stays, and unpins it after, unless the user had pinned it. */
+  async holdOpen(on: boolean): Promise<void> {
+    if (on === this.heldOpen || (on && this.store.getState().pinned)) return;
+    this.heldOpen = on;
+    await this.setPinned(on);
   }
 
   async togglePinned(): Promise<void> {

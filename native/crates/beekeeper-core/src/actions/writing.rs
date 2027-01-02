@@ -420,6 +420,7 @@ fn request(job: &Writing) -> Post {
         url: format!("{}/chat/completions", job.model.base_url),
         headers,
         body: body.to_string(),
+        patience: None,
     }
 }
 

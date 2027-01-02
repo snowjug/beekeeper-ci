@@ -4,6 +4,8 @@
 pub mod guard;
 pub mod tools;
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
 
 use crate::context::{Exchange, Snapshot};
@@ -15,7 +17,13 @@ pub struct Post {
     pub url: String,
     pub headers: Vec<(&'static str, String)>,
     pub body: String,
+    /// How long the first line of the answer is waited for, where another model is tried after it.
+    pub patience: Option<Duration>,
 }
+
+/// A model off this PC that does not begin to answer in this time is passed over for the next (Groq begins in half a
+/// second, Gemini in a second and a half; a free tier that is busy may not answer at all).
+const CLOUD_PATIENCE: Duration = Duration::from_secs(4);
 
 /// The same words first at every request, so that a server on this PC keeps them read (its prompt cache).
 const SYSTEM: &str = "You are Beekeeper, a voice assistant on the user's Windows PC. Do what the user asks by calling \
@@ -71,6 +79,23 @@ fn needs_no_reasoning(provider: &Provider) -> bool {
             .any(|family| provider.model.starts_with(family))
 }
 
+/// How much Groq's thinking models think before a spoken answer: Qwen's not at all, gpt-oss as little as it does (its
+/// thought comes apart from the answer). Asked of Groq's own address alone.
+fn groq_effort(provider: &Provider) -> Option<&'static str> {
+    provider
+        .base_url
+        .starts_with("https://api.groq.com/")
+        .then(|| {
+            if provider.model.starts_with("qwen/") {
+                Some("none")
+            } else if provider.model.starts_with("openai/gpt-oss") {
+                Some("low")
+            } else {
+                None
+            }
+        })?
+}
+
 /// The request for these words; `now` says the day and time ("Monday 2026-06-15 10:30"). The tools are given only to a
 /// model that may act (`guard::may_act`). A model on this PC is given the selected text; one that may act is told no
 /// earlier exchange that keeps to this PC, as what it calls could carry it off.
@@ -116,6 +141,9 @@ pub fn request(
         body["cache_prompt"] = json!(true);
         body["chat_template_kwargs"] = json!({ "enable_thinking": false });
     }
+    if let Some(effort) = groq_effort(provider) {
+        body["reasoning_effort"] = json!(effort);
+    }
     let mut headers = vec![
         ("content-type", "application/json".to_string()),
         ("accept", "text/event-stream".to_string()),
@@ -127,6 +155,7 @@ pub fn request(
         url: format!("{}/chat/completions", provider.base_url),
         headers,
         body: body.to_string(),
+        patience: (!provider.local).then_some(CLOUD_PATIENCE),
     }
 }
 

@@ -17,7 +17,13 @@ import {
 } from '@renderer/assistant/voice/machine';
 import { property, Random } from '../../support/property';
 
-const CONFIG: VoiceConfig = { followUpMs: 5_000, conversationMs: 60_000 };
+const CONFIG: VoiceConfig = {
+  followUpMs: 5_000,
+  conversationMs: 60_000,
+  staysFollowUpMs: 30_000,
+  staysMs: 600_000,
+  staysFirstMs: 10_000,
+};
 
 /** Several events, one after the other: the state at the end and every effect on the way. */
 function run(events: readonly VoiceEvent[], from: VoiceState = idleVoice(), config = CONFIG) {
@@ -386,6 +392,66 @@ describe('a question of Guardian', () => {
       open.state,
     );
     expect(answered.state).toMatchObject({ gated: false, mode: 'one-shot', capture: 'opening' });
+  });
+});
+
+describe('a conversation that stays', () => {
+  const answered: VoiceEvent[] = [
+    { type: 'activate', mode: 'conversation', now: 0, stays: true },
+    { type: 'micOpened', epoch: 1 },
+    { type: 'captureEnded', epoch: 1, hadSpeech: true },
+    { type: 'heard', epoch: 1, text: 'what is up' },
+    { type: 'answered', epoch: 1, spoken: false, now: 100 },
+  ];
+
+  it('listens on after a silence or a noise, and ends only once nothing was said for long', () => {
+    const quiet = run([
+      ...answered,
+      { type: 'micOpened', epoch: 2 },
+      { type: 'captureEnded', epoch: 2, hadSpeech: false, now: 8_000 },
+    ]);
+    expect(quiet.state).toMatchObject({
+      mode: 'conversation',
+      capture: 'opening',
+      epoch: 3,
+      followUpUntil: 100 + CONFIG.staysFollowUpMs,
+    });
+    const noise = run(
+      [
+        { type: 'micOpened', epoch: 3 },
+        { type: 'speechStarted', epoch: 3 },
+        { type: 'captureEnded', epoch: 3, hadSpeech: true },
+        { type: 'heard', epoch: 3, text: ' ', now: 9_000 },
+      ],
+      quiet.state,
+    );
+    expect(noise.state).toMatchObject({ mode: 'conversation', capture: 'opening', epoch: 4 });
+    const late = run(
+      [
+        { type: 'micOpened', epoch: 4 },
+        { type: 'tick', now: 9_000 + CONFIG.staysFollowUpMs },
+      ],
+      noise.state,
+    );
+    expect(late.state.mode).toBe('idle');
+    expect(late.effects.at(-1)).toEqual({ type: 'notice', kind: 'conversation-ended' });
+  });
+
+  it('does not hold the microphone for long after a wake-up that asked nothing', () => {
+    const silent = run([
+      { type: 'activate', mode: 'conversation', now: 0, stays: true },
+      { type: 'micOpened', epoch: 1 },
+      { type: 'captureEnded', epoch: 1, hadSpeech: false, now: 5_000 },
+    ]);
+    expect(silent.state).toMatchObject({ capture: 'opening', followUpUntil: 15_000 });
+    const over = run(
+      [
+        { type: 'micOpened', epoch: 2 },
+        { type: 'tick', now: 15_000 },
+      ],
+      silent.state,
+    );
+    expect(over.state.mode).toBe('idle');
   });
 });
 

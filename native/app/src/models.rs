@@ -8,18 +8,21 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::Platform as _;
+use beekeeper_core::cloud_speech;
 use beekeeper_core::download::Failure;
 use beekeeper_core::llm::{self, Provider};
 use beekeeper_core::local_model::{LocalModel, PACK, local_model};
 use beekeeper_core::packs::Packs;
 use beekeeper_core::setup::{self, Choice};
 use beekeeper_core::smart::{self, guard};
+use beekeeper_core::speech::detect_language;
 use beekeeper_platform::keys::KeyStore;
 use beekeeper_platform::llm_server::{LlmServer, Stopper, graphics, unpack};
 use beekeeper_platform::{Https, KeyCheck, SystemPlatform, check_key, ollama_models};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
+use crate::cloud;
 use crate::onboarding::ONBOARDING;
 use crate::preferences::SETTINGS;
 use crate::shell::{self, Shell};
@@ -215,6 +218,24 @@ impl Models {
             keys: KeyStore::new(data.to_path_buf()),
             ollama: Mutex::default(),
         }
+    }
+
+    /// What Groq's Whisper hears in a recording, and its language, where a Groq key is there and the words may leave this
+    /// PC (not while questions stay on it, nor under the monthly limit).
+    pub fn hear(&self, settings: &Value, samples: &[f32]) -> Option<(String, String)> {
+        if llm::monthly_limit(settings).is_some() {
+            return None;
+        }
+        let keys = |name: &str, address: &str| self.keys.get(name, address);
+        let providers = llm::word_providers(settings, keys, None);
+        let groq = cloud_speech::groq_ears(&providers)?;
+        let language = settings["voice"]["language"].as_str().unwrap_or("auto");
+        let text = cloud_speech::groq_hear(&cloud::send, groq, samples, language)
+            .inspect_err(|why| eprintln!("{why}"))
+            .ok()
+            .filter(|text| !text.is_empty())?;
+        let lang = detect_language(&text).to_string();
+        Some((text, lang))
     }
 
     /// A user of the old app who never chose a model (it had no first-run like this one's) gets the app's own, so that a

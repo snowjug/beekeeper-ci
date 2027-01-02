@@ -12,6 +12,12 @@ All notable changes to Beekeeper are documented here. The format follows
   model's answer is said sentence by sentence as it comes, Beekeeper then listens for your follow-up without the wake
   word, talking over it stops it, and what it can't answer it says why. A user of the old app who never chose a model
   gets the app's own, downloaded by itself.
+- **Rust app: a conversation that stays.** After the wake word Beekeeper keeps listening turn after turn until you say
+  "ok done", "bye" or "that's all" (also in Hindi and Hinglish) or press Esc; a silence does not end it (a wake-up that
+  asked nothing lets the microphone go after 30 seconds).
+- **Rust app: your Groq and Gemini models.** Every model you added is tried in turn, each given a few seconds to begin;
+  with a Groq key, a search, a name or a question you say is heard again by Groq's Whisper, which gets names like "Taj
+  Mahal" right.
 - **Rust app: a spoken search opens at once.** "Search for banana bread" (or in Hindi or Hinglish) opens Google, in
   Chrome when it is installed, without asking a model first; Chrome is started while you are still speaking. Say
   "on bing", or name a browser, for those instead.

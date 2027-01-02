@@ -48,6 +48,8 @@ struct Fake {
     log: RefCell<Vec<String>>,
     /// The bodies of what was posted to a model.
     posts: RefCell<Vec<String>>,
+    /// Whether each post was waited for without end.
+    patient: RefCell<Vec<bool>>,
     /// The lines that the model answers with, one list for each request.
     answers: RefCell<VecDeque<Result<Vec<String>, FetchError>>>,
     keyed: bool,
@@ -152,6 +154,7 @@ impl Platform for Fake {
     ) -> Result<u16, FetchError> {
         self.note(format!("post {}", post.url));
         self.posts.borrow_mut().push(post.body.clone());
+        self.patient.borrow_mut().push(post.patience.is_none());
         let lines = self
             .answers
             .borrow_mut()
@@ -1500,6 +1503,53 @@ fn a_reason_that_names_a_file_keeps_the_rest_on_this_pc() {
         }
     }
     assert!(fake.done().is_empty(), "{:?}", fake.done());
+}
+
+#[test]
+fn every_model_is_tried_in_turn_and_only_the_last_is_waited_for_without_end() {
+    let fake = Fake {
+        keyed: true,
+        ..Fake::default()
+    };
+    let provider = |id: &str, base: &str, model: &str| json!({ "id": id, "baseUrl": base, "model": model, "tools": true });
+    let settings = json!({ "ai": { "agentEnabled": true, "preferredFast": "groq", "llmProviders": [
+        provider("gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.1-flash-lite"),
+        provider("groq", "https://api.groq.com/openai/v1", "qwen/qwen3.8-27b"),
+        provider("groq-oss", "https://api.groq.com/openai/v1", "openai/gpt-oss-20b"),
+    ] } });
+    for answer in [Err(FetchError::Timeout), Err(FetchError::Status(429))] {
+        fake.answers.borrow_mut().push_back(answer);
+    }
+    fake.answers
+        .borrow_mut()
+        .push_back(Ok(vec![event(json!({ "content": "Paris" }))]));
+    let answer = say(&fake, "which city is the capital of france then", &settings);
+    assert_eq!(answer["speech"], "Paris");
+    let posted: Vec<Value> = fake
+        .posts
+        .borrow()
+        .iter()
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    let asked: Vec<(&str, Option<&str>)> = posted
+        .iter()
+        .map(|body| {
+            (
+                body["model"].as_str().unwrap(),
+                body["reasoning_effort"].as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            ("qwen/qwen3.8-27b", Some("none")),
+            ("gemini-3.1-flash-lite", None),
+            ("openai/gpt-oss-20b", Some("low")),
+        ]
+    );
+    let waited: Vec<bool> = fake.patient.borrow().clone();
+    assert_eq!(waited, [false, false, true]);
 }
 
 #[test]

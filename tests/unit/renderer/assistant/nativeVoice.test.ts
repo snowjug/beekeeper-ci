@@ -138,6 +138,15 @@ describe('listening in the Rust app', () => {
     expect(bed.submit).toHaveBeenCalledTimes(1);
     expect(bed.sent('voice:listen')).toHaveLength(2);
     expect(store().listening).toBe(true);
+
+    // A silence does not end it; a goodbye does, and is no request.
+    await bed.hears({ session: 2, kind: 'nothing' });
+    expect(bed.sent('voice:listen')).toHaveLength(3);
+    await bed.hears({ session: 3, kind: 'final', text: 'Ok done.', lang: 'en' });
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+    expect(bed.sent('voice:listen')).toHaveLength(3);
+    expect(store().listening).toBe(false);
+    expect(store().conversation).toBe(false);
   });
 
   it('closes the bar that the wake word opened for nothing', async () => {

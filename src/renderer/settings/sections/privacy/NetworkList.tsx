@@ -234,6 +234,12 @@ const NATIVE_USES: readonly NetworkUse[] = [
       short: 'Sends your question to your service.',
       text: 'Only with your key or a cloud model that you added: your question, the time, the name of the program in front and your last requests with their answers (not those about your own files or notes) go to that service; never the text you selected. "Ask about this" in Circle to Search also sends the circled picture, and "Translate here" the text of your selection, without what looks like a password, a key or a card number. A model on this PC ("On this PC", or Ollama without its cloud models) and "Keep questions on this PC" keep them here.',
     },
+    {
+      icon: 'mic',
+      title: 'Hearing with your Groq key',
+      short: 'Sends your voice to Groq, to hear you better.',
+      text: 'Only once a Groq key is saved in Settings > AI: what you say to the bar, when it is a search, a name, a question or anything else that no fixed command reads, is also sent as audio to api.groq.com, whose Whisper hears it better than this PC alone. Never dictation, and never with "Keep questions on this PC", a monthly limit or the preference "Off".',
+    },
   );
 
 /** Everything that can touch the network, in plain words. Anything not listed stays on this PC. */
