@@ -32,7 +32,7 @@ SOFTWARE.
 
 ## Inter
 
-The typeface of the notch.
+The typeface of the notch and of the Beekeeper wordmark.
 
 ```text
 Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
