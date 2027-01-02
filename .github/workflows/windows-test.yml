@@ -1,0 +1,879 @@
+# Tests hive-all on real Windows. The build VM's tester (bk-wintest.py) pushes hive-all plus this file to the branch `ci`
+# of the private test repository; report.mjs sends the result back through the branch `ci-results`.
+name: windows-test
+
+on:
+  push:
+    branches: [ci]
+
+concurrency:
+  group: windows-test
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+  # To see whether the native jobs are done.
+  actions: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 160
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: mode
+        shell: bash
+        run: echo "value=$(tr -d '\r\n ' < .ci/mode)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - id: install
+        if: steps.mode.outputs.value == 'full'
+        continue-on-error: true
+        run: npm ci
+
+      - id: typecheck
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          mkdir -p ci-out
+          set -o pipefail
+          npm run typecheck 2>&1 | tee ci-out/typecheck.txt
+
+      # The public repo's own CI lints too: a build that fails here is not copied to its main (bk-publish.sh). It does not
+      # hold back the installer.
+      - id: lint
+        if: steps.install.outcome == 'success' && steps.mode.outputs.value == 'full'
+        continue-on-error: true
+        shell: bash
+        run: |
+          mkdir -p ci-out
+          set -o pipefail
+          npm run lint 2>&1 | tee ci-out/lint.txt
+
+      - id: unit
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 60
+        run: npx vitest run --testTimeout=20000 --reporter=default --reporter=json --outputFile=ci-out/unit.json
+
+      - id: windows
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 15
+        run: npm run verify:windows
+
+      - id: installer
+        if: steps.install.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 20
+        run: npm run dist
+
+      # The offline speech model that the voice and dictation specs use.
+      - id: model
+        if: steps.installer.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: node scripts/fetch-model.mjs --dir node_modules/.cache/beekeeper/models
+
+      # The end-to-end specs run against the packaged app that the installer is made of.
+      - id: e2e
+        if: steps.installer.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 45
+        env:
+          BEEKEEPER_EXE: ${{ github.workspace }}\release\win-unpacked\Beekeeper.exe
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ci-out/e2e.json
+        shell: bash
+        run: |
+          mkdir -p ci-out/shots
+          code=0
+          npx playwright test --reporter=list,json --retries=2 $(ls tests/e2e/*.spec.ts | grep -vE '/(perf|speech|docs-screenshots)\.spec\.ts') || code=$?
+          # Why it failed when the counts do not say: Playwright's own errors, and what the retried tests failed with.
+          node <<'EOF' || true
+          const fs = require('fs');
+          const report = JSON.parse(fs.readFileSync('ci-out/e2e.json', 'utf8'));
+          const line = (error) =>
+            String(error?.message ?? error).replace(/\u001b\[[0-9;]*m/g, '').split('\n').filter(Boolean).slice(0, 5)
+              .join(' | ').slice(0, 500);
+          const out = (report.errors ?? []).map((error) => `- e2e error: ${line(error)}`);
+          const walk = (suite) => {
+            for (const spec of suite.specs ?? [])
+              for (const test of spec.tests ?? [])
+                if (test.status === 'flaky') out.push(`- e2e flaky: ${spec.title}: ${line(test.results?.[0]?.error)}`);
+            for (const child of suite.suites ?? []) walk(child);
+          };
+          for (const suite of report.suites ?? []) walk(suite);
+          if (out.length) {
+            fs.mkdirSync('ci-out/native', { recursive: true });
+            fs.writeFileSync('ci-out/native/zz-e2e.txt', out.slice(0, 12).join('\n'));
+          }
+          EOF
+          exit $code
+
+      # The report and the Rust installer are the native jobs': they are waited for (each gives up after 90 minutes).
+      - name: Wait for the native jobs
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 85
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          jobs="repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs?per_page=50"
+          for i in $(seq 1 165); do
+            left=$(gh api "$jobs" --jq '[.jobs[] | select((.name | startswith("native (")) and .status != "completed")] | length') || break
+            [ "$left" = 0 ] && break
+            sleep 30
+          done
+
+      # The native job, long done by now, may have made an installer of the Rust app too: published beside.
+      - name: The Rust app's installer
+        if: steps.mode.outputs.value == 'full'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: rust-installer
+          path: release
+
+      - name: Publish the tested installer
+        if: >
+          steps.install.outcome == 'success' && steps.typecheck.outcome == 'success' && steps.unit.outcome == 'success' &&
+          steps.windows.outcome == 'success' && steps.installer.outcome == 'success' && steps.e2e.outcome == 'success'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $source = (Get-Content .ci/source -Raw).Trim()
+          $files = Get-ChildItem release -File | Where-Object { $_.Name -match '^Beekeeper-(Setup|Portable|Rust-Preview-Setup).*\.exe$' } | ForEach-Object { $_.FullName }
+          if (-not $files) { throw 'No installer was produced.' }
+          # He downloads only a build with the whole notch, so the release says how much of it this one has.
+          $notch = 'Liquid glass notch: not in this build yet.'
+          $short = 'notch not in yet'
+          if ((Test-Path native/NOTCH-PARITY.md) -and ($files -match 'Rust-Preview')) {
+            $done = @(Select-String -Path native/NOTCH-PARITY.md -Pattern '^\s*- \[x\]').Count
+            # [h]: built, but only his laptop can show it (mic, GPU, battery, second screen and so on).
+            $laptop = @(Select-String -Path native/NOTCH-PARITY.md -Pattern '^\s*- \[h\]').Count
+            $open = @(Select-String -Path native/NOTCH-PARITY.md -Pattern '^\s*- \[ \]').Count
+            $all = $done + $laptop + $open
+            if ($all -ge 50 -and $open -eq 0 -and $laptop -le $all / 4) {
+              $notch = "Liquid glass notch: COMPLETE, all $all features built: $done ticked by the builders after testing, $laptop can only be checked on your laptop. Download Beekeeper-Rust-Preview-Setup.exe."
+              $short = 'notch COMPLETE'
+            } elseif ($all -gt 0) {
+              $notch = "Liquid glass notch: not finished. Of $all features, $done are ticked by the builders, $laptop wait for your laptop, $open are not done."
+              $short = "notch not finished, $done of $all ticked"
+            }
+          }
+          gh release delete hive-latest --yes --cleanup-tag 2>$null
+          gh release create hive-latest @files --prerelease --target '${{ github.sha }}' --title "Beekeeper Hive (tested build): $short" --notes "$notch`n`nBuilt from hive-all $source after the automated Windows tests passed. Unsigned: SmartScreen shows 'More info', then 'Run anyway'. Beekeeper-Rust-Preview-Setup.exe, when there, is the new Rust app, the faster one (what it does: native/PARITY.md); it takes over from the old app and asks you to quit that first."
+
+      # The Rust app's jobs run beside this one and are long done by now: their results go into the report. They do not decide whether the installer is published.
+      - name: Collect the native results
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          path: ci-out/native
+          merge-multiple: true
+
+      - name: Report back to the build VM
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OUTCOMES: install=${{ steps.install.outcome }} typecheck=${{ steps.typecheck.outcome }} lint=${{ steps.lint.outcome }} unit=${{ steps.unit.outcome }} windows=${{ steps.windows.outcome }} installer=${{ steps.installer.outcome }} e2e=${{ steps.e2e.outcome }}
+        run: node .ci/report.mjs
+
+      - name: Result
+        if: always()
+        shell: bash
+        run: |
+          case "${{ steps.install.outcome }} ${{ steps.typecheck.outcome }} ${{ steps.lint.outcome }} ${{ steps.unit.outcome }} ${{ steps.windows.outcome }} ${{ steps.installer.outcome }} ${{ steps.e2e.outcome }}" in
+            *failure*) exit 1 ;;
+          esac
+
+  # The Rust app (native/) on the three systems it is for: clippy and its tests, and on Linux that what it takes from the TypeScript is current.
+  native:
+    name: native (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    # The Windows job builds and runs the original notch too: nothing here writes.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - id: present
+        shell: bash
+        run: |
+          if [ -f native/Cargo.toml ] && [ "$(tr -d '\r\n ' < .ci/mode)" = full ]; then echo value=yes; else echo value=no; fi >> "$GITHUB_OUTPUT"
+
+      - if: steps.present.outputs.value == 'yes' && runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libxdo-dev
+
+      - if: steps.present.outputs.value == 'yes'
+        shell: bash
+        run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+
+      - if: steps.present.outputs.value == 'yes'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+          key: native-${{ runner.os }}-${{ hashFiles('native/Cargo.lock') }}
+          restore-keys: native-${{ runner.os }}-
+
+      - if: steps.present.outputs.value == 'yes'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - id: pages
+        if: steps.present.outputs.value == 'yes'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          { npm ci --ignore-scripts --no-audit --no-fund && npx vite build -c native/ui/vite.config.mjs; } 2>&1 | tee pages.log
+
+      - id: contract
+        if: steps.present.outputs.value == 'yes' && runner.os == 'Linux'
+        continue-on-error: true
+        shell: bash
+        run: |
+          node native/gen/generate.mjs
+          git diff --exit-code native/crates/beekeeper-core/generated
+
+      # The wake recogniser against the real library and model, hearing the system's own voice say the phrase.
+      - id: vosk
+        if: steps.present.outputs.value == 'yes' && hashFiles('native/crates/beekeeper-speech/Cargo.toml') != ''
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -o pipefail
+          root="$PWD"
+          {
+            mkdir -p "$RUNNER_TEMP/vosk" && cd "$RUNNER_TEMP/vosk"
+            case "$RUNNER_OS" in
+              Windows) zip=v0.3.45/vosk-win64-0.3.45 lib=libvosk.dll ;;
+              macOS) zip=v0.3.42/vosk-osx-0.3.42 lib=libvosk.dylib ;;
+              *) zip=v0.3.45/vosk-linux-x86_64-0.3.45 lib=libvosk.so ;;
+            esac
+            curl -sSfL --retry 3 -o lib.zip "https://github.com/alphacep/vosk-api/releases/download/$zip.zip"
+            curl -sSfL --retry 3 -o model.tar.gz https://ccoreilly.github.io/vosk-browser/models/vosk-model-small-en-us-0.15.tar.gz
+            # Git Bash on Windows has sha256sum; its shasum is not on the PATH.
+            case "$RUNNER_OS" in macOS) sum="shasum -a 256" ;; *) sum=sha256sum ;; esac
+            echo "f0b24bb92a48ca575b6a96500d6b543f0f079c573dfe85bbe16001fc0404e1d8  model.tar.gz" | $sum -c -
+            # Git Bash on Windows has no unzip; the tar that Windows ships reads zip files.
+            case "$RUNNER_OS" in Windows) /c/Windows/System32/tar.exe -xf lib.zip ;; *) unzip -q -o lib.zip ;; esac
+            tar -xzf model.tar.gz
+            here=$(cygpath -m "$PWD" 2>/dev/null || pwd)
+            test -f "$(basename "$zip")/$lib"
+            case "$RUNNER_OS" in
+              Windows)
+                powershell -NoProfile -Command "Add-Type -AssemblyName System.Speech; \$f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, 'Sixteen', 'Mono'); \$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \$s.SetOutputToWaveFile('$here/hey.wav', \$f); \$s.Speak('Hey Beekeeper'); \$s.Dispose()" ;;
+              macOS) say -o hey.wav --file-format=WAVE --data-format=LEI16@16000 "Hey Beekeeper" ;;
+              *) sudo apt-get install -y espeak-ng > /dev/null && espeak-ng -v en-us -s 140 -w hey.wav "hey bee keeper" ;;
+            esac
+            {
+              echo "BEEKEEPER_VOSK_LIB=$here/$(basename "$zip")/$lib"
+              echo "BEEKEEPER_VOSK_MODEL=$here/vosk-model-small-en-us-0.15"
+              echo "BEEKEEPER_VOSK_WAV=$here/hey.wav"
+            } >> "$GITHUB_ENV"
+          } 2>&1 | tee "$root/vosk.log"
+
+      # Whisper and the natural voice against sherpa-onnx from npm ci and the app's packs, on all three.
+      - if: steps.present.outputs.value == 'yes' && hashFiles('native/crates/beekeeper-speech/src/sherpa.rs') != ''
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/speech
+          key: speech-whisper-base-supertonic-3-v1
+      - id: sherpa
+        if: steps.present.outputs.value == 'yes' && hashFiles('native/crates/beekeeper-speech/src/sherpa.rs') != ''
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -o pipefail
+          root="$PWD"
+          {
+            case "$RUNNER_OS" in
+              Windows) package=sherpa-onnx-win-x64 lib=sherpa-onnx-c-api.dll ;;
+              macOS) package=sherpa-onnx-darwin-arm64 lib=libsherpa-onnx-c-api.dylib ;;
+              *) package=sherpa-onnx-linux-x64 lib=libsherpa-onnx-c-api.so ;;
+            esac
+            case "$RUNNER_OS" in macOS) sum="shasum -a 256" ;; *) sum=sha256sum ;; esac
+            library="$(cygpath -m "$root" 2>/dev/null || echo "$root")/node_modules/$package/$lib"
+            test -f "$library"
+            mkdir -p "$RUNNER_TEMP/speech/whisper-base" && cd "$RUNNER_TEMP/speech"
+            hf=https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/bb53ee204431c90d314c1cc08d28d23e5b7927cc
+            for f in base-encoder.int8.onnx base-decoder.int8.onnx base-tokens.txt; do
+              if [ ! -f "whisper-base/$f" ]; then curl -sSfL --retry 3 -o "whisper-base/$f" "$hf/$f"; fi
+            done
+            (cd whisper-base && printf '%s  %s\n' \
+              0b8fb1304b6109976038efff5ace81720e00386f3ff6b54ee8c75291ca0a1e11 base-encoder.int8.onnx \
+              9759d217388a01b3a4c7c15533201067b48ae819c4daafc8624e64b9409dc02d base-decoder.int8.onnx \
+              b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126 base-tokens.txt | $sum -c -)
+            if [ ! -f supertonic-3/voice.bin ]; then
+              curl -sSfL --retry 3 -o voice.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2
+              echo "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427  voice.tar.bz2" | $sum -c -
+              tar -xjf voice.tar.bz2
+              rm -rf supertonic-3 voice.tar.bz2
+              mv sherpa-onnx-supertonic-3-tts-int8-2026-05-11 supertonic-3
+            fi
+            echo '{}' > whisper-base/pack.json
+            echo '{}' > supertonic-3/pack.json
+            {
+              echo "BEEKEEPER_SHERPA_LIB=$library"
+              echo "BEEKEEPER_SPEECH_MODELS=$(cygpath -m "$PWD" 2>/dev/null || pwd)"
+            } >> "$GITHUB_ENV"
+          } 2>&1 | tee "$root/sherpa.log"
+
+      - id: clippy
+        if: steps.present.outputs.value == 'yes'
+        continue-on-error: true
+        shell: bash
+        working-directory: native
+        run: set -o pipefail; { cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings; } 2>&1 | tee ../clippy.log
+
+      - id: test
+        if: steps.present.outputs.value == 'yes'
+        continue-on-error: true
+        # A test that hangs ends here, and the build and speed checks still run. The notch's tests on the real desktop
+        # take their turns.
+        timeout-minutes: 35
+        shell: bash
+        working-directory: native
+        run: set -o pipefail; cargo test --workspace --no-fail-fast 2>&1 | tee ../test.log
+
+      - id: build
+        if: steps.present.outputs.value == 'yes'
+        continue-on-error: true
+        shell: bash
+        working-directory: native
+        run: set -o pipefail; cargo build --workspace 2>&1 | tee ../build.log
+
+      # The Rust app as a Windows installer with the speech libraries beside it, for trying it out. Named apart from the
+      # Electron app, which it does not replace.
+      - id: bundle
+        if: steps.present.outputs.value == 'yes' && runner.os == 'Windows' && steps.build.outcome == 'success' && steps.vosk.outcome == 'success' && steps.sherpa.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            vosk=$(cygpath -m "$(dirname "$BEEKEEPER_VOSK_LIB")")
+            sherpa=$(cygpath -m "$(dirname "$BEEKEEPER_SHERPA_LIB")")
+            resources=$(for f in "$vosk"/*.dll "$sherpa"/sherpa-onnx-c-api.dll "$sherpa"/onnxruntime*.dll; do printf '"%s":"%s",' "$f" "$(basename "$f")"; done)
+            printf '{"productName":"Beekeeper Rust Preview","bundle":{"active":true,"targets":["nsis"],"resources":{%s}}}' "${resources%,}" > "$RUNNER_TEMP/bundle.json"
+            cd native/app
+            npx --yes @tauri-apps/cli@2 build --config "$(cygpath -m "$RUNNER_TEMP")/bundle.json"
+            mkdir -p ../../rust-installer
+            cp ../target/release/bundle/nsis/*-setup.exe ../../rust-installer/Beekeeper-Rust-Preview-Setup.exe
+          } 2>&1 | tee bundle.log
+
+      - if: steps.bundle.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-installer
+          path: rust-installer/
+
+      # LiquidNotch itself, at the commit that was studied, so that the glass's desktop test measures both (checklist
+      # row B3): idle processor time and how fast the panel opens.
+      - id: original
+        if: steps.bundle.outcome == 'success' && runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            git init -q "$RUNNER_TEMP/original"
+            cd "$RUNNER_TEMP/original"
+            git fetch -q --depth 1 https://github.com/heska99999-ai/LiquidNotch 02ff98191ef372b2ab675a4cface134dd0e76b4b
+            git checkout -q FETCH_HEAD
+            cargo build --release --locked
+            echo "BEEKEEPER_ORIGINAL_NOTCH=$(cygpath -m "$PWD")/target/release/liquid-notch.exe" >> "$GITHUB_ENV"
+          } 2>&1 | tail -20
+
+      # The glass's tests again, built as the installer is, so that its speed is the real one and every glass test runs
+      # (native-result/notch-release.txt in the report). Before the app is installed: no other glass on the screen.
+      - id: notch
+        if: steps.bundle.outcome == 'success' && runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 18
+        shell: bash
+        working-directory: native
+        run: |
+          set -o pipefail
+          cargo test --release -p beekeeper-notch -- --nocapture 2>&1 | tee ../notch-release.log
+
+      # The installer as it reaches him: installed silently, started over the old app's notes, then removed.
+      - id: installed
+        if: steps.bundle.outcome == 'success' && runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type -Namespace Win -Name Keys -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);'
+          New-Item -ItemType Directory -Force native-result\shots | Out-Null
+          $log = "$PWD\native-result\installed.txt"
+          function Note($words) { Add-Content $log $words; Write-Host $words }
+          $old = "$env:APPDATA\Beekeeper"
+          $new = "$env:APPDATA\com.atharv.beekeeper.native"
+          $folder = "$env:LOCALAPPDATA\Beekeeper Rust Preview"
+          New-Item -ItemType Directory -Force $old | Out-Null
+          Set-Content "$old\settings.json" '{"onboarding":{"completed":true},"general":{"startWithWindows":true,"theme":"dark"}}'
+          Set-Content "$old\notes.json" '{"version":1,"notes":[{"id":"n1","text":"kept from the old app","createdAt":1}]}'
+          $setup = Start-Process rust-installer\Beekeeper-Rust-Preview-Setup.exe -ArgumentList '/S' -PassThru -Wait
+          Note "installer exit $($setup.ExitCode)"
+          if ($setup.ExitCode -ne 0) { throw 'the installer failed' }
+          $exe = Get-ChildItem "$folder\*.exe" | Where-Object Name -ne 'uninstall.exe' | Select-Object -First 1
+          if (-not $exe) { throw "no program in $folder" }
+          Note "installed $($exe.Name) into $folder"
+          $app = Start-Process $exe.FullName -PassThru -RedirectStandardError "$PWD\installed.log"
+          Start-Sleep 15
+          if ($app.HasExited) { throw "the installed app ended with $($app.ExitCode)" }
+          if (-not (Test-Path "$new\taken-over")) { throw 'the old app was not taken over' }
+          if (-not (Select-String -Path "$new\notes.json" -Pattern 'kept from the old app' -Quiet)) { throw 'the notes were not copied' }
+          Note 'took over the old notes'
+          $key = Get-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $starts = $key.GetValueNames() | ForEach-Object { $key.GetValue($_) }
+          if (-not ($starts -match [regex]::Escape($folder))) { throw 'no start at sign-in' }
+          Note 'starts at sign-in'
+          foreach ($k in 0x11, 0x10, 0x20) { [Win.Keys]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }
+          foreach ($k in 0x20, 0x10, 0x11) { [Win.Keys]::keybd_event($k, 0, 2, [UIntPtr]::Zero) }
+          Start-Sleep 4
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          # With CAPTUREBLT: the notch is a layered window, which CopyFromScreen leaves out.
+          Add-Type -Namespace Win -Name Gdi -MemberDefinition '[DllImport("gdi32.dll")] public static extern bool BitBlt(System.IntPtr to, int x, int y, int w, int h, System.IntPtr from, int sx, int sy, uint rop); [DllImport("user32.dll")] public static extern System.IntPtr GetDC(System.IntPtr window); [DllImport("user32.dll")] public static extern int ReleaseDC(System.IntPtr window, System.IntPtr dc);'
+          $to = $g.GetHdc(); $from = [Win.Gdi]::GetDC([IntPtr]::Zero)
+          [void][Win.Gdi]::BitBlt($to, 0, 0, $b.Width, $b.Height, $from, $b.X, $b.Y, 0x40CC0020)
+          [void][Win.Gdi]::ReleaseDC([IntPtr]::Zero, $from); $g.ReleaseHdc($to)
+          $bmp.Save("$PWD\native-result\shots\native-3-installed.png")
+          $g.Dispose(); $bmp.Dispose()
+          Stop-Process $app.Id
+          Start-Sleep 3
+          Start-Process "$folder\uninstall.exe" -ArgumentList '/S' -Wait
+          Start-Sleep 15
+          if (Test-Path $exe.FullName) { throw 'the uninstaller left the program' }
+          Note 'uninstalled'
+          Remove-Item -Recurse -Force $old, $new -ErrorAction SilentlyContinue
+
+      # Pictures of the bar on the real desktop. Windows: the app is started and the shortcut pressed with real key events.
+      - id: photo
+        if: steps.build.outcome == 'success' && runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type -Namespace Win -Name Keys -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);'
+          Add-Type -Namespace Win -Name Mouse -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, int data, System.UIntPtr extra);'
+          function Press([byte[]]$keys) {
+            foreach ($k in $keys) { [Win.Keys]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }
+            [array]::Reverse($keys)
+            foreach ($k in $keys) { [Win.Keys]::keybd_event($k, 0, 2, [UIntPtr]::Zero) }
+          }
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            # With CAPTUREBLT: the notch is a layered window, which CopyFromScreen leaves out.
+            $to = $g.GetHdc(); $from = [Win.Gdi]::GetDC([IntPtr]::Zero)
+            [void][Win.Gdi]::BitBlt($to, 0, 0, $b.Width, $b.Height, $from, $b.X, $b.Y, 0x40CC0020)
+            [void][Win.Gdi]::ReleaseDC([IntPtr]::Zero, $from); $g.ReleaseHdc($to)
+            $bmp.Save("$PWD\native-result\shots\$name.png")
+            $g.Dispose(); $bmp.Dispose()
+          }
+          Add-Type -Namespace Win -Name Gdi -MemberDefinition '[DllImport("gdi32.dll")] public static extern bool BitBlt(System.IntPtr to, int x, int y, int w, int h, System.IntPtr from, int sx, int sy, uint rop); [DllImport("user32.dll")] public static extern System.IntPtr GetDC(System.IntPtr window); [DllImport("user32.dll")] public static extern int ReleaseDC(System.IntPtr window, System.IntPtr dc);'
+          New-Item -ItemType Directory -Force native-result\shots, "$env:RUNNER_TEMP\bk\Beekeeper" | Out-Null
+          Set-Content "$env:RUNNER_TEMP\bk\Beekeeper\settings.json" '{"general":{"theme":"dark"}}'
+          # The app takes its settings from the known folder, not from %APPDATA%: point it at these.
+          $env:BEEKEEPER_USER_DATA = "$env:RUNNER_TEMP\bk\Beekeeper"
+          # A fresh install: the first-run screen.
+          $first = Start-Process native\target\debug\beekeeper.exe -PassThru -NoNewWindow -RedirectStandardError welcome.log
+          Start-Sleep 8
+          Shot native-0-welcome
+          if ($first.HasExited) { throw "the app ended with $($first.ExitCode)" }
+          Stop-Process $first.Id
+          Start-Sleep 3
+          Set-Content "$env:RUNNER_TEMP\bk\Beekeeper\settings.json" '{"onboarding":{"completed":true},"general":{"theme":"dark"},"notch":{"keyPanel":"ctrl","keyNotifications":"ctrl","capturable":true}}'
+          $env:BEEKEEPER_GLOW_DEMO = '1'
+          $app = Start-Process native\target\debug\beekeeper.exe -PassThru -NoNewWindow -RedirectStandardError app.log
+          Start-Sleep 8
+          Press 0x11, 0x10, 0x20
+          Start-Sleep 4
+          Shot native-1-shortcut
+          Press 0x1B
+          Start-Sleep 3
+          Shot native-2-escape
+          # The notch: its panel opens when the pointer rests on it, and a Windows notification drops from it. The
+          # runner's consoles are put out of the way, as the notch is above all but they are behind it.
+          (New-Object -ComObject Shell.Application).MinimizeAll()
+          Start-Sleep 2
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point([int]($b.Width / 2), 12)
+          Start-Sleep 2
+          Shot native-3-notch-panel
+          [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point([int]($b.Width / 2), [int]($b.Height * 3 / 4))
+          Start-Sleep 2
+          # The runner starts with Do Not Disturb on, which holds the banner back: switched off (only this runner).
+          Add-Type -Namespace Bk -Name Wnf -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtUpdateWnfStateData(ref ulong n, ref int d, int l, System.IntPtr t, System.IntPtr s, int m, int c);'
+          $state = [ulong]0x0D83063EA3BF1C75; $off = 0
+          Write-Host "do not disturb switched off: $([Bk.Wnf]::NtUpdateWnfStateData([ref]$state, [ref]$off, 4, 0, 0, 0, 0) -eq 0)"
+          # A real toast, from Windows PowerShell (pwsh cannot load the WinRT types).
+          $toast = @'
+          $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+          $xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+          $texts = $xml.GetElementsByTagName('text')
+          $null = $texts.Item(0).AppendChild($xml.CreateTextNode('Build finished'))
+          $null = $texts.Item(1).AppendChild($xml.CreateTextNode('All tests passed on Windows.'))
+          $app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+          [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
+          '@
+          powershell.exe -NoProfile -Command $toast
+          Start-Sleep 3
+          Shot native-4-notch-notification
+          # Its list, by its shortcut (Ctrl+Alt+M).
+          Start-Sleep 6
+          Press 0x11, 0x12, 0x4D
+          Start-Sleep 2
+          Shot native-5-notch-list
+          Press 0x11, 0x12, 0x4D
+          Start-Sleep 1
+          # Typed into the bar, which the glass shows: its answer on the glass.
+          Press 0x11, 0x10, 0x20
+          Start-Sleep 2
+          [System.Windows.Forms.SendKeys]::SendWait('read my notifications{ENTER}')
+          Start-Sleep 3
+          Shot native-6-notch-answer
+          Press 0x1B
+          Start-Sleep 2
+          if ($app.HasExited) { throw "the app ended with $($app.ExitCode)" }
+          Stop-Process $app.Id
+          # The settings pages, to look at (BEEKEEPER_SETTINGS_PAGE, debug builds).
+          Set-Content "$env:RUNNER_TEMP\bk\Beekeeper\settings.json" '{"onboarding":{"completed":true},"general":{"theme":"dark"},"doctor":{"enabled":true},"workflows":{"enabled":true}}'
+          $env:BEEKEEPER_GLOW_DEMO = $null
+          foreach ($page in 'dashboard', 'workflows', 'doctor', 'guardian', 'notch') {
+            $env:BEEKEEPER_SETTINGS_PAGE = $page
+            # The settings window may not take the foreground from the runner's consoles: they are put out of the way.
+            (New-Object -ComObject Shell.Application).MinimizeAll()
+            Start-Sleep 1
+            $app = Start-Process native\target\debug\beekeeper.exe -PassThru -NoNewWindow -RedirectStandardError "settings-$page.log"
+            Start-Sleep 8
+            Shot "native-settings-$page"
+            # The notch's page is long: the rest of it, a screen at a time, by the mouse wheel over the window.
+            if ($page -eq 'notch') {
+              $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+              [System.Windows.Forms.Cursor]::Position = New-Object System.Drawing.Point([int]($b.Width / 2), [int]($b.Height / 2))
+              foreach ($n in 2, 3, 4, 5, 6, 7, 8) {
+                1..5 | ForEach-Object { [Win.Mouse]::mouse_event(0x0800, 0, 0, -120, [UIntPtr]::Zero); Start-Sleep -Milliseconds 100 }
+                Start-Sleep 1
+                Shot "native-settings-$page-$n"
+              }
+            }
+            Stop-Process $app.Id
+            Start-Sleep 2
+          }
+          $env:BEEKEEPER_SETTINGS_PAGE = $null
+
+      # macOS: a second launch shows the bar (key events would need the accessibility permission).
+      - id: photomac
+        if: steps.build.outcome == 'success' && runner.os == 'macOS'
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          mkdir -p native-result/shots
+          native/target/debug/beekeeper 2> app.log &
+          app=$!
+          sleep 10
+          screencapture -x -t jpg native-result/shots/native-macos-welcome.jpg
+          native/target/debug/beekeeper
+          sleep 5
+          screencapture -x -t jpg native-result/shots/native-macos.jpg
+          kill "$app"
+
+      # The speed budgets on real Windows: a synthesized request played into a fake microphone (a WebView2 switch), timed
+      # by the app's own stage lines (BEEKEEPER_LATENCY): the first request after the start, one after the speech models
+      # were idle past their release, and one right after it. The release build of the installer where there is one.
+      - id: latency
+        if: steps.build.outcome == 'success' && steps.sherpa.outcome == 'success' && runner.os == 'Windows' && hashFiles('native/gen/latency.mjs') != ''
+        continue-on-error: true
+        timeout-minutes: 9
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type -Namespace Win -Name Keys -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);'
+          function Press([byte[]]$keys) {
+            foreach ($k in $keys) { [Win.Keys]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }
+            [array]::Reverse($keys)
+            foreach ($k in $keys) { [Win.Keys]::keybd_event($k, 0, 2, [UIntPtr]::Zero) }
+          }
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            # With CAPTUREBLT: the notch is a layered window, which CopyFromScreen leaves out.
+            $to = $g.GetHdc(); $from = [Win.Gdi]::GetDC([IntPtr]::Zero)
+            [void][Win.Gdi]::BitBlt($to, 0, 0, $b.Width, $b.Height, $from, $b.X, $b.Y, 0x40CC0020)
+            [void][Win.Gdi]::ReleaseDC([IntPtr]::Zero, $from); $g.ReleaseHdc($to)
+            $bmp.Save("$PWD\native-result\shots\$name.png")
+            $g.Dispose(); $bmp.Dispose()
+          }
+          Add-Type -Namespace Win -Name Gdi -MemberDefinition '[DllImport("gdi32.dll")] public static extern bool BitBlt(System.IntPtr to, int x, int y, int w, int h, System.IntPtr from, int sx, int sy, uint rop); [DllImport("user32.dll")] public static extern System.IntPtr GetDC(System.IntPtr window); [DllImport("user32.dll")] public static extern int ReleaseDC(System.IntPtr window, System.IntPtr dc);'
+          $dir = "$env:RUNNER_TEMP\latency"
+          New-Item -ItemType Directory -Force "$dir\Beekeeper", native-result\shots | Out-Null
+          powershell -NoProfile -Command "Add-Type -AssemblyName System.Speech; `$f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, 'Sixteen', 'Mono'); `$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; `$s.SetOutputToWaveFile('$dir\said.wav', `$f); `$s.Speak('what time is it'); `$s.Dispose()"
+          $end = node native/gen/latency.mjs wav "$dir\said.wav" "$dir\mic.wav"
+          if ($LASTEXITCODE -ne 0) { throw 'no recording' }
+          Set-Content "$dir\Beekeeper\settings.json" '{"onboarding":{"completed":true}}'
+          $env:BEEKEEPER_USER_DATA = "$dir\Beekeeper"
+          $env:BEEKEEPER_LATENCY = '1'
+          $env:BEEKEEPER_SPEECH_IDLE_MS = '20000'
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--use-fake-device-for-media-stream --use-fake-ui-for-media-stream --use-file-for-fake-audio-capture=$dir\mic.wav%noloop"
+          # Where the app listens itself, the same recording is its microphone (and the listening model is fetched first).
+          $env:BEEKEEPER_MIC_WAV = "$dir\mic.wav"
+          $exe = if (Test-Path native\target\release\beekeeper.exe) { 'native\target\release\beekeeper.exe' } else { 'native\target\debug\beekeeper.exe' }
+          $app = Start-Process $exe -PassThru -NoNewWindow -RedirectStandardError latency.log
+          Start-Sleep 30
+          $n = 0
+          foreach ($wait in 30, 3, 3) {
+            $n++
+            Press 0x11, 0x10, 0x20
+            Start-Sleep 4
+            Shot "latency-$n"
+            if ($n -eq 1) {
+              # Whether the fake microphone switches reached the webview.
+              $line = (Get-CimInstance Win32_Process -Filter "name='msedgewebview2.exe'" | Select-Object -First 1).CommandLine
+              "webview fake microphone: $($line -match 'use-fake-device-for-media-stream')" | Tee-Object native-result\webview.txt
+            }
+            Start-Sleep 11
+            Press 0x1B
+            Start-Sleep $wait
+          }
+          # Typed requests: the engine and an app launch on this machine, with no microphone in the way.
+          foreach ($words in 'what time is it', 'open notepad') {
+            Press 0x11, 0x10, 0x20
+            Start-Sleep 3
+            [System.Windows.Forms.SendKeys]::SendWait("$words{ENTER}")
+            Start-Sleep 6
+            Press 0x1B
+            Start-Sleep 3
+          }
+          Stop-Process -Name notepad -ErrorAction SilentlyContinue
+          if ($app.HasExited) { throw "the app ended with $($app.ExitCode)" }
+          Stop-Process $app.Id
+          node native/gen/latency.mjs report latency.log $end | Tee-Object native-result\latency.txt
+          $report = $LASTEXITCODE
+          # A spoken search (the owner, 2 January): from the last word to Google's page in Chrome, Chrome closed at first
+          # (the app starts it from the words), then open. Logged, with no limit yet.
+          if (Select-String -Quiet -Path native\gen\latency.mjs -Pattern 'export function searches') {
+            powershell -NoProfile -Command "Add-Type -AssemblyName System.Speech; `$f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, 'Sixteen', 'Mono'); `$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; `$s.SetOutputToWaveFile('$dir\said-search.wav', `$f); `$s.Speak('search for banana bread recipes'); `$s.Dispose()"
+            $endSearch = node native/gen/latency.mjs wav "$dir\said-search.wav" "$dir\mic-search.wav"
+            $env:BEEKEEPER_MIC_WAV = "$dir\mic-search.wav"
+            # Chrome's first-run pages would stand in front of the search's.
+            New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Google\Chrome\User Data" | Out-Null
+            Set-Content "$env:LOCALAPPDATA\Google\Chrome\User Data\First Run" ''
+            Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
+            $app = Start-Process $exe -PassThru -NoNewWindow -RedirectStandardError search.log
+            Start-Sleep 20
+            $pages = foreach ($n in 1, 2) {
+              Start-Sleep 5
+              $clock = [System.Diagnostics.Stopwatch]::StartNew()
+              Press 0x11, 0x10, 0x20
+              $page = 'none'
+              while ($page -eq 'none' -and $clock.ElapsedMilliseconds -lt 12000) {
+                # The suffix " - Google Chrome" of every window is no sign: the search's words or its page are.
+                if (Get-Process chrome -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -match 'banana|Google Search|google\.com/search') { $page = [int]$clock.ElapsedMilliseconds }
+                else { Start-Sleep -Milliseconds 10 }
+              }
+              Start-Sleep 2
+              Shot "search-$n"
+              Press 0x1B
+              # Chrome stays open for the second, with another page in front.
+              if ($n -eq 1) { Start-Process chrome 'about:blank' }
+              $page
+            }
+            if ($app.HasExited) { "search: the app ended with $($app.ExitCode)" } else { Stop-Process $app.Id }
+            Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
+            node native/gen/latency.mjs search search.log $endSearch $pages | Tee-Object native-result\search.txt
+          }
+          exit $report
+
+      # The voice path stage by stage on synthesized requests (beekeeper-speech's `listen_bench`): the wake, the first
+      # words, and the last word to the decision, which fails over the owner's 700 ms.
+      - id: listenbench
+        if: steps.build.outcome == 'success' && steps.sherpa.outcome == 'success' && steps.vosk.outcome == 'success' && runner.os == 'Windows' && hashFiles('native/crates/beekeeper-speech/examples/listen_bench.rs') != ''
+        continue-on-error: true
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\bench"
+          New-Item -ItemType Directory -Force $dir, native-result | Out-Null
+          $kroko = 'sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06'
+          curl.exe -sSfL --retry 3 -o "$dir\kroko.tar.bz2" "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$kroko.tar.bz2"
+          if ((Get-FileHash "$dir\kroko.tar.bz2").Hash -ne 'c8676e5ff9ac2a85296e53ee0fd4d5fb1db6770e7a7647166eeafe349ade6834') { throw 'wrong Kroko checksum' }
+          tar -xjf "$dir\kroko.tar.bz2" -C $dir
+          @'
+          Add-Type -AssemblyName System.Speech
+          $format = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, 'Sixteen', 'Mono')
+          function Say($folder, $words) {
+            New-Item -ItemType Directory -Force $folder | Out-Null
+            $n = 10
+            foreach ($text in $words) {
+              $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+              $s.SetOutputToWaveFile("$folder\$n.wav", $format)
+              $s.Speak($text)
+              $s.Dispose()
+              $n++
+            }
+          }
+          Say "$($args[0])\said" 'what time is it', 'open youtube in brave browser', 'open notepad', 'set a timer for five minutes',
+              'turn up the volume', "what's the weather today", 'take a screenshot', 'mute the volume'
+          Say "$($args[0])\woken" 'hey beekeeper', 'hey beekeeper what time is it', 'hey beekeeper open notepad',
+              'hey beekeeper mute the volume', 'hey beekeeper open youtube in brave browser'
+          '@ | Set-Content "$dir\say.ps1"
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\say.ps1" $dir
+          if ($LASTEXITCODE -ne 0) { throw 'no recordings' }
+          $env:BEEKEEPER_LATENCY_BUDGET_MS = '700'
+          Set-Location native
+          # With the wake model, every recording must say the wake phrase first: the plain commands are a pass of their own.
+          $failed = 0
+          foreach ($pass in 'said', 'woken') {
+            $wake = if ($pass -eq 'woken') { @($env:BEEKEEPER_VOSK_LIB, $env:BEEKEEPER_VOSK_MODEL) } else { @() }
+            "== $pass" | Tee-Object -Append ..\native-result\bench.txt
+            Get-ChildItem "$dir\$pass\*.wav" | Sort-Object Name | ForEach-Object FullName |
+              cargo run --release --quiet -p beekeeper-speech --example listen_bench -- $env:BEEKEEPER_SHERPA_LIB "$dir\$kroko" @wake 2>&1 |
+              Tee-Object -Append ..\native-result\bench.txt
+            if ($LASTEXITCODE -ne 0) { $failed = $LASTEXITCODE }
+          }
+          exit $failed
+
+      # Indian-accented requests: every search, name and question heard in them must go on to a second, larger ear (Groq's
+      # with his key), not be taken as heard. Piper's VCTK voice, its speakers p248, p251 and p376 (CC BY 4.0).
+      - id: accents
+        if: steps.listenbench.outcome != 'skipped' && runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\accents"
+          New-Item -ItemType Directory -Force "$dir\said", native-result | Out-Null
+          # Why it failed, when it does, goes in the report: nobody reads the log.
+          $report = "$PWD\native-result\accents.txt"
+          trap { "failed: $_" | Add-Content $report; break }
+          $voice = 'vits-piper-en_GB-vctk-medium'
+          curl.exe -sSfL --retry 3 -o "$dir\voice.tar.bz2" "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$voice.tar.bz2"
+          if ((Get-FileHash "$dir\voice.tar.bz2").Hash -ne 'abafd35bdab0a72a3c6b947228ae3cccdf3624db83313c77d1abb5cbc75e1f64') { throw 'wrong voice checksum' }
+          tar -xjf "$dir\voice.tar.bz2" -C $dir
+          # 2.x has no espeak front end, which piper's voices need.
+          python -m pip install --quiet sherpa-onnx==1.13.8 numpy
+          if ($LASTEXITCODE -ne 0) { throw 'no sherpa-onnx for Python' }
+          @'
+          import sys
+          import wave
+
+          import numpy as np
+          import sherpa_onnx
+
+          model, out = sys.argv[1], sys.argv[2]
+          vits = sherpa_onnx.OfflineTtsVitsModelConfig(
+              model=f"{model}/en_GB-vctk-medium.onnx", tokens=f"{model}/tokens.txt", data_dir=f"{model}/espeak-ng-data")
+          tts = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(vits=vits)))
+          phrases = [
+              "search for Taj Mahal", "search for the Taj Mahal", "search for Virat Kohli", "search for Arijit Singh songs",
+              "search for biryani near me", "search for Chandrayaan", "search for Narendra Modi",
+              "play Arijit Singh on YouTube", "what is the capital of Kerala", "search for cheap flights to Goa",
+          ]
+          for speaker in (87, 92, 26):
+              for number, text in enumerate(phrases):
+                  said = tts.generate(text, sid=speaker, speed=1.0)
+                  samples = np.asarray(said.samples, dtype=np.float32)
+                  at = np.arange(0, len(samples), said.sample_rate / 16000)
+                  pcm = np.interp(at, np.arange(len(samples)), samples)
+                  with wave.open(f"{out}/{speaker:02}-{number:02}.wav", "wb") as file:
+                      file.setnchannels(1)
+                      file.setsampwidth(2)
+                      file.setframerate(16000)
+                      file.writeframes((np.clip(pcm, -1, 1) * 32767).astype(np.int16).tobytes())
+          '@ | Set-Content "$dir\say.py"
+          $made = python "$dir\say.py" "$dir\$voice" "$dir\said" 2>&1
+          if ($LASTEXITCODE -ne 0) { throw "no recordings: $($made | Select-Object -Last 6 | Out-String)" }
+          $env:BEEKEEPER_BENCH_OWN_WORDS = '1'
+          $kroko = "$env:RUNNER_TEMP\bench\sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06"
+          Set-Location native
+          Get-ChildItem "$dir\said\*.wav" | Sort-Object Name | ForEach-Object FullName |
+            cargo run --release --quiet -p beekeeper-speech --example listen_bench -- $env:BEEKEEPER_SHERPA_LIB $kroko 2>&1 |
+            ForEach-Object { $cells = "$_" -split "`t"; if ($cells.Count -ge 9) { "{0}`t{1}`t{2}" -f $cells[6], $cells[7], (Split-Path $cells[8] -Leaf) } else { "$_" } } |
+            Tee-Object $report
+          exit $LASTEXITCODE
+
+      - if: always()
+        shell: bash
+        run: |
+          # A search that finds nothing must not end the report (bash runs with -e and pipefail).
+          set +e +o pipefail
+          mkdir -p native-result
+          {
+            echo "- ${{ runner.os }}: present=${{ steps.present.outputs.value }} pages=${{ steps.pages.outcome }} contract=${{ steps.contract.outcome }} clippy=${{ steps.clippy.outcome }} test=${{ steps.test.outcome }} build=${{ steps.build.outcome }} photo=${{ runner.os == 'macOS' && steps.photomac.outcome || steps.photo.outcome }} vosk=${{ steps.vosk.outcome }} sherpa=${{ steps.sherpa.outcome }} bundle=${{ steps.bundle.outcome }} notch=${{ steps.notch.outcome }} original=${{ steps.original.outcome }} installed=${{ steps.installed.outcome }} latency=${{ steps.latency.outcome }} listenbench=${{ steps.listenbench.outcome }}"
+            # The notch checklist rows that tests proved ("notch seen A1: ..."), in one line: the report is cut short.
+            seen=$(cat test.log notch-release.log 2>/dev/null | tr -d '\r' | grep -oE '^notch seen( [ABGT][0-9]+)+' | grep -oE '[ABGT][0-9]+' | sort -uV | tr '\n' ' ')
+            if [ -n "$seen" ]; then echo "    notch rows seen: $seen"; fi
+            # A spoken search's times (the owner's 0.5 s).
+            if [ -f native-result/search.txt ]; then tr -d '\r\000\377\376' < native-result/search.txt | sed 's/^/    /'; fi
+            # The Rust tests that failed, by name: the logs' own lines are cut from the report.
+            failed=$(cat test.log notch-release.log 2>/dev/null | tr -d '\r' | grep -E '^test [^ ]+ \.\.\. FAILED$|^thread .+ panicked at' | sed -E "s/^test ([^ ]+).*/\1/; s/^thread '([^']+)'.*/\1/" | sort -u | head -20 | tr '\n' ' ')
+            if [ -n "$failed" ]; then echo "    rust tests failed: $failed"; fi
+            cat test.log notch-release.log 2>/dev/null | tr -d '\r' | grep -E '^notch (FAILED|unseen)' | cut -c1-180 | sort -u | head -25 | sed 's/^/    /'
+            if [ -f notch-release.log ]; then cp notch-release.log native-result/notch-release.txt; grep -E '^test result|panicked| ms\)?$' notch-release.log | head -8 | tr -d '\r' | sed 's/^/    release: /'; fi
+            if [ -f native-result/installed.txt ]; then sed 's/^/    installed: /' native-result/installed.txt | tr -d '\r'; fi
+            if [ "${{ steps.installed.outcome }}" = failure ] && [ -f installed.log ]; then tail -12 installed.log | sed 's/^/    installed: /'; fi
+            if [ -f native-result/latency.txt ]; then sed 's/^/    /' native-result/latency.txt; fi
+            if [ -f native-result/bench.txt ]; then cut -f1-8 native-result/bench.txt | tr -d '\r' | sed 's/^/    /'; fi
+            # Indian-accented searches, names and questions: what was heard of each, and any taken with no second hearing.
+            if [ -f native-result/accents.txt ]; then tr -d '\r\000\377\376' < native-result/accents.txt | head -40 | sed 's/^/    accents: /'; fi
+            if [ -f native-result/webview.txt ]; then sed 's/^/    /' native-result/webview.txt | tr -d '\r\000\377\376'; fi
+            if [ -f latency.log ]; then grep '^latency:' latency.log | head -30 | sed 's/^/    /'; fi
+            if [ -f latency.log ]; then grep -v '^latency:' latency.log | tail -12 | sed 's/^/    /'; fi
+            if [ -f app.log ]; then grep -vE '^\s*$' app.log | head -20 | sed 's/^/    app: /'; fi
+            cat app.log installed.log 2>/dev/null | tr -d '\r' | grep -i 'notch' | head -8 | cut -c1-180 | sed 's/^/    app notch: /'
+            if [ "${{ steps.pages.outcome }}" = failure ]; then tail -20 pages.log | sed 's/^/    /'; fi
+            if [ "${{ steps.clippy.outcome }}" = failure ]; then grep -E -A8 '^(error|warning)' clippy.log | head -60 | sed 's/^/    /'; fi
+            if [ "${{ steps.test.outcome }}" = failure ]; then grep -E -B2 -A12 '^(error|failures:)|panicked' test.log | head -60 | sed 's/^/    /'; fi
+            if [ "${{ steps.test.outcome }}" != success ] && [ -f test.log ]; then grep -E 'has been running|Running (tests|unittests)' test.log | tail -6 | sed 's/^/    /'; tail -5 test.log | sed 's/^/    /'; fi
+            if [ "${{ steps.build.outcome }}" = failure ]; then grep -E -A8 '^error' build.log | head -60 | sed 's/^/    /'; fi
+            if [ "${{ steps.vosk.outcome }}" = failure ] && [ -f vosk.log ]; then tail -20 vosk.log | sed 's/^/    /'; fi
+            if [ "${{ steps.sherpa.outcome }}" = failure ] && [ -f sherpa.log ]; then tail -20 sherpa.log | sed 's/^/    /'; fi
+            if [ "${{ steps.bundle.outcome }}" = failure ] && [ -f bundle.log ]; then tail -20 bundle.log | sed 's/^/    /'; fi
+            if [ "${{ steps.test.outcome }}" = failure ] && [ -n "$BEEKEEPER_VOSK_LIB" ]; then ls -la "$(dirname "$BEEKEEPER_VOSK_LIB")" 2>&1 | sed 's/^/    /'; fi
+          } > "native-result/${{ runner.os }}.txt"
+
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ runner.os }}
+          path: native-result/
