@@ -549,6 +549,8 @@ Each ticked row ends with its proof (item 11): a check id in `notch.txt`, a unit
 - [ ] B10 · The resting pill can be seen over a dark maximised window, in screenshots too · owner: tools2
 - [ ] B11 · Settings opens in front of other windows and fits a screen 720 points high · owner: tools2
 - [ ] B12 · Notch settings survive an update (the settings keep their notch section) · owner: tools2
+- [ ] B16 · "Hey Jarvis", "Hey Bee" and "Wake up" wake him as "Hey Beekeeper" does, on by default; a bare "Bee" only with its own switch (off by default) · owner: tools2
+- [ ] B17 · The screen-edge glow is wavy like Gemini on a phone: soft blurred waves of colour, mostly blue with red, yellow and green, flowing all the time, reaching a little inwards, swelling with his voice and with the reply, fading out gently · owner: tools2
 
 ## Notes
 
