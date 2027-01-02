@@ -1,0 +1,21 @@
+The shortcut Alt+Win+A could not be had: HotKey already registered: HotKey { mods: Modifiers(ALT | SUPER), key: KeyA, id: 536936467 }
+The notch's keys: Another program uses Alt+Win+A. Choose other keys in Settings > Notch.
+The shortcut Alt+Win+A could not be had: HotKey already registered: HotKey { mods: Modifiers(ALT | SUPER), key: KeyA, id: 536936467 }
+The shortcut Alt+Win+A could not be had: HotKey already registered: HotKey { mods: Modifiers(ALT | SUPER), key: KeyA, id: 536936467 }
+The shortcut Alt+Win+A could not be had: HotKey already registered: HotKey { mods: Modifiers(ALT | SUPER), key: KeyA, id: 536936467 }
+Error removing system tray icon
+The shortcut Alt+Win+A could not be had: HotKey already registered: HotKey { mods: Modifiers(ALT | SUPER), key: KeyA, id: 536936467 }
+The shortcut Alt+Win+A could not be had: HotKey already registered: HotKey { mods: Modifiers(ALT | SUPER), key: KeyA, id: 536936467 }
+The shortcut Alt+Win+A could not be had: HotKey already registered: HotKey { mods: Modifiers(ALT | SUPER), key: KeyA, id: 536936467 }
+The shortcut Alt+Win+A could not be had: HotKey already registered: HotKey { mods: Modifiers(ALT | SUPER), key: KeyA, id: 536936467 }
+The shortcut Alt+Win+A could not be had: HotKey already registered: HotKey { mods: Modifiers(ALT | SUPER), key: KeyA, id: 536936467 }
+[0102/121743.455:ERROR:ui\gfx\win\window_impl.cc:172] Failed to unregister class Chrome_WidgetWin_0. Error = 1412
+The assistant shortcut could not be registered: HotKey already registered: HotKey { mods: Modifiers(CONTROL | SHIFT), key: Space, id: 34078782 }
+The dictation shortcut could not be registered: HotKey already registered: HotKey { mods: Modifiers(ALT | SHIFT), key: KeyD, id: 33619990 }
+The capture shortcut could not be registered: HotKey already registered: HotKey { mods: Modifiers(ALT | SHIFT), key: KeyS, id: 33620005 }
+The circle shortcut could not be registered: HotKey already registered: HotKey { mods: Modifiers(ALT | SHIFT), key: KeyC, id: 33619989 }
+The shortcut Alt+Win+A could not be had: HotKey already registered: HotKey { mods: Modifiers(ALT | SUPER), key: KeyA, id: 536936467 }
+The notch's keys: Another program uses Alt+Win+A. Choose other keys in Settings > Notch.
+[0102/121750.487:ERROR:ui\gfx\win\window_impl.cc:172] Failed to unregister class Chrome_WidgetWin_0. Error = 1412
+The shortcut Alt+Win+A could not be had: HotKey already registered: HotKey { mods: Modifiers(ALT | SUPER), key: KeyA, id: 536936467 }
+The notch's keys: Another program uses Alt+Win+A. Choose other keys in Settings > Notch.
