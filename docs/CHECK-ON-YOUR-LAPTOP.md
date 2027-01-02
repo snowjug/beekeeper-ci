@@ -35,3 +35,4 @@ line names its row in `native/NOTCH-PARITY.md`.
 - (G66) After playing a full screen game, look at the notch: there is no black box around it.
 - (B4) With a second screen at another scale, choose it in Settings, Notch: the notch sits at its top centre and clicks
   land where you see them.
+- (B18) Say "Hey Beekeeper": the glass round the screen appears at once and moves smoothly while you talk.
