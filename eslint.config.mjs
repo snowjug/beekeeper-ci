@@ -21,6 +21,8 @@ export default defineConfig([
     'resources/**',
     'playwright-report/**',
     'test-results/**',
+    // The Windows CI's own scripts, which it puts beside the code it tests.
+    '.ci/**',
     // The Rust app and its generator: checked by the native jobs of CI.
     'native/**',
   ]),
