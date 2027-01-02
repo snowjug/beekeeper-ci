@@ -50,7 +50,7 @@ pub use notes::{Note, NoteBook};
 pub use paste::Pasting;
 pub use platform::{
     Battery, Browser, Drive, ErrorKind, FetchError, FileId, MediaAction, MediaOutcome, MoveError,
-    Picture, Platform, PowerAction, SettingsPage, SystemError, SystemInfo, Volume,
+    NotchItem, Picture, Platform, PowerAction, SettingsPage, SystemError, SystemInfo, Volume,
 };
 pub use prepare::{prepare, to_prepare};
 pub use recording::{Saved, save_recording};
@@ -963,12 +963,17 @@ fn perform(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "screenshot" => screenshot::screenshot(slots, run),
         "circle-to-search" => screenshot::circle(slots, run),
         "notch-notifications" => notch::notifications(slots, run),
+        "notch-open-notification" => notch::open_notification(slots, run),
+        "notch-dismiss-notification" => notch::dismiss_notification(slots, run),
         "notch-clear-notifications" => notch::clear_notifications(run),
         "notch-restore-notifications" => notch::restore_notifications(run),
         "notch-shelf" => notch::shelf(run),
+        "notch-open-file" => notch::open_file(slots, run),
+        "notch-remove-file" => notch::remove_file(slots, run),
         "notch-clear-shelf" => notch::clear_shelf(run),
         "notch-restore-shelf" => notch::restore_shelf(run),
         "notch-agents" => notch::agents(run),
+        "notch-show-agent" => notch::show_agent(slots, run),
         "notch-answer-agent" => notch::answer_agent(slots, run),
         "window-control" => control::window_control(slots, run),
         "arrange-windows" => arrange::arrange(slots, run),

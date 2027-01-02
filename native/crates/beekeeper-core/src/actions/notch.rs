@@ -4,11 +4,127 @@
 use serde_json::{Value, json};
 
 use super::files::{code_span, shown};
-use super::{Outcome, Run, count};
+use super::{NotchItem, Outcome, Run, count};
 use crate::notch::agents::{Bubble, Choice, ChoiceKind, Question, State};
+use crate::notch::notifications::Notification;
 
 /// The most rows of one list.
 const ROWS: usize = 10;
+
+/// The row of a list (newest first) that was named by its place, from 1.
+fn row<'a, T>(rows: &'a [T], slots: &Value) -> Option<&'a T> {
+    let number = slots["number"].as_u64()?;
+    rows.get(usize::try_from(number.checked_sub(1)?).ok()?)
+}
+
+/// The notifications that were named: an app's (its newest, or all), or one by its place.
+fn named<'a>(items: &'a [Notification], slots: &Value) -> Vec<&'a Notification> {
+    let Some(app) = slots["app"].as_str() else {
+        return row(items, slots).into_iter().collect();
+    };
+    let theirs = items
+        .iter()
+        .filter(|item| item.app.to_lowercase().contains(app));
+    let most = if slots["all"] == true { usize::MAX } else { 1 };
+    theirs.take(most).collect()
+}
+
+pub(super) fn open_notification(slots: &Value, run: &Run) -> Outcome {
+    let mut id = None;
+    let read = run.platform.notch_notifications(&mut |center| {
+        id = named(center.items(), slots).first().map(|item| item.id);
+    });
+    if !read {
+        return off(run, "Notifications");
+    }
+    match id {
+        Some(id) => open(run, &NotchItem::Notification(id), "bell", "Notifications"),
+        None => missing(run, "bell", "That notification is not there"),
+    }
+}
+
+pub(super) fn dismiss_notification(slots: &Value, run: &Run) -> Outcome {
+    let mut dismissed = 0;
+    let read = run.platform.notch_notifications(&mut |center| {
+        let ids: Vec<u64> = named(center.items(), slots)
+            .iter()
+            .map(|item| item.id)
+            .collect();
+        for &id in &ids {
+            center.dismiss(id);
+        }
+        dismissed = ids.len() as u64;
+    });
+    if !read {
+        return off(run, "Notifications");
+    }
+    if dismissed == 0 {
+        return missing(run, "bell", "That notification is not there");
+    }
+    let title = format!("Dismissed {}", count(dismissed, "notification"));
+    let detail = Some("From the notch only; Windows keeps them.");
+    let card = run.status("success", "trash", &title, detail);
+    run.reply(card, format!("{title}."), 4000)
+}
+
+pub(super) fn open_file(slots: &Value, run: &Run) -> Outcome {
+    let Some(shelf) = run.platform.notch_shelf() else {
+        return off(run, "The shelf");
+    };
+    match row(&shelf.items(), slots) {
+        Some(item) => open(run, &NotchItem::Shelf(item.id), "copy", "The shelf"),
+        None => missing(run, "copy", "That file is not on the shelf"),
+    }
+}
+
+pub(super) fn remove_file(slots: &Value, run: &Run) -> Outcome {
+    let Some(shelf) = run.platform.notch_shelf() else {
+        return off(run, "The shelf");
+    };
+    let Some(id) = row(&shelf.items(), slots).map(|item| item.id) else {
+        return missing(run, "copy", "That file is not on the shelf");
+    };
+    shelf.remove(id);
+    let detail = Some("The file itself is untouched.");
+    let card = run.status("success", "trash", "Removed from the shelf", detail);
+    run.reply(card, "Removed from the shelf.", 4000)
+}
+
+/// The window of the agent that waits for you, or else of the first one (`who`, when one is named).
+pub(super) fn show_agent(slots: &Value, run: &Run) -> Outcome {
+    let Some(bubbles) = run.platform.notch_agents() else {
+        return off(run, "AI agents");
+    };
+    let who = slots["who"].as_str().unwrap_or_default();
+    let theirs = |bubble: &&Bubble| who.is_empty() || bubble.logo == who;
+    let waiting = bubbles
+        .iter()
+        .filter(theirs)
+        .find(|bubble| bubble.state == State::Waiting);
+    match waiting.or_else(|| bubbles.iter().find(theirs)) {
+        Some(bubble) => open(
+            run,
+            &NotchItem::Agent(bubble.id.clone()),
+            "info",
+            "AI agents",
+        ),
+        None => missing(run, "info", "That agent is not running"),
+    }
+}
+
+/// As a click on the glass, which asks first where a click there would.
+fn open(run: &Run, item: &NotchItem, icon: &str, part: &str) -> Outcome {
+    if !run.platform.notch_open(item) {
+        return off(run, part);
+    }
+    let card = run.status("success", icon, "Opening it", None);
+    run.reply(card, "Opening it.", 3000)
+}
+
+fn missing(run: &Run, icon: &str, title: &str) -> Outcome {
+    let card = run.status("neutral", icon, title, None);
+    run.reply(card, format!("{title}."), 5000)
+}
 
 pub(super) fn notifications(slots: &Value, run: &Run) -> Outcome {
     let new_only = slots["newOnly"] == true;
