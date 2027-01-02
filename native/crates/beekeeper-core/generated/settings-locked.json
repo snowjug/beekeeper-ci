@@ -193,7 +193,9 @@
     "bubbleTimer": true,
     "bubbleNotifications": true,
     "bubbleShelf": true,
+    "bubbleAgents": true,
     "bubbleFinished": true,
+    "pageAgents": true,
     "customShow": "",
     "performance": "auto",
     "copyText": true,
@@ -220,7 +222,7 @@
     "keyCopyText": "off",
     "keyMicrophone": "off",
     "keyAgents": "off",
-    "keyFullScreen": true,
+    "keyFullScreen": "ctrl",
     "picks": [
       "gpu",
       "cpu",

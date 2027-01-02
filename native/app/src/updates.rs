@@ -78,6 +78,9 @@ impl Updates {
 
 fn tell(app: &AppHandle, inner: &mut Inner, state: Value) {
     inner.state = state;
+    // On the main thread, later: the menu would wait for it, and it may wait for this lock.
+    let state = inner.state.clone();
+    shell::on_main(app, move |app| shell::update_offered(app, &state));
     for page in [SETTINGS, ASSISTANT] {
         if app.get_webview_window(page).is_some() {
             shell::send(app, page, "updates:state", inner.state.clone());

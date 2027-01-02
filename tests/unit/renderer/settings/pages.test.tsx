@@ -1,12 +1,12 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PrivacySection } from '@renderer/settings/sections/PrivacySection';
 import { AboutSection } from '@renderer/settings/sections/AboutSection';
 import { CircleSection } from '@renderer/settings/sections/CircleSection';
 import { UpdatesSection } from '@renderer/settings/sections/UpdatesSection';
-import { ISSUES_URL, RELEASES_URL, REPO_URL } from '@renderer/settings/lib/links';
+import { ISSUES_URL, PRIVACY_URL, RELEASES_URL, REPO_URL } from '@renderer/settings/lib/links';
 import { THIRD_PARTY_NOTICES } from '@renderer/settings/sections/about/notices';
 import {
   clearToasts,
@@ -18,7 +18,10 @@ import {
   type StartOptions,
 } from './support';
 
-afterEach(clearToasts);
+afterEach(() => {
+  vi.unstubAllEnvs();
+  clearToasts();
+});
 
 async function mount(ui: ReactElement, options: StartOptions = {}) {
   const h = await startController(options);
@@ -586,6 +589,22 @@ describe('About section', () => {
     expect(
       within(licences).getByText(/names and logos of AI agents belong to their owners/),
     ).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says that the data stays here and which sites it goes online to', async () => {
+    const user = userEvent.setup();
+    vi.stubEnv('VITE_NATIVE', '1');
+    const { h } = await mount(<AboutSection />, {
+      info: makeInfo({ platform: 'win32' }),
+      handlers: { 'app:openExternal': () => true },
+    });
+    const privacy = within(screen.getByRole('group', { name: 'Privacy' }));
+    expect(privacy.getByText(/No account and no telemetry/)).toHaveTextContent(
+      /open-meteo\.com.*lrclib\.net.*github\.com/,
+    );
+    await user.click(privacy.getByRole('button', { name: 'Read more' }));
+    expect(h.inputsOf('app:openExternal')).toEqual([{ url: PRIVACY_URL }]);
     h.stop();
   });
 

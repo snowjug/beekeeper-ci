@@ -45,7 +45,9 @@ mod windows {
 
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
     use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
-    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteKeyValueW};
+    use windows_sys::Win32::System::Registry::{
+        HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW,
+    };
 
     /// Whether a matching program runs.
     pub fn running(matches: impl Fn(&Path) -> bool) -> bool {
@@ -66,9 +68,46 @@ mod windows {
         remove_login("com.atharv.beekeeper");
     }
 
+    /// Whether the start at sign-in that goes by `name` is registered for this user but switched off in Windows' own
+    /// list (Task Manager, Settings > Apps > Startup), which keeps the time it was switched off in its last 8 bytes.
+    pub fn login_turned_off(name: &str) -> bool {
+        let value = wide(name);
+        let key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+        let approved =
+            wide("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run");
+        let mut state = [0u8; 12];
+        let mut length = state.len() as u32;
+        // SAFETY: names that end with a 0; the data and its length, which is the room there is.
+        let found = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            ) == ERROR_SUCCESS
+                && RegGetValueW(
+                    HKEY_CURRENT_USER,
+                    approved.as_ptr(),
+                    value.as_ptr(),
+                    RRF_RT_REG_BINARY,
+                    std::ptr::null_mut(),
+                    state.as_mut_ptr().cast(),
+                    &mut length,
+                ) == ERROR_SUCCESS
+        };
+        let length = length as usize;
+        found && length >= 8 && state[length - 8..length].iter().any(|&byte| byte != 0)
+    }
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain([0]).collect()
+    }
+
     /// The start at sign-in that goes by `name`, if there is one.
     fn remove_login(name: &str) {
-        let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
         let key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
         let value = wide(name);
         // SAFETY: two strings that end with a 0; a value that is not there is no harm.
@@ -80,6 +119,7 @@ mod windows {
 
     #[cfg(test)]
     mod tests {
+        use std::io::Write as _;
         use std::process::Command;
 
         /// Only on a CI machine (`GITHUB_ACTIONS`): it writes to the user's list of programs that start at sign-in.
@@ -100,8 +140,53 @@ mod windows {
             assert!(!reg(&["query", RUN, "/v", &name]));
             super::remove_login(&name);
         }
+
+        /// Only on a CI machine (`GITHUB_ACTIONS`): it writes to the user's list of programs that start at sign-in.
+        #[test]
+        fn a_start_switched_off_in_windows_is_told_from_one_that_is_on() {
+            if std::env::var_os("GITHUB_ACTIONS").is_none() {
+                eprintln!("Only on a CI machine: it writes to the start at sign-in list.");
+                return;
+            }
+            const RUN: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+            const APPROVED: &str =
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+            let name = format!("beekeeper-test-off-{}", std::process::id());
+            let reg = |args: &[&str]| {
+                let done = Command::new("reg").args(args).output().unwrap();
+                done.status.success()
+            };
+            let approval = |bytes: &str| {
+                let args = [
+                    "add",
+                    APPROVED,
+                    "/v",
+                    &name,
+                    "/t",
+                    "REG_BINARY",
+                    "/d",
+                    bytes,
+                    "/f",
+                ];
+                assert!(reg(&args));
+            };
+            // Switched off, as Task Manager writes it: 03 and the time.
+            approval("030000009a1b2c3d4e5fd801");
+            assert!(!super::login_turned_off(&name), "not registered");
+            assert!(reg(&["add", RUN, "/v", &name, "/d", "x.exe", "/f"]));
+            assert!(super::login_turned_off(&name));
+            approval("020000000000000000000000");
+            assert!(!super::login_turned_off(&name));
+            assert!(reg(&["delete", APPROVED, "/v", &name, "/f"]));
+            assert!(!super::login_turned_off(&name));
+            super::remove_login(&name);
+            let _ = writeln!(
+                std::io::stderr(),
+                "notch seen A149: a start switched off in Task Manager is told from one that is on"
+            );
+        }
     }
 }
 
 #[cfg(windows)]
-pub use windows::{remove_electron_login, running};
+pub use windows::{login_turned_off, remove_electron_login, running};

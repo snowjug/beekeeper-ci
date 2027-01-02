@@ -337,13 +337,14 @@ describe('parseStoredSettings', () => {
     expect(restored.capture).toEqual({ ...DEFAULT_SETTINGS.capture, autoSave: false });
   });
 
-  it('keeps off what the notch would read or keep by itself in a section that it has to reset', () => {
+  it('reads the notch’s values one by one, so that a bad one opens nothing and resets nothing else', () => {
     const restored = parseStoredSettings({
       notch: {
         enabled: false,
         notifications: false,
         clipboard: false,
         shelf: false,
+        agents: 'yes',
         pillScale: 500,
       },
     });
@@ -352,6 +353,8 @@ describe('parseStoredSettings', () => {
       enabled: false,
       notifications: false,
       clipboard: false,
+      shelf: false,
+      pillScale: 150,
     });
   });
 

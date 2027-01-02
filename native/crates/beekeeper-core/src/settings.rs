@@ -73,6 +73,7 @@ pub fn read_stored(raw: Option<&Value>) -> Value {
     recover_items(&mut record, "ai", "customBees");
     recover_items(&mut record, "tools", "downloadRules");
     recover_accent(&mut record);
+    recover_notch(&mut record);
     let sections = SCHEMA["properties"].as_object().expect("the sections");
     let read = sections.iter().map(|(name, schema)| {
         let written = record.get(name);
@@ -338,6 +339,46 @@ fn recover_folder(record: &mut Map<String, Value>) {
     }
 }
 
+/// The notch's values are read one by one, as LiquidNotch reads its own (`recoveredNotch`): one that is not understood
+/// takes its default alone, and a size or a temperature out of range is brought into it.
+fn recover_notch(record: &mut Map<String, Value>) {
+    let Some(Value::Object(notch)) = record.get_mut("notch") else {
+        return;
+    };
+    notch.retain(|key, value| {
+        brought_into_range(key, value);
+        let schema = field("notch", key);
+        !schema.is_null() && fits(schema, value)
+    });
+}
+
+fn brought_into_range(key: &str, value: &mut Value) {
+    if key == "picks"
+        && let Value::Array(picks) = value
+    {
+        let schema = field("notch", "picks");
+        let mut seen = Vec::new();
+        picks.retain(|pick| {
+            let kept = fits(&schema["items"], pick) && !seen.contains(pick);
+            seen.push(pick.clone());
+            kept
+        });
+        picks.truncate(schema["maxItems"].as_u64().unwrap_or_default() as usize);
+        return;
+    }
+    let Some(number) = value.as_f64() else {
+        return;
+    };
+    let (low, high) = match key {
+        "pillScale" | "panelScale" => (80.0, 150.0),
+        "gpuAlarm" | "cpuAlarm" if number > 0.0 => (60.0, 100.0),
+        "gpuAlarm" | "cpuAlarm" => (0.0, 0.0),
+        _ => return,
+    };
+    // `as i64` after rounding: the schema takes whole numbers alone.
+    *value = json!(number.round().clamp(low, high) as i64);
+}
+
 /// `#rrggbb` from a colour of three or six hex digits, with or without `#` (`normalizeHex`).
 fn normalize_hex(text: &str) -> Option<String> {
     let text = js_trim(text);
@@ -392,11 +433,6 @@ fn with_restrictions(section: &str, written: Option<&Value>) -> Value {
         "dictation" => &[("enabled", json!(false))],
         "capture" => &[("autoSave", json!(false))],
         "privacy" => &[("saveHistory", json!(false))],
-        "notch" => &[
-            ("enabled", json!(false)),
-            ("notifications", json!(false)),
-            ("clipboard", json!(false)),
-        ],
         "ai" => &[
             ("localOnly", json!(true)),
             ("guardianReviewRequired", json!(true)),

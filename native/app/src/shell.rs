@@ -24,7 +24,7 @@ use beekeeper_core::login::{self, LoginItem};
 use beekeeper_core::notch::clipboard::{Clips, Keeping};
 use beekeeper_core::security::own_page;
 use beekeeper_core::studio::capture_folder;
-use beekeeper_core::{commands, ipc, settings};
+use beekeeper_core::{commands, ipc, settings, update};
 use beekeeper_platform::SystemPlatform;
 use beekeeper_platform::documents::SettingsFile;
 use beekeeper_platform::keys::KeyStore;
@@ -32,7 +32,7 @@ use beekeeper_platform::seal;
 use beekeeper_platform::takeover;
 use chrono::Utc;
 use serde_json::{Value, json};
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::NewWindowResponse;
 use tauri::{
@@ -989,10 +989,13 @@ fn unregister_shortcuts(app: &AppHandle, settings: &Value) {
     }
 }
 
-/// The tray's switches, kept in step with the settings.
+/// The tray's switches, kept in step with the settings, and its update item.
 struct TraySwitches {
     wake: CheckMenuItem<Wry>,
     login: CheckMenuItem<Wry>,
+    /// "Keep notch open", while the glass shows.
+    keep: Option<CheckMenuItem<Wry>>,
+    updates: MenuItem<Wry>,
 }
 
 fn wake_word_on(settings: &Value) -> bool {
@@ -1007,14 +1010,55 @@ fn show_switches(app: &AppHandle, settings: &Value) {
     let Some(switches) = app.try_state::<TraySwitches>() else {
         return;
     };
+    let keep = switches.keep.as_ref();
+    let keep = keep.map(|keep| (keep, settings["notch"]["pinned"] == true));
     for (switch, on) in [
         (&switches.wake, wake_word_on(settings)),
         (&switches.login, starts_at_login(settings)),
-    ] {
+    ]
+    .into_iter()
+    .chain(keep)
+    {
         if let Err(error) = switch.set_checked(on) {
             eprintln!("The tray could not show a setting: {error}");
         }
     }
+}
+
+/// The tray's update item names the version that waits, as LiquidNotch's menu does.
+pub fn update_offered(app: &AppHandle, state: &Value) {
+    if let Some(switches) = app.try_state::<TraySwitches>()
+        && let Err(error) = switches.updates.set_text(update::menu_label(state))
+    {
+        eprintln!("The tray could not name the update: {error}");
+    }
+}
+
+/// "Keep notch open", as the notch's own pin: saved, brought out and said.
+fn keep_notch_open(app: &AppHandle) {
+    let Some(on) = app
+        .try_state::<TraySwitches>()
+        .and_then(|switches| switches.keep.as_ref()?.is_checked().ok())
+    else {
+        return;
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let patch = json!({ "notch": { "pinned": on } });
+        if let Err(why) = change_settings(&app, ASSISTANT, &patch) {
+            desk::notify(&app, "Beekeeper", &why);
+        }
+        // Queued after the change is applied.
+        on_main(&app, |app| {
+            let settings = app.state::<Shell>().settings();
+            show_switches(app, &settings);
+            let on = settings["notch"]["pinned"] == true;
+            if on {
+                notch::show_again(app);
+            }
+            notch::say(app, if on { "Kept open" } else { "Closes by itself" });
+        });
+    });
 }
 
 /// The menu has ticked or cleared the box already: the choice is written as the settings window writes it.
@@ -1083,6 +1127,24 @@ impl LoginItem for SignIn<'_> {
         let done = if on { entry.enable() } else { entry.disable() };
         done.map_err(|error| error.to_string())
     }
+
+    fn turned_off_in_windows(&self) -> bool {
+        takeover::login_turned_off(crate::LOGIN_NAME)
+    }
+}
+
+/// A start at sign-in that was switched off in Windows' own list stays off, and the setting says so: true when it was.
+/// A debug build registers nothing.
+pub fn sync_login(app: &AppHandle) -> bool {
+    let settings = app.state::<Shell>().settings();
+    if cfg!(debug_assertions) || !login::turned_off(&settings, &SignIn(app)) {
+        return false;
+    }
+    let patch = json!({ "general": { "startWithWindows": false } });
+    if let Err(why) = change_settings(app, SETTINGS, &patch) {
+        eprintln!("Start at sign-in couldn't be shown as off: {why}");
+    }
+    true
 }
 
 /// The start at sign-in follows the setting. A debug build registers nothing: it would replace the installed app's.
@@ -1262,29 +1324,59 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         None::<&str>,
     )?;
     let newer = MenuItem::with_id(app, "updates", "Check for updates", true, None::<&str>)?;
+    let restart = MenuItem::with_id(app, "restart", "Restart Beekeeper", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(
-        app,
-        &[
-            &open,
-            &search,
-            &screenshot,
-            &dictate,
-            &PredefinedMenuItem::separator(app)?,
-            &notes,
-            &timers,
-            &wake,
-            &settings_item,
-            &tour,
-            &at_login,
-            &newer,
-            &PredefinedMenuItem::separator(app)?,
-            &quit,
-        ],
-    )?;
+    // The notch's own items, as in LiquidNotch's menu; its "Hide" is in the notch's right-click menu.
+    let notch_items = if notch::shown() {
+        let show = MenuItem::with_id(app, "notch-show", "Show notch", true, None::<&str>)?;
+        let keep = CheckMenuItem::with_id(
+            app,
+            "notch-keep",
+            "Keep notch open",
+            true,
+            settings["notch"]["pinned"] == true,
+            None::<&str>,
+        )?;
+        Some((show, keep, PredefinedMenuItem::separator(app)?))
+    } else {
+        None
+    };
+    let separators = [
+        PredefinedMenuItem::separator(app)?,
+        PredefinedMenuItem::separator(app)?,
+    ];
+    let mut items: Vec<&dyn IsMenuItem<Wry>> = vec![
+        &open,
+        &search,
+        &screenshot,
+        &dictate,
+        &separators[0],
+        &notes,
+        &timers,
+        &wake,
+        &settings_item,
+        &tour,
+        &at_login,
+        &newer,
+        &separators[1],
+    ];
+    if let Some((show, keep, after)) = &notch_items {
+        items.extend([
+            show as &dyn IsMenuItem<Wry>,
+            keep as &dyn IsMenuItem<Wry>,
+            after as &dyn IsMenuItem<Wry>,
+        ]);
+    }
+    items.extend([
+        &restart as &dyn IsMenuItem<Wry>,
+        &quit as &dyn IsMenuItem<Wry>,
+    ]);
+    let menu = Menu::with_items(app, &items)?;
     app.manage(TraySwitches {
         wake,
         login: at_login,
+        keep: notch_items.as_ref().map(|(_, keep, _)| keep.clone()),
+        updates: newer,
     });
     let mut tray = TrayIconBuilder::new()
         .tooltip("Beekeeper")
@@ -1307,6 +1399,9 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
                 let login = &app.state::<TraySwitches>().login;
                 switch_setting(app, login, "general", "startWithWindows");
             }
+            "notch-show" => notch::show_again(app),
+            "notch-keep" => keep_notch_open(app),
+            "restart" => desk::restart(app),
             "quit" => desk::quit(app),
             _ => {}
         })
@@ -1317,6 +1412,8 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = event
             {
+                // Also brings back a notch hidden from its menu, as LiquidNotch's tray does.
+                notch::show_again(tray.app_handle());
                 toggle(tray.app_handle(), "tray");
             }
         });
@@ -1583,7 +1680,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         tell_taken(app);
     }
     create_tray(app)?;
-    follow_login(app, &app.state::<Shell>().settings());
+    if !sync_login(app) {
+        follow_login(app, &app.state::<Shell>().settings());
+    }
     take_over(app);
     desk::run_clock(app.clone(), wake_clock);
     focus_mode::run(app.clone());

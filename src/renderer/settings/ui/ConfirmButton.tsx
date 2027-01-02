@@ -10,6 +10,8 @@ export interface ConfirmButtonProps {
   confirmLabel: string;
   icon?: IconName;
   disabled?: boolean;
+  /** How long it stays armed without a second press. */
+  disarmAfterMs?: number;
   /** Runs after the second press. It must report its own failures. */
   onConfirm: () => Promise<void>;
 }
@@ -25,6 +27,7 @@ export function ConfirmButton({
   confirmLabel,
   icon,
   disabled = false,
+  disarmAfterMs = DISARM_AFTER_MS,
   onConfirm,
 }: ConfirmButtonProps) {
   const [phase, setPhase] = useState<Phase>('idle');
@@ -39,9 +42,9 @@ export function ConfirmButton({
 
   useEffect(() => {
     if (phase !== 'armed') return undefined;
-    const timer = window.setTimeout(() => setPhase('idle'), DISARM_AFTER_MS);
+    const timer = window.setTimeout(() => setPhase('idle'), disarmAfterMs);
     return () => window.clearTimeout(timer);
-  }, [phase]);
+  }, [phase, disarmAfterMs]);
 
   const press = async (): Promise<void> => {
     if (phase === 'idle') {
