@@ -393,10 +393,11 @@ mod job_tests {
         };
         if role != "server" {
             let program = std::env::var_os(PROGRAM).unwrap();
-            let child = stand_in(Path::new(&program), "server");
+            let mut child = stand_in(Path::new(&program), "server");
             let _job = (role == "job").then(|| super::job::Job::holding(&child).unwrap());
             println!("pid:{}", child.id());
             sleep(Duration::from_secs(60));
+            let _ = child.wait();
         } else {
             sleep(Duration::from_secs(60));
         }
