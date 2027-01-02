@@ -336,7 +336,7 @@ unit and pixel tests and the pictures `notch-*.png`.
 - [x] G5 · Only rows down to shape bottom+34 DIP are shaded (scissor), copied and marked dirty (the max of this and last frame's rows) · `src/gpu.rs:306`
 - [x] G6 · Input window takes the TARGET shape, not the animating one: pad 10 DIP open, 1 closed, plus bubbles when closed; region square on top, rounded below (min(h,60s)) · `src/renderer.rs:747`
 - [x] G7 · Input window moves only when that rect changes (SetWindowRgn, SetWindowPos topmost); both windows are re-put topmost every 180 ms · `src/main.rs:1004`
-- [ ] G8 · Never takes focus; keyboard only while typing in the timer field (then gives it back) or when summoned over a game; Alt+F4 (WM_CLOSE) ignored · `src/main.rs:2355`
+- [x] G8 · Never takes focus; keyboard only while typing in the timer field (then gives it back) or when summoned over a game; Alt+F4 (WM_CLOSE) ignored · `src/main.rs:2355`
 - [x] G9 · Hit zones are rebuilt by each drawn frame, last pushed wins; rectangles, except the timer ring = outer 26 DIP annulus only · `src/renderer.rs:24`
 - [x] G10 · Per-Monitor-V2 DPI; render DPI = max(monitor DPI,96) x max(pill%,panel%)/100; textures and caches rebuilt when it changes · `src/renderer.rs:163`
 - [x] G11 · Mouse px map back through the zoom about the top centre (input area uses the target state's zoom), so hits match at every size · `src/renderer.rs:234`
