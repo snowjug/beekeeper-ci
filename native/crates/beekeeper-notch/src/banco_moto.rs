@@ -370,14 +370,15 @@ fn alert_gestures(s: &mut Studio) {
 
     // At 0.362 and 0.466 s the shake leans one way and then the other. The pop still settles a hair, which only scales
     // the glyph, so how far it turned is read rather than how many pixels changed; the area leaves the lens's rim out.
-    let shake = |s: &mut Studio, tipo: Tipo| {
-        let (a, b) = (alert(s, tipo, 0.362), alert(s, tipo, 0.466));
+    let shake = |s: &mut Studio, tipo: Tipo, times: [f32; 2]| {
+        let [a, b] = times.map(|t| alert(s, tipo, t));
         let (x, y) = alert_icon(&b.p, tipo);
         let half = if tipo.breve() { 7.5 } else { 12.0 };
         let glyph = |a: &Shot| ink(&a.p, around((x, y), half));
         turn(&glyph(&a), &glyph(&b), (x, y)).abs()
     };
-    let steady = [Tipo::MicAcceso, Tipo::InCarica, Tipo::Aggiornato].map(|t| shake(s, t));
+    let lean = [0.362, 0.466];
+    let steady = [Tipo::MicAcceso, Tipo::InCarica, Tipo::Aggiornato].map(|t| shake(s, t, lean));
     let shaking = [
         Tipo::MicSpento,
         Tipo::Controller,
@@ -386,12 +387,17 @@ fn alert_gestures(s: &mut Studio) {
         Tipo::Quota,
         Tipo::Scarica,
         Tipo::Partita,
+        Tipo::Allarme,
     ]
-    .map(|t| shake(s, t));
+    .map(|t| shake(s, t, lean));
+    // The padlock shakes while shut, before it opens at 0.42 s
+    let unlock = shake(s, Tipo::Sblocco, [0.152, 0.257]);
     s.check(
         "G96 A47",
-        format!("refusals and warnings shake: turned {shaking:?} rad, the others {steady:?}"),
-        shaking.iter().all(|&a| a >= 0.06) && steady.iter().all(|&a| a <= 0.04),
+        format!(
+            "refusals and warnings shake: turned {shaking:?} rad and the padlock {unlock}, the others {steady:?}"
+        ),
+        shaking.iter().all(|&a| a >= 0.06) && unlock >= 0.06 && steady.iter().all(|&a| a <= 0.04),
     );
 
     let height = |s: &mut Studio, tipo: Tipo, t: f32| {
