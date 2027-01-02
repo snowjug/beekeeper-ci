@@ -654,7 +654,7 @@ fn tray(report: &mut Report, notch: &Notch, pid: u32, settings: &Path) -> Option
     let offered = [
         "Settings",
         "Check for updates",
-        "Show notch",
+        "Hide notch",
         "Keep notch open",
         "Restart Beekeeper",
         "Quit",
@@ -673,11 +673,23 @@ fn tray(report: &mut Report, notch: &Notch, pid: u32, settings: &Path) -> Option
     report.check("A144", offered, &format!("the tray menu offers {words:?}"));
 
     if hide(notch) {
-        tray.choose("Show notch");
+        // The entry follows what was hidden from the notch's own menu.
+        let chosen = until(Duration::from_secs(5), || tray.choose("Show notch"));
         report.check(
             "A144",
-            until(Duration::from_secs(5), || visible(notch.input)),
+            chosen && until(Duration::from_secs(5), || visible(notch.input)),
             "the tray's Show notch brings back a hidden notch",
+        );
+        pause(1000);
+    }
+    if until(Duration::from_secs(5), || tray.choose("Hide notch")) {
+        let gone = until(Duration::from_secs(5), || !visible(notch.input));
+        let back = until(Duration::from_secs(5), || tray.choose("Show notch"))
+            && until(Duration::from_secs(5), || visible(notch.input));
+        report.check(
+            "A146",
+            gone && back,
+            "the tray's Hide notch hides it, and its Show notch brings it back",
         );
         pause(1000);
     }

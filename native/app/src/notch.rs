@@ -124,6 +124,23 @@ mod glass {
         GLASS.get().is_some()
     }
 
+    /// The tray's one "Show notch" or "Hide notch" entry, as LiquidNotch's.
+    pub fn show_or_hide() {
+        let Some(notch) = GLASS.get() else { return };
+        if notch.hidden() {
+            notch.show();
+        } else {
+            notch.hide();
+        }
+    }
+
+    /// A newer version: the notch's menu offers it and the panel's gear gets a dot.
+    pub fn update(version: Option<String>) {
+        if let Some(notch) = GLASS.get() {
+            notch.update(version);
+        }
+    }
+
     /// Brings back a notch that its menu hid (LiquidNotch's "Show"): opening it unhides it, and it closes again unless
     /// it is kept open.
     pub fn show_again(app: &AppHandle) {
@@ -208,6 +225,8 @@ mod glass {
                 });
             }
             view::Event::Broken => uncloak(app),
+            view::Event::Hidden(hidden) => shell::notch_hidden(app, hidden),
+            view::Event::Update => shell::check_for_updates(app),
             view::Event::Restart => desk::restart(app),
             view::Event::Quit => desk::quit(app),
             view::Event::Alert(id) if notch_panel::clicked(app, id) => {}
@@ -433,6 +452,22 @@ pub fn show_again(app: &AppHandle) {
 
 #[cfg(not(windows))]
 pub fn show_again(_: &AppHandle) {}
+
+#[cfg(windows)]
+pub fn show_or_hide() {
+    glass::show_or_hide();
+}
+
+#[cfg(not(windows))]
+pub fn show_or_hide() {}
+
+#[cfg(windows)]
+pub fn update(version: Option<String>) {
+    glass::update(version);
+}
+
+#[cfg(not(windows))]
+pub fn update(_: Option<String>) {}
 
 #[cfg(windows)]
 pub fn escape() {

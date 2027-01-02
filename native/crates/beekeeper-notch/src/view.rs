@@ -643,6 +643,8 @@ pub enum Event {
     Update,
     /// "Quit" in the right-click menu.
     Quit,
+    /// He hid the glass (its menu or `Notch::hide`), or it came back, for a "Show" or "Hide" entry.
+    Hidden(bool),
 }
 
 #[cfg(test)]

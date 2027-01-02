@@ -989,12 +989,14 @@ fn unregister_shortcuts(app: &AppHandle, settings: &Value) {
     }
 }
 
-/// The tray's switches, kept in step with the settings, and its update item.
+/// The tray's switches, kept in step with the settings, its update item and the notch's Show or Hide.
 struct TraySwitches {
     wake: CheckMenuItem<Wry>,
     login: CheckMenuItem<Wry>,
     /// "Keep notch open", while the glass shows.
     keep: Option<CheckMenuItem<Wry>>,
+    /// "Show notch" or "Hide notch", while the glass shows.
+    show: Option<MenuItem<Wry>>,
     updates: MenuItem<Wry>,
 }
 
@@ -1025,13 +1027,27 @@ fn show_switches(app: &AppHandle, settings: &Value) {
     }
 }
 
-/// The tray's update item names the version that waits, as LiquidNotch's menu does.
+/// The tray's update item names the version that waits, as LiquidNotch's menu does; so do the notch's menu and gear.
 pub fn update_offered(app: &AppHandle, state: &Value) {
+    notch::update(update::offered(state).map(str::to_owned));
     if let Some(switches) = app.try_state::<TraySwitches>()
         && let Err(error) = switches.updates.set_text(update::menu_label(state))
     {
         eprintln!("The tray could not name the update: {error}");
     }
+}
+
+/// The tray's notch item says what a click would do, as LiquidNotch's menu does.
+pub fn notch_hidden(app: &AppHandle, hidden: bool) {
+    on_main(app, move |app| {
+        let words = if hidden { "Show notch" } else { "Hide notch" };
+        if let Some(switches) = app.try_state::<TraySwitches>()
+            && let Some(show) = &switches.show
+            && let Err(error) = show.set_text(words)
+        {
+            eprintln!("The tray could not name the notch's item: {error}");
+        }
+    });
 }
 
 /// "Keep notch open", as the notch's own pin: saved, brought out and said.
@@ -1283,7 +1299,7 @@ fn open_tour(app: &AppHandle) {
 }
 
 /// Settings > Updates, which shows where a look for a newer version stands.
-fn check_for_updates(app: &AppHandle) {
+pub(crate) fn check_for_updates(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(error) = preferences::open(&app, Some("updates")) {
@@ -1326,9 +1342,9 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let newer = MenuItem::with_id(app, "updates", "Check for updates", true, None::<&str>)?;
     let restart = MenuItem::with_id(app, "restart", "Restart Beekeeper", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    // The notch's own items, as in LiquidNotch's menu; its "Hide" is in the notch's right-click menu.
+    // The notch's own items, as in LiquidNotch's menu.
     let notch_items = if notch::shown() {
-        let show = MenuItem::with_id(app, "notch-show", "Show notch", true, None::<&str>)?;
+        let show = MenuItem::with_id(app, "notch-show", "Hide notch", true, None::<&str>)?;
         let keep = CheckMenuItem::with_id(
             app,
             "notch-keep",
@@ -1376,6 +1392,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         wake,
         login: at_login,
         keep: notch_items.as_ref().map(|(_, keep, _)| keep.clone()),
+        show: notch_items.as_ref().map(|(show, ..)| show.clone()),
         updates: newer,
     });
     let mut tray = TrayIconBuilder::new()
@@ -1399,7 +1416,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
                 let login = &app.state::<TraySwitches>().login;
                 switch_setting(app, login, "general", "startWithWindows");
             }
-            "notch-show" => notch::show_again(app),
+            "notch-show" => notch::show_or_hide(),
             "notch-keep" => keep_notch_open(app),
             "restart" => desk::restart(app),
             "quit" => desk::quit(app),

@@ -114,13 +114,19 @@ pub fn install(
     }
 }
 
+/// The newer version that comes or waits, for the tray and the notch to name.
+pub fn offered(state: &Value) -> Option<&str> {
+    match state["status"].as_str() {
+        Some("available" | "downloading" | "ready") => state["version"].as_str(),
+        _ => None,
+    }
+}
+
 /// What the tray's update item says: the version that waits, as LiquidNotch's "Update to X…", or the way to look.
 pub fn menu_label(state: &Value) -> String {
-    match (state["status"].as_str(), state["version"].as_str()) {
-        (Some("available" | "downloading" | "ready"), Some(version)) => {
-            format!("Update to {version}…")
-        }
-        _ => "Check for updates".to_string(),
+    match offered(state) {
+        Some(version) => format!("Update to {version}…"),
+        None => "Check for updates".to_string(),
     }
 }
 
