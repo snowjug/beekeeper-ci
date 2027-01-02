@@ -2,13 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AppearanceSection } from '@renderer/settings/sections/AppearanceSection';
-import {
-  clearToasts,
-  makeInfo,
-  makeView,
-  renderWithController,
-  startController,
-} from './support';
+import { clearToasts, makeInfo, makeView, renderWithController, startController } from './support';
 
 afterEach(clearToasts);
 
