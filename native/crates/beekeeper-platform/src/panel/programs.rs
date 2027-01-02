@@ -78,6 +78,12 @@ struct Seen {
 }
 
 impl Seen {
+    /// Forgets the asks of programs that are gone, and those older than `ASKED_KEPT`.
+    fn forget_old(&mut self, groups: &HashMap<String, Group>, now: Instant) {
+        self.asks
+            .retain(|ask| groups.contains_key(&ask.program) && now - ask.at < ASKED_KEPT);
+    }
+
     /// Notes that the row `program` was asked to close, through the processes `asked`.
     fn ask(&mut self, program: &str, asked: Vec<u32>) {
         self.forget(program);
@@ -207,8 +213,7 @@ impl Programs {
         let windows = with_window();
         let mut rows = {
             let mut seen = seen();
-            seen.asks
-                .retain(|ask| groups.contains_key(&ask.program) && now - ask.at < ASKED_KEPT);
+            seen.forget_old(&groups, now);
             rows(&mut self.smoothed, &groups, &seen.asks, &windows, now)
         };
         for row in rows.iter_mut().filter(|row| row.closing == Closing::Stuck) {
@@ -951,5 +956,59 @@ mod tests {
             .expect("this process");
         assert!(own.name.to_lowercase().ends_with(".exe"), "{}", own.name);
         assert!(own.memory > 0 && own.parent > 0 && own.started > 0 && all.len() > 10);
+    }
+
+    #[test]
+    fn an_ask_to_close_is_forgotten_after_25_seconds() {
+        let now = Instant::now();
+        let groups = HashMap::from([("A".to_string(), Group::default())]);
+        let mut seen = Seen::default();
+        seen.asks.push(Ask {
+            program: "A".into(),
+            at: now,
+            asked: vec![1],
+        });
+        seen.forget_old(&groups, now + Duration::from_secs(24));
+        assert_eq!(seen.asks.len(), 1);
+        seen.forget_old(&groups, now + Duration::from_secs(25));
+        assert!(seen.asks.is_empty());
+        proven("T97", "what was asked to close is forgotten after 25 s");
+    }
+
+    #[test]
+    fn programs_are_named_as_people_know_them() {
+        for (process, name) in [
+            ("msedgewebview2", "Edge WebView"),
+            ("MsMpEng", "Antivirus"),
+            ("dwm", "Windows graphics"),
+            ("explorer", "File Explorer"),
+            ("spotify", "Spotify"),
+            ("notepad", "Notepad"),
+        ] {
+            assert_eq!(shown_name(process), name, "{process}");
+        }
+        proven(
+            "T95",
+            "programs named as people know them, else capitalised",
+        );
+    }
+
+    #[test]
+    fn the_first_reading_waits_a_moment_to_tell_the_load() {
+        let mut programs = Programs::new();
+        let start = Instant::now();
+        programs.busiest(4);
+        assert!(start.elapsed() >= PRIME);
+        proven(
+            "T99",
+            "the first reading takes 350 ms, to tell the processors' load",
+        );
+    }
+
+    /// Said past the test harness after the asserts before it, so that the Windows CI's report lists the checklist rows.
+    #[allow(clippy::explicit_write)]
+    fn proven(rows: &str, what: &str) {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), "\nnotch seen {rows}: {what}");
     }
 }

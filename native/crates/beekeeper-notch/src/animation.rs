@@ -3873,4 +3873,79 @@ mod tests {
             assert_eq!(salti(60.0, 1.0 / hz), salta, "{hz} Hz");
         }
     }
+
+    #[test]
+    fn la_barra_del_brano_scivola_e_l_anello_del_timer_si_svuota() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        (d.media.has_session, d.media.duration_secs) = (true, 200.0);
+        d.media.position_secs = 100.0;
+        guarda(&mut m, &d);
+        assert_eq!(m.media_bar, 0.5, "far off: there at once");
+        d.media.position_secs = 110.0;
+        guarda(&mut m, &d);
+        assert!((m.media_bar - 0.5125).abs() < 1e-5, "{}", m.media_bar);
+        d.media.position_secs = 20.0;
+        guarda(&mut m, &d);
+        assert_eq!(m.media_bar, 0.1);
+        println!(
+            "notch seen T80: the seek bar eases a quarter of the way a frame, and jumps when off by over 18%"
+        );
+
+        // Running or paused the ring shows what is left, ready the minutes as a share of an hour
+        d.timer = crate::state::TimerState {
+            running: true,
+            remaining_secs: 750,
+            total_secs: 1500,
+            ..Default::default()
+        };
+        guarda(&mut m, &d);
+        assert_eq!(m.anello.target, 0.5);
+        (d.timer.running, d.timer.remaining_secs, d.timer.total_secs) = (false, 900, 900);
+        guarda(&mut m, &d);
+        assert_eq!(m.anello.target, 0.25);
+        corri(&mut m, &d, true, ActiveTab::Timer, 0.1);
+        assert!(
+            m.anello.pos > 0.25 && m.anello.pos < 0.4,
+            "{}",
+            m.anello.pos
+        );
+        println!(
+            "notch seen T106: the timer's ring drains with the time left, else shows the minutes, springing there"
+        );
+    }
+
+    #[test]
+    fn i_programmi_scivolano_dentro_e_la_copertina_rimbalza() {
+        let (mut m, mut d) = (MotionState::new(), AppData::default());
+        corri(&mut m, &d, true, ActiveTab::Monitor, 1.0);
+        m.dentro = true;
+        crate::processi::PER_RAM.store(true, std::sync::atomic::Ordering::Relaxed);
+        let (mut pagina, mut pollice) = (0.0f32, 0.0f32);
+        for _ in 0..120 {
+            corri(&mut m, &d, true, ActiveTab::Monitor, 1.0 / 120.0);
+            pagina = pagina.max(m.proc_t.pos);
+            pollice = pollice.max(m.per_ram.pos);
+        }
+        crate::processi::PER_RAM.store(false, std::sync::atomic::Ordering::Relaxed);
+        assert!(
+            pagina > 0.99 && pagina <= 1.001,
+            "in without a bounce: {pagina}"
+        );
+        assert!(
+            pollice > 1.005,
+            "the switch's thumb bounces a little: {pollice}"
+        );
+        println!(
+            "notch seen T93: Programs slides in without a bounce, the CPU/RAM thumb with a small one"
+        );
+
+        d.media.playing = true;
+        let mut su = 0.0f32;
+        for _ in 0..120 {
+            corri(&mut m, &d, true, ActiveTab::Media, 1.0 / 120.0);
+            su = su.max(m.play.pos);
+        }
+        assert!(su > 1.01, "the cover springs out past its size: {su}");
+        println!("notch seen T76: playing again, the cover springs back to full size");
+    }
 }

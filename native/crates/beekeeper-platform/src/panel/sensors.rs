@@ -772,4 +772,60 @@ mod tests {
         assert!((0.0..=1.0).contains(&sensors.cpu_load));
         assert!(sampler.disks().iter().all(|disk| disk.free <= disk.total));
     }
+
+    #[test]
+    fn the_drives_are_read_again_after_half_a_minute() {
+        let kept = vec![Disk {
+            name: "Z9:".into(),
+            free: 1,
+            total: 2,
+        }];
+        let mut sampler = Sampler::new();
+        let ago = |secs| {
+            Instant::now()
+                .checked_sub(Duration::from_secs(secs))
+                .expect("up for a minute")
+        };
+        sampler.disks = Some((ago(29), kept.clone()));
+        assert_eq!(sampler.disks(), kept);
+        sampler.disks = Some((ago(31), kept.clone()));
+        assert_ne!(sampler.disks(), kept);
+        proven("T22", "the fixed drives' free space read again every 30 s");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_hardware_adapters_that_are_up_are_counted() {
+        use windows::Win32::NetworkManagement::Ndis::IfOperStatusDown;
+
+        // SAFETY: a plain C struct, of which all zeroes is a value.
+        let mut up: MIB_IF_ROW2 = unsafe { std::mem::zeroed() };
+        up.OperStatus = IfOperStatusUp;
+        up.InterfaceAndOperStatusFlags._bitfield = 0b01;
+        assert!(hardware(&up));
+        let mut down = up;
+        down.OperStatus = IfOperStatusDown;
+        let mut loopback = up;
+        loopback.Type = IF_TYPE_SOFTWARE_LOOPBACK;
+        let mut tunnel = up;
+        tunnel.Type = IF_TYPE_TUNNEL;
+        let mut filter = up;
+        filter.InterfaceAndOperStatusFlags._bitfield = 0b11;
+        let mut software = up;
+        software.InterfaceAndOperStatusFlags._bitfield = 0;
+        for row in [down, loopback, tunnel, filter, software] {
+            assert!(!hardware(&row));
+        }
+        proven(
+            "T22",
+            "network speeds of hardware adapters that are up only: no loopback, tunnel or filter",
+        );
+    }
+
+    /// Said past the test harness after the asserts before it, so that the Windows CI's report lists the checklist rows.
+    #[allow(clippy::explicit_write)]
+    fn proven(rows: &str, what: &str) {
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), "\nnotch seen {rows}: {what}");
+    }
 }

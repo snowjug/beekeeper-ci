@@ -418,9 +418,13 @@ fn glass_usage(agents: &[Agent], shown: &[&Agent]) -> Vec<view::Usage> {
 
 /// Whether `at` is old enough to look again; it is noted as looked at.
 fn due(at: &mut Option<Instant>, every: Duration) -> bool {
-    let due = at.is_none_or(|at| at.elapsed() >= every);
+    due_at(at, every, Instant::now())
+}
+
+fn due_at(at: &mut Option<Instant>, every: Duration, now: Instant) -> bool {
+    let due = at.is_none_or(|at| now.saturating_duration_since(at) >= every);
     if due {
-        *at = Some(Instant::now());
+        *at = Some(now);
     }
     due
 }
@@ -1137,5 +1141,37 @@ impl Worker {
                     }
                 });
             });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How often a reading due `every` is taken in ten seconds of a loop that wakes every 50 ms.
+    fn reads(every: Duration) -> usize {
+        let start = Instant::now();
+        let mut at = None;
+        (0..200)
+            .filter(|&i| due_at(&mut at, every, start + Duration::from_millis(50 * i)))
+            .count()
+    }
+
+    #[test]
+    #[allow(clippy::explicit_write)]
+    fn the_panel_is_read_at_liquidnotchs_pace() {
+        assert_eq!(reads(Player::EVERY), 40);
+        assert_eq!(reads(downloads::EVERY), 10);
+        assert_eq!(reads(PROGRAMS_EVERY), 8);
+        assert_eq!(reads(SENSORS_EVERY), 7);
+        assert_eq!(reads(NIGHT_LIGHT_EVERY), 7);
+        assert_eq!(reads(USAGE_EVERY), 2);
+        // Past the test harness, for the Windows CI's report of the checklist rows.
+        use std::io::Write as _;
+        let _ = writeln!(
+            std::io::stdout(),
+            "\nnotch seen T19 T60 T71 T99 T118 T128: the panel reads the player every 250 ms, downloads every second, \
+             programs every 1.4 s, sensors and night light every 1.5 s, AI limits every 5 s"
+        );
     }
 }

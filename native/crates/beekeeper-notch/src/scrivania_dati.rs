@@ -650,6 +650,21 @@ fn home(notch: &Notch, registro: &Registro, report: &mut Report) {
     );
     settings(notch, |_| {});
     notch.usage(Vec::new());
+
+    // Closed and opened again by the pointer, the panel starts from Home, whatever page it was on
+    notch.panel(with_controls(controls()));
+    let elsewhere = show(notch, panel::Page::Controls, ActiveTab::ControlCenter);
+    notch.close();
+    leave();
+    pause(2500);
+    point(pill());
+    report.check(
+        "T24",
+        "closed and opened again, the panel starts from Home",
+        elsewhere && wait(5, |v| v.aperto && v.tab == ActiveTab::Casa),
+    );
+    notch.close();
+    leave();
 }
 
 fn controls_page(notch: &Notch, registro: &Registro, report: &mut Report) {
