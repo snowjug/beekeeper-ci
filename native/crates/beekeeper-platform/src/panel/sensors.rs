@@ -796,7 +796,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn only_hardware_adapters_that_are_up_are_counted() {
-        use windows::Win32::NetworkManagement::Ndis::IfOperStatusDown;
+        use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusDown;
 
         // SAFETY: a plain C struct, of which all zeroes is a value.
         let mut up: MIB_IF_ROW2 = unsafe { std::mem::zeroed() };
