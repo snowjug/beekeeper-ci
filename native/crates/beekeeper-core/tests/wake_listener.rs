@@ -37,6 +37,7 @@ fn words(text: &str, confidences: &[f32]) -> Vec<Word> {
 fn finds_the_phrase_only_when_its_first_word_was_heard_clearly() {
     let found = |text: &str, confidences: &[f32]| {
         find_phrase(&words(text, confidences), DEFAULT_WAKE_PHRASE, ALIASES)
+            .map(|(from, to, _)| (from, to))
     };
     assert_eq!(found("hey beekeeper", &[]), Some((0.0, 0.9)));
     assert_eq!(found("um hey bee keeper [unk]", &[]), Some((0.5, 1.9)));
@@ -107,6 +108,8 @@ struct Script {
     check_takes: Duration,
     /// The audio a recogniser must hold for a flush to hear `flushed`.
     needs: usize,
+    /// Where the words of a final begin, in seconds.
+    from: f32,
 }
 
 #[derive(Clone, Default)]
@@ -131,7 +134,11 @@ impl Recognizer for Session {
             return None;
         }
         let (text, conf) = script.finals.remove(0);
-        let words = words(&text, &[conf]);
+        let mut words = words(&text, &[conf]);
+        for word in &mut words {
+            word.start += script.from;
+            word.end += script.from;
+        }
         Some(Heard { text, words })
     }
 
@@ -249,6 +256,41 @@ fn the_other_words_wake_only_when_asked_for() {
     assert!(!wakes(&[BARE_BEE], "[unk] bee", "bee"));
     assert!(wakes(EXTRA_WAKE_PHRASES, "[unk] hey jarvis", "jarvis"));
     assert_eq!(also(&settings::defaults()), EXTRA_WAKE_PHRASES);
+}
+
+#[test]
+fn wake_up_and_bee_wake_only_after_a_pause() {
+    let fake = Fake::default();
+    let quiet = vec![0.0; RATE as usize / 10];
+    // The phrase said after these chunks of talk (true) and of quiet
+    let wakes = |phrase: &str, before: &[bool]| {
+        let mut listener =
+            WakeListener::new(fake.clone(), "")
+                .unwrap()
+                .also(&["hey jarvis", "wake up", BARE_BEE]);
+        {
+            let mut script = fake.0.borrow_mut();
+            script.from = before.len() as f32 / 10.0;
+            script.finals = vec![("[unk]".to_string(), 1.0); before.len() + 10];
+            script.finals.push((phrase.to_string(), 1.0));
+            script.second = phrase.to_string();
+        }
+        let loud = loud();
+        before
+            .iter()
+            .chain([true; 11].iter())
+            .enumerate()
+            .any(|(at, &talk)| {
+                let chunk = if talk { &loud } else { &quiet };
+                listener.push(chunk, RATE, at as u64 * 100).unwrap()
+            })
+    };
+    assert!(wakes("wake up", &[false; 5]));
+    assert!(wakes("wake up", &[[true; 5], [false; 5]].concat()));
+    // Right after other words, as in "I wake up early": not for Beekeeper
+    assert!(!wakes("wake up", &[true; 5]));
+    assert!(!wakes("bee", &[true; 5]));
+    assert!(wakes("hey jarvis", &[true; 5]));
 }
 
 #[test]
