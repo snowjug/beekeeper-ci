@@ -41,6 +41,8 @@ line names its row in `native/NOTCH-PARITY.md`.
 
 Keys for Groq and Gemini, where you have them, are in Settings, AI.
 
+- (B6) Say "search for banana bread recipes": Google starts loading, in Chrome if you have it, about half a second
+  after your last word.
 - (B13) Say "Hey Beekeeper", then "search for the Taj Mahal" and other names and places in your own accent, English,
   Hindi or Hinglish: Google opens with the words you said.
 - (B14) Say "Hey Beekeeper" and ask a question: it answers aloud within a second or two. Talk over it: it stops and
